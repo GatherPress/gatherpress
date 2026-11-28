@@ -190,8 +190,7 @@ final class Occurrence_Index {
 		try {
 			$this->create_table();
 
-			if ( $this->copy_events() ) {
-				$this->expand_repeating();
+			if ( $this->copy_events() && $this->expand_repeating() ) {
 				update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
 				delete_option( self::LOCK_OPTION );
 			}
@@ -317,13 +316,14 @@ final class Occurrence_Index {
 	/**
 	 * Rebuild every event with rules.
 	 *
-	 * Used once the events are copied in, and by the daily cron.
+	 * Used once the events are copied in, and by the daily cron. A failed
+	 * rebuild doesn't stop the others.
 	 *
 	 * @since TBD
 	 *
-	 * @return void
+	 * @return bool True if every rebuild was written.
 	 */
-	protected function expand_repeating(): void {
+	protected function expand_repeating(): bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Listing events with rules.
@@ -331,9 +331,13 @@ final class Occurrence_Index {
 			$wpdb->prepare( 'SELECT DISTINCT post_id FROM %i WHERE meta_key = %s', $wpdb->postmeta, Rules::META_KEY )
 		);
 
+		$written = true;
+
 		foreach ( $repeating as $post_id ) {
-			$this->rebuild( (int) $post_id );
+			$written = $this->rebuild_rows( (int) $post_id ) && $written;
 		}
+
+		return $written;
 	}
 
 	/**
@@ -344,6 +348,10 @@ final class Occurrence_Index {
 	 * or from its last indexed date if that is earlier. Any other event
 	 * rebuilds in full.
 	 *
+	 * It also runs while any request is building the index, since queries
+	 * don't use the index until it's ready, so an event saved mid-build keeps
+	 * its rows current.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event's post ID.
@@ -351,10 +359,23 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function rebuild( int $post_id ): void {
+		$this->rebuild_rows( $post_id );
+	}
+
+	/**
+	 * Rebuild an event's rows, as `rebuild()` does, saying whether it worked.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return bool True if written, or if there is no index to write yet; false if a write failed.
+	 */
+	protected function rebuild_rows( int $post_id ): bool {
 		unset( $this->pending[ get_current_blog_id() ][ $post_id ] );
 
-		if ( ! $this->building && ! $this->is_ready() ) {
-			return;
+		if ( ! $this->is_writable() ) {
+			return true;
 		}
 
 		$event = new Event( $post_id );
@@ -362,14 +383,26 @@ final class Occurrence_Index {
 		$first = empty( $data['datetime_start_gmt'] ) ? null : $this->utc( $data['datetime_start_gmt'] );
 		$from  = $this->rebuild_from( $event );
 
-		$this->delete( $post_id, $from );
+		$written = $this->delete_rows( $post_id, $from );
 
 		if ( $first ) {
 			// The saved dates are the series' first occurrence, so it is indexed even past the horizon.
-			$last = max( $this->horizon(), $this->utc( $data['datetime_end_gmt'] )->modify( '+1 day' ) );
-
-			$this->insert( $event, max( $first, $from ?? $first ), $last );
+			$last    = max( $this->horizon(), $this->utc( $data['datetime_end_gmt'] )->modify( '+1 day' ) );
+			$written = $this->insert( $event, max( $first, $from ?? $first ), $last ) && $written;
 		}
+
+		return $written;
+	}
+
+	/**
+	 * Whether rebuilds write to the index: once it's ready, or while a request builds it.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if rebuilds write.
+	 */
+	protected function is_writable(): bool {
+		return $this->building || $this->is_ready() || false !== get_option( self::LOCK_OPTION );
 	}
 
 	/**
@@ -467,6 +500,20 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function delete( int $post_id, ?DateTimeImmutable $from = null ): void {
+		$this->delete_rows( $post_id, $from );
+	}
+
+	/**
+	 * Delete an event's rows, as `delete()` does, saying whether it worked.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                    $post_id The event's post ID.
+	 * @param DateTimeImmutable|null $from    Delete only rows starting at or after this, if given.
+	 *
+	 * @return bool True if deleted, including when there was nothing to delete.
+	 */
+	protected function delete_rows( int $post_id, ?DateTimeImmutable $from = null ): bool {
 		global $wpdb;
 
 		$where = $wpdb->prepare( 'post_id = %d', $post_id );
@@ -476,7 +523,7 @@ final class Occurrence_Index {
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where is prepared above.
-		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE ', self::table() ) . $where );
+		return false !== $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE ', self::table() ) . $where );
 	}
 
 	/**
@@ -537,11 +584,12 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Insert an event's occurrences in a range, a month at a time.
+	 * Insert the event's occurrences that start in a range, a month at a time.
 	 *
-	 * Reading a month at a time keeps most reads under the occurrence cap. A
-	 * read that reaches the cap continues from its last date. An occurrence
-	 * two reads both reach is stored once.
+	 * Reading by start rather than overlap keeps each read moving forward, and
+	 * a rebuild only replaces rows from its start on. A read that reaches the
+	 * occurrence cap continues from its last start; an occurrence two reads
+	 * both reach is stored once.
 	 *
 	 * @since TBD
 	 *
@@ -549,27 +597,29 @@ final class Occurrence_Index {
 	 * @param DateTimeImmutable $from  Start of the range.
 	 * @param DateTimeImmutable $to    End of the range.
 	 *
-	 * @return void
+	 * @return bool True if every batch was written.
 	 */
-	protected function insert( Event $event, DateTimeImmutable $from, DateTimeImmutable $to ): void {
+	protected function insert( Event $event, DateTimeImmutable $from, DateTimeImmutable $to ): bool {
 		$occurrences = $event->occurrences();
 		$cursor      = $from;
+		$written     = true;
 
 		while ( $cursor < $to ) {
-			$end   = min( $to, $cursor->modify( '+1 month' ) );
-			$batch = $occurrences->in_range( $cursor, $end );
-
-			$this->insert_rows( $batch );
-			$cursor = $this->next_cursor( $batch, $cursor, $end );
+			$end     = min( $to, $cursor->modify( '+1 month' ) );
+			$batch   = $occurrences->starting_in( $cursor, $end );
+			$written = $this->insert_rows( $batch ) && $written;
+			$cursor  = $this->next_cursor( $batch, $cursor, $end );
 		}
+
+		return $written;
 	}
 
 	/**
 	 * Where the next read starts after a batch.
 	 *
 	 * A batch at the cap may stop short of its range, so the next read starts
-	 * at its last date. If that doesn't move forward, as when more dates than
-	 * the cap overlap one moment, the next read starts at the range's end.
+	 * at its last start. If that doesn't move forward, as when more dates than
+	 * the cap start at one moment, the next read starts at the range's end.
 	 *
 	 * @since TBD
 	 *
@@ -597,9 +647,9 @@ final class Occurrence_Index {
 	 *
 	 * @param Occurrence[] $occurrences The occurrences.
 	 *
-	 * @return void
+	 * @return bool True if written, including when there was nothing to write.
 	 */
-	protected function insert_rows( array $occurrences ): void {
+	protected function insert_rows( array $occurrences ): bool {
 		global $wpdb;
 
 		$values = array();
@@ -619,11 +669,11 @@ final class Occurrence_Index {
 		}
 
 		if ( ! $values ) {
-			return;
+			return true;
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Each row is prepared above.
-		$wpdb->query(
+		$inserted = $wpdb->query(
 			$wpdb->prepare(
 				'INSERT IGNORE INTO %i
 					(post_id, recurrence_id, datetime_start, datetime_start_gmt,
@@ -632,6 +682,8 @@ final class Occurrence_Index {
 				self::table()
 			) . implode( ', ', $values )
 		);
+
+		return false !== $inserted;
 	}
 
 	/**
