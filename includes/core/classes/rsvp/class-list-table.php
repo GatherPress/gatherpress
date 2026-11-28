@@ -136,6 +136,7 @@ final class List_Table extends WP_List_Table {
 	 * - date: When the RSVP was submitted
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @return array<string, string> Array of column identifiers and their labels.
 	 */
@@ -146,6 +147,7 @@ final class List_Table extends WP_List_Table {
 			'response'   => __( 'Response', 'gatherpress' ),
 			'type'       => __( 'Type', 'gatherpress' ),
 			'event'      => Utility::post_type_label( 'singular_name', $this->post_type ),
+			'occurrence' => __( 'Event date', 'gatherpress' ),
 			'approved'   => __( 'Status', 'gatherpress' ),
 			'checked_in' => __( 'Check-in', 'gatherpress' ),
 			'date'       => __( 'Date', 'gatherpress' ),
@@ -189,6 +191,7 @@ final class List_Table extends WP_List_Table {
 	 * has to stay reachable to undo it.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @param string $which Which tablenav is being rendered, 'top' or 'bottom'.
 	 *
@@ -215,7 +218,7 @@ final class List_Table extends WP_List_Table {
 			'<div class="alignleft actions gatherpress-rsvp-filters"' .
 			' data-post-types="%1$s" data-post-id="%2$s" data-label="%3$s"' .
 			' data-statuses="%4$s" data-selected="%5$s" data-check-in-states="%6$s"' .
-			' data-check-in="%7$s">%8$s%9$s%10$s%11$s</div>',
+			' data-check-in="%7$s" data-dates="%12$s" data-recurrence-id="%13$s">%8$s%9$s%10$s%11$s</div>',
 			esc_attr( implode( ',', get_post_types_by_support( Event::SUPPORT ) ) ),
 			absint( $post_id ),
 			esc_attr__( 'Filter by event', 'gatherpress' ),
@@ -232,7 +235,9 @@ final class List_Table extends WP_List_Table {
 			sprintf(
 				'<button type="button" class="components-button is-secondary">%s</button>',
 				esc_html__( 'Filter', 'gatherpress' )
-			)
+			),
+			esc_attr( (string) wp_json_encode( Occurrence_Link::get_instance()->date_options( $post_id ) ) ),
+			esc_attr( $this->get_filtered_recurrence_id() )
 		);
 	}
 
@@ -389,6 +394,58 @@ final class List_Table extends WP_List_Table {
 	}
 
 	/**
+	 * The date of a repeating event the current request is filtered to, if any.
+	 *
+	 * Only one of the filtered event's dates with RSVPs counts.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The recurrence ID, or an empty string when unfiltered.
+	 */
+	public function get_filtered_recurrence_id(): string {
+		$date    = Utility::get_request_input( 'recurrence_id' );
+		$post_id = $this->get_filtered_post_id();
+		$dates   = $post_id ? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id ) : array();
+
+		return in_array( $date, $dates, true ) ? $date : '';
+	}
+
+	/**
+	 * The Event date column: the date of a repeating event an RSVP is for.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $item The row.
+	 *
+	 * @return string The date, or a dash for an event not kept per date.
+	 */
+	public function column_occurrence( array $item ): string {
+		$link = Occurrence_Link::get_instance();
+		$date = $link->date_of( (int) ( $item['comment_ID'] ?? 0 ) );
+
+		return null === $date ? '-' : esc_html( $link->date_label( (int) ( $item['comment_post_ID'] ?? 0 ), $date ) );
+	}
+
+	/**
+	 * Narrow an RSVP query on the filtered event to the filtered date, if any.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args The query args, with `post_id`.
+	 *
+	 * @return array<string, mixed> The args.
+	 */
+	private function add_date_filter( array $args ): array {
+		$date = $this->get_filtered_recurrence_id();
+
+		if ( '' !== $date ) {
+			$args[ Occurrence_Link::QUERY_VAR ] = $date;
+		}
+
+		return $args;
+	}
+
+	/**
 	 * Registers column management functionality for the Screen Options panel.
 	 *
 	 * Sets up the necessary hooks to enable column visibility options in the Screen Options
@@ -530,6 +587,7 @@ final class List_Table extends WP_List_Table {
 	 * like event titles for display purposes.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @param ?int $per_page    Optional. Number of items per page. Default null (uses DEFAULT_PER_PAGE).
 	 * @param int  $page_number Optional. Current page number. Default 1.
@@ -588,6 +646,7 @@ final class List_Table extends WP_List_Table {
 
 		if ( $post_id ) {
 			$args['post_id'] = $post_id;
+			$args            = $this->add_date_filter( $args );
 		}
 
 		$status = Utility::get_request_input( 'status' );
@@ -629,6 +688,7 @@ final class List_Table extends WP_List_Table {
 	 * to efficiently retrieve only the count value.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @return int The total number of RSVP comments matching the current filters.
 	 */
@@ -656,6 +716,7 @@ final class List_Table extends WP_List_Table {
 
 		if ( $post_id ) {
 			$args['post_id'] = $post_id;
+			$args            = $this->add_date_filter( $args );
 		}
 
 		$status = Utility::get_request_input( 'status' );
@@ -1366,6 +1427,7 @@ final class List_Table extends WP_List_Table {
 	 * actual data operations are handled separately with nonce verification.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @global string $post_type
 	 * @return array<string, string> An array of HTML links for different views, keyed by view slug.
@@ -1395,9 +1457,10 @@ final class List_Table extends WP_List_Table {
 			'_wpnonce'  => wp_create_nonce( Rsvp::COMMENT_TYPE ),
 		);
 
-		// Preserve post_id filter in base URL.
+		// Preserve post_id filter in base URL, with its date.
 		if ( $post_id ) {
-			$base_url_args['post_id'] = $post_id;
+			$base_url_args['post_id']       = $post_id;
+			$base_url_args['recurrence_id'] = $this->get_filtered_recurrence_id();
 		}
 
 		// Switching view keeps the response filter rather than widening the list.
@@ -1428,6 +1491,7 @@ final class List_Table extends WP_List_Table {
 
 		if ( $post_id ) {
 			$count_base_args['post_id'] = $post_id;
+			$count_base_args            = $this->add_date_filter( $count_base_args );
 		}
 
 		// Get counts for each status.

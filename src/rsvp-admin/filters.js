@@ -22,18 +22,21 @@ import ResponseFilter from './response-filter';
  * so filtering does not run that action again.
  *
  * @since 0.36.0
+ * @since TBD    Takes the date of a repeating event.
  *
- * @param {string}      href      The current URL.
- * @param {number|null} postId    Selected event ID, if any.
- * @param {string[]}    responses Selected response statuses.
- * @param {string}      checkIn   Selected check-in state, or an empty string for all.
+ * @param {string}      href         The current URL.
+ * @param {number|null} postId       Selected event ID, if any.
+ * @param {string[]}    responses    Selected response statuses.
+ * @param {string}      checkIn      Selected check-in state, or an empty string for all.
+ * @param {string}      recurrenceId Selected date of a repeating event, or an empty string for all.
  *
  * @return {string} The URL to navigate to.
  */
-export function buildFilterUrl( href, postId, responses, checkIn = '' ) {
+export function buildFilterUrl( href, postId, responses, checkIn = '', recurrenceId = '' ) {
 	const base = removeQueryArgs(
 		href,
 		'post_id',
+		'recurrence_id',
 		'response',
 		'check_in',
 		'paged',
@@ -46,6 +49,11 @@ export function buildFilterUrl( href, postId, responses, checkIn = '' ) {
 
 	if ( postId ) {
 		args.post_id = postId;
+	}
+
+	// A date belongs to its event, so it goes only with an event.
+	if ( postId && recurrenceId ) {
+		args.recurrence_id = recurrenceId;
 	}
 
 	if ( responses.length ) {
@@ -68,14 +76,16 @@ export function buildFilterUrl( href, postId, responses, checkIn = '' ) {
  *
  * @since 0.36.0
  *
- * @param {Object}   props                  Component props.
- * @param {string[]} props.postTypes        Event post types to search.
- * @param {number}   props.initialPostId    Event ID from the current request, if any.
- * @param {string}   props.eventLabel       Label for the event picker.
- * @param {Object[]} props.statuses         Selectable response statuses.
- * @param {string[]} props.initialResponses Response statuses from the current request.
- * @param {Object[]} props.checkInStates    Selectable check-in states, each `{ value, label }`.
- * @param {string}   props.initialCheckIn   Check-in state from the current request.
+ * @param {Object}   props                     Component props.
+ * @param {string[]} props.postTypes           Event post types to search.
+ * @param {number}   props.initialPostId       Event ID from the current request, if any.
+ * @param {string}   props.eventLabel          Label for the event picker.
+ * @param {Object[]} props.statuses            Selectable response statuses.
+ * @param {string[]} props.initialResponses    Response statuses from the current request.
+ * @param {Object[]} props.checkInStates       Selectable check-in states, each `{ value, label }`.
+ * @param {string}   props.initialCheckIn      Check-in state from the current request.
+ * @param {Object[]} props.dates               The filtered repeating event's dates with RSVPs, each `{ value, label }`.
+ * @param {string}   props.initialRecurrenceId Date from the current request, if any.
  *
  * @return {JSX.Element} The filter controls.
  */
@@ -87,11 +97,17 @@ export default function Filters( {
 	initialResponses,
 	checkInStates,
 	initialCheckIn,
+	dates = [],
+	initialRecurrenceId = '',
 } ) {
 	const [ postId, setPostId ] = useState( initialPostId );
 	const [ responses, setResponses ] = useState( initialResponses );
 	const [ checkIn, setCheckIn ] = useState( initialCheckIn );
+	const [ recurrenceId, setRecurrenceId ] = useState( initialRecurrenceId );
 	const checkInId = useInstanceId( Filters, 'gatherpress-rsvp-check-in' );
+	const dateId = useInstanceId( Filters, 'gatherpress-rsvp-date' );
+	// The dates are the filtered event's, so they go once another event is picked.
+	const showDates = 0 < dates.length && postId === initialPostId;
 
 	/**
 	 * Reload the screen with both filters applied.
@@ -104,6 +120,7 @@ export default function Filters( {
 			postId,
 			responses,
 			checkIn,
+			showDates ? recurrenceId : '',
 		);
 	};
 
@@ -116,6 +133,26 @@ export default function Filters( {
 				postTypes={ postTypes }
 				onChange={ setPostId }
 			/>
+
+			{ showDates && (
+				<div className="gatherpress-rsvp-filters__date">
+					<label className="screen-reader-text" htmlFor={ dateId }>
+						{ __( 'Filter by date', 'gatherpress' ) }
+					</label>
+					<select
+						id={ dateId }
+						value={ recurrenceId }
+						onChange={ ( event ) => setRecurrenceId( event.target.value ) }
+					>
+						<option value="">{ __( 'All dates', 'gatherpress' ) }</option>
+						{ dates.map( ( date ) => (
+							<option key={ date.value } value={ date.value }>
+								{ date.label }
+							</option>
+						) ) }
+					</select>
+				</div>
+			) }
 
 			<ResponseFilter
 				statuses={ statuses }
