@@ -792,8 +792,8 @@ class Test_Calendar_Entries extends Base {
 		};
 
 		add_action( 'gatherpress_calendar_entry_render', $callback );
-		$this->render_entries(
-			'<!-- wp:post-title /-->',
+		$output = $this->render_entries(
+			'<!-- wp:post-title /--><!-- wp:gatherpress/event-date /-->',
 			array(
 				array(
 					'id'         => $post_id,
@@ -804,7 +804,68 @@ class Test_Calendar_Entries extends Base {
 		remove_action( 'gatherpress_calendar_entry_render', $callback );
 
 		$this->assertSame( '2026-10-21 10:00:00', $seen, 'The entry renders its own date.' );
+		$this->assertStringContainsString( 'datetime="2026-10-21T10:00:00', $output, 'Event Date shows it.' );
+		$this->assertStringNotContainsString( '2026-10-14', $output, 'Not the saved first date.' );
 		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date is cleared after.' );
+	}
+
+	/**
+	 * An entry inside another entry of the same event puts the outer date back, even when it throws.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry_inner_content
+	 * @covers \GatherPress\Core\Event\Current_Occurrence::replace
+	 *
+	 * @return void
+	 */
+	public function test_entry_restores_the_outer_date(): void {
+		$post_id    = $this->create_event();
+		$outer      = array(
+			'recurrence_id'      => '20261014T100000',
+			'datetime_start'     => '2026-10-14 10:00:00',
+			'datetime_start_gmt' => '2026-10-14 10:00:00',
+			'datetime_end'       => '2026-10-14 12:00:00',
+			'datetime_end_gmt'   => '2026-10-14 12:00:00',
+			'timezone'           => 'UTC',
+		);
+		$inner      = array_merge(
+			$outer,
+			array(
+				'recurrence_id'  => '20261021T100000',
+				'datetime_start' => '2026-10-21 10:00:00',
+			)
+		);
+		$day_posts  = array(
+			array(
+				'id'         => $post_id,
+				'occurrence' => $inner,
+			),
+		);
+		$occurrence = Current_Occurrence::get_instance();
+
+		$occurrence->set( $post_id, $outer );
+		$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+
+		$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its date.' );
+
+		$throw = static function (): void {
+			throw new \RuntimeException( 'The entry failed.' );
+		};
+
+		add_action( 'gatherpress_calendar_entry_render', $throw );
+
+		try {
+			$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+		} catch ( \RuntimeException $failed ) {
+			unset( $failed );
+		}
+
+		remove_action( 'gatherpress_calendar_entry_render', $throw );
+
+		$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no date behind.' );
+		$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date set before.' );
+		$this->assertNull( $occurrence->replace( $post_id, null ) );
 	}
 
 	/**
