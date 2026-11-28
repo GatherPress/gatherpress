@@ -27,6 +27,8 @@ on:
     # That allows doing compatibility tests with 3rd-party plugins or
     # just to get some reproducible debugging environment with "Query Monitor".
     - '.github/playground/**'
+    # A change to this workflow runs it, so the change is tested on its own pull request.
+    - '.github/workflows/playground-preview.yml'
 
 # Cancels all previous workflow runs for pull requests that have not completed.
 concurrency:
