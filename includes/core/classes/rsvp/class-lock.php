@@ -38,8 +38,9 @@ final class Lock {
 	 * same event and a nested run must not wait on its own lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keyed by the lock's name, so locks of different scopes don't share it.
 	 *
-	 * @var array<int, true>
+	 * @var array<string, true>
 	 */
 	private static array $held = array();
 
@@ -60,13 +61,15 @@ final class Lock {
 	 * is cut from the front, keeping the post ID.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes a scope, so other work on an event, such as writing its repeat rules, has its own lock.
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int    $post_id The event post ID.
+	 * @param string $scope   What the lock serializes. Defaults to RSVP capacity changes.
 	 */
-	public function __construct( private readonly int $post_id ) {
+	public function __construct( int $post_id, string $scope = 'rsvp' ) {
 		global $wpdb;
 
-		$this->name = substr( sprintf( '%sgatherpress_rsvp_%d', $wpdb->prefix, $post_id ), -64 );
+		$this->name = substr( sprintf( '%sgatherpress_%s_%d', $wpdb->prefix, $scope, $post_id ), -64 );
 	}
 
 	/**
@@ -86,7 +89,7 @@ final class Lock {
 		global $wpdb;
 
 		// Re-entrant, so code holding the lock can call code that takes it.
-		if ( isset( self::$held[ $this->post_id ] ) ) {
+		if ( isset( self::$held[ $this->name ] ) ) {
 			return $callback();
 		}
 
@@ -99,12 +102,12 @@ final class Lock {
 			return $fallback ? $fallback() : null;
 		}
 
-		self::$held[ $this->post_id ] = true;
+		self::$held[ $this->name ] = true;
 
 		try {
 			return $callback();
 		} finally {
-			unset( self::$held[ $this->post_id ] );
+			unset( self::$held[ $this->name ] );
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A lock, not data.
 			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $this->name ) );
