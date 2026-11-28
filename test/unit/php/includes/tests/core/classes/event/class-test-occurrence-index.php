@@ -761,6 +761,9 @@ class Test_Occurrence_Index extends Base {
 		$gap    = static fn( int $a, int $b ): int => $b - $a;
 		$gaps   = array_unique( array_map( $gap, array_slice( $starts, 0, -1 ), array_slice( $starts, 1 ) ) );
 
+		$first = new DateTimeImmutable( $this->soon( 1 )->format( 'Y-m-d' ), new DateTimeZone( 'UTC' ) );
+
+		$this->assertSame( $first->getTimestamp(), $starts[0], 'From the first date, midnight UTC.' );
 		$this->assertSame( array( 1800 ), array_values( $gaps ), 'Every half hour, with none skipped.' );
 		$this->assertGreaterThanOrEqual( $horizon->getTimestamp() - 1800, end( $starts ), 'Up to the horizon.' );
 	}
