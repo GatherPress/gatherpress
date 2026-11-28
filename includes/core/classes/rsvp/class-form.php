@@ -163,6 +163,7 @@ final class Form {
 	 * filters and actions to process them correctly as specialized comment objects.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 * @return void
 	 */
 	public function initialize_rsvp_form_handling(): void {
@@ -170,6 +171,8 @@ final class Form {
 		if ( ! $this->is_rsvp_form_submission() ) {
 			return;
 		}
+
+		Occurrence_Link::get_instance()->prepare_form_submission();
 
 		add_filter( 'allow_empty_comment', '__return_true', PHP_INT_MAX );
 
@@ -344,6 +347,7 @@ final class Form {
 	 * after a successful RSVP comment creation.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @param int $comment_id The comment ID.
 	 *
@@ -376,6 +380,8 @@ final class Form {
 				}
 			}
 			// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+			Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
 
 			// Set RSVP status to attending.
 			wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY );
@@ -727,6 +733,7 @@ final class Form {
 	 * belongs to an existing user who already RSVP'd.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address to check.
@@ -737,15 +744,21 @@ final class Form {
 		global $wpdb;
 
 		$existing_user = get_user_by( 'email', $email );
+		$link          = Occurrence_Link::get_instance();
+		$date          = $link->resolve( $post_id );
+		$scope         = null === $date ? array(
+			'join'  => '',
+			'where' => '',
+		) : $link->scope_sql( $post_id, $date );
 
 		if ( $existing_user instanceof WP_User ) {
-			$query          = "SELECT COUNT(*) FROM {$wpdb->comments}
+			$query          = "SELECT COUNT(*) FROM {$wpdb->comments}{$scope['join']}
 				WHERE comment_post_ID = %d AND comment_type = %s
-				AND (comment_author_email = %s OR user_id = %d)";
+				AND (comment_author_email = %s OR user_id = %d){$scope['where']}";
 			$prepare_values = array( $post_id, Rsvp::COMMENT_TYPE, $email, $existing_user->ID );
 		} else {
-			$query          = "SELECT COUNT(*) FROM {$wpdb->comments}
-				WHERE comment_post_ID = %d AND comment_type = %s AND comment_author_email = %s";
+			$query          = "SELECT COUNT(*) FROM {$wpdb->comments}{$scope['join']}
+				WHERE comment_post_ID = %d AND comment_type = %s AND comment_author_email = %s{$scope['where']}";
 			$prepare_values = array( $post_id, Rsvp::COMMENT_TYPE, $email );
 		}
 
@@ -985,6 +998,7 @@ final class Form {
 	 * On failure, returns an error response.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @param int|false            $comment_id_result The result from wp_insert_comment (comment ID or false).
 	 * @param array<string, mixed> $data              RSVP submission data.
@@ -1003,6 +1017,8 @@ final class Form {
 		}
 
 		$comment_id = (int) $comment_id_result;
+
+		Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
 
 		// Set RSVP status to attending.
 		wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY );

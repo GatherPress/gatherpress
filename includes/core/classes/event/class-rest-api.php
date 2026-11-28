@@ -21,6 +21,7 @@ use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Form;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Response\Serializer;
@@ -355,6 +356,7 @@ final class Rest_Api {
 	 * This method sets up the REST route for updating the RSVP status of an event.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -374,23 +376,24 @@ final class Rest_Api {
 					return is_user_logged_in() && $this->can_read_event_rsvps( $request );
 				},
 				'args'                => array(
-					'post_id'    => array(
+					'post_id'       => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
-					'status'     => array(
+					'status'        => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'rsvp_status' ),
 					),
 					// Only the RSVP block sends these, and its page ID has at most 35 characters.
-					'save_page'  => array(
+					'save_page'     => array(
 						'type'      => 'string',
 						'maxLength' => 64,
 					),
-					'save_order' => array(
+					'save_order'    => array(
 						'type'    => 'integer',
 						'minimum' => 1,
 					),
+					'recurrence_id' => self::recurrence_id_arg(),
 				),
 			),
 		);
@@ -404,6 +407,7 @@ final class Rest_Api {
 	 * traditional comment-based form submission system.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -449,6 +453,7 @@ final class Rest_Api {
 						'required'          => false,
 						'validate_callback' => array( Validate::class, 'boolean' ),
 					),
+					'recurrence_id'                    => self::recurrence_id_arg( 'comment_post_ID' ),
 				),
 			),
 		);
@@ -463,6 +468,7 @@ final class Rest_Api {
 	 * to re-render block content when status changes occur.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -498,6 +504,7 @@ final class Rest_Api {
 						'required'          => false,
 						'validate_callback' => array( Validate::class, 'positive_number' ),
 					),
+					'recurrence_id'   => self::recurrence_id_arg(),
 				),
 			),
 		);
@@ -510,6 +517,7 @@ final class Rest_Api {
 	 * Endpoint requires post_id parameter which must validate as an event post type.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition Route configuration with path, methods, callback and arguments.
 	 */
@@ -521,13 +529,66 @@ final class Rest_Api {
 				'callback'            => array( $this, 'rsvp_responses' ),
 				'permission_callback' => array( $this, 'can_read_event_rsvps' ),
 				'args'                => array(
-					'post_id' => array(
+					'post_id'       => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
+					'recurrence_id' => self::recurrence_id_arg(),
 				),
 			),
 		);
+	}
+
+	/**
+	 * The `recurrence_id` arg the RSVP routes take: the date of a repeating event.
+	 *
+	 * A date the event doesn't have fails validation, so the request is
+	 * refused rather than saved for another date. An event whose RSVPs
+	 * aren't kept per date ignores it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_param The request param holding the event's post ID.
+	 *
+	 * @return array<string, mixed> The arg's definition.
+	 */
+	protected static function recurrence_id_arg( string $post_param = 'post_id' ): array {
+		return array(
+			'required'          => false,
+			'type'              => 'string',
+			'validate_callback' => static function ( $value, WP_REST_Request $request ) use ( $post_param ): bool {
+				$post_id = (int) $request->get_param( $post_param );
+				$link    = Occurrence_Link::get_instance();
+
+				$known   = ! $link->applies_to( $post_id ) || $link->has_date( $post_id, (string) $value );
+
+				return is_string( $value ) && $known;
+			},
+		);
+	}
+
+	/**
+	 * Make the date a request names the one its event shows, for a repeating event.
+	 *
+	 * Every RSVP read and written in the request, and whether the event has
+	 * passed, are then that date's. Without a date the event shows its usual
+	 * one, its first. The date was validated with the request's other args.
+	 *
+	 * @since TBD
+	 *
+	 * @param int             $post_id The event post ID.
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return void
+	 */
+	protected function show_requested_date( int $post_id, WP_REST_Request $request ): void {
+		$date = $request->get_param( 'recurrence_id' );
+		$link = Occurrence_Link::get_instance();
+
+		if ( is_string( $date ) && $link->applies_to( $post_id ) ) {
+			$link->show( $post_id, $date );
+		}
 	}
 
 	/**
@@ -605,6 +666,7 @@ final class Rest_Api {
 	 * it returns relevant information, including the updated status, guest count, and responses.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Saves the RSVP for the requested date of a repeating event.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -625,8 +687,10 @@ final class Rest_Api {
 		$status          = sanitize_key( $params['status'] );
 		$guests          = intval( $params['guests'] ?? $params['gatherpress_rsvp_guests'] ?? 0 );
 		$anonymous       = intval( $params['anonymous'] ?? $params['gatherpress_rsvp_anonymous'] ?? 0 );
-		$event           = new Event( $post_id );
-		$rsvp            = new Rsvp( $post_id );
+		$this->show_requested_date( $post_id, $request );
+
+		$event = new Event( $post_id );
+		$rsvp  = new Rsvp( $post_id );
 
 		// If managing user is adding someone to an event.
 		$is_managing_other = false;
@@ -727,6 +791,7 @@ final class Rest_Api {
 	 * interactivity and styling.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Renders the requested date's RSVPs of a repeating event.
 	 *
 	 * @param WP_REST_Request $request The REST API request object containing parameters:
 	 *                                 - post_id (int): The ID of the post associated with the RSVP.
@@ -768,6 +833,8 @@ final class Rest_Api {
 			);
 		}
 
+		$this->show_requested_date( $post_id, $request );
+
 		$status     = $params['status'];
 		$block_data = json_decode( $params['block_data'], true );
 		$rsvp       = new Rsvp( $post_id );
@@ -804,6 +871,7 @@ final class Rest_Api {
 	 * using the centralized Rsvp\Form class for consistency.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Saves the RSVP for the requested date of a repeating event.
 	 *
 	 * @param WP_REST_Request $request The REST API request object.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -853,6 +921,8 @@ final class Rest_Api {
 				}
 			}
 		}
+
+		$this->show_requested_date( (int) $data['post_id'], $request );
 
 		// Pre-flight: bail with a structured error before processing if the
 		// event is not viewable, its password hasn't been entered, open RSVP is
@@ -935,6 +1005,7 @@ final class Rest_Api {
 	 * type declares RSVP support before returning response data.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Returns the requested date's RSVPs of a repeating event.
 	 *
 	 * @param WP_REST_Request $request REST API request object containing post_id parameter.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -951,6 +1022,8 @@ final class Rest_Api {
 		$post_id   = intval( $params['post_id'] );
 		$success   = false;
 		$responses = array();
+
+		$this->show_requested_date( $post_id, $request );
 
 		if ( post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
 			$success   = true;

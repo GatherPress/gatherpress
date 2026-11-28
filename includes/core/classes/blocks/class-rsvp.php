@@ -17,6 +17,7 @@ use GatherPress\Core\Blocks\General_Block;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp as Core_Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Setup as Rsvp_Setup;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -115,6 +116,7 @@ final class Rsvp {
 	 * - Marks the disabled buttons of the past and canceled templates as unavailable.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Carries the date of a repeating event.
 	 *
 	 * @param string               $block_content The original HTML content of the block.
 	 * @param array<string, mixed> $block         An associative array containing block data, including `blockName`
@@ -207,7 +209,8 @@ final class Rsvp {
 
 				// Set dynamic attributes for interactivity.
 				$tag->set_attribute( 'data-wp-interactive', 'gatherpress' );
-				$tag->set_attribute( 'data-wp-context', wp_json_encode( array( 'postId' => $post_id ) ) );
+				$context = Occurrence_Link::get_instance()->context( $post_id );
+				$tag->set_attribute( 'data-wp-context', wp_json_encode( $context ) );
 				$tag->set_attribute( 'data-user-details', wp_json_encode( $filtered_data ) );
 				$tag->set_attribute( 'data-wp-watch', 'callbacks.renderRsvpBlock' );
 			}
@@ -543,6 +546,7 @@ final class Rsvp {
 	 * authorized by its cookie, as it is with JavaScript.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Carries the date of a repeating event.
 	 *
 	 * @param string $form_id The form's id.
 	 * @param int    $post_id The event's post ID.
@@ -561,6 +565,12 @@ final class Rsvp {
 
 		if ( is_user_logged_in() ) {
 			$fields['_wpnonce'] = wp_create_nonce( 'wp_rest' );
+		}
+
+		$date = Occurrence_Link::get_instance()->resolve( $post_id );
+
+		if ( null !== $date ) {
+			$fields['recurrence_id'] = $date;
 		}
 
 		$html = '';

@@ -72,10 +72,12 @@ final class Storage {
 	 * RSVP Storage constructor.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Takes the date of a repeating event its RSVPs are for.
 	 *
-	 * @param int $post_id The event post ID this storage operates on.
+	 * @param int         $post_id       The event post ID this storage operates on.
+	 * @param string|null $recurrence_id The date's recurrence ID, for an event whose RSVPs are kept per date.
 	 */
-	public function __construct( protected readonly int $post_id ) {
+	public function __construct( protected readonly int $post_id, protected readonly ?string $recurrence_id = null ) {
 		$this->rsvp_query = Query::get_instance();
 	}
 
@@ -90,10 +92,7 @@ final class Storage {
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
 	public function get( Identity $identity, ?Provider $provider = null ): ?State {
-		$args = array(
-			'post_id' => $this->post_id,
-			'status'  => 'approve',
-		);
+		$args = $this->query_args();
 
 		// Add the identity of the RSVP response.
 		$args = wp_parse_args( $this->get_identity_query_args( $identity ), $args );
@@ -163,6 +162,11 @@ final class Storage {
 		if ( ! $comment_id ) {
 			$args       = wp_filter_comment( $args );
 			$comment_id = wp_insert_comment( $args );
+
+			// Before the status term, so a `set_object_terms` callback can read the date.
+			if ( $comment_id && null !== $this->recurrence_id ) {
+				Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
+			}
 		} else {
 			$args['comment_ID'] = $comment_id;
 			$success            = wp_update_comment( $args );
@@ -204,19 +208,14 @@ final class Storage {
 	}
 
 	/**
-	 * Get all RSVP responses for the post.
+	 * Get all RSVP responses for the post, or for its date.
 	 *
 	 * @since 0.35.0
 	 *
 	 * @return State[] The hydrated RSVP states.
 	 */
 	public function all(): array {
-		$args = array(
-			'post_id' => $this->post_id,
-			'status'  => 'approve',
-		);
-
-		$comments = $this->rsvp_query->get_rsvps( $args );
+		$comments = $this->rsvp_query->get_rsvps( $this->query_args() );
 
 		$states = array();
 
@@ -229,6 +228,26 @@ final class Storage {
 		}
 
 		return $states;
+	}
+
+	/**
+	 * The query args for this storage's RSVPs: the event's, and the date's when kept per date.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, mixed> The args.
+	 */
+	private function query_args(): array {
+		$args = array(
+			'post_id' => $this->post_id,
+			'status'  => 'approve',
+		);
+
+		if ( null !== $this->recurrence_id ) {
+			$args[ Occurrence_Link::QUERY_VAR ] = $this->recurrence_id;
+		}
+
+		return $args;
 	}
 
 	/**

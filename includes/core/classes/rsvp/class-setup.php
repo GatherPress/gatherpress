@@ -90,6 +90,7 @@ final class Setup {
 		Flag_Setup::get_instance();
 		Flag_Rest_Api::get_instance();
 		Form::get_instance();
+		Occurrence_Link::get_instance();
 		Query::get_instance();
 		Provider_Registry::get_instance();
 	}
@@ -301,9 +302,11 @@ final class Setup {
 	 * Keeps a newly approved RSVP within the event's capacity.
 	 *
 	 * Covers every way a pending RSVP gets approved: the email link, the
-	 * comments screen, and code or REST requests that approve comments.
+	 * comments screen, and code or REST requests that approve comments. For
+	 * a repeating event, the capacity is the RSVP's date's.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Checks the RSVP's own date of a repeating event.
 	 *
 	 * @param string     $new_status The new comment status.
 	 * @param string     $old_status The old comment status.
@@ -320,16 +323,21 @@ final class Setup {
 			return;
 		}
 
-		( new Rsvp( (int) $comment->comment_post_ID ) )->enforce_capacity( (int) $comment->comment_ID );
+		$comment_id = (int) $comment->comment_ID;
+		$date       = Occurrence_Link::get_instance()->date_of( $comment_id );
+
+		( new Rsvp( (int) $comment->comment_post_ID, $date ) )->enforce_capacity( $comment_id );
 	}
 
 	/**
 	 * Process the waiting list for an event after it has been saved.
 	 *
 	 * Checks if the saved post is an event and not an autosave,
-	 * then processes any waiting list entries if applicable.
+	 * then processes any waiting list entries if applicable, on each date
+	 * with RSVPs for a repeating event.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Processes each date of a repeating event.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -340,9 +348,11 @@ final class Setup {
 			return;
 		}
 
-		$rsvp = new Rsvp( $post_id );
+		$dates = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
 
-		$rsvp->check_waiting_list();
+		foreach ( $dates ? $dates : array( null ) as $date ) {
+			( new Rsvp( $post_id, $date ) )->check_waiting_list();
+		}
 	}
 
 	/**

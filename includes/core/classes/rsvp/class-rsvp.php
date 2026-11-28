@@ -156,6 +156,15 @@ final class Rsvp {
 	protected readonly array $providers;
 
 	/**
+	 * The date of a repeating event these RSVPs are for, or null for an event not kept per date.
+	 *
+	 * @since TBD
+	 *
+	 * @var string|null
+	 */
+	protected readonly ?string $recurrence_id;
+
+	/**
 	 * Request based cache for whether the attending limit is reached.
 	 *
 	 * @var boolean
@@ -168,16 +177,34 @@ final class Rsvp {
 	 *
 	 * Initializes an RSVP instance for a specific event.
 	 *
-	 * @since 0.34.0
+	 * For a repeating event, the RSVPs are one date's: the one asked for, or
+	 * else the date being shown, which is a date page's or a list row's, or
+	 * the event's first date.
 	 *
-	 * @param int $post_id The event post ID.
+	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
+	 *
+	 * @param int         $post_id       The event post ID.
+	 * @param string|null $recurrence_id The date's recurrence ID, for a repeating event.
 	 */
-	public function __construct( int $post_id ) {
-		$this->post      = get_post( $post_id );
-		$this->storage   = new Storage( $post_id );
-		$this->lock      = new Lock( $post_id );
-		$this->capacity  = (int) get_post_meta( $post_id, 'gatherpress_capacity', true );
-		$this->providers = Provider_Registry::get_instance()->get_all();
+	public function __construct( int $post_id, ?string $recurrence_id = null ) {
+		$this->recurrence_id = Occurrence_Link::get_instance()->resolve( $post_id, $recurrence_id );
+		$this->post          = get_post( $post_id );
+		$this->storage       = new Storage( $post_id, $this->recurrence_id );
+		$this->lock          = new Lock( $post_id );
+		$this->capacity      = (int) get_post_meta( $post_id, 'gatherpress_capacity', true );
+		$this->providers     = Provider_Registry::get_instance()->get_all();
+	}
+
+	/**
+	 * The date of a repeating event these RSVPs are for.
+	 *
+	 * @since TBD
+	 *
+	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per date.
+	 */
+	public function recurrence_id(): ?string {
+		return $this->recurrence_id;
 	}
 
 	/**
@@ -609,24 +636,29 @@ final class Rsvp {
 	 * withheld from a viewer who cannot manage RSVPs, so storage drops it.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Counts one date's attendees for a repeating event.
 	 *
 	 * @return int The number of people attending.
 	 */
 	private function count_attendees(): int {
-		$attending = Query::get_instance()->get_rsvps(
-			array(
-				'post_id'   => $this->post->ID ?? 0,
-				'status'    => 'approve',
-				'fields'    => 'ids',
-				'tax_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-					array(
-						'taxonomy' => Status::TAXONOMY,
-						'field'    => 'slug',
-						'terms'    => Status::ATTENDING->value,
-					),
+		$args = array(
+			'post_id'   => $this->post->ID ?? 0,
+			'status'    => 'approve',
+			'fields'    => 'ids',
+			'tax_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				array(
+					'taxonomy' => Status::TAXONOMY,
+					'field'    => 'slug',
+					'terms'    => Status::ATTENDING->value,
 				),
-			)
+			),
 		);
+
+		if ( null !== $this->recurrence_id ) {
+			$args[ Occurrence_Link::QUERY_VAR ] = $this->recurrence_id;
+		}
+
+		$attending = Query::get_instance()->get_rsvps( $args );
 		$count     = 0;
 
 		foreach ( $attending as $id ) {
@@ -754,6 +786,7 @@ final class Rsvp {
 	 * along with counts and additional response data.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Returns one date's responses for a repeating event.
 	 *
 	 * @return array<string, RsvpResponseGroup> Response records and counts keyed by 'all' and each RSVP status.
 	 */
@@ -766,7 +799,7 @@ final class Rsvp {
 		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY );
 
 		if ( $can_use_cache ) {
-			$cached = Cache::get( $post_id );
+			$cached = Cache::get( $post_id, (string) $this->recurrence_id );
 
 			if ( is_array( $cached ) ) {
 				return $cached;
@@ -823,7 +856,7 @@ final class Rsvp {
 		}
 
 		if ( $can_use_cache ) {
-			Cache::set( $post_id, $retval );
+			Cache::set( $post_id, $retval, (string) $this->recurrence_id );
 		}
 
 		return $retval;
