@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Two dates of one repeating event on a page, such as in a Query Loop, keep their RSVP status, counts and guest counts apart.
