@@ -282,6 +282,10 @@ Nothing is stored for this, so the notice can't say when or why a date was remov
 - The Event Date block shows it under the date. Its `showRepeat` attribute, on by default, hides it.
 - The admin event list marks a repeating event "Repeating" after its title, shows the sentence under its date, and has a Repeating view beside Upcoming and Past. The view is the `gatherpress_repeating` query var, and lists events with rules, including a series that has stopped repeating.
 
+## RSVP dates
+
+`{prefix}gatherpress_occurrence_comments` links an RSVP to the date of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first date. Each site creates the table on its first request. See [RSVPs per date of a repeating event](../rsvp/README.md#rsvps-per-date-of-a-repeating-event).
+
 ## REST endpoints
 
 Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST_NAMESPACE`.

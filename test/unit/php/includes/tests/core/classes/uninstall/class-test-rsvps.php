@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Base as Flag;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Uninstall\Preferences;
@@ -388,5 +389,75 @@ class Test_Rsvps extends Base {
 			( new Rsvps() )->applies_to_network(),
 			'An RSVP whose event has been deleted is an orphan, wherever the choice was made.'
 		);
+	}
+
+	/**
+	 * The removed RSVPs' date rows go, and the table goes only once nothing else uses it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_date_links
+	 *
+	 * @return void
+	 */
+	public function test_removes_rsvp_date_links(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_RSVPS );
+
+		$link     = Occurrence_Link::get_instance();
+		$table    = Occurrence_Link::table();
+		$post_id  = (int) self::factory()->post->create();
+		$rsvp     = $this->make_rsvp( $post_id );
+		$other    = (int) self::factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$captured = array();
+		// Captured before the test harness turns DROP TABLE into DROP TEMPORARY TABLE.
+		$capture = static function ( string $query ) use ( &$captured ): string {
+			$captured[] = $query;
+
+			return $query;
+		};
+		$drops   = static function () use ( &$captured, $table ): array {
+			return array_values(
+				array_filter(
+					$captured,
+					static fn( string $query ): bool => str_contains( $query, 'DROP TABLE IF EXISTS `' . $table )
+				)
+			);
+		};
+
+		$link->maybe_install();
+		$link->link( $rsvp, $post_id, '20990105T190000' );
+		$link->link( $other, $post_id, '20990105T190000' );
+
+		add_filter( 'query', $capture, 1 );
+		( new Rsvps() )->run();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows were deleted.
+		$left = $wpdb->get_col( $wpdb->prepare( 'SELECT comment_id FROM %i', $table ) );
+
+		$this->assertSame( array( (string) $other ), $left, "Only the RSVP's row went." );
+		$this->assertSame( array(), $drops(), 'Another comment still has a row, so the table stays.' );
+
+		wp_delete_comment( $other, true );
+		( new Rsvps() )->run();
+		remove_filter( 'query', $capture, 1 );
+
+		$this->assertCount( 1, $drops(), 'Emptied, the table is dropped.' );
+		$this->assertFalse( $link->is_ready() );
+
+		// Without the table there is nothing to do.
+		$captured = array();
+		$no_table = static fn( string $query ): string => str_starts_with( $query, 'SHOW' ) ? 'SELECT NULL' : $query;
+
+		add_filter( 'query', $no_table, 1 );
+		add_filter( 'query', $capture, 2 );
+		( new Rsvps() )->run();
+		remove_filter( 'query', $capture, 2 );
+		remove_filter( 'query', $no_table, 1 );
+
+		$this->assertSame( array(), $drops() );
+		$link->maybe_install();
 	}
 }
