@@ -297,6 +297,7 @@ final class Calendar_Entries {
 	 * Render entry inner template while managing global post state.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Shows the entry's date of a repeating event, and restores the date set before.
 	 *
 	 * @param WP_Post              $post      Post object.
 	 * @param WP_Block             $block     Calendar Entries block instance.
@@ -314,30 +315,33 @@ final class Calendar_Entries {
 		setup_postdata( $post );
 
 		// The entry is one date of a repeating event, so its blocks show that date.
-		$occurrence = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : null;
-
-		if ( $occurrence ) {
-			Current_Occurrence::get_instance()->set( $post->ID, $occurrence );
-		}
+		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : null;
+		$occurrences = Current_Occurrence::get_instance();
+		$previous    = $occurrence ? $occurrences->replace( $post->ID, $occurrence ) : null;
 
 		/**
 		 * Parsed inner blocks of the entry template.
 		 *
 		 * @var array<int, array<string, mixed>> $inner_blocks
 		 */
-		$inner_blocks  = is_array( $block->parsed_block['innerBlocks'] ?? null )
+		$inner_blocks = is_array( $block->parsed_block['innerBlocks'] ?? null )
 			? $block->parsed_block['innerBlocks']
 			: array();
-		$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
 
-		if ( $occurrence ) {
-			Current_Occurrence::get_instance()->clear( $post->ID );
-		}
+		// Finally: an entry rendered inside another entry of the same event, or one that throws,
+		// puts back the date and post that were there before.
+		try {
+			$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
+		} finally {
+			if ( $occurrence ) {
+				$occurrences->replace( $post->ID, $previous );
+			}
 
-		wp_reset_postdata();
+			wp_reset_postdata();
 
-		if ( isset( $GLOBALS['post'] ) ) {
-			$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			if ( isset( $GLOBALS['post'] ) ) {
+				$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			}
 		}
 
 		return $inner_content;
