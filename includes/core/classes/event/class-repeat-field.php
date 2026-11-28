@@ -154,7 +154,8 @@ final class Repeat_Field {
 	 * @return stdClass|WP_Error The post unchanged, or why the schedule was refused.
 	 */
 	public function validate( stdClass $prepared_post, WP_REST_Request $request ): stdClass|WP_Error {
-		if ( ! $request->has_param( self::FIELD ) ) {
+		// An autosave doesn't save the field, and its controller doesn't check this filter's errors.
+		if ( ! $request->has_param( self::FIELD ) || str_contains( $request->get_route(), '/autosaves' ) ) {
 			return $prepared_post;
 		}
 
@@ -299,7 +300,11 @@ final class Repeat_Field {
 			}
 		}
 
-		usort( $live, static fn( Rule $a, Rule $b ): int => $a->starts_on <=> $b->starts_on );
+		$by_start = static fn( Rule $a, Rule $b ): int => $a->starts_on <=> $b->starts_on;
+
+		// Saved order isn't start order, so the last ended rule is the latest to start.
+		usort( $live, $by_start );
+		usort( $ended, $by_start );
 
 		return array(
 			'live'  => $live,
@@ -366,7 +371,10 @@ final class Repeat_Field {
 		$pattern = is_array( $value ) ? ( $value['pattern'] ?? null ) : null;
 		$dates   = $this->request_dates( $post_id, $request );
 
-		if ( ! is_array( $value ) || ( null !== $pattern && ! is_array( $pattern ) ) ) {
+		// Only `{ "pattern": null }` stops repeating; a value without the key is malformed.
+		$malformed = ! is_array( $value ) || ! array_key_exists( 'pattern', $value );
+
+		if ( $malformed || ( null !== $pattern && ! is_array( $pattern ) ) ) {
 			return $this->error( __( 'The repeating schedule is not in the expected form.', 'gatherpress' ) );
 		}
 
@@ -412,9 +420,11 @@ final class Repeat_Field {
 
 		$unchanged = $post_id && $this->rows_of( ( new Event( $post_id ) )->rules()->all() ) === $rows;
 
+		// Decided before the save, which may publish the event before the rules are written.
 		return array(
-			'action' => $unchanged ? 'none' : 'replace',
-			'rows'   => $rows,
+			'action'         => $unchanged ? 'none' : 'replace',
+			'rows'           => $rows,
+			'before_publish' => true,
 		);
 	}
 
@@ -432,23 +442,122 @@ final class Repeat_Field {
 	protected function plan_change( Event $event, array $value, array $dates ): array|WP_Error {
 		$from = $this->change_date( $value['from'] ?? null, $dates['timezone'] );
 
-		if ( is_wp_error( $from ) || null === ( $value['pattern'] ?? null ) ) {
-			return is_wp_error( $from ) ? $from : array(
+		if ( is_wp_error( $from ) ) {
+			return $from;
+		}
+
+		$plan = null === $value['pattern']
+			? array(
 				'action' => 'stop',
 				'from'   => $from->format( Rule::DATE_FORMAT ),
+			)
+			: $this->plan_pattern_change( $event, $value, $dates, $from );
+
+		return is_wp_error( $plan ) ? $plan : $this->writable( $event, $plan );
+	}
+
+	/**
+	 * Plan changing a started event to a pattern from a date.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event                $event The event.
+	 * @param array<string, mixed> $value The field's value, with its pattern.
+	 * @param array<string, mixed> $dates The event's dates in the request.
+	 * @param DateTimeImmutable    $from  The change date.
+	 *
+	 * @return array<string, mixed>|WP_Error The plan, or why the change can't be made.
+	 */
+	protected function plan_pattern_change(
+		Event $event,
+		array $value,
+		array $dates,
+		DateTimeImmutable $from
+	): array|WP_Error {
+		$groups    = $this->grouped( $event );
+		$current   = $groups['live'][0] ?? null;
+		$pending   = $groups['live'][1] ?? null;
+		$dropping  = null !== $pending && array_key_exists( 'scheduled', $value ) && null === $value['scheduled'];
+		$scheduled = array_key_exists( 'scheduled', $value ) ? null : $pending;
+		$shortened = null === $pending ? $this->shortened( $current, $value['pattern'], $dates, $from ) : null;
+
+		if ( null !== $shortened ) {
+			return $shortened;
+		}
+
+		$row = $this->change_row( $value['pattern'], $dates, $from, $current );
+
+		return is_wp_error( $row ) ? $row : $this->change_or_less( $row, $from, $current, $scheduled, $dropping );
+	}
+
+	/**
+	 * The plan for only bringing the current rule's end earlier, if that's all the pattern does.
+	 *
+	 * Checked before building a new rule, since the next date may come after
+	 * the new end, and a rule can't end before it starts.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule|null            $current The rule that applies today, if any.
+	 * @param array<string, mixed> $pattern The pattern.
+	 * @param array<string, mixed> $dates   The event's dates in the request.
+	 * @param DateTimeImmutable    $from    The change date.
+	 *
+	 * @return array<string, mixed>|WP_Error|null The stop plan, an error for an end that has passed, or null.
+	 */
+	protected function shortened(
+		?Rule $current,
+		array $pattern,
+		array $dates,
+		DateTimeImmutable $from
+	): array|WP_Error|null {
+		$draft = $this->row( $pattern, $dates, $from->format( Rule::DATE_FORMAT ) );
+		$ends  = $current?->ends_on?->format( Rule::DATE_FORMAT );
+		$same  = $current && $this->same_pattern( $this->without_change_id( $current->to_meta() ), $draft );
+
+		if ( ! $same || null === $draft['ends_on'] || ( null !== $ends && $draft['ends_on'] >= $ends ) ) {
+			return null;
+		}
+
+		$stop = $this->day_after( $draft['ends_on'] );
+
+		// The rule can end today at the earliest, so it stops from tomorrow.
+		return $stop >= $from->format( Rule::DATE_FORMAT )
+			? array(
+				'action' => 'stop',
+				'from'   => $stop,
+			)
+			: $this->error( __( 'The end date has passed. Choose an end date from today on.', 'gatherpress' ) );
+	}
+
+	/**
+	 * Refuse a change that `Rules` would refuse after the post is saved.
+	 *
+	 * The change date must be after today in every rule's timezone, not only
+	 * the event's, and an event without rules must have a saved date that can
+	 * become its first rule.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event                $event The event.
+	 * @param array<string, mixed> $plan  The plan.
+	 *
+	 * @return array<string, mixed>|WP_Error The plan, or why it can't be written.
+	 */
+	protected function writable( Event $event, array $plan ): array|WP_Error {
+		$rules = $event->rules();
+		$utc   = new DateTimeZone( 'UTC' );
+		$from  = isset( $plan['from'] ) ? new DateTimeImmutable( (string) $plan['from'], $utc ) : null;
+
+		if ( null !== $from && ! $rules->is_after_today( $from, (array) ( $plan['rows'] ?? array() ) ) ) {
+			return $this->error(
+				__( 'A started event can only change its schedule from tomorrow on, in every timezone.', 'gatherpress' )
 			);
 		}
 
-		$groups    = $this->grouped( $event );
-		$current   = $groups['live'][0] ?? null;
-		$scheduled = array_key_exists( 'scheduled', $value ) ? null : ( $groups['live'][1] ?? null );
-		$row       = $this->change_row( $value['pattern'], $dates, $from, $current );
+		$seed = 'none' === $plan['action'] ? null : $rules->seed_error();
 
-		if ( is_wp_error( $row ) ) {
-			return $row;
-		}
-
-		return $this->change_or_less( $row, $from, $current, $scheduled );
+		return null === $seed ? $plan : $this->error( $seed->get_error_message() );
 	}
 
 	/**
@@ -460,30 +569,29 @@ final class Repeat_Field {
 	 * @param DateTimeImmutable    $from      The change date.
 	 * @param Rule|null            $current   The rule that applies today, if any.
 	 * @param Rule|null            $scheduled A scheduled change to keep, if any.
+	 * @param bool                 $dropping  Whether the request removes a scheduled change.
 	 *
 	 * @return array<string, mixed> The plan.
 	 */
-	protected function change_or_less( array $row, DateTimeImmutable $from, ?Rule $current, ?Rule $scheduled ): array {
-		$same  = $current && $this->same_pattern( $this->without_change_id( $current->to_meta() ), $row );
-		$ends  = $current?->ends_on?->format( Rule::DATE_FORMAT );
-		$plain = $same && null === $scheduled;
+	protected function change_or_less(
+		array $row,
+		DateTimeImmutable $from,
+		?Rule $current,
+		?Rule $scheduled,
+		bool $dropping = false
+	): array {
+		$same = $current && $this->same_pattern( $this->without_change_id( $current->to_meta() ), $row );
+		$ends = $current?->ends_on?->format( Rule::DATE_FORMAT );
 
-		if ( $plain && $ends === $row['ends_on'] ) {
+		// Removing a scheduled change is a change even when the current pattern stays.
+		if ( $same && null === $scheduled && ! $dropping && $ends === $row['ends_on'] ) {
 			return array( 'action' => 'none' );
-		}
-
-		// Bringing the end earlier only ends the current rule; extending or clearing it continues the cycle.
-		if ( $plain && null !== $row['ends_on'] && ( null === $ends || $row['ends_on'] < $ends ) ) {
-			return array(
-				'action' => 'stop',
-				'from'   => $this->day_after( $row['ends_on'] ),
-			);
 		}
 
 		return array(
 			'action' => 'change',
 			'from'   => $from->format( Rule::DATE_FORMAT ),
-			'rows'   => $this->with_scheduled( $row, $scheduled ),
+			'rows'   => $this->with_scheduled( $row, $scheduled, $from ),
 		);
 	}
 
@@ -497,11 +605,13 @@ final class Repeat_Field {
 	 *
 	 * @param array<string, mixed> $row       The new rule's row.
 	 * @param Rule|null            $scheduled The scheduled change to keep, if any.
+	 * @param DateTimeImmutable    $from      The change date.
 	 *
 	 * @return array<int, array<string, mixed>> The rows.
 	 */
-	protected function with_scheduled( array $row, ?Rule $scheduled ): array {
-		if ( null === $scheduled ) {
+	protected function with_scheduled( array $row, ?Rule $scheduled, DateTimeImmutable $from ): array {
+		// A scheduled change that starts before the change date is ended there with the current rule.
+		if ( null === $scheduled || $scheduled->starts_on < $from ) {
 			return array( $row );
 		}
 
@@ -617,10 +727,10 @@ final class Repeat_Field {
 		$rules = ( new Event( $post_id ) )->rules();
 
 		return match ( $plan['action'] ) {
-			'none'   => true,
+			'none'   => $this->keep_saved_dates( $rules ),
 			'stop'   => $rules->stop( $plan['from'] ),
 			'change' => $rules->change_from( $plan['from'], $plan['rows'] ),
-			default  => $rules->replace( $plan['rows'] ),
+			default  => $rules->replace( $plan['rows'], (bool) ( $plan['before_publish'] ?? false ) ),
 		};
 	}
 
@@ -865,9 +975,50 @@ final class Repeat_Field {
 	 * @return bool True for a started, published event.
 	 */
 	protected function has_started( int $post_id ): bool {
+		$event = new Event( $post_id );
+
 		return $post_id
 			&& in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true )
-			&& ( new Event( $post_id ) )->has_event_started();
+			&& ( $event->has_event_started() || $this->rules_started( $event ) );
+	}
+
+	/**
+	 * Whether an event's rules have a date before today, whatever its saved dates say.
+	 *
+	 * The saved dates follow the rules, but a request can send others, so the
+	 * rules decide whether a series has a past to keep.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 *
+	 * @return bool True if a rule starts before today in the event's timezone.
+	 */
+	protected function rules_started( Event $event ): bool {
+		$today = $this->today( $this->event_timezone( $event ) );
+
+		foreach ( $event->rules()->all() as $rule ) {
+			if ( $rule->starts_on < $today ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Keep a no-change save's saved dates on the series' first date.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rules $rules The event's rules.
+	 *
+	 * @return bool True.
+	 */
+	protected function keep_saved_dates( Rules $rules ): bool {
+		$rules->keep_saved_dates();
+
+		return true;
 	}
 
 	/**
