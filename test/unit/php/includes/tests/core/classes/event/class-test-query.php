@@ -4407,6 +4407,78 @@ class Test_Query extends Base {
 	}
 
 	/**
+	 * A list type other than upcoming or past adds no date condition, with or without the index.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_sql
+	 *
+	 * @return void
+	 */
+	public function test_unsupported_list_type_adds_no_date_condition(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$pieces = array(
+			'join'    => '',
+			'where'   => ' AND 1=1',
+			'orderby' => '',
+			'fields'  => 'wp_posts.ID',
+			'groupby' => '',
+		);
+		$query  = new WP_Query();
+
+		// A query for IDs lists each event once, so the index would filter it.
+		$query->set( 'fields', 'ids' );
+
+		$result = Query::get_instance()->adjust_event_sql( $pieces, 'invalid', 'DESC', 'datetime', true, $query );
+
+		$this->assertSame( ' AND 1=1', $result['where'] );
+	}
+
+	/**
+	 * Asking for each date lists a repeating event once per date even without a date filter.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_explicit_occurrences_without_a_date_filter(): void {
+		$series = $this->running_event( 14 );
+		$list   = static fn( bool $per_date ): array => ( new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $series ),
+				'posts_per_page'         => -1,
+				Query::OCCURRENCES_PARAM => $per_date,
+			)
+		) )->posts;
+
+		$dates = array_map(
+			static fn( \WP_Post $post ): string => (string) $post->gatherpress_occurrence_recurrence_id,
+			$list( true )
+		);
+
+		$this->assertGreaterThan( 50, count( $dates ), 'A row per date, past and ahead.' );
+		$this->assertSame( count( $dates ), count( array_unique( $dates ) ), 'Each date once.' );
+		$this->assertCount( 1, $list( false ), 'Once per event when turned off.' );
+
+		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$this->assertCount(
+			1,
+			( new WP_Query(
+				array(
+					'post_type'              => 'page',
+					'post__in'               => array( $page ),
+					Query::OCCURRENCES_PARAM => true,
+				)
+			) )->posts,
+			'Other post types are left alone.'
+		);
+	}
+
+	/**
 	 * A per-date list breaks ties on the event and key, and a grouped one groups by the whole key.
 	 *
 	 * @since TBD
