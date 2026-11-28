@@ -51,6 +51,7 @@ import { __mockState as mockInteractivityState } from '@wordpress/interactivity'
 import {
 	activateOnSpace,
 	manageFocusTrap,
+	postKey,
 	sendRsvpApiRequest,
 	getNonce,
 	setupCloseHandlers,
@@ -161,6 +162,19 @@ describe( 'sendRsvpApiRequest', () => {
 		expect( first.save_page ).not.toBe( '' );
 		expect( second.save_page ).toBe( first.save_page );
 		expect( second.save_order ).toBe( first.save_order + 1 );
+	} );
+
+	it( 'keeps a repeating event\'s response under its date\'s key', async () => {
+		rsvpPayload = { success: true, status: 'attending', guests: 0, anonymous: false };
+
+		await sendRsvpApiRequest(
+			123,
+			{ status: 'attending', guests: 0, anonymous: false, recurrenceId: '20990112T190000' },
+			state,
+		);
+
+		expect( state.posts[ '123:20990112T190000' ].currentUser.status ).toBe( 'attending' );
+		expect( state.posts[ 123 ] ).toEqual( {} );
 	} );
 
 	it( 'sends the date of a repeating event, and leaves it out otherwise', async () => {
@@ -716,5 +730,14 @@ describe( 'manageFocusTrap', () => {
 		expect( document.activeElement ).toBe( last );
 
 		delete HTMLElement.prototype.offsetParent;
+	} );
+} );
+
+describe( 'postKey', () => {
+	it( 'is the post ID, with the date for a repeating event', () => {
+		expect( postKey( { postId: 7 } ) ).toBe( 7 );
+		expect( postKey( { postId: 7, recurrenceId: '20990112T190000' } ) ).toBe( '7:20990112T190000' );
+		expect( postKey( {} ) ).toBe( 0 );
+		expect( postKey( undefined ) ).toBe( 0 );
 	} );
 } );

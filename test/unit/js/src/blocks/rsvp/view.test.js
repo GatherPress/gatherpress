@@ -209,6 +209,19 @@ describe( 'rsvp updateRsvp post-success modal switch', () => {
 		expect( body.recurrence_id ).toBe( '20990112T190000' );
 	} );
 
+	it( 'keeps each date of a repeating event in its own state', async () => {
+		setupDom( true );
+		getContext.mockReturnValue( { postId: 123, recurrenceId: '20990112T190000' } );
+
+		actions.updateRsvp( { preventDefault: jest.fn() } );
+
+		await waitFor( () => expect( actions.closeModal ).toHaveBeenCalled() );
+
+		expect( state.posts[ '123:20990112T190000' ].currentUser.status ).toBe( 'attending' );
+		expect( state.posts[ '123:20990119T190000' ] ).toBeUndefined();
+		expect( state.posts[ 123 ] ).toBeUndefined();
+	} );
+
 	it( 'fully closes the modal instead of throwing when the attending markup is missing (#1719)', async () => {
 		const { trigger } = setupDom( false );
 
