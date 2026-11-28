@@ -40,6 +40,7 @@ class Test_Occurrence_Index extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) );
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Index::STALE_OPTION );
 		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
 	}
 
@@ -822,6 +823,126 @@ class Test_Occurrence_Index extends Base {
 
 		$this->assertSame( array( '20261218T200000' ), $this->keys( $post_id ) );
 		$this->assertFalse( $index->is_ready() );
+	}
+
+	/**
+	 * A failed write marks the index unready and stale, so queries stop using it and it's built again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rebuild
+	 * @covers ::delete
+	 * @covers ::extend
+	 * @covers ::invalidate
+	 *
+	 * @return void
+	 */
+	public function test_failed_writes_invalidate(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event( 'publish' );
+
+		$weekly = array( $this->row( array( 'starts_on' => $this->soon( 1 )->format( 'Y-m-d' ) ) ) );
+
+		( new Event( $series ) )->rules()->replace( $weekly );
+
+		$table = '`' . Occurrence_Index::table() . '`';
+		$cases = array(
+			'rebuild' => array( 'DELETE FROM ' . $table, fn() => $index->rebuild( $series ) ),
+			'delete'  => array( 'DELETE FROM ' . $table, fn() => $index->delete( $series ) ),
+			'extend'  => array( 'INSERT IGNORE INTO ' . $table, array( $index, 'extend' ) ),
+		);
+
+		foreach ( $cases as $name => $case ) {
+			update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+			delete_option( Occurrence_Index::STALE_OPTION );
+			$this->while_broken( $case[0], $case[1] );
+
+			$this->assertFalse( $index->is_ready(), $name . ' failing marks the index unready.' );
+			$this->assertNotFalse( get_option( Occurrence_Index::STALE_OPTION ), $name . ' failing marks it stale.' );
+		}
+
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Index::STALE_OPTION );
+		$index->extend();
+		$index->delete( $series );
+
+		$this->assertTrue( $index->is_ready(), 'Writes that work leave it ready.' );
+	}
+
+	/**
+	 * A build starts from an empty index, so rows from before it don't survive.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 * @covers ::clear
+	 *
+	 * @return void
+	 */
+	public function test_build_starts_empty(): void {
+		global $wpdb;
+
+		$index = Occurrence_Index::get_instance();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert(
+			Occurrence_Index::table(),
+			array(
+				'post_id'            => 999999,
+				'recurrence_id'      => '20261211T200000',
+				'datetime_start'     => '2026-12-11 20:00:00',
+				'datetime_start_gmt' => '2026-12-12 01:00:00',
+				'datetime_end'       => '2026-12-11 22:00:00',
+				'datetime_end_gmt'   => '2026-12-12 03:00:00',
+				'timezone'           => 'America/New_York',
+			)
+		);
+		$index->invalidate();
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		$index->maybe_install();
+
+		$this->assertTrue( $index->is_ready() );
+		$this->assertSame( array(), $this->rows( 999999 ), 'A stale row is gone.' );
+		$this->assertFalse( get_option( Occurrence_Index::STALE_OPTION ), 'The build cleared the stale flag.' );
+	}
+
+	/**
+	 * A build doesn't publish when a write fails elsewhere while it runs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 * @covers ::went_stale
+	 *
+	 * @return void
+	 */
+	public function test_build_not_published_when_stale_meanwhile(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event();
+
+		( new Event( $series ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-05' ) ) ) );
+
+		// As if another request's write failed during the rule pass.
+		$fail_elsewhere = static function ( array $occurrences ): array {
+			update_option( Occurrence_Index::STALE_OPTION, (string) time(), false );
+
+			return $occurrences;
+		};
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		add_filter( 'gatherpress_event_occurrences', $fail_elsewhere );
+		$index->maybe_install();
+		remove_filter( 'gatherpress_event_occurrences', $fail_elsewhere );
+
+		$this->assertFalse( $index->is_ready() );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'went_stale' ) );
+		delete_option( Occurrence_Index::STALE_OPTION );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'went_stale' ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'clear' ) );
+		$clear = fn() => Utility::invoke_hidden_method( $index, 'clear' );
+
+		$this->assertFalse( $this->while_broken( 'DELETE FROM', $clear ) );
 	}
 
 	/**
