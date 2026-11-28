@@ -81,6 +81,20 @@ const weekdayInitial = ( code ) => {
 };
 
 /**
+ * A weekday's initial, drawn as a button's icon so core sizes and centers it.
+ *
+ * Core clones an icon element with size props, which this ignores.
+ *
+ * @since TBD
+ *
+ * @param {Object} props      Component props.
+ * @param {string} props.code A weekday code.
+ *
+ * @return {JSX.Element} The initial.
+ */
+const WeekdayInitial = ( { code } ) => <span aria-hidden="true">{ weekdayInitial( code ) }</span>;
+
+/**
  * The unit an interval counts in, shown after its number.
  *
  * @since TBD
@@ -345,7 +359,8 @@ const RepeatSchedule = () => {
 											size="compact"
 											variant={ isOn ? 'primary' : 'secondary' }
 											isPressed={ isOn }
-											aria-label={ weekdayName( code ) }
+											icon={ <WeekdayInitial code={ code } /> }
+											label={ weekdayName( code ) }
 											onClick={ () => {
 												// The last day chosen stays chosen.
 												if ( isOn && 1 === pattern.weekdays.length ) {
@@ -358,9 +373,7 @@ const RepeatSchedule = () => {
 													),
 												} );
 											} }
-										>
-											{ weekdayInitial( code ) }
-										</Button>
+										/>
 									);
 								} ) }
 							</HStack>
