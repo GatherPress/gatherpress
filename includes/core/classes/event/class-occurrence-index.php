@@ -200,6 +200,8 @@ final class Occurrence_Index {
 		$this->building = true;
 
 		try {
+			// Unready for the whole build, so a build that stops leaves nothing to skip the retry.
+			delete_option( self::SCHEMA_OPTION );
 			delete_option( self::STALE_OPTION );
 			$this->create_table();
 
