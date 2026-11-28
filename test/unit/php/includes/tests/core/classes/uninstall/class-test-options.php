@@ -175,10 +175,14 @@ class Test_Options extends Base {
 
 		update_option( Scheduler::OPTION_NAME, array( 'gatherpress_event' => array( 1 ) ) );
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		update_option( Occurrence_Index::LOCK_OPTION, '1', false );
+		update_option( Occurrence_Index::STALE_OPTION, '1', false );
 
 		( new Options() )->run();
 
 		$this->assertFalse( get_option( Occurrence_Index::SCHEMA_OPTION ), 'The date index schema option is removed.' );
+		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'The date index lock is removed.' );
+		$this->assertFalse( get_option( Occurrence_Index::STALE_OPTION ), 'The date index stale flag is removed.' );
 
 		$this->assertFalse(
 			get_option( Scheduler::OPTION_NAME ),
