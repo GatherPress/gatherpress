@@ -41,8 +41,9 @@ jest.mock( '@wordpress/components', () => {
 				{ help }
 			</div>
 		),
-		Button: ( { children, onClick, isPressed, 'aria-label': label } ) => (
-			<button type="button" aria-label={ label } aria-pressed={ isPressed } onClick={ onClick }>
+		Button: ( { children, icon, label, onClick, isPressed, 'aria-label': ariaLabel } ) => (
+			<button type="button" aria-label={ label ?? ariaLabel } aria-pressed={ isPressed } onClick={ onClick }>
+				{ icon }
 				{ children }
 			</button>
 		),
@@ -214,6 +215,7 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( screen.getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'Monday' } ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( screen.getByRole( 'button', { name: 'Monday' } ) ).toHaveTextContent( 'M' );
 		expect( screen.getByText( 'Choose at least one day.' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'week' ) ).toBeInTheDocument();
 
