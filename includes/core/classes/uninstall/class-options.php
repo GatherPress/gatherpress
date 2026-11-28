@@ -58,6 +58,7 @@ final class Options extends Base {
 	 * Remove the per-site options.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Removes the date index's options.
 	 *
 	 * @return void
 	 */
@@ -67,6 +68,8 @@ final class Options extends Base {
 		delete_option( Cache::LAST_MODIFIED_OPTION );
 		delete_option( Scheduler::OPTION_NAME );
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		delete_option( Occurrence_Index::STALE_OPTION );
 	}
 
 	/**
