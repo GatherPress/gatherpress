@@ -713,6 +713,115 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
+	 * Long occurrences that overlap more than the cap still index every start, with none skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::insert
+	 * @covers ::next_cursor
+	 *
+	 * @return void
+	 */
+	public function test_long_overlapping_occurrences(): void {
+		$index   = Occurrence_Index::get_instance();
+		$post_id = $this->event();
+		$times   = array();
+
+		for ( $minutes = 0; $minutes < 1440; $minutes += 30 ) {
+			$times[] = sprintf( '%02d:%02d', intdiv( $minutes, 60 ), $minutes % 60 );
+		}
+
+		$one_month = static fn(): int => 1;
+
+		add_filter( 'gatherpress_occurrence_index_horizon', $one_month );
+
+		// 30-day occurrences, 48 a day, so about 1,440 overlap any moment.
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => $this->soon( 1 )->format( 'Y-m-d' ),
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => $times,
+						'duration'  => 30 * 1440,
+						'timezone'  => 'UTC',
+					)
+				),
+			)
+		);
+
+		$horizon = $index->horizon();
+
+		remove_filter( 'gatherpress_occurrence_index_horizon', $one_month );
+
+		$starts = array_map(
+			static fn( array $row ): int => strtotime( $row['datetime_start_gmt'] . ' UTC' ),
+			$this->rows( $post_id )
+		);
+		$gap    = static fn( int $a, int $b ): int => $b - $a;
+		$gaps   = array_unique( array_map( $gap, array_slice( $starts, 0, -1 ), array_slice( $starts, 1 ) ) );
+
+		$this->assertSame( array( 1800 ), array_values( $gaps ), 'Every half hour, with none skipped.' );
+		$this->assertGreaterThanOrEqual( $horizon->getTimestamp() - 1800, end( $starts ), 'Up to the horizon.' );
+	}
+
+	/**
+	 * A failed rule pass leaves the index unready, like a failed copy.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 * @covers ::expand_repeating
+	 *
+	 * @return void
+	 */
+	public function test_install_after_a_failed_rule_pass(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event();
+
+		( new Event( $series ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-05' ) ) ) );
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		$this->while_broken( 'VALUES (' . $series . ',', array( $index, 'maybe_install' ) );
+
+		$this->assertFalse( $index->is_ready() );
+		$this->assertNotFalse( get_option( Occurrence_Index::LOCK_OPTION ) );
+	}
+
+	/**
+	 * An event saved while another request builds the index keeps its rows current.
+	 *
+	 * Before any build, nothing is written.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rebuild
+	 * @covers ::rebuild_rows
+	 * @covers ::is_writable
+	 *
+	 * @return void
+	 */
+	public function test_rebuild_during_another_build(): void {
+		$index   = Occurrence_Index::get_instance();
+		$post_id = $this->event( 'publish' );
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		$this->save_dates( $post_id, '2026-12-11 20:00:00', '2026-12-11 22:00:00' );
+
+		$this->assertSame( array(), $this->rows( $post_id ), 'No build, no rows.' );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'rebuild_rows', array( $post_id ) ) );
+
+		// Another request holds the build lock.
+		add_option( Occurrence_Index::LOCK_OPTION, (string) time(), '', false );
+		$this->save_dates( $post_id, '2026-12-18 20:00:00', '2026-12-18 22:00:00' );
+
+		$this->assertSame( array( '20261218T200000' ), $this->keys( $post_id ) );
+		$this->assertFalse( $index->is_ready() );
+	}
+
+	/**
 	 * A failed copy leaves the index unready and keeps the lock, so the next try waits out the timeout.
 	 *
 	 * @since TBD
@@ -750,6 +859,8 @@ class Test_Occurrence_Index extends Base {
 	 * @covers ::copy_events
 	 * @covers ::expand_repeating
 	 * @covers ::rebuild_from
+	 * @covers ::rebuild_rows
+	 * @covers ::delete_rows
 	 * @covers ::insert
 	 * @covers ::insert_rows
 	 * @covers ::next_cursor
@@ -768,6 +879,9 @@ class Test_Occurrence_Index extends Base {
 		delete_option( Occurrence_Index::LOCK_OPTION );
 
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'copy_events' ), 'Nothing to copy is still a copy.' );
+		$copy = fn() => Utility::invoke_hidden_method( $index, 'copy_events' );
+
+		$this->assertFalse( $this->while_broken( 'SELECT e.post_id', $copy ), 'A failed copy.' );
 
 		$draft  = $this->event();
 		$series = $this->event( 'publish' );
@@ -796,7 +910,7 @@ class Test_Occurrence_Index extends Base {
 			'From today once indexed ahead.'
 		);
 
-		Utility::invoke_hidden_method( $index, 'insert_rows', array( array() ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'insert_rows', array( array() ) ) );
 		$utc   = Utility::invoke_hidden_method( $index, 'utc', array( '2026-12-01 10:00:00' ) );
 		$later = $utc->modify( '+1 day' );
 
@@ -824,9 +938,47 @@ class Test_Occurrence_Index extends Base {
 		);
 
 		$index->delete( $series );
-		Utility::invoke_hidden_method( $index, 'insert', array( $event, $this->soon( 1 ), $this->soon( 9 ) ) );
-
+		$this->assertTrue(
+			Utility::invoke_hidden_method( $index, 'insert', array( $event, $this->soon( 1 ), $this->soon( 9 ) ) )
+		);
 		$this->assertCount( 2, $this->keys( $series ), 'Two weekly dates in eight days.' );
+
+		$index->delete( $series );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'insert_rows', array( array( $first ) ) ) );
+		$this->assertSame( array( $first->recurrence_id ), $this->keys( $series ), 'One row written.' );
+
+		$insert_rows = fn() => Utility::invoke_hidden_method( $index, 'insert_rows', array( array( $first ) ) );
+		$delete_rows = fn() => Utility::invoke_hidden_method( $index, 'delete_rows', array( $series ) );
+		$rebuild     = fn() => Utility::invoke_hidden_method( $index, 'rebuild_rows', array( $series ) );
+
+		$this->assertFalse( $this->while_broken( 'INSERT IGNORE INTO', $insert_rows ), 'A failed insert.' );
+		$this->assertFalse( $this->while_broken( 'DELETE FROM', $delete_rows ), 'A failed delete.' );
+		$this->assertFalse( $this->while_broken( 'DELETE FROM', $rebuild ), 'A rebuild whose delete failed.' );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'delete_rows', array( $series ) ) );
+	}
+
+	/**
+	 * Run a callback while queries containing some text fail.
+	 *
+	 * @since TBD
+	 *
+	 * @param string   $needle   Text in the queries to break.
+	 * @param callable $callback The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	protected function while_broken( string $needle, callable $callback ): mixed {
+		global $wpdb;
+
+		$break      = static fn( string $query ): string => str_contains( $query, $needle ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+		$result = $callback();
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+
+		return $result;
 	}
 
 	/**
