@@ -278,10 +278,67 @@ final class Rule {
 		string $status,
 		int $limit = PHP_INT_MAX
 	): array {
+		return $this->collect( $from, $to, $post_id, $status, $limit, true );
+	}
+
+	/**
+	 * The occurrences that start in a range, in start order.
+	 *
+	 * Unlike `occurrences()`, one that started earlier and still runs isn't
+	 * included, so a caller paging by start always moves forward.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeInterface $from    Start of the range.
+	 * @param DateTimeInterface $to      End of the range, exclusive.
+	 * @param int               $post_id The event post ID.
+	 * @param string            $status  The event status slug each occurrence takes.
+	 * @param int               $limit   The most occurrences to return, earliest first.
+	 *
+	 * @return Occurrence[] The occurrences.
+	 *
+	 * @throws Exception If a date cannot be built.
+	 */
+	public function starting(
+		DateTimeInterface $from,
+		DateTimeInterface $to,
+		int $post_id,
+		string $status,
+		int $limit = PHP_INT_MAX
+	): array {
+		return $this->collect( $from, $to, $post_id, $status, $limit, false );
+	}
+
+	/**
+	 * The occurrences in a range, by overlap or by start, in start order.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeInterface $from        Start of the range.
+	 * @param DateTimeInterface $to          End of the range, exclusive.
+	 * @param int               $post_id     The event post ID.
+	 * @param string            $status      The event status slug each occurrence takes.
+	 * @param int               $limit       The most occurrences to return, earliest first.
+	 * @param bool              $overlapping True for those that overlap the range, false for those that start in it.
+	 *
+	 * @return Occurrence[] The occurrences.
+	 *
+	 * @throws Exception If a date cannot be built.
+	 */
+	protected function collect(
+		DateTimeInterface $from,
+		DateTimeInterface $to,
+		int $post_id,
+		string $status,
+		int $limit,
+		bool $overlapping
+	): array {
 		$occurrences = array();
 		$last        = $this->local_date( $to );
 		// An occurrence that started before the range can still overlap it.
-		$first = $this->local_date( $from )->modify( sprintf( '-%d days', $this->lookback_days() ) );
+		$first = $overlapping
+			? $this->local_date( $from )->modify( sprintf( '-%d days', $this->lookback_days() ) )
+			: $this->local_date( $from );
 
 		foreach ( $this->dates_from( $first ) as $date ) {
 			if ( $date > $last ) {
@@ -290,9 +347,10 @@ final class Rule {
 
 			foreach ( $this->occurrences_on( $date, $post_id, $status ) as $occurrence ) {
 				// A day a timezone skipped, such as Samoa's 2011-12-30, lands on the next one.
-				$id = $occurrence->recurrence_id . '|' . $occurrence->start->getTimestamp();
+				$id      = $occurrence->recurrence_id . '|' . $occurrence->start->getTimestamp();
+				$reaches = $overlapping ? $occurrence->end >= $from : $occurrence->start >= $from;
 
-				if ( $occurrence->start < $to && $occurrence->end >= $from ) {
+				if ( $occurrence->start < $to && $reaches ) {
 					$occurrences[ $id ] = $occurrence;
 				}
 			}
