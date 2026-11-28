@@ -13,6 +13,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rule;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP_Error;
 
 /**
@@ -887,5 +888,53 @@ class Test_Rules extends Base {
 		remove_filter( 'add_post_metadata', $no_add, 11 );
 
 		$this->assertSame( 'gatherpress_rules_lost', $result->get_error_code() );
+	}
+
+	/**
+	 * The locked writes, the first-publish flag, saved-date upkeep and the seed check.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::locked
+	 * @covers ::replace_rows
+	 * @covers ::keep_saved_dates
+	 * @covers ::seed_error
+	 *
+	 * @return void
+	 */
+	public function test_locked_writes_and_helpers(): void {
+		$post_id = $this->event( 'publish' );
+		$rules   = ( new Event( $post_id ) )->rules();
+		$past    = $this->row( array( 'starts_on' => '2020-01-10' ) );
+
+		$this->save_dates( $post_id, '2020-01-10 20:00:00', '2020-01-10 22:00:00' );
+
+		$this->assertNull( $rules->seed_error(), 'A whole-minute saved date can be a rule.' );
+		$this->assertInstanceOf(
+			WP_Error::class,
+			Utility::invoke_hidden_method( $rules, 'replace_rows', array( array( $past ), false ) ),
+			'A published event with past dates is refused.'
+		);
+		$this->assertTrue(
+			Utility::invoke_hidden_method( $rules, 'replace_rows', array( array( $past ), true ) ),
+			'Unless the caller decided before publishing.'
+		);
+		$wrote = static fn(): bool => true;
+
+		$this->assertTrue( Utility::invoke_hidden_method( $rules, 'locked', array( $wrote ) ), 'Runs the write.' );
+
+		$this->save_dates( $post_id, '2030-01-10 20:00:00', '2030-01-10 22:00:00' );
+		$rules->keep_saved_dates();
+
+		$this->assertSame( '2020-01-10 20:00:00', $this->saved( $post_id )[0], 'Back on the series start.' );
+		$this->assertNull( $rules->seed_error(), 'An event with rules needs no seed.' );
+
+		$one_off = $this->event( 'publish' );
+
+		$this->save_dates( $one_off, '2020-01-10 20:00:30', '2020-01-10 22:00:00' );
+		( new Event( $one_off ) )->rules()->keep_saved_dates();
+
+		$this->assertSame( '2020-01-10 20:00:30', $this->saved( $one_off )[0], 'Without rules, the saved dates stay.' );
+		$this->assertInstanceOf( WP_Error::class, ( new Event( $one_off ) )->rules()->seed_error(), 'Seconds.' );
 	}
 }
