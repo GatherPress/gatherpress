@@ -85,6 +85,32 @@ final class Current_Occurrence {
 	}
 
 	/**
+	 * Set or clear an event's current date, returning the one set before.
+	 *
+	 * For something that renders an event inside something else that may
+	 * have set its date, such as a calendar inside an entry template: put the
+	 * returned date back afterwards with another call.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                        $post_id    The event's post ID.
+	 * @param array<string, string>|null $occurrence The date, keyed by `FIELDS`, or null to clear it.
+	 *
+	 * @return array<string, string>|null The date set before, or null if none was.
+	 */
+	public function replace( int $post_id, ?array $occurrence ): ?array {
+		$previous = $this->current[ $post_id ] ?? null;
+
+		if ( null === $occurrence ) {
+			unset( $this->current[ $post_id ] );
+		} else {
+			$this->current[ $post_id ] = $occurrence;
+		}
+
+		return $previous;
+	}
+
+	/**
 	 * Clear an event's current date.
 	 *
 	 * @since TBD

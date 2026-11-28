@@ -379,13 +379,19 @@ class Test_Query_Builder extends Base {
 		$range   = Date_Range::from_attributes( array( 'selectedDate' => $month->format( 'Y-m-d' ) ) );
 		$block   = $this->get_block( array( 'postType' => Event::POST_TYPE ) );
 		$entries = ( new Query_Builder( $block, $range ) )->get_entries();
-		$days    = array_unique(
-			array_map(
-				static fn( array $entry ): string => substr( $entry['occurrence']['datetime_start'], 0, 10 ),
-				array_filter( $entries, static fn( array $entry ): bool => $post_id === $entry['post_id'] )
-			)
+		$days    = array_map(
+			static fn( array $entry ): string => substr( $entry['occurrence']['datetime_start'], 0, 10 ),
+			array_values( array_filter( $entries, static fn( array $entry ): bool => $post_id === $entry['post_id'] ) )
 		);
+		$first   = max( $range->start, new \DateTimeImmutable( 'tomorrow', new \DateTimeZone( 'UTC' ) ) );
+		$expect  = array();
 
-		$this->assertGreaterThanOrEqual( 28, count( $days ), 'A daily event fills the month, a row per day.' );
+		for ( $day = $first->setTime( 0, 0 ); $day <= $range->end; $day = $day->modify( '+1 day' ) ) {
+			$expect[] = $day->format( 'Y-m-d' );
+		}
+
+		sort( $days );
+
+		$this->assertSame( $expect, $days, 'A daily event fills the range, one row per day.' );
 	}
 }
