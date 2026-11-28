@@ -46,23 +46,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: latest
-          coverage: none
-          tools: wp-cli
-
-      - name: Install dist-archive-command
-        run: |
-          # shivammathur/setup-php stores a GitHub OAuth token in Composer's
-          # global auth config; wp-cli's bundled Composer rejects its format
-          # ("invalid characters"), breaking this install. dist-archive-command
-          # is public, so drop the token and install unauthenticated.
-          composer config --global --unset github-oauth.github.com 2>/dev/null || true
-          rm -f "$HOME/.config/composer/auth.json" "$HOME/.composer/auth.json" "$HOME/.wp-cli/packages/auth.json" 2>/dev/null || true
-          wp package install wp-cli/dist-archive-command:^2
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -77,21 +60,20 @@ jobs:
         run: npm ci
 
       - name: Build plugin
-        # - [Incorrect version number used when creating zip archive · Issue #92 · wp-cli/dist-archive-command](https://github.com/wp-cli/dist-archive-command/issues/92)
-        run: |
-          npm run build
-          wp dist-archive . ./${{ github.event.repository.name }}.zip
+        run: npm run build
 
-      # dist-archive is kept as the single source of truth for what ships
-      # (.distignore), but its zip is re-extracted so the *artifact itself*
-      # is the one and only zip: downloading it yields
-      # `gatherpress-pr-<number>.zip`, which unzips straight to a
-      # `gatherpress/` directory. Without this, GitHub wraps the uploaded
-      # files in an artifact zip and users get a zip inside a zip.
+      # The plugin directory is copied the way the WordPress.org deploy copies
+      # it (10up/action-wordpress-plugin-deploy runs rsync with .distignore),
+      # so .distignore stays the one list of what ships. Copying needs nothing
+      # from the network, where installing wp-cli and dist-archive-command
+      # from GitHub anonymously hit its rate limit (#2703). The directory is
+      # uploaded as is so the artifact itself is the one and only zip:
+      # downloading it yields `gatherpress-pr-<number>.zip`, which unzips
+      # straight to a `gatherpress/` directory.
       - name: Stage plugin directory for artifact
         run: |
-          mkdir staging
-          unzip -q ./${{ github.event.repository.name }}.zip -d staging
+          mkdir -p "$RUNNER_TEMP/staging/${{ github.event.repository.name }}"
+          rsync -rc --exclude-from=.distignore ./ "$RUNNER_TEMP/staging/${{ github.event.repository.name }}/"
 
       # The PR number is encoded in the artifact name (instead of a
       # pr-number.txt payload file) so the downstream `Playground Preview
@@ -101,4 +83,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ github.event.repository.name }}-pr-${{ github.event.pull_request.number }}
-          path: staging
+          path: ${{ runner.temp }}/staging
