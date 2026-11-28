@@ -618,6 +618,7 @@ final class Query {
 	 * @see https://developer.wordpress.org/reference/hooks/posts_where/
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Filters a list of each event once by its dates in the date index.
 	 *
 	 * @param array<string, string> $pieces    An array of query pieces, including join, where, orderby,
 	 *                                         and more.
@@ -712,7 +713,8 @@ final class Query {
 		$current = gmdate( Event::DATETIME_FORMAT, time() );
 		$column  = $this->get_datetime_comparison_column( $type, $inclusive );
 
-		if ( $this->lists_once_by_index( $query ) ) {
+		// Only upcoming and past have a date condition; any other type adds none, as below.
+		if ( in_array( $type, array( 'upcoming', 'past' ), true ) && $this->lists_once_by_index( $query ) ) {
 			return $this->filter_by_index( $pieces, $type, $column, $current, $order );
 		}
 
@@ -754,6 +756,14 @@ final class Query {
 		$events = esc_sql( Event::table() );
 
 		$joined = str_contains( (string) ( $pieces['join'] ?? '' ), $events );
+
+		// Asking for each date lists them even without a date filter, which is what joins the events table.
+		$asked = true === $query->get( self::OCCURRENCES_PARAM );
+
+		if ( ! $joined && $asked && $this->queries_event_post_types_only( $query ) ) {
+			$pieces = $this->ensure_events_join( $pieces );
+			$joined = true;
+		}
 
 		if ( ! $joined || ! $this->uses_occurrence_index( $query ) ) {
 			return $pieces;
