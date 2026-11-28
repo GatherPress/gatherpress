@@ -252,14 +252,16 @@ Reading it describes the schedule as one pattern:
 
 Each pattern has `starts_on`, `ends_on`, `frequency`, `interval`, `weekdays`, `month_day`, `ordinal_weekday`, `times`, `duration`, `is_all_day` and `timezone`. A password-protected event hides it like its dates.
 
-Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": null }`. A bare `null` is rejected; `{ "pattern": null }` stops the event repeating. A pattern has `frequency`, and optionally `interval`, `weekdays`, `month_day` or `ordinal_weekday`, `ends_on`, `times` and `duration`. The time of day and length default to the event's dates in the same request.
+Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": null }`. A bare `null` is rejected; `{ "pattern": null }` stops the event repeating. A pattern has `frequency`, and optionally `interval`, `weekdays`, `month_day` or `ordinal_weekday`, `ends_on`, `times` and `duration`. When a schedule is created or replaced, the rule always takes its time of day and length from the event's dates (`meta.gatherpress_datetime`, in the same request or saved), and `times` and `duration` are ignored, so send the dates to set them. `times` and `duration` only override the event's dates in a change to a started event. A value without a `pattern` key is refused.
 
 - An event that wasn't both published and started before the request gets its rules replaced, starting on its start date, so a first publish keeps the dates entered.
 - A published event that has started changes from `from`, tomorrow in its timezone by default. A new weekly or monthly pattern must name its days, and a yearly one keeps the series' anniversary. The new rule starts on its first matching date on or after `from`, so every other Thursday from a Saturday starts on the next Thursday.
 - A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
 - A scheduled change is kept through an edit to the current pattern, unless `scheduled` is null.
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
-- Two saves at once write in turn, and the later one wins.
+- Two saves at once write in turn, holding a lock on the event's rules, and the later one wins.
+- A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
+- Publishing a draft whose saved start has passed replaces its rules as a draft would, since the decision is made before the save publishes it.
 
 The save is checked on `rest_pre_insert_{post_type}`, before anything is saved, so a schedule that can't be written fails the request with `gatherpress_invalid_repeat` and leaves the post as it was. Autosaves don't carry the field, and rules aren't revisioned, so a preview or a restored revision doesn't change the schedule.
 
