@@ -946,6 +946,46 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
+	 * A write that fails just before a build publishes still leaves the index unready.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_ready
+	 * @covers ::maybe_install
+	 * @covers ::invalidate
+	 *
+	 * @return void
+	 */
+	public function test_failed_write_racing_the_publish(): void {
+		$index = Occurrence_Index::get_instance();
+
+		// As if another request's write failed after the build's last check, just before it publishes.
+		$fail_first = static function ( mixed $value ) use ( $index ): mixed {
+			$index->invalidate();
+
+			return $value;
+		};
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		add_filter( 'pre_update_option_' . Occurrence_Index::SCHEMA_OPTION, $fail_first );
+		$index->maybe_install();
+		remove_filter( 'pre_update_option_' . Occurrence_Index::SCHEMA_OPTION, $fail_first );
+
+		$this->assertSame(
+			Occurrence_Index::SCHEMA_VERSION,
+			get_option( Occurrence_Index::SCHEMA_OPTION ),
+			'The build published.'
+		);
+		$this->assertFalse( $index->is_ready(), 'The stale flag keeps it unready.' );
+
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		$index->maybe_install();
+
+		$this->assertTrue( $index->is_ready(), 'The next build clears the flag and publishes.' );
+	}
+
+	/**
 	 * A failed copy leaves the index unready and keeps the lock, so the next try waits out the timeout.
 	 *
 	 * @since TBD
