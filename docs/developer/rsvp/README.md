@@ -69,6 +69,8 @@ An RSVP to a repeating event is for one of its dates, so someone can attend one 
 - **Querying.** Add `gatherpress_recurrence_id` to an RSVP query on one event (`post_id`) to narrow it to that date. Without it, a query returns every date's RSVPs.
 - **REST and forms.** The `rsvp`, `rsvp-form`, `rsvp-status-html` and `rsvp-responses` endpoints, and the RSVP form posted through `wp-comments-post.php`, take a `recurrence_id`. A date the event doesn't have is refused. The RSVP blocks carry the date they show as `recurrenceId` in their interactivity context and as a hidden field in their forms.
 - **Integrations.** A new RSVP's row is written straight after its comment, before its status term, so a `set_object_terms` callback can read the date with `Occurrence_Link::date_of( $comment_id )`.
+- **Emails.** Reminders go out before each date to that date's attendees, with what was sent recorded per date in `gatherpress_event_reminder_sent_dates`. Waiting-list promotion and RSVP confirmation emails show the RSVP's date and link to its page. An email to attendees (`/event/email`) takes a `recurrence_id` for one date; without one it reaches every date's RSVPs, one email per person. `Occurrence_Link::with_date()` runs code, such as composing an email, with a date shown.
+- **Admin.** The RSVPs screen has an Event date column, and once it's filtered to a repeating event, a date filter (`recurrence_id`) that narrows the list and its counts.
 
 The table has the same name and schema as the one the Recurring Events plugin on events.wordpress.org uses, so the rows it has already written carry over. Removing RSVPs on uninstall deletes only the rows of comments that are gone, and drops the table once it's empty.
 

@@ -14,6 +14,7 @@ use GatherPress\Core\Rsvp\Flag\Check_In;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
 use GatherPress\Core\Rsvp\Flag\No_Show;
 use GatherPress\Core\Rsvp\List_Table;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
@@ -3612,5 +3613,106 @@ class Test_List_Table extends Base {
 			$this->list_table->get_action_notice(),
 			'Failed to assert a zero or non-numeric count gives no notice.'
 		);
+	}
+
+	/**
+	 * A repeating event's RSVPs show their date, and the list narrows to one date when asked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::column_occurrence
+	 * @covers ::get_filtered_recurrence_id
+	 * @covers ::add_date_filter
+	 * @covers ::get_rsvps
+	 * @covers ::get_rsvp_count
+	 * @covers ::get_views
+	 * @covers ::extra_tablenav
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_label
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_options
+	 *
+	 * @return void
+	 */
+	public function test_dates_of_a_repeating_event(): void {
+		Occurrence_Link::get_instance()->maybe_install();
+		update_option( 'date_format', 'F j, Y' );
+		update_option( 'time_format', 'g:i a' );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$first   = ( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
+		$second  = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
+		$one_off = $this->make_rsvp_comment();
+		$table   = new List_Table();
+
+		$this->assertSame(
+			'January 12, 2099 7:00 pm',
+			$table->column_occurrence(
+				array(
+					'comment_ID'      => $second['comment_id'],
+					'comment_post_ID' => $post_id,
+				)
+			)
+		);
+		$this->assertSame( '-', $table->column_occurrence( array( 'comment_ID' => $one_off ) ) );
+		$label = Occurrence_Link::get_instance()->date_label( $post_id, '20990113T190000' );
+
+		$this->assertSame( '20990113T190000', $label, 'A date the event lacks reads as its ID.' );
+
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990112T190000',
+			)
+		);
+
+		$this->assertSame( '20990112T190000', $table->get_filtered_recurrence_id() );
+		$this->assertSame(
+			array( $second['comment_id'] ),
+			array_map( 'intval', array_column( Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'comment_ID' ) )
+		);
+		$this->assertSame( 1, Utility::invoke_hidden_method( $table, 'get_rsvp_count' ) );
+		$this->assertStringContainsString( 'recurrence_id=20990112T190000', implode( ' ', $table->get_views() ) );
+
+		$toolbar = Utility::buffer_and_return(
+			static fn() => Utility::invoke_hidden_method( $table, 'extra_tablenav', array( 'top' ) )
+		);
+
+		$this->assertStringContainsString( 'data-recurrence-id="20990112T190000"', $toolbar );
+		$this->assertStringContainsString( esc_attr( '"label":"January 5, 2099 7:00 pm"' ), $toolbar );
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990113T190000',
+			)
+		);
+
+		$this->assertSame( '', $table->get_filtered_recurrence_id(), 'Not one of its dates with RSVPs.' );
+		$this->assertCount( 2, Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'Every date.' );
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
 	}
 }

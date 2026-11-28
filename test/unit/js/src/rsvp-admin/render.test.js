@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 /**
@@ -203,6 +203,40 @@ describe( 'Filters', () => {
 		expect( select ).toHaveValue( 'not-recorded' );
 
 		await pressFilter();
+	} );
+
+	it( 'offers the filtered repeating event\'s dates', async () => {
+		const dates = [
+			{ value: '20990105T190000', label: 'January 5, 2099 7:00 pm' },
+			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
+		];
+
+		await renderSettled(
+			<Filters { ...defaults } initialPostId={ 11 } dates={ dates } initialRecurrenceId="20990112T190000" />,
+		);
+
+		const select = screen.getByLabelText( 'Filter by date' );
+
+		expect( select ).toHaveValue( '20990112T190000' );
+		expect( within( select ).getAllByRole( 'option' ).map( ( option ) => option.textContent ) ).toEqual( [
+			'All dates',
+			'January 5, 2099 7:00 pm',
+			'January 12, 2099 7:00 pm',
+		] );
+
+		await act( async () => {
+			fireEvent.change( select, { target: { value: '20990105T190000' } } );
+		} );
+
+		expect( select ).toHaveValue( '20990105T190000' );
+
+		await pressFilter();
+	} );
+
+	it( 'offers no dates for an event that isn\'t kept per date', async () => {
+		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } /> );
+
+		expect( screen.queryByLabelText( 'Filter by date' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'reflects an event carried in from the request', async () => {
