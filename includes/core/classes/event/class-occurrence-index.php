@@ -72,6 +72,14 @@ final class Occurrence_Index {
 	const LOCK_OPTION = 'gatherpress_occurrence_index_lock';
 
 	/**
+	 * Option set when a write to the index fails, so a build running at the time doesn't publish.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const STALE_OPTION = 'gatherpress_occurrence_index_stale';
+
+	/**
 	 * Seconds after which a build's lock is treated as abandoned, such as by a request that timed out.
 	 *
 	 * @since TBD
@@ -188,9 +196,11 @@ final class Occurrence_Index {
 		$this->building = true;
 
 		try {
+			delete_option( self::STALE_OPTION );
 			$this->create_table();
 
-			if ( $this->copy_events() && $this->expand_repeating() ) {
+			// The index is a cache of the rules and dates, so a build starts empty.
+			if ( $this->clear() && $this->copy_events() && $this->expand_repeating() && ! $this->went_stale() ) {
 				update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
 				delete_option( self::LOCK_OPTION );
 			}
@@ -359,7 +369,9 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function rebuild( int $post_id ): void {
-		$this->rebuild_rows( $post_id );
+		if ( ! $this->rebuild_rows( $post_id ) ) {
+			$this->invalidate();
+		}
 	}
 
 	/**
@@ -469,7 +481,9 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function extend(): void {
-		$this->expand_repeating();
+		if ( ! $this->expand_repeating() ) {
+			$this->invalidate();
+		}
 	}
 
 	/**
@@ -500,7 +514,58 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function delete( int $post_id, ?DateTimeImmutable $from = null ): void {
-		$this->delete_rows( $post_id, $from );
+		if ( ! $this->delete_rows( $post_id, $from ) ) {
+			$this->invalidate();
+		}
+	}
+
+	/**
+	 * Mark the index unready after a failed write, so queries stop using it and it's built again.
+	 *
+	 * The index only caches what the rules and the events table say, so a
+	 * row that may be wrong is fixed by building it again rather than by
+	 * repairing it. Recording the failure also stops a build that is running
+	 * in another request from publishing.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function invalidate(): void {
+		delete_option( self::SCHEMA_OPTION );
+		update_option( self::STALE_OPTION, (string) time(), false );
+	}
+
+	/**
+	 * Empty the index before a build.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if emptied.
+	 */
+	protected function clear(): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Emptying a plugin-owned cache table.
+		return false !== $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', self::table() ) );
+	}
+
+	/**
+	 * Whether a write failed since this build started, in any request.
+	 *
+	 * Read from the database, since another request sets it.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if the index went stale.
+	 */
+	protected function went_stale(): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Another request may have set it since this one cached its options.
+		return null !== $wpdb->get_var(
+			$wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, self::STALE_OPTION )
+		);
 	}
 
 	/**
