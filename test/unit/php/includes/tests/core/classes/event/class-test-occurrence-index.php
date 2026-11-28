@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Setup as Core_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use RuntimeException;
 
 /**
  * Class Test_Occurrence_Index.
@@ -979,10 +980,39 @@ class Test_Occurrence_Index extends Base {
 		);
 		$this->assertFalse( $index->is_ready(), 'The stale flag keeps it unready.' );
 
+		// The retry build: unready throughout, and still unready if it stops partway.
+		$series = $this->event();
+
+		( new Event( $series ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-05' ) ) ) );
+
+		$ready_during = array();
+		$stop         = static function () use ( $index, &$ready_during ): array {
+			$ready_during[] = $index->is_ready();
+
+			throw new RuntimeException( 'The request stopped.' );
+		};
+
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		add_filter( 'gatherpress_event_occurrences', $stop );
+
+		try {
+			$index->maybe_install();
+		} catch ( RuntimeException $stopped ) {
+			unset( $stopped );
+		}
+
+		remove_filter( 'gatherpress_event_occurrences', $stop );
+
+		$this->assertSame( array( false ), $ready_during, 'Unready during the retry build.' );
+		$this->assertFalse( $index->is_ready(), 'Unready after it stopped.' );
+		// The lock is written straight to the table, past this request's options cache.
+		wp_cache_delete( 'notoptions', 'options' );
+		$this->assertNotFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'Its lock waits out the timeout.' );
+
 		delete_option( Occurrence_Index::LOCK_OPTION );
 		$index->maybe_install();
 
-		$this->assertTrue( $index->is_ready(), 'The next build clears the flag and publishes.' );
+		$this->assertTrue( $index->is_ready(), 'A build that finishes clears the flag and publishes.' );
 	}
 
 	/**
