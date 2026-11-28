@@ -1027,4 +1027,41 @@ class Test_Rule extends Base {
 
 		$this->assertSame( array( '20111229T100000', '20111231T100000', '20120101T100000' ), $keys );
 	}
+
+	/**
+	 * Reading by start leaves out an occurrence that started earlier and still runs; reading by overlap keeps it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences
+	 * @covers ::starting
+	 * @covers ::collect
+	 *
+	 * @return void
+	 */
+	public function test_starting(): void {
+		// The second Friday of December 2026, 20:00 New York, lasting three days.
+		$rule = $this->rule( array( 'duration' => 3 * 1440 ) );
+		$from = $this->utc( '2026-12-13' );
+		$to   = $this->utc( '2027-02-01' );
+		$keys = static fn( array $occurrences ): array => array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+			$occurrences
+		);
+
+		$this->assertSame(
+			array( '20261211T200000', '20270108T200000' ),
+			$keys( $rule->occurrences( $from, $to, 7, 'scheduled' ) )
+		);
+		$this->assertSame( array( '20270108T200000' ), $keys( $rule->starting( $from, $to, 7, 'scheduled' ) ) );
+		$this->assertSame(
+			array( '20270108T200000' ),
+			$keys( Utility::invoke_hidden_method( $rule, 'collect', array( $from, $to, 7, 'scheduled', 5, false ) ) )
+		);
+		$this->assertSame(
+			array( '20261211T200000' ),
+			$keys( Utility::invoke_hidden_method( $rule, 'collect', array( $from, $to, 7, 'scheduled', 1, true ) ) ),
+			'The limit keeps the earliest.'
+		);
+	}
 }
