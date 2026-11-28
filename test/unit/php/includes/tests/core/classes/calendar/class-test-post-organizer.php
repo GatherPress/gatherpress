@@ -483,17 +483,33 @@ class Test_Post_Organizer extends Base {
 			'datetime_end_gmt'   => '2026-10-23 11:00:00',
 			'timezone'           => 'UTC',
 		);
+		$later      = array_merge(
+			$occurrence,
+			array(
+				'recurrence_id'      => '20261030T100000',
+				'datetime_start'     => '2026-10-30 10:00:00',
+				'datetime_start_gmt' => '2026-10-30 10:00:00',
+				'datetime_end'       => '2026-10-30 11:00:00',
+				'datetime_end_gmt'   => '2026-10-30 11:00:00',
+			)
+		);
 		$entries    = $organizer->organize(
 			array(
 				array(
 					'post_id'    => $post_id,
 					'occurrence' => $occurrence,
 				),
+				array(
+					'post_id'    => $post_id,
+					'occurrence' => $later,
+				),
 			)
 		);
 
-		$this->assertSame( array( '2026-10-23' ), array_keys( $entries ) );
+		$this->assertSame( array( '2026-10-23', '2026-10-30' ), array_keys( $entries ), 'Both dates of one event.' );
 		$this->assertSame( $post_id, $entries['2026-10-23'][0]['id'] );
 		$this->assertSame( $occurrence, $entries['2026-10-23'][0]['occurrence'] );
+		$this->assertSame( $post_id, $entries['2026-10-30'][0]['id'] );
+		$this->assertSame( $later, $entries['2026-10-30'][0]['occurrence'] );
 	}
 }
