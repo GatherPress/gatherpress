@@ -11,8 +11,10 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeZone;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Settings;
@@ -133,16 +135,24 @@ final class Email {
 	 * Queue an event update email for the selected recipients.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
-	 * @param int    $post_id Event post ID.
-	 * @param array  $send    Who to send the email to.
-	 * @param string $message Optional message to include in the email.
-	 * @param string $subject Optional subject line. Defaults to the `📅 {title}` template when empty.
+	 * @param int         $post_id Event post ID.
+	 * @param array       $send    Who to send the email to.
+	 * @param string      $message Optional message to include in the email.
+	 * @param string      $subject Optional subject line. Defaults to the `📅 {title}` template when empty.
+	 * @param string|null $recurrence_id The date of a repeating event, or null for every date with RSVPs.
 	 * @phpstan-param SendOptions $send
 	 *
 	 * @return bool True when the email is queued, false otherwise.
 	 */
-	public function send_emails( int $post_id, array $send, string $message, string $subject = '' ): bool {
+	public function send_emails(
+		int $post_id,
+		array $send,
+		string $message,
+		string $subject = '',
+		?string $recurrence_id = null
+	): bool {
 		return post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
 			&& Mailer::get_instance()->queue(
 				self::EVENT_TYPE,
@@ -151,7 +161,7 @@ final class Email {
 					'send'    => $send,
 					'message' => $message,
 					'subject' => $subject,
-				)
+				) + self::date_payload( $recurrence_id )
 			);
 	}
 
@@ -164,6 +174,7 @@ final class Email {
 	 * waiting list emails are turned off under Notifications.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Carries the promoted RSVP's date.
 	 *
 	 * @param int   $post_id Event post ID.
 	 * @param State $state   The promoted RSVP.
@@ -175,12 +186,14 @@ final class Email {
 			return;
 		}
 
+		$comment_id = (int) $state->comment->comment_ID;
+
 		Mailer::get_instance()->queue(
 			self::PROMOTION_TYPE,
 			array(
 				'post_id'    => $post_id,
-				'comment_id' => (int) $state->comment->comment_ID,
-			)
+				'comment_id' => $comment_id,
+			) + self::date_payload( Occurrence_Link::get_instance()->date_of( $comment_id ) )
 		);
 	}
 
@@ -188,19 +201,21 @@ final class Email {
 	 * Queue the reminder email for an event about to start.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
-	 * @param int    $post_id Event post ID.
-	 * @param string $start   The GMT start the reminder is for.
+	 * @param int         $post_id Event post ID.
+	 * @param string      $start   The GMT start the reminder is for.
+	 * @param string|null $recurrence_id The date of a repeating event being reminded, or null for the event's own.
 	 *
 	 * @return bool True when the email is queued.
 	 */
-	public function queue_reminder_email( int $post_id, string $start ): bool {
+	public function queue_reminder_email( int $post_id, string $start, ?string $recurrence_id = null ): bool {
 		return Mailer::get_instance()->queue(
 			self::REMINDER_TYPE,
 			array(
 				'post_id' => $post_id,
 				'start'   => $start,
-			)
+			) + self::date_payload( $recurrence_id )
 		);
 	}
 
@@ -225,6 +240,7 @@ final class Email {
 	 * out, so nobody gets it twice.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the payload's date.
 	 *
 	 * @param array $payload The queued email: its `post_id` and `send` options.
 	 * @phpstan-param Payload $payload
@@ -233,7 +249,11 @@ final class Email {
 	 */
 	private function get_event_email_rsvps( array $payload ): array {
 		$send       = (array) ( $payload['send'] ?? array() );
-		$recipients = $this->get_rsvp_recipients( $send, (int) ( $payload['post_id'] ?? 0 ) );
+		$recipients = $this->get_rsvp_recipients(
+			$send,
+			(int) ( $payload['post_id'] ?? 0 ),
+			self::date_of( $payload )
+		);
 
 		if ( ! empty( $send['all'] ) ) {
 			$recipients = array_values(
@@ -251,6 +271,7 @@ final class Email {
 	 * since the attendee can cancel between the promotion and the email.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the payload's date.
 	 *
 	 * @param array $payload The queued email: its `post_id` and the promoted RSVP's `comment_id`.
 	 * @phpstan-param Payload $payload
@@ -262,7 +283,11 @@ final class Email {
 
 		return array_values(
 			array_filter(
-				$this->get_rsvp_recipients( array( 'attending' => true ), (int) ( $payload['post_id'] ?? 0 ) ),
+				$this->get_rsvp_recipients(
+					array( 'attending' => true ),
+					(int) ( $payload['post_id'] ?? 0 ),
+					self::date_of( $payload )
+				),
 				static fn( array $recipient ): bool => $comment_id === $recipient['comment_id']
 			)
 		);
@@ -277,6 +302,7 @@ final class Email {
 	 * start has moved, since the new start gets its own reminder.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Checks and reads the payload's date.
 	 *
 	 * @param array $payload The queued email: its `post_id` and the `start` it was queued for.
 	 * @phpstan-param Payload $payload
@@ -286,23 +312,29 @@ final class Email {
 	private function get_reminder_attendees( array $payload ): array {
 		$post_id = (int) ( $payload['post_id'] ?? 0 );
 		$start   = (string) ( $payload['start'] ?? '' );
+		$date    = self::date_of( $payload );
+		// A date that moved since the reminder was queued is reminded for its new start.
+		$current = null === $date
+			? get_post_meta( $post_id, Scheduler::START_META_KEY, true )
+			: $this->date_start( $post_id, $date );
 
 		if (
 			'publish' !== get_post_status( $post_id )
 			|| ( new Status( $post_id ) )->is_canceled()
 			|| (int) strtotime( $start ) <= time()
-			|| get_post_meta( $post_id, Scheduler::START_META_KEY, true ) !== $start
+			|| $current !== $start
 		) {
 			return array();
 		}
 
-		return $this->get_rsvp_recipients( array( 'attending' => true ), $post_id );
+		return $this->get_rsvp_recipients( array( 'attending' => true ), $post_id, $date );
 	}
 
 	/**
 	 * Build a queued event update email for one recipient.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Shows the payload's date.
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
@@ -317,7 +349,9 @@ final class Email {
 		return $this->build_event_email(
 			(int) ( $payload['post_id'] ?? 0 ),
 			(string) ( $payload['message'] ?? '' ),
-			(string) ( $payload['subject'] ?? '' )
+			(string) ( $payload['subject'] ?? '' ),
+			true,
+			array( 'recurrence_id' => self::date_of( $payload ) )
 		);
 	}
 
@@ -328,6 +362,7 @@ final class Email {
 	 * subject and message are translated for them.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Shows the payload's date.
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
@@ -356,7 +391,8 @@ final class Email {
 				_x( 'Your RSVP for %s is confirmed', 'Waiting list promotion email subject', 'gatherpress' ),
 				$title
 			),
-			false
+			false,
+			array( 'recurrence_id' => self::date_of( $payload ) )
 		);
 	}
 
@@ -368,6 +404,7 @@ final class Email {
 	 * button leads back to the event, where the attendee can change their RSVP.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Shows the payload's date.
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
@@ -399,6 +436,7 @@ final class Email {
 				'show_online_link'    => true,
 				'show_calendar_links' => true,
 				'rsvp_button_label'   => __( 'View or change your RSVP', 'gatherpress' ),
+				'recurrence_id'       => self::date_of( $payload ),
 			)
 		);
 	}
@@ -410,6 +448,7 @@ final class Email {
 	 * the template are translated in the recipient's locale and timezone.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Renders the date a section names.
 	 *
 	 * @param int    $post_id          Event post ID.
 	 * @param string $message          Optional message for the email body.
@@ -417,7 +456,12 @@ final class Email {
 	 * @param bool   $show_rsvp_button Whether the body offers the RSVP button. Default true.
 	 * @param array  $sections         Optional. More of the template to show: `show_online_link`,
 	 *                                 `show_calendar_links` and `rsvp_button_label`.
-	 * @phpstan-param array{show_online_link?: bool, show_calendar_links?: bool, rsvp_button_label?: string} $sections
+	 * @phpstan-param array{
+	 *     show_online_link?: bool,
+	 *     show_calendar_links?: bool,
+	 *     rsvp_button_label?: string,
+	 *     recurrence_id?: string|null
+	 * } $sections
 	 *
 	 * @return array{subject: string, body: string, headers: array<int, string>} Composed email.
 	 */
@@ -454,20 +498,25 @@ final class Email {
 		 * @return string Email subject line.
 		 */
 		$subject = apply_filters( 'gatherpress_email_subject', $subject, $post_id );
+		$date    = is_string( $sections['recurrence_id'] ?? null ) ? $sections['recurrence_id'] : null;
+
+		unset( $sections['recurrence_id'] );
+
+		$render = static fn(): string => Utility::render_template(
+			$template,
+			array_merge(
+				$sections,
+				array(
+					'event_id'         => $post_id,
+					'message'          => $message,
+					'show_rsvp_button' => $show_rsvp_button,
+				)
+			),
+		);
 
 		return array(
 			'subject' => $subject,
-			'body'    => Utility::render_template(
-				$template,
-				array_merge(
-					$sections,
-					array(
-						'event_id'         => $post_id,
-						'message'          => $message,
-						'show_rsvp_button' => $show_rsvp_button,
-					)
-				),
-			),
+			'body'    => Occurrence_Link::get_instance()->with_date( $post_id, $date, $render ),
 			'headers' => array( 'Content-Type: text/html; charset=UTF-8' ),
 		);
 	}
@@ -479,14 +528,16 @@ final class Email {
 	 * statuses, from users and people without an account alike.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
-	 * @param array $send    Who to send the email to.
-	 * @param int   $post_id The event post ID.
+	 * @param array       $send    Who to send the email to.
+	 * @param int         $post_id The event post ID.
+	 * @param string|null $recurrence_id The date of a repeating event, or null for every date with RSVPs.
 	 * @phpstan-param SendOptions $send
 	 *
 	 * @return array<int, Recipient> Recipient rows.
 	 */
-	public function get_recipients( array $send, int $post_id ): array {
+	public function get_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
 		$recipients = array();
 
 		if ( ! empty( $send['all'] ) ) {
@@ -502,35 +553,32 @@ final class Email {
 			);
 		}
 
-		return array_merge( $recipients, $this->get_rsvp_recipients( $send, $post_id ) );
+		return array_merge( $recipients, $this->get_rsvp_recipients( $send, $post_id, $recurrence_id ) );
 	}
 
 	/**
 	 * Get recipient rows for the RSVPs with the requested statuses.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads one date, or every date of a repeating event, and sends each person one email.
 	 *
-	 * @param array $send    Which RSVP statuses to send to.
-	 * @param int   $post_id The event post ID.
+	 * @param array       $send    Which RSVP statuses to send to.
+	 * @param int         $post_id The event post ID.
+	 * @param string|null $recurrence_id The date of a repeating event, or null for every date with RSVPs.
 	 * @phpstan-param array<string, mixed> $send
 	 *
 	 * @return array<int, Recipient> Recipient rows, one per RSVP with a valid email.
 	 */
-	private function get_rsvp_recipients( array $send, int $post_id ): array {
-		$recipients    = array();
-		$all_responses = ( new Rsvp( $post_id ) )->responses();
-
-		// Collect comment IDs for the requested RSVP statuses — `array_column`
-		// flattens each status's records to its commentId list in one pass,
-		// avoiding the inner foreach.
+	private function get_rsvp_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
+		$recipients  = array();
+		$dates       = null === $recurrence_id
+			? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id )
+			: array( $recurrence_id );
 		$comment_ids = array();
-		foreach ( array( 'attending', 'waiting_list', 'not_attending' ) as $status ) {
-			if ( ! empty( $send[ $status ] ) ) {
-				$comment_ids = array_merge(
-					$comment_ids,
-					array_column( $all_responses[ $status ]['records'], 'comment_id' )
-				);
-			}
+
+		// Without a date, a repeating event's email goes to the RSVPs of every date with them.
+		foreach ( $dates ? $dates : array( null ) as $date ) {
+			$comment_ids = array_merge( $comment_ids, $this->rsvp_comment_ids( $send, $post_id, $date ) );
 		}
 
 		if ( empty( $comment_ids ) ) {
@@ -555,12 +603,86 @@ final class Email {
 
 			$recipient = $this->build_comment_recipient( $comment );
 
+			// Someone with RSVPs to several dates gets one email.
 			if ( null !== $recipient ) {
-				$recipients[] = $recipient;
+				$recipients[ strtolower( $recipient['email'] ) ] ??= $recipient;
 			}
 		}
 
-		return $recipients;
+		return array_values( $recipients );
+	}
+
+	/**
+	 * The comment IDs of one date's RSVPs, or the event's, with the requested statuses.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $send          The statuses to send to, keyed by status.
+	 * @param int                  $post_id       The event post ID.
+	 * @param string|null          $recurrence_id The date, or null for the event's RSVPs.
+	 *
+	 * @return int[] The comment IDs.
+	 */
+	private function rsvp_comment_ids( array $send, int $post_id, ?string $recurrence_id ): array {
+		$responses   = ( new Rsvp( $post_id, $recurrence_id ) )->responses();
+		$comment_ids = array();
+
+		foreach ( array( 'attending', 'waiting_list', 'not_attending' ) as $status ) {
+			if ( ! empty( $send[ $status ] ) ) {
+				$records     = $responses[ $status ]['records'];
+				$comment_ids = array_merge( $comment_ids, array_column( $records, 'comment_id' ) );
+			}
+		}
+
+		return array_map( 'intval', $comment_ids );
+	}
+
+	/**
+	 * A date's start, in GMT, as reminders record it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date.
+	 *
+	 * @return string The start, or an empty string if the event doesn't have the date.
+	 */
+	private function date_start( int $post_id, string $recurrence_id ): string {
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		return null === $occurrence
+			? ''
+			: $occurrence->start->setTimezone( new DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
+	}
+
+	/**
+	 * The payload entry naming a date, for a repeating event's email.
+	 *
+	 * Left out for any other event, so its payload is as it was.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $recurrence_id The date, or null.
+	 *
+	 * @return array<string, string> The entry, or none.
+	 */
+	private static function date_payload( ?string $recurrence_id ): array {
+		return null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
+	}
+
+	/**
+	 * The date a queued email's payload is for.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $payload The payload.
+	 *
+	 * @return string|null The recurrence ID, or null for the event's own date.
+	 */
+	private static function date_of( array $payload ): ?string {
+		$date = $payload['recurrence_id'] ?? null;
+
+		return is_string( $date ) && '' !== $date ? $date : null;
 	}
 
 	/**

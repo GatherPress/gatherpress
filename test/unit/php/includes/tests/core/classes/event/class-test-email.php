@@ -10,10 +10,12 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTime;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Email;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
@@ -1845,5 +1847,154 @@ class Test_Email extends Base {
 				}
 			)
 		);
+	}
+
+	/**
+	 * A published event repeating every Monday at 19:00 UTC from 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The event post ID.
+	 */
+	private function create_weekly_event(): int {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_title'  => 'Weekly meetup',
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * An email to a repeating event's attendees reaches one date's, or every date's once each, showing the date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_emails
+	 * @covers ::get_event_email_rsvps
+	 * @covers ::get_rsvp_recipients
+	 * @covers ::rsvp_comment_ids
+	 * @covers ::compose_event_email
+	 * @covers ::build_event_email
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date
+	 * @covers ::date_of
+	 *
+	 * @return void
+	 */
+	public function test_event_email_per_date(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'both@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'both@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
+
+		Email::get_instance()->send_emails( $post_id, array( 'attending' => true ), 'Hello', '', '20990112T190000' );
+		$this->run_mail_jobs();
+
+		$to = array_column( $this->sent, 0 );
+		sort( $to );
+
+		$this->assertSame( array( 'both@example.test', 'second@example.test' ), $to, "The date's attendees." );
+		$this->assertStringContainsString( 'January 12, 2099', $this->sent[0][2], 'Showing that date.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date shown is put back.' );
+
+		$this->sent = array();
+		Email::get_instance()->send_emails( $post_id, array( 'attending' => true ), 'Hello' );
+		$this->run_mail_jobs();
+
+		$to = array_column( $this->sent, 0 );
+		sort( $to );
+
+		$this->assertSame( array( 'both@example.test', 'second@example.test' ), $to, 'Every date, once per person.' );
+	}
+
+	/**
+	 * Promotion and reminder emails for a date reach that date's attendee and check its start.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_promotion_email
+	 * @covers ::get_promoted_attendee
+	 * @covers ::get_reminder_attendees
+	 * @covers ::date_start
+	 *
+	 * @return void
+	 */
+	public function test_promotion_and_reminder_per_date(): void {
+		$post_id = $this->create_weekly_event();
+		$saved   = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
+		$state   = ( new Rsvp( $post_id, '20990112T190000' ) )->find( 'second@example.test' );
+
+		Settings::get_instance()->set( 'enable_waiting_list_emails', true );
+		Email::get_instance()->queue_promotion_email( $post_id, $state );
+		$this->run_mail_jobs();
+
+		$this->assertSame( array( 'second@example.test' ), array_column( $this->sent, 0 ) );
+		$this->assertStringContainsString( 'January 12, 2099', $this->sent[0][2] );
+
+		$attendees = static fn( string $start, string $date ): array => Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_reminder_attendees',
+			array(
+				array(
+					'post_id'       => $post_id,
+					'start'         => $start,
+					'recurrence_id' => $date,
+				),
+			)
+		);
+
+		$reached = array_column( $attendees( '2099-01-12 19:00:00', '20990112T190000' ), 'email' );
+
+		$this->assertSame( array( 'second@example.test' ), $reached );
+		$this->assertSame( array(), $attendees( '2099-01-12 20:00:00', '20990112T190000' ), 'A moved date: nobody.' );
+		$this->assertSame( array(), $attendees( '2099-01-13 19:00:00', '20990113T190000' ), 'Not its date: nobody.' );
+		$this->assertSame( (int) $saved['comment_id'], (int) $state->comment->comment_ID );
+	}
+
+	/**
+	 * A payload names a date only for a repeating event's email.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::date_payload
+	 * @covers ::date_of
+	 *
+	 * @return void
+	 */
+	public function test_date_payload(): void {
+		$email = Email::get_instance();
+
+		$this->assertSame( array(), Utility::invoke_hidden_method( $email, 'date_payload', array( null ) ) );
+		$this->assertSame(
+			array( 'recurrence_id' => '20990112T190000' ),
+			Utility::invoke_hidden_method( $email, 'date_payload', array( '20990112T190000' ) )
+		);
+		$payload = array( 'recurrence_id' => '' );
+
+		$this->assertNull( Utility::invoke_hidden_method( $email, 'date_of', array( $payload ) ) );
 	}
 }
