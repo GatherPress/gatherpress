@@ -165,12 +165,16 @@ final class Occurrence_Index {
 	/**
 	 * Whether the current site's index has been built, so queries can join it.
 	 *
+	 * A failed write flags the index stale, and only a build clears the flag,
+	 * when it starts. So whichever of a build and a failed write lands last,
+	 * the index isn't ready while the flag is set.
+	 *
 	 * @since TBD
 	 *
-	 * @return bool True once the index is built with the current schema.
+	 * @return bool True once the index is built with the current schema and no write has failed since.
 	 */
 	public function is_ready(): bool {
-		return self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION );
+		return self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION ) && false === get_option( self::STALE_OPTION );
 	}
 
 	/**
