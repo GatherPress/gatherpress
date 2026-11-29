@@ -937,4 +937,32 @@ class Test_Rules extends Base {
 		$this->assertSame( '2020-01-10 20:00:30', $this->saved( $one_off )[0], 'Without rules, the saved dates stay.' );
 		$this->assertInstanceOf( WP_Error::class, ( new Event( $one_off ) )->rules()->seed_error(), 'Seconds.' );
 	}
+
+	/**
+	 * A published series with past rules can't be replaced, even after its saved dates move ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_rows
+	 * @covers ::has_past_rules
+	 *
+	 * @return void
+	 */
+	public function test_replace_refuses_past_rules(): void {
+		$post_id = $this->event( 'publish' );
+
+		Utility::invoke_hidden_method(
+			( new Event( $post_id ) )->rules(),
+			'replace_rows',
+			array( array( $this->row( array( 'starts_on' => '2020-01-10' ) ) ), true )
+		);
+		$this->save_dates( $post_id, '2030-01-10 20:00:00', '2030-01-10 22:00:00' );
+
+		$rules  = ( new Event( $post_id ) )->rules();
+		$result = $rules->replace( array( $this->row( array( 'starts_on' => '2030-01-10' ) ) ) );
+
+		$this->assertTrue( $rules->has_past_rules() );
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( '2020-01-10', $rules->all()[0]->starts_on->format( 'Y-m-d' ), 'The rules stay.' );
+	}
 }
