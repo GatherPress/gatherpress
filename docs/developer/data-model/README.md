@@ -282,7 +282,7 @@ Nothing is stored for this, so the notice can't say when or why a date was remov
 
 `Event\Repeat_Summary::for_event()` describes a repeating event as a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027." It describes the rule of the date being shown, on a date's page or a list's row, otherwise the rule running today, otherwise the last one. Its strings match the editor's `summarize()` in `src/helpers/repeat.js`, so they share translations.
 
-- The Event Date block shows it under the date. Its `showRepeat` attribute, on by default, hides it.
+- The Event Date block shows it under the date by default. Setting its `showRepeat` attribute to `false` hides it.
 - The admin event list marks a repeating event "Repeating" after its title, shows the sentence under its date, and has a Repeating view beside Upcoming and Past. The view is the `gatherpress_repeating` query var, and lists events with rules, including a series that has stopped repeating.
 
 ## RSVP dates
