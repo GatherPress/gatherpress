@@ -369,7 +369,10 @@ class Test_Occurrence_Link extends Base {
 		$query->query_vars['cache_domain']               = 'core';
 		$instance->vary_cache_key( $query );
 
-		$this->assertSame( 'core:gatherpress_date_20990112T190000:20990105T190000', $query->query_vars['cache_domain'] );
+		$this->assertSame(
+			'core:gatherpress_date_20990112T190000:20990105T190000',
+			$query->query_vars['cache_domain']
+		);
 
 		// A schedule that moves the first date gives the same date a new key.
 		( new Event( $series ) )->rules()->replace(
