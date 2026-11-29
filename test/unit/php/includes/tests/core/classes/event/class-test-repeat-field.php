@@ -1618,7 +1618,7 @@ class Test_Repeat_Field extends Base {
 					'post_status' => 'publish',
 				)
 			);
-			$this->save(
+			$setup = $this->save(
 				$post_id,
 				array(
 					Repeat_Field::FIELD => array(
@@ -1627,6 +1627,9 @@ class Test_Repeat_Field extends Base {
 					),
 				)
 			);
+
+			$this->assertSame( 200, $setup->get_status(), $case . ': setup.' );
+			$this->assertNotNull( $this->schedule( $post_id )['scheduled'], $case . ': a change is scheduled.' );
 
 			$value = array( 'pattern' => $fortnightly + array( 'ends_on' => $this->day( 1 ) ) );
 
@@ -1638,11 +1641,11 @@ class Test_Repeat_Field extends Base {
 			$rules    = implode( "\n", $this->rules( $post_id ) );
 
 			$this->assertSame( 200, $response->get_status(), $case );
-			$ends  = ' ' . $this->day( 1 ) . ' ';
-			$daily = str_contains( $rules, 'FREQ=DAILY 18:00' );
+			$ends = ' ' . $this->day( 1 ) . ' ';
+			$kept = str_contains( $rules, 'FREQ=DAILY 18:00' );
 
 			$this->assertStringContainsString( $ends, $rules, $case . ': the current rule ends tomorrow.' );
-			$this->assertSame( 'kept' === $case, $daily, $case . ': the scheduled change.' );
+			$this->assertSame( 'kept' === $case, $kept, $case . ': the scheduled change.' );
 		}
 	}
 }
