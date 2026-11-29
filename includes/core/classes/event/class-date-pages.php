@@ -108,16 +108,22 @@ final class Date_Pages {
 	 * @return void
 	 */
 	public function add_rewrite_rules(): void {
+		global $wp_rewrite;
+
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
-			$object = get_post_type_object( $post_type );
-			$slug   = is_array( $object->rewrite ?? null ) ? (string) ( $object->rewrite['slug'] ?? '' ) : '';
+			$object  = get_post_type_object( $post_type );
+			$rewrite = is_array( $object?->rewrite ) ? $object->rewrite : array();
+			$slug    = (string) ( $rewrite['slug'] ?? '' );
 
 			if ( '' === $slug ) {
 				continue;
 			}
 
+			// With `with_front`, the link follows the permalink front, as the calendar endpoint's does.
+			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : '';
+
 			add_rewrite_rule(
-				sprintf( '^%s/([^/]+)/(%s)/?$', preg_quote( $slug, '#' ), self::KEY_PATTERN ),
+				sprintf( '^%s/([^/]+)/(%s)/?$', preg_quote( $prefix . $slug, '#' ), self::KEY_PATTERN ),
 				sprintf( 'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]', $post_type, self::QUERY_VAR ),
 				'top'
 			);
@@ -258,7 +264,9 @@ final class Date_Pages {
 		$day     = $this->day_of( $removed );
 		$post_id = get_queried_object_id();
 
-		if ( $this->noticed || ! $day || ! is_singular() || get_the_ID() !== $post_id ) {
+		$is_event = post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT );
+
+		if ( $this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id ) {
 			return $content;
 		}
 
@@ -306,16 +314,21 @@ final class Date_Pages {
 	 *
 	 * @param string $key A key, `Ymd` or `Ymd\THis`.
 	 *
-	 * @return DateTimeImmutable|null The day at midnight UTC, or null for a malformed key.
+	 * @return DateTimeImmutable|null The day at midnight UTC, or null for a malformed key or time.
 	 */
 	protected function day_of( string $key ): ?DateTimeImmutable {
-		if ( 1 !== preg_match( '/^(\d{8})(?:T(\d{6}))?$/', $key, $matches ) ) {
+		$utc    = new DateTimeZone( 'UTC' );
+		$format = 8 === strlen( $key ) ? '!Ymd' : '!Ymd\THis';
+		$moment = 1 === preg_match( '/^' . self::KEY_PATTERN . '$/', $key )
+			? DateTimeImmutable::createFromFormat( $format, $key, $utc )
+			: false;
+
+		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
+		if ( ! $moment || $moment->format( substr( $format, 1 ) ) !== $key ) {
 			return null;
 		}
 
-		$day = DateTimeImmutable::createFromFormat( '!Ymd', $matches[1], new DateTimeZone( 'UTC' ) );
-
-		return $day && $day->format( 'Ymd' ) === $matches[1] ? $day : null;
+		return $moment->setTime( 0, 0 );
 	}
 
 	/**
@@ -329,8 +342,8 @@ final class Date_Pages {
 	 * @return Occurrence|null The date, or null if the day has none.
 	 */
 	protected function first_on( Event $event, DateTimeImmutable $day ): ?Occurrence {
-		// A day's local dates fall within a day either side of it in UTC.
-		$candidates = $event->occurrences()->in_range( $day->modify( '-1 day' ), $day->modify( '+2 days' ) );
+		// A day's local dates start within a day either side of it in UTC.
+		$candidates = $event->occurrences()->starting_in( $day->modify( '-1 day' ), $day->modify( '+2 days' ) );
 
 		foreach ( $candidates as $occurrence ) {
 			if ( $occurrence->start->format( 'Ymd' ) === $day->format( 'Ymd' ) ) {
@@ -381,7 +394,9 @@ final class Date_Pages {
 			return null;
 		}
 
-		$occurrences = $rule->occurrences( $date, $date->modify( '+2 days' ), $post_id, Status::STATUS_SCHEDULED, 1 );
+		// The local day in the rule's timezone, by start, so a long date before it isn't picked.
+		$from        = new DateTimeImmutable( $date->format( 'Y-m-d' ), $rule->timezone );
+		$occurrences = $rule->starting( $from, $from->modify( '+1 day' ), $post_id, Status::STATUS_SCHEDULED, 1 );
 
 		return $occurrences[0] ?? null;
 	}
@@ -397,13 +412,15 @@ final class Date_Pages {
 	 * @return bool True between the first rule's start and the last rule's end, or with no end.
 	 */
 	protected function within_dates( Event $event, DateTimeImmutable $day ): bool {
-		foreach ( $event->rules()->all() as $rule ) {
-			if ( $rule->starts_on <= $day && ( null === $rule->ends_on || $day <= $rule->ends_on ) ) {
-				return true;
-			}
-		}
+		$rules  = $event->rules()->all();
+		$starts = array_map( static fn( Rule $rule ): DateTimeImmutable => $rule->starts_on, $rules );
+		$ends   = array_map( static fn( Rule $rule ): ?DateTimeImmutable => $rule->ends_on, $rules );
 
-		return false;
+		// A gap between rules is still within the series, so the series' own bounds count.
+		$after  = $starts && min( $starts ) <= $day;
+		$before = in_array( null, $ends, true ) || ( $ends && $day <= max( $ends ) );
+
+		return $after && $before;
 	}
 
 	/**

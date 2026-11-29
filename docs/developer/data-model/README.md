@@ -270,7 +270,7 @@ Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta
 
 ### A page for each date
 
-Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date, through `Event\Current_Occurrence`, and its canonical is the date's URL. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link.
+Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date, through `Event\Current_Occurrence`, and its canonical is the date's URL. A loop row's own date still wins over the page's, so a Query Loop of the same series on a date page shows each row's date. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link.
 
 - `/event/<slug>/<Ymd>/` goes to that day's date with a 301, and so does a full ID whose time moved on the same day.
 - An ID the series no longer has, within its dates, goes to the next date with a 302, or to the series page when no date follows. The `gatherpress_removed` arg makes the page say the bookmarked date is no longer on the schedule.
