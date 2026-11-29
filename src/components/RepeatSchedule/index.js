@@ -212,6 +212,8 @@ const RepeatSchedule = () => {
 	const pattern = isEdited
 		? edited?.pattern ?? null
 		: editablePattern( saved?.ended ? null : saved?.pattern );
+	// A scheduled change cancelled in this edit stays cancelled through later edits.
+	const cancelled = isEdited && null === edited?.scheduled;
 	// A change to a started series begins on its change date, so new days come from there.
 	const baseDate = started ? from : dateTimeStart;
 
@@ -225,7 +227,7 @@ const RepeatSchedule = () => {
 	 *
 	 * @return {void}
 	 */
-	const update = ( next, { from: nextFrom = from, cancel = false } = {} ) => {
+	const update = ( next, { from: nextFrom = from, cancel = cancelled } = {} ) => {
 		editPost( {
 			[ REPEAT_FIELD ]: toRequest( next, { from: started ? nextFrom : null, cancel } ),
 		} );
@@ -242,17 +244,20 @@ const RepeatSchedule = () => {
 
 		lastDates.current = datesKey;
 
-		if ( pattern && ! started ) {
+		// A schedule the editor can't show is left alone rather than rebuilt from its first rule.
+		if ( pattern && ! started && false !== saved?.showable ) {
 			editPost( { [ REPEAT_FIELD ]: toRequest( pattern ) } );
 		}
-	}, [ datesKey, pattern, started, editPost ] );
+	}, [ datesKey, pattern, started, saved, editPost ] );
 
 	// A change date stored before midnight would be refused, so it moves to tomorrow.
 	useEffect( () => {
 		if ( started && editedFrom && editedFrom < tomorrow ) {
-			editPost( { [ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow } ) } );
+			editPost( {
+				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: cancelled } ),
+			} );
 		}
-	}, [ started, editedFrom, tomorrow, edited, editPost ] );
+	}, [ started, editedFrom, tomorrow, edited, cancelled, editPost ] );
 
 	if ( false === saved?.showable ) {
 		return (
