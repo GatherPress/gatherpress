@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP;
 
 /**
  * Class Test_Date_Pages.
@@ -198,35 +199,93 @@ class Test_Date_Pages extends Base {
 		$slug  = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
 		$rules = $wp_rewrite->extra_rules_top;
 
-		$this->assertArrayHasKey( '^' . $slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/?$', $rules );
+		$this->assertArrayHasKey( $slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/?$', $rules );
 		$this->assertStringContainsString( Date_Pages::QUERY_VAR . '=$matches[2]', implode( ' ', $rules ) );
 		$this->assertContains( Date_Pages::QUERY_VAR, Date_Pages::get_instance()->add_query_var( array() ) );
 
 		unregister_post_type( 'gp_unrouted' );
+	}
 
-		// A post type with `with_front` follows the permalink front.
-		register_post_type(
-			'gp_fronted',
-			array(
-				'public'   => true,
-				'rewrite'  => array(
-					'slug'       => 'meetup',
-					'with_front' => true,
-				),
-				'supports' => array( Event::SUPPORT ),
-			)
+	/**
+	 * Date URLs route behind a permalink front and with path-info permalinks, with and without `with_front`.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rewrite_rules
+	 *
+	 * @return void
+	 */
+	public function test_routing_with_a_front(): void {
+		global $wp_rewrite;
+
+		$event = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+		$cases = array(
+			'/blog/%postname%/'      => array(
+				"/{$event}/talk/20261214T190000/",
+				'/blog/meetup/talk/20261214T190000/',
+			),
+			'/index.php/%postname%/' => array(
+				"/index.php/{$event}/talk/20261214T190000/",
+				'/index.php/meetup/talk/20261214T190000/',
+			),
 		);
 
-		$front             = $wp_rewrite->front;
-		$wp_rewrite->front = '/blog/';
+		foreach ( $cases as $structure => $paths ) {
+			$this->set_permalink_structure( $structure );
+			register_post_type(
+				'gp_fronted',
+				array(
+					'public'   => true,
+					'rewrite'  => array(
+						'slug'       => 'meetup',
+						'with_front' => true,
+					),
+					'supports' => array( Event::SUPPORT ),
+				)
+			);
+			Date_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
 
-		Date_Pages::get_instance()->add_rewrite_rules();
+			foreach ( $paths as $path ) {
+				$vars = $this->parse_request( $path );
 
-		$wp_rewrite->front = $front;
+				$case = $structure . ' ' . $path;
 
-		$this->assertArrayHasKey( '^blog/meetup/([^/]+)/(\d{8}(?:T\d{6})?)/?$', $wp_rewrite->extra_rules_top );
+				$this->assertSame( '20261214T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null, $case );
+				$this->assertSame( 'talk', $vars['name'] ?? null, $case );
+			}
 
-		unregister_post_type( 'gp_fronted' );
+			unregister_post_type( 'gp_fronted' );
+		}
+
+		$this->set_permalink_structure( '' );
+	}
+
+	/**
+	 * The query vars WordPress reads from a request path, served as path info when it starts with index.php.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $path The requested path.
+	 *
+	 * @return array<string, mixed> The query vars.
+	 */
+	protected function parse_request( string $path ): array {
+		$server = $_SERVER;
+
+		$_SERVER['REQUEST_URI'] = $path;
+		$_SERVER['PHP_SELF']    = '/index.php';
+
+		if ( str_starts_with( $path, '/index.php/' ) ) {
+			$_SERVER['PATH_INFO'] = substr( $path, strlen( '/index.php' ) );
+		}
+
+		$wp = new WP();
+		$wp->parse_request();
+
+		$_SERVER = $server; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+
+		return $wp->query_vars;
 	}
 
 	/**
