@@ -818,4 +818,45 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertFalse( rest_do_request( $request )->get_data()['success'], 'So is a removal.' );
 		$this->assertSame( 2, $this->rsvp_count( $series ) );
 	}
+
+	/**
+	 * Asking for a later date two moments share is refused, rather than answered for the first date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::resolve
+	 *
+	 * @return void
+	 */
+	public function test_ambiguous_later_date_is_not_replaced(): void {
+		$series = $this->series();
+		$user   = $this->user();
+
+		( new Rsvp( $series ) )->save( $user, 'attending' );
+
+		// From January 12, a Paris rule shares the UTC rule's IDs; the first date stays unambiguous.
+		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_post_meta(
+			$series,
+			Rules::META_KEY,
+			array(
+				'starts_on' => '2099-01-12',
+				'rrule'     => 'FREQ=WEEKLY',
+				'times'     => array( '19:00' ),
+				'timezone'  => 'Europe/Paris',
+				'duration'  => 60,
+			)
+		);
+		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		$this->forget_shown_dates();
+
+		$later = new Rsvp( $series, '20990112T190000' );
+
+		$this->assertTrue( ( new Rsvp( $series ) )->has_date(), 'The first date is fine.' );
+		$this->assertSame( '20990112T190000', $later->recurrence_id(), 'Not swapped for the first date.' );
+		$this->assertFalse( $later->has_date() );
+		$this->assertNull( $later->get( $user ), "The first date's RSVP isn't read through it." );
+		$this->assertSame( 'no_status', $later->save( $user, 'no_status' )['status'] );
+		$this->assertSame( 'attending', ( new Rsvp( $series ) )->get( $user )['status'], 'Nor removed.' );
+	}
 }
