@@ -197,7 +197,9 @@ final class Occurrence_Link {
 	 * The date an event's RSVPs are read and written for.
 	 *
 	 * The date asked for, if the event has it. Otherwise the date being
-	 * shown: a date page's or a list row's, or the event's first date.
+	 * shown: a date page's or a list row's, or the event's first date. A
+	 * date asked for that two moments share is returned as asked, and
+	 * `Storage` then refuses it.
 	 *
 	 * @since TBD
 	 *
@@ -211,7 +213,11 @@ final class Occurrence_Link {
 			return null;
 		}
 
-		if ( null !== $recurrence_id && $this->has_date( $post_id, $recurrence_id ) ) {
+		// A date two moments share is kept, so storage refuses it rather than another date standing in.
+		if (
+			null !== $recurrence_id
+			&& ( $this->has_date( $post_id, $recurrence_id ) || $this->is_ambiguous( $post_id, $recurrence_id ) )
+		) {
 			return $recurrence_id;
 		}
 
