@@ -323,7 +323,14 @@ class Test_Rsvp_Dates extends Base {
 		$form->initialize_rsvp_form_handling();
 		unset( $_SERVER['REQUEST_METHOD'] );
 
+		$this->assertNotSame( '20990126T190000', $link->resolve( $series ), 'Not until comment handling starts.' );
+
+		$this->assertSame( 10, has_action( 'pre_comment_on_post', array( $link, 'prepare_form_submission' ) ) );
+
+		$link->prepare_form_submission( $series );
+
 		$this->assertSame( '20990126T190000', $link->resolve( $series ) );
+		remove_all_actions( 'pre_comment_on_post' );
 		remove_all_filters( 'duplicate_comment_id' );
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
 	}

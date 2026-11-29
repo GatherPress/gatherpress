@@ -490,13 +490,16 @@ final class Occurrence_Link {
 	 * refusing someone's RSVP to a second date. The form's own duplicate
 	 * check runs per date instead.
 	 *
+	 * Hooked to `pre_comment_on_post`, which runs once every post type is registered.
+	 *
 	 * @since TBD
+	 *
+	 * @param int $post_id The post the comment is for.
 	 *
 	 * @return void
 	 */
-	public function prepare_form_submission(): void {
-		$post_id = (int) Utility::get_http_input( INPUT_POST, 'comment_post_ID' );
-		$date    = Utility::get_http_input( INPUT_POST, 'recurrence_id' );
+	public function prepare_form_submission( int $post_id ): void {
+		$date = Utility::get_http_input( INPUT_POST, 'recurrence_id' );
 
 		if ( ! $this->applies_to( $post_id ) ) {
 			return;
