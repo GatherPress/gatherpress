@@ -573,7 +573,9 @@ final class Rest_Api {
 				$post_id = (int) $request->get_param( $post_param );
 				$link    = Occurrence_Link::get_instance();
 
-				$known   = ! $link->applies_to( $post_id ) || $link->has_date( $post_id, (string) $value );
+				// An occurrence's old ID, from a page left open across a schedule change, still names it.
+				$known = ! $link->applies_to( $post_id )
+					|| $link->has_date( $post_id, $link->current_id( $post_id, (string) $value ) );
 
 				return is_string( $value ) && $known;
 			},

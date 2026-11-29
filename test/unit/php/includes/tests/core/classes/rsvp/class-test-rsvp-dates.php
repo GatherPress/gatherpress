@@ -13,6 +13,7 @@ use DateTimeZone;
 use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Rules;
@@ -858,5 +859,137 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertNull( $later->get( $user ), "The first date's RSVP isn't read through it." );
 		$this->assertSame( 'no_status', $later->save( $user, 'no_status' )['status'] );
 		$this->assertSame( 'attending', ( new Rsvp( $series ) )->get( $user )['status'], 'Nor removed.' );
+	}
+
+	/**
+	 * RSVPs stay with their occurrence when a schedule change gives it a new time, and old IDs still find it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::relink
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::current_id
+	 *
+	 * @return void
+	 */
+	public function test_rsvps_follow_their_occurrence(): void {
+		$series = $this->series();
+		$link   = Occurrence_Link::get_instance();
+		$first  = $this->user();
+		$second = $this->user();
+
+		( new Rsvp( $series, '20990119T190000' ) )->save( $first, 'attending' );
+		( new Rsvp( $series, '20990126T190000' ) )->save( $second, 'attending' );
+
+		// Every date from January 19 moves to 18:00.
+		( new Event( $series ) )->rules()->change_from(
+			'2099-01-19',
+			array(
+				array(
+					'starts_on' => '2099-01-19',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$this->forget_shown_dates();
+
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990119T180000' ) )->get( $first )['status'] );
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990126T180000' ) )->get( $second )['status'] );
+		$this->assertNull( ( new Rsvp( $series, '20990119T180000' ) )->get( $second ), 'Each kept apart.' );
+		$this->assertSame( 1, ( new Rsvp( $series, '20990126T180000' ) )->responses()['attending']['count'] );
+
+		// A page left open across the change still names the old ID.
+		$this->assertSame( '20990119T180000', $link->current_id( $series, '20990119T190000' ) );
+		$this->assertSame( '20990119T180000', $link->resolve( $series, '20990119T190000' ) );
+		$this->assertTrue( $link->show( $series, '20990126T190000' ) );
+		$this->assertSame( '20990126T180000', $link->resolve( $series ) );
+		$this->assertSame( 'soon', $link->current_id( $series, 'soon' ), 'Never a date: unchanged.' );
+		$this->forget_shown_dates();
+
+		wp_set_current_user( $first );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'status', 'not_attending' );
+		$request->set_param( 'recurrence_id', '20990119T190000' );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status(), 'The old ID is accepted.' );
+		$this->assertTrue( $response->get_data()['success'] );
+		$this->forget_shown_dates();
+		$this->assertSame( 'not_attending', ( new Rsvp( $series, '20990119T180000' ) )->get( $first )['status'] );
+		$this->forget_shown_dates();
+	}
+
+	/**
+	 * RSVPs from before an event repeated belong to its first date, and stay with it when the first date changes.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::pin_unlinked
+	 *
+	 * @return void
+	 */
+	public function test_unlinked_rsvps_follow_the_first_date(): void {
+		$series = $this->series();
+		$link   = Occurrence_Link::get_instance();
+		$legacy = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $series,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$this->assertSame( '20990105T190000', $link->date_of( $legacy ), 'No row: the first date.' );
+
+		// The schedule, not yet started, is replaced by one a week earlier at 18:00.
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2098-12-29',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertNotSame( '20990105T190000', $link->first_date( $series ) );
+		$this->assertSame(
+			Date_Aliases::get_instance()->follow( $series, '20990105T190000' ),
+			$link->date_of( $legacy ),
+			'Bound to its occurrence, which carried over, not to the new first date.'
+		);
+
+		// Nothing to do for an event not kept per date.
+		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$link->carry( $one_off, array( '20990105T190000' => '20990106T190000' ), '20990105T190000' );
+		$this->assertSame( 0, $this->link_count( $one_off ) );
+	}
+
+	/**
+	 * How many date rows an event has.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return int The count.
+	 */
+	protected function link_count( int $post_id ): int {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Counting rows in a test.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE series_post_id = %d', Occurrence_Link::table(), $post_id )
+		);
 	}
 }
