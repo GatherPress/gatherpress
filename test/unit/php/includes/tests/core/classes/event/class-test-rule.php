@@ -804,6 +804,36 @@ class Test_Rule extends Base {
 	}
 
 	/**
+	 * A key whose date overflows is not found, and the last day a date can name is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find
+	 * @covers ::occurrences_on
+	 *
+	 * @return void
+	 */
+	public function test_find_overflowing_keys(): void {
+		$daily   = $this->rule( array( 'rrule' => 'FREQ=DAILY' ) );
+		$all_day = $this->rule(
+			array(
+				'rrule'      => 'FREQ=DAILY',
+				'is_all_day' => true,
+				'duration'   => 2880,
+			)
+		);
+
+		$this->assertNull( $daily->find( '99991299T200000', 7, 'scheduled' ), 'Day 99 of December.' );
+		$this->assertNull( $daily->find( '99991301T200000', 7, 'scheduled' ), 'Month 13.' );
+		$this->assertSame( '99991231T200000', $daily->find( '99991231T200000', 7, 'scheduled' )->recurrence_id );
+		$this->assertSame(
+			'10000-01-01 23:59:59',
+			$all_day->find( '99991231', 7, 'scheduled' )->end->format( 'Y-m-d H:i:s' ),
+			'A two-day date that ends past year 9999.'
+		);
+	}
+
+	/**
 	 * Ranges wholly before the start or after the end are empty.
 	 *
 	 * @since TBD
