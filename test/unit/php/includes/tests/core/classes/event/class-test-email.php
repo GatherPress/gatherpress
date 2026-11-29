@@ -2025,6 +2025,42 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * An email queued for a date before a schedule change moved it reaches that occurrence's attendees.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp_comment_ids
+	 *
+	 * @return void
+	 */
+	public function test_email_follows_a_carried_date(): void {
+		$post_id = $this->create_weekly_event();
+		$saved   = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'moved@example.test', 'attending', 0, 0 );
+
+		( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertSame(
+			array( (int) $saved['comment_id'] ),
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				'rsvp_comment_ids',
+				array( array( 'attending' => true ), $post_id, '20990112T190000' )
+			)
+		);
+	}
+
+	/**
 	 * Each person keeps their earliest RSVP, so the row doesn't move while an email pages through recipients.
 	 *
 	 * @since TBD

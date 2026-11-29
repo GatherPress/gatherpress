@@ -678,8 +678,12 @@ final class Email {
 			)
 		);
 
+		$link = Occurrence_Link::get_instance();
+		// An email queued before a schedule change names the occurrence's old ID.
+		$recurrence_id = null === $recurrence_id ? null : $link->current_id( $post_id, $recurrence_id );
+
 		// A date off the schedule keeps its RSVPs, which `Rsvp` would read as another date's.
-		if ( null !== $recurrence_id && ! Occurrence_Link::get_instance()->has_date( $post_id, $recurrence_id ) ) {
+		if ( null !== $recurrence_id && ! $link->has_date( $post_id, $recurrence_id ) ) {
 			return $statuses ? $this->linked_comment_ids( $post_id, $recurrence_id, $statuses ) : array();
 		}
 
