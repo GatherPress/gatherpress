@@ -15,6 +15,7 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rest_Api;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Form;
@@ -626,13 +627,98 @@ class Test_Rsvp_Dates extends Base {
 	 * @return int The count.
 	 */
 	protected function rsvp_count( int $post_id ): int {
-		return (int) get_comments(
-			array(
-				'post_id' => $post_id,
-				'type'    => Rsvp::COMMENT_TYPE,
-				'count'   => true,
-				'status'  => 'all',
+		global $wpdb;
+
+		// Straight from the table, since comment queries leave RSVPs out.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Counting rows in a test.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE comment_post_ID = %d AND comment_type = %s',
+				$wpdb->comments,
+				$post_id,
+				Rsvp::COMMENT_TYPE
 			)
 		);
+	}
+
+	/**
+	 * Through the API, a save whose date can't be recorded reports failure, and a retry saves one RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_rest_reports_an_unlinked_save(): void {
+		$series = $this->series();
+		$table  = Occurrence_Link::table();
+		$fail   = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO `' . $table )
+			? 'SELECT * FROM gatherpress_missing_table'
+			: $query;
+		$save   = static function () use ( $series ): array {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+			$request->set_param( 'post_id', $series );
+			$request->set_param( 'status', 'attending' );
+			$request->set_param( 'recurrence_id', '20990112T190000' );
+
+			return rest_do_request( $request )->get_data();
+		};
+
+		wp_set_current_user( $this->user() );
+		add_filter( 'query', $fail );
+
+		$failed = $save();
+
+		remove_filter( 'query', $fail );
+		$this->forget_shown_dates();
+
+		$this->assertFalse( $failed['success'], 'Not reported as saved.' );
+		$this->assertSame( 0, $this->rsvp_count( $series ) );
+
+		$retried = $save();
+
+		$this->assertTrue( $retried['success'] );
+		$this->assertSame( 'attending', $retried['status'] );
+		$this->assertSame( 1, $this->rsvp_count( $series ), 'The retry saved one RSVP.' );
+		$this->forget_shown_dates();
+	}
+
+	/**
+	 * Imported rules that give two dates one ID can't take RSVPs to it, since they'd share a roster.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::has_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::is_ambiguous
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::show
+	 *
+	 * @return void
+	 */
+	public function test_ambiguous_date_takes_no_rsvps(): void {
+		$series = $this->series();
+		$link   = Occurrence_Link::get_instance();
+		$row    = static fn( string $timezone ): array => array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=WEEKLY',
+			'times'     => array( '19:00' ),
+			'timezone'  => $timezone,
+			'duration'  => 60,
+		);
+
+		$this->assertTrue( $link->has_date( $series, '20990112T190000' ) );
+
+		// An import writes the meta directly, past the check a save makes.
+		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		delete_post_meta( $series, Rules::META_KEY );
+		add_post_meta( $series, Rules::META_KEY, $row( 'UTC' ) );
+		add_post_meta( $series, Rules::META_KEY, $row( 'Europe/Paris' ) );
+		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		$this->forget_shown_dates();
+
+		$this->assertFalse( $link->has_date( $series, '20990112T190000' ), 'Two moments, one ID.' );
+		$this->assertFalse( $link->show( $series, '20990112T190000' ) );
+		$this->assertSame( '20990105T190000', $link->resolve( $series ), 'Nothing shown.' );
 	}
 }

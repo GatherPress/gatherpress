@@ -789,9 +789,8 @@ final class Rest_Api {
 			$guests      = $user_record['guests'];
 			$anonymous   = (int) $user_record['anonymous'];
 
-			if ( in_array( $status, Status::values(), true ) ) {
-				$success = true;
-			}
+			// A save that failed returns the default record, which names no event; a removal names it.
+			$success = in_array( $status, Status::values(), true ) && 0 !== (int) $user_record['post_id'];
 		}
 
 		// A magic-link token arrives in the body, not the URL, so pass its email along.
