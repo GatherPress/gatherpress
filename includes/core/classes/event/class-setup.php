@@ -94,6 +94,7 @@ final class Setup {
 	protected function instantiate_classes(): void {
 		Abilities::get_instance();
 		Admin_List::get_instance();
+		Date_Aliases::get_instance();
 		Date_Pages::get_instance();
 		Repeat_Admin::get_instance();
 		Email::get_instance();

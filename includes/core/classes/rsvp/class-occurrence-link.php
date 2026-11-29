@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrences;
@@ -102,6 +103,7 @@ final class Occurrence_Link {
 		add_filter( 'comments_clauses', array( $this, 'scope_clauses' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key' ) );
 		add_action( 'deleted_comment', array( $this, 'unlink' ) );
+		add_action( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
 	}
 
 	/**
@@ -213,6 +215,8 @@ final class Occurrence_Link {
 			return null;
 		}
 
+		$recurrence_id = null === $recurrence_id ? null : $this->current_id( $post_id, $recurrence_id );
+
 		// A date two moments share is kept, so storage refuses it rather than another date standing in.
 		if (
 			null !== $recurrence_id
@@ -259,7 +263,8 @@ final class Occurrence_Link {
 	 * @return bool True if the event has the date.
 	 */
 	public function show( int $post_id, string $recurrence_id ): bool {
-		$occurrence = $this->is_ambiguous( $post_id, $recurrence_id )
+		$recurrence_id = $this->current_id( $post_id, $recurrence_id );
+		$occurrence    = $this->is_ambiguous( $post_id, $recurrence_id )
 			? null
 			: ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
 
@@ -284,6 +289,128 @@ final class Occurrence_Link {
 		return 1 === preg_match( '/^\d{8}(T\d{6})?$/', $recurrence_id )
 			&& null !== ( new Event( $post_id ) )->occurrences()->find( $recurrence_id )
 			&& ! $this->is_ambiguous( $post_id, $recurrence_id );
+	}
+
+	/**
+	 * A date ID as the event has it now: the ID a schedule change carried it to, or itself.
+	 *
+	 * A page or form left open across a change still names the occurrence's old ID.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date ID.
+	 *
+	 * @return string The current ID.
+	 */
+	public function current_id( int $post_id, string $recurrence_id ): string {
+		if ( $this->has_date( $post_id, $recurrence_id ) ) {
+			return $recurrence_id;
+		}
+
+		return Date_Aliases::get_instance()->follow( $post_id, $recurrence_id ) ?? $recurrence_id;
+	}
+
+	/**
+	 * Move RSVPs with the dates a schedule change carried over.
+	 *
+	 * Hooked to `gatherpress_event_dates_carried`. An RSVP belongs to its
+	 * occurrence, whatever its date and time become. RSVPs without a row are
+	 * the first date's, so when the first date changes they're bound to the
+	 * old one first, and move with it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                   $post_id  The event post ID.
+	 * @param array<string, string> $map      Each carried date's old ID to its new one.
+	 * @param string|null           $previous The first date's ID before the change.
+	 *
+	 * @return void
+	 */
+	public function carry( int $post_id, array $map, ?string $previous ): void {
+		if ( ! $this->is_ready() || ! $this->applies_to( $post_id ) ) {
+			return;
+		}
+
+		if ( null !== $previous && $previous !== $this->first_date( $post_id ) ) {
+			$this->pin_unlinked( $post_id, $previous );
+		}
+
+		if ( $map ) {
+			$this->relink( $post_id, $map );
+		}
+
+		Cache::delete( $post_id );
+		wp_cache_set_last_changed( 'comment' );
+	}
+
+	/**
+	 * Give an event's RSVPs without a row a row for a date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date.
+	 *
+	 * @return void
+	 */
+	protected function pin_unlinked( int $post_id, string $recurrence_id ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writing a plugin-owned table.
+		$wpdb->query(
+			$wpdb->prepare(
+				'INSERT INTO %i (comment_id, series_post_id, recurrence_id)
+				SELECT c.comment_ID, %d, %s FROM %i AS c
+				LEFT JOIN %i AS l ON l.comment_id = c.comment_ID
+				WHERE c.comment_post_ID = %d AND c.comment_type = %s AND l.comment_id IS NULL',
+				self::table(),
+				$post_id,
+				$recurrence_id,
+				$wpdb->comments,
+				self::table(),
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+	}
+
+	/**
+	 * Move an event's RSVP rows from old date IDs to new ones, all at once.
+	 *
+	 * One statement, so a date that is both moved from and moved to, as when
+	 * every date shifts along, moves each row once.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                   $post_id The event post ID.
+	 * @param array<string, string> $map     Old IDs to new ones.
+	 *
+	 * @return void
+	 */
+	protected function relink( int $post_id, array $map ): void {
+		global $wpdb;
+
+		$cases = implode( ' ', array_fill( 0, count( $map ), 'WHEN %s THEN %s' ) );
+		$ids   = implode( ', ', array_fill( 0, count( $map ), '%s' ) );
+		$pairs = array();
+
+		foreach ( $map as $old => $new ) {
+			array_push( $pairs, (string) $old, $new );
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders built to the map's size.
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET recurrence_id = CASE recurrence_id {$cases} ELSE recurrence_id END
+				WHERE series_post_id = %d AND recurrence_id IN ({$ids})",
+				self::table(),
+				...$pairs,
+				...array( $post_id ),
+				...array_map( 'strval', array_keys( $map ) )
+			)
+		);
+		// phpcs:enable
 	}
 
 	/**
