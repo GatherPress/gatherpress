@@ -391,6 +391,64 @@ class Test_Repeat_Field extends Base {
 	}
 
 	/**
+	 * A new weekly schedule takes the site's week start, and keeps it when the setting changes.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::plan
+	 * @covers ::rrule
+	 * @covers ::week_start
+	 *
+	 * @return void
+	 */
+	public function test_week_start(): void {
+		$post_id = $this->event();
+		$body    = array(
+			Repeat_Field::FIELD => array(
+				'pattern' => array(
+					'frequency' => 'WEEKLY',
+					'interval'  => 2,
+					'weekdays'  => array( 'SU', 'MO' ),
+				),
+			),
+		);
+
+		update_option( 'start_of_week', 0 );
+		$this->save( $post_id, $body );
+
+		$rule = ( new Event( $post_id ) )->rules()->all()[0];
+
+		$this->assertSame( 'SU', $rule->week_start );
+		$this->assertStringEndsWith( ';WKST=SU', $rule->rrule() );
+
+		update_option( 'start_of_week', 1 );
+		$this->save( $post_id, $body );
+
+		$field = Repeat_Field::get_instance();
+		$after = ( new Event( $post_id ) )->rules()->all()[0];
+
+		$this->assertSame( $rule->change_id, $after->change_id, 'Unchanged.' );
+		$this->assertSame( 'MO', Utility::invoke_hidden_method( $field, 'week_start', array( 0 ) ) );
+
+		update_option( 'start_of_week', 0 );
+		$monthly = $this->event();
+
+		$this->save(
+			$monthly,
+			array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'MONTHLY' ) ) )
+		);
+
+		$this->assertSame( 'SU', Utility::invoke_hidden_method( $field, 'week_start', array( $monthly ) ) );
+		$this->assertStringNotContainsString( 'WKST', ( new Event( $monthly ) )->rules()->all()[0]->rrule() );
+
+		$not_a_day = static fn(): string => 'not a day';
+
+		add_filter( 'pre_option_start_of_week', $not_a_day );
+		$this->assertSame( 'MO', Utility::invoke_hidden_method( $field, 'week_start', array( 0 ) ) );
+		remove_filter( 'pre_option_start_of_week', $not_a_day );
+	}
+
+	/**
 	 * Saving the same pattern again changes nothing.
 	 *
 	 * @since TBD
