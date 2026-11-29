@@ -392,18 +392,11 @@ class Test_Occurrence_Link extends Base {
 		$series   = $this->series();
 		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		$this->set_post_params( array( 'comment_post_ID' => (string) $one_off ) );
-		$instance->prepare_form_submission();
+		$instance->prepare_form_submission( $one_off );
 		$this->assertFalse( has_filter( 'duplicate_comment_id', '__return_zero' ) );
 
-		remove_all_filters( 'gatherpress_pre_get_http_input' );
-		$this->set_post_params(
-			array(
-				'comment_post_ID' => (string) $series,
-				'recurrence_id'   => '20990112T190000',
-			)
-		);
-		$instance->prepare_form_submission();
+		$this->set_post_params( array( 'recurrence_id' => '20990112T190000' ) );
+		$instance->prepare_form_submission( $series );
 
 		$this->assertSame( 10, has_filter( 'duplicate_comment_id', '__return_zero' ) );
 		$this->assertSame( '20990112T190000', $instance->resolve( $series ) );
@@ -411,8 +404,7 @@ class Test_Occurrence_Link extends Base {
 		remove_filter( 'duplicate_comment_id', '__return_zero' );
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
-		$this->set_post_params( array( 'comment_post_ID' => (string) $series ) );
-		$instance->prepare_form_submission();
+		$instance->prepare_form_submission( $series );
 
 		$this->assertSame( '20990105T190000', $instance->resolve( $series ), 'No posted date: the first.' );
 		remove_filter( 'duplicate_comment_id', '__return_zero' );

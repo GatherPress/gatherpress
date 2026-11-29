@@ -172,7 +172,8 @@ final class Form {
 			return;
 		}
 
-		Occurrence_Link::get_instance()->prepare_form_submission();
+		// Comment handling starts after every post type is registered, unlike `init`.
+		add_action( 'pre_comment_on_post', array( Occurrence_Link::get_instance(), 'prepare_form_submission' ) );
 
 		add_filter( 'allow_empty_comment', '__return_true', PHP_INT_MAX );
 
