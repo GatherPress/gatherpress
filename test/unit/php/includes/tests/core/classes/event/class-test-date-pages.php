@@ -459,6 +459,24 @@ class Test_Date_Pages extends Base {
 
 		$this->visit( $one_off, '20261214T190000' );
 		$this->assertTrue( is_404(), 'An event without rules has no other dates.' );
+
+		$daily = $this->series();
+
+		$changed = ( new Event( $daily ) )->rules()->change_from(
+			'2026-12-01',
+			array(
+				array(
+					'starts_on' => '2026-12-01',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$this->assertTrue( $changed );
+		$this->visit( $daily, '99991299T200000' );
+		$this->assertTrue( is_404(), 'A date past year 9999.' );
 	}
 
 	/**
