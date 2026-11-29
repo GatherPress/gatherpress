@@ -156,9 +156,10 @@ array(
 
 `rrule` supports a strict subset of RFC 5545, listed in `Rules::FREQUENCIES` and `Rules::WEEKDAYS`:
 
-- `FREQ`: `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`, with an optional `INTERVAL` up to 1000. Weeks start on Monday
+- `FREQ`: `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`, with an optional `INTERVAL` up to 1000. A yearly rule from February 29 has dates only in leap years, so it skips 2100
 - `BYDAY`: for `WEEKLY`, one or more weekdays. For `MONTHLY`, one ordinal weekday, `1` to `4` or `-1` for the last, such as `2FR`
 - `BYMONTHDAY`: for `MONTHLY`, `1` to `31`. A month without that day is skipped
+- `WKST`: the weekday a week starts on, `MO` when left out. It changes a weekly rule's dates only when the `INTERVAL` is more than 1 and `BYDAY` has more than one day: `FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO` from Sunday, November 29, 2026 gives November 29 and December 7 with `WKST=MO`, and November 29 and 30 with `WKST=SU`
 
 A rule ends on `ends_on`, so `UNTIL` and `COUNT` are not accepted, and an occurrence lasts at most 366 days. A part the pattern leaves out comes from `starts_on`: a weekly rule repeats on its weekday, a monthly one on its day of the month. A row that isn't a valid rule, or whose pattern can never produce a date after `starts_on`, is left out. `Rule::rrule()` returns the pattern in one canonical form.
 
