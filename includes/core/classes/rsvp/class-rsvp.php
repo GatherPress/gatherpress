@@ -165,15 +165,6 @@ final class Rsvp {
 	protected readonly ?string $recurrence_id;
 
 	/**
-	 * Whether the date names one moment, once checked.
-	 *
-	 * @since TBD
-	 *
-	 * @var bool|null
-	 */
-	protected ?bool $has_date = null;
-
-	/**
 	 * Request based cache for whether the attending limit is reached.
 	 *
 	 * @var boolean
@@ -228,10 +219,7 @@ final class Rsvp {
 	 * @return bool True when the date names one moment.
 	 */
 	public function has_date(): bool {
-		$this->has_date ??= null === $this->recurrence_id
-			|| Occurrence_Link::get_instance()->has_date( (int) ( $this->post->ID ?? 0 ), $this->recurrence_id );
-
-		return $this->has_date;
+		return $this->storage->has_date();
 	}
 
 	/**
@@ -269,7 +257,7 @@ final class Rsvp {
 	 * @return RsvpRecord|null An array containing RSVP information.
 	 */
 	public function get( $identifier ): array|null {
-		$identity = $this->has_date() ? $this->resolve_identity( $identifier ) : null;
+		$identity = $this->resolve_identity( $identifier );
 
 		if ( null === $identity ) {
 			return null;
@@ -420,7 +408,7 @@ final class Rsvp {
 	 */
 	public function process( Intent $intent ): State|null {
 		// If no valid event or RSVP is disabled for this event return empty default response.
-		if ( 1 > ( $this->post->ID ?? 0 ) || ! $this->is_enabled() || ! $this->has_date() ) {
+		if ( 1 > ( $this->post->ID ?? 0 ) || ! $this->is_enabled() ) {
 			return null;
 		}
 
@@ -823,7 +811,7 @@ final class Rsvp {
 		// Serialized records vary by capability but the cache key does not, so
 		// only the public variant is cached; privileged viewers compute fresh.
 		// An unresolved event has no cache key of its own, so it computes fresh too.
-		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY );
+		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_date();
 
 		if ( $can_use_cache ) {
 			$cached = Cache::get( $post_id, (string) $this->recurrence_id );
@@ -840,7 +828,7 @@ final class Rsvp {
 			),
 		);
 
-		$states   = $this->has_date() ? $this->storage->all() : array();
+		$states   = $this->storage->all();
 		$statuses = Status::values();
 
 		foreach ( $statuses as $status ) {

@@ -69,6 +69,15 @@ final class Storage {
 	protected readonly Query $rsvp_query;
 
 	/**
+	 * Whether the date names one moment, once checked.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool|null
+	 */
+	protected ?bool $has_date = null;
+
+	/**
 	 * RSVP Storage constructor.
 	 *
 	 * @since 0.35.0
@@ -92,6 +101,10 @@ final class Storage {
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
 	public function get( Identity $identity, ?Provider $provider = null ): ?State {
+		if ( ! $this->has_date() ) {
+			return null;
+		}
+
 		$args = $this->query_args();
 
 		// Add the identity of the RSVP response.
@@ -122,6 +135,10 @@ final class Storage {
 	 * @return State|bool The saved state, true after a deletion, or false on failure.
 	 */
 	public function save( Intent $intent, ?int $comment_id ): State|bool {
+		if ( ! $this->has_date() ) {
+			return false;
+		}
+
 		// If status is 'no_status', remove the record.
 		if ( Status::NO_STATUS === $intent->data->status && $comment_id ) {
 			return wp_delete_comment( $comment_id );
@@ -220,7 +237,7 @@ final class Storage {
 	 * @return State[] The hydrated RSVP states.
 	 */
 	public function all(): array {
-		$comments = $this->rsvp_query->get_rsvps( $this->query_args() );
+		$comments = $this->has_date() ? $this->rsvp_query->get_rsvps( $this->query_args() ) : array();
 
 		$states = array();
 
@@ -233,6 +250,24 @@ final class Storage {
 		}
 
 		return $states;
+	}
+
+	/**
+	 * Whether these RSVPs have a date they can be kept for.
+	 *
+	 * True for an event not kept per date, or a date only one moment has.
+	 * Imported rules can give two moments one ID, and RSVPs to it would
+	 * share a roster, so every read and write here refuses it.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the date names one moment.
+	 */
+	public function has_date(): bool {
+		$this->has_date ??= null === $this->recurrence_id
+			|| Occurrence_Link::get_instance()->has_date( $this->post_id, $this->recurrence_id );
+
+		return $this->has_date;
 	}
 
 	/**

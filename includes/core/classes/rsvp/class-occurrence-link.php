@@ -436,7 +436,8 @@ final class Occurrence_Link {
 		$post_id = (int) get_comment( $comment_id )?->comment_post_ID;
 		$date    = $this->resolve( $post_id );
 
-		return null === $date || $this->link( $comment_id, $post_id, $date );
+		// A date two moments share can't hold the RSVP apart from the other's.
+		return null === $date || ( $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date ) );
 	}
 
 	/**
