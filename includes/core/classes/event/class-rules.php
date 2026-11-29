@@ -245,16 +245,19 @@ final class Rules {
 	}
 
 	/**
-	 * Whether the event is published with a rule that started before today.
+	 * Whether the event is published and its first date has started.
 	 *
-	 * A started series' first date has passed, so its dates come only from its rules.
+	 * A started series' first date is fixed, as the editor shows it, so its
+	 * dates come only from its rules.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True for a published series with past dates.
+	 * @return bool True for a published series whose first date has started.
 	 */
 	public function has_started(): bool {
-		return $this->is_published() && $this->has_past_rules();
+		$first = $this->is_published() ? $this->first_occurrence() : null;
+
+		return null !== $first && $first->start <= new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
 	}
 
 	/**
@@ -637,6 +640,28 @@ final class Rules {
 
 
 	/**
+	 * The series' first date: the earliest first date of its rules.
+	 *
+	 * @since TBD
+	 *
+	 * @return Occurrence|null The first date, or null without rules.
+	 */
+	protected function first_occurrence(): ?Occurrence {
+		$post_id = (int) ( $this->event->post->ID ?? 0 );
+		$first   = null;
+
+		foreach ( $this->all() as $rule ) {
+			$occurrence = $rule->first_occurrence( $post_id, Status::STATUS_SCHEDULED );
+
+			if ( ! $first || $occurrence->start < $first->start ) {
+				$first = $occurrence;
+			}
+		}
+
+		return $first;
+	}
+
+	/**
 	 * Move the event's saved dates to the first occurrence of its rules.
 	 *
 	 * Lists, the event page and the editor still read the saved dates, so
@@ -650,15 +675,7 @@ final class Rules {
 	 * @return void
 	 */
 	protected function sync_saved_dates( int $post_id ): void {
-		$first = null;
-
-		foreach ( $this->all() as $rule ) {
-			$occurrence = $rule->first_occurrence( $post_id, Status::STATUS_SCHEDULED );
-
-			if ( ! $first || $occurrence->start < $first->start ) {
-				$first = $occurrence;
-			}
-		}
+		$first = $this->first_occurrence();
 
 		if ( ! $first ) {
 			return;
