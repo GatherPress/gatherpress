@@ -208,6 +208,21 @@ final class Rsvp {
 	}
 
 	/**
+	 * Whether these RSVPs have a date they can be kept for.
+	 *
+	 * True for an event not kept per date, or a date only one moment has.
+	 * Imported rules can give two moments one ID, and RSVPs to it would
+	 * share a roster, so none are read or written for it.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the date names one moment.
+	 */
+	public function has_date(): bool {
+		return $this->storage->has_date();
+	}
+
+	/**
 	 * Checks whether a comment ID or object is an RSVP comment.
 	 *
 	 * @since 0.36.0
@@ -796,7 +811,7 @@ final class Rsvp {
 		// Serialized records vary by capability but the cache key does not, so
 		// only the public variant is cached; privileged viewers compute fresh.
 		// An unresolved event has no cache key of its own, so it computes fresh too.
-		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY );
+		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_date();
 
 		if ( $can_use_cache ) {
 			$cached = Cache::get( $post_id, (string) $this->recurrence_id );

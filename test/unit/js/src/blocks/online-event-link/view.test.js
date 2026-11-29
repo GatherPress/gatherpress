@@ -47,6 +47,7 @@ import { store, getElement, getContext } from '@wordpress/interactivity';
  * Internal dependencies
  */
 import { removeTooltips } from '@src/blocks/online-event-link/view';
+import { postKey } from '@src/helpers/interactivity';
 
 /**
  * The link text the online-event block template saves.
@@ -158,6 +159,37 @@ describe( 'online-event-link updateOnlineEventLink', () => {
 		delete state.posts;
 		getElement.mockReset();
 		getContext.mockReset();
+	} );
+
+	it( 'keeps each date of a repeating event apart', () => {
+		const text = `<span class="gatherpress-online-event__text">${ INITIALIZED_TOOLTIP_TEXT }</span>`;
+		const first = { postId: POST_ID, recurrenceId: '20990105T190000', linkText: TOOLTIP_TEXT };
+		const second = { postId: POST_ID, recurrenceId: '20990112T190000', linkText: TOOLTIP_TEXT };
+		const firstWrapper = setupDom( text );
+
+		mockBlock( firstWrapper, first );
+		callbacks.updateOnlineEventLink();
+
+		expect( state.posts[ postKey( first ) ].onlineEventLink ).toBe( '' );
+		expect( state.posts[ POST_ID ] ).toBeUndefined();
+
+		const secondWrapper = document.createElement( 'div' );
+
+		secondWrapper.innerHTML = text;
+		document.body.appendChild( secondWrapper );
+		mockBlock( secondWrapper, second );
+		callbacks.updateOnlineEventLink();
+
+		// An RSVP to the first date gives only that date its link.
+		state.posts[ postKey( first ) ].onlineEventLink = MEETING_URL;
+		mockBlock( firstWrapper, first );
+		callbacks.updateOnlineEventLink();
+		mockBlock( secondWrapper, second );
+		callbacks.updateOnlineEventLink();
+
+		expect( firstWrapper.querySelector( 'a.gatherpress-online-event__text' ) ).not.toBeNull();
+		expect( secondWrapper.querySelector( 'a.gatherpress-online-event__text' ) ).toBeNull();
+		expect( state.posts[ postKey( second ) ].onlineEventLink ).toBe( '' );
 	} );
 
 	it( 'gives a new link the text without the attendees-only note', () => {

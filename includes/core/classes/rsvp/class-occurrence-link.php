@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -252,7 +253,9 @@ final class Occurrence_Link {
 	 * @return bool True if the event has the date.
 	 */
 	public function show( int $post_id, string $recurrence_id ): bool {
-		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+		$occurrence = $this->is_ambiguous( $post_id, $recurrence_id )
+			? null
+			: ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
 
 		if ( null !== $occurrence ) {
 			Current_Occurrence::get_instance()->set( $post_id, Date_Pages::fields( $occurrence ) );
@@ -304,7 +307,35 @@ final class Occurrence_Link {
 	 */
 	public function has_date( int $post_id, string $recurrence_id ): bool {
 		return 1 === preg_match( '/^\d{8}(T\d{6})?$/', $recurrence_id )
-			&& null !== ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+			&& null !== ( new Event( $post_id ) )->occurrences()->find( $recurrence_id )
+			&& ! $this->is_ambiguous( $post_id, $recurrence_id );
+	}
+
+	/**
+	 * Whether a date ID names more than one moment, so RSVPs to it can't be told apart.
+	 *
+	 * Rules in different timezones in effect together can give two dates one
+	 * ID. Saving refuses such rules, but imported meta can still hold them.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's ID.
+	 *
+	 * @return bool True if two of the event's rules have a date with that ID at different times.
+	 */
+	protected function is_ambiguous( int $post_id, string $recurrence_id ): bool {
+		$starts = array();
+
+		foreach ( ( new Event( $post_id ) )->rules()->all() as $rule ) {
+			$found = $rule->find( $recurrence_id, $post_id, Event_Status::STATUS_SCHEDULED );
+
+			if ( $found ) {
+				$starts[ $found->start->getTimestamp() ] = true;
+			}
+		}
+
+		return 1 < count( $starts );
 	}
 
 	/**
@@ -477,7 +508,8 @@ final class Occurrence_Link {
 		$post_id = (int) get_comment( $comment_id )?->comment_post_ID;
 		$date    = $this->resolve( $post_id );
 
-		return null === $date || $this->link( $comment_id, $post_id, $date );
+		// A date two moments share can't hold the RSVP apart from the other's.
+		return null === $date || ( $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date ) );
 	}
 
 	/**

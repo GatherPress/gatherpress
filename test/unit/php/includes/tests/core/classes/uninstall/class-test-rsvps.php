@@ -471,6 +471,8 @@ class Test_Rsvps extends Base {
 	 * @return void
 	 */
 	public function test_keeps_the_date_table_when_a_query_fails(): void {
+		global $wpdb;
+
 		$this->arm_uninstall( Preferences::TASK_RSVPS );
 
 		$link  = Occurrence_Link::get_instance();
@@ -480,24 +482,48 @@ class Test_Rsvps extends Base {
 			$start . '`' . $table
 		) ? 'SELECT * FROM gatherpress_missing_table' : $query;
 
+		$post_id  = (int) self::factory()->post->create();
+		$other    = (int) self::factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$captured = array();
+		// Captured before the test harness turns DROP TABLE into DROP TEMPORARY TABLE.
+		$capture = static function ( string $query ) use ( &$captured ): string {
+			$captured[] = $query;
+
+			return $query;
+		};
+
 		$link->maybe_install();
+		$link->link( $other, $post_id, '20990105T190000' );
 
 		// A failed count could be hiding another plugin's rows, so nothing is dropped.
 		$count = $fail( 'SELECT COUNT(*) FROM ' );
 
 		add_filter( 'query', $count, 1 );
+		add_filter( 'query', $capture, 2 );
 		( new Rsvps() )->run();
+		remove_filter( 'query', $capture, 2 );
 		remove_filter( 'query', $count, 1 );
 
-		$this->assertTrue( $link->is_ready(), 'The table and its schema stay.' );
+		$this->assertTrue( $link->is_ready(), 'The schema option stays.' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying the row survived.
+		$left = $wpdb->get_col( $wpdb->prepare( 'SELECT comment_id FROM %i', $table ) );
 
-		// A failed drop keeps the schema option, so the table isn't thought gone.
-		$drop = $fail( 'DROP TABLE IF EXISTS ' );
+		$this->assertSame( array( (string) $other ), $left, "The other plugin's link survives." );
+		$this->assertSame( array(), preg_grep( '/^DROP TABLE/', $captured ), 'The table survives.' );
 
+		// Emptied, a failed drop keeps the schema option, so the table isn't thought gone.
+		wp_delete_comment( $other, true );
+
+		$captured = array();
+		$drop     = $fail( 'DROP TABLE IF EXISTS ' );
+
+		add_filter( 'query', $capture, 0 );
 		add_filter( 'query', $drop, 1 );
 		( new Rsvps() )->run();
 		remove_filter( 'query', $drop, 1 );
+		remove_filter( 'query', $capture, 0 );
 
+		$this->assertCount( 1, preg_grep( '/^DROP TABLE IF EXISTS/', $captured ), 'The drop was tried.' );
 		$this->assertTrue( $link->is_ready() );
 	}
 }

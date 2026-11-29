@@ -15,6 +15,7 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rest_Api;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Form;
@@ -626,13 +627,195 @@ class Test_Rsvp_Dates extends Base {
 	 * @return int The count.
 	 */
 	protected function rsvp_count( int $post_id ): int {
-		return (int) get_comments(
-			array(
-				'post_id' => $post_id,
-				'type'    => Rsvp::COMMENT_TYPE,
-				'count'   => true,
-				'status'  => 'all',
+		global $wpdb;
+
+		// Straight from the table, since comment queries leave RSVPs out. A removed RSVP is trashed.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Counting rows in a test.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE comment_post_ID = %d AND comment_type = %s AND comment_approved != %s',
+				$wpdb->comments,
+				$post_id,
+				Rsvp::COMMENT_TYPE,
+				'trash'
 			)
 		);
+	}
+
+	/**
+	 * Through the API, a save whose date can't be recorded reports failure, and a retry saves one RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_rest_reports_an_unlinked_save(): void {
+		$series = $this->series();
+		$table  = Occurrence_Link::table();
+		$fail   = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO `' . $table )
+			? 'SELECT * FROM gatherpress_missing_table'
+			: $query;
+		$save   = static function () use ( $series ): array {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+			$request->set_param( 'post_id', $series );
+			$request->set_param( 'status', 'attending' );
+			$request->set_param( 'recurrence_id', '20990112T190000' );
+
+			return rest_do_request( $request )->get_data();
+		};
+
+		wp_set_current_user( $this->user() );
+		add_filter( 'query', $fail );
+
+		$failed = $save();
+
+		remove_filter( 'query', $fail );
+		$this->forget_shown_dates();
+
+		$this->assertFalse( $failed['success'], 'Not reported as saved.' );
+		$this->assertSame( 0, $this->rsvp_count( $series ) );
+
+		$retried = $save();
+
+		$this->assertTrue( $retried['success'] );
+		$this->assertSame( 'attending', $retried['status'] );
+		$this->assertSame( 1, $this->rsvp_count( $series ), 'The retry saved one RSVP.' );
+		$this->forget_shown_dates();
+
+		// Removing it succeeds, though a removal returns no record.
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'status', 'no_status' );
+		$request->set_param( 'recurrence_id', '20990112T190000' );
+
+		$removed = rest_do_request( $request )->get_data();
+
+		$this->assertTrue( $removed['success'], 'A removal is reported as a success.' );
+		$this->assertSame( 0, $this->rsvp_count( $series ) );
+		$this->forget_shown_dates();
+	}
+
+	/**
+	 * Imported rules that give two dates one ID can't take RSVPs to it, since they'd share a roster.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::has_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::is_ambiguous
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::show
+	 * @covers \GatherPress\Core\Rsvp::has_date
+	 * @covers \GatherPress\Core\Rsvp::responses
+	 * @covers \GatherPress\Core\Rsvp\Storage::has_date
+	 * @covers \GatherPress\Core\Rsvp\Storage::get
+	 * @covers \GatherPress\Core\Rsvp\Storage::save
+	 * @covers \GatherPress\Core\Rsvp\Storage::all
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::link_to_shown_date
+	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_ambiguous_date_takes_no_rsvps(): void {
+		$series = $this->series();
+		$link   = Occurrence_Link::get_instance();
+		$row    = static fn( string $timezone ): array => array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=WEEKLY',
+			'times'     => array( '19:00' ),
+			'timezone'  => $timezone,
+			'duration'  => 60,
+		);
+
+		$this->assertTrue( $link->has_date( $series, '20990112T190000' ) );
+
+		// RSVPs saved while the first date was unambiguous, one waiting, and a cache warmed for viewers.
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		$attending = ( new Rsvp( $series ) )->save( $this->user(), 'attending' );
+		$waiting   = ( new Rsvp( $series ) )->save( $this->user(), 'attending' );
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 2, ( new Rsvp( $series ) )->responses()['all']['count'], 'Cached for viewers.' );
+
+		// An import writes the meta directly, past the check a save makes.
+		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		delete_post_meta( $series, Rules::META_KEY );
+		add_post_meta( $series, Rules::META_KEY, $row( 'UTC' ) );
+		add_post_meta( $series, Rules::META_KEY, $row( 'Europe/Paris' ) );
+		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		$this->forget_shown_dates();
+
+		$this->assertFalse( $link->has_date( $series, '20990112T190000' ), 'Two moments, one ID.' );
+		$this->assertFalse( $link->show( $series, '20990112T190000' ) );
+		$this->assertSame( '20990105T190000', $link->resolve( $series ), 'Nothing shown.' );
+
+		// The first date, which a request without a date gets, is just as ambiguous.
+		$user = $this->user();
+		$rsvp = new Rsvp( $series );
+
+		$this->assertFalse( $rsvp->has_date() );
+		$this->assertSame( 'no_status', $rsvp->save( $user, 'attending' )['status'], 'Code is refused.' );
+		$this->assertNull( $rsvp->get( $user ) );
+		$this->assertSame( 0, $rsvp->responses()['all']['count'], 'Not even from the warmed cache.' );
+		$this->assertSame( 2, $this->rsvp_count( $series ), 'Only the earlier two.' );
+
+		// The waiting list isn't worked from a roster two dates share.
+		update_post_meta( $series, 'gatherpress_capacity', 0 );
+		( new Rsvp( $series ) )->check_waiting_list();
+
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
+		$this->assertTrue( is_object_in_term( $attending['comment_id'], Status::TAXONOMY, 'attending' ) );
+
+		// Neither form keeps an RSVP to it.
+		$created = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $series,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+		$result  = Utility::invoke_hidden_method(
+			Form::get_instance(),
+			'handle_rsvp_creation',
+			array( $created, array() )
+		);
+
+		$this->assertFalse( $result['success'] );
+		$this->assertNull( get_comment( $created ) );
+
+		$posted = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $series,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		try {
+			Form::get_instance()->handle_rsvp_comment_post( $posted );
+			$this->fail( 'The comment form should stop.' );
+		} catch ( WPDieException $e ) {
+			$this->assertNull( get_comment( $posted ) );
+		}
+
+		wp_set_current_user( $user );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'status', 'attending' );
+
+		$refused = rest_do_request( $request )->get_data();
+
+		$this->assertFalse( $refused['success'], 'A request without a date is refused.' );
+
+		$request->set_param( 'status', 'no_status' );
+
+		$this->assertFalse( rest_do_request( $request )->get_data()['success'], 'So is a removal.' );
+		$this->assertSame( 2, $this->rsvp_count( $series ) );
 	}
 }
