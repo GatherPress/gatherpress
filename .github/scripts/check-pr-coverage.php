@@ -336,7 +336,7 @@ function main(): void {
 
 	if ( empty( $coverage_xmls ) ) {
 		echo "❌ Error: No coverage files found\n";
-		echo "Please run 'npm run test:unit:php' first to generate coverage data.\n";
+		echo "Please run 'npm run test:integration:php' first to generate coverage data.\n";
 		exit( 1 );
 	}
 

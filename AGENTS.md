@@ -38,7 +38,7 @@ When referring to people who interact with a GatherPress site, use these terms c
 ### Testing
 
 - `npm run test:e2e` - Run Playwright end-to-end tests
-- `npm run test:unit:php` - Run PHP unit tests with coverage (requires wp-env)
+- `npm run test:integration:php` - Run PHP integration tests with coverage (requires wp-env)
 - `npm run test:unit:js` - Run JavaScript unit tests with coverage
 
 ### WordPress Environment
@@ -184,10 +184,10 @@ add_filter( 'gatherpress_venue_post_type', function( $post_type, $event_post_typ
 
 ### Testing Structure
 
-- **PHP tests**: `test/unit/php/` using PHPUnit
+- **PHP integration tests**: `test/integration/php/` using PHPUnit
 - **JavaScript tests**: `test/unit/js/` using Jest
 - **E2E tests**: `test/e2e/` using Playwright
-- Test configuration: `phpunit.xml.dist`, `jest.config.js`, `playwright.config.js`
+- Test configuration: `phpunit-integration.xml.dist`, `phpunit-multisite.xml.dist`, `jest.config.js`, `playwright.config.js`
 
 ### Dependencies
 
@@ -409,7 +409,7 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
     - **Four things must stay non-final**, and the reasons are worth knowing before you add the keyword:
         1. Abstract bases (`Settings\Base`, `Calendar\External\Endpoint_Type`, `Rsvp\Response\Provider\Base`, `Venue\Map\Provider\Base`).
         2. Anything actually extended in `includes/`: currently `Calendar\External\Endpoint` and `Migrate`.
-        3. **Anything mocked in tests.** PHPUnit cannot mock a `final` class, so `createMock( Foo::class )` / `getMockBuilder( Foo::class )` and `final` are mutually exclusive. This is what keeps `Event`, `Settings`, `Template`, and `Endpoint` non-final. Check `grep -rn "createMock\|getMockBuilder" test/unit/php` before finalizing.
+        3. **Anything mocked in tests.** PHPUnit cannot mock a `final` class, so `createMock( Foo::class )` / `getMockBuilder( Foo::class )` and `final` are mutually exclusive. This is what keeps `Event`, `Settings`, `Template`, and `Endpoint` non-final. Check `grep -rn "createMock\|getMockBuilder" test/integration/php` before finalizing.
         4. Anything a test subclasses, including anonymous `new class() extends Foo` doubles.
     - `final` makes PHPStan's inference precise: it can prove a return type is never returned, where before a hypothetical subclass kept the union alive. Expect the analyzer to surface dead types when you add the keyword, fix them rather than widening the signature back.
     - In a `final` class, use `self::` rather than `static::`: late static binding has no meaning once nothing can subclass, and PHPCS enforces it (`Universal.CodeAnalysis.StaticInFinalClass`).
@@ -453,9 +453,9 @@ Based on WordPress Coding Standards (WPCS), always ensure:
 - ✅ Good: a test where `response.descriptors` arrives *and* a test where it's missing so `response?.descriptors || {}` falls through.
 - ❌ Bad: shipping with the coverage tool reporting "1/2" on a branch and calling it done.
 
-Coverage gaps flagged by SonarCloud or the `test:unit:js` / `test:unit:php` coverage reports must be closed before merging. Add the tests, don't suppress. `@codeCoverageIgnore` is reserved for genuinely unreachable/untestable code (the existing uses on missing-GD branches, unwritable filesystem branches) and is not a shortcut for "I didn't write the test yet."
+Coverage gaps flagged by SonarCloud or the `test:unit:js` / `test:integration:php` coverage reports must be closed before merging. Add the tests, don't suppress. `@codeCoverageIgnore` is reserved for genuinely unreachable/untestable code (the existing uses on missing-GD branches, unwritable filesystem branches) and is not a shortcut for "I didn't write the test yet."
 
-**Multisite test group**: GatherPress runs two separate PHPUnit test suites in CI. A standard single-site run and a multisite run. Tests that require a multisite WordPress environment are annotated with `@group multisite`. The standard `phpunit.xml.dist` excludes this group so it does not run locally via `npm run test:unit:php`, but CI runs it separately and merges the coverage data before the PR coverage check.
+**Multisite test group**: GatherPress runs two separate PHPUnit test suites in CI. A standard single-site run and a multisite run. Tests that require a multisite WordPress environment are annotated with `@group multisite`. The standard `phpunit-integration.xml.dist` excludes this group so it does not run locally via `npm run test:integration:php`, but CI runs it separately and merges the coverage data before the PR coverage check.
 
 - **Never remove `@group multisite`** from test classes that carry it: those tests exist and run in CI.
 - **Never add `@codeCoverageIgnore`** to multisite-only code paths (e.g., `switch_to_blog`, `get_sites`, `is_plugin_active_for_network` branches). Those lines are covered by the multisite test run.
@@ -701,7 +701,7 @@ The full release runbook lives at [`docs/contributor/release-process.md`](docs/c
 
 **State**: `@wordpress/env` is on `^11.13.0` with a local patch at `patches/@wordpress+env+11.13.0.patch` applied during `npm install` via the `postinstall` hook (uses [`patch-package`](https://www.npmjs.com/package/patch-package)). The patch adds two `composer global config` lines before the wp-env Docker image's `composer global require phpunit` step so Composer's audit does not block install on advisories `PKSA-5jz8-6tcw-pbk4` / `PKSA-z3gr-8qht-p93v`.
 
-**Why it's needed**: Without the patch, the wp-env Docker build fails before the test container is ready, which breaks `npm run test:unit:php` and the CI workflows that use it (`phpunit-tests.yml`, `sonarcloud.yml`, `pr-coverage.yml`, `e2e-tests.yml`).
+**Why it's needed**: Without the patch, the wp-env Docker build fails before the test container is ready, which breaks `npm run test:integration:php` and the CI workflows that use it (`phpunit-tests.yml`, `sonarcloud.yml`, `pr-coverage.yml`, `e2e-tests.yml`).
 
 **Action Required**:
 

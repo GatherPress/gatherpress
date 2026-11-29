@@ -38,7 +38,7 @@ reviews:
         unreleased symbol fails the '@since tags' workflow, so do not ask
         for one. Any other @since must resolve to a tag that exists in
         git tag. Flag new or changed code paths that lack
-        PHPUnit coverage under test/unit/php. Skip style nits; PHPCS,
+        PHPUnit coverage under test/integration/php. Skip style nits; PHPCS,
         PHPStan, and PHPMD already run in CI.
     - path: "src/**"
       instructions: >-
@@ -61,7 +61,7 @@ reviews:
     - path: "test/**"
       instructions: >-
         Tests should assert behavior, not implementation details. PHPUnit
-        lives in test/unit/php, Jest in test/unit/js, and Playwright e2e in
+        lives in test/integration/php, Jest in test/unit/js, and Playwright e2e in
         test/e2e. Full branch coverage is the bar: flag new code paths in
         the PR that lack unit or e2e coverage, including untested sides of
         ternaries and fallback branches.

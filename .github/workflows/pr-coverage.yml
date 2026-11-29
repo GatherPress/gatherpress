@@ -24,9 +24,9 @@ on:
       - '.github/workflows/pr-coverage.yml'
       - '.github/coverage-config.json'
       - 'includes/**'
-      - 'test/unit/php**'
+      - 'test/integration/php**'
       - '*.php'
-      - 'phpunit.xml.dist'
+      - 'phpunit-integration.xml.dist'
       - 'phpunit-multisite.xml.dist'
       - 'composer.*'
       - 'src/**'
@@ -72,15 +72,15 @@ jobs:
           npm install
           npm run build
 
-      - name: Run PHP unit tests with coverage
+      - name: Run PHP integration tests with coverage
         run: |
-          npm run test:unit:php
+          npm run test:integration:php
           docker cp $(docker ps -aqf "name=wordpress"):/var/www/html/coverage.xml coverage.xml
         continue-on-error: true  # Continue even if tests fail to show coverage report
 
-      - name: Run PHP multisite unit tests with coverage
+      - name: Run PHP multisite integration tests with coverage
         run: |
-          npm run test:unit:php:multisite
+          npm run test:integration:php:multisite
           docker cp $(docker ps -aqf "name=wordpress"):/var/www/html/coverage-multisite.xml coverage-multisite.xml
         continue-on-error: true  # Continue even if tests fail to show coverage report
 

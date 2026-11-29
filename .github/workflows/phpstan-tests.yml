@@ -7,7 +7,7 @@ on:
     paths:
     - '.github/workflows/phpstan-tests.yml'
     - 'includes/**'
-    # - 'test/unit/php**'
+    # - 'test/integration/php**'
     # - '*.php'
     - 'phpstan.neon.dist'
     - 'composer.*'

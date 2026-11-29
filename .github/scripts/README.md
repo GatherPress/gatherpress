@@ -36,16 +36,16 @@ Main script that:
 
 Validation script that ensures coverage exclusions are consistent across:
 - `.github/coverage-config.json` (centralized config)
-- `phpunit.xml.dist` (PHPUnit configuration)
+- `phpunit-integration.xml.dist` (PHPUnit configuration)
 - `sonar-project.properties` (SonarCloud configuration)
 
 ## Usage
 
 ### Testing Locally
 
-1. **Run PHP unit tests with coverage:**
+1. **Run PHP integration tests with coverage:**
    ```bash
-   npm run test:unit:php
+   npm run test:integration:php
    ```
 
 2. **Validate coverage configuration:**
@@ -137,14 +137,14 @@ This means the file is not included in the coverage report. Possible causes:
 
 Run the tests first to generate the coverage report:
 ```bash
-npm run test:unit:php
+npm run test:integration:php
 ```
 
 ### Validation Warnings
 
 The validation script may show informational warnings about patterns not being in SonarCloud configuration. This is expected and doesn't indicate a problem.
 
-**PHPUnit Include-Only Approach**: GatherPress uses an include-only approach in `phpunit.xml.dist` (only includes `./includes/core/classes`). This means all exclusions are implicit - files outside this directory are automatically excluded. The validation script recognizes this and skips checking for explicit exclusions.
+**PHPUnit Include-Only Approach**: GatherPress uses an include-only approach in `phpunit-integration.xml.dist` (only includes `./includes/core/classes`). This means all exclusions are implicit - files outside this directory are automatically excluded. The validation script recognizes this and skips checking for explicit exclusions.
 
 ## Best Practices
 
