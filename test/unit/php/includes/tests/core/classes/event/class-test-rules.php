@@ -1003,4 +1003,36 @@ class Test_Rules extends Base {
 
 		$this->assertSame( 'gatherpress_rules_past_change', $past->get_error_code() );
 	}
+
+	/**
+	 * Rules in different timezones can't be in effect together, so no two dates share an ID.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write
+	 * @covers ::timezone_clash
+	 *
+	 * @return void
+	 */
+	public function test_timezone_clash(): void {
+		$rules  = ( new Event( $this->event() ) )->rules();
+		$london = array(
+			'timezone'  => 'Europe/London',
+			'starts_on' => '2027-01-09',
+		);
+		$early  = $this->row( array( 'ends_on' => '2027-01-08' ) );
+		$later  = $this->row( $london );
+		$once   = $this->row( array( 'rrule' => null ) );
+
+		$clash = $rules->replace( array( $this->row(), $later ) );
+
+		$this->assertSame( 'gatherpress_rules_timezone_clash', $clash->get_error_code() );
+		$this->assertTrue( $rules->replace( array( $early, $later ) ), 'One after the other.' );
+		$this->assertTrue( $rules->replace( array( $later, $early ) ), 'In either order.' );
+		$this->assertTrue( $rules->replace( array( $once, $later ) ), 'A single date ends the day it starts.' );
+		$this->assertTrue(
+			$rules->replace( array( $this->row(), $this->row( array( 'starts_on' => '2027-01-08' ) ) ) ),
+			'One timezone.'
+		);
+	}
 }

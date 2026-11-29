@@ -471,15 +471,13 @@ final class Occurrence_Link {
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
-	 * @return void
+	 * @return bool False if the date couldn't be linked, true otherwise, including for an event not kept per date.
 	 */
-	public function link_to_shown_date( int $comment_id ): void {
+	public function link_to_shown_date( int $comment_id ): bool {
 		$post_id = (int) get_comment( $comment_id )?->comment_post_ID;
 		$date    = $this->resolve( $post_id );
 
-		if ( null !== $date ) {
-			$this->link( $comment_id, $post_id, $date );
-		}
+		return null === $date || $this->link( $comment_id, $post_id, $date );
 	}
 
 	/**
@@ -505,8 +503,16 @@ final class Occurrence_Link {
 			return;
 		}
 
-		if ( '' !== $date ) {
-			$this->show( $post_id, $date );
+		// A date the event doesn't have, such as from a form left open across a schedule change.
+		if ( '' !== $date && ! $this->show( $post_id, $date ) ) {
+			wp_die(
+				esc_html__( 'That date is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
+				esc_html__( 'Date not available', 'gatherpress' ),
+				array(
+					'response'  => 409,
+					'back_link' => true,
+				)
+			);
 		}
 
 		add_filter( 'duplicate_comment_id', '__return_zero' );
@@ -612,8 +618,11 @@ final class Occurrence_Link {
 		$recurrence_id = $query->query_vars[ self::QUERY_VAR ] ?? '';
 
 		if ( is_string( $recurrence_id ) && '' !== $recurrence_id ) {
+			// The first date takes unlinked RSVPs, so a schedule change that moves it changes the key too.
+			$first = $this->first_date( (int) ( $query->query_vars['post_id'] ?? 0 ) );
+
 			$query->query_vars['cache_domain'] = ( $query->query_vars['cache_domain'] ?? 'core' )
-				. ':gatherpress_date_' . $recurrence_id;
+				. ':gatherpress_date_' . $recurrence_id . ':' . $first;
 		}
 	}
 }

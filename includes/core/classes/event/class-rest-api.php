@@ -19,6 +19,7 @@ use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -59,6 +60,15 @@ final class Rest_Api {
 	use Singleton;
 
 	/**
+	 * The dates events showed before this request picked its own, by request order.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, array{0: int, 1: array<string, string>|null}>
+	 */
+	protected array $shown_dates = array();
+
+	/**
 	 * Comment meta key that keeps the order of the last save of an RSVP, by page.
 	 *
 	 * @since TBD
@@ -92,6 +102,7 @@ final class Rest_Api {
 		add_action( 'rest_api_init', array( $this, 'register_status_field' ) );
 		add_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $this, 'prepare_event_data' ), 10, 2 );
 		add_filter( 'rest_post_dispatch', array( $this, 'redirect_rsvp_form_submission' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( $this, 'restore_shown_dates' ) );
 	}
 
 	/**
@@ -589,8 +600,32 @@ final class Rest_Api {
 		$link = Occurrence_Link::get_instance();
 
 		if ( is_string( $date ) && $link->applies_to( $post_id ) ) {
+			$this->shown_dates[] = array( $post_id, Current_Occurrence::get_instance()->replace( $post_id, null ) );
 			$link->show( $post_id, $date );
 		}
+	}
+
+	/**
+	 * Put back the dates events showed before a request picked its own.
+	 *
+	 * Hooked to `rest_request_after_callbacks`, which runs after each request
+	 * a batch or `rest_do_request()` dispatches, whatever the outcome, so a
+	 * later request without a date doesn't read this one's.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $response The request's response.
+	 *
+	 * @return mixed The response, unchanged.
+	 */
+	public function restore_shown_dates( mixed $response ): mixed {
+		foreach ( array_reverse( $this->shown_dates ) as list( $post_id, $previous ) ) {
+			Current_Occurrence::get_instance()->replace( $post_id, $previous );
+		}
+
+		$this->shown_dates = array();
+
+		return $response;
 	}
 
 	/**
