@@ -511,13 +511,19 @@ class Test_Rsvps extends Base {
 		$this->assertSame( array( (string) $other ), $left, "The other plugin's link survives." );
 		$this->assertSame( array(), preg_grep( '/^DROP TABLE/', $captured ), 'The table survives.' );
 
-		// A failed drop keeps the schema option, so the table isn't thought gone.
-		$drop = $fail( 'DROP TABLE IF EXISTS ' );
+		// Emptied, a failed drop keeps the schema option, so the table isn't thought gone.
+		wp_delete_comment( $other, true );
 
+		$captured = array();
+		$drop     = $fail( 'DROP TABLE IF EXISTS ' );
+
+		add_filter( 'query', $capture, 0 );
 		add_filter( 'query', $drop, 1 );
 		( new Rsvps() )->run();
 		remove_filter( 'query', $drop, 1 );
+		remove_filter( 'query', $capture, 0 );
 
+		$this->assertCount( 1, preg_grep( '/^DROP TABLE IF EXISTS/', $captured ), 'The drop was tried.' );
 		$this->assertTrue( $link->is_ready() );
 	}
 }

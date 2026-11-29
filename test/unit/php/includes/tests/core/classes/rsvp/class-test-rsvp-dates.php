@@ -629,14 +629,15 @@ class Test_Rsvp_Dates extends Base {
 	protected function rsvp_count( int $post_id ): int {
 		global $wpdb;
 
-		// Straight from the table, since comment queries leave RSVPs out.
+		// Straight from the table, since comment queries leave RSVPs out. A removed RSVP is trashed.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Counting rows in a test.
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE comment_post_ID = %d AND comment_type = %s',
+				'SELECT COUNT(*) FROM %i WHERE comment_post_ID = %d AND comment_type = %s AND comment_approved != %s',
 				$wpdb->comments,
 				$post_id,
-				Rsvp::COMMENT_TYPE
+				Rsvp::COMMENT_TYPE,
+				'trash'
 			)
 		);
 	}
@@ -683,6 +684,19 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 'attending', $retried['status'] );
 		$this->assertSame( 1, $this->rsvp_count( $series ), 'The retry saved one RSVP.' );
 		$this->forget_shown_dates();
+
+		// Removing it succeeds, though a removal returns no record.
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'status', 'no_status' );
+		$request->set_param( 'recurrence_id', '20990112T190000' );
+
+		$removed = rest_do_request( $request )->get_data();
+
+		$this->assertTrue( $removed['success'], 'A removal is reported as a success.' );
+		$this->assertSame( 0, $this->rsvp_count( $series ) );
+		$this->forget_shown_dates();
 	}
 
 	/**
@@ -693,6 +707,11 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::has_date
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::is_ambiguous
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::show
+	 * @covers \GatherPress\Core\Rsvp::has_date
+	 * @covers \GatherPress\Core\Rsvp::process
+	 * @covers \GatherPress\Core\Rsvp::get
+	 * @covers \GatherPress\Core\Rsvp::responses
+	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
 	 *
 	 * @return void
 	 */
@@ -720,5 +739,31 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertFalse( $link->has_date( $series, '20990112T190000' ), 'Two moments, one ID.' );
 		$this->assertFalse( $link->show( $series, '20990112T190000' ) );
 		$this->assertSame( '20990105T190000', $link->resolve( $series ), 'Nothing shown.' );
+
+		// The first date, which a request without a date gets, is just as ambiguous.
+		$user = $this->user();
+		$rsvp = new Rsvp( $series );
+
+		$this->assertFalse( $rsvp->has_date() );
+		$this->assertSame( 'no_status', $rsvp->save( $user, 'attending' )['status'], 'Code is refused.' );
+		$this->assertNull( $rsvp->get( $user ) );
+		$this->assertSame( 0, $rsvp->responses()['all']['count'] );
+		$this->assertSame( 0, $this->rsvp_count( $series ) );
+
+		wp_set_current_user( $user );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'status', 'attending' );
+
+		$refused = rest_do_request( $request )->get_data();
+
+		$this->assertFalse( $refused['success'], 'A request without a date is refused.' );
+
+		$request->set_param( 'status', 'no_status' );
+
+		$this->assertFalse( rest_do_request( $request )->get_data()['success'], 'So is a removal.' );
+		$this->assertSame( 0, $this->rsvp_count( $series ) );
 	}
 }

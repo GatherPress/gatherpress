@@ -784,13 +784,19 @@ final class Rest_Api {
 				$guests = 0;
 			}
 
+			$requested   = $status;
 			$user_record = $this->save_in_order( $rsvp, $user_identifier, $params, $status, $anonymous, $guests );
 			$status      = $user_record['status'];
 			$guests      = $user_record['guests'];
 			$anonymous   = (int) $user_record['anonymous'];
 
-			// A save that failed returns the default record, which names no event; a removal names it.
-			$success = in_array( $status, Status::values(), true ) && 0 !== (int) $user_record['post_id'];
+			// A failed save and a removal both return the default record, which names no event,
+			// so a removal succeeded when the person no longer has an RSVP.
+			$removed = Status::NO_STATUS->value === $requested
+				&& $rsvp->has_date()
+				&& null === $rsvp->get( $user_identifier );
+			$saved   = 0 !== (int) $user_record['post_id'] || $removed;
+			$success = in_array( $status, Status::values(), true ) && $saved;
 		}
 
 		// A magic-link token arrives in the body, not the URL, so pass its email along.

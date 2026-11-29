@@ -165,6 +165,15 @@ final class Rsvp {
 	protected readonly ?string $recurrence_id;
 
 	/**
+	 * Whether the date names one moment, once checked.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool|null
+	 */
+	protected ?bool $has_date = null;
+
+	/**
 	 * Request based cache for whether the attending limit is reached.
 	 *
 	 * @var boolean
@@ -208,6 +217,24 @@ final class Rsvp {
 	}
 
 	/**
+	 * Whether these RSVPs have a date they can be kept for.
+	 *
+	 * True for an event not kept per date, or a date only one moment has.
+	 * Imported rules can give two moments one ID, and RSVPs to it would
+	 * share a roster, so none are read or written for it.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the date names one moment.
+	 */
+	public function has_date(): bool {
+		$this->has_date ??= null === $this->recurrence_id
+			|| Occurrence_Link::get_instance()->has_date( (int) ( $this->post->ID ?? 0 ), $this->recurrence_id );
+
+		return $this->has_date;
+	}
+
+	/**
 	 * Checks whether a comment ID or object is an RSVP comment.
 	 *
 	 * @since 0.36.0
@@ -242,7 +269,7 @@ final class Rsvp {
 	 * @return RsvpRecord|null An array containing RSVP information.
 	 */
 	public function get( $identifier ): array|null {
-		$identity = $this->resolve_identity( $identifier );
+		$identity = $this->has_date() ? $this->resolve_identity( $identifier ) : null;
 
 		if ( null === $identity ) {
 			return null;
@@ -393,7 +420,7 @@ final class Rsvp {
 	 */
 	public function process( Intent $intent ): State|null {
 		// If no valid event or RSVP is disabled for this event return empty default response.
-		if ( 1 > ( $this->post->ID ?? 0 ) || ! $this->is_enabled() ) {
+		if ( 1 > ( $this->post->ID ?? 0 ) || ! $this->is_enabled() || ! $this->has_date() ) {
 			return null;
 		}
 
@@ -813,7 +840,7 @@ final class Rsvp {
 			),
 		);
 
-		$states   = $this->storage->all();
+		$states   = $this->has_date() ? $this->storage->all() : array();
 		$statuses = Status::values();
 
 		foreach ( $statuses as $status ) {
