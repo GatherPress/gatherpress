@@ -1937,6 +1937,8 @@ class Test_Email extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_reminder_attendees
+	 * @covers ::reminder_date
+	 * @covers ::compose_reminder_email
 	 *
 	 * @return void
 	 */
@@ -1959,6 +1961,27 @@ class Test_Email extends Base {
 		);
 
 		$this->assertSame( array( 'first@example.test' ), array_column( $reached, 'email' ) );
+
+		// Composed for the first date too, even while another date is shown.
+		Occurrence_Link::get_instance()->show( $post_id, '20990112T190000' );
+
+		$email = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'compose_reminder_email',
+			array(
+				$reached[0],
+				array(
+					'post_id' => $post_id,
+					'start'   => '2099-01-05 19:00:00',
+				),
+			)
+		);
+
+		Current_Occurrence::get_instance()->clear( $post_id );
+
+		$this->assertStringContainsString( 'January 5, 2099', $email['body'] );
+		$this->assertStringNotContainsString( 'January 12, 2099', $email['body'] );
+		$this->assertStringContainsString( '20990105T190000', $email['body'], "Its RSVP link is the first date's." );
 	}
 
 	/**

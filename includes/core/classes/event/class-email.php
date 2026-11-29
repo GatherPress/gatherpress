@@ -328,11 +328,27 @@ final class Email {
 			return array();
 		}
 
-		// A reminder queued before dates were kept is the first date's, not every date's.
-		$link = Occurrence_Link::get_instance();
-		$date = $date ?? ( $link->applies_to( $post_id ) ? $link->first_date( $post_id ) : null );
+		return $this->get_rsvp_recipients( array( 'attending' => true ), $post_id, self::reminder_date( $payload ) );
+	}
 
-		return $this->get_rsvp_recipients( array( 'attending' => true ), $post_id, $date );
+	/**
+	 * The date a queued reminder is for.
+	 *
+	 * A reminder queued before dates were kept carries none, and is the
+	 * first date's, not every date's.
+	 *
+	 * @since TBD
+	 *
+	 * @param array $payload The queued email.
+	 * @phpstan-param Payload $payload
+	 *
+	 * @return string|null The date, or null for an event not kept per date.
+	 */
+	private static function reminder_date( array $payload ): ?string {
+		$post_id = (int) ( $payload['post_id'] ?? 0 );
+		$link    = Occurrence_Link::get_instance();
+
+		return self::date_of( $payload ) ?? ( $link->applies_to( $post_id ) ? $link->first_date( $post_id ) : null );
 	}
 
 	/**
@@ -441,7 +457,7 @@ final class Email {
 				'show_online_link'    => true,
 				'show_calendar_links' => true,
 				'rsvp_button_label'   => __( 'View or change your RSVP', 'gatherpress' ),
-				'recurrence_id'       => self::date_of( $payload ),
+				'recurrence_id'       => self::reminder_date( $payload ),
 			)
 		);
 	}
