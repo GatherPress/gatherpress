@@ -283,6 +283,9 @@ class Test_Rule extends Base {
 			'FREQ=MONTHLY;BYDAY=-1TU'    => 'FREQ=MONTHLY;BYDAY=-1TU',
 			'FREQ=MONTHLY;BYMONTHDAY=31' => 'FREQ=MONTHLY;BYMONTHDAY=31',
 			'FREQ=YEARLY;INTERVAL=1'     => 'FREQ=YEARLY',
+			'FREQ=WEEKLY;WKST=SU'        => 'FREQ=WEEKLY;BYDAY=FR;WKST=SU',
+			'FREQ=WEEKLY;WKST=MO'        => 'FREQ=WEEKLY;BYDAY=FR',
+			'FREQ=DAILY;WKST=SU'         => 'FREQ=DAILY',
 		);
 
 		foreach ( $valid as $rrule => $canonical ) {
@@ -310,6 +313,8 @@ class Test_Rule extends Base {
 			'FREQ=MONTHLY;BYDAY=1FR;BYMONTHDAY=3',
 			'FREQ=DAILY;BYDAY=MO',
 			'FREQ=YEARLY;BYMONTHDAY=3',
+			'FREQ=WEEKLY;WKST=XX',
+			'FREQ=WEEKLY;WKST=SU;WKST=MO',
 		);
 
 		foreach ( $invalid as $rrule ) {
@@ -318,6 +323,46 @@ class Test_Rule extends Base {
 				sprintf( 'Expected "%s" to be refused.', is_string( $rrule ) ? $rrule : gettype( $rrule ) )
 			);
 		}
+	}
+
+	/**
+	 * The week start decides which dates share a week when a weekly rule skips weeks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::week_of
+	 * @covers ::period_of
+	 * @covers ::dates_in_period
+	 * @covers ::previous_pattern_date
+	 *
+	 * @return void
+	 */
+	public function test_week_start(): void {
+		$monday = $this->rule(
+			array(
+				'starts_on' => '2026-11-29',
+				'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO',
+			)
+		);
+		$sunday = $this->rule(
+			array(
+				'starts_on' => '2026-11-29',
+				'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=SU',
+			)
+		);
+
+		$this->assertSame( 'MO', $monday->week_start );
+		$this->assertSame( 'SU', $sunday->week_start );
+		$this->assertSame(
+			array( '20261129T200000', '20261207T200000', '20261213T200000', '20261221T200000' ),
+			$this->keys( $monday, '2026-11-29', '2026-12-23' )
+		);
+		$this->assertSame(
+			array( '20261129T200000', '20261130T200000', '20261213T200000', '20261214T200000' ),
+			$this->keys( $sunday, '2026-11-29', '2026-12-23' )
+		);
+		$this->assertSame( '2026-12-14', $sunday->previous_date( $this->utc( '2026-12-20' ) )->format( 'Y-m-d' ) );
+		$this->assertSame( '2026-12-13', $monday->previous_date( $this->utc( '2026-12-20' ) )->format( 'Y-m-d' ) );
 	}
 
 	/**
@@ -336,7 +381,7 @@ class Test_Rule extends Base {
 	 * @covers ::ordinal_weekday_in
 	 * @covers ::local_date
 	 * @covers ::utc_date
-	 * @covers ::monday
+	 * @covers ::week_of
 	 * @covers ::weekday
 	 * @covers ::span_days
 	 *
