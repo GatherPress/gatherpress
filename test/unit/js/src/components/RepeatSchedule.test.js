@@ -447,16 +447,21 @@ describe( 'RepeatSchedule component', () => {
 	it( 'keeps a cancelled scheduled change cancelled through later edits', () => {
 		const scheduled = { ...weekly, weekdays: [ 'TH' ], starts_on: '2099-02-05' };
 		const editable = { ...weekly };
+		const editor = {
+			saved: { pattern: weekly, scheduled, showable: true },
+			status: 'publish',
+			json: past,
+		};
 
 		delete editable.starts_on;
 
-		mockEditor( {
-			saved: { pattern: weekly, scheduled, showable: true },
-			edited: { pattern: editable, from: tomorrow, scheduled: null },
-			status: 'publish',
-			json: past,
-		} );
-		const { unmount } = render( <RepeatSchedule /> );
+		mockEditor( editor );
+		const { rerender, unmount } = render( <RepeatSchedule /> );
+
+		// Cancel, then edit, in one session: the editor store holds what was cancelled.
+		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
+		mockEditor( { ...editor, edited: lastSaved() } );
+		rerender( <RepeatSchedule /> );
 
 		fireEvent.change( screen.getByLabelText( 'Every how many weeks' ), { target: { value: '2' } } );
 		expect( lastSaved() ).toEqual( {

@@ -1648,4 +1648,50 @@ class Test_Repeat_Field extends Base {
 			$this->assertSame( 'kept' === $case, $kept, $case . ': the scheduled change.' );
 		}
 	}
+
+	/**
+	 * Once a series' first date starts, even earlier today, a REST save can't move its saved dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rules::has_started
+	 * @covers \GatherPress\Core\Event\Rules::first_occurrence
+	 * @covers \GatherPress\Core\Event\Setup::set_datetimes
+	 *
+	 * @return void
+	 */
+	public function test_started_first_date_keeps_its_dates(): void {
+		$now     = new DateTimeImmutable( 'now', new DateTimeZone( 'America/New_York' ) );
+		$started = $now->modify( '-1 minute' );
+		$post_id = $this->event();
+		$later   = $this->event();
+
+		$row = $this->rule_row( $started->format( 'Y-m-d' ), array( 'times' => array( $started->format( 'H:i' ) ) ) );
+
+		( new Event( $post_id ) )->rules()->replace( array( $row ) );
+		( new Event( $later ) )->rules()->replace( array( $this->rule_row( $this->day( 1 ) ) ) );
+
+		foreach ( array( $post_id, $later ) as $id ) {
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+
+		$this->assertFalse( ( new Event( $later ) )->rules()->has_started(), 'Its first date is tomorrow.' );
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->has_started() );
+
+		$before   = ( new Event( $post_id ) )->get_saved_datetime();
+		$response = $this->save(
+			$post_id,
+			array( 'meta' => array( 'gatherpress_datetime' => $this->datetime_json( $this->day( 30 ) ) ) )
+		);
+		$after    = ( new Event( $post_id ) )->get_saved_datetime();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $before['datetime_start'], $after['datetime_start'], 'The start stays.' );
+		$this->assertSame( $before['datetime_end'], $after['datetime_end'], 'The end stays.' );
+	}
 }

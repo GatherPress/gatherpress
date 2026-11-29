@@ -261,7 +261,7 @@ Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": nul
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
 - Two saves at once write in turn, holding a lock on the event's rules, and the later one wins. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
 - A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
-- Once a published series has a date before today, its saved dates always stay on its first date. A request that sends new dates (`meta.gatherpress_datetime`) can't move them, so change the schedule instead.
+- Once a published series' first date has started, its saved dates always stay on that date. A request that sends new dates (`meta.gatherpress_datetime`) can't move them, so change the schedule instead.
 - Publishing a draft whose saved start has passed replaces its rules as a draft would, since the decision is made before the save publishes it.
 
 The save is checked on `rest_pre_insert_{post_type}`, before anything is saved, so a schedule that can't be written fails the request with `gatherpress_invalid_repeat` and leaves the post as it was. Autosaves don't carry the field, and rules aren't revisioned, so a preview or a restored revision doesn't change the schedule.
@@ -270,7 +270,7 @@ Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta
 
 ### A page for each date
 
-Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date, through `Event\Current_Occurrence`, and its canonical is the date's URL. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link.
+Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date, through `Event\Current_Occurrence`, and its canonical is the date's URL. A loop row's own date still wins over the page's, so a Query Loop of the same series on a date page shows each row's date. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link.
 
 - `/event/<slug>/<Ymd>/` goes to that day's date with a 301, and so does a full ID whose time moved on the same day.
 - An ID the series no longer has, within its dates, goes to the next date with a 302, or to the series page when no date follows. The `gatherpress_removed` arg makes the page say the bookmarked date is no longer on the schedule.
