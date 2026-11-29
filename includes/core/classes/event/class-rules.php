@@ -544,6 +544,42 @@ final class Rules {
 	}
 
 	/**
+	 * Refuse rules in different timezones that are in effect at the same time.
+	 *
+	 * A date's ID is its local start, so two such rules could give two dates
+	 * one ID, and their RSVPs would be mixed up. A schedule change ends one
+	 * rule before the next starts, so the editor never does this.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $rows The rows, already validated.
+	 *
+	 * @return WP_Error|null The error, or null when the rules are fine.
+	 */
+	protected function timezone_clash( array $rows ): ?WP_Error {
+		$rules = array_values( array_filter( array_map( array( Rule::class, 'from_meta' ), $rows ) ) );
+		// A single date ends on the day it starts.
+		$end = static fn( Rule $rule ): ?DateTimeImmutable => $rule->ends_on
+			?? ( $rule->frequency ? null : $rule->starts_on );
+
+		foreach ( $rules as $index => $rule ) {
+			foreach ( array_slice( $rules, $index + 1 ) as $other ) {
+				$apart = ( $end( $rule ) && $end( $rule ) < $other->starts_on )
+					|| ( $end( $other ) && $end( $other ) < $rule->starts_on );
+
+				if ( ! $apart && $rule->timezone->getName() !== $other->timezone->getName() ) {
+					return new WP_Error(
+						'gatherpress_rules_timezone_clash',
+						__( 'Repeat rules in different timezones can\'t be in effect at the same time.', 'gatherpress' )
+					);
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Save rows as the event's rules, then move its saved dates to the series' first date.
 	 *
 	 * Rows that aren't valid rules, which a later version may have written,
@@ -559,6 +595,12 @@ final class Rules {
 	 * @return bool|WP_Error True once saved, or an error if the rows couldn't be saved.
 	 */
 	protected function write( array $rows ): bool|WP_Error {
+		$clash = $this->timezone_clash( $rows );
+
+		if ( $clash ) {
+			return $clash;
+		}
+
 		$post_id  = $this->event->post->ID ?? 0;
 		$previous = (array) get_post_meta( $post_id, self::META_KEY, false );
 		$unknown  = array_filter( $previous, static fn( mixed $row ): bool => null === Rule::from_meta( $row ) );

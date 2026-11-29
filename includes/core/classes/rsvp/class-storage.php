@@ -164,8 +164,13 @@ final class Storage {
 			$comment_id = wp_insert_comment( $args );
 
 			// Before the status term, so a `set_object_terms` callback can read the date.
-			if ( $comment_id && null !== $this->recurrence_id ) {
-				Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
+			$linked = ! $comment_id || null === $this->recurrence_id
+				|| Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
+
+			// An RSVP without its date would count toward the first date, so it isn't kept.
+			if ( ! $linked ) {
+				wp_delete_comment( $comment_id, true );
+				$comment_id = 0;
 			}
 		} else {
 			$args['comment_ID'] = $comment_id;

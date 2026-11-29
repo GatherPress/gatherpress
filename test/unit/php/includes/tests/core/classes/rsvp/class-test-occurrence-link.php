@@ -369,7 +369,30 @@ class Test_Occurrence_Link extends Base {
 		$query->query_vars['cache_domain']               = 'core';
 		$instance->vary_cache_key( $query );
 
-		$this->assertSame( 'core:gatherpress_date_20990112T190000', $query->query_vars['cache_domain'] );
+		$this->assertSame( 'core:gatherpress_date_20990112T190000:20990105T190000', $query->query_vars['cache_domain'] );
+
+		// A schedule that moves the first date gives the same date a new key.
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-10',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=SA',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$moved = new WP_Comment_Query();
+
+		$moved->query_vars = array(
+			'post_id'                  => $series,
+			Occurrence_Link::QUERY_VAR => '20990112T190000',
+			'cache_domain'             => 'core',
+		);
+		$instance->vary_cache_key( $moved );
+		$this->assertNotSame( $query->query_vars['cache_domain'], $moved->query_vars['cache_domain'] );
 
 		$plain = new WP_Comment_Query();
 

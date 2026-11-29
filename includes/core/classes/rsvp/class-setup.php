@@ -324,9 +324,14 @@ final class Setup {
 		}
 
 		$comment_id = (int) $comment->comment_ID;
-		$date       = Occurrence_Link::get_instance()->date_of( $comment_id );
+		$post_id    = (int) $comment->comment_post_ID;
+		$link       = Occurrence_Link::get_instance();
+		$date       = $link->date_of( $comment_id );
 
-		( new Rsvp( (int) $comment->comment_post_ID, $date ) )->enforce_capacity( $comment_id );
+		// A date taken off the schedule has no capacity, and another date's mustn't decide.
+		if ( null === $date || $link->has_date( $post_id, $date ) ) {
+			( new Rsvp( $post_id, $date ) )->enforce_capacity( $comment_id );
+		}
 	}
 
 	/**

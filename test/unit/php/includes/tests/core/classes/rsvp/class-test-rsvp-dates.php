@@ -14,6 +14,7 @@ use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Form;
@@ -24,6 +25,7 @@ use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_REST_Request;
+use WPDieException;
 
 /**
  * Class Test_Rsvp_Dates.
@@ -469,6 +471,168 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame(
 			'',
 			Utility::invoke_hidden_method( Rsvp_Form::get_instance(), 'date_field', array( $one_off ) )
+		);
+	}
+
+	/**
+	 * Approving an RSVP whose date was taken off the schedule doesn't weigh it against another date's capacity.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Setup::enforce_capacity_on_approval
+	 *
+	 * @return void
+	 */
+	public function test_approval_skips_a_removed_date(): void {
+		$series = $this->series();
+		$second = $this->user();
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+
+		( new Rsvp( $series, '20990105T190000' ) )->save( $this->user(), 'attending' );
+		( new Rsvp( $series, '20990105T190000' ) )->save( $this->user(), 'attending' );
+
+		$pending = ( new Rsvp( $series, '20990112T190000' ) )->save( $second, 'attending' );
+
+		// Its date has since gone from the schedule, and the first date is now over a lowered capacity.
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+		Occurrence_Link::get_instance()->link( $pending['comment_id'], $series, '20990113T190000' );
+		wp_set_comment_status( $pending['comment_id'], 'hold' );
+		$this->forget_shown_dates();
+		wp_set_comment_status( $pending['comment_id'], 'approve' );
+
+		$this->assertTrue( is_object_in_term( $pending['comment_id'], Status::TAXONOMY, 'attending' ) );
+	}
+
+	/**
+	 * An RSVP whose date can't be recorded isn't kept or confirmed, from the API or either form.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Storage::save
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::link_to_shown_date
+	 * @covers \GatherPress\Core\Rsvp\Form::handle_rsvp_creation
+	 * @covers \GatherPress\Core\Rsvp\Form::handle_rsvp_comment_post
+	 *
+	 * @return void
+	 */
+	public function test_unlinked_rsvp_is_not_kept(): void {
+		$series = $this->series();
+		$table  = Occurrence_Link::table();
+		$link   = Occurrence_Link::get_instance();
+		$fail   = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO `' . $table )
+			? 'SELECT * FROM gatherpress_missing_table'
+			: $query;
+		$rsvp   = fn(): int => (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $series,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$this->assertTrue( $link->link_to_shown_date( (int) $this->factory()->comment->create() ), 'Nothing to link.' );
+
+		add_filter( 'query', $fail );
+
+		( new Rsvp( $series, '20990112T190000' ) )->save( $this->user(), 'attending' );
+
+		$this->assertSame( 0, $this->rsvp_count( $series ), 'The API kept nothing.' );
+
+		$link->show( $series, '20990112T190000' );
+
+		$created = $rsvp();
+		$result  = Utility::invoke_hidden_method(
+			Form::get_instance(),
+			'handle_rsvp_creation',
+			array( $created, array() )
+		);
+
+		$this->assertFalse( $result['success'] );
+		$this->assertNull( get_comment( $created ), 'The JavaScript form kept nothing.' );
+
+		$posted = $rsvp();
+
+		try {
+			Form::get_instance()->handle_rsvp_comment_post( $posted );
+			$this->fail( 'The comment form should stop.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'could not be saved', $e->getMessage() );
+		}
+
+		remove_filter( 'query', $fail );
+
+		$this->assertNull( get_comment( $posted ), 'The comment form kept nothing.' );
+	}
+
+	/**
+	 * The comment form refuses a date the event doesn't have, rather than saving to the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::prepare_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_form_refuses_an_unknown_date(): void {
+		$series = $this->series();
+
+		$this->set_post_params( array( 'recurrence_id' => '20990113T190000' ) );
+		$this->expectException( WPDieException::class );
+		$this->expectExceptionMessage( 'no longer on the schedule' );
+
+		Occurrence_Link::get_instance()->prepare_form_submission( $series );
+	}
+
+	/**
+	 * A REST request's date doesn't outlive the request.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Event\Rest_Api::restore_shown_dates
+	 *
+	 * @return void
+	 */
+	public function test_rest_date_is_scoped_to_its_request(): void {
+		$series  = $this->series();
+		$api     = Rest_Api::get_instance();
+		$link    = Occurrence_Link::get_instance();
+		$request = new WP_REST_Request();
+
+		$this->forget_shown_dates();
+		$request->set_param( 'recurrence_id', '20990112T190000' );
+		Utility::invoke_hidden_method( $api, 'show_requested_date', array( $series, $request ) );
+
+		$this->assertSame( '20990112T190000', $link->resolve( $series ) );
+		$this->assertSame( 'response', $api->restore_shown_dates( 'response' ) );
+		$this->assertSame( '20990105T190000', $link->resolve( $series ), 'Back to the first date.' );
+
+		// A date set before the request comes back.
+		$link->show( $series, '20990119T190000' );
+		Utility::invoke_hidden_method( $api, 'show_requested_date', array( $series, $request ) );
+		$api->restore_shown_dates( null );
+
+		$this->assertSame( '20990119T190000', $link->resolve( $series ) );
+		$this->forget_shown_dates();
+	}
+
+	/**
+	 * How many RSVPs an event has, on every date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return int The count.
+	 */
+	protected function rsvp_count( int $post_id ): int {
+		return (int) get_comments(
+			array(
+				'post_id' => $post_id,
+				'type'    => Rsvp::COMMENT_TYPE,
+				'count'   => true,
+				'status'  => 'all',
+			)
 		);
 	}
 }
