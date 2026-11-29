@@ -603,13 +603,39 @@ final class Email {
 
 			$recipient = $this->build_comment_recipient( $comment );
 
-			// Someone with RSVPs to several dates gets one email.
 			if ( null !== $recipient ) {
-				$recipients[ strtolower( $recipient['email'] ) ] ??= $recipient;
+				$recipients[] = $recipient;
 			}
 		}
 
-		return array_values( $recipients );
+		return $dates ? $this->one_per_person( $recipients ) : $recipients;
+	}
+
+	/**
+	 * Keep each person's earliest RSVP, so someone with RSVPs to several dates gets one email.
+	 *
+	 * The Mailer pages through recipients by comment ID and rebuilds the list
+	 * for each batch, so the row kept must not change when the person RSVPs
+	 * to another date while the email is sending.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, Recipient> $recipients Recipient rows.
+	 *
+	 * @return array<int, Recipient> One row per email address.
+	 */
+	private function one_per_person( array $recipients ): array {
+		$kept = array();
+
+		foreach ( $recipients as $recipient ) {
+			$key = strtolower( $recipient['email'] );
+
+			if ( ! isset( $kept[ $key ] ) || $recipient['comment_id'] < $kept[ $key ]['comment_id'] ) {
+				$kept[ $key ] = $recipient;
+			}
+		}
+
+		return array_values( $kept );
 	}
 
 	/**

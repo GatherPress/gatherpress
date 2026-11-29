@@ -1932,6 +1932,37 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * Each person keeps their earliest RSVP, so the row doesn't move while an email pages through recipients.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::one_per_person
+	 *
+	 * @return void
+	 */
+	public function test_one_per_person(): void {
+		$row = static fn( int $comment_id, string $email ): array => array(
+			'is_user'    => false,
+			'user_id'    => 0,
+			'comment_id' => $comment_id,
+			'email'      => $email,
+			'name'       => '',
+		);
+
+		$rows = array(
+			$row( 9, 'BOTH@example.test' ),
+			$row( 3, 'both@example.test' ),
+			$row( 5, 'other@example.test' ),
+			$row( 4, 'both@example.test' ),
+		);
+
+		$this->assertSame(
+			array( $row( 3, 'both@example.test' ), $row( 5, 'other@example.test' ) ),
+			Utility::invoke_hidden_method( Email::get_instance(), 'one_per_person', array( $rows ) )
+		);
+	}
+
+	/**
 	 * Promotion and reminder emails for a date reach that date's attendee and check its start.
 	 *
 	 * @since TBD

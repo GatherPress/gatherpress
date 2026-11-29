@@ -19,6 +19,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Tests\Base;
 use GatherPress\Tests\Core\Rsvp\Flag\Test_Checked_In_Online;
 use PMC\Unit_Test\Utility;
@@ -3627,6 +3628,7 @@ class Test_List_Table extends Base {
 	 * @covers ::get_rsvp_count
 	 * @covers ::get_views
 	 * @covers ::extra_tablenav
+	 * @covers \GatherPress\Core\Rsvp\Setup::render_rsvp_admin_page
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_label
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_options
 	 *
@@ -3701,6 +3703,16 @@ class Test_List_Table extends Base {
 		);
 
 		$this->assertStringContainsString( 'data-recurrence-id="20990112T190000"', $toolbar );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$page = Utility::buffer_and_return( array( Setup::get_instance(), 'render_rsvp_admin_page' ) );
+
+		$this->assertStringContainsString(
+			'<input type="hidden" name="recurrence_id" value="20990112T190000" />',
+			$page,
+			'Searching keeps the date.'
+		);
 		$this->assertStringContainsString( esc_attr( '"label":"January 5, 2099 7:00 pm"' ), $toolbar );
 
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
