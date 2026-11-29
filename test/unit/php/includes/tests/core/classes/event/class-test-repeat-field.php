@@ -1386,7 +1386,11 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertNull( $this->schedule( $post_id )['scheduled'], 'The scheduled change is gone.' );
-		$this->assertSame( $current['ends_on'], $this->schedule( $post_id )['pattern']['ends_on'], 'Dates stay.' );
+		$after = $this->schedule( $post_id )['pattern'];
+
+		unset( $current['starts_on'], $after['starts_on'] );
+
+		$this->assertSame( $current, $after, 'The current pattern, times and length stay.' );
 
 		// A daily change from day 10, then another from day 12, after the first has started.
 		$this->save(
@@ -1461,7 +1465,7 @@ class Test_Repeat_Field extends Base {
 	 * @covers ::apply
 	 * @covers ::keep_saved_dates
 	 * @covers ::has_started
-	 * @covers ::rules_started
+	 * @covers \GatherPress\Core\Event\Rules::has_past_rules
 	 * @covers \GatherPress\Core\Event\Rules::keep_saved_dates
 	 *
 	 * @return void
@@ -1531,7 +1535,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @covers ::shortened
 	 * @covers ::plan_pattern_change
-	 * @covers ::rules_started
+	 * @covers \GatherPress\Core\Event\Rules::has_past_rules
 	 *
 	 * @return void
 	 */
@@ -1563,14 +1567,75 @@ class Test_Repeat_Field extends Base {
 				array( $event, array( 'pattern' => $weekly + array( 'ends_on' => $this->day( 3 ) ) ), $dates, $from )
 			)
 		);
-		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'rules_started', array( $event ) ) );
+		$this->assertTrue( $event->rules()->has_past_rules() );
 
 		$draft = $this->event( 'draft', 30 );
 
 		( new Event( $draft ) )->rules()->replace( array( $this->rule_row( $this->day( 30 ) ) ) );
 
-		$started = Utility::invoke_hidden_method( $instance, 'rules_started', array( new Event( $draft ) ) );
+		$started = ( new Event( $draft ) )->rules()->has_past_rules();
 
 		$this->assertFalse( $started, 'A draft whose rules start ahead.' );
+	}
+
+	/**
+	 * Bringing the end earlier with a scheduled change pending keeps it or drops it as asked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::plan_pattern_change
+	 * @covers ::shortened
+	 *
+	 * @return void
+	 */
+	public function test_shortening_with_a_scheduled_change(): void {
+		$fortnightly = array(
+			'frequency' => 'WEEKLY',
+			'interval'  => 2,
+			'weekdays'  => array( $this->weekday( $this->day( -14 ) ) ),
+		);
+		$daily       = array(
+			'frequency' => 'DAILY',
+			'times'     => array( '18:00' ),
+		);
+
+		foreach ( array( 'kept', 'cleared' ) as $case ) {
+			$post_id = $this->event();
+
+			( new Event( $post_id ) )->rules()->replace(
+				array( $this->rule_row( $this->day( -14 ), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=2' ) ) )
+			);
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'publish',
+				)
+			);
+			$this->save(
+				$post_id,
+				array(
+					Repeat_Field::FIELD => array(
+						'from'    => $this->day( 20 ),
+						'pattern' => $daily,
+					),
+				)
+			);
+
+			$value = array( 'pattern' => $fortnightly + array( 'ends_on' => $this->day( 1 ) ) );
+
+			if ( 'cleared' === $case ) {
+				$value['scheduled'] = null;
+			}
+
+			$response = $this->save( $post_id, array( Repeat_Field::FIELD => $value ) );
+			$rules    = implode( "\n", $this->rules( $post_id ) );
+
+			$this->assertSame( 200, $response->get_status(), $case );
+			$ends  = ' ' . $this->day( 1 ) . ' ';
+			$daily = str_contains( $rules, 'FREQ=DAILY 18:00' );
+
+			$this->assertStringContainsString( $ends, $rules, $case . ': the current rule ends tomorrow.' );
+			$this->assertSame( 'kept' === $case, $daily, $case . ': the scheduled change.' );
+		}
 	}
 }

@@ -479,7 +479,16 @@ final class Repeat_Field {
 		$pending   = $groups['live'][1] ?? null;
 		$dropping  = null !== $pending && array_key_exists( 'scheduled', $value ) && null === $value['scheduled'];
 		$scheduled = array_key_exists( 'scheduled', $value ) ? null : $pending;
-		$shortened = null === $pending ? $this->shortened( $current, $value['pattern'], $dates, $from ) : null;
+		$shortened = $this->shortened( $current, $value['pattern'], $dates, $from );
+
+		// Ending earlier also stops a scheduled change, unless the request keeps it.
+		if ( is_array( $shortened ) && null !== $scheduled ) {
+			$shortened = array(
+				'action' => 'change',
+				'from'   => $shortened['from'],
+				'rows'   => array( $this->without_change_id( $scheduled->to_meta() ) ),
+			);
+		}
 
 		if ( null !== $shortened ) {
 			return $shortened;
@@ -979,31 +988,7 @@ final class Repeat_Field {
 
 		return $post_id
 			&& in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true )
-			&& ( $event->has_event_started() || $this->rules_started( $event ) );
-	}
-
-	/**
-	 * Whether an event's rules have a date before today, whatever its saved dates say.
-	 *
-	 * The saved dates follow the rules, but a request can send others, so the
-	 * rules decide whether a series has a past to keep.
-	 *
-	 * @since TBD
-	 *
-	 * @param Event $event The event.
-	 *
-	 * @return bool True if a rule starts before today in the event's timezone.
-	 */
-	protected function rules_started( Event $event ): bool {
-		$today = $this->today( $this->event_timezone( $event ) );
-
-		foreach ( $event->rules()->all() as $rule ) {
-			if ( $rule->starts_on < $today ) {
-				return true;
-			}
-		}
-
-		return false;
+			&& ( $event->has_event_started() || $event->rules()->has_past_rules() );
 	}
 
 	/**
