@@ -17,6 +17,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Rsvp\Response\State;
+use GatherPress\Core\Rsvp\Response\Status as Rsvp_Status;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -326,6 +327,10 @@ final class Email {
 		) {
 			return array();
 		}
+
+		// A reminder queued before dates were kept is the first date's, not every date's.
+		$link = Occurrence_Link::get_instance();
+		$date = $date ?? ( $link->applies_to( $post_id ) ? $link->first_date( $post_id ) : null );
 
 		return $this->get_rsvp_recipients( array( 'attending' => true ), $post_id, $date );
 	}
@@ -650,17 +655,57 @@ final class Email {
 	 * @return int[] The comment IDs.
 	 */
 	private function rsvp_comment_ids( array $send, int $post_id, ?string $recurrence_id ): array {
+		$statuses = array_values(
+			array_filter(
+				array( 'attending', 'waiting_list', 'not_attending' ),
+				static fn( string $status ): bool => ! empty( $send[ $status ] )
+			)
+		);
+
+		// A date off the schedule keeps its RSVPs, which `Rsvp` would read as another date's.
+		if ( null !== $recurrence_id && ! Occurrence_Link::get_instance()->has_date( $post_id, $recurrence_id ) ) {
+			return $statuses ? $this->linked_comment_ids( $post_id, $recurrence_id, $statuses ) : array();
+		}
+
 		$responses   = ( new Rsvp( $post_id, $recurrence_id ) )->responses();
 		$comment_ids = array();
 
-		foreach ( array( 'attending', 'waiting_list', 'not_attending' ) as $status ) {
-			if ( ! empty( $send[ $status ] ) ) {
-				$records     = $responses[ $status ]['records'];
-				$comment_ids = array_merge( $comment_ids, array_column( $records, 'comment_id' ) );
-			}
+		foreach ( $statuses as $status ) {
+			$comment_ids = array_merge( $comment_ids, array_column( $responses[ $status ]['records'], 'comment_id' ) );
 		}
 
 		return array_map( 'intval', $comment_ids );
+	}
+
+	/**
+	 * The comment IDs of RSVPs linked to a date, with the given statuses, whether or not the event still has it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id       The event post ID.
+	 * @param string   $recurrence_id The date.
+	 * @param string[] $statuses      The statuses to include.
+	 *
+	 * @return int[] The comment IDs.
+	 */
+	private function linked_comment_ids( int $post_id, string $recurrence_id, array $statuses ): array {
+		$ids = Rsvp_Query::get_instance()->get_rsvps(
+			array(
+				'post_id'                  => $post_id,
+				'fields'                   => 'ids',
+				Occurrence_Link::QUERY_VAR => $recurrence_id,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- One event's RSVPs.
+				'tax_query'                => array(
+					array(
+						'taxonomy' => Rsvp_Status::TAXONOMY,
+						'field'    => 'slug',
+						'terms'    => $statuses,
+					),
+				),
+			)
+		);
+
+		return array_map( 'intval', (array) $ids );
 	}
 
 	/**

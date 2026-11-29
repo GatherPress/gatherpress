@@ -769,4 +769,34 @@ class Test_Reminder extends Base {
 			'Recorded, with the date already past dropped.'
 		);
 	}
+
+	/**
+	 * A date's reminder that couldn't be queued isn't recorded, so the next sweep tries again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 *
+	 * @return void
+	 */
+	public function test_queue_date_reminder_does_not_mark_a_failed_enqueue(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$date    = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$sent    = static fn(): array => (array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true );
+
+		add_filter( 'schedule_event', '__return_false' );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		remove_filter( 'schedule_event', '__return_false' );
+
+		$this->assertArrayNotHasKey( $date->recurrence_id, $sent(), 'Not queued, not recorded.' );
+
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertArrayHasKey( $date->recurrence_id, $sent(), 'Queued on the next try.' );
+	}
 }

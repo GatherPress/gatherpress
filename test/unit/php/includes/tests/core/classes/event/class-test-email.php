@@ -1932,6 +1932,76 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * A reminder queued without a date, before dates were kept, reaches the first date's attendees only.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_reminder_attendees
+	 *
+	 * @return void
+	 */
+	public function test_dateless_reminder_is_the_first_dates(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
+		update_post_meta( $post_id, Scheduler::START_META_KEY, '2099-01-05 19:00:00' );
+
+		$reached = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_reminder_attendees',
+			array(
+				array(
+					'post_id' => $post_id,
+					'start'   => '2099-01-05 19:00:00',
+				),
+			)
+		);
+
+		$this->assertSame( array( 'first@example.test' ), array_column( $reached, 'email' ) );
+	}
+
+	/**
+	 * An email to every date reaches RSVPs on a date the schedule no longer has, with the statuses asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp_comment_ids
+	 * @covers ::linked_comment_ids
+	 *
+	 * @return void
+	 */
+	public function test_email_reaches_a_removed_dates_rsvps(): void {
+		$post_id = $this->create_weekly_event();
+		$link    = Occurrence_Link::get_instance();
+		$kept    = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'kept@example.test', 'attending', 0, 0 );
+		$moved   = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'moved@example.test', 'attending', 0, 0 );
+		$away    = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'away@example.test', 'not_attending', 0, 0 );
+
+		// Two RSVPs whose date has since gone from the schedule.
+		$link->link( $moved['comment_id'], $post_id, '20990113T190000' );
+		$link->link( $away['comment_id'], $post_id, '20990113T190000' );
+
+		Email::get_instance()->send_emails( $post_id, array( 'attending' => true ), 'Hello' );
+		$this->run_mail_jobs();
+
+		$to = array_column( $this->sent, 0 );
+		sort( $to );
+
+		$this->assertSame( array( 'kept@example.test', 'moved@example.test' ), $to );
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				'rsvp_comment_ids',
+				array( array(), $post_id, '20990113T190000' )
+			),
+			'No statuses asked for.'
+		);
+		$this->assertNotEmpty( $kept['comment_id'] );
+	}
+
+	/**
 	 * Each person keeps their earliest RSVP, so the row doesn't move while an email pages through recipients.
 	 *
 	 * @since TBD
