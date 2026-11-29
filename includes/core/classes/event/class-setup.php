@@ -936,7 +936,7 @@ final class Setup {
 
 		$rules = ( new Event( $post_id ) )->rules();
 
-		// A started series' first date has passed, so a request can't move it.
+		// A started series' first date is fixed, so a request can't move it.
 		if ( $rules->has_started() ) {
 			$rules->keep_saved_dates();
 
