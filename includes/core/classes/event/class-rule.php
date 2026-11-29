@@ -287,10 +287,16 @@ final class Rule {
 	 */
 	public function find( string $recurrence_id, int $post_id, string $status ): ?Occurrence {
 		$utc  = new DateTimeZone( 'UTC' );
-		$date = DateTimeImmutable::createFromFormat( '!Ymd', substr( $recurrence_id, 0, 8 ), $utc );
+		$ymd  = substr( $recurrence_id, 0, 8 );
+		$date = DateTimeImmutable::createFromFormat( '!Ymd', $ymd, $utc );
 		$day  = $date ? $date->format( self::DATE_FORMAT ) : '';
 
-		if ( ! $date || $this->next_date( $date )?->format( self::DATE_FORMAT ) !== $day ) {
+		// The round trip rejects overflowing keys such as 99991299, which land past year 9999.
+		if (
+			! $date
+			|| $date->format( 'Ymd' ) !== $ymd
+			|| $this->next_date( $date )?->format( self::DATE_FORMAT ) !== $day
+		) {
 			return null;
 		}
 
@@ -478,8 +484,7 @@ final class Rule {
 
 		if ( $this->is_all_day ) {
 			$start = new DateTimeImmutable( $day . ' 00:00:00', $this->timezone );
-			$last  = $date->modify( sprintf( '+%d days', $this->span_days() - 1 ) )->format( self::DATE_FORMAT );
-			$end   = new DateTimeImmutable( $last . ' 23:59:59', $this->timezone );
+			$end   = $start->modify( sprintf( '+%d days', $this->span_days() - 1 ) )->setTime( 23, 59, 59 );
 
 			return array(
 				new Occurrence( $post_id, Occurrences::recurrence_id( $start, true ), $start, $end, true, $status ),
