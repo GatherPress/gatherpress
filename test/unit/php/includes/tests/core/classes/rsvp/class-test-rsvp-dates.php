@@ -708,9 +708,12 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::is_ambiguous
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::show
 	 * @covers \GatherPress\Core\Rsvp::has_date
-	 * @covers \GatherPress\Core\Rsvp::process
-	 * @covers \GatherPress\Core\Rsvp::get
 	 * @covers \GatherPress\Core\Rsvp::responses
+	 * @covers \GatherPress\Core\Rsvp\Storage::has_date
+	 * @covers \GatherPress\Core\Rsvp\Storage::get
+	 * @covers \GatherPress\Core\Rsvp\Storage::save
+	 * @covers \GatherPress\Core\Rsvp\Storage::all
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::link_to_shown_date
 	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
 	 *
 	 * @return void
@@ -727,6 +730,18 @@ class Test_Rsvp_Dates extends Base {
 		);
 
 		$this->assertTrue( $link->has_date( $series, '20990112T190000' ) );
+
+		// RSVPs saved while the first date was unambiguous, one waiting, and a cache warmed for viewers.
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		$attending = ( new Rsvp( $series ) )->save( $this->user(), 'attending' );
+		$waiting   = ( new Rsvp( $series ) )->save( $this->user(), 'attending' );
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 2, ( new Rsvp( $series ) )->responses()['all']['count'], 'Cached for viewers.' );
 
 		// An import writes the meta directly, past the check a save makes.
 		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
@@ -747,8 +762,45 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertFalse( $rsvp->has_date() );
 		$this->assertSame( 'no_status', $rsvp->save( $user, 'attending' )['status'], 'Code is refused.' );
 		$this->assertNull( $rsvp->get( $user ) );
-		$this->assertSame( 0, $rsvp->responses()['all']['count'] );
-		$this->assertSame( 0, $this->rsvp_count( $series ) );
+		$this->assertSame( 0, $rsvp->responses()['all']['count'], 'Not even from the warmed cache.' );
+		$this->assertSame( 2, $this->rsvp_count( $series ), 'Only the earlier two.' );
+
+		// The waiting list isn't worked from a roster two dates share.
+		update_post_meta( $series, 'gatherpress_capacity', 0 );
+		( new Rsvp( $series ) )->check_waiting_list();
+
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
+		$this->assertTrue( is_object_in_term( $attending['comment_id'], Status::TAXONOMY, 'attending' ) );
+
+		// Neither form keeps an RSVP to it.
+		$created = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $series,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+		$result  = Utility::invoke_hidden_method(
+			Form::get_instance(),
+			'handle_rsvp_creation',
+			array( $created, array() )
+		);
+
+		$this->assertFalse( $result['success'] );
+		$this->assertNull( get_comment( $created ) );
+
+		$posted = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $series,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		try {
+			Form::get_instance()->handle_rsvp_comment_post( $posted );
+			$this->fail( 'The comment form should stop.' );
+		} catch ( WPDieException $e ) {
+			$this->assertNull( get_comment( $posted ) );
+		}
 
 		wp_set_current_user( $user );
 
@@ -764,6 +816,6 @@ class Test_Rsvp_Dates extends Base {
 		$request->set_param( 'status', 'no_status' );
 
 		$this->assertFalse( rest_do_request( $request )->get_data()['success'], 'So is a removal.' );
-		$this->assertSame( 0, $this->rsvp_count( $series ) );
+		$this->assertSame( 2, $this->rsvp_count( $series ) );
 	}
 }
