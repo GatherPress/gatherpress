@@ -257,6 +257,7 @@ Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": nul
 
 - An event that wasn't both published and started before the request gets its rules replaced, starting on its start date, so a first publish keeps the dates entered.
 - A published event that has started changes from `from`, tomorrow in its timezone by default. A new weekly or monthly pattern must name its days, and a yearly one keeps the series' anniversary. The new rule starts on its first matching date on or after `from`, so every other Thursday from a Saturday starts on the next Thursday.
+- A weekly rule's week start (`WKST`) comes from the event's existing weekly rule, so a schedule keeps its dates when the site's "Week Starts On" setting changes. A new weekly schedule takes that setting.
 - A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
 - A scheduled change is kept through an edit to the current pattern, unless `scheduled` is null.
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
