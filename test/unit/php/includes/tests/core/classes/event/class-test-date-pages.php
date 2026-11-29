@@ -203,6 +203,30 @@ class Test_Date_Pages extends Base {
 		$this->assertContains( Date_Pages::QUERY_VAR, Date_Pages::get_instance()->add_query_var( array() ) );
 
 		unregister_post_type( 'gp_unrouted' );
+
+		// A post type with `with_front` follows the permalink front.
+		register_post_type(
+			'gp_fronted',
+			array(
+				'public'   => true,
+				'rewrite'  => array(
+					'slug'       => 'meetup',
+					'with_front' => true,
+				),
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		$front             = $wp_rewrite->front;
+		$wp_rewrite->front = '/blog/';
+
+		Date_Pages::get_instance()->add_rewrite_rules();
+
+		$wp_rewrite->front = $front;
+
+		$this->assertArrayHasKey( '^blog/meetup/([^/]+)/(\d{8}(?:T\d{6})?)/?$', $wp_rewrite->extra_rules_top );
+
+		unregister_post_type( 'gp_fronted' );
 	}
 
 	/**
@@ -305,6 +329,7 @@ class Test_Date_Pages extends Base {
 		$this->visit( $post_id, '20261214' );
 		$this->assertSame( array( $target, 301 ), $this->redirected );
 
+		$this->redirected = null;
 		$this->visit( $post_id, '20261214T200000' );
 		$this->assertSame( array( $target, 301 ), $this->redirected );
 	}
@@ -363,7 +388,8 @@ class Test_Date_Pages extends Base {
 	public function test_resolve_not_found(): void {
 		$post_id = $this->series();
 
-		foreach ( array( 'soon', '20261332T190000', '20200101T190000' ) as $key ) {
+		foreach ( array( 'soon', '20261332T190000', '20261214T996099', '20200101T190000' ) as $key ) {
+			$this->redirected = null;
 			$this->visit( $post_id, $key );
 
 			$this->assertTrue( is_404(), $key . ' is a 404.' );
@@ -443,6 +469,15 @@ class Test_Date_Pages extends Base {
 
 		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'Not for a malformed key.' );
 
+		// A page that isn't an event gets no notice, whatever its URL says.
+		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261208' ) );
+		$this->go_to( get_permalink( $page ) );
+		setup_postdata( get_post( $page ) );
+
+		$this->assertSame( '<p>Page</p>', $instance->add_notice( '<p>Page</p>' ) );
+
 		wp_reset_postdata();
 	}
 
@@ -513,6 +548,151 @@ class Test_Date_Pages extends Base {
 		$this->assertNull( Utility::invoke_hidden_method( $instance, 'next_after', array( $event, $friday ) ) );
 		$this->assertNull(
 			Utility::invoke_hidden_method( $instance, 'first_of', array( $event->rules()->all()[0], null, 0 ) )
+		);
+	}
+
+	/**
+	 * Removed dates redirect by start, in the rule's timezone, across every rule and the gaps between them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::first_on
+	 * @covers ::next_after
+	 * @covers ::first_of
+	 * @covers ::within_dates
+	 *
+	 * @return void
+	 */
+	public function test_day_helpers_across_rules(): void {
+		$instance = Date_Pages::get_instance();
+		$utc      = new DateTimeZone( 'UTC' );
+		$day      = static fn( string $date ): DateTimeImmutable => new DateTimeImmutable( $date, $utc );
+		$next     = static fn( Event $event, string $date ): ?string => Utility::invoke_hidden_method(
+			$instance,
+			'next_after',
+			array( $event, $day( $date ) )
+		)?->recurrence_id;
+
+		// Mondays, then Fridays from December 4: the earlier of the two wins either way round.
+		$both = $this->event_with(
+			array(
+				$this->rule( '2026-11-30', 'FREQ=WEEKLY;BYDAY=MO' ),
+				$this->rule( '2026-12-04', 'FREQ=WEEKLY;BYDAY=FR' ),
+			)
+		);
+
+		$this->assertSame( '20261211T190000', $next( $both, '2026-12-08' ), 'The second rule is sooner.' );
+		$this->assertSame( '20261214T190000', $next( $both, '2026-12-12' ), 'The first rule is sooner.' );
+
+		// A gap between rules is within the series, and redirects to the next rule.
+		$gap = $this->event_with(
+			array(
+				$this->rule( '2026-11-30', 'FREQ=WEEKLY;BYDAY=MO', array( 'ends_on' => '2026-12-07' ) ),
+				$this->rule( '2026-12-14', 'FREQ=WEEKLY;BYDAY=MO', array( 'ends_on' => '2026-12-28' ) ),
+			)
+		);
+
+		$within = static fn( string $date ): bool => Utility::invoke_hidden_method(
+			$instance,
+			'within_dates',
+			array( $gap, $day( $date ) )
+		);
+
+		$this->assertTrue( $within( '2026-12-08' ) );
+		$this->assertFalse( $within( '2027-01-04' ) );
+		$this->assertSame( '20261214T190000', $next( $gap, '2026-12-08' ) );
+
+		// Five-day dates overlap the day searched; the next one to start is picked, not one still running.
+		$long = $this->event_with(
+			array( $this->rule( '2026-11-30', 'FREQ=WEEKLY;BYDAY=MO,FR', array( 'duration' => 5 * 1440 ) ) )
+		);
+
+		$this->assertSame( '20261204T190000', $next( $long, '2026-12-02' ) );
+
+		// The local day in a timezone far ahead of UTC.
+		$east = $this->event_with(
+			array(
+				$this->rule(
+					'2026-11-30',
+					'FREQ=WEEKLY;BYDAY=MO',
+					array(
+						'times'    => array( '01:00' ),
+						'timezone' => 'Pacific/Kiritimati',
+					)
+				),
+			)
+		);
+
+		$this->assertSame( '20261214T010000', $next( $east, '2026-12-08' ) );
+
+		// Many long dates overlapping a day don't crowd out the one that starts on it.
+		$crowded = $this->event_with(
+			array(
+				$this->rule(
+					'2026-01-01',
+					'FREQ=DAILY',
+					array(
+						'times'    => array( '09:00', '13:00', '19:00' ),
+						'duration' => 366 * 1440,
+					)
+				),
+			)
+		);
+		$found   = Utility::invoke_hidden_method( $instance, 'first_on', array( $crowded, $day( '2026-12-14' ) ) );
+
+		$this->assertSame( '20261214T090000', $found?->recurrence_id );
+	}
+
+	/**
+	 * A repeating event with the given rule rows, published.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $rows The rule rows.
+	 *
+	 * @return Event The event.
+	 */
+	protected function event_with( array $rows ): Event {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( $rows );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return new Event( $post_id );
+	}
+
+	/**
+	 * A rule row at 19:00 UTC for 90 minutes.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $starts_on The first date.
+	 * @param string               $rrule     The pattern.
+	 * @param array<string, mixed> $changes   Fields to change.
+	 *
+	 * @return array<string, mixed> The row.
+	 */
+	protected function rule( string $starts_on, string $rrule, array $changes = array() ): array {
+		return array_merge(
+			array(
+				'starts_on' => $starts_on,
+				'ends_on'   => null,
+				'rrule'     => $rrule,
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 90,
+			),
+			$changes
 		);
 	}
 }
