@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  * Class Rrule.
  *
  * Reads a rule's date pattern from its RFC 5545 `RRULE` string: `FREQ`,
- * `INTERVAL`, `BYDAY` and `BYMONTHDAY`, in the combinations `Rule` expands.
+ * `INTERVAL`, `BYDAY`, `BYMONTHDAY` and `WKST`, in the combinations `Rule` expands.
  *
  * @since TBD
  *
@@ -40,6 +40,7 @@ final class Rrule {
 			'weekdays'        => array(),
 			'ordinal_weekday' => null,
 			'month_day'       => null,
+			'week_start'      => 'MO',
 		);
 
 		if ( null === $rrule || '' === $rrule ) {
@@ -55,7 +56,7 @@ final class Rrule {
 		foreach ( explode( ';', strtoupper( $rrule ) ) as $pair ) {
 			list( $name, $value ) = array_pad( explode( '=', $pair, 2 ), 2, '' );
 
-			$supported = array( 'FREQ', 'INTERVAL', 'BYDAY', 'BYMONTHDAY' );
+			$supported = array( 'FREQ', 'INTERVAL', 'BYDAY', 'BYMONTHDAY', 'WKST' );
 
 			if ( isset( $values[ $name ] ) || ! in_array( $name, $supported, true ) ) {
 				return null;
@@ -70,7 +71,14 @@ final class Rrule {
 			$parts['interval'] = ctype_digit( $values['INTERVAL'] ) ? (int) $values['INTERVAL'] : 0;
 		}
 
-		if ( ! $parts['frequency'] || 1 > $parts['interval'] || Rule::MAX_INTERVAL < $parts['interval'] ) {
+		$parts['week_start'] = $values['WKST'] ?? 'MO';
+
+		if (
+			! $parts['frequency']
+			|| 1 > $parts['interval']
+			|| Rule::MAX_INTERVAL < $parts['interval']
+			|| ! in_array( $parts['week_start'], Rules::WEEKDAYS, true )
+		) {
 			return null;
 		}
 
