@@ -140,7 +140,8 @@ final class Rules {
 	 */
 	protected function replace_rows( array $rows, bool $before_publish ): bool|WP_Error {
 		$rows    = $this->prepare( $rows, wp_generate_uuid4() );
-		$started = ! $before_publish && $this->is_published() && $this->event->has_event_started();
+		$started = ! $before_publish && $this->is_published()
+			&& ( $this->event->has_event_started() || $this->has_past_rules() );
 
 		if ( ! is_wp_error( $rows ) && $started ) {
 			$rows = new WP_Error(
@@ -241,6 +242,30 @@ final class Rules {
 		if ( $this->all() ) {
 			$this->sync_saved_dates( $this->event->post->ID ?? 0 );
 		}
+	}
+
+	/**
+	 * Whether a rule starts before today in the event's timezone, whatever the saved dates say.
+	 *
+	 * The saved dates follow the rules, but other code can move them, so
+	 * the rules decide whether a series has a past to keep.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if a rule starts before today.
+	 */
+	public function has_past_rules(): bool {
+		$timezone = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
+		$local    = ( new DateTimeImmutable( 'now', $timezone ) )->format( Rule::DATE_FORMAT );
+		$today    = new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) );
+
+		foreach ( $this->all() as $rule ) {
+			if ( $rule->starts_on < $today ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
