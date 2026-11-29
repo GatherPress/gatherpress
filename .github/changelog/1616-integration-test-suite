@@ -1,0 +1,4 @@
+Significance: minor
+Type: changed
+
+Move the WordPress-backed test suite to test/integration/php and update npm scripts to test:integration:php and test:integration:php:multisite.

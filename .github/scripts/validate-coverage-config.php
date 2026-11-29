@@ -42,17 +42,19 @@ function load_coverage_config(): array {
  * @return array Array with 'excludes' and 'uses_include_only' keys.
  */
 function get_phpunit_excludes(): array {
-	$phpunit_file = __DIR__ . '/../../phpunit.xml.dist';
+	$phpunit_file = file_exists( __DIR__ . '/../../phpunit-integration.xml.dist' )
+		? __DIR__ . '/../../phpunit-integration.xml.dist'
+		: __DIR__ . '/../../phpunit.xml.dist';
 
 	if ( ! file_exists( $phpunit_file ) ) {
-		echo "❌ Error: phpunit.xml.dist not found at {$phpunit_file}\n";
+		echo "❌ Error: phpunit configuration file not found at {$phpunit_file}\n";
 		exit( 1 );
 	}
 
 	$xml = simplexml_load_file( $phpunit_file );
 
 	if ( ! $xml ) {
-		echo "❌ Error: Failed to parse phpunit.xml.dist\n";
+		echo "❌ Error: Failed to parse phpunit configuration at {$phpunit_file}\n";
 		exit( 1 );
 	}
 

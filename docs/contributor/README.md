@@ -95,8 +95,8 @@ None of this is a bar to clear before you are allowed to contribute. It is the s
 
 | Suite | Command | Guide |
 |---|---|---|
-| PHP unit | `npm run test:unit:php` | [unit-tests](unit-tests/README.md) |
-| PHP unit, multisite | `npm run test:unit:php:multisite` | [unit-tests](unit-tests/README.md) |
+| PHP integration | `npm run test:integration:php` | [unit-tests](unit-tests/README.md) |
+| PHP integration, multisite | `npm run test:integration:php:multisite` | [unit-tests](unit-tests/README.md) |
 | JavaScript unit | `npm run test:unit:js` | none |
 | End-to-end | `npm run test:e2e` | [e2e-tests](e2e-tests/README.md) |
 
