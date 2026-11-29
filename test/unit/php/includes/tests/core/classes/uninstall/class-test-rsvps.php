@@ -460,4 +460,44 @@ class Test_Rsvps extends Base {
 		$this->assertSame( array(), $drops() );
 		$link->maybe_install();
 	}
+
+	/**
+	 * The date table stays when counting what's left fails, and its schema option stays when dropping fails.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remove_date_links
+	 *
+	 * @return void
+	 */
+	public function test_keeps_the_date_table_when_a_query_fails(): void {
+		$this->arm_uninstall( Preferences::TASK_RSVPS );
+
+		$link  = Occurrence_Link::get_instance();
+		$table = Occurrence_Link::table();
+		$fail  = static fn( string $start ): callable => static fn( string $query ): string => str_starts_with(
+			$query,
+			$start . '`' . $table
+		) ? 'SELECT * FROM gatherpress_missing_table' : $query;
+
+		$link->maybe_install();
+
+		// A failed count could be hiding another plugin's rows, so nothing is dropped.
+		$count = $fail( 'SELECT COUNT(*) FROM ' );
+
+		add_filter( 'query', $count, 1 );
+		( new Rsvps() )->run();
+		remove_filter( 'query', $count, 1 );
+
+		$this->assertTrue( $link->is_ready(), 'The table and its schema stay.' );
+
+		// A failed drop keeps the schema option, so the table isn't thought gone.
+		$drop = $fail( 'DROP TABLE IF EXISTS ' );
+
+		add_filter( 'query', $drop, 1 );
+		( new Rsvps() )->run();
+		remove_filter( 'query', $drop, 1 );
+
+		$this->assertTrue( $link->is_ready() );
+	}
 }

@@ -259,6 +259,7 @@ Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": nul
 - A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
 - A scheduled change is kept through an edit to the current pattern, unless `scheduled` is null.
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
+- Rules in different timezones can't be in effect at the same time, since a date's ID is its local start and two dates could share one. A schedule change ends one rule before the next starts, so it can still move a series to a new timezone.
 - Two saves at once write in turn, holding a lock on the event's rules, and the later one wins. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
 - A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
 - Once a published series' first date has started, its saved dates always stay on that date. A request that sends new dates (`meta.gatherpress_datetime`) can't move them, so change the schedule instead.
@@ -287,7 +288,7 @@ Nothing is stored for this, so the notice can't say when or why a date was remov
 
 ## RSVP dates
 
-`{prefix}gatherpress_occurrence_comments` links an RSVP to the date of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first date. Each site creates the table on its first request. See [RSVPs per date of a repeating event](../rsvp/README.md#rsvps-per-date-of-a-repeating-event).
+`{prefix}gatherpress_occurrence_comments` links an RSVP to the date of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first date. A new RSVP whose row can't be written is deleted and reported as not saved, rather than kept on the first date, and an RSVP form posting a date the event no longer has is refused. Each site creates the table on its first request. See [RSVPs per date of a repeating event](../rsvp/README.md#rsvps-per-date-of-a-repeating-event).
 
 ## REST endpoints
 

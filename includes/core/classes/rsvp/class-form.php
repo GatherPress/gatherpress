@@ -382,7 +382,18 @@ final class Form {
 			}
 			// phpcs:enable WordPress.Security.NonceVerification.Missing
 
-			Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
+			// An RSVP without its date would count toward the first date, so it isn't kept or confirmed.
+			if ( ! Occurrence_Link::get_instance()->link_to_shown_date( $comment_id ) ) {
+				wp_delete_comment( $comment_id, true );
+				wp_die(
+					esc_html__( 'Your RSVP could not be saved. Please try again.', 'gatherpress' ),
+					esc_html__( 'RSVP not saved', 'gatherpress' ),
+					array(
+						'response'  => 500,
+						'back_link' => true,
+					)
+				);
+			}
 
 			// Set RSVP status to attending.
 			wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY );
@@ -1007,8 +1018,15 @@ final class Form {
 	 * @return array{success: bool, message: string, comment_id: int, error_code?: int} Processing result.
 	 */
 	private function handle_rsvp_creation( $comment_id_result, array $data ): array {
-		// Handle failure case.
-		if ( ! $comment_id_result ) {
+		$comment_id = (int) $comment_id_result;
+		$linked     = $comment_id && Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
+
+		// An insert that failed, or an RSVP without its date, which would count toward the first date.
+		if ( ! $linked ) {
+			if ( $comment_id ) {
+				wp_delete_comment( $comment_id, true );
+			}
+
 			return array(
 				'success'    => false,
 				'message'    => __( 'Failed to create RSVP.', 'gatherpress' ),
@@ -1016,10 +1034,6 @@ final class Form {
 				'error_code' => 500,
 			);
 		}
-
-		$comment_id = (int) $comment_id_result;
-
-		Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
 
 		// Set RSVP status to attending.
 		wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY );
