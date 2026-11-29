@@ -157,6 +157,12 @@ class Test_Occurrence_Link extends Base {
 					'priority' => 10,
 					'callback' => array( $instance, 'unlink' ),
 				),
+				array(
+					'type'     => 'action',
+					'name'     => 'gatherpress_event_dates_carried',
+					'priority' => 10,
+					'callback' => array( $instance, 'carry' ),
+				),
 			),
 			$instance
 		);
