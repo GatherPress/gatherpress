@@ -259,7 +259,7 @@ Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": nul
 - A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
 - A scheduled change is kept through an edit to the current pattern, unless `scheduled` is null.
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
-- Two saves at once write in turn, holding a lock on the event's rules, and the later one wins.
+- Two saves at once write in turn, holding a lock on the event's rules, and the later one wins. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
 - A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
 - Publishing a draft whose saved start has passed replaces its rules as a draft would, since the decision is made before the save publishes it.
 
