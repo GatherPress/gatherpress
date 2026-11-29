@@ -281,7 +281,7 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 	} = useSelect(
 		( select ) => ( {
 			...resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
-			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId ),
+			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
 		} ),
 		[ postId, contextPostType, contextQueryId, hasExplicitOverride ],
 	);

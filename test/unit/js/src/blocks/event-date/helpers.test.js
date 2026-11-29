@@ -601,6 +601,9 @@ describe( 'selectRepeatPattern', () => {
 		},
 		core: {
 			getEntityRecord: () => record,
+			getPostType: ( slug ) => ( {
+				supports: { 'gatherpress-event-date': 'gatherpress_event' === slug },
+			} ),
 		},
 	}[ store ] );
 
@@ -619,5 +622,24 @@ describe( 'selectRepeatPattern', () => {
 		expect( selectRepeatPattern( select( null, record ), 'gatherpress_event', 3, 7 ) ).toBe( pattern );
 		expect( selectRepeatPattern( select( null, record ), undefined, undefined, 9 ) ).toBe( pattern );
 		expect( selectRepeatPattern( select( null, undefined ), undefined, 3, 9 ) ).toBeNull();
+	} );
+
+	it( 'finds the event an override on a page names, as the date does', () => {
+		const lookup = select( null, undefined );
+
+		findEventPostById.mockReturnValue( { gatherpress_repeat: { pattern } } );
+
+		expect( selectRepeatPattern( lookup, 'page', undefined, 9, true ) ).toBe( pattern );
+		expect( findEventPostById ).toHaveBeenCalledWith( lookup, 9 );
+
+		// An override on an event host reads the record directly.
+		findEventPostById.mockClear();
+
+		expect( selectRepeatPattern( lookup, 'gatherpress_event', undefined, 9, true ) ).toBeNull();
+		expect( findEventPostById ).not.toHaveBeenCalled();
+
+		findEventPostById.mockReturnValue( null );
+
+		expect( selectRepeatPattern( lookup, 'page', undefined, 9, true ) ).toBeNull();
 	} );
 } );
