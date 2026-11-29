@@ -38,7 +38,8 @@ use GatherPress\Core\Validate;
  *     interval: int,
  *     weekdays: string[],
  *     ordinal_weekday: ?array{0: int, 1: string},
- *     month_day: ?int
+ *     month_day: ?int,
+ *     week_start: string
  * }
  */
 final class Rule {
@@ -114,6 +115,16 @@ final class Rule {
 	public readonly array $weekdays;
 
 	/**
+	 * For `WEEKLY`, the weekday (`MO` to `SU`) each week starts on, from `WKST`.
+	 *
+	 * It decides which dates share a week when the interval is more than one.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	public readonly string $week_start;
+
+	/**
 	 * For `MONTHLY`, an ordinal (1 to 4, or -1 for the last) and a weekday, such as `array( 2, 'FR' )`.
 	 *
 	 * @since TBD
@@ -157,6 +168,7 @@ final class Rule {
 		$this->frequency       = $pattern['frequency'];
 		$this->interval        = $pattern['interval'];
 		$this->weekdays        = $pattern['weekdays'];
+		$this->week_start      = $pattern['week_start'];
 		$this->ordinal_weekday = $pattern['ordinal_weekday'];
 		$this->month_day       = $pattern['month_day'];
 	}
@@ -251,6 +263,11 @@ final class Rule {
 			$parts[] = 'BYDAY=' . $this->ordinal_weekday[0] . $this->ordinal_weekday[1];
 		} elseif ( null !== $this->month_day ) {
 			$parts[] = 'BYMONTHDAY=' . $this->month_day;
+		}
+
+		// Monday is the default, so only another week start is written.
+		if ( 'WEEKLY' === $this->frequency && 'MO' !== $this->week_start ) {
+			$parts[] = 'WKST=' . $this->week_start;
 		}
 
 		return implode( ';', $parts );
@@ -710,7 +727,7 @@ final class Rule {
 	/**
 	 * Which period a date falls in, counted from the start date's period.
 	 *
-	 * Weeks start on Monday.
+	 * Weeks start on the rule's week start.
 	 *
 	 * @since TBD
 	 *
@@ -723,7 +740,7 @@ final class Rule {
 
 		return match ( $this->frequency ) {
 			'DAILY'   => (int) $start->diff( $date )->format( '%r%a' ),
-			'WEEKLY'  => intdiv( (int) self::monday( $start )->diff( self::monday( $date ) )->format( '%r%a' ), 7 ),
+			'WEEKLY'  => intdiv( (int) $this->week_of( $start )->diff( $this->week_of( $date ) )->format( '%r%a' ), 7 ),
 			'MONTHLY' => ( (int) $date->format( 'Y' ) - (int) $start->format( 'Y' ) ) * 12
 				+ (int) $date->format( 'n' ) - (int) $start->format( 'n' ),
 			default   => (int) $date->format( 'Y' ) - (int) $start->format( 'Y' ),
@@ -788,12 +805,14 @@ final class Rule {
 				return array( $start->modify( sprintf( '%+d days', $period ) ) );
 
 			case 'WEEKLY':
-				$monday = self::monday( $start )->modify( sprintf( '%+d weeks', $period ) );
-				$dates  = array();
+				$first = $this->week_of( $start )->modify( sprintf( '%+d weeks', $period ) );
+				$dates = array();
 
-				foreach ( Rules::WEEKDAYS as $offset => $weekday ) {
-					if ( in_array( $weekday, $this->weekdays, true ) ) {
-						$dates[] = $monday->modify( sprintf( '+%d days', $offset ) );
+				for ( $offset = 0; $offset < 7; $offset++ ) {
+					$date = $first->modify( sprintf( '+%d days', $offset ) );
+
+					if ( in_array( self::weekday( $date ), $this->weekdays, true ) ) {
+						$dates[] = $date;
 					}
 				}
 
@@ -1040,16 +1059,18 @@ final class Rule {
 	}
 
 	/**
-	 * The Monday of a date's week.
+	 * The first day of a date's week, by the rule's week start.
 	 *
 	 * @since TBD
 	 *
 	 * @param DateTimeImmutable $date A date at midnight UTC.
 	 *
-	 * @return DateTimeImmutable The Monday.
+	 * @return DateTimeImmutable The first day.
 	 */
-	protected static function monday( DateTimeImmutable $date ): DateTimeImmutable {
-		return $date->modify( sprintf( '-%d days', (int) $date->format( 'N' ) - 1 ) );
+	protected function week_of( DateTimeImmutable $date ): DateTimeImmutable {
+		$start = (int) array_search( $this->week_start, Rules::WEEKDAYS, true );
+
+		return $date->modify( sprintf( '-%d days', ( (int) $date->format( 'N' ) - 1 - $start + 7 ) % 7 ) );
 	}
 
 	/**
