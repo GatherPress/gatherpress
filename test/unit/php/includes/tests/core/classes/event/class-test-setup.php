@@ -718,6 +718,59 @@ class Test_Setup extends Base {
 
 
 	/**
+	 * A started series keeps its saved dates on its first date, whatever a request sends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set_datetimes
+	 * @covers \GatherPress\Core\Event\Rules::has_started
+	 *
+	 * @return void
+	 */
+	public function test_set_datetimes_keeps_a_started_series(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array(
+				array(
+					'starts_on' => '2020-01-06',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertFalse( $rules->has_started(), 'A draft has not started.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta(
+			$post_id,
+			'gatherpress_datetime',
+			'{"dateTimeStart":"2099-01-05 19:00:00","dateTimeEnd":"2099-01-05 20:00:00","timezone":"UTC"}'
+		);
+		Setup::get_instance()->set_datetimes( $post_id );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->has_started() );
+		$this->assertSame( '2020-01-06 19:00:00', get_post_meta( $post_id, 'gatherpress_datetime_start', true ) );
+		$json = (string) get_post_meta( $post_id, 'gatherpress_datetime', true );
+
+		$this->assertStringContainsString( '2020-01-06 19:00:00', $json );
+	}
+
+	/**
 	 * Coverage for set_datetimes method.
 	 *
 	 * @covers ::set_datetimes
