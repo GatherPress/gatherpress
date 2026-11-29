@@ -965,4 +965,42 @@ class Test_Rules extends Base {
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( '2020-01-10', $rules->all()[0]->starts_on->format( 'Y-m-d' ), 'The rules stay.' );
 	}
+
+	/**
+	 * Each path of a schedule change, called directly since the lock runs it in a closure.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::change_rows
+	 *
+	 * @return void
+	 */
+	public function test_change_rows(): void {
+		$post_id = $this->event();
+		$rules   = ( new Event( $post_id ) )->rules();
+		$change  = static fn( string $date, array $rows ): mixed => Utility::invoke_hidden_method(
+			$rules,
+			'change_rows',
+			array( $date, $rows )
+		);
+
+		$rules->replace( array( $this->row( array( 'starts_on' => '2099-01-08' ) ) ) );
+
+		$this->assertSame( 'gatherpress_rules_invalid_date', $change( 'soon', array() )->get_error_code() );
+		$this->assertInstanceOf( WP_Error::class, $change( '2099-03-01', array( array( 'rrule' => 'FREQ=HOURLY' ) ) ) );
+		$this->assertTrue( $change( '2099-03-01', array( $this->row( array( 'starts_on' => '2099-03-01' ) ) ) ) );
+		$this->assertCount( 2, $this->stored( $post_id ), 'The old rule ends, the new one starts.' );
+
+		$published = $this->event( 'publish' );
+		$started   = ( new Event( $published ) )->rules();
+
+		$old = array( $this->row( array( 'starts_on' => '2020-01-10' ) ) );
+		$new = array( $this->row( array( 'starts_on' => '2020-02-01' ) ) );
+
+		Utility::invoke_hidden_method( $started, 'replace_rows', array( $old, true ) );
+
+		$past = Utility::invoke_hidden_method( $started, 'change_rows', array( '2020-02-01', $new ) );
+
+		$this->assertSame( 'gatherpress_rules_past_change', $past->get_error_code() );
+	}
 }

@@ -245,6 +245,19 @@ final class Rules {
 	}
 
 	/**
+	 * Whether the event is published with a rule that started before today.
+	 *
+	 * A started series' first date has passed, so its dates come only from its rules.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a published series with past dates.
+	 */
+	public function has_started(): bool {
+		return $this->is_published() && $this->has_past_rules();
+	}
+
+	/**
 	 * Whether a rule starts before today in the event's timezone, whatever the saved dates say.
 	 *
 	 * The saved dates follow the rules, but other code can move them, so
