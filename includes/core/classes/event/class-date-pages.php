@@ -119,11 +119,12 @@ final class Date_Pages {
 				continue;
 			}
 
-			// With `with_front`, the link follows the permalink front, as the calendar endpoint's does.
-			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : '';
+			// The front or root, unescaped and unanchored like core's own rules, so an
+			// `index.php/` prefix still matches a path-info request.
+			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
 
 			add_rewrite_rule(
-				sprintf( '^%s/([^/]+)/(%s)/?$', preg_quote( $prefix . $slug, '#' ), self::KEY_PATTERN ),
+				sprintf( '%s%s/([^/]+)/(%s)/?$', $prefix, preg_quote( $slug, '#' ), self::KEY_PATTERN ),
 				sprintf( 'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]', $post_type, self::QUERY_VAR ),
 				'top'
 			);
