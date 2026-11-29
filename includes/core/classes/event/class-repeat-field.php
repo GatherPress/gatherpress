@@ -384,6 +384,11 @@ final class Repeat_Field {
 			);
 		}
 
+		if ( is_array( $pattern ) ) {
+			$pattern          = array_merge( $pattern, array( 'week_start' => $this->week_start( $post_id ) ) );
+			$value['pattern'] = $pattern;
+		}
+
 		return $this->has_started( $post_id )
 			? $this->plan_change( new Event( $post_id ), $value, $dates )
 			: $this->plan_replace( $post_id, $pattern, $dates );
@@ -849,6 +854,7 @@ final class Repeat_Field {
 		$parts    = array( 'FREQ=' . strtoupper( (string) ( $pattern['frequency'] ?? '' ) ) );
 		$interval = (int) ( $pattern['interval'] ?? 1 );
 		$ordinal  = $pattern['ordinal_weekday'] ?? null;
+		$week     = (string) ( $pattern['week_start'] ?? 'MO' );
 
 		if ( 1 < $interval ) {
 			$parts[] = 'INTERVAL=' . $interval;
@@ -862,7 +868,35 @@ final class Repeat_Field {
 			$parts[] = 'BYMONTHDAY=' . (int) $pattern['month_day'];
 		}
 
+		// Written the way `Rule::rrule()` writes it, so an unchanged pattern compares equal.
+		if ( 'FREQ=WEEKLY' === $parts[0] && 'MO' !== $week ) {
+			$parts[] = 'WKST=' . $week;
+		}
+
 		return implode( ';', $parts );
+	}
+
+	/**
+	 * The weekday a weekly pattern's weeks start on.
+	 *
+	 * An event's schedule keeps the week start it was first given, so a later
+	 * change to the site's setting doesn't move its dates. A new schedule takes
+	 * the site's setting.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID, or 0 for a post not created yet.
+	 *
+	 * @return string `MO` to `SU`.
+	 */
+	protected function week_start( int $post_id ): string {
+		$rules  = $post_id ? ( new Event( $post_id ) )->rules()->all() : array();
+		$weekly = array_filter( $rules, static fn( Rule $rule ): bool => 'WEEKLY' === $rule->frequency );
+		$site   = get_option( 'start_of_week', 1 );
+		$site   = is_numeric( $site ) ? (int) $site : 1;
+
+		// WordPress counts the week from Sunday, as 0.
+		return $weekly ? end( $weekly )->week_start : Rules::WEEKDAYS[ ( $site + 6 ) % 7 ];
 	}
 
 	/**
