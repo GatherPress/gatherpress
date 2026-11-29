@@ -1223,8 +1223,15 @@ class Test_Repeat_Field extends Base {
 		// Valid for the schema, but the planner would refuse it: a weekly change must name its days.
 		$request->set_param( Repeat_Field::FIELD, array( 'pattern' => array( 'frequency' => 'WEEKLY' ) ) );
 
+		$before = $this->rules( $post_id );
+
 		// Called directly: the autosave route defines DOING_AUTOSAVE for the rest of the test run.
 		$this->assertSame( $post, Repeat_Field::get_instance()->validate( $post, $request ) );
+
+		$plans = Utility::get_hidden_property( Repeat_Field::get_instance(), 'plans' );
+
+		$this->assertArrayNotHasKey( spl_object_id( $request ), $plans, 'Nothing is planned for the save.' );
+		$this->assertSame( $before, $this->rules( $post_id ), 'The schedule stays.' );
 	}
 
 	/**
