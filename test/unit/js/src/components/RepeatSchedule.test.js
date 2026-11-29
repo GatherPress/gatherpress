@@ -444,6 +444,51 @@ describe( 'RepeatSchedule component', () => {
 		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
 		expect( lastSaved().pattern ).toEqual( expect.objectContaining( { weekdays: [ 'MO' ] } ) );
 	} );
+	it( 'keeps a cancelled scheduled change cancelled through later edits', () => {
+		const scheduled = { ...weekly, weekdays: [ 'TH' ], starts_on: '2099-02-05' };
+		const editable = { ...weekly };
+
+		delete editable.starts_on;
+
+		mockEditor( {
+			saved: { pattern: weekly, scheduled, showable: true },
+			edited: { pattern: editable, from: tomorrow, scheduled: null },
+			status: 'publish',
+			json: past,
+		} );
+		const { unmount } = render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Every how many weeks' ), { target: { value: '2' } } );
+		expect( lastSaved() ).toEqual( {
+			pattern: expect.objectContaining( { interval: 2 } ),
+			from: tomorrow,
+			scheduled: null,
+		} );
+		unmount();
+
+		// A change date left from before midnight moves to tomorrow, still cancelled.
+		mockEditPost.mockClear();
+		mockEditor( {
+			saved: { pattern: weekly, scheduled, showable: true },
+			edited: { pattern: editable, from: '2020-01-01', scheduled: null },
+			status: 'publish',
+			json: past,
+		} );
+		render( <RepeatSchedule /> );
+
+		expect( lastSaved() ).toEqual( { pattern: editable, from: tomorrow, scheduled: null } );
+	} );
+
+	it( 'doesn\'t save a schedule it can\'t show again when the dates change', () => {
+		mockEditor( { saved: { pattern: weekly, showable: false } } );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		mockEditor( { saved: { pattern: weekly, showable: false }, start: '2099-01-12 18:00:00' } );
+		rerender( <RepeatSchedule /> );
+
+		expect( mockEditPost ).not.toHaveBeenCalled();
+	} );
+
 	it( 'shows the interval\'s unit for each frequency', () => {
 		const units = [
 			[ { ...weekly, frequency: 'DAILY', weekdays: [] }, 'day' ],

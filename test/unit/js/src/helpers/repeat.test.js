@@ -141,6 +141,9 @@ describe( 'repeat helpers', () => {
 			times: [ '19:00' ],
 			duration: 90,
 		} );
+		// A zero length is kept; a missing one is left out.
+		expect( editablePattern( { frequency: 'DAILY', duration: 0 } ).duration ).toBe( 0 );
+		expect( editablePattern( { frequency: 'DAILY', duration: null } ) ).not.toHaveProperty( 'duration' );
 	} );
 
 	it( 'labels the interval field for each frequency', () => {

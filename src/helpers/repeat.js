@@ -262,7 +262,7 @@ export function editablePattern( pattern ) {
 		ordinal_weekday: pattern.ordinal_weekday ?? null,
 		ends_on: pattern.ends_on ?? null,
 		...( pattern.times ? { times: pattern.times } : {} ),
-		...( pattern.duration ? { duration: pattern.duration } : {} ),
+		...( null === ( pattern.duration ?? null ) ? {} : { duration: pattern.duration } ),
 	};
 }
 
