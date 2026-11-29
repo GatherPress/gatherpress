@@ -32,14 +32,15 @@ function toStatus( value ) {
  *
  * @since TBD
  *
- * @param {Function}         select          WordPress data select function.
- * @param {string|null}      contextPostType Block context postType value.
- * @param {number|undefined} contextQueryId  Block context queryId value (set by core/query).
- * @param {number|null}      postId          Resolved post ID.
+ * @param {Function}         select              WordPress data select function.
+ * @param {string|null}      contextPostType     Block context postType value.
+ * @param {number|undefined} contextQueryId      Block context queryId value (set by core/query).
+ * @param {number|null}      postId              Resolved post ID.
+ * @param {boolean}          hasExplicitOverride Whether postId comes from block attributes.
  *
  * @return {Object|null} The pattern, or null for an event that doesn't repeat.
  */
-export function selectRepeatPattern( select, contextPostType, contextQueryId, postId ) {
+export function selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride = false ) {
 	if ( ! postId ) {
 		return null;
 	}
@@ -51,8 +52,13 @@ export function selectRepeatPattern( select, contextPostType, contextQueryId, po
 	}
 
 	const postType = contextPostType ?? editor?.getCurrentPostType();
+	const supportsEventDate = !! select( 'core' ).getPostType( postType )?.supports?.[ 'gatherpress-event-date' ];
+	// An override on a host that isn't an event, such as a page, finds its event as the date does.
+	const record = hasExplicitOverride && ! supportsEventDate
+		? findEventPostById( select, postId )
+		: select( 'core' ).getEntityRecord( 'postType', postType, postId );
 
-	return select( 'core' ).getEntityRecord( 'postType', postType, postId )?.[ REPEAT_FIELD ]?.pattern ?? null;
+	return record?.[ REPEAT_FIELD ]?.pattern ?? null;
 }
 
 /**

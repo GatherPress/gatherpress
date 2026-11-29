@@ -478,6 +478,30 @@ describe( 'Event Date Edit showRepeat', () => {
 		expect( container.querySelector( '.gatherpress-event-date__repeat' ) ).toBeNull();
 	} );
 
+	it( 'shows the pattern the store holds for a Query Loop row', () => {
+		const record = { gatherpress_repeat: { pattern: repeating.repeatPattern } };
+		const stores = {
+			'core/editor': { getCurrentPostId: () => 1, getCurrentPostType: () => 'page' },
+			core: {
+				getEntityRecord: () => record,
+				getPostType: () => ( { supports: { 'gatherpress-event-date': true } } ),
+			},
+		};
+
+		resolveEventDateData.mockReturnValueOnce( { ...repeating, repeatPattern: undefined } );
+		useSelect.mockImplementationOnce( ( selector ) => selector( ( store ) => stores[ store ] ) );
+
+		const { getByText } = render(
+			<Edit
+				attributes={ baseAttributes }
+				setAttributes={ jest.fn() }
+				context={ { postId: 7, postType: 'gatherpress_event', queryId: 1 } }
+			/>,
+		);
+
+		expect( getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
+	} );
+
 	it( 'toggles the showRepeat attribute', () => {
 		const setAttributes = jest.fn();
 		const { getByText } = renderEdit( {}, setAttributes );
