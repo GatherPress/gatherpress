@@ -35,12 +35,12 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:641](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L641)
+- [includes/core/classes/event/class-event.php:652](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L652)
 ```php
 apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 ```
 
-- [includes/core/classes/event/class-event.php:841](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L841)
+- [includes/core/classes/event/class-event.php:852](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L852)
 ```php
 apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 ```
