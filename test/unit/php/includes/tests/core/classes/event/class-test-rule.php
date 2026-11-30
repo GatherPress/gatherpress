@@ -1288,4 +1288,95 @@ class Test_Rule extends Base {
 			$rule->previous_occurrence( $at( '2009-06-20 01:00' ), 7, 'scheduled' )->recurrence_id
 		);
 	}
+
+	/**
+	 * A date that only repeats an occurrence doesn't count toward the most dates a range returns.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect
+	 *
+	 * @return void
+	 */
+	public function test_repeated_occurrence_does_not_count(): void {
+		// Samoa skipped December 30, 2011, so that date and the next both give December 31 at 10:00.
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2011-06-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '10:00' ),
+				'timezone'  => 'Pacific/Apia',
+				'duration'  => 60,
+			)
+		);
+		$keys = $this->keys( $rule, '2011-05-31', '2015-01-01' );
+
+		$this->assertCount( Rule::MAX_DATES, $keys );
+		$this->assertSame( $keys, array_values( array_unique( $keys ) ) );
+	}
+
+	/**
+	 * At the most dates a range returns, a showtime moved past midnight doesn't skip the next date's earlier one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect
+	 * @covers ::cut
+	 *
+	 * @return void
+	 */
+	public function test_skipped_hour_at_the_date_cap(): void {
+		// June 19, 2009 is the 1,000th date, and Dhaka skipped its 23:00 hour that night.
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2006-09-24',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '00:15', '23:45' ),
+				'timezone'  => 'Asia/Dhaka',
+				'duration'  => 10,
+			)
+		);
+		$keys = $this->keys( $rule, '2006-09-23', '2009-07-01' );
+
+		$this->assertSame( array( '20090620T001500', '20090620T004500' ), array_slice( $keys, -2 ) );
+		$this->assertCount( 2 * Rule::MAX_DATES + 1, $keys, 'The next date adds only what starts by the cut.' );
+		$this->assertSame(
+			array(),
+			$rule->occurrences( $this->utc( '2009-06-01' ), $this->utc( '2009-07-01' ), 7, 'scheduled', 0 ),
+			'A limit of zero returns nothing.'
+		);
+	}
+
+	/**
+	 * The cut keeps what starts by the latest of the first occurrences, wherever it sits in the list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::cut
+	 *
+	 * @return void
+	 */
+	public function test_cut(): void {
+		$zone = new DateTimeZone( 'UTC' );
+		$at   = static fn( string $time ): Occurrence => new Occurrence(
+			7,
+			'20260101T' . str_replace( ':', '', $time ) . '00',
+			new DateTimeImmutable( '2026-01-01 ' . $time, $zone ),
+			new DateTimeImmutable( '2026-01-01 ' . $time, $zone )
+		);
+		$keys = static fn( array $occurrences ): array => array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+			$occurrences
+		);
+		$list = array( $at( '01:00' ), $at( '05:00' ), $at( '03:00' ), $at( '04:00' ), $at( '06:00' ) );
+
+		$this->assertSame(
+			array( '20260101T010000', '20260101T050000', '20260101T030000', '20260101T040000' ),
+			$keys( Utility::invoke_hidden_method( $this->rule(), 'cut', array( $list, 3 ) ) )
+		);
+		$this->assertSame(
+			array( '20260101T010000' ),
+			$keys( Utility::invoke_hidden_method( $this->rule(), 'cut', array( $list, 1 ) ) )
+		);
+	}
 }
