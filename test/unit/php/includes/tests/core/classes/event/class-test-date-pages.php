@@ -580,6 +580,10 @@ class Test_Date_Pages extends Base {
 
 		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'Not for a malformed key.' );
 
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261214' ) );
+
+		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'Not for a day that still has a date.' );
+
 		// A page that isn't an event gets no notice, whatever its URL says.
 		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
 
