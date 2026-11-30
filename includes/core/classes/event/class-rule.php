@@ -345,16 +345,22 @@ final class Rule {
 		bool $overlapping
 	): array {
 		$occurrences = array();
+		$dates       = 0;
+		$full        = false;
 		$last        = $this->local_date( $to );
 		// An occurrence that started before the range can still overlap it.
 		$first = $overlapping
 			? $this->local_date( $from )->modify( sprintf( '-%d days', $this->lookback_days() ) )
 			: $this->local_date( $from );
 
-		foreach ( $this->dates_from( $first ) as $date ) {
-			if ( $date > $last ) {
+		// Only dates that add an occurrence count toward MAX_DATES, so the scan
+		// also allows for the lookback dates and the range's partial ends.
+		foreach ( $this->dates_from( $first, self::MAX_DATES + $this->lookback_days() + 2 ) as $date ) {
+			if ( $date > $last || self::MAX_DATES <= $dates ) {
 				break;
 			}
+
+			$added = 0;
 
 			foreach ( $this->occurrences_on( $date, $post_id, $status ) as $occurrence ) {
 				// A day a timezone skipped, such as Samoa's 2011-12-30, lands on the next one.
@@ -363,16 +369,25 @@ final class Rule {
 
 				if ( $occurrence->start < $to && $reaches ) {
 					$occurrences[ $id ] = $occurrence;
+					$added              = 1;
 				}
 			}
 
-			// Dates come in order, so once there are enough, later ones can't be earlier.
-			if ( count( $occurrences ) >= $limit ) {
-				return array_slice( array_values( $occurrences ), 0, $limit );
+			$dates += $added;
+
+			// A skipped local time can move a date's last showtimes past the next
+			// date's first ones, so read one more date before keeping the earliest.
+			if ( $full ) {
+				break;
 			}
+
+			$full = count( $occurrences ) >= $limit;
 		}
 
-		return array_values( $occurrences );
+		$occurrences = array_values( $occurrences );
+		usort( $occurrences, array( Occurrences::class, 'compare_start' ) );
+
+		return array_slice( $occurrences, 0, $limit );
 	}
 
 	/**
@@ -430,15 +445,13 @@ final class Rule {
 	public function next_occurrence( DateTimeInterface $now, int $post_id, string $status ): ?Occurrence {
 		$first = $this->local_date( $now )->modify( sprintf( '-%d days', $this->lookback_days() ) );
 
-		foreach ( $this->dates_from( $first ) as $date ) {
-			foreach ( $this->occurrences_on( $date, $post_id, $status ) as $occurrence ) {
-				if ( $occurrence->end >= $now ) {
-					return $occurrence;
-				}
-			}
-		}
-
-		return null;
+		return $this->pick(
+			$this->dates_from( $first ),
+			static fn( Occurrence $occurrence ): bool => $occurrence->end >= $now,
+			false,
+			$post_id,
+			$status
+		);
 	}
 
 	/**
@@ -455,15 +468,13 @@ final class Rule {
 	 * @throws Exception If a date cannot be built.
 	 */
 	public function previous_occurrence( DateTimeInterface $now, int $post_id, string $status ): ?Occurrence {
-		foreach ( $this->dates_before( $this->local_date( $now ) ) as $date ) {
-			foreach ( array_reverse( $this->occurrences_on( $date, $post_id, $status ) ) as $occurrence ) {
-				if ( $occurrence->end < $now ) {
-					return $occurrence;
-				}
-			}
-		}
-
-		return null;
+		return $this->pick(
+			$this->dates_before( $this->local_date( $now ) ),
+			static fn( Occurrence $occurrence ): bool => $occurrence->end < $now,
+			true,
+			$post_id,
+			$status
+		);
 	}
 
 	/**
@@ -512,16 +523,65 @@ final class Rule {
 	}
 
 	/**
-	 * The rule's dates from a date on, at most `MAX_DATES` of them.
+	 * The earliest or latest matching occurrence on a run of dates.
+	 *
+	 * A skipped local time can move a date's last showtimes onto the next
+	 * date, past that date's first ones, so the date after the first match is
+	 * read too.
+	 *
+	 * @since TBD
+	 *
+	 * @param Generator $dates   The dates, in the order to search.
+	 * @param callable  $matches Whether an occurrence qualifies.
+	 * @param bool      $latest  True for the latest start, false for the earliest.
+	 * @param int       $post_id The event post ID.
+	 * @param string    $status  The event status slug the occurrence takes.
+	 * @phpstan-param Generator<int, DateTimeImmutable> $dates
+	 * @phpstan-param callable( Occurrence ): bool $matches
+	 *
+	 * @return Occurrence|null The occurrence, or null if none matches.
+	 *
+	 * @throws Exception If a date cannot be built.
+	 */
+	protected function pick(
+		Generator $dates,
+		callable $matches,
+		bool $latest,
+		int $post_id,
+		string $status
+	): ?Occurrence {
+		$picked = null;
+		$extra  = 1;
+
+		foreach ( $dates as $date ) {
+			$found     = array_values( array_filter( $this->occurrences_on( $date, $post_id, $status ), $matches ) );
+			$candidate = $found ? $found[ $latest ? count( $found ) - 1 : 0 ] : null;
+			$later     = $candidate && $picked && $candidate->start > $picked->start;
+
+			if ( $candidate && ( ! $picked || $later === $latest ) ) {
+				$picked = $candidate;
+			}
+
+			if ( $picked && --$extra < 0 ) {
+				break;
+			}
+		}
+
+		return $picked;
+	}
+
+	/**
+	 * The rule's dates from a date on, at most `MAX_DATES` of them unless told otherwise.
 	 *
 	 * @since TBD
 	 *
 	 * @param DateTimeImmutable $date A date at midnight UTC.
+	 * @param int               $max  The most dates to produce.
 	 *
 	 * @return Generator<int, DateTimeImmutable> The dates at midnight UTC, in order.
 	 */
-	protected function dates_from( DateTimeImmutable $date ): Generator {
-		for ( $i = 0; $i < self::MAX_DATES; $i++ ) {
+	protected function dates_from( DateTimeImmutable $date, int $max = self::MAX_DATES ): Generator {
+		for ( $i = 0; $i < $max; $i++ ) {
 			$date = $this->next_date( $date );
 
 			if ( ! $date ) {

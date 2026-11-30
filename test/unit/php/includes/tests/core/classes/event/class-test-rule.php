@@ -1189,4 +1189,76 @@ class Test_Rule extends Base {
 
 		$this->assertNull( Rule::from_meta( $this->row( array( 'times' => array( '09:00', '20:00' ) ) ) ) );
 	}
+
+	/**
+	 * Lookback dates that add nothing don't count toward the most dates a range returns.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect
+	 * @covers ::dates_from
+	 *
+	 * @return void
+	 */
+	public function test_lookback_dates_do_not_count(): void {
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2025-12-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '12:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			)
+		);
+
+		// 1,000 days from January 1, 2026, each with one noon.
+		$keys = $this->keys( $rule, '2026-01-01', '2028-09-27' );
+
+		$this->assertCount( Rule::MAX_DATES, $keys );
+		$this->assertSame( '20280926T120000', end( $keys ) );
+	}
+
+	/**
+	 * A showtime a skipped hour moves onto the next date still sorts after that date's earlier ones.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect
+	 * @covers ::next_occurrence
+	 * @covers ::previous_occurrence
+	 * @covers ::pick
+	 *
+	 * @return void
+	 */
+	public function test_skipped_hour_across_midnight(): void {
+		// Dhaka moved its clocks from 23:00 to 00:00 on June 19, 2009, so 23:45 starts at 00:45 on June 20.
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2009-06-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '00:15', '23:45' ),
+				'timezone'  => 'Asia/Dhaka',
+				'duration'  => 10,
+			)
+		);
+		$zone = new DateTimeZone( 'Asia/Dhaka' );
+		$at   = static fn( string $moment ): DateTimeImmutable => new DateTimeImmutable( $moment, $zone );
+
+		$this->assertSame(
+			array( '20090620T001500' ),
+			array_map(
+				static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+				$rule->occurrences( $at( '2009-06-20 00:00' ), $at( '2009-06-20 01:00' ), 7, 'scheduled', 1 )
+			),
+			'The limit keeps the earliest.'
+		);
+		$this->assertSame(
+			'20090620T001500',
+			$rule->next_occurrence( $at( '2009-06-20 00:00' ), 7, 'scheduled' )->recurrence_id
+		);
+		$this->assertSame(
+			'20090620T004500',
+			$rule->previous_occurrence( $at( '2009-06-20 01:00' ), 7, 'scheduled' )->recurrence_id
+		);
+	}
 }
