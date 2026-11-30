@@ -289,6 +289,146 @@ class Test_Rules extends Base {
 	}
 
 	/**
+	 * Rules whose dates could share a key are refused, and a change into another timezone is not.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write
+	 * @covers ::has_shared_keys
+	 *
+	 * @return void
+	 */
+	public function test_shared_keys_are_refused(): void {
+		$post_id = $this->event();
+		$rules   = ( new Event( $post_id ) )->rules();
+		$result  = $rules->replace(
+			array(
+				$this->row(),
+				$this->row( array( 'timezone' => 'America/Los_Angeles' ) ),
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gatherpress_rules_shared_keys', $result->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
+		$morning = $this->row( array( 'times' => array( '09:00' ) ) );
+
+		$this->assertTrue( $rules->replace( array( $this->row(), $morning ) ), 'One timezone.' );
+		$this->assertTrue(
+			$rules->change_from(
+				'2027-03-01',
+				array(
+					$this->row(
+						array(
+							'starts_on' => '2027-03-12',
+							'timezone'  => 'Asia/Tokyo',
+						)
+					),
+				)
+			),
+			'The rule it ends stops before the new one starts.'
+		);
+	}
+
+	/**
+	 * Rules in different timezones can share a key when their dates overlap, or across a skipped hour at the change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::can_share_key
+	 * @covers ::shares_key_near
+	 *
+	 * @return void
+	 */
+	public function test_can_share_key(): void {
+		$rules    = ( new Event( $this->event() ) )->rules();
+		$rule     = fn( array $changes ): Rule => Rule::from_meta( $this->row( $changes ) );
+		$daily    = fn( array $changes ): Rule => $rule( $changes + array( 'rrule' => 'FREQ=DAILY' ) );
+		$shares   = static fn( Rule $a, Rule $b ): bool => Utility::invoke_hidden_method(
+			$rules,
+			'can_share_key',
+			array( $a, $b )
+		);
+		$new_york = $daily( array( 'ends_on' => '2026-12-31' ) );
+
+		$this->assertFalse( $shares( $new_york, $daily( array() ) ), 'One timezone.' );
+		$los_angeles = $daily( array( 'timezone' => 'America/Los_Angeles' ) );
+
+		$this->assertTrue( $shares( $new_york, $los_angeles ) );
+		$this->assertTrue( $shares( $los_angeles, $new_york ), 'Either order.' );
+		$this->assertTrue(
+			$shares(
+				$new_york,
+				$daily(
+					array(
+						'starts_on' => '2026-12-01',
+						'timezone'  => 'UTC',
+					)
+				)
+			),
+			'A rule that started earlier and has no end.'
+		);
+		$this->assertFalse(
+			$shares(
+				$new_york,
+				$daily(
+					array(
+						'starts_on' => '2027-01-01',
+						'timezone'  => 'Asia/Tokyo',
+					)
+				)
+			),
+			'The next day, with no skipped hour.'
+		);
+		$this->assertFalse(
+			$shares(
+				$new_york,
+				$daily(
+					array(
+						'starts_on' => '2027-01-05',
+						'timezone'  => 'Asia/Tokyo',
+					)
+				)
+			),
+			'Days apart.'
+		);
+		$this->assertFalse(
+			$shares(
+				$rule( array( 'rrule' => null ) ),
+				$daily(
+					array(
+						'starts_on' => '2026-12-12',
+						'timezone'  => 'UTC',
+					)
+				)
+			),
+			'One date, then a rule from the next day.'
+		);
+
+		// Dhaka skipped 23:00 to 00:00 on June 19, 2009, so 23:45 that night is June 20 at 00:45.
+		$dhaka = $rule(
+			array(
+				'starts_on' => '2009-06-19',
+				'rrule'     => null,
+				'times'     => array( '23:45' ),
+				'timezone'  => 'Asia/Dhaka',
+			)
+		);
+		$after = fn( string $time, string $timezone ): Rule => $rule(
+			array(
+				'starts_on' => '2009-06-20',
+				'rrule'     => null,
+				'times'     => array( $time ),
+				'timezone'  => $timezone,
+			)
+		);
+
+		$this->assertTrue( $shares( $dhaka, $after( '00:45', 'UTC' ) ), 'One key, two moments.' );
+		$this->assertFalse( $shares( $dhaka, $after( '01:00', 'UTC' ) ), 'Different keys.' );
+		$this->assertFalse( $shares( $dhaka, $after( '00:45', 'Asia/Bangkok' ) ), 'One key, one moment.' );
+	}
+
+	/**
 	 * A change from a date ends the current rules the day before and keeps their past.
 	 *
 	 * @since TBD
@@ -1010,11 +1150,11 @@ class Test_Rules extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::write
-	 * @covers ::timezone_clash
+	 * @covers ::has_shared_keys
 	 *
 	 * @return void
 	 */
-	public function test_timezone_clash(): void {
+	public function test_rules_in_different_timezones(): void {
 		$rules  = ( new Event( $this->event() ) )->rules();
 		$london = array(
 			'timezone'  => 'Europe/London',
@@ -1026,7 +1166,7 @@ class Test_Rules extends Base {
 
 		$clash = $rules->replace( array( $this->row(), $later ) );
 
-		$this->assertSame( 'gatherpress_rules_timezone_clash', $clash->get_error_code() );
+		$this->assertSame( 'gatherpress_rules_shared_keys', $clash->get_error_code() );
 		$this->assertTrue( $rules->replace( array( $early, $later ) ), 'One after the other.' );
 		$this->assertTrue( $rules->replace( array( $later, $early ) ), 'In either order.' );
 		$this->assertTrue( $rules->replace( array( $once, $later ) ), 'A single date ends the day it starts.' );
