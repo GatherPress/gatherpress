@@ -281,7 +281,11 @@ final class Date_Pages {
 
 		$is_event = post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT );
 
-		if ( $this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id ) {
+		// A day that still has a date gets no notice, so a crafted link can't claim it was removed.
+		if (
+			$this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id
+			|| $this->first_on( new Event( $post_id ), $day )
+		) {
 			return $content;
 		}
 
