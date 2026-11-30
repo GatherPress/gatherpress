@@ -119,26 +119,55 @@ final class Occurrences {
 	 * @return Occurrence[] The occurrences.
 	 */
 	public function in_range( DateTimeInterface $from, DateTimeInterface $to ): array {
+		return $this->collect( $from, $to, true );
+	}
+
+	/**
+	 * The event's occurrences that start in a range, in start order.
+	 *
+	 * Unlike `in_range()`, an occurrence that started earlier and still runs
+	 * isn't included, so a caller paging by start always moves forward. A
+	 * range with more starts than `MAX_OCCURRENCES` returns the earliest.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeInterface $from Start of the range.
+	 * @param DateTimeInterface $to   End of the range, exclusive.
+	 *
+	 * @return Occurrence[] The occurrences.
+	 */
+	public function starting_in( DateTimeInterface $from, DateTimeInterface $to ): array {
+		return $this->collect( $from, $to, false );
+	}
+
+	/**
+	 * The event's occurrences in a range, by overlap or by start, in start order.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeInterface $from        Start of the range.
+	 * @param DateTimeInterface $to          End of the range, exclusive.
+	 * @param bool              $overlapping True for those that overlap the range, false for those that start in it.
+	 *
+	 * @return Occurrence[] The occurrences.
+	 */
+	protected function collect( DateTimeInterface $from, DateTimeInterface $to, bool $overlapping ): array {
 		$rules = $this->rules();
 
 		if ( $rules ) {
 			$occurrences = array();
 
 			foreach ( $rules as $rule ) {
-				$from_rule   = $rule->occurrences(
-					$from,
-					$to,
-					$this->post_id(),
-					$this->status(),
-					self::MAX_OCCURRENCES
-				);
+				$args        = array( $from, $to, $this->post_id(), $this->status(), self::MAX_OCCURRENCES );
+				$from_rule   = $overlapping ? $rule->occurrences( ...$args ) : $rule->starting( ...$args );
 				$occurrences = array_merge( $occurrences, $from_rule );
 			}
 
 			$occurrences = array_slice( self::merge( $occurrences ), 0, self::MAX_OCCURRENCES );
 		} else {
 			$single      = $this->single();
-			$occurrences = ( $single && $single->start < $to && $single->end >= $from ) ? array( $single ) : array();
+			$reaches     = $single && ( $overlapping ? $single->end >= $from : $single->start >= $from );
+			$occurrences = ( $reaches && $single->start < $to ) ? array( $single ) : array();
 		}
 
 		/**
@@ -158,6 +187,12 @@ final class Occurrences {
 		 * @return Occurrence[] The occurrences that overlap the range.
 		 */
 		$occurrences = apply_filters( 'gatherpress_event_occurrences', $occurrences, $this->post_id(), $from, $to );
+
+		if ( ! $overlapping ) {
+			// The filter returns overlapping occurrences, so keep only those starting in the range.
+			$starts_in   = static fn( Occurrence $occurrence ): bool => $occurrence->start >= $from;
+			$occurrences = array_filter( $occurrences, $starts_in );
+		}
 
 		usort( $occurrences, array( self::class, 'compare_start' ) );
 
@@ -268,7 +303,8 @@ final class Occurrences {
 		$from = ( new DateTimeImmutable( $day->format( 'Y-m-d' ), $utc ) )->modify( '-' . $offset );
 		$to   = ( new DateTimeImmutable( $day->format( 'Y-m-d' ), $utc ) )->modify( '+1 day +' . $offset );
 
-		foreach ( $this->in_range( $from, $to ) as $occurrence ) {
+		// By start, so occurrences that started earlier and still run can't fill the cap.
+		foreach ( $this->starting_in( $from, $to ) as $occurrence ) {
 			// The start, not the key: a moved occurrence keeps its original key.
 			if ( $occurrence->start->format( self::ALL_DAY_KEY_FORMAT ) === $date ) {
 				return $occurrence;
