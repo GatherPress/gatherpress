@@ -334,6 +334,7 @@ class Test_Rule extends Base {
 	 * @covers ::period_of
 	 * @covers ::dates_in_period
 	 * @covers ::previous_pattern_date
+	 * @covers ::rrule
 	 *
 	 * @return void
 	 */
@@ -353,6 +354,8 @@ class Test_Rule extends Base {
 
 		$this->assertSame( 'MO', $monday->week_start );
 		$this->assertSame( 'SU', $sunday->week_start );
+		$this->assertSame( 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU', $monday->rrule() );
+		$this->assertSame( 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU;WKST=SU', $sunday->rrule() );
 		$this->assertSame(
 			array( '20261129T200000', '20261207T200000', '20261213T200000', '20261221T200000' ),
 			$this->keys( $monday, '2026-11-29', '2026-12-23' )
