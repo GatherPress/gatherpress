@@ -91,6 +91,14 @@ final class Rule {
 	const MAX_INTERVAL = 1000;
 
 	/**
+	 * Most times of day a rule accepts by default: one an hour.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const MAX_TIMES = 24;
+
+	/**
 	 * The date pattern: `DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, or null for one date.
 	 *
 	 * @since TBD
@@ -1004,7 +1012,8 @@ final class Rule {
 	 *
 	 * @param mixed $times The times, as `H:i` strings.
 	 *
-	 * @return string[]|null The unique times in order, or null if any is not a valid time.
+	 * @return string[]|null The unique times in order, or null if any is not a valid time
+	 *                       or there are more than the limit.
 	 */
 	protected static function parse_times( mixed $times ): ?array {
 		if ( ! is_array( $times ) ) {
@@ -1020,7 +1029,23 @@ final class Rule {
 		$times = array_values( array_unique( $times ) );
 		sort( $times );
 
-		return $times;
+		/**
+		 * Filters the most times of day a repeat rule accepts.
+		 *
+		 * Every time of day adds work to each date lookup, so a page that
+		 * shows a series slows down as a rule gains times. Raise the limit
+		 * for events that need more showtimes a day, such as half-hour
+		 * slots. A rule with more times is invalid and adds no dates.
+		 *
+		 * @since TBD
+		 *
+		 * @param int $max_times The most times of day, 24 by default.
+		 *
+		 * @return int The most times of day.
+		 */
+		$max_times = (int) apply_filters( 'gatherpress_event_rule_max_times', self::MAX_TIMES );
+
+		return count( $times ) > $max_times ? null : $times;
 	}
 
 	/**

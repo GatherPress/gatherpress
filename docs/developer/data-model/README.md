@@ -209,7 +209,7 @@ array(
 - `BYMONTHDAY`: for `MONTHLY`, `1` to `31`. A month without that day is skipped
 - `WKST`: the weekday a week starts on, `MO` when left out. It changes a weekly rule's dates only when the `INTERVAL` is more than 1 and `BYDAY` has more than one day: `FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO` from Sunday, November 29, 2026 gives November 29 and December 7 with `WKST=MO`, and November 29 and 30 with `WKST=SU`
 
-A rule ends on `ends_on`, so `UNTIL` and `COUNT` are not accepted, and an occurrence lasts at most 366 days. A part the pattern leaves out comes from `starts_on`: a weekly rule repeats on its weekday, a monthly one on its day of the month. A row that isn't a valid rule, or whose pattern can never produce a date after `starts_on`, is left out. `Rule::rrule()` returns the pattern in one canonical form.
+A rule ends on `ends_on`, so `UNTIL` and `COUNT` are not accepted, and an occurrence lasts at most 366 days. A rule has at most 24 times of day, a limit the `gatherpress_event_rule_max_times` filter can change. A part the pattern leaves out comes from `starts_on`: a weekly rule repeats on its weekday, a monthly one on its day of the month. A row that isn't a valid rule, or whose pattern can never produce a date after `starts_on`, is left out. `Rule::rrule()` returns the pattern in one canonical form.
 
 Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one date never shifts the dates after it. A time in a spring-forward gap starts after the gap, and its key uses that shifted start. An all-day occurrence ends at 23:59:59 local on its last day.
 
