@@ -32,6 +32,7 @@ use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use stdClass;
 use WP_Post;
+use WP_REST_Meta_Fields;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -220,7 +221,8 @@ final class Meta {
 			'single'        => false,
 			'type'          => 'object',
 			'show_in_rest'  => array(
-				'schema' => array(
+				'prepare_callback' => array( $this, 'prepare_rule' ),
+				'schema'           => array(
 					'type'                 => 'object',
 					// WordPress defaults meta objects to no extra keys, which would turn
 					// a row with a key added later, such as a venue, into null.
@@ -452,5 +454,28 @@ final class Meta {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Prepares one rule row for a REST response.
+	 *
+	 * A row that reads as a rule is shown in canonical form, so a stored value
+	 * the rule accepts, such as a numeric change ID, doesn't fail the schema.
+	 * Keys the schema doesn't list are kept.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $value   The stored row.
+	 * @param WP_REST_Request      $request The request.
+	 * @param array<string, mixed> $args    The meta key's REST arguments.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return mixed The row, or null if it doesn't fit the schema.
+	 */
+	public function prepare_rule( mixed $value, WP_REST_Request $request, array $args ): mixed {
+		$rule  = Rule::from_meta( $value );
+		$value = $rule ? array_merge( (array) $value, $rule->to_meta() ) : $value;
+
+		return WP_REST_Meta_Fields::prepare_value( $value, $request, $args );
 	}
 }

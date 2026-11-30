@@ -303,7 +303,8 @@ final class Occurrences {
 		$from = ( new DateTimeImmutable( $day->format( 'Y-m-d' ), $utc ) )->modify( '-' . $offset );
 		$to   = ( new DateTimeImmutable( $day->format( 'Y-m-d' ), $utc ) )->modify( '+1 day +' . $offset );
 
-		foreach ( $this->in_range( $from, $to ) as $occurrence ) {
+		// By start, so occurrences that started earlier and still run can't fill the cap.
+		foreach ( $this->starting_in( $from, $to ) as $occurrence ) {
 			// The start, not the key: a moved occurrence keeps its original key.
 			if ( $occurrence->start->format( self::ALL_DAY_KEY_FORMAT ) === $date ) {
 				return $occurrence;
