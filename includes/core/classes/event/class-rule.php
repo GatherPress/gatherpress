@@ -347,16 +347,17 @@ final class Rule {
 		$occurrences = array();
 		$dates       = 0;
 		$full        = false;
+		$before      = 0;
 		$last        = $this->local_date( $to );
 		// An occurrence that started before the range can still overlap it.
 		$first = $overlapping
 			? $this->local_date( $from )->modify( sprintf( '-%d days', $this->lookback_days() ) )
 			: $this->local_date( $from );
 
-		// Only dates that add an occurrence count toward MAX_DATES, so the scan
-		// also allows for the lookback dates and the range's partial ends.
-		foreach ( $this->dates_from( $first, self::MAX_DATES + $this->lookback_days() + 2 ) as $date ) {
-			if ( $date > $last || self::MAX_DATES <= $dates ) {
+		// Only dates that add an occurrence count toward MAX_DATES, so the scan also
+		// allows for the lookback dates, the range's partial ends and one more date.
+		foreach ( $this->dates_from( $first, self::MAX_DATES + $this->lookback_days() + 3 ) as $date ) {
+			if ( $date > $last ) {
 				break;
 			}
 
@@ -367,7 +368,7 @@ final class Rule {
 				$id      = $occurrence->recurrence_id . '|' . $occurrence->start->getTimestamp();
 				$reaches = $overlapping ? $occurrence->end >= $from : $occurrence->start >= $from;
 
-				if ( $occurrence->start < $to && $reaches ) {
+				if ( $occurrence->start < $to && $reaches && ! isset( $occurrences[ $id ] ) ) {
 					$occurrences[ $id ] = $occurrence;
 					$added              = 1;
 				}
@@ -376,18 +377,50 @@ final class Rule {
 			$dates += $added;
 
 			// A skipped local time can move a date's last showtimes past the next
-			// date's first ones, so read one more date before keeping the earliest.
+			// date's first ones, so once full, read one more date before cutting.
 			if ( $full ) {
 				break;
 			}
 
-			$full = count( $occurrences ) >= $limit;
+			$full   = count( $occurrences ) >= $limit || self::MAX_DATES <= $dates;
+			$before = count( $occurrences );
 		}
 
 		$occurrences = array_values( $occurrences );
+
+		if ( $full && $before ) {
+			$occurrences = self::cut( $occurrences, $before );
+		}
+
 		usort( $occurrences, array( Occurrences::class, 'compare_start' ) );
 
 		return array_slice( $occurrences, 0, $limit );
+	}
+
+	/**
+	 * Keep the occurrences that start by the latest of the first ones found.
+	 *
+	 * The occurrences after those come from one more date, read so a showtime
+	 * a skipped local time moved earlier isn't left out. Only the ones that
+	 * start before the cut are kept, so the result has no gaps.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[] $occurrences The occurrences, in the order their dates were read.
+	 * @param int          $count       How many were found before the extra date, at least one.
+	 *
+	 * @return Occurrence[] The occurrences that start by the cut.
+	 */
+	protected static function cut( array $occurrences, int $count ): array {
+		$cut = $occurrences[0]->start;
+
+		foreach ( array_slice( $occurrences, 1, $count - 1 ) as $occurrence ) {
+			$cut = max( $cut, $occurrence->start );
+		}
+
+		return array_values(
+			array_filter( $occurrences, static fn( Occurrence $occurrence ): bool => $occurrence->start <= $cut )
+		);
 	}
 
 	/**
