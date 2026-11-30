@@ -103,12 +103,17 @@ final class Date_Pages {
 	/**
 	 * Route `/<slug>/<post>/<key>/` to the event, with the key, for every event post type.
 	 *
+	 * Saved rules that lack one, as after an update, are deleted so WordPress rebuilds them.
+	 *
 	 * @since TBD
 	 *
 	 * @return void
 	 */
 	public function add_rewrite_rules(): void {
 		global $wp_rewrite;
+
+		$saved = get_option( 'rewrite_rules' );
+		$stale = false;
 
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
 			$object  = get_post_type_object( $post_type );
@@ -123,11 +128,16 @@ final class Date_Pages {
 			// `index.php/` prefix still matches a path-info request.
 			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
 
-			add_rewrite_rule(
-				sprintf( '%s%s/([^/]+)/(%s)/?$', $prefix, preg_quote( $slug, '#' ), self::KEY_PATTERN ),
-				sprintf( 'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]', $post_type, self::QUERY_VAR ),
-				'top'
-			);
+			$regex = sprintf( '%s%s/([^/]+)/(%s)/?$', $prefix, preg_quote( $slug, '#' ), self::KEY_PATTERN );
+			$query = sprintf( 'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]', $post_type, self::QUERY_VAR );
+
+			add_rewrite_rule( $regex, $query, 'top' );
+
+			$stale = $stale || ( is_array( $saved ) && ( $saved[ $regex ] ?? null ) !== $query );
+		}
+
+		if ( $stale ) {
+			delete_option( 'rewrite_rules' );
 		}
 	}
 
