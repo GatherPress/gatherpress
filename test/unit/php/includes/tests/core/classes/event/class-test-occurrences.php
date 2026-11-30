@@ -723,6 +723,10 @@ class Test_Occurrences extends Base {
 		$this->assertSame( '20270108T200000', $at( '2027-01-05 12:00' ) );
 		$this->assertSame( '20270312T200000', $at( '2027-06-01' ), 'Once every date has ended, the last one.' );
 		$this->assertNotNull( $occurrences->primary(), 'The public method looks from now.' );
+		$this->assertNull(
+			Utility::invoke_hidden_method( $occurrences, 'primary_from_rules', array( array() ) ),
+			'Rules that produce no dates have no primary occurrence.'
+		);
 	}
 
 	/**
