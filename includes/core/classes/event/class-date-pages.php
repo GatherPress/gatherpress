@@ -246,7 +246,7 @@ final class Date_Pages {
 		$moved = $carried ?? $same_day?->recurrence_id;
 
 		if ( null !== $moved ) {
-			$this->redirect( self::url( $permalink, $moved ), 301 );
+			$this->redirect( self::url( $permalink, $moved ), 302 );
 
 			return;
 		}
