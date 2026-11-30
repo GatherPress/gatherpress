@@ -221,6 +221,8 @@ Rules change only through three methods on `Event::rules()`, each returning `tru
 - `change_from( $date, $rows )` changes the schedule from a local `Y-m-d` date on. Rules with dates from `$date` on end the day before it, a rule that starts on or after `$date` is removed, and the new rules must start on or after it. An event without rules keeps its saved date as a rule of that one date, and the change is refused if that date can't be a rule, such as one lasting longer than 366 days. On a published or private event, `$date` must be after today in the event's timezone and in every rule's, so no date that has happened, or is happening today, changes. Changing a single date, such as cancelling tonight's, waits for the exceptions table.
 - `stop( $date )` ends every rule the day before `$date`.
 
+Every write also refuses rules in different timezones whose dates overlap. A key is a local date and time, so two of their dates could share one, and a key is a date's link and its RSVPs' identity. A change into another timezone ends the old rules the day before the new ones start, so it is allowed, unless a skipped local hour moves the old rules' last showtime onto a key the new rules use.
+
 ```php
 $result = $event->rules()->change_from(
 	'2027-03-01',
@@ -262,7 +264,7 @@ Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": nul
 - A scheduled change is kept through an edit to the current pattern, unless `scheduled` is null.
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
 - A date stays the same occurrence when a schedule change gives it a new date or time. After each change to a published series, dates both schedules have keep their IDs, and each date only the old schedule had carries over, in order, to the next date only the new schedule has. The old ID becomes an alias of the new one in `gatherpress_date_aliases` post meta, kept one step from the current ID, and `gatherpress_event_dates_carried` fires with the mapping. RSVPs move with their occurrence. When the new schedule has fewer dates, the old ones past its end carry nowhere and become removed dates. `Event\Date_Aliases` does this on `gatherpress_event_rules_written`, which fires after every rules write.
-- Rules in different timezones can't be in effect at the same time, since a date's ID is its local start and two dates could share one. A schedule change ends one rule before the next starts, so it can still move a series to a new timezone.
+- Rules in different timezones whose dates overlap are refused, as described above. A schedule change ends one rule before the next starts, so it can still move a series to a new timezone.
 - Two saves at once write in turn, holding a lock on the event's rules, and the later one wins. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
 - A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
 - Once a published series' first date has started, its saved dates always stay on that date. A request that sends new dates (`meta.gatherpress_datetime`) can't move them, so change the schedule instead.
