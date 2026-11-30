@@ -13,8 +13,10 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Event\Status;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Occurrences.
@@ -504,6 +506,36 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
+	 * Long occurrences that started earlier don't hide the dates that start on a day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::on_day
+	 * @covers ::starting_in
+	 *
+	 * @return void
+	 */
+	public function test_on_day_past_long_overlaps(): void {
+		$post_id = $this->event();
+
+		// Four a day, each lasting 366 days, so about 1,460 are running on any day.
+		$this->add_rule(
+			$post_id,
+			array(
+				'starts_on' => '2025-12-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '06:00', '12:00', '18:00', '20:00' ),
+				'duration'  => 366 * 1440,
+			)
+		);
+
+		$this->assertSame(
+			'20261211T060000',
+			$this->occurrences( $post_id )->on_day( $this->utc( '2026-12-11' ) )?->recurrence_id
+		);
+	}
+
+	/**
 	 * Keys and local times use the event's timezone, whatever the viewer's preference.
 	 *
 	 * @since TBD
@@ -558,5 +590,273 @@ class Test_Occurrences extends Base {
 			$this->occurrences( $post_id )->on_day( $this->utc( '2026-12-11' ) ),
 			'The original date no longer has it.'
 		);
+	}
+
+	/**
+	 * Add a rule row to an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event post ID.
+	 * @param array<string, mixed> $changes Fields to replace or add.
+	 *
+	 * @return void
+	 */
+	protected function add_rule( int $post_id, array $changes = array() ): void {
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			array_merge(
+				array(
+					'starts_on' => '2026-12-11',
+					'rrule'     => 'FREQ=MONTHLY;BYDAY=2FR',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 120,
+				),
+				$changes
+			)
+		);
+	}
+
+	/**
+	 * With rules, a range holds every date they produce, merged in start order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::in_range
+	 * @covers ::find
+	 * @covers ::compare_start
+	 * @covers ::merge
+	 * @covers ::status
+	 *
+	 * @return void
+	 */
+	public function test_in_range_with_rules(): void {
+		$post_id = $this->event();
+
+		$this->add_rule( $post_id );
+		$this->add_rule(
+			$post_id,
+			array(
+				'starts_on' => '2026-12-14',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+				'ends_on'   => '2026-12-28',
+			)
+		);
+		// The same dates as the first rule: counted once.
+		$this->add_rule( $post_id );
+		// Same wall-clock key in another timezone: a different date, kept.
+		$this->add_rule(
+			$post_id,
+			array(
+				'rrule'    => null,
+				'timezone' => 'Europe/Berlin',
+			)
+		);
+
+		$keys = array_map(
+			static fn( Occurrence $o ): string => $o->recurrence_id . ' ' . $o->start->getTimezone()->getName(),
+			$this->occurrences( $post_id )->in_range( $this->utc( '2026-12-01' ), $this->utc( '2027-01-15' ) )
+		);
+
+		$this->assertSame(
+			array(
+				'20261211T200000 Europe/Berlin',
+				'20261211T200000 America/New_York',
+				'20261214T200000 America/New_York',
+				'20261221T200000 America/New_York',
+				'20261228T200000 America/New_York',
+				'20270108T200000 America/New_York',
+			),
+			$keys
+		);
+		$first = $this->occurrences( $post_id )->in_range( $this->utc( '2026-12-01' ), $this->utc( '2027-01-15' ) )[0];
+
+		$this->assertSame( 'scheduled', $first->status, 'Each date takes the event status.' );
+		$this->assertSame(
+			'Europe/Berlin',
+			$this->occurrences( $post_id )->find( '20261211T200000' )->start->getTimezone()->getName(),
+			'A key two rules share names the earlier date, as primary() would pick.'
+		);
+	}
+
+	/**
+	 * With rules, find looks a key up in them, not in the saved dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find
+	 *
+	 * @return void
+	 */
+	public function test_find_with_rules(): void {
+		$post_id = $this->event();
+
+		$this->add_rule(
+			$post_id,
+			array(
+				'starts_on' => '2027-01-04',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+			)
+		);
+		$this->add_rule( $post_id, array( 'starts_on' => '2027-01-08' ) );
+
+		$this->assertSame(
+			'20270208T200000',
+			$this->occurrences( $post_id )->find( '20270208T200000' )->recurrence_id
+		);
+		$this->assertSame(
+			'20270212T200000',
+			$this->occurrences( $post_id )->find( '20270212T200000' )->recurrence_id,
+			'A key only the second rule produces.'
+		);
+		$this->assertNull(
+			$this->occurrences( $post_id )->find( '20261211T200000' ),
+			'The saved date is not read once the event has rules.'
+		);
+	}
+
+	/**
+	 * With rules, the primary occurrence is the next one, or the last once all have ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::primary
+	 * @covers ::primary_from_rules
+	 * @covers ::rules
+	 *
+	 * @return void
+	 */
+	public function test_primary_with_rules(): void {
+		$post_id = $this->event();
+
+		$this->add_rule( $post_id, array( 'ends_on' => '2027-03-31' ) );
+		$this->add_rule(
+			$post_id,
+			array(
+				'starts_on' => '2027-01-04',
+				'ends_on'   => '2027-01-31',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+			)
+		);
+
+		$occurrences = $this->occurrences( $post_id );
+		$rules       = ( new Event( $post_id ) )->rules()->all();
+		$at          = static fn( string $moment ): ?string => Utility::invoke_hidden_method(
+			$occurrences,
+			'primary_from_rules',
+			array( $rules, new DateTimeImmutable( $moment, new DateTimeZone( 'UTC' ) ) )
+		)?->recurrence_id;
+
+		$this->assertSame( '20270104T200000', $at( '2026-12-20' ), 'The earliest upcoming date across the rules.' );
+		$this->assertSame( '20270108T200000', $at( '2027-01-05 12:00' ) );
+		$this->assertSame( '20270312T200000', $at( '2027-06-01' ), 'Once every date has ended, the last one.' );
+		$this->assertNotNull( $occurrences->primary(), 'The public method looks from now.' );
+		$this->assertNull(
+			Utility::invoke_hidden_method( $occurrences, 'primary_from_rules', array( array() ) ),
+			'Rules that produce no dates have no primary occurrence.'
+		);
+	}
+
+	/**
+	 * A range returns at most MAX_OCCURRENCES, and gap-day duplicates count once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::in_range
+	 * @covers ::merge
+	 *
+	 * @return void
+	 */
+	public function test_in_range_caps_and_merges(): void {
+		$capped = $this->event();
+
+		$this->add_rule(
+			$capped,
+			array(
+				'starts_on' => '2026-01-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '09:00', '20:00' ),
+			)
+		);
+
+		$this->assertCount(
+			Occurrences::MAX_OCCURRENCES,
+			$this->occurrences( $capped )->in_range( $this->utc( '2026-01-01' ), $this->utc( '2028-01-01' ) )
+		);
+
+		$gap = $this->event();
+
+		$this->add_rule(
+			$gap,
+			array(
+				'starts_on' => '2026-03-08',
+				'rrule'     => null,
+				'times'     => array( '02:30', '03:30' ),
+			)
+		);
+
+		$this->assertCount(
+			1,
+			$this->occurrences( $gap )->in_range( $this->utc( '2026-03-08' ), $this->utc( '2026-03-09' ) ),
+			'Two showtimes on one instant are one date.'
+		);
+	}
+
+	/**
+	 * Reading by start leaves out occurrences that started before the range, with or without rules.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::in_range
+	 * @covers ::starting_in
+	 * @covers ::collect
+	 *
+	 * @return void
+	 */
+	public function test_starting_in(): void {
+		$keys = static fn( array $occurrences ): array => array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+			$occurrences
+		);
+
+		// December 11, 20:00 to 22:00 New York: 01:00 to 03:00 UTC on the 12th.
+		$single = $this->occurrences( $this->event() );
+		$from   = $this->utc( '2026-12-12 02:00' );
+		$to     = $this->utc( '2026-12-13' );
+
+		$this->assertSame( array( '20261211T200000' ), $keys( $single->in_range( $from, $to ) ) );
+		$this->assertSame( array(), $keys( $single->starting_in( $from, $to ) ) );
+		$this->assertSame(
+			array( '20261211T200000' ),
+			$keys( $single->starting_in( $this->utc( '2026-12-12' ), $to ) ),
+			'One starting in the range.'
+		);
+
+		$post_id = $this->event();
+
+		$this->add_rule( $post_id, array( 'duration' => 3 * 1440 ) );
+
+		$series = $this->occurrences( $post_id );
+		$from   = $this->utc( '2026-12-13' );
+		$to     = $this->utc( '2027-02-01' );
+
+		$this->assertSame( array( '20261211T200000', '20270108T200000' ), $keys( $series->in_range( $from, $to ) ) );
+		$this->assertSame( array( '20270108T200000' ), $keys( $series->starting_in( $from, $to ) ) );
+		$this->assertSame(
+			array( '20270108T200000' ),
+			$keys( Utility::invoke_hidden_method( $series, 'collect', array( $from, $to, false ) ) )
+		);
+
+		// A plugin's occurrences that started earlier are left out too.
+		$earlier = $series->in_range( $this->utc( '2026-12-01' ), $from );
+		$early   = static fn( array $occurrences ): array => array_merge( $occurrences, $earlier );
+
+		add_filter( 'gatherpress_event_occurrences', $early );
+		$read = $keys( $series->starting_in( $from, $to ) );
+		remove_filter( 'gatherpress_event_occurrences', $early );
+
+		$this->assertSame( array( '20270108T200000' ), $read );
 	}
 }
