@@ -1251,6 +1251,7 @@ class Test_Rule extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::collect
+	 * @covers ::starting
 	 * @covers ::next_occurrence
 	 * @covers ::previous_occurrence
 	 * @covers ::pick
@@ -1278,6 +1279,14 @@ class Test_Rule extends Base {
 				$rule->occurrences( $at( '2009-06-20 00:00' ), $at( '2009-06-20 01:00' ), 7, 'scheduled', 1 )
 			),
 			'The limit keeps the earliest.'
+		);
+		$this->assertSame(
+			array( '20090620T001500', '20090620T004500' ),
+			array_map(
+				static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+				$rule->starting( $at( '2009-06-20 00:00' ), $at( '2009-06-20 01:00' ), 7, 'scheduled' )
+			),
+			'By start, the one moved from the date before is included.'
 		);
 		$this->assertSame(
 			'20090620T001500',
