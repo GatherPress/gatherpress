@@ -506,6 +506,36 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
+	 * Long occurrences that started earlier don't hide the dates that start on a day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::on_day
+	 * @covers ::starting_in
+	 *
+	 * @return void
+	 */
+	public function test_on_day_past_long_overlaps(): void {
+		$post_id = $this->event();
+
+		// Four a day, each lasting 366 days, so about 1,460 are running on any day.
+		$this->add_rule(
+			$post_id,
+			array(
+				'starts_on' => '2025-12-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '06:00', '12:00', '18:00', '20:00' ),
+				'duration'  => 366 * 1440,
+			)
+		);
+
+		$this->assertSame(
+			'20261211T060000',
+			$this->occurrences( $post_id )->on_day( $this->utc( '2026-12-11' ) )?->recurrence_id
+		);
+	}
+
+	/**
 	 * Keys and local times use the event's timezone, whatever the viewer's preference.
 	 *
 	 * @since TBD
@@ -724,6 +754,10 @@ class Test_Occurrences extends Base {
 		$this->assertSame( '20270108T200000', $at( '2027-01-05 12:00' ) );
 		$this->assertSame( '20270312T200000', $at( '2027-06-01' ), 'Once every date has ended, the last one.' );
 		$this->assertNotNull( $occurrences->primary(), 'The public method looks from now.' );
+		$this->assertNull(
+			Utility::invoke_hidden_method( $occurrences, 'primary_from_rules', array( array() ) ),
+			'Rules that produce no dates have no primary occurrence.'
+		);
 	}
 
 	/**
