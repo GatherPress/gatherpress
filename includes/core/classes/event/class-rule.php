@@ -349,10 +349,9 @@ final class Rule {
 		$full        = false;
 		$before      = 0;
 		$last        = $this->local_date( $to );
-		// An occurrence that started before the range can still overlap it.
-		$first = $overlapping
-			? $this->local_date( $from )->modify( sprintf( '-%d days', $this->lookback_days() ) )
-			: $this->local_date( $from );
+		// An occurrence that started before the range can still overlap it, and a
+		// skipped local time can move one from the date before into the range.
+		$first = $this->local_date( $from )->modify( sprintf( '-%d days', $overlapping ? $this->lookback_days() : 1 ) );
 
 		// Only dates that add an occurrence count toward MAX_DATES, so the scan also
 		// allows for the lookback dates, the range's partial ends and one more date.
