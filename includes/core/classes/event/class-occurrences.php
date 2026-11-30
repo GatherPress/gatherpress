@@ -203,7 +203,7 @@ final class Occurrences {
 	 * One of the event's occurrences, by its key.
 	 *
 	 * When rules in different timezones give two occurrences one key, the
-	 * earlier one is returned, matching `primary()`.
+	 * earlier one is returned.
 	 *
 	 * @since TBD
 	 *
@@ -220,7 +220,7 @@ final class Occurrences {
 		}
 
 		// Rules in different timezones can give two occurrences one key. The
-		// earliest wins, as it does for primary(), so a key always names one date.
+		// earliest wins, so a key names one date.
 		$occurrence = self::merge( array_filter( $matches ) )[0] ?? null;
 
 		if ( ! $rules ) {
