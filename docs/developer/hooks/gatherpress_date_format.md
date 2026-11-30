@@ -18,7 +18,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:299](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L299)
+- [includes/core/classes/event/class-event.php:310](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L310)
 ```php
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
