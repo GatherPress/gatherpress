@@ -696,6 +696,7 @@ class Test_Occurrence_Index extends Base {
 
 		$one_month = static fn(): int => 1;
 
+		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 48 );
 		add_filter( 'gatherpress_occurrence_index_horizon', $one_month );
 		( new Event( $post_id ) )->rules()->replace(
 			array(
@@ -735,6 +736,7 @@ class Test_Occurrence_Index extends Base {
 
 		$one_month = static fn(): int => 1;
 
+		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 48 );
 		add_filter( 'gatherpress_occurrence_index_horizon', $one_month );
 
 		// 30-day occurrences, 48 a day, so about 1,440 overlap any moment.
