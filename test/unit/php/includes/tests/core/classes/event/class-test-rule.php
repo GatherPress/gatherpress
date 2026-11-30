@@ -1041,4 +1041,36 @@ class Test_Rule extends Base {
 
 		$this->assertSame( array( '20111229T100000', '20111231T100000', '20120101T100000' ), $keys );
 	}
+
+	/**
+	 * A rule accepts at most 24 times of day, a limit the filter can change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::from_meta
+	 * @covers ::parse_row
+	 * @covers ::parse_times
+	 *
+	 * @return void
+	 */
+	public function test_max_times(): void {
+		$hours = array_map( static fn( int $hour ): string => sprintf( '%02d:00', $hour ), range( 0, 23 ) );
+		$more  = array_merge( $hours, array( '12:30' ) );
+
+		$this->assertSame( $hours, $this->rule( array( 'times' => $hours ) )->times );
+		$this->assertNull( Rule::from_meta( $this->row( array( 'times' => $more ) ) ) );
+		$this->assertSame(
+			array( '20:00' ),
+			$this->rule( array( 'times' => array( '20:00', '20:00' ) ) )->times,
+			'Duplicate times count once.'
+		);
+
+		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 48 );
+
+		$this->assertCount( 25, $this->rule( array( 'times' => $more ) )->times );
+
+		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 1 );
+
+		$this->assertNull( Rule::from_meta( $this->row( array( 'times' => array( '09:00', '20:00' ) ) ) ) );
+	}
 }
