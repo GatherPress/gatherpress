@@ -207,6 +207,40 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
+	 * Saved rules without the date rule, as after an update, are deleted so WordPress rebuilds them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rewrite_rules
+	 *
+	 * @return void
+	 */
+	public function test_stale_rules_are_rebuilt(): void {
+		global $wp_rewrite;
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		$instance = Date_Pages::get_instance();
+		$regex    = get_post_type_object( Event::POST_TYPE )->rewrite['slug'] . '/([^/]+)/(\d{8}(?:T\d{6})?)/?$';
+
+		$instance->add_rewrite_rules();
+		$wp_rewrite->flush_rules( false );
+		$instance->add_rewrite_rules();
+
+		$this->assertArrayHasKey( $regex, get_option( 'rewrite_rules' ), 'Saved rules with the date rule stay.' );
+
+		$saved = get_option( 'rewrite_rules' );
+
+		unset( $saved[ $regex ] );
+		update_option( 'rewrite_rules', $saved );
+		$instance->add_rewrite_rules();
+
+		$this->assertFalse( get_option( 'rewrite_rules' ), 'Saved rules without it are deleted.' );
+
+		$this->set_permalink_structure( '' );
+	}
+
+	/**
 	 * Date URLs route behind a permalink front and with path-info permalinks, with and without `with_front`.
 	 *
 	 * @since TBD
