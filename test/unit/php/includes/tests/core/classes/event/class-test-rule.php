@@ -94,6 +94,43 @@ class Test_Rule extends Base {
 	}
 
 	/**
+	 * A rule's meta row is canonical and reads back as the same rule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::to_meta
+	 *
+	 * @return void
+	 */
+	public function test_to_meta(): void {
+		$rule = $this->rule(
+			array(
+				'change_id' => 'abc',
+				'ends_on'   => '2027-06-30',
+				'rrule'     => 'freq=weekly;byday=fr,mo',
+				'times'     => array( '20:00', '09:30' ),
+			)
+		);
+		$row  = $rule->to_meta();
+
+		$this->assertSame(
+			array(
+				'change_id'  => 'abc',
+				'starts_on'  => '2026-12-11',
+				'ends_on'    => '2027-06-30',
+				'rrule'      => 'FREQ=WEEKLY;BYDAY=MO,FR',
+				'is_all_day' => false,
+				'times'      => array( '09:30', '20:00' ),
+				'timezone'   => 'America/New_York',
+				'duration'   => 120,
+			),
+			$row
+		);
+		$this->assertSame( $row, Rule::from_meta( $row )->to_meta(), 'The row reads back unchanged.' );
+		$this->assertNull( $this->rule()->to_meta()['ends_on'], 'An open-ended rule has no end date.' );
+	}
+
+	/**
 	 * A valid row becomes a rule with its fields, defaults and canonical pattern.
 	 *
 	 * @since TBD

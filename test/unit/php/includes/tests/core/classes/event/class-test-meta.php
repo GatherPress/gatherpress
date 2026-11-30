@@ -930,6 +930,7 @@ class Test_Meta extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::register_event_date_meta
+	 * @covers ::prepare_rule
 	 *
 	 * @return void
 	 */
@@ -954,13 +955,26 @@ class Test_Meta extends Base {
 
 		add_post_meta( $post_id, Rules::META_KEY, $row );
 		add_post_meta( $post_id, Rules::META_KEY, array_merge( $row, array( 'venue' => 9 ) ) );
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			array_merge(
+				$row,
+				array(
+					'change_id' => 5,
+					'duration'  => '90',
+				)
+			)
+		);
 
 		$request  = new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) );
 		$response = rest_do_request( $request );
 		$rules    = $response->get_data()['meta'][ Rules::META_KEY ];
 
-		$this->assertCount( 2, $rules );
+		$this->assertCount( 3, $rules );
 		$this->assertSame( 'FREQ=MONTHLY;BYDAY=2FR', $rules[0]['rrule'] );
-		$this->assertNotNull( $rules[1], 'A row with a key the schema does not list still reads.' );
+		$this->assertSame( 9, $rules[1]['venue'] ?? null, 'A row with a key the schema does not list still reads.' );
+		$this->assertSame( '', $rules[2]['change_id'] ?? null, 'A row the rule accepts reads in canonical form.' );
+		$this->assertSame( 90, $rules[2]['duration'] ?? null );
 	}
 }
