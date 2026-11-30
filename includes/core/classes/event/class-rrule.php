@@ -101,43 +101,27 @@ final class Rrule {
 		$by_day       = $values['BYDAY'] ?? null;
 		$by_month_day = $values['BYMONTHDAY'] ?? null;
 
-		if ( 'WEEKLY' === $parts['frequency'] && null === $by_month_day ) {
-			$weekdays = null === $by_day ? array() : explode( ',', $by_day );
+		// Weekly rules take `BYDAY`, monthly rules one of the two, and daily and yearly rules neither.
+		$valid = match ( $parts['frequency'] ) {
+			'WEEKLY'  => null === $by_month_day,
+			'MONTHLY' => null === $by_day || null === $by_month_day,
+			default   => null === $by_day && null === $by_month_day,
+		};
 
-			$repeated = count( $weekdays ) !== count( array_unique( $weekdays ) );
-
-			if ( $repeated || array_diff( $weekdays, Rules::WEEKDAYS ) ) {
-				return null;
-			}
+		if ( $valid && 'WEEKLY' === $parts['frequency'] && null !== $by_day ) {
+			$weekdays = explode( ',', $by_day );
 
 			// Kept in week order, so the canonical form doesn't depend on how it was written.
 			$parts['weekdays'] = array_values( array_intersect( Rules::WEEKDAYS, $weekdays ) );
-
-			return $parts;
+			$valid             = count( $parts['weekdays'] ) === count( $weekdays );
+		} elseif ( $valid && null !== $by_day ) {
+			$valid                    = 1 === preg_match( '/^(-1|[1-4])(MO|TU|WE|TH|FR|SA|SU)$/', $by_day, $matches );
+			$parts['ordinal_weekday'] = $valid ? array( (int) $matches[1], $matches[2] ) : null;
+		} elseif ( $valid && null !== $by_month_day ) {
+			$parts['month_day'] = (int) $by_month_day;
+			$valid              = ctype_digit( $by_month_day ) && 1 <= $parts['month_day'] && 31 >= $parts['month_day'];
 		}
 
-		if ( 'MONTHLY' === $parts['frequency'] && ( null === $by_day || null === $by_month_day ) ) {
-			if ( null !== $by_day ) {
-				if ( ! preg_match( '/^(-1|[1-4])(MO|TU|WE|TH|FR|SA|SU)$/', $by_day, $matches ) ) {
-					return null;
-				}
-
-				$parts['ordinal_weekday'] = array( (int) $matches[1], $matches[2] );
-			}
-
-			if ( null !== $by_month_day ) {
-				if ( ! ctype_digit( $by_month_day ) || 1 > (int) $by_month_day || 31 < (int) $by_month_day ) {
-					return null;
-				}
-
-				$parts['month_day'] = (int) $by_month_day;
-			}
-
-			return $parts;
-		}
-
-		$takes_no_by_parts = in_array( $parts['frequency'], array( 'DAILY', 'YEARLY' ), true );
-
-		return ( $takes_no_by_parts && null === $by_day && null === $by_month_day ) ? $parts : null;
+		return $valid ? $parts : null;
 	}
 }
