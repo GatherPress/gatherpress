@@ -546,6 +546,8 @@ final class Rules {
 	/**
 	 * Save rows as the event's rules, then move its saved dates to the series' first date.
 	 *
+	 * Rows whose dates could share a key are refused.
+	 *
 	 * Rows that aren't valid rules, which a later version may have written,
 	 * are kept as they were. If the old rows can't be deleted, nothing
 	 * changes. If a new row can't be saved, the rows from before are put
@@ -559,6 +561,16 @@ final class Rules {
 	 * @return bool|WP_Error True once saved, or an error if the rows couldn't be saved.
 	 */
 	protected function write( array $rows ): bool|WP_Error {
+		if ( $this->has_shared_keys( $rows ) ) {
+			return new WP_Error(
+				'gatherpress_rules_shared_keys',
+				__(
+					"Rules in different timezones can't overlap, because two of their dates would share a link.",
+					'gatherpress'
+				)
+			);
+		}
+
 		$post_id  = $this->event->post->ID ?? 0;
 		$previous = (array) get_post_meta( $post_id, self::META_KEY, false );
 		$unknown  = array_filter( $previous, static fn( mixed $row ): bool => null === Rule::from_meta( $row ) );
@@ -597,6 +609,101 @@ final class Rules {
 		$this->sync_saved_dates( $post_id );
 
 		return true;
+	}
+
+	/**
+	 * Whether two of the rows can give two different dates one key.
+	 *
+	 * A date's key is its link and its RSVPs' identity, so it must name one date.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $rows The rows, already validated.
+	 *
+	 * @return bool True when two rows can share a key.
+	 */
+	protected function has_shared_keys( array $rows ): bool {
+		$rules = array_values( array_filter( array_map( array( Rule::class, 'from_meta' ), $rows ) ) );
+		$count = count( $rules );
+
+		for ( $i = 0; $i < $count; $i++ ) {
+			for ( $j = $i + 1; $j < $count; $j++ ) {
+				if ( self::can_share_key( $rules[ $i ], $rules[ $j ] ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether two rules can give two different dates one key.
+	 *
+	 * A key is a local date and time, so it names one moment only within one
+	 * timezone. Rules in different timezones can share a key when their dates
+	 * overlap. When one ends the day before the other starts, as after a
+	 * schedule change, only a skipped local time that moves the last date's
+	 * showtimes onto the next date can, so the dates around the change are
+	 * compared.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule $a One rule.
+	 * @param Rule $b The other rule.
+	 *
+	 * @return bool True when the rules can share a key.
+	 */
+	protected static function can_share_key( Rule $a, Rule $b ): bool {
+		if ( $a->timezone->getName() === $b->timezone->getName() ) {
+			return false;
+		}
+
+		$is_first = $a->starts_on <= $b->starts_on;
+		$first    = $is_first ? $a : $b;
+		$second   = $is_first ? $b : $a;
+		$end      = $first->ends_on ?? ( null === $first->frequency ? $first->starts_on : null );
+		$last     = $end ? $first->previous_date( $end ) : null;
+
+		if ( null === $last || $last >= $second->starts_on ) {
+			return true;
+		}
+
+		$next        = $last->modify( '+1 day' )->format( Rule::DATE_FORMAT );
+		$is_next_day = $next === $second->starts_on->format( Rule::DATE_FORMAT );
+
+		return $is_next_day && self::shares_key_near( $first, $second, $last );
+	}
+
+	/**
+	 * Whether two rules give a key to two different moments around a date.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule              $first  One rule.
+	 * @param Rule              $second The other rule.
+	 * @param DateTimeImmutable $date   The date, at midnight UTC.
+	 *
+	 * @return bool True when a key names two moments.
+	 */
+	protected static function shares_key_near( Rule $first, Rule $second, DateTimeImmutable $date ): bool {
+		$from    = $date->modify( '-1 day' );
+		$to      = $date->modify( '+3 days' );
+		$moments = array();
+
+		foreach ( $first->starting( $from, $to, 0, '' ) as $occurrence ) {
+			$moments[ $occurrence->recurrence_id ] = $occurrence->start->getTimestamp();
+		}
+
+		foreach ( $second->starting( $from, $to, 0, '' ) as $occurrence ) {
+			$moment = $moments[ $occurrence->recurrence_id ] ?? null;
+
+			if ( null !== $moment && $moment !== $occurrence->start->getTimestamp() ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
