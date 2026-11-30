@@ -331,23 +331,25 @@ final class Rule {
 	 * @throws Exception If a date cannot be built.
 	 */
 	public function find( string $recurrence_id, int $post_id, string $status ): ?Occurrence {
-		$utc  = new DateTimeZone( 'UTC' );
 		$ymd  = substr( $recurrence_id, 0, 8 );
-		$date = DateTimeImmutable::createFromFormat( '!Ymd', $ymd, $utc );
-		$day  = $date ? $date->format( self::DATE_FORMAT ) : '';
+		$date = DateTimeImmutable::createFromFormat( '!Ymd', $ymd, new DateTimeZone( 'UTC' ) );
 
 		// The round trip rejects overflowing keys such as 99991299, which land past year 9999.
-		if (
-			! $date
-			|| $date->format( 'Ymd' ) !== $ymd
-			|| $this->next_date( $date )?->format( self::DATE_FORMAT ) !== $day
-		) {
+		if ( ! $date || $date->format( 'Ymd' ) !== $ymd ) {
 			return null;
 		}
 
-		foreach ( $this->occurrences_on( $date, $post_id, $status ) as $occurrence ) {
-			if ( $occurrence->recurrence_id === $recurrence_id ) {
-				return $occurrence;
+		// A skipped local time can move an occurrence onto the next date, so the date before can produce the key.
+		foreach ( array( $date, $date->modify( '-1 day' ) ) as $day ) {
+			$next       = $this->next_date( $day )?->format( self::DATE_FORMAT );
+			$candidates = $next === $day->format( self::DATE_FORMAT )
+				? $this->occurrences_on( $day, $post_id, $status )
+				: array();
+
+			foreach ( $candidates as $occurrence ) {
+				if ( $occurrence->recurrence_id === $recurrence_id ) {
+					return $occurrence;
+				}
 			}
 		}
 

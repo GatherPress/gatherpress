@@ -839,6 +839,34 @@ class Test_Rule extends Base {
 	}
 
 	/**
+	 * A key resolves when a skipped day moved its occurrence onto the next date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find
+	 *
+	 * @return void
+	 */
+	public function test_find_shifted_date(): void {
+		// Samoa skipped December 30, 2011, so 10:00 that day starts on December 31.
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2011-12-30',
+				'rrule'     => null,
+				'times'     => array( '10:00' ),
+				'timezone'  => 'Pacific/Apia',
+			)
+		);
+
+		$this->assertSame(
+			'2011-12-31 10:00',
+			$rule->find( '20111231T100000', 7, 'scheduled' )->start->format( 'Y-m-d H:i' )
+		);
+		$this->assertNull( $rule->find( '20111231T110000', 7, 'scheduled' ), 'Another time on the next date.' );
+		$this->assertNull( $rule->find( '20111230T100000', 7, 'scheduled' ), 'The skipped date has no occurrence.' );
+	}
+
+	/**
 	 * A key whose date overflows is not found, and the last day a date can name is.
 	 *
 	 * @since TBD
