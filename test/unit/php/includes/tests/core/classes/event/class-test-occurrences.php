@@ -506,6 +506,36 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
+	 * Long occurrences that started earlier don't hide the dates that start on a day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::on_day
+	 * @covers ::starting_in
+	 *
+	 * @return void
+	 */
+	public function test_on_day_past_long_overlaps(): void {
+		$post_id = $this->event();
+
+		// Four a day, each lasting 366 days, so about 1,460 are running on any day.
+		$this->add_rule(
+			$post_id,
+			array(
+				'starts_on' => '2025-12-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '06:00', '12:00', '18:00', '20:00' ),
+				'duration'  => 366 * 1440,
+			)
+		);
+
+		$this->assertSame(
+			'20261211T060000',
+			$this->occurrences( $post_id )->on_day( $this->utc( '2026-12-11' ) )?->recurrence_id
+		);
+	}
+
+	/**
 	 * Keys and local times use the event's timezone, whatever the viewer's preference.
 	 *
 	 * @since TBD
@@ -724,6 +754,10 @@ class Test_Occurrences extends Base {
 		$this->assertSame( '20270108T200000', $at( '2027-01-05 12:00' ) );
 		$this->assertSame( '20270312T200000', $at( '2027-06-01' ), 'Once every date has ended, the last one.' );
 		$this->assertNotNull( $occurrences->primary(), 'The public method looks from now.' );
+		$this->assertNull(
+			Utility::invoke_hidden_method( $occurrences, 'primary_from_rules', array( array() ) ),
+			'Rules that produce no dates have no primary occurrence.'
+		);
 	}
 
 	/**
@@ -769,5 +803,61 @@ class Test_Occurrences extends Base {
 			$this->occurrences( $gap )->in_range( $this->utc( '2026-03-08' ), $this->utc( '2026-03-09' ) ),
 			'Two showtimes on one instant are one date.'
 		);
+	}
+
+	/**
+	 * Reading by start leaves out occurrences that started before the range, with or without rules.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::in_range
+	 * @covers ::starting_in
+	 * @covers ::collect
+	 *
+	 * @return void
+	 */
+	public function test_starting_in(): void {
+		$keys = static fn( array $occurrences ): array => array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+			$occurrences
+		);
+
+		// December 11, 20:00 to 22:00 New York: 01:00 to 03:00 UTC on the 12th.
+		$single = $this->occurrences( $this->event() );
+		$from   = $this->utc( '2026-12-12 02:00' );
+		$to     = $this->utc( '2026-12-13' );
+
+		$this->assertSame( array( '20261211T200000' ), $keys( $single->in_range( $from, $to ) ) );
+		$this->assertSame( array(), $keys( $single->starting_in( $from, $to ) ) );
+		$this->assertSame(
+			array( '20261211T200000' ),
+			$keys( $single->starting_in( $this->utc( '2026-12-12' ), $to ) ),
+			'One starting in the range.'
+		);
+
+		$post_id = $this->event();
+
+		$this->add_rule( $post_id, array( 'duration' => 3 * 1440 ) );
+
+		$series = $this->occurrences( $post_id );
+		$from   = $this->utc( '2026-12-13' );
+		$to     = $this->utc( '2027-02-01' );
+
+		$this->assertSame( array( '20261211T200000', '20270108T200000' ), $keys( $series->in_range( $from, $to ) ) );
+		$this->assertSame( array( '20270108T200000' ), $keys( $series->starting_in( $from, $to ) ) );
+		$this->assertSame(
+			array( '20270108T200000' ),
+			$keys( Utility::invoke_hidden_method( $series, 'collect', array( $from, $to, false ) ) )
+		);
+
+		// A plugin's occurrences that started earlier are left out too.
+		$earlier = $series->in_range( $this->utc( '2026-12-01' ), $from );
+		$early   = static fn( array $occurrences ): array => array_merge( $occurrences, $earlier );
+
+		add_filter( 'gatherpress_event_occurrences', $early );
+		$read = $keys( $series->starting_in( $from, $to ) );
+		remove_filter( 'gatherpress_event_occurrences', $early );
+
+		$this->assertSame( array( '20270108T200000' ), $read );
 	}
 }

@@ -366,6 +366,20 @@ class Test_Rule extends Base {
 		);
 		$this->assertSame( '2026-12-14', $sunday->previous_date( $this->utc( '2026-12-20' ) )->format( 'Y-m-d' ) );
 		$this->assertSame( '2026-12-13', $monday->previous_date( $this->utc( '2026-12-20' ) )->format( 'Y-m-d' ) );
+
+		$one_day = fn( string $week_start ): array => $this->keys(
+			$this->rule(
+				array(
+					'starts_on' => '2026-11-29',
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;WKST=' . $week_start,
+				)
+			),
+			'2026-11-29',
+			'2026-12-09'
+		);
+
+		$this->assertSame( array( '20261129T200000', '20261207T200000' ), $one_day( 'MO' ), 'One weekday.' );
+		$this->assertSame( array( '20261129T200000', '20261130T200000' ), $one_day( 'SU' ), 'One weekday.' );
 	}
 
 	/**
@@ -852,6 +866,34 @@ class Test_Rule extends Base {
 	}
 
 	/**
+	 * A key resolves when a skipped day moved its occurrence onto the next date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find
+	 *
+	 * @return void
+	 */
+	public function test_find_shifted_date(): void {
+		// Samoa skipped December 30, 2011, so 10:00 that day starts on December 31.
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2011-12-30',
+				'rrule'     => null,
+				'times'     => array( '10:00' ),
+				'timezone'  => 'Pacific/Apia',
+			)
+		);
+
+		$this->assertSame(
+			'2011-12-31 10:00',
+			$rule->find( '20111231T100000', 7, 'scheduled' )->start->format( 'Y-m-d H:i' )
+		);
+		$this->assertNull( $rule->find( '20111231T110000', 7, 'scheduled' ), 'Another time on the next date.' );
+		$this->assertNull( $rule->find( '20111230T100000', 7, 'scheduled' ), 'The skipped date has no occurrence.' );
+	}
+
+	/**
 	 * A key whose date overflows is not found, and the last day a date can name is.
 	 *
 	 * @since TBD
@@ -1107,6 +1149,43 @@ class Test_Rule extends Base {
 	}
 
 	/**
+	 * Reading by start leaves out an occurrence that started earlier and still runs; reading by overlap keeps it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences
+	 * @covers ::starting
+	 * @covers ::collect
+	 *
+	 * @return void
+	 */
+	public function test_starting(): void {
+		// The second Friday of December 2026, 20:00 New York, lasting three days.
+		$rule = $this->rule( array( 'duration' => 3 * 1440 ) );
+		$from = $this->utc( '2026-12-13' );
+		$to   = $this->utc( '2027-02-01' );
+		$keys = static fn( array $occurrences ): array => array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+			$occurrences
+		);
+
+		$this->assertSame(
+			array( '20261211T200000', '20270108T200000' ),
+			$keys( $rule->occurrences( $from, $to, 7, 'scheduled' ) )
+		);
+		$this->assertSame( array( '20270108T200000' ), $keys( $rule->starting( $from, $to, 7, 'scheduled' ) ) );
+		$this->assertSame(
+			array( '20270108T200000' ),
+			$keys( Utility::invoke_hidden_method( $rule, 'collect', array( $from, $to, 7, 'scheduled', 5, false ) ) )
+		);
+		$this->assertSame(
+			array( '20261211T200000' ),
+			$keys( Utility::invoke_hidden_method( $rule, 'collect', array( $from, $to, 7, 'scheduled', 1, true ) ) ),
+			'The limit keeps the earliest.'
+		);
+	}
+
+	/**
 	 * A rule accepts at most 24 times of day, a limit the filter can change.
 	 *
 	 * @since TBD
@@ -1136,5 +1215,77 @@ class Test_Rule extends Base {
 		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 1 );
 
 		$this->assertNull( Rule::from_meta( $this->row( array( 'times' => array( '09:00', '20:00' ) ) ) ) );
+	}
+
+	/**
+	 * Lookback dates that add nothing don't count toward the most dates a range returns.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect
+	 * @covers ::dates_from
+	 *
+	 * @return void
+	 */
+	public function test_lookback_dates_do_not_count(): void {
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2025-12-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '12:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			)
+		);
+
+		// 1,000 days from January 1, 2026, each with one noon.
+		$keys = $this->keys( $rule, '2026-01-01', '2028-09-27' );
+
+		$this->assertCount( Rule::MAX_DATES, $keys );
+		$this->assertSame( '20280926T120000', end( $keys ) );
+	}
+
+	/**
+	 * A showtime a skipped hour moves onto the next date still sorts after that date's earlier ones.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect
+	 * @covers ::next_occurrence
+	 * @covers ::previous_occurrence
+	 * @covers ::pick
+	 *
+	 * @return void
+	 */
+	public function test_skipped_hour_across_midnight(): void {
+		// Dhaka moved its clocks from 23:00 to 00:00 on June 19, 2009, so 23:45 starts at 00:45 on June 20.
+		$rule = $this->rule(
+			array(
+				'starts_on' => '2009-06-01',
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array( '00:15', '23:45' ),
+				'timezone'  => 'Asia/Dhaka',
+				'duration'  => 10,
+			)
+		);
+		$zone = new DateTimeZone( 'Asia/Dhaka' );
+		$at   = static fn( string $moment ): DateTimeImmutable => new DateTimeImmutable( $moment, $zone );
+
+		$this->assertSame(
+			array( '20090620T001500' ),
+			array_map(
+				static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id,
+				$rule->occurrences( $at( '2009-06-20 00:00' ), $at( '2009-06-20 01:00' ), 7, 'scheduled', 1 )
+			),
+			'The limit keeps the earliest.'
+		);
+		$this->assertSame(
+			'20090620T001500',
+			$rule->next_occurrence( $at( '2009-06-20 00:00' ), 7, 'scheduled' )->recurrence_id
+		);
+		$this->assertSame(
+			'20090620T004500',
+			$rule->previous_occurrence( $at( '2009-06-20 01:00' ), 7, 'scheduled' )->recurrence_id
+		);
 	}
 }
