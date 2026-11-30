@@ -207,6 +207,8 @@ Rules change only through three methods on `Event::rules()`, each returning `tru
 - `change_from( $date, $rows )` changes the schedule from a local `Y-m-d` date on. Rules with dates from `$date` on end the day before it, a rule that starts on or after `$date` is removed, and the new rules must start on or after it. An event without rules keeps its saved date as a rule of that one date, and the change is refused if that date can't be a rule, such as one lasting longer than 366 days. On a published or private event, `$date` must be after today in the event's timezone and in every rule's, so no date that has happened, or is happening today, changes. Changing a single date, such as cancelling tonight's, waits for the exceptions table.
 - `stop( $date )` ends every rule the day before `$date`.
 
+Every write also refuses rules in different timezones whose dates overlap. A key is a local date and time, so two of their dates could share one, and a key is a date's link and its RSVPs' identity. A change into another timezone ends the old rules the day before the new ones start, so it is allowed, unless a skipped local hour moves the old rules' last showtime onto a key the new rules use.
+
 ```php
 $result = $event->rules()->change_from(
 	'2027-03-01',
