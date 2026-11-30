@@ -18,7 +18,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:963](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L963)
+- [includes/core/classes/event/class-event.php:974](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L974)
 ```php
 apply_filters( 'gatherpress_timezone', $data['timezone'] )
 ```

@@ -148,6 +148,10 @@
 
 - [`gatherpress_rsvp_waiting_list_promoted`](gatherpress_rsvp_waiting_list_promoted.md) This action is documented in includes/core/classes/rsvp/class-rsvp.php
 
+## class-rule.php
+
+- [`gatherpress_event_rule_max_times`](gatherpress_event_rule_max_times.md) Filters the most times of day a repeat rule accepts.
+
 ## class-saved-image.php
 
 - [`gatherpress_static_map_delete_unused_delay`](gatherpress_static_map_delete_unused_delay.md) Filters how long a replaced static map PNG stays on disk.
