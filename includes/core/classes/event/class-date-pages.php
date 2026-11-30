@@ -203,7 +203,7 @@ final class Date_Pages {
 		}
 
 		$event      = new Event( $post->ID );
-		$valid      = 1 === preg_match( '/^' . self::KEY_PATTERN . '$/', $key );
+		$valid      = null !== $this->day_of( $key );
 		$occurrence = $valid ? $event->occurrences()->find( $key ) : null;
 
 		if ( $occurrence ) {
