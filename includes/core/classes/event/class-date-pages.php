@@ -242,7 +242,7 @@ final class Date_Pages {
 
 		// The same day still has a date: only the time moved, or the URL named just the day.
 		if ( $same_day ) {
-			$this->redirect( self::url( $permalink, $same_day->recurrence_id ), 301 );
+			$this->redirect( self::url( $permalink, $same_day->recurrence_id ), 302 );
 
 			return;
 		}

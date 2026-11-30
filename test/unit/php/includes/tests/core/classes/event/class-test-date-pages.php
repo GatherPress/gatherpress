@@ -420,11 +420,11 @@ class Test_Date_Pages extends Base {
 		$target  = Date_Pages::url( get_permalink( $post_id ), '20261214T190000' );
 
 		$this->visit( $post_id, '20261214' );
-		$this->assertSame( array( $target, 301 ), $this->redirected );
+		$this->assertSame( array( $target, 302 ), $this->redirected );
 
 		$this->redirected = null;
 		$this->visit( $post_id, '20261214T200000' );
-		$this->assertSame( array( $target, 301 ), $this->redirected );
+		$this->assertSame( array( $target, 302 ), $this->redirected );
 	}
 
 	/**
