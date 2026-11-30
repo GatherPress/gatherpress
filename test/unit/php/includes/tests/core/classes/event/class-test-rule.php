@@ -302,6 +302,20 @@ class Test_Rule extends Base {
 		);
 		$this->assertSame( '2026-12-14', $sunday->previous_date( $this->utc( '2026-12-20' ) )->format( 'Y-m-d' ) );
 		$this->assertSame( '2026-12-13', $monday->previous_date( $this->utc( '2026-12-20' ) )->format( 'Y-m-d' ) );
+
+		$one_day = fn( string $week_start ): array => $this->keys(
+			$this->rule(
+				array(
+					'starts_on' => '2026-11-29',
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;WKST=' . $week_start,
+				)
+			),
+			'2026-11-29',
+			'2026-12-09'
+		);
+
+		$this->assertSame( array( '20261129T200000', '20261207T200000' ), $one_day( 'MO' ), 'One weekday.' );
+		$this->assertSame( array( '20261129T200000', '20261130T200000' ), $one_day( 'SU' ), 'One weekday.' );
 	}
 
 	/**
