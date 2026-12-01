@@ -18,6 +18,7 @@ import { PluginDocumentSettingPanel } from '@wordpress/editor';
 import { isEventPostType } from '../../helpers/event';
 import { usePostTypeLabel } from '../../helpers/editor';
 import DateTimeRangePanel from './datetime-range';
+import FoodRefreshmentsPanel from './food-refreshments';
 import NotifyMembersPanel from './notify-members';
 import { EventPluginDocumentSettings } from './slot';
 
@@ -100,6 +101,7 @@ const EventSettings = () => {
 
 				<VStack spacing={ 4 }>
 					<DateTimeRangePanel />
+					<FoodRefreshmentsPanel />
 					<NotifyMembersPanel />
 				</VStack>
 			</PluginDocumentSettingPanel>

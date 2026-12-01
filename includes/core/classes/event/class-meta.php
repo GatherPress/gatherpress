@@ -339,6 +339,14 @@ final class Meta {
 			),
 			'gatherpress_online_event_link'     => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
+			'gatherpress_food_refreshments'     => array(
+				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
+				'sanitize_callback' => 'sanitize_text_field',
+				'show_in_rest'      => true,
+				'single'            => true,
+				'type'              => 'string',
+				'default'           => '',
+			),
 				'sanitize_callback' => 'sanitize_url',
 				'show_in_rest'      => true,
 				'single'            => true,
