@@ -543,7 +543,20 @@ class Test_Rules extends Base {
 
 		$draft = $this->event();
 
+		( new Event( $draft ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2020-01-10' ) ) ) );
+
 		$this->assertTrue( ( new Event( $draft ) )->rules()->stop( $today ), 'A draft can change from any date.' );
+
+		$later = $this->event();
+
+		( new Event( $later ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-07' ) ) ) );
+
+		$this->assertSame(
+			'gatherpress_rules_no_dates',
+			( new Event( $later ) )->rules()->stop( '2099-01-01' )->get_error_code(),
+			'A stop before the first date would leave no dates.'
+		);
+		$this->assertCount( 1, $this->stored( $later ), 'Nothing is written.' );
 	}
 
 	/**
@@ -611,6 +624,64 @@ class Test_Rules extends Base {
 		( new Event( $undated ) )->rules()->change_from( '2099-01-01', $new );
 
 		$this->assertCount( 1, $this->stored( $undated ), 'An event without a saved date has nothing to keep.' );
+	}
+
+	/**
+	 * A rule a change keeps keeps the keys this version doesn't know, which a later version may have added.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::end_before
+	 *
+	 * @return void
+	 */
+	public function test_change_from_keeps_unknown_keys(): void {
+		$post_id = $this->event();
+
+		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			$this->row(
+				array(
+					'change_id' => wp_generate_uuid4(),
+					'venue'     => 9,
+				)
+			)
+		);
+		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->stop( '2099-01-01' ) );
+
+		$row = get_post_meta( $post_id, Rules::META_KEY, false )[0];
+
+		$this->assertSame( array( 9, '2098-12-31' ), array( $row['venue'] ?? null, $row['ends_on'] ) );
+	}
+
+	/**
+	 * A write that would leave more rules than the filter allows is refused.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write
+	 * @covers ::refusal
+	 *
+	 * @return void
+	 */
+	public function test_max_rules(): void {
+		$post_id = $this->event();
+		$rules   = ( new Event( $post_id ) )->rules();
+		$rows    = array( $this->row(), $this->row( array( 'times' => array( '09:00' ) ) ) );
+		$one     = static fn(): int => 1;
+
+		add_filter( 'gatherpress_event_max_rules', $one );
+
+		$this->assertSame( 'gatherpress_rules_too_many', $rules->replace( $rows )->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
+
+		remove_filter( 'gatherpress_event_max_rules', $one );
+
+		$this->assertTrue( $rules->replace( $rows ), 'The default allows more.' );
 	}
 
 	/**
