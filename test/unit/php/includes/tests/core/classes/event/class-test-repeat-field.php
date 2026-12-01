@@ -1164,6 +1164,44 @@ class Test_Repeat_Field extends Base {
 	}
 
 	/**
+	 * Saving a started series' pattern back, with a scheduled change pending, writes nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::change_or_less
+	 *
+	 * @return void
+	 */
+	public function test_same_pattern_with_a_scheduled_change(): void {
+		$post_id = $this->started_series( 14 );
+		$current = array(
+			'frequency' => 'WEEKLY',
+			'weekdays'  => array( $this->weekday( $this->day( -14 ) ) ),
+			'times'     => array( '19:00' ),
+			'duration'  => 90,
+		);
+
+		$this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'from'    => $this->day( 20 ),
+					'pattern' => array(
+						'frequency' => 'WEEKLY',
+						'weekdays'  => array( 'MO' ),
+					),
+				),
+			)
+		);
+
+		$before = $this->rules( $post_id );
+
+		$this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $current ) ) );
+
+		$this->assertSame( $before, $this->rules( $post_id ), 'No rule is ended or added.' );
+	}
+
+	/**
 	 * Creating an event through REST with the field saves its rules.
 	 *
 	 * @since TBD
