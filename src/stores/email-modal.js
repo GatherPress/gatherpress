@@ -16,16 +16,8 @@ const DEFAULT_STATE = {
  * Actions for the email modal store.
  */
 const actions = {
-	/**
-	 * Open the modal, optionally for the change the last save detected.
-	 *
-	 * @since 0.33.0
-	 * @since TBD Accepts the change.
-	 *
-	 * @param {Object|null} change Optional. The `gatherpress_change` REST field of the saved event.
-	 *
-	 * @return {Object} The action.
-	 */
+	// Opens the modal, optionally for the change the last save detected:
+	// the `gatherpress_change` REST field of the saved event.
 	openModal( change = null ) {
 		return {
 			type: 'SET_MODAL_OPEN',
