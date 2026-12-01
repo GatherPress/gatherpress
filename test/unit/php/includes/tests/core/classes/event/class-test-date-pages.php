@@ -380,6 +380,51 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
+	 * A password-protected event's links and date URLs don't reveal its dates without the password.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link
+	 * @covers ::resolve
+	 *
+	 * @return void
+	 */
+	public function test_password_protected(): void {
+		$post_id  = $this->series();
+		$instance = Date_Pages::get_instance();
+		$target   = Date_Pages::url( get_permalink( $post_id ), '20261214T190000' );
+
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+		$this->visit( $post_id, '20261214' );
+
+		$this->assertNull( $this->redirected, 'No redirect reveals the time.' );
+		$this->assertEmpty( Current_Occurrence::get_instance()->get( $post_id ), 'No date is shown.' );
+
+		Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => '20261214T190000' ) );
+
+		$this->assertSame( 'https://example.org/e/', $instance->link( 'https://example.org/e/', get_post( $post_id ) ) );
+
+		add_filter( 'post_password_required', '__return_false' );
+
+		$this->assertSame(
+			'https://example.org/e/20261214T190000/',
+			$instance->link( 'https://example.org/e/', get_post( $post_id ) ),
+			'With the password, the link names the date.'
+		);
+
+		$this->visit( $post_id, '20261214' );
+
+		$this->assertSame( array( $target, 302 ), $this->redirected, 'With the password, the URL resolves.' );
+
+		remove_filter( 'post_password_required', '__return_false' );
+	}
+
+	/**
 	 * A date URL shows that date on the event's page.
 	 *
 	 * @since TBD
@@ -403,7 +448,7 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
-	 * A date-only URL, or a key whose time moved, goes to that day's date for good.
+	 * A date-only URL, or a key whose time moved, goes to that day's date.
 	 *
 	 * @since TBD
 	 *
@@ -494,13 +539,14 @@ class Test_Date_Pages extends Base {
 		$this->visit( $one_off, '20261214T190000' );
 		$this->assertTrue( is_404(), 'An event without rules has no other dates.' );
 
-		$daily = $this->series();
+		$daily    = $this->series();
+		$tomorrow = gmdate( 'Y-m-d', strtotime( '+1 day' ) );
 
 		$changed = ( new Event( $daily ) )->rules()->change_from(
-			'2026-12-01',
+			$tomorrow,
 			array(
 				array(
-					'starts_on' => '2026-12-01',
+					'starts_on' => $tomorrow,
 					'rrule'     => 'FREQ=DAILY',
 					'times'     => array( '20:00' ),
 					'timezone'  => 'UTC',
