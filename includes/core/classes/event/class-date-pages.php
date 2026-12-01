@@ -190,7 +190,7 @@ final class Date_Pages {
 	 */
 	public function link( string $link, WP_Post $post ): string {
 		$occurrence = Current_Occurrence::get_instance()->get( $post->ID );
-		$repeats    = $occurrence && get_post_meta( $post->ID, Rules::META_KEY, false );
+		$repeats    = $occurrence && ! post_password_required( $post ) && get_post_meta( $post->ID, Rules::META_KEY, false );
 
 		return $repeats ? self::url( $link, $occurrence['recurrence_id'] ) : $link;
 	}
@@ -208,7 +208,12 @@ final class Date_Pages {
 		$key  = (string) get_query_var( self::QUERY_VAR );
 		$post = '' !== $key && is_singular() ? get_queried_object() : null;
 
-		if ( ! $post instanceof WP_Post || ! post_type_supports( $post->post_type, Event::SUPPORT ) ) {
+		// A protected event's date URLs all show the password form, so they don't reveal its schedule.
+		if (
+			! $post instanceof WP_Post
+			|| ! post_type_supports( $post->post_type, Event::SUPPORT )
+			|| post_password_required( $post )
+		) {
 			return;
 		}
 
