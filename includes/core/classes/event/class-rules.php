@@ -39,6 +39,14 @@ final class Rules {
 	const META_KEY = 'gatherpress_rule';
 
 	/**
+	 * The most rules one event can have, by default.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const MAX_RULES = 100;
+
+	/**
 	 * The `FREQ` values a rule supports.
 	 *
 	 * @since TBD
@@ -180,6 +188,17 @@ final class Rules {
 		}
 
 		$kept = $this->end_before( $from, $change_id );
+
+		// An event can't be left without dates, which a change before its first one with no new rules would do.
+		if ( array() === $kept && array() === $rows ) {
+			$kept = new WP_Error(
+				'gatherpress_rules_no_dates',
+				__(
+					"The event has no dates before this one, so it can't stop here. Move it to the trash instead.",
+					'gatherpress'
+				)
+			);
+		}
 
 		return is_wp_error( $kept ) ? $kept : $this->write( array_merge( $kept, $rows ) );
 	}
@@ -344,14 +363,21 @@ final class Rules {
 			return $rules;
 		}
 
-		$rows = array();
+		// The stored rows, in the order `all()` read them, so a kept rule keeps keys this version doesn't know.
+		$stored = array_values(
+			array_filter(
+				(array) get_post_meta( $this->event->post->ID ?? 0, self::META_KEY, false ),
+				static fn( mixed $row ): bool => null !== Rule::from_meta( $row )
+			)
+		);
+		$rows   = array();
 
-		foreach ( $rules as $rule ) {
+		foreach ( $rules as $index => $rule ) {
 			if ( $rule->starts_on >= $from ) {
 				continue;
 			}
 
-			$row = $rule->to_meta();
+			$row = array_merge( (array) ( $stored[ $index ] ?? array() ), $rule->to_meta() );
 
 			// Only a rule with dates from the change on needs ending.
 			if ( null !== $rule->next_date( $from ) ) {
@@ -413,7 +439,7 @@ final class Rules {
 	/**
 	 * Save rows as the event's rules, then move its saved dates to the series' first date.
 	 *
-	 * Rows whose dates could share a key are refused.
+	 * Rows whose dates could share a key, or more rows than `gatherpress_event_max_rules` allows, are refused.
 	 *
 	 * Rows that aren't valid rules, which a later version may have written,
 	 * are kept as they were. If the old rows can't be deleted, nothing
@@ -428,14 +454,10 @@ final class Rules {
 	 * @return bool|WP_Error True once saved, or an error if the rows couldn't be saved.
 	 */
 	protected function write( array $rows ): bool|WP_Error {
-		if ( $this->has_shared_keys( $rows ) ) {
-			return new WP_Error(
-				'gatherpress_rules_shared_keys',
-				__(
-					"Rules in different timezones can't overlap, because two of their dates would share a link.",
-					'gatherpress'
-				)
-			);
+		$refusal = $this->refusal( $rows );
+
+		if ( $refusal ) {
+			return $refusal;
 		}
 
 		$post_id  = $this->event->post->ID ?? 0;
@@ -476,6 +498,52 @@ final class Rules {
 		$this->sync_saved_dates( $post_id );
 
 		return true;
+	}
+
+	/**
+	 * Why rows can't be saved, if they can't.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $rows The rows, already validated.
+	 *
+	 * @return WP_Error|null The reason, or null when the rows can be saved.
+	 */
+	protected function refusal( array $rows ): ?WP_Error {
+		/**
+		 * Filters the most repeat rules one event can have.
+		 *
+		 * Each schedule change adds rules and keeps the ones it ends, since
+		 * they hold the past dates, and every read and write of the schedule
+		 * handles all of them. A write that would leave more is refused.
+		 *
+		 * @since TBD
+		 *
+		 * @param int $max_rules The most rules, 100 by default.
+		 *
+		 * @return int The most rules.
+		 */
+		$max_rules = (int) apply_filters( 'gatherpress_event_max_rules', self::MAX_RULES );
+
+		if ( count( $rows ) > $max_rules ) {
+			return new WP_Error(
+				'gatherpress_rules_too_many',
+				__(
+					"This event's schedule can't change again. Create a new event for the new schedule.",
+					'gatherpress'
+				)
+			);
+		}
+
+		return $this->has_shared_keys( $rows )
+			? new WP_Error(
+				'gatherpress_rules_shared_keys',
+				__(
+					"Rules in different timezones can't overlap, because two of their dates would share a link.",
+					'gatherpress'
+				)
+			)
+			: null;
 	}
 
 	/**
