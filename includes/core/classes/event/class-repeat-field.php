@@ -594,18 +594,20 @@ final class Repeat_Field {
 		?Rule $scheduled,
 		bool $dropping = false
 	): array {
+		$rows = $this->with_scheduled( $row, $scheduled, $from );
 		$same = $current && $this->same_pattern( $this->without_change_id( $current->to_meta() ), $row );
 		$ends = $current?->ends_on?->format( Rule::DATE_FORMAT );
 
-		// Removing a scheduled change is a change even when the current pattern stays.
-		if ( $same && null === $scheduled && ! $dropping && $ends === $row['ends_on'] ) {
+		// The new rule's end is compared once a kept scheduled change has ended it, so saving the
+		// same pattern back writes nothing. Removing a scheduled change is a change even then.
+		if ( $same && ! $dropping && $rows[0]['starts_on'] === $row['starts_on'] && $ends === $rows[0]['ends_on'] ) {
 			return array( 'action' => 'none' );
 		}
 
 		return array(
 			'action' => 'change',
 			'from'   => $from->format( Rule::DATE_FORMAT ),
-			'rows'   => $this->with_scheduled( $row, $scheduled, $from ),
+			'rows'   => $rows,
 		);
 	}
 
