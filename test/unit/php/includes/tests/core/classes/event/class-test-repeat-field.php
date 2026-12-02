@@ -1115,19 +1115,19 @@ class Test_Repeat_Field extends Base {
 	 */
 	public function test_scheduled_change_is_kept(): void {
 		$post_id = $this->started_series( 14 );
-		$monday  = array(
+		$later   = array(
 			'frequency' => 'WEEKLY',
-			'weekdays'  => array( 'MO' ),
+			'weekdays'  => array( $this->weekday( $this->day( 22 ) ) ),
 			'times'     => array( '20:00' ),
 		);
 
-		// Schedule a change for 20 days out.
+		// Schedule a change for 20 days out, whose first date is two days later, so one current date is removed.
 		$this->save(
 			$post_id,
 			array(
 				Repeat_Field::FIELD => array(
 					'from'    => $this->day( 20 ),
-					'pattern' => $monday,
+					'pattern' => $later,
 				),
 			)
 		);
@@ -1149,6 +1149,24 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame( array( '18:00' ), $after['pattern']['times'] ?? null, 'Changed from tomorrow.' );
 		$this->assertSame( $scheduled['starts_on'], $after['scheduled']['starts_on'] ?? null, 'Kept.' );
+		$this->assertSame( $this->day( 19 ), $after['pattern']['ends_on'] ?? null, 'The removed date stays removed.' );
+
+		// Send back what was read, with a new time.
+		$this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'pattern'   => array( 'times' => array( '17:00' ) ) + $current,
+					'scheduled' => $after['scheduled'],
+				),
+			)
+		);
+
+		$this->assertSame(
+			$scheduled['starts_on'],
+			$this->schedule( $post_id )['scheduled']['starts_on'] ?? null,
+			'Sending the scheduled change back keeps it.'
+		);
 
 		$this->save(
 			$post_id,
@@ -1188,7 +1206,7 @@ class Test_Repeat_Field extends Base {
 					'from'    => $this->day( 20 ),
 					'pattern' => array(
 						'frequency' => 'WEEKLY',
-						'weekdays'  => array( 'MO' ),
+						'weekdays'  => array( $this->weekday( $this->day( 22 ) ) ),
 					),
 				),
 			)
@@ -1232,7 +1250,8 @@ class Test_Repeat_Field extends Base {
 	}
 
 	/**
-	 * A change starting no earlier than the scheduled one only keeps the scheduled one.
+	 * A change starting no earlier than the scheduled one only keeps the scheduled one,
+	 * and the new rule ends with the current one.
 	 *
 	 * @since TBD
 	 *
@@ -1248,21 +1267,37 @@ class Test_Repeat_Field extends Base {
 		$utc       = new \DateTimeZone( 'UTC' );
 		$before    = new \DateTimeImmutable( $this->day( 8 ), $utc );
 		$after     = new \DateTimeImmutable( $this->day( 12 ), $utc );
+		$current   = Rule::from_meta( $this->rule_row( $this->day( -14 ), array( 'ends_on' => $this->day( 6 ) ) ) );
+		$earlier   = array_merge( $row, array( 'starts_on' => $this->day( 2 ) ) );
+		$tomorrow  = new \DateTimeImmutable( $this->day( 1 ), $utc );
 
 		$this->assertSame(
 			array( $row ),
-			Utility::invoke_hidden_method( $instance, 'with_scheduled', array( $later, $scheduled, $before ) ),
+			Utility::invoke_hidden_method(
+				$instance,
+				'with_scheduled',
+				array( $later, $current, $scheduled, $before )
+			),
 			'Changing from before the scheduled rule, whose start comes first, leaves only it.'
 		);
 		$this->assertSame(
 			array( $later ),
-			Utility::invoke_hidden_method( $instance, 'with_scheduled', array( $later, $scheduled, $after ) ),
+			Utility::invoke_hidden_method( $instance, 'with_scheduled', array( $later, null, $scheduled, $after ) ),
 			'Changing from after the scheduled rule starts supersedes it.'
 		);
 		$this->assertSame(
 			array( $later ),
-			Utility::invoke_hidden_method( $instance, 'with_scheduled', array( $later, null, $after ) ),
+			Utility::invoke_hidden_method( $instance, 'with_scheduled', array( $later, null, null, $after ) ),
 			'Without a scheduled rule, the new one alone.'
+		);
+		$this->assertSame(
+			array( array_merge( $earlier, array( 'ends_on' => $this->day( 6 ) ) ), $row ),
+			Utility::invoke_hidden_method(
+				$instance,
+				'with_scheduled',
+				array( $earlier, $current, $scheduled, $tomorrow )
+			),
+			'The new rule ends with the current one, before the scheduled change\'s date.'
 		);
 	}
 
