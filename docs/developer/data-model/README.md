@@ -261,7 +261,7 @@ Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": nul
 - A published event that has started changes from `from`, tomorrow in its timezone by default. A new weekly or monthly pattern must name its days, and a yearly one keeps the series' anniversary. The new rule starts on its first matching date on or after `from`, so every other Thursday from a Saturday starts on the next Thursday.
 - A weekly rule's week start (`WKST`) comes from the event's existing weekly rule, so a schedule keeps its dates when the site's "Week Starts On" setting changes. A new weekly schedule takes that setting.
 - A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
-- A scheduled change is kept through an edit to the current pattern, unless `scheduled` is null.
+- A scheduled change is kept through an edit to the current pattern, whether `scheduled` is left out or sent back as read. Only `null` removes it.
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
 - Two saves at once write in turn, holding a lock on the event's rules, and the later one wins. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
 - A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.

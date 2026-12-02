@@ -218,7 +218,7 @@ final class Repeat_Field {
 				),
 				'scheduled' => array(
 					'description' => __(
-						'A change starting later. Left out of a save, it is kept; null removes it.',
+						'A change starting later. Left out of a save or sent back, it is kept; only null removes it.',
 						'gatherpress'
 					),
 					'type'        => array( 'object', 'null' ),
@@ -483,7 +483,7 @@ final class Repeat_Field {
 		$current   = $groups['live'][0] ?? null;
 		$pending   = $groups['live'][1] ?? null;
 		$dropping  = null !== $pending && array_key_exists( 'scheduled', $value ) && null === $value['scheduled'];
-		$scheduled = array_key_exists( 'scheduled', $value ) ? null : $pending;
+		$scheduled = $dropping ? null : $pending;
 		$shortened = $this->shortened( $current, $value['pattern'], $dates, $from );
 
 		// Ending earlier also stops a scheduled change, unless the request keeps it.
@@ -594,7 +594,7 @@ final class Repeat_Field {
 		?Rule $scheduled,
 		bool $dropping = false
 	): array {
-		$rows = $this->with_scheduled( $row, $scheduled, $from );
+		$rows = $this->with_scheduled( $row, $current, $scheduled, $from );
 		$same = $current && $this->same_pattern( $this->without_change_id( $current->to_meta() ), $row );
 		$ends = $current?->ends_on?->format( Rule::DATE_FORMAT );
 
@@ -614,24 +614,31 @@ final class Repeat_Field {
 	/**
 	 * The rows of a change, keeping a scheduled change after the new rule.
 	 *
-	 * The new rule ends the day before the scheduled one starts, or is left
-	 * out when it would start no earlier.
+	 * The new rule ends where the current one does, which is the day before
+	 * the scheduled change's date, or is left out when it would start later.
+	 * A change from after the current rule ends uses the day before the
+	 * scheduled one starts.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $row       The new rule's row.
+	 * @param Rule|null            $current   The current rule, if any.
 	 * @param Rule|null            $scheduled The scheduled change to keep, if any.
 	 * @param DateTimeImmutable    $from      The change date.
 	 *
 	 * @return array<int, array<string, mixed>> The rows.
 	 */
-	protected function with_scheduled( array $row, ?Rule $scheduled, DateTimeImmutable $from ): array {
+	protected function with_scheduled( array $row, ?Rule $current, ?Rule $scheduled, DateTimeImmutable $from ): array {
 		// A scheduled change that starts before the change date is ended there with the current rule.
 		if ( null === $scheduled || $scheduled->starts_on < $from ) {
 			return array( $row );
 		}
 
-		$before = $scheduled->starts_on->modify( '-1 day' )->format( Rule::DATE_FORMAT );
+		// The scheduled change's date can come before its first date, and the dates between stay removed.
+		$ends   = $current?->ends_on?->format( Rule::DATE_FORMAT );
+		$before = null !== $ends && $ends >= $from->format( Rule::DATE_FORMAT )
+			? $ends
+			: $scheduled->starts_on->modify( '-1 day' )->format( Rule::DATE_FORMAT );
 		$kept   = $this->without_change_id( $scheduled->to_meta() );
 
 		if ( $row['starts_on'] > $before ) {
