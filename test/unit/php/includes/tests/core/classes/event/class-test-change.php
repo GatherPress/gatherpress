@@ -1128,6 +1128,61 @@ class Test_Change extends Base {
 	}
 
 	/**
+	 * A newer change saved just before the delete runs is kept.
+	 *
+	 * `delete_post_meta()` with a value selects the row IDs, then deletes by
+	 * ID, so a save between the two would be deleted. The `query` filter runs
+	 * just before the DELETE, which is that moment.
+	 *
+	 * @covers ::send
+	 * @covers ::delete_sent_change
+	 *
+	 * @return void
+	 */
+	public function test_send_keeps_a_change_saved_during_the_delete(): void {
+		global $wpdb;
+
+		$post_id = $this->create_event();
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+
+		$meta         = get_post_meta( $post_id, Change::META_KEY, true );
+		$meta['keys'] = array( 'datetime_start' );
+		$saved        = false;
+		$save_first   = static function ( string $query ) use ( $wpdb, $post_id, $meta, &$saved ): string {
+			if ( ! $saved && str_starts_with( $query, 'DELETE' ) && str_contains( $query, $wpdb->postmeta ) ) {
+				$saved = true;
+
+				// A save in another request rewrites the same row.
+				// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value, WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				$wpdb->update(
+					$wpdb->postmeta,
+					array( 'meta_value' => maybe_serialize( $meta ) ),
+					array(
+						'post_id'  => $post_id,
+						'meta_key' => Change::META_KEY,
+					)
+				);
+				// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value, WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $save_first );
+		$this->assertTrue( Change::get_instance()->send( $post_id, false, 'Hello', '' ) );
+		remove_filter( 'query', $save_first );
+
+		$this->assertTrue( $saved, 'Failed to assert the newer change was saved during the delete.' );
+		$this->assertSame(
+			array( 'datetime_start' ),
+			Change::get_instance()->get( $post_id )->keys,
+			'Failed to assert a change saved during the delete is kept.'
+		);
+	}
+
+	/**
 	 * The send filter sends the default message at the end of the request.
 	 *
 	 * @covers ::finish

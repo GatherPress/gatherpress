@@ -467,13 +467,45 @@ final class Change {
 			$subject
 		);
 
-		// Delete only the change that was sent. A save in another request can
-		// have stored a newer change meanwhile, and attendees still need that one.
 		if ( $queued ) {
-			delete_post_meta( $post_id, self::META_KEY, $meta );
+			$this->delete_sent_change( $post_id, $meta );
 		}
 
 		return $queued;
+	}
+
+	/**
+	 * Delete the stored change that was sent, and only that one.
+	 *
+	 * A save in another request can store a newer change meanwhile, and
+	 * attendees still need that one. `delete_post_meta()` with a value is not
+	 * enough: it selects the row IDs that hold the value, then deletes by ID,
+	 * so a save between the two queries is deleted too. One DELETE that
+	 * matches the value checks and deletes in the same statement.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id The event post ID.
+	 * @param mixed $meta    The stored change as it was read.
+	 *
+	 * @return void
+	 */
+	private function delete_sent_change( int $post_id, mixed $meta ): void {
+		global $wpdb;
+
+		// One row per post at most, found by the post ID index.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		$wpdb->delete(
+			$wpdb->postmeta,
+			array(
+				'post_id'    => $post_id,
+				'meta_key'   => self::META_KEY,
+				'meta_value' => maybe_serialize( $meta ),
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+
+		wp_cache_delete( $post_id, 'post_meta' );
 	}
 
 	/**
