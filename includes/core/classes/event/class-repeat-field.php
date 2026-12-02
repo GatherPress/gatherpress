@@ -215,6 +215,7 @@ final class Repeat_Field {
 				'pattern'   => array(
 					'description' => __( 'The rule that applies today, or null to stop repeating.', 'gatherpress' ),
 					'type'        => array( 'object', 'null' ),
+					'properties'  => $this->pattern_schema(),
 				),
 				'scheduled' => array(
 					'description' => __(
@@ -237,6 +238,60 @@ final class Repeat_Field {
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
+			),
+		);
+	}
+
+	/**
+	 * The schema of a pattern's keys, so WordPress refuses a bad value.
+	 *
+	 * A read's other keys and nulls stay valid, so sending back what was read works.
+	 * Names aren't listed, since a lowercase one is accepted and the rule checks them.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> The keys' schemas.
+	 */
+	protected function pattern_schema(): array {
+		return array(
+			'frequency'       => array( 'type' => array( 'string', 'null' ) ),
+			'interval'        => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'maximum' => Rule::MAX_INTERVAL,
+			),
+			'weekdays'        => array(
+				'type'        => 'array',
+				'items'       => array( 'type' => 'string' ),
+				'uniqueItems' => true,
+			),
+			'month_day'       => array(
+				'type'    => array( 'integer', 'null' ),
+				'minimum' => 1,
+				'maximum' => 31,
+			),
+			'ordinal_weekday' => array(
+				'type'     => array( 'array', 'null' ),
+				'items'    => array( 'type' => array( 'integer', 'string' ) ),
+				'minItems' => 2,
+				'maxItems' => 2,
+			),
+			'times'           => array(
+				'type'     => 'array',
+				'maxItems' => Rule::MAX_TIMES,
+				'items'    => array(
+					'type'    => 'string',
+					'pattern' => '^([01]\\d|2[0-3]):[0-5]\\d$',
+				),
+			),
+			'duration'        => array(
+				'type'    => 'integer',
+				'minimum' => 0,
+				'maximum' => Rule::MAX_DURATION,
+			),
+			'ends_on'         => array(
+				'type'    => array( 'string', 'null' ),
+				'pattern' => '^\\d{4}-\\d{2}-\\d{2}$',
 			),
 		);
 	}
