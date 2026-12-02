@@ -55,13 +55,15 @@ const RescheduledOffer = () => {
 			return false;
 		}
 
+		// Compare the wall-clock times in UTC, so the browser's own time zone
+		// cannot move a time in its daylight saving gap onto another one.
 		const datetime = select( 'gatherpress/datetime' );
 		const moved =
 			savedTimezone !== datetime.getTimezone() ||
-			moment( savedStart ).format( dateTimeDatabaseFormat ) !==
-				moment( datetime.getDateTimeStart() ).format(
-					dateTimeDatabaseFormat,
-				);
+			moment.utc( savedStart ).format( dateTimeDatabaseFormat ) !==
+				moment
+					.utc( datetime.getDateTimeStart() )
+					.format( dateTimeDatabaseFormat );
 
 		return (
 			moved &&

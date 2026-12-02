@@ -490,6 +490,7 @@ class Test_Rest_Api extends Base {
 			array(
 				'post_id' => $event_id,
 				'change'  => true,
+				'subject' => 'Book Club: The venue changed.',
 				'send'    => array(
 					'all'           => false,
 					'attending'     => true,
@@ -499,10 +500,26 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
+		$captured = array();
+		$capture  = static function ( $event ) use ( &$captured ) {
+			if ( $event && Mailer::JOB_HOOK === $event->hook ) {
+				$captured = $event->args;
+			}
+
+			return $event;
+		};
+
+		add_filter( 'schedule_event', $capture );
 		$response = $instance->email( $request );
+		remove_filter( 'schedule_event', $capture );
 
 		$this->assertTrue( $response->data['success'] );
 		$this->assertSame( '', get_post_meta( $event_id, Change::META_KEY, true ), 'The change is used up.' );
+		$this->assertSame(
+			'Book Club: The venue changed.',
+			$captured[1]['subject'],
+			'Failed to assert the change message keeps the subject it was sent with.'
+		);
 	}
 
 	/**

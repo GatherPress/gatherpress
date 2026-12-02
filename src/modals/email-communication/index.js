@@ -128,6 +128,12 @@ const EventCommunicationModal = () => {
 
 						closeModal();
 						resetFields();
+					} else {
+						// The route answers 200 with no success when the
+						// message could not be queued.
+						setError(
+							__( 'The message could not be sent.', 'gatherpress' ),
+						);
 					}
 				} )
 				.catch( ( err ) => {

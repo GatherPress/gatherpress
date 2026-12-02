@@ -119,6 +119,25 @@ describe( 'RescheduledOffer', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'offers it for a start that a browser time zone would shift', () => {
+		// 02:30 does not exist in New York on 2027-03-14, so a local parse
+		// moves it to 03:30 and the two UTC starts would look the same.
+		const timezone = process.env.TZ;
+		process.env.TZ = 'America/New_York';
+		editor.savedStart = '2027-03-14 02:30:00';
+		editor.editedStart = '2027-03-14 03:30:00';
+
+		try {
+			render( <RescheduledOffer /> );
+
+			expect(
+				screen.getByRole( 'button', { name: 'Mark as Rescheduled' } ),
+			).toBeInTheDocument();
+		} finally {
+			process.env.TZ = timezone;
+		}
+	} );
+
 	it( 'sets the status and keeps focus on the status select', () => {
 		document.body.innerHTML = `<select id="${ EVENT_STATUS_ID }"></select>`;
 		const select = document.getElementById( EVENT_STATUS_ID );

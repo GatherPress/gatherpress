@@ -198,7 +198,13 @@ class Test_Change extends Base {
 				),
 				array(
 					'type'     => 'action',
-					'name'     => 'set_object_terms',
+					'name'     => 'add_term_relationship',
+					'priority' => 10,
+					'callback' => array( $instance, 'snapshot_before_terms' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'delete_term_relationships',
 					'priority' => 10,
 					'callback' => array( $instance, 'snapshot_before_terms' ),
 				),
@@ -563,11 +569,9 @@ class Test_Change extends Base {
 	}
 
 	/**
-	 * Canceling through `Status::set()` takes the old status from the replaced terms.
+	 * Canceling through `Status::set()` takes the old status before the terms are written.
 	 *
 	 * @covers ::snapshot_before_terms
-	 * @covers ::status_from_tt_ids
-	 * @covers ::terms_from_tt_ids
 	 *
 	 * @return void
 	 */
@@ -639,7 +643,6 @@ class Test_Change extends Base {
 	 * A venue change is stored with the venue names.
 	 *
 	 * @covers ::snapshot_before_terms
-	 * @covers ::terms_from_tt_ids
 	 *
 	 * @return void
 	 */
@@ -660,6 +663,68 @@ class Test_Change extends Base {
 		$this->assertSame( array( 'venue' ), $change->keys );
 		$this->assertSame( array( '_main-hall' => 'Main Hall' ), $change->before->venue );
 		$this->assertSame( array( '_library' => 'Library' ), $change->after->venue );
+	}
+
+	/**
+	 * Appended venue terms are compared with the terms the event had before.
+	 *
+	 * Core passes no old terms to `set_object_terms` for an append, so the
+	 * snapshot must come from before the write.
+	 *
+	 * @covers ::snapshot_before_terms
+	 *
+	 * @return void
+	 */
+	public function test_appended_venue_terms(): void {
+		$post_id  = $this->create_event();
+		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( Event::POST_TYPE );
+		$hall     = $this->create_venue_term( 'Main Hall' );
+		$library  = $this->create_venue_term( 'Library' );
+
+		wp_set_object_terms( $post_id, $hall, $taxonomy );
+		$this->new_request();
+
+		wp_set_object_terms( $post_id, $hall, $taxonomy, true );
+		Change::get_instance()->finish();
+
+		$this->assertNull(
+			Change::get_instance()->get( $post_id ),
+			'Failed to assert appending a venue the event has is not a change.'
+		);
+
+		wp_set_object_terms( $post_id, $library, $taxonomy, true );
+		Change::get_instance()->finish();
+
+		$change = Change::get_instance()->get( $post_id );
+
+		$this->assertSame( array( 'venue' ), $change->keys );
+		$this->assertSame(
+			array( '_main-hall' => 'Main Hall' ),
+			$change->before->venue,
+			'Failed to assert the venue before the append is kept.'
+		);
+	}
+
+	/**
+	 * A request that changes a value and changes it back leaves no change.
+	 *
+	 * @covers ::store
+	 *
+	 * @return void
+	 */
+	public function test_change_and_back_in_one_request(): void {
+		$post_id = $this->create_event();
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		$this->assertNotNull( Change::get_instance()->get( $post_id ) );
+
+		$this->editor_save( $post_id, -HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+
+		$this->assertNull(
+			Change::get_instance()->get( $post_id ),
+			'Failed to assert a change undone in the same request is cleared.'
+		);
 	}
 
 	/**
@@ -684,7 +749,7 @@ class Test_Change extends Base {
 
 		// The status taxonomy on a post type that does not have it.
 		$page = $this->factory->post->create( array( 'post_type' => 'page' ) );
-		$instance->snapshot_before_terms( $page, array(), array(), Event::TAXONOMY_STATUS, false, array() );
+		$instance->snapshot_before_terms( $page, array(), Event::TAXONOMY_STATUS );
 		$this->assertSame( array(), Utility::get_hidden_property( $instance, 'skipped' ) );
 	}
 
@@ -777,47 +842,6 @@ class Test_Change extends Base {
 		$this->assertFalse(
 			Change::get_instance()->describe( $post_id )['show_notice'],
 			'Failed to assert the filter turns the notice off.'
-		);
-	}
-
-	/**
-	 * Old status terms resolve to slugs, and fall back to the default.
-	 *
-	 * @covers ::status_from_tt_ids
-	 * @covers ::terms_from_tt_ids
-	 *
-	 * @return void
-	 */
-	public function test_status_from_tt_ids(): void {
-		$post_id  = $this->create_event();
-		$instance = Change::get_instance();
-		$unknown  = wp_insert_term( 'Unknown', Event::TAXONOMY_STATUS, array( 'slug' => 'unknown' ) );
-
-		Status::ensure_term( 'canceled' );
-		Status::ensure_term( 'postponed' );
-
-		$canceled  = get_term_by( 'slug', 'canceled', Event::TAXONOMY_STATUS );
-		$postponed = get_term_by( 'slug', 'postponed', Event::TAXONOMY_STATUS );
-
-		$this->assertSame(
-			array( 'scheduled' ),
-			Utility::invoke_hidden_method( $instance, 'status_from_tt_ids', array( $post_id, array() ) )
-		);
-		$this->assertSame(
-			array( 'scheduled' ),
-			Utility::invoke_hidden_method(
-				$instance,
-				'status_from_tt_ids',
-				array( $post_id, array( (int) $unknown['term_taxonomy_id'] ) )
-			)
-		);
-		$this->assertSame(
-			array( 'canceled', 'postponed' ),
-			Utility::invoke_hidden_method(
-				$instance,
-				'status_from_tt_ids',
-				array( $post_id, array( $postponed->term_taxonomy_id, $canceled->term_taxonomy_id ) )
-			)
 		);
 	}
 
@@ -1067,6 +1091,40 @@ class Test_Change extends Base {
 		remove_filter( 'pre_schedule_event', $fail );
 
 		$this->assertNotNull( Change::get_instance()->get( $post_id ) );
+	}
+
+	/**
+	 * Sending deletes only the change it sent, not a newer one saved meanwhile.
+	 *
+	 * @covers ::send
+	 *
+	 * @return void
+	 */
+	public function test_send_keeps_a_newer_change(): void {
+		$post_id = $this->create_event();
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+
+		// Another request stores a newer change after this one read the change.
+		$newer = static function ( array $send ) use ( $post_id ): array {
+			$meta         = get_post_meta( $post_id, Change::META_KEY, true );
+			$meta['keys'] = array( 'datetime_start' );
+
+			update_post_meta( $post_id, Change::META_KEY, $meta );
+
+			return $send;
+		};
+
+		add_filter( 'gatherpress_event_change_recipients', $newer );
+		$this->assertTrue( Change::get_instance()->send( $post_id, false, 'Hello', '' ) );
+		remove_filter( 'gatherpress_event_change_recipients', $newer );
+
+		$this->assertSame(
+			array( 'datetime_start' ),
+			Change::get_instance()->get( $post_id )->keys,
+			'Failed to assert the newer change is kept.'
+		);
 	}
 
 	/**

@@ -153,7 +153,8 @@ final class Change {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'pre_post_update', array( $this, 'snapshot_before_update' ) );
-		add_action( 'set_object_terms', array( $this, 'snapshot_before_terms' ), 10, 6 );
+		add_action( 'add_term_relationship', array( $this, 'snapshot_before_terms' ), 10, 3 );
+		add_action( 'delete_term_relationships', array( $this, 'snapshot_before_terms' ), 10, 3 );
 		add_filter( 'update_post_metadata', array( $this, 'snapshot_before_meta' ), 10, 3 );
 		// 11: after `Event\Setup::set_datetimes()`, which writes the dates at 10.
 		add_action( 'wp_after_insert_post', array( $this, 'compare' ), 11 );
@@ -177,30 +178,22 @@ final class Change {
 	/**
 	 * Take the snapshot when a venue or status term write comes first.
 	 *
-	 * The action fires after the terms are written, so the replaced terms
-	 * come from `$old_tt_ids` and every other value is still the old one.
+	 * Core fires `add_term_relationship` before it adds each new term and
+	 * `delete_term_relationships` before it removes terms, so the event is
+	 * still as it was. An appended term that the event already has adds
+	 * nothing and fires neither action.
 	 *
 	 * @since TBD
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
-	 * @param int    $object_id  The object the terms were written to.
-	 * @param mixed  $terms      The terms, required by the action signature.
-	 * @param mixed  $tt_ids     The new term taxonomy IDs, required by the action signature.
-	 * @param string $taxonomy   The taxonomy written to.
-	 * @param bool   $append     Whether the terms were appended, required by the action signature.
-	 * @param mixed  $old_tt_ids The term taxonomy IDs before the write.
+	 * @param int    $object_id The object the terms are written to.
+	 * @param mixed  $tt_ids    The term taxonomy IDs, required by the action signature.
+	 * @param string $taxonomy  The taxonomy written to.
 	 *
 	 * @return void
 	 */
-	public function snapshot_before_terms(
-		int $object_id,
-		$terms,
-		$tt_ids,
-		string $taxonomy,
-		bool $append,
-		$old_tt_ids
-	): void {
+	public function snapshot_before_terms( int $object_id, $tt_ids, string $taxonomy ): void {
 		$post_type = (string) get_post_type( $object_id );
 		$venue_tax = Venue_Setup::get_instance()->taxonomy_for_event_post_type( $post_type );
 
@@ -214,16 +207,7 @@ final class Change {
 			return;
 		}
 
-		$old_tt_ids = array_map( 'intval', (array) $old_tt_ids );
-		$logistics  = Logistics::from_post( $object_id );
-
-		// Every other value is still the old one.
-		$this->take_snapshot(
-			$object_id,
-			Event::TAXONOMY_STATUS === $taxonomy
-				? $logistics->with_status( $this->status_from_tt_ids( $object_id, $old_tt_ids ) )
-				: $logistics->with_venue( $this->terms_from_tt_ids( $old_tt_ids, $taxonomy ) )
-		);
+		$this->take_snapshot( $object_id, Logistics::from_post( $object_id ) );
 	}
 
 	/**
@@ -438,7 +422,8 @@ final class Change {
 	 * @return bool|WP_Error True when the message is queued, a WP_Error when there is no change to send.
 	 */
 	public function send( int $post_id, bool $not_attending, string $message, string $subject ): bool|WP_Error {
-		$change = $this->get( $post_id );
+		$meta   = get_post_meta( $post_id, self::META_KEY, true );
+		$change = Stored_Change::from_meta( $meta );
 
 		// Without a stored change, or once the event can no longer change for
 		// its attendees, nothing may skip the opt-in. Fail closed.
@@ -482,8 +467,10 @@ final class Change {
 			$subject
 		);
 
+		// Delete only the change that was sent. A save in another request can
+		// have stored a newer change meanwhile, and attendees still need that one.
 		if ( $queued ) {
-			delete_post_meta( $post_id, self::META_KEY );
+			delete_post_meta( $post_id, self::META_KEY, $meta );
 		}
 
 		return $queued;
@@ -571,75 +558,14 @@ final class Change {
 	}
 
 	/**
-	 * Get the status slugs an event had, from term taxonomy IDs.
-	 *
-	 * @since TBD
-	 *
-	 * @param int   $post_id The event post ID.
-	 * @param int[] $tt_ids  The term taxonomy IDs.
-	 *
-	 * @return string[] The slugs, highest priority first, or the default status when there are none.
-	 */
-	private function status_from_tt_ids( int $post_id, array $tt_ids ): array {
-		$post_type = (string) get_post_type( $post_id );
-		$slugs     = array();
-
-		foreach ( array_keys( $this->terms_from_tt_ids( $tt_ids, Event::TAXONOMY_STATUS ) ) as $slug ) {
-			if ( Status::exists( (string) $slug, $post_type ) ) {
-				$slugs[] = (string) $slug;
-			}
-		}
-
-		if ( empty( $slugs ) ) {
-			return array( Status::default_slug( $post_type ) );
-		}
-
-		usort(
-			$slugs,
-			static fn( string $a, string $b ): int => Status::priority( $b ) <=> Status::priority( $a )
-		);
-
-		return $slugs;
-	}
-
-	/**
-	 * Get term names keyed by slug, from term taxonomy IDs.
-	 *
-	 * @since TBD
-	 *
-	 * @param int[]  $tt_ids   The term taxonomy IDs.
-	 * @param string $taxonomy The taxonomy.
-	 *
-	 * @return array<string, string> Term names keyed by slug.
-	 */
-	private function terms_from_tt_ids( array $tt_ids, string $taxonomy ): array {
-		if ( empty( $tt_ids ) ) {
-			return array();
-		}
-
-		$terms = get_terms(
-			array(
-				'taxonomy'         => $taxonomy,
-				'term_taxonomy_id' => $tt_ids,
-				'hide_empty'       => false,
-			)
-		);
-		$names = array();
-
-		foreach ( is_array( $terms ) ? $terms : array() as $term ) {
-			$names[ $term->slug ] = $term->name;
-		}
-
-		return $names;
-	}
-
-	/**
 	 * Compare the event now with its values before the first change, and store or clear the change.
 	 *
-	 * A request that changes none of the compared values leaves the stored
-	 * change alone. Otherwise the event is compared with what attendees were
-	 * last told, read when the request took its snapshot, so the change
-	 * covers every save since then.
+	 * The event is compared with what attendees were last told, read when
+	 * the request took its snapshot, so the change covers every save since
+	 * then, and a request that changes a value and changes it back leaves no
+	 * change. A request that changes none of the compared values, such as a
+	 * title fix or the editor's meta box save, computes the same stored
+	 * change again, but reports nothing.
 	 *
 	 * @since TBD
 	 *
@@ -658,9 +584,7 @@ final class Change {
 			return array();
 		}
 
-		if ( empty( $this->snapshots[ $post_id ]->changed_keys( $after ) ) ) {
-			return array();
-		}
+		$request_changed = ! empty( $this->snapshots[ $post_id ]->changed_keys( $after ) );
 
 		$before = $this->baselines[ $post_id ];
 		$found  = $before->changed_keys( $after );
@@ -716,7 +640,7 @@ final class Change {
 
 		update_post_meta( $post_id, self::META_KEY, $change->to_meta() );
 
-		return $keys;
+		return $request_changed ? $keys : array();
 	}
 
 	/**

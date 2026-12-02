@@ -389,6 +389,9 @@ describe( 'EventCommunicationModal for a change', () => {
 
 		expect( mockCloseModal ).not.toHaveBeenCalled();
 		expect( mockRemoveNotice ).not.toHaveBeenCalled();
+		expect(
+			screen.getByText( 'The message could not be sent.' ),
+		).toBeInTheDocument();
 
 		confirm.mockRestore();
 	} );
