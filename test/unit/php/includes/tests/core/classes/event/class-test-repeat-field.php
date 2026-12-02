@@ -1072,6 +1072,64 @@ class Test_Repeat_Field extends Base {
 	}
 
 	/**
+	 * A pattern key with a bad type or range is refused by the schema, and a read's pattern saves back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::schema
+	 * @covers ::pattern_schema
+	 *
+	 * @return void
+	 */
+	public function test_pattern_schema(): void {
+		$post_id = $this->started_series( 14 );
+		$weekly  = array( 'frequency' => 'WEEKLY' );
+		$bad     = array(
+			'negative interval'   => array( 'interval' => -3 ),
+			'zero interval'       => array( 'interval' => 0 ),
+			'fractional interval' => array( 'interval' => '2.9' ),
+			'text month day'      => array( 'month_day' => '15th' ),
+			'array frequency'     => array( 'frequency' => array( 'WEEKLY' ) ),
+			'nested ordinal'      => array( 'ordinal_weekday' => array( 1, array( 'TH' ) ) ),
+			'bad time'            => array( 'times' => array( '25:00' ) ),
+			'negative duration'   => array( 'duration' => -1 ),
+			'bad end'             => array( 'ends_on' => 'soon' ),
+		);
+
+		foreach ( $bad as $case => $keys ) {
+			$response = $this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $keys + $weekly ) ) );
+
+			$this->assertSame( 'rest_invalid_param', $response->get_data()['code'] ?? null, $case );
+		}
+
+		// WordPress reads a string as a one-item list, so a weekday sent as text is used.
+		$thursday = array( 'weekdays' => 'TH' ) + $weekly;
+
+		$this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $thursday ) ) );
+
+		$weekdays = $this->schedule( $post_id )['pattern']['weekdays'] ?? null;
+
+		$this->assertSame( array( 'TH' ), $weekdays, 'A weekday as text.' );
+
+		$request = new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) );
+
+		$request->set_param( 'context', 'edit' );
+
+		$read     = rest_do_request( $request )->get_data()[ Repeat_Field::FIELD ];
+		$response = $this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $read['pattern'] ) ) );
+
+		$this->assertSame( 200, $response->get_status(), 'The pattern as read saves back.' );
+
+		$single   = $this->event();
+		$response = $this->save(
+			$single,
+			array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => null ) ) )
+		);
+
+		$this->assertNotSame( 'rest_invalid_param', $response->get_data()['code'] ?? null, 'A null frequency passes.' );
+	}
+
+	/**
 	 * An invalid timezone in the request is refused, not an error page.
 	 *
 	 * @since TBD
