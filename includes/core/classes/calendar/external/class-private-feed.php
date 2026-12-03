@@ -27,7 +27,7 @@ use WP_User;
 /**
  * Serves the iCal feeds at secret, per-user URLs.
  *
- * URL shapes, modelled on Google Calendar's private address:
+ * URL shapes, modeled on Google Calendar's private address:
  *
  * - `/private/<token>/feed/ical` for every event the user can read.
  * - `/event/<slug>/private/<token>/ical` for one event.
@@ -242,7 +242,7 @@ final class Private_Feed {
 	 *
 	 * Fires on `parse_request`, after WordPress matched the URL and before the
 	 * main query runs, so the events query and the feed cache see the user.
-	 * The token is honoured only when one of this class' rules matched: a
+	 * The token is honored only when one of this class' rules matched: a
 	 * token in the query string of any other URL is dropped, so it can never
 	 * log anyone in on a regular page.
 	 *

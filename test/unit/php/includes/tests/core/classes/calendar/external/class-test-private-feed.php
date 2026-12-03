@@ -652,4 +652,149 @@ class Test_Private_Feed extends Base {
 			'Someone who cannot edit the user should not replace it.'
 		);
 	}
+
+	/**
+	 * Registers an event-supporting post type for a test.
+	 *
+	 * @since TBD
+	 *
+	 * @param string     $post_type Post type name.
+	 * @param array|bool $rewrite   Rewrite settings.
+	 *
+	 * @return void
+	 */
+	private function register_event_type( string $post_type, $rewrite ): void {
+		register_post_type(
+			$post_type,
+			array(
+				'public'   => true,
+				'supports' => array( 'title', Event::SUPPORT ),
+				'rewrite'  => $rewrite,
+			)
+		);
+	}
+
+	/**
+	 * Gives a fresh instance's registered rules for the current post types.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, string> The rules, keyed by regex.
+	 */
+	private function get_fresh_rules(): array {
+		$reflection = new \ReflectionClass( Private_Feed::class );
+		$instance   = $reflection->newInstanceWithoutConstructor();
+		$property   = $reflection->getProperty( 'rules' );
+
+		$property->setAccessible( true );
+		$instance->register_rules();
+
+		return $property->getValue( $instance );
+	}
+
+	/**
+	 * Without event post types there is nothing to register.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_rules
+	 *
+	 * @return void
+	 */
+	public function test_register_rules_without_event_types(): void {
+		$event_types = get_post_types_by_support( Event::SUPPORT );
+
+		foreach ( $event_types as $post_type ) {
+			remove_post_type_support( $post_type, Event::SUPPORT );
+		}
+
+		$rules = $this->get_fresh_rules();
+
+		foreach ( $event_types as $post_type ) {
+			add_post_type_support( $post_type, Event::SUPPORT );
+		}
+
+		$this->assertSame( array(), $rules, 'No event post types should mean no rules.' );
+	}
+
+	/**
+	 * An event type without rewrites gets no single event rule, and one with
+	 * `with_front` follows the permalink front.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_rules
+	 * @covers ::get_rewrite_base
+	 *
+	 * @return void
+	 */
+	public function test_register_rules_rewrite_bases(): void {
+		global $wp_rewrite;
+
+		$wp_rewrite->set_permalink_structure( '/blog/%postname%/' );
+		$this->register_event_type( 'gatherpress_pf_none', false );
+		$this->register_event_type(
+			'gatherpress_pf_front',
+			array(
+				'slug'       => 'pf-front',
+				'with_front' => true,
+			)
+		);
+
+		$rules = $this->get_fresh_rules();
+
+		unregister_post_type( 'gatherpress_pf_none' );
+		unregister_post_type( 'gatherpress_pf_front' );
+
+		$this->assertArrayHasKey(
+			'blog/pf-front/([^/]+)/private/([A-Za-z0-9]{32})/(ical)/?$',
+			$rules,
+			'A with_front post type should get its rule after the permalink front.'
+		);
+		$this->assertCount(
+			0,
+			array_filter(
+				array_values( $rules ),
+				static function ( string $query ): bool {
+					return str_contains( $query, 'gatherpress_pf_none=' );
+				}
+			),
+			'A post type without rewrites should get no rule.'
+		);
+	}
+
+	/**
+	 * The event URL is empty without pretty permalinks or rewrites.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_url
+	 *
+	 * @return void
+	 */
+	public function test_get_event_url_without_a_url(): void {
+		global $wp_rewrite;
+
+		$instance = Private_Feed::get_instance();
+		$user_id  = $this->factory->user->create();
+		$event_id = $this->create_upcoming_event( array() );
+
+		$wp_rewrite->set_permalink_structure( '' );
+
+		$this->assertSame(
+			'',
+			$instance->get_event_url( get_post( $event_id ), $user_id ),
+			'Plain permalinks have no private event URL.'
+		);
+
+		$this->use_pretty_permalinks();
+		$this->register_event_type( 'gatherpress_pf_none', false );
+
+		$post = get_post( $this->factory->post->create( array( 'post_type' => 'gatherpress_pf_none' ) ) );
+		$url  = $instance->get_event_url( $post, $user_id );
+
+		unregister_post_type( 'gatherpress_pf_none' );
+
+		$this->assertSame( '', $url, 'An event type without rewrites has no private event URL.' );
+	}
 }
