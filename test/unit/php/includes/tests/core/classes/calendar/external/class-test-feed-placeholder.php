@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External\Feed_Placeholder;
+use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Topic;
@@ -173,6 +174,45 @@ class Test_Feed_Placeholder extends Base {
 			'The subscribe placeholder should give the feed as webcal.'
 		);
 		$this->assertStringStartsWith( 'webcal://', $this->render_href( '#gatherpress-calendar-subscribe-site-url' ) );
+	}
+
+	/**
+	 * The private placeholders give the viewer's private feed, and nothing when logged out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_placeholders
+	 * @covers ::get_url
+	 *
+	 * @return void
+	 */
+	public function test_private_feed(): void {
+		global $wp_rewrite;
+
+		$structure = (string) $wp_rewrite->permalink_structure;
+
+		$wp_rewrite->set_permalink_structure( '/%postname%/' );
+
+		$this->assertSame(
+			'',
+			$this->render_href( '#gatherpress-calendar-subscribe-private-url' ),
+			'A logged-out visitor should get no private feed.'
+		);
+
+		$user_id = $this->factory->user->create();
+
+		wp_set_current_user( $user_id );
+
+		$url    = Private_Feed::get_instance()->get_feed_url( $user_id );
+		$feed   = $this->render_href( '#gatherpress-calendar-feed-private-url' );
+		$webcal = $this->render_href( '#gatherpress-calendar-subscribe-private-url' );
+
+		wp_set_current_user( 0 );
+		$wp_rewrite->set_permalink_structure( $structure );
+
+		$this->assertStringContainsString( '/private/', $url, 'The user should have a private feed URL.' );
+		$this->assertSame( $url, $feed, 'The feed placeholder should give the private feed.' );
+		$this->assertSame( $this->webcal( $url ), $webcal, 'The subscribe placeholder should give it as webcal.' );
 	}
 
 	/**

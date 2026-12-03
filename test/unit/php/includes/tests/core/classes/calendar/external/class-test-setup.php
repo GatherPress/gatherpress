@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External;
+use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Shadow_Source;
@@ -2144,6 +2145,38 @@ class Test_Setup extends Base {
 
 		$headers = $instance->filter_wp_headers( array( 'Content-Type' => 'text/html' ) );
 		$this->assertArrayNotHasKey( 'Vary', $headers );
+	}
+
+	/**
+	 * Private feed URLs are kept out of search engines.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_wp_headers
+	 *
+	 * @return void
+	 */
+	public function test_filter_wp_headers_private_feed(): void {
+		global $wp;
+
+		$instance = Setup::get_instance();
+		$original = $wp;
+
+		$wp               = new \WP(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp->matched_rule = Private_Feed::get_instance()->get_rule();
+		$headers          = $instance->filter_wp_headers( array() );
+
+		$wp->matched_rule = '([^/]+)(?:/([0-9]+))?/?$';
+		$other            = $instance->filter_wp_headers( array() );
+
+		$wp = $original; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->assertSame(
+			'noindex, nofollow',
+			$headers['X-Robots-Tag'] ?? '',
+			'A private feed URL should be noindex.'
+		);
+		$this->assertArrayNotHasKey( 'X-Robots-Tag', $other, 'Other URLs should keep their headers.' );
 	}
 
 	/**

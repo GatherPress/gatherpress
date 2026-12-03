@@ -1,4 +1,4 @@
 Significance: minor
 Type: added
 
-Each user now has a private calendar feed address, shown on their profile under Calendar Subscription. Calendar apps subscribed to it get every event the user can view, private events included, without logging in. The single event address works the same way. Ticking "Replace the private feed address" on the profile issues a new address and stops the old one.
+Each user now has a private calendar feed address. Calendar apps subscribed to it get every event the user can view, private events included, without logging in. Sites give logged-in visitors their address with the new `#gatherpress-calendar-subscribe-private-url` (or `#gatherpress-calendar-feed-private-url`) link placeholder. Ticking "Replace the private feed address when saving" on the user's profile issues a new address and stops the old one.
