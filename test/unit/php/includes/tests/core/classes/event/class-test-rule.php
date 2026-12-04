@@ -131,6 +131,33 @@ class Test_Rule extends Base {
 	}
 
 	/**
+	 * The first occurrence is on the start date, at the earliest time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::first_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_first_occurrence(): void {
+		$timed = $this->rule( array( 'times' => array( '20:00', '09:30' ) ) )->first_occurrence( 7, 'scheduled' );
+
+		$this->assertSame( '20261211T093000', $timed->recurrence_id );
+		$this->assertSame( 7, $timed->series_post_id );
+
+		$all_day = $this->rule(
+			array(
+				'is_all_day' => true,
+				'times'      => array(),
+				'duration'   => 2880,
+			)
+		)->first_occurrence( 7, 'scheduled' );
+
+		$this->assertSame( '20261211', $all_day->recurrence_id );
+		$this->assertSame( '2026-12-12 23:59:59', $all_day->end->format( 'Y-m-d H:i:s' ) );
+	}
+
+	/**
 	 * A valid row becomes a rule with its fields, defaults and canonical pattern.
 	 *
 	 * @since TBD
