@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Online Event Link block rebuilds its text from the text and tooltips when an RSVP switches it between a link and plain text.
