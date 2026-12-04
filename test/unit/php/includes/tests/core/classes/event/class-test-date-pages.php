@@ -407,7 +407,10 @@ class Test_Date_Pages extends Base {
 
 		Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => '20261214T190000' ) );
 
-		$this->assertSame( 'https://example.org/e/', $instance->link( 'https://example.org/e/', get_post( $post_id ) ) );
+		$this->assertSame(
+			'https://example.org/e/',
+			$instance->link( 'https://example.org/e/', get_post( $post_id ) )
+		);
 
 		add_filter( 'post_password_required', '__return_false' );
 
@@ -628,7 +631,11 @@ class Test_Date_Pages extends Base {
 
 		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261214' ) );
 
-		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'Not for a day that still has a date.' );
+		$this->assertSame(
+			'<p>Body</p>',
+			$instance->add_notice( '<p>Body</p>' ),
+			'Not for a day that still has a date.'
+		);
 
 		// A page that isn't an event gets no notice, whatever its URL says.
 		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
