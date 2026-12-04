@@ -46,6 +46,11 @@ function appendTextAndTooltips( target, source ) {
 			return;
 		}
 
+		if ( 'BR' === node.tagName ) {
+			target.append( document.createElement( 'br' ) );
+			return;
+		}
+
 		if ( ! node.classList.contains( 'gatherpress-tooltip' ) ) {
 			appendTextAndTooltips( target, node );
 			return;
@@ -68,8 +73,8 @@ function appendTextAndTooltips( target, source ) {
 /**
  * Builds link text from its saved markup.
  *
- * The link text only takes the tooltip format, so this keeps the text and
- * the tooltips, and nothing else.
+ * The link text only takes the tooltip format and line breaks, so this keeps
+ * the text, the tooltips and the line breaks, and nothing else.
  *
  * @since TBD
  *
