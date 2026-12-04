@@ -77,9 +77,11 @@ On a page that lists posts, such as a topic page, a link outside the list doesn'
 
 Private events never appear in the public feeds, and calendar apps can't log in. So every user gets a private feed address of their own, which lists every event they can view, private events included. Calendar apps fetch it without logging in, because the address itself proves who it belongs to.
 
-To give logged-in visitors their address, add a link with `#gatherpress-calendar-subscribe-private-url` (or the `feed` form) to a page they can reach. Visitors who are not logged in don't get the link. A page cache that serves the same page to logged-out visitors never stores anyone's address, because logged-out visitors see no address at all.
+To give logged-in visitors their address, add a link with `#gatherpress-calendar-subscribe-private-url` (or the `feed` form) to a page they can reach. Visitors who are not logged in don't get the link. Because the address belongs to the visitor who sees it, the page should not be cached for logged-in visitors. Most page caches already skip logged-in visitors; if yours caches pages for them too, leave out the pages with this link.
 
 The address works like a password: anyone who has it can read that user's feed. To stop an address that has been shared by mistake, open the user's profile, tick **Replace the private feed address when saving** under **Calendar Subscription**, and save. Calendars subscribed with the old address stop updating, and the link gives the new address from then on.
+
+The address is calculated from the site's security keys and salts (in `wp-config.php`). Changing them replaces every user's address, the same way it logs everyone out, so subscribed calendars stop updating until they are subscribed again with the new address.
 
 On a multisite network, one address works on every site the user belongs to, and each site's feed lists the events the user can view on that site.
 

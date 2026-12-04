@@ -2,8 +2,8 @@
 /**
  * Per-user tokens for the private calendar feed.
  *
- * This file defines the `Feed_Token` class, which creates, keeps, replaces
- * and checks the secret token in each user's private calendar feed address.
+ * This file defines the `Feed_Token` class, which calculates, replaces and
+ * checks the secret token in each user's private calendar feed address.
  *
  * @package GatherPress\Core\Calendar\External
  * @since TBD
@@ -19,13 +19,19 @@ use GatherPress\Core\Utility;
 use WP_User;
 
 /**
- * Creates, replaces and checks private calendar feed tokens.
+ * Calculates, replaces and checks private calendar feed tokens.
  *
  * The address carries a key made of the user ID and the token, such as
  * `12-<token>`. The ID finds the user with a cached primary-key read, and the
  * token proves the address was given out by the site.
  *
- * The token lives in user meta, which a multisite network shares, so one
+ * The token is not stored. It is an HMAC of the user ID and a version number,
+ * keyed with the site's `auth` salt, so showing an address never writes
+ * anything and no working token sits in the database. Replacing the address
+ * raises the version, kept in user meta. Changing the site's security salts
+ * replaces every address, the same way it logs everyone out.
+ *
+ * User meta and the salts are shared across a multisite network, so one
  * address works on every site of the network the user belongs to. That is
  * intended: each site's feed still lists only the events the user can read
  * on that site.
@@ -39,13 +45,13 @@ final class Feed_Token {
 	use Singleton;
 
 	/**
-	 * User meta key holding the token.
+	 * User meta key holding the token version, raised to replace the address.
 	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
-	const TOKEN_META = 'gatherpress_calendar_subscription_token';
+	const VERSION_META = 'gatherpress_calendar_token_version';
 
 	/**
 	 * Length of a token, in characters.
@@ -91,40 +97,23 @@ final class Feed_Token {
 	}
 
 	/**
-	 * Whether a string has the shape of a token.
+	 * A user's token, calculated from their ID and token version.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $token String to check.
+	 * @param int $user_id User ID.
 	 *
-	 * @return bool True for a string of the token length made of letters and digits.
+	 * @return string The token, or an empty string for a user that doesn't exist.
 	 */
-	public function is_well_formed( string $token ): bool {
-		return 1 === preg_match( sprintf( '/^[A-Za-z0-9]{%d}$/', self::TOKEN_LENGTH ), $token );
-	}
-
-	/**
-	 * A user's token, created the first time it is needed.
-	 *
-	 * @since TBD
-	 *
-	 * @param int  $user_id User ID.
-	 * @param bool $create  Optional. Create a token when the user has none. Default true.
-	 *
-	 * @return string The token, or an empty string when there is none.
-	 */
-	public function get_token( int $user_id, bool $create = true ): string {
-		$token = (string) get_user_meta( $user_id, self::TOKEN_META, true );
-
-		if ( $this->is_well_formed( $token ) ) {
-			return $token;
-		}
-
-		if ( ! $create || ! get_userdata( $user_id ) instanceof WP_User ) {
+	public function get_token( int $user_id ): string {
+		if ( ! get_userdata( $user_id ) instanceof WP_User ) {
 			return '';
 		}
 
-		return $this->regenerate( $user_id );
+		$version = (int) get_user_meta( $user_id, self::VERSION_META, true );
+		$hash    = hash_hmac( 'sha256', sprintf( '%d|%d', $user_id, $version ), wp_salt( 'auth' ) );
+
+		return substr( $hash, 0, self::TOKEN_LENGTH );
 	}
 
 	/**
@@ -137,11 +126,11 @@ final class Feed_Token {
 	 * @return string The new token.
 	 */
 	public function regenerate( int $user_id ): string {
-		$token = wp_generate_password( self::TOKEN_LENGTH, false, false );
+		$version = (int) get_user_meta( $user_id, self::VERSION_META, true );
 
-		update_user_meta( $user_id, self::TOKEN_META, $token );
+		update_user_meta( $user_id, self::VERSION_META, $version + 1 );
 
-		return $token;
+		return $this->get_token( $user_id );
 	}
 
 	/**
@@ -169,14 +158,14 @@ final class Feed_Token {
 	 * @return int The user ID, or 0 when the key is malformed or its token is wrong.
 	 */
 	public function get_user_id_by_key( string $key ): int {
-		$pattern = sprintf( '/^([1-9][0-9]*)-([A-Za-z0-9]{%d})$/', self::TOKEN_LENGTH );
+		$pattern = sprintf( '/^([1-9][0-9]*)-([0-9a-f]{%d})$/', self::TOKEN_LENGTH );
 
 		if ( 1 !== preg_match( $pattern, $key, $matches ) ) {
 			return 0;
 		}
 
 		$user_id = (int) $matches[1];
-		$token   = $this->get_token( $user_id, false );
+		$token   = $this->get_token( $user_id );
 
 		if ( '' === $token || ! hash_equals( $token, $matches[2] ) ) {
 			return 0;

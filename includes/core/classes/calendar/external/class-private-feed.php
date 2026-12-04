@@ -88,7 +88,7 @@ final class Private_Feed {
 	 */
 	public function get_rule(): string {
 		return sprintf(
-			'%s/([0-9]+-[A-Za-z0-9]{%d})/feed/(%s)/?$',
+			'%s/([0-9]+-[0-9a-f]{%d})/feed/(%s)/?$',
 			self::PATH,
 			Feed_Token::TOKEN_LENGTH,
 			Setup::ICAL_SLUG
@@ -165,10 +165,12 @@ final class Private_Feed {
 	 *
 	 * - The key counts only when the private feed rule matched. A key in the
 	 *   query string of any other URL is dropped and logs nobody in.
-	 * - The resolved query must be exactly the sitewide iCal feed. WordPress
-	 *   lets query string values replace the ones from the rule, so
-	 *   `?page_id=` or an emptied `feed` could otherwise turn the request into
-	 *   another page, read as the key's owner. Such a request gets a 404.
+	 * - The resolved query must still be the sitewide iCal feed, and must not
+	 *   carry any query var that changes what WordPress loads. WordPress lets
+	 *   query string values replace the ones from the rule, so `?page_id=` or an
+	 *   emptied `feed` could otherwise turn the request into another page, read
+	 *   as the key's owner. Such a request gets a 404. Query vars that other
+	 *   plugins add, such as a language, are left alone.
 	 *
 	 * Don't widen either check without keeping the login limited to the feed.
 	 *
@@ -191,16 +193,9 @@ final class Private_Feed {
 			return;
 		}
 
-		$expected = array(
-			'feed'           => Setup::ICAL_SLUG,
-			Setup::QUERY_VAR => Setup::ICAL_SLUG,
-		);
-		$query    = $wp->query_vars;
-
-		ksort( $expected );
-		ksort( $query );
-
-		$user_id = $expected === $query ? Feed_Token::get_instance()->get_user_id_by_key( $key ) : 0;
+		$user_id = $this->is_feed_query( $wp->query_vars )
+			? Feed_Token::get_instance()->get_user_id_by_key( $key )
+			: 0;
 
 		if ( 0 === $user_id ) {
 			$wp->query_vars = array( 'error' => '404' );
@@ -209,6 +204,55 @@ final class Private_Feed {
 		}
 
 		wp_set_current_user( $user_id );
+	}
+
+	/**
+	 * Whether resolved query vars are the sitewide iCal feed and nothing else.
+	 *
+	 * `feed` and the calendar query var must both be `ical`. Every other query
+	 * var WordPress core knows, and every post type's query var, is refused,
+	 * because those change what is loaded. Query vars that only plugins know,
+	 * such as `lang` from a translation plugin, pass.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $query_vars Query vars from `WP::parse_request()`.
+	 *
+	 * @return bool True when the query is the sitewide iCal feed.
+	 */
+	public function is_feed_query( array $query_vars ): bool {
+		if (
+			Setup::ICAL_SLUG !== ( $query_vars['feed'] ?? '' ) ||
+			Setup::ICAL_SLUG !== ( $query_vars[ Setup::QUERY_VAR ] ?? '' )
+		) {
+			return false;
+		}
+
+		unset( $query_vars['feed'], $query_vars[ Setup::QUERY_VAR ] );
+
+		return array() === array_intersect_key( $query_vars, array_flip( $this->get_refused_query_vars() ) );
+	}
+
+	/**
+	 * Query vars a private feed request may not carry.
+	 *
+	 * WordPress core's own public and private query vars, as a fresh `WP`
+	 * object lists them before plugins add theirs, and the query var of every
+	 * post type that has one.
+	 *
+	 * @since TBD
+	 *
+	 * @return string[] The query var names.
+	 */
+	public function get_refused_query_vars(): array {
+		$core = new WP();
+		$vars = array_merge(
+			$core->public_query_vars,
+			$core->private_query_vars,
+			wp_list_pluck( get_post_types( array(), 'objects' ), 'query_var' )
+		);
+
+		return array_values( array_unique( array_filter( $vars, 'is_string' ) ) );
 	}
 
 	/**

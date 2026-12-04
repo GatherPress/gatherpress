@@ -184,7 +184,7 @@ class Test_Private_Feed extends Base {
 		$rules = $wp_rewrite->wp_rewrite_rules();
 
 		$this->assertSame(
-			'private/([0-9]+-[A-Za-z0-9]{32})/feed/(ical)/?$',
+			'private/([0-9]+-[0-9a-f]{32})/feed/(ical)/?$',
 			Private_Feed::get_instance()->get_rule(),
 			'Failed to assert the private feed rule.'
 		);
@@ -332,21 +332,33 @@ class Test_Private_Feed extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::authenticate
+	 * @covers ::is_feed_query
+	 * @covers ::get_refused_query_vars
 	 *
 	 * @return void
 	 */
 	public function test_authenticate_rejects_a_changed_query(): void {
+		register_post_type( 'gp_test_type', array( 'query_var' => 'gp_test_type' ) );
+
+		$changes_for_types = array( 'a post type query var' => array( 'gp_test_type' => 'hello' ) );
+
 		$instance = Private_Feed::get_instance();
 		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
 		$key      = Feed_Token::get_instance()->get_key( $user_id );
 		$changes  = array(
 			'another page'    => array( 'page_id' => '123' ),
+			'a post'          => array( 'p' => '123' ),
+			'a page name'     => array( 'pagename' => 'members' ),
+			'a preview'       => array( 'preview' => 'true' ),
+			'a post type'     => array( 'post_type' => 'page' ),
+			'a category'      => array( 'cat' => '1' ),
+			'a page query'    => array( 'page' => 'about' ),
 			'an emptied feed' => array(
 				'feed'           => '',
 				Setup::QUERY_VAR => '',
 			),
 			'another feed'    => array( 'feed' => 'rss2' ),
-		);
+		) + $changes_for_types;
 
 		foreach ( $changes as $label => $extra ) {
 			$wp = $this->get_request( $instance->get_rule(), $key, $extra );
@@ -360,6 +372,59 @@ class Test_Private_Feed extends Base {
 				sprintf( 'A query with %s should give a 404.', $label )
 			);
 		}
+
+		unregister_post_type( 'gp_test_type' );
+	}
+
+	/**
+	 * Query vars that only plugins add, such as a language, don't block the feed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::authenticate
+	 * @covers ::is_feed_query
+	 *
+	 * @return void
+	 */
+	public function test_authenticate_allows_plugin_query_vars(): void {
+		$instance = Private_Feed::get_instance();
+		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$wp       = $this->get_request(
+			$instance->get_rule(),
+			Feed_Token::get_instance()->get_key( $user_id ),
+			array( 'lang' => 'hi' )
+		);
+
+		$instance->authenticate( $wp );
+
+		$this->assertSame( $user_id, get_current_user_id(), 'A plugin query var should not stop the login.' );
+		$this->assertSame( 'hi', $wp->query_vars['lang'], 'The plugin query var should stay.' );
+	}
+
+	/**
+	 * Core and post type query vars are refused; plugin ones are not.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_refused_query_vars
+	 *
+	 * @return void
+	 */
+	public function test_get_refused_query_vars(): void {
+		register_post_type( 'gp_test_type', array( 'query_var' => 'gp_test_type' ) );
+
+		$refused = Private_Feed::get_instance()->get_refused_query_vars();
+
+		$expected = array( 'page_id', 'p', 'pagename', 'preview', 'post_type', 'posts_per_page', 'gp_test_type' );
+
+		foreach ( $expected as $var ) {
+			$this->assertContains( $var, $refused, sprintf( '%s should be refused.', $var ) );
+		}
+
+		$this->assertNotContains( 'lang', $refused, 'A plugin query var should pass.' );
+		$this->assertNotContains( Private_Feed::QUERY_VAR, $refused, 'The key query var is not core.' );
+
+		unregister_post_type( 'gp_test_type' );
 	}
 
 	/**

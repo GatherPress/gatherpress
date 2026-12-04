@@ -73,23 +73,7 @@ class Test_Feed_Token extends Base {
 	}
 
 	/**
-	 * Coverage for is_well_formed method.
-	 *
-	 * @covers ::is_well_formed
-	 *
-	 * @return void
-	 */
-	public function test_is_well_formed(): void {
-		$instance = Feed_Token::get_instance();
-
-		$this->assertTrue( $instance->is_well_formed( str_repeat( 'aB3', 10 ) . 'xy' ), 'Failed on a valid token.' );
-		$this->assertFalse( $instance->is_well_formed( str_repeat( 'a', 31 ) ), 'Failed on a short token.' );
-		$this->assertFalse( $instance->is_well_formed( str_repeat( 'a', 31 ) . '-' ), 'Failed on a symbol.' );
-		$this->assertFalse( $instance->is_well_formed( '' ), 'Failed on an empty string.' );
-	}
-
-	/**
-	 * A token is created on first use, kept, and only made on request.
+	 * The token is calculated, stable, and changes with the version and the salt.
 	 *
 	 * @since TBD
 	 *
@@ -101,14 +85,46 @@ class Test_Feed_Token extends Base {
 	public function test_get_token(): void {
 		$instance = Feed_Token::get_instance();
 		$user_id  = $this->factory->user->create();
+		$token    = $instance->get_token( $user_id );
 
-		$this->assertSame( '', $instance->get_token( $user_id, false ), 'A new user should have no token yet.' );
-
-		$token = $instance->get_token( $user_id );
-
-		$this->assertTrue( $instance->is_well_formed( $token ), 'The token should be 32 letters and digits.' );
-		$this->assertSame( $token, $instance->get_token( $user_id ), 'The token should be kept between calls.' );
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{32}$/', $token, 'The token should be 32 hex digits.' );
+		$this->assertSame(
+			substr( hash_hmac( 'sha256', $user_id . '|0', wp_salt( 'auth' ) ), 0, 32 ),
+			$token,
+			'The token should be the HMAC of the user ID and version 0.'
+		);
+		$this->assertSame( $token, $instance->get_token( $user_id ), 'The token should be the same between calls.' );
+		$this->assertSame(
+			'',
+			(string) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),
+			'Getting the token should write nothing.'
+		);
+		$this->assertNotSame(
+			$token,
+			$instance->get_token( $this->factory->user->create() ),
+			'Another user should get another token.'
+		);
 		$this->assertSame( '', $instance->get_token( PHP_INT_MAX ), 'A missing user should get no token.' );
+
+		$new = $instance->regenerate( $user_id );
+
+		$this->assertSame(
+			1,
+			(int) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),
+			'The version should go up.'
+		);
+		$this->assertNotSame( $token, $new, 'A new version should give a new token.' );
+		$this->assertSame( $new, $instance->get_token( $user_id ), 'The new token should be kept.' );
+
+		$salt = static function ( string $salt ): string {
+			return $salt . 'changed';
+		};
+
+		add_filter( 'salt', $salt );
+		$salted = $instance->get_token( $user_id );
+		remove_filter( 'salt', $salt );
+
+		$this->assertNotSame( $new, $salted, 'Changing the salts should change the token.' );
 	}
 
 	/**
@@ -161,11 +177,16 @@ class Test_Feed_Token extends Base {
 		$this->assertSame(
 			0,
 			$instance->get_user_id_by_key( sprintf( '%d-%s', $other, str_repeat( 'a', 32 ) ) ),
-			'A user without a token finds nobody.'
+			'A wrong token finds nobody.'
 		);
 		$this->assertSame( 0, $instance->get_user_id_by_key( $token ), 'A key without a user ID finds nobody.' );
 		$this->assertSame( 0, $instance->get_user_id_by_key( '0-' . $token ), 'User ID 0 finds nobody.' );
 		$this->assertSame( 0, $instance->get_user_id_by_key( 'not-a-key' ), 'A malformed key finds nobody.' );
+		$this->assertSame(
+			0,
+			$instance->get_user_id_by_key( sprintf( '%d-%s', PHP_INT_MAX, $token ) ),
+			'A missing user finds nobody.'
+		);
 
 		$instance->regenerate( $user_id );
 
@@ -197,7 +218,11 @@ class Test_Feed_Token extends Base {
 
 		$this->assertStringContainsString( Feed_Token::REGENERATE_FIELD, $output, 'The replace box should show.' );
 		$this->assertStringNotContainsString( '/private/', $output, 'The address should not show.' );
-		$this->assertSame( '', Feed_Token::get_instance()->get_token( $user_id, false ), 'No token should be made.' );
+		$this->assertSame(
+			'',
+			(string) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),
+			'Showing the box should write nothing.'
+		);
 	}
 
 	/**
