@@ -295,6 +295,7 @@ class Test_Rules extends Base {
 	 *
 	 * @covers ::write
 	 * @covers ::has_shared_keys
+	 * @covers ::refusal
 	 *
 	 * @return void
 	 */
