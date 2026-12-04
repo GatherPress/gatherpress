@@ -513,6 +513,7 @@ class Test_Rules extends Base {
 	 *
 	 * @covers ::change_from
 	 * @covers ::stop
+	 * @covers ::change_rows
 	 * @covers ::prepare
 	 * @covers ::is_after_today
 	 * @covers ::parse_date
