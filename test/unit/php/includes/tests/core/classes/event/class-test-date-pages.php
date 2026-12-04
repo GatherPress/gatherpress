@@ -1,0 +1,866 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Date_Pages.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP;
+
+/**
+ * Class Test_Date_Pages.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Date_Pages
+ */
+class Test_Date_Pages extends Base {
+
+	/**
+	 * The last redirect, as URL and status.
+	 *
+	 * @since TBD
+	 * @var array{0: string, 1: int}|null
+	 */
+	protected ?array $redirected = null;
+
+	/**
+	 * Capture redirects instead of sending them, and reset the notice and current dates.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		$this->redirected = null;
+		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ), 10, 2 );
+		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'noticed', false );
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * Record a redirect and stop it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $location The URL.
+	 * @param int    $status   The status.
+	 *
+	 * @return bool False, so no header is sent.
+	 */
+	public function capture_redirect( string $location, int $status ): bool {
+		$this->redirected = array( $location, $status );
+
+		return false;
+	}
+
+	/**
+	 * A published series repeating Mondays and Fridays every other week from a Monday in 2026.
+	 *
+	 * Its dates run Nov 30, Dec 4, Dec 14, Dec 18, Dec 28 and so on, at 19:00 UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $ends_on The last date, if any.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series( ?string $ends_on = null ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_name'   => 'biweekly',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2026-11-30',
+					'ends_on'   => $ends_on,
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Visit a date URL of an event, with plain permalinks, and resolve it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $key     The key in the URL.
+	 *
+	 * @return void
+	 */
+	protected function visit( int $post_id, string $key ): void {
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, $key, get_permalink( $post_id ) ) );
+		Date_Pages::get_instance()->resolve();
+	}
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Date_Pages::get_instance();
+
+		$this->assert_hooks(
+			array(
+				array(
+					'type'     => 'action',
+					'name'     => 'init',
+					'priority' => 11,
+					'callback' => array( $instance, 'add_rewrite_rules' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'template_redirect',
+					'priority' => 10,
+					'callback' => array( $instance, 'resolve' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'query_vars',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_query_var' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'post_type_link',
+					'priority' => 10,
+					'callback' => array( $instance, 'link' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'the_content',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_notice' ),
+				),
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * A rule routes each event post type's date URLs, and the key is a query var.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rewrite_rules
+	 * @covers ::add_query_var
+	 *
+	 * @return void
+	 */
+	public function test_routing(): void {
+		global $wp_rewrite;
+
+		register_post_type(
+			'gp_unrouted',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		Date_Pages::get_instance()->add_rewrite_rules();
+
+		$slug  = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->assertArrayHasKey( $slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/?$', $rules );
+		$this->assertStringContainsString( Date_Pages::QUERY_VAR . '=$matches[2]', implode( ' ', $rules ) );
+		$this->assertContains( Date_Pages::QUERY_VAR, Date_Pages::get_instance()->add_query_var( array() ) );
+
+		unregister_post_type( 'gp_unrouted' );
+	}
+
+	/**
+	 * Saved rules without the date rule, as after an update, are deleted so WordPress rebuilds them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rewrite_rules
+	 *
+	 * @return void
+	 */
+	public function test_stale_rules_are_rebuilt(): void {
+		global $wp_rewrite;
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		$instance = Date_Pages::get_instance();
+		$regex    = get_post_type_object( Event::POST_TYPE )->rewrite['slug'] . '/([^/]+)/(\d{8}(?:T\d{6})?)/?$';
+
+		$instance->add_rewrite_rules();
+		$wp_rewrite->flush_rules( false );
+		$instance->add_rewrite_rules();
+
+		$this->assertArrayHasKey( $regex, get_option( 'rewrite_rules' ), 'Saved rules with the date rule stay.' );
+
+		$saved = get_option( 'rewrite_rules' );
+
+		unset( $saved[ $regex ] );
+		update_option( 'rewrite_rules', $saved );
+		$instance->add_rewrite_rules();
+
+		$this->assertFalse( get_option( 'rewrite_rules' ), 'Saved rules without it are deleted.' );
+
+		$this->set_permalink_structure( '' );
+	}
+
+	/**
+	 * Date URLs route behind a permalink front and with path-info permalinks, with and without `with_front`.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rewrite_rules
+	 *
+	 * @return void
+	 */
+	public function test_routing_with_a_front(): void {
+		global $wp_rewrite;
+
+		$event = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+		$cases = array(
+			'/blog/%postname%/'      => array(
+				"/{$event}/talk/20261214T190000/",
+				'/blog/meetup/talk/20261214T190000/',
+			),
+			'/index.php/%postname%/' => array(
+				"/index.php/{$event}/talk/20261214T190000/",
+				'/index.php/meetup/talk/20261214T190000/',
+			),
+		);
+
+		foreach ( $cases as $structure => $paths ) {
+			$this->set_permalink_structure( $structure );
+			register_post_type(
+				'gp_fronted',
+				array(
+					'public'   => true,
+					'rewrite'  => array(
+						'slug'       => 'meetup',
+						'with_front' => true,
+					),
+					'supports' => array( Event::SUPPORT ),
+				)
+			);
+			Date_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
+
+			foreach ( $paths as $path ) {
+				$vars = $this->parse_request( $path );
+
+				$case = $structure . ' ' . $path;
+
+				$this->assertSame( '20261214T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null, $case );
+				$this->assertSame( 'talk', $vars['name'] ?? null, $case );
+			}
+
+			unregister_post_type( 'gp_fronted' );
+		}
+
+		$this->set_permalink_structure( '' );
+	}
+
+	/**
+	 * The query vars WordPress reads from a request path, served as path info when it starts with index.php.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $path The requested path.
+	 *
+	 * @return array<string, mixed> The query vars.
+	 */
+	protected function parse_request( string $path ): array {
+		$server = $_SERVER;
+
+		$_SERVER['REQUEST_URI'] = $path;
+		$_SERVER['PHP_SELF']    = '/index.php';
+
+		if ( str_starts_with( $path, '/index.php/' ) ) {
+			$_SERVER['PATH_INFO'] = substr( $path, strlen( '/index.php' ) );
+		}
+
+		$wp = new WP();
+		$wp->parse_request();
+
+		$_SERVER = $server; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+
+		return $wp->query_vars;
+	}
+
+	/**
+	 * A date's URL is a path segment with pretty permalinks, and a query arg without.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::url
+	 *
+	 * @return void
+	 */
+	public function test_url(): void {
+		$this->assertSame(
+			'https://example.org/event/biweekly/20261214T190000/',
+			Date_Pages::url( 'https://example.org/event/biweekly/', '20261214T190000' )
+		);
+		$this->assertSame(
+			'https://example.org/?gatherpress_event=biweekly&gatherpress_occurrence=20261214T190000',
+			Date_Pages::url( 'https://example.org/?gatherpress_event=biweekly', '20261214T190000' )
+		);
+	}
+
+	/**
+	 * A repeating event's row links to its date, and an event without rules keeps its link.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link
+	 *
+	 * @return void
+	 */
+	public function test_link(): void {
+		$series   = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$instance = Date_Pages::get_instance();
+		$date     = array(
+			'recurrence_id'      => '20261214T190000',
+			'datetime_start'     => '2026-12-14 19:00:00',
+			'datetime_start_gmt' => '2026-12-14 19:00:00',
+			'datetime_end'       => '2026-12-14 20:30:00',
+			'datetime_end_gmt'   => '2026-12-14 20:30:00',
+			'timezone'           => 'UTC',
+		);
+
+		$this->assertSame( 'https://example.org/e/', $instance->link( 'https://example.org/e/', get_post( $series ) ) );
+
+		Current_Occurrence::get_instance()->set( $series, $date );
+		Current_Occurrence::get_instance()->set( $one_off, $date );
+
+		$this->assertSame(
+			'https://example.org/e/20261214T190000/',
+			$instance->link( 'https://example.org/e/', get_post( $series ) )
+		);
+		$this->assertSame(
+			'https://example.org/o/',
+			$instance->link( 'https://example.org/o/', get_post( $one_off ) )
+		);
+	}
+
+	/**
+	 * A password-protected event's links and date URLs don't reveal its dates without the password.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link
+	 * @covers ::resolve
+	 *
+	 * @return void
+	 */
+	public function test_password_protected(): void {
+		$post_id  = $this->series();
+		$instance = Date_Pages::get_instance();
+		$target   = Date_Pages::url( get_permalink( $post_id ), '20261214T190000' );
+
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+		$this->visit( $post_id, '20261214' );
+
+		$this->assertNull( $this->redirected, 'No redirect reveals the time.' );
+		$this->assertEmpty( Current_Occurrence::get_instance()->get( $post_id ), 'No date is shown.' );
+
+		Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => '20261214T190000' ) );
+
+		$this->assertSame(
+			'https://example.org/e/',
+			$instance->link( 'https://example.org/e/', get_post( $post_id ) )
+		);
+
+		add_filter( 'post_password_required', '__return_false' );
+
+		$this->assertSame(
+			'https://example.org/e/20261214T190000/',
+			$instance->link( 'https://example.org/e/', get_post( $post_id ) ),
+			'With the password, the link names the date.'
+		);
+
+		$this->visit( $post_id, '20261214' );
+
+		$this->assertSame( array( $target, 302 ), $this->redirected, 'With the password, the URL resolves.' );
+
+		remove_filter( 'post_password_required', '__return_false' );
+	}
+
+	/**
+	 * A date URL shows that date on the event's page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers ::fields
+	 *
+	 * @return void
+	 */
+	public function test_resolve_shows_the_date(): void {
+		$post_id = $this->series();
+
+		$this->visit( $post_id, '20261218T190000' );
+
+		$this->assertNull( $this->redirected );
+		$this->assertSame(
+			'2026-12-18 19:00:00',
+			Current_Occurrence::get_instance()->get( $post_id )['datetime_start'] ?? null
+		);
+		$this->assertSame( '2026-12-18 19:00:00', ( new Event( $post_id ) )->get_datetime()['datetime_start'] );
+	}
+
+	/**
+	 * A date-only URL, or a key whose time moved, goes to that day's date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers ::send_elsewhere
+	 * @covers ::day_of
+	 * @covers ::first_on
+	 * @covers ::redirect
+	 *
+	 * @return void
+	 */
+	public function test_resolve_same_day(): void {
+		$post_id = $this->series();
+		$target  = Date_Pages::url( get_permalink( $post_id ), '20261214T190000' );
+
+		$this->visit( $post_id, '20261214' );
+		$this->assertSame( array( $target, 302 ), $this->redirected );
+
+		$this->redirected = null;
+		$this->visit( $post_id, '20261214T200000' );
+		$this->assertSame( array( $target, 302 ), $this->redirected );
+	}
+
+	/**
+	 * A date the series no longer has goes to the next date, with the removed key for the notice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::within_dates
+	 * @covers ::next_after
+	 *
+	 * @return void
+	 */
+	public function test_resolve_removed_date(): void {
+		$post_id = $this->series();
+
+		// December 8 is a Tuesday, between the series' dates.
+		$this->visit( $post_id, '20261208T190000' );
+
+		$this->assertSame(
+			array(
+				add_query_arg(
+					Date_Pages::REMOVED_ARG,
+					'20261208T190000',
+					Date_Pages::url( get_permalink( $post_id ), '20261214T190000' )
+				),
+				302,
+			),
+			$this->redirected
+		);
+
+		$ended = $this->series( '2026-12-20' );
+
+		// After the last date: the series page, with the notice.
+		$this->visit( $ended, '20261219T190000' );
+
+		$this->assertSame(
+			array( add_query_arg( Date_Pages::REMOVED_ARG, '20261219T190000', get_permalink( $ended ) ), 302 ),
+			$this->redirected
+		);
+	}
+
+	/**
+	 * A malformed key, or one outside the series' dates, is a 404.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::not_found
+	 * @covers ::day_of
+	 *
+	 * @return void
+	 */
+	public function test_resolve_not_found(): void {
+		$post_id = $this->series();
+
+		foreach ( array( 'soon', '20261332T190000', '20261214T996099', '20200101T190000' ) as $key ) {
+			$this->redirected = null;
+			$this->visit( $post_id, $key );
+
+			$this->assertTrue( is_404(), $key . ' is a 404.' );
+			$this->assertNull( $this->redirected );
+		}
+
+		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->visit( $one_off, '20261214T190000' );
+		$this->assertTrue( is_404(), 'An event without rules has no other dates.' );
+
+		$daily    = $this->series();
+		$tomorrow = gmdate( 'Y-m-d', strtotime( '+1 day' ) );
+
+		$changed = ( new Event( $daily ) )->rules()->change_from(
+			$tomorrow,
+			array(
+				array(
+					'starts_on' => $tomorrow,
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$this->assertTrue( $changed );
+		$this->visit( $daily, '99991299T200000' );
+		$this->assertTrue( is_404(), 'A date past year 9999.' );
+	}
+
+	/**
+	 * A page that isn't an event, or has no key, is left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 *
+	 * @return void
+	 */
+	public function test_resolve_ignores_other_pages(): void {
+		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261214T190000', get_permalink( $page ) ) );
+		Date_Pages::get_instance()->resolve();
+
+		$this->assertFalse( is_404() );
+
+		$this->go_to( get_permalink( $this->series() ) );
+		Date_Pages::get_instance()->resolve();
+
+		$this->assertNull( $this->redirected );
+	}
+
+	/**
+	 * The page a redirect lands on says the bookmarked date is no longer on the schedule, once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_notice
+	 * @covers ::day_of
+	 *
+	 * @return void
+	 */
+	public function test_add_notice(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+
+		update_option( 'date_format', 'F j, Y' );
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261208T190000' ) );
+		$this->visit( $post_id, '20261214T190000' );
+		setup_postdata( get_post( $post_id ) );
+
+		$content = $instance->add_notice( '<p>Body</p>' );
+
+		$this->assertStringContainsString(
+			'December 8, 2026 is no longer on the schedule. This is the next date.',
+			$content
+		);
+		$this->assertStringEndsWith( '<p>Body</p>', $content );
+		$this->assertSame( '<p>Again</p>', $instance->add_notice( '<p>Again</p>' ), 'Once per page.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		$this->go_to( get_permalink( $post_id ) );
+		setup_postdata( get_post( $post_id ) );
+
+		$this->assertStringContainsString(
+			'December 8, 2026 is no longer on the schedule.</p>',
+			$instance->add_notice( '' ),
+			'On the series page, without "next date".'
+		);
+
+		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => 'soon' ) );
+
+		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'Not for a malformed key.' );
+
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261214' ) );
+
+		$this->assertSame(
+			'<p>Body</p>',
+			$instance->add_notice( '<p>Body</p>' ),
+			'Not for a day that still has a date.'
+		);
+
+		// A page that isn't an event gets no notice, whatever its URL says.
+		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261208' ) );
+		$this->go_to( get_permalink( $page ) );
+		setup_postdata( get_post( $page ) );
+
+		$this->assertSame( '<p>Page</p>', $instance->add_notice( '<p>Page</p>' ) );
+
+		wp_reset_postdata();
+	}
+
+	/**
+	 * An occurrence's fields, local and in UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fields
+	 *
+	 * @return void
+	 */
+	public function test_fields(): void {
+		$zone       = new DateTimeZone( 'America/New_York' );
+		$occurrence = new Occurrence(
+			7,
+			'20261214T190000',
+			new DateTimeImmutable( '2026-12-14 19:00:00', $zone ),
+			new DateTimeImmutable( '2026-12-14 20:30:00', $zone )
+		);
+
+		$this->assertSame(
+			array(
+				'recurrence_id'      => '20261214T190000',
+				'datetime_start'     => '2026-12-14 19:00:00',
+				'datetime_start_gmt' => '2026-12-15 00:00:00',
+				'datetime_end'       => '2026-12-14 20:30:00',
+				'datetime_end_gmt'   => '2026-12-15 01:30:00',
+				'timezone'           => 'America/New_York',
+			),
+			Date_Pages::fields( $occurrence )
+		);
+	}
+
+	/**
+	 * The day helpers: no date on a day, and a day outside the series' dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::first_on
+	 * @covers ::within_dates
+	 * @covers ::next_after
+	 * @covers ::first_of
+	 *
+	 * @return void
+	 */
+	public function test_day_helpers(): void {
+		$instance = Date_Pages::get_instance();
+		$event    = new Event( $this->series( '2026-12-20' ) );
+		$utc      = new DateTimeZone( 'UTC' );
+		$tuesday  = new DateTimeImmutable( '2026-12-08', $utc );
+		$friday   = new DateTimeImmutable( '2026-12-18', $utc );
+		$before   = new DateTimeImmutable( '2026-11-01', $utc );
+		$after    = new DateTimeImmutable( '2027-01-01', $utc );
+
+		$this->assertNull( Utility::invoke_hidden_method( $instance, 'first_on', array( $event, $tuesday ) ) );
+		$this->assertSame(
+			'20261218T190000',
+			Utility::invoke_hidden_method( $instance, 'first_on', array( $event, $friday ) )->recurrence_id
+		);
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'within_dates', array( $event, $tuesday ) ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'within_dates', array( $event, $before ) ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'within_dates', array( $event, $after ) ) );
+		$this->assertSame(
+			'20261214T190000',
+			Utility::invoke_hidden_method( $instance, 'next_after', array( $event, $tuesday ) )->recurrence_id
+		);
+		$this->assertNull( Utility::invoke_hidden_method( $instance, 'next_after', array( $event, $friday ) ) );
+		$this->assertNull(
+			Utility::invoke_hidden_method( $instance, 'first_of', array( $event->rules()->all()[0], null, 0 ) )
+		);
+	}
+
+	/**
+	 * Removed dates redirect by start, in the rule's timezone, across every rule and the gaps between them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::first_on
+	 * @covers ::next_after
+	 * @covers ::first_of
+	 * @covers ::within_dates
+	 *
+	 * @return void
+	 */
+	public function test_day_helpers_across_rules(): void {
+		$instance = Date_Pages::get_instance();
+		$utc      = new DateTimeZone( 'UTC' );
+		$day      = static fn( string $date ): DateTimeImmutable => new DateTimeImmutable( $date, $utc );
+		$next     = static fn( Event $event, string $date ): ?string => Utility::invoke_hidden_method(
+			$instance,
+			'next_after',
+			array( $event, $day( $date ) )
+		)?->recurrence_id;
+
+		// Mondays, then Fridays from December 4: the earlier of the two wins either way round.
+		$both = $this->event_with(
+			array(
+				$this->rule( '2026-11-30', 'FREQ=WEEKLY;BYDAY=MO' ),
+				$this->rule( '2026-12-04', 'FREQ=WEEKLY;BYDAY=FR' ),
+			)
+		);
+
+		$this->assertSame( '20261211T190000', $next( $both, '2026-12-08' ), 'The second rule is sooner.' );
+		$this->assertSame( '20261214T190000', $next( $both, '2026-12-12' ), 'The first rule is sooner.' );
+
+		// A gap between rules is within the series, and redirects to the next rule.
+		$gap = $this->event_with(
+			array(
+				$this->rule( '2026-11-30', 'FREQ=WEEKLY;BYDAY=MO', array( 'ends_on' => '2026-12-07' ) ),
+				$this->rule( '2026-12-14', 'FREQ=WEEKLY;BYDAY=MO', array( 'ends_on' => '2026-12-28' ) ),
+			)
+		);
+
+		$within = static fn( string $date ): bool => Utility::invoke_hidden_method(
+			$instance,
+			'within_dates',
+			array( $gap, $day( $date ) )
+		);
+
+		$this->assertTrue( $within( '2026-12-08' ) );
+		$this->assertFalse( $within( '2027-01-04' ) );
+		$this->assertSame( '20261214T190000', $next( $gap, '2026-12-08' ) );
+
+		// Five-day dates overlap the day searched; the next one to start is picked, not one still running.
+		$long = $this->event_with(
+			array( $this->rule( '2026-11-30', 'FREQ=WEEKLY;BYDAY=MO,FR', array( 'duration' => 5 * 1440 ) ) )
+		);
+
+		$this->assertSame( '20261204T190000', $next( $long, '2026-12-02' ) );
+
+		// The local day in a timezone far ahead of UTC.
+		$east = $this->event_with(
+			array(
+				$this->rule(
+					'2026-11-30',
+					'FREQ=WEEKLY;BYDAY=MO',
+					array(
+						'times'    => array( '01:00' ),
+						'timezone' => 'Pacific/Kiritimati',
+					)
+				),
+			)
+		);
+
+		$this->assertSame( '20261214T010000', $next( $east, '2026-12-08' ) );
+
+		// Many long dates overlapping a day don't crowd out the one that starts on it.
+		$crowded = $this->event_with(
+			array(
+				$this->rule(
+					'2026-01-01',
+					'FREQ=DAILY',
+					array(
+						'times'    => array( '09:00', '13:00', '19:00' ),
+						'duration' => 366 * 1440,
+					)
+				),
+			)
+		);
+		$found   = Utility::invoke_hidden_method( $instance, 'first_on', array( $crowded, $day( '2026-12-14' ) ) );
+
+		$this->assertSame( '20261214T090000', $found?->recurrence_id );
+	}
+
+	/**
+	 * A repeating event with the given rule rows, published.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $rows The rule rows.
+	 *
+	 * @return Event The event.
+	 */
+	protected function event_with( array $rows ): Event {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( $rows );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return new Event( $post_id );
+	}
+
+	/**
+	 * A rule row at 19:00 UTC for 90 minutes.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $starts_on The first date.
+	 * @param string               $rrule     The pattern.
+	 * @param array<string, mixed> $changes   Fields to change.
+	 *
+	 * @return array<string, mixed> The row.
+	 */
+	protected function rule( string $starts_on, string $rrule, array $changes = array() ): array {
+		return array_merge(
+			array(
+				'starts_on' => $starts_on,
+				'ends_on'   => null,
+				'rrule'     => $rrule,
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 90,
+			),
+			$changes
+		);
+	}
+}

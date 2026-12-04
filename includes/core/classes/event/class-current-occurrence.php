@@ -124,7 +124,7 @@ final class Current_Occurrence {
 	}
 
 	/**
-	 * An event's current date: one set directly, or the loop row's when the global post is that event.
+	 * An event's current date: the loop row's when the global post is that event, or one set directly.
 	 *
 	 * @since TBD
 	 *
@@ -136,7 +136,8 @@ final class Current_Occurrence {
 		$post = $GLOBALS['post'] ?? null;
 		$row  = $post instanceof WP_Post && $post_id === $post->ID ? self::from_post( $post ) : null;
 
-		return $this->current[ $post_id ] ?? $row;
+		// A loop row names its own date, so a nested loop on a date page shows each row's.
+		return $row ?? $this->current[ $post_id ] ?? null;
 	}
 
 	/**
