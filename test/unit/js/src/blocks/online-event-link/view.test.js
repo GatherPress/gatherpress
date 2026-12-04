@@ -126,6 +126,8 @@ describe( 'online-event-link buildLinkText', () => {
 	/**
 	 * Serializes what `buildLinkText()` returns.
 	 *
+	 * @since TBD
+	 *
 	 * @param {string} html The saved link text.
 	 *
 	 * @return {string} The built link text as HTML.
