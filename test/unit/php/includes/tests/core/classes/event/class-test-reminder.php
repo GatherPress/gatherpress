@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -643,5 +644,159 @@ class Test_Reminder extends Base {
 		$this->run_mail_jobs();
 
 		$this->assertSame( array(), $this->sent );
+	}
+
+	/**
+	 * A repeating event every day at one time, from yesterday, with RSVPs kept per date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $hours_ahead Hours from now to the time of day it repeats at.
+	 *
+	 * @return int The event post ID.
+	 */
+	private function create_daily_event( int $hours_ahead ): int {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_title'  => 'Daily standup',
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ),
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( gmdate( 'H:i', time() + $hours_ahead * HOUR_IN_SECONDS ) ),
+					'timezone'  => 'UTC',
+					'duration'  => 30,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * The sweep reminds each date of a repeating event, to that date's attendees, once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep
+	 * @covers ::sweep_repeating
+	 * @covers ::queue_date_reminder
+	 *
+	 * @return void
+	 */
+	public function test_sweep_reminds_each_date_of_a_repeating_event(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$soon    = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$later   = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) ),
+			new \DateTimeImmutable( '@' . ( time() + 3 * DAY_IN_SECONDS ) )
+		)[0];
+
+		( new Rsvp( $post_id, $soon->recurrence_id ) )->save( 'soon@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, $later->recurrence_id ) )->save( 'later@example.test', 'attending', 0, 0 );
+
+		Reminder::get_instance()->sweep();
+		$this->run_mail_jobs();
+
+		$body = $this->sent[0][2];
+
+		$this->assertSame( array( 'soon@example.test' ), array_column( $this->sent, 0 ), 'Only that date.' );
+		$this->assertStringContainsString( $soon->start->format( 'F j, Y' ), $body, 'Showing that date.' );
+		$this->assertStringContainsString( $soon->recurrence_id, $body, "Linking to that date's page." );
+
+		Reminder::get_instance()->sweep();
+		$this->run_mail_jobs();
+
+		$this->assertCount( 1, $this->sent, 'The next sweep sends nothing more for that date.' );
+		$this->assertSame( array(), get_post_meta( $post_id, Reminder::SENT_META_KEY, false ), 'Not as a one-off.' );
+	}
+
+	/**
+	 * A date's reminder skips what isn't due, and the record keeps only dates still to come.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 *
+	 * @return void
+	 */
+	public function test_queue_date_reminder(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$date    = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+
+		update_post_meta(
+			$post_id,
+			Reminder::SENT_DATES_META_KEY,
+			array( '20000101T090000' => array( 'day_before' => '2000-01-01 09:00:00' ) )
+		);
+
+		$this->disable_reminders();
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		$sent = get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true );
+
+		$this->assertArrayNotHasKey( $date->recurrence_id, $sent, 'Off.' );
+
+		$this->enable_reminders();
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertSame(
+			array( $date->recurrence_id ),
+			array_keys( get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ) ),
+			'Recorded, with the date already past dropped.'
+		);
+	}
+
+	/**
+	 * A date's reminder that couldn't be queued isn't recorded, so the next sweep tries again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 *
+	 * @return void
+	 */
+	public function test_queue_date_reminder_does_not_mark_a_failed_enqueue(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$date    = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$sent    = static fn(): array => (array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true );
+
+		add_filter( 'schedule_event', '__return_false' );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		remove_filter( 'schedule_event', '__return_false' );
+
+		$this->assertArrayNotHasKey( $date->recurrence_id, $sent(), 'Not queued, not recorded.' );
+
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertArrayHasKey( $date->recurrence_id, $sent(), 'Queued on the next try.' );
 	}
 }

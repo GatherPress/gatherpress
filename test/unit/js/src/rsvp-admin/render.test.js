@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 /**
@@ -10,6 +10,22 @@ import '@testing-library/jest-dom';
  */
 import Filters from '@src/rsvp-admin/filters';
 import ResponseFilter from '@src/rsvp-admin/response-filter';
+
+// The event picker has its own tests; here it only has to report a choice.
+jest.mock( '@src/components/EventSelect', () => ( {
+	__esModule: true,
+	default: ( { label, value, onChange } ) => (
+		<select
+			aria-label={ label }
+			value={ value ?? '' }
+			onChange={ ( event ) => onChange( Number( event.target.value ) || null ) }
+		>
+			<option value="">All events</option>
+			<option value="11">Weekly meetup</option>
+			<option value="12">Another event</option>
+		</select>
+	),
+} ) );
 
 const STATUSES = [
 	{ value: 'attending', label: 'Attending' },
@@ -187,7 +203,7 @@ describe( 'Filters', () => {
 
 		expect( select ).toHaveValue( '' );
 		expect(
-			screen.getAllByRole( 'option' ).map( ( option ) => option.textContent ),
+			within( select ).getAllByRole( 'option' ).map( ( option ) => option.textContent ),
 		).toEqual( [ 'All check-ins', 'Checked in', 'No-show', 'Not recorded' ] );
 	} );
 
@@ -203,6 +219,57 @@ describe( 'Filters', () => {
 		expect( select ).toHaveValue( 'not-recorded' );
 
 		await pressFilter();
+	} );
+
+	it( 'offers the filtered repeating event\'s dates', async () => {
+		const dates = [
+			{ value: '20990105T190000', label: 'January 5, 2099 7:00 pm' },
+			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
+		];
+
+		await renderSettled(
+			<Filters { ...defaults } initialPostId={ 11 } dates={ dates } initialRecurrenceId="20990112T190000" />,
+		);
+
+		const select = screen.getByLabelText( 'Filter by date' );
+
+		expect( select ).toHaveValue( '20990112T190000' );
+		expect( within( select ).getAllByRole( 'option' ).map( ( option ) => option.textContent ) ).toEqual( [
+			'All dates',
+			'January 5, 2099 7:00 pm',
+			'January 12, 2099 7:00 pm',
+		] );
+
+		await act( async () => {
+			fireEvent.change( select, { target: { value: '20990105T190000' } } );
+		} );
+
+		expect( select ).toHaveValue( '20990105T190000' );
+
+		await pressFilter();
+	} );
+
+	it( 'hides the dates once another event is chosen', async () => {
+		const dates = [
+			{ value: '20990105T190000', label: 'January 5, 2099 7:00 pm' },
+			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
+		];
+
+		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } dates={ dates } /> );
+
+		expect( screen.getByLabelText( 'Filter by date' ) ).toBeInTheDocument();
+
+		await act( async () => {
+			fireEvent.change( screen.getByLabelText( 'Filter by event' ), { target: { value: '12' } } );
+		} );
+
+		expect( screen.queryByLabelText( 'Filter by date' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'offers no dates for an event that isn\'t kept per date', async () => {
+		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } /> );
+
+		expect( screen.queryByLabelText( 'Filter by date' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'reflects an event carried in from the request', async () => {

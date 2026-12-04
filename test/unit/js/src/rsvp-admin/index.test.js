@@ -26,12 +26,15 @@ const MOUNTS = {
 		selected: 'attending',
 		checkInStates: CHECK_IN_STATES,
 		checkIn: 'no-show',
+		dates: JSON.stringify( [ { value: '20990112T190000', label: 'January 12, 2099' } ] ),
+		recurrenceId: '20990112T190000',
 	},
 	bare: {},
 	malformed: {
 		postTypes: 'gatherpress_event',
 		statuses: '{"attending"',
 		checkInStates: '[{"value"',
+		dates: '[{"value"',
 	},
 };
 
@@ -98,6 +101,11 @@ describe( 'rsvp-admin entry point', () => {
 		expect(
 			within( nodes.malformed ).getByLabelText( 'Filter by event' ),
 		).toBeInTheDocument();
+	} );
+
+	it( 'selects the date carried in from the request, and offers none when the dates are malformed', () => {
+		expect( within( nodes.full ).getByLabelText( 'Filter by date' ) ).toHaveValue( '20990112T190000' );
+		expect( within( nodes.malformed ).queryByLabelText( 'Filter by date' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'selects the check-in state carried in from the request', () => {

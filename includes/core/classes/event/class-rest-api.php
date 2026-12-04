@@ -254,6 +254,7 @@ final class Rest_Api {
 	 * This method sets up the REST route for sending emails related to an event.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -280,22 +281,23 @@ final class Rest_Api {
 						|| self::can_email_all_users( (string) get_post_type( $post_id ) );
 				},
 				'args'                => array(
-					'post_id' => array(
+					'post_id'       => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
-					'message' => array(
+					'message'       => array(
 						'required'          => false,
 						'sanitize_callback' => 'sanitize_textarea_field',
 					),
-					'subject' => array(
+					'subject'       => array(
 						'required'          => false,
 						'sanitize_callback' => 'sanitize_text_field',
 					),
-					'send'    => array(
+					'send'          => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'send' ),
 					),
+					'recurrence_id' => self::recurrence_id_arg(),
 				),
 			),
 		);
@@ -675,6 +677,7 @@ final class Rest_Api {
 	 * If the user doesn't have the required capability, the method returns a response with 'success' set to false.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Sends to one date of a repeating event, or every date without one.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -688,7 +691,9 @@ final class Rest_Api {
 				intval( $params['post_id'] ),
 				$params['send'],
 				$params['message'] ?? '',
-				$params['subject'] ?? ''
+				$params['subject'] ?? '',
+				// Without a date, a repeating event's email goes to every date's RSVPs.
+				$params['recurrence_id'] ?? null
 			),
 		);
 

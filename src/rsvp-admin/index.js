@@ -33,6 +33,8 @@ function mountFilters() {
 				selected = '',
 				checkInStates = '[]',
 				checkIn = '',
+				dates = '[]',
+				recurrenceId = '',
 			} = root.dataset;
 
 			let parsedStatuses = [];
@@ -51,6 +53,14 @@ function mountFilters() {
 				// Malformed payload: the check-in filter offers only "All".
 			}
 
+			let parsedDates = [];
+
+			try {
+				parsedDates = JSON.parse( dates );
+			} catch {
+				// Malformed payload: no date filter.
+			}
+
 			createRoot( root ).render(
 				<Filters
 					postTypes={ postTypes ? postTypes.split( ',' ) : [] }
@@ -60,6 +70,8 @@ function mountFilters() {
 					initialResponses={ selected ? selected.split( ',' ) : [] }
 					checkInStates={ parsedCheckInStates }
 					initialCheckIn={ checkIn }
+					dates={ parsedDates }
+					initialRecurrenceId={ recurrenceId }
 				/>,
 			);
 		} );

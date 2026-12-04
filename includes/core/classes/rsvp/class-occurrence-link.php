@@ -276,6 +276,37 @@ final class Occurrence_Link {
 	}
 
 	/**
+	 * Run a callback with a date as the one its event shows, then put back what was shown before.
+	 *
+	 * For work outside a page request that reads the event's date or link,
+	 * such as composing a queued email about one date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event post ID.
+	 * @param string|null $recurrence_id The date, or null to run the callback as is.
+	 * @param callable    $callback      The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	public function with_date( int $post_id, ?string $recurrence_id, callable $callback ): mixed {
+		$occurrence = null === $recurrence_id ? null : ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		if ( null === $occurrence ) {
+			return $callback();
+		}
+
+		$current  = Current_Occurrence::get_instance();
+		$previous = $current->replace( $post_id, Date_Pages::fields( $occurrence ) );
+
+		try {
+			return $callback();
+		} finally {
+			$current->replace( $post_id, $previous );
+		}
+	}
+
+	/**
 	 * Whether an event has a date.
 	 *
 	 * @since TBD
@@ -518,6 +549,47 @@ final class Occurrence_Link {
 		);
 
 		return array_values( array_unique( array_filter( array( $this->first_date( $post_id ), ...$linked ) ) ) );
+	}
+
+	/**
+	 * A date of an event, as people read it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return string The date and time in the site's formats, or the ID for a date the event no longer has.
+	 */
+	public function date_label( int $post_id, string $recurrence_id ): string {
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		if ( null === $occurrence ) {
+			return $recurrence_id;
+		}
+
+		$format = trim( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) );
+
+		return (string) wp_date( $format, $occurrence->start->getTimestamp(), $occurrence->start->getTimezone() );
+	}
+
+	/**
+	 * The dates of an event that have RSVPs, as options to choose from.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int, array{value: string, label: string}> The options, or none for an event not kept per date.
+	 */
+	public function date_options( int $post_id ): array {
+		return array_map(
+			fn( string $date ): array => array(
+				'value' => $date,
+				'label' => $this->date_label( $post_id, $date ),
+			),
+			$this->dates_with_rsvps( $post_id )
+		);
 	}
 
 	/**

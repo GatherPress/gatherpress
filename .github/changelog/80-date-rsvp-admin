@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Reminders, waiting-list and confirmation emails for a repeating event are per date, and the RSVPs screen shows and filters by each RSVP's date.
