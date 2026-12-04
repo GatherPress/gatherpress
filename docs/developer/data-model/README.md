@@ -263,6 +263,8 @@ Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": nul
 - A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
 - A scheduled change is kept through an edit to the current pattern, whether `scheduled` is left out or sent back as read. Only `null` removes it.
 - An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
+- A date stays the same occurrence when a schedule change gives it a new date or time. After each change to a published series, dates both schedules have keep their IDs, and each date only the old schedule had carries over, in order, to the next date only the new schedule has. The old ID becomes an alias of the new one in `gatherpress_date_aliases` post meta, kept one step from the current ID, and `gatherpress_event_dates_carried` fires with the mapping. RSVPs move with their occurrence. When the new schedule has fewer dates, the old ones past its end carry nowhere and become removed dates. `Event\Date_Aliases` does this on `gatherpress_event_rules_written`, which fires after every rules write.
+- Rules in different timezones whose dates overlap are refused, as described above. A schedule change ends one rule before the next starts, so it can still move a series to a new timezone.
 - Two saves at once write in turn, holding a lock on the event's rules, and the later one wins. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
 - A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
 - Once a published series' first date has started, its saved dates always stay on that date. A request that sends new dates (`meta.gatherpress_datetime`) can't move them, so change the schedule instead.
@@ -274,7 +276,7 @@ Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta
 
 ### A page for each date
 
-Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date, through `Event\Current_Occurrence`, and its canonical is the date's URL. A loop row's own date still wins over the page's, so a Query Loop of the same series on a date page shows each row's date. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link.
+Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date, through `Event\Current_Occurrence`, and its canonical is the date's URL. A loop row's own date still wins over the page's, so a Query Loop of the same series on a date page shows each row's date. A bookmarked date a schedule change carried over redirects, with a 302, to the same occurrence's new page, and RSVP requests naming an old ID act on the occurrence it became. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link.
 
 - `/event/<slug>/<Ymd>/` goes to that day's date with a 302, and so does a full ID whose time moved on the same day. Not a 301, since browsers keep those and a time change can be undone.
 - An ID the series no longer has, within its dates, goes to the next date with a 302, or to the series page when no date follows. The `gatherpress_removed` arg makes the page say the bookmarked date is no longer on the schedule.
@@ -288,6 +290,10 @@ Nothing is stored for this, so the notice can't say when or why a date was remov
 
 - The Event Date block shows it under the date by default. Setting its `showRepeat` attribute to `false` hides it.
 - The admin event list marks a repeating event "Repeating" after its title, shows the sentence under its date, and has a Repeating view beside Upcoming and Past. The view is the `gatherpress_repeating` query var, and lists events with rules, including a series that has stopped repeating.
+
+## RSVP dates
+
+`{prefix}gatherpress_occurrence_comments` links an RSVP to the date of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first date. A new RSVP whose row can't be written is deleted and reported as not saved, rather than kept on the first date, and an RSVP form posting a date the event no longer has is refused. Each site creates the table on its first request. See [RSVPs per date of a repeating event](../rsvp/README.md#rsvps-per-date-of-a-repeating-event).
 
 ## REST endpoints
 

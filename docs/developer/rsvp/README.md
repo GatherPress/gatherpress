@@ -59,6 +59,19 @@ effect for unrelated comment lists on the same site, and it has no coupling to
 GatherPress's class names or singleton accessors, so it survives internal
 refactors without code changes on the integration side.
 
+## RSVPs per date of a repeating event
+
+An RSVP to a repeating event is for one of its dates, so someone can attend one date and not another. It stays a comment on the event: a row in `{prefix}gatherpress_occurrence_comments` names its date, keyed by the comment ID with the event's ID and the date's recurrence ID (`Ymd\THis`, or `Ymd` all day). `Rsvp\Occurrence_Link` owns the table.
+
+- **Which events.** Only an event whose post type declares both `gatherpress-rsvp` and `gatherpress-event-date`, and that has repeat rules. Every other event works as before and gets no rows.
+- **RSVPs without a row** belong to the event's first date, so RSVPs made before an event started repeating need no migration.
+- **Which date.** `new Rsvp( $post_id, $recurrence_id )` reads and writes that date's RSVPs. Without a date it uses the one the event shows: a date page's or a list row's, or else its first date. `Rsvp::recurrence_id()` says which. Counts, capacity, the waiting list and the cached responses are each date's.
+- **Querying.** Add `gatherpress_recurrence_id` to an RSVP query on one event (`post_id`) to narrow it to that date. Without it, a query returns every date's RSVPs.
+- **REST and forms.** The `rsvp`, `rsvp-form`, `rsvp-status-html` and `rsvp-responses` endpoints, and the RSVP form posted through `wp-comments-post.php`, take a `recurrence_id`. A date the event doesn't have is refused. The RSVP blocks carry the date they show as `recurrenceId` in their interactivity context and as a hidden field in their forms.
+- **Integrations.** A new RSVP's row is written straight after its comment, before its status term, so a `set_object_terms` callback can read the date with `Occurrence_Link::date_of( $comment_id )`.
+
+The table has the same name and schema as the one the Recurring Events plugin on events.wordpress.org uses, so the rows it has already written carry over. Removing RSVPs on uninstall deletes only the rows of comments that are gone, and drops the table once it's empty.
+
 ## RSVP providers (identity sources)
 
 Since 0.35.0 an RSVP response is attributed to a **provider**, the source of the responder's identity. GatherPress ships two: `user` (a logged-in WordPress account) and `email` (an address supplied through the open RSVP form). Companion plugins can add their own (a membership system, an external ticketing platform, an SSO directory), so responses from those sources are stored, displayed, and de-duplicated alongside the built-in ones.

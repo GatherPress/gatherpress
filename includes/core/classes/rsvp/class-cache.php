@@ -47,34 +47,40 @@ final class Cache {
 	 * site, and is transparently served from a persistent object cache
 	 * (Redis / Memcached) when one is enabled.
 	 *
-	 * @since 0.35.0
+	 * One transient holds an event's entries by date, so deleting it clears
+	 * every date of a repeating event at once.
 	 *
-	 * @param int $post_id The WordPress post ID of the event.
+	 * @since 0.35.0
+	 * @since TBD    Takes the date of a repeating event.
+	 *
+	 * @param int    $post_id       The WordPress post ID of the event.
+	 * @param string $recurrence_id The date's recurrence ID, or empty for an event not kept per date.
 	 *
 	 * @return array<string, mixed>|null The cached RSVP data, or null when no valid cache exists.
 	 */
-	public static function get( int $post_id ): ?array {
-		$value = get_transient( self::cache_key( $post_id ) );
+	public static function get( int $post_id, string $recurrence_id = '' ): ?array {
+		$value = self::entries( $post_id )[ $recurrence_id ] ?? null;
 
-		if ( empty( $value ) || ! is_array( $value ) ) {
-			return null;
-		}
-
-		return $value;
+		return ( empty( $value ) || ! is_array( $value ) ) ? null : $value;
 	}
 
 	/**
 	 * Set a GatherPress RSVP cache.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
-	 * @param int   $post_id The WordPress post ID of the event.
-	 * @param mixed $value   The cache value to set.
+	 * @param int    $post_id       The WordPress post ID of the event.
+	 * @param mixed  $value         The cache value to set.
+	 * @param string $recurrence_id The date's recurrence ID, or empty for an event not kept per date.
 	 *
 	 * @return void
 	 */
-	public static function set( int $post_id, $value ): void {
-		set_transient( self::cache_key( $post_id ), $value, self::CACHE_EXPIRATION );
+	public static function set( int $post_id, $value, string $recurrence_id = '' ): void {
+		$entries                   = self::entries( $post_id );
+		$entries[ $recurrence_id ] = $value;
+
+		set_transient( self::cache_key( $post_id ), $entries, self::CACHE_EXPIRATION );
 	}
 
 	/**
@@ -88,6 +94,23 @@ final class Cache {
 	 */
 	public static function delete( int $post_id ): void {
 		delete_transient( self::cache_key( $post_id ) );
+	}
+
+	/**
+	 * An event's cached entries, by date.
+	 *
+	 * A value stored before entries were kept by date reads as none.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The WordPress post ID of the event.
+	 *
+	 * @return array<string, mixed> The entries.
+	 */
+	private static function entries( int $post_id ): array {
+		$entries = get_transient( self::cache_key( $post_id ) );
+
+		return is_array( $entries ) ? $entries : array();
 	}
 
 	/**

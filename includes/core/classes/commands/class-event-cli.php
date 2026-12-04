@@ -15,6 +15,7 @@ namespace GatherPress\Core\Commands;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use WP_CLI;
 
 /**
@@ -57,6 +58,9 @@ final class Event_Cli extends WP_CLI {
 	 * default: 0
 	 * ---
 	 *
+	 * [--date=<recurrence_id>]
+	 * : The date of a repeating event, as its recurrence ID, such as 20261207T190000. Defaults to its first date.
+	 *
 	 * [--anonymous=<anonymous>]
 	 * : Whether to hide the attendee's identity from the public response list.
 	 * ---
@@ -72,11 +76,16 @@ final class Event_Cli extends WP_CLI {
 	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --status="not_attending"
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "not_attending" for User ID "1".
 	 *
+	 *    # RSVP to one date of a repeating event.
+	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --date=20261207T190000
+	 *    Success: The RSVP status for Event ID "525" has been successfully set to "attending" for User ID "1".
+	 *
 	 *    # RSVP with two guests, anonymously.
 	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --guests=2 --anonymous=1
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "attending" for User ID "1".
 	 *
 	 * @since 0.29.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @param string[]                   $args       Positional arguments for the script.
 	 * @param array<string, string|bool> $assoc_args Associative arguments for the script.
@@ -91,6 +100,7 @@ final class Event_Cli extends WP_CLI {
 		$guests    = ! empty( $assoc_args['guests'] ) ? (int) $assoc_args['guests'] : 0;
 		$anonymous = ! empty( $assoc_args['anonymous'] ) ? (int) $assoc_args['anonymous'] : 0;
 		$status    = ! empty( $assoc_args['status'] ) ? (string) $assoc_args['status'] : 'attending';
+		$date      = ! empty( $assoc_args['date'] ) ? (string) $assoc_args['date'] : null;
 
 		// The error message names this support, so gate on it rather than on event dates.
 		if ( ! post_type_supports( (string) get_post_type( $event_id ), Rsvp::SUPPORT ) ) {
@@ -105,7 +115,22 @@ final class Event_Cli extends WP_CLI {
 			return; // @phpstan-ignore deadCode.unreachable
 		}
 
-		$response = ( new Rsvp( $event_id ) )->save( $user_id, $status, $anonymous, $guests );
+		$link = Occurrence_Link::get_instance();
+
+		if ( null !== $date && ! ( $link->applies_to( $event_id ) && $link->has_date( $event_id, $date ) ) ) {
+			self::error(
+				sprintf(
+					/* translators: %1$d: event ID, %2$s: recurrence ID. */
+					__( 'Event ID "%1$d" has no date "%2$s".', 'gatherpress' ),
+					$event_id,
+					$date
+				)
+			);
+
+			return; // @phpstan-ignore deadCode.unreachable
+		}
+
+		$response = ( new Rsvp( $event_id, $date ) )->save( $user_id, $status, $anonymous, $guests );
 
 		self::success(
 			sprintf(

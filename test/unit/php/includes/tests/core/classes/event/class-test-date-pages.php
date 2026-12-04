@@ -863,4 +863,39 @@ class Test_Date_Pages extends Base {
 			$changes
 		);
 	}
+
+	/**
+	 * A bookmarked date that a schedule change carried over goes to the same occurrence's new page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 *
+	 * @return void
+	 */
+	public function test_resolve_carried_date(): void {
+		$post_id = $this->series();
+
+		// Mondays and Fridays move to Tuesdays and Saturdays from December 14.
+		( new Event( $post_id ) )->rules()->change_from(
+			'2026-12-14',
+			array(
+				array(
+					'starts_on' => '2026-12-15',
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SA',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		// Friday the 18th is the same occurrence as Saturday the 19th now, not a removed date.
+		$this->visit( $post_id, '20261218T190000' );
+
+		$this->assertSame(
+			array( Date_Pages::url( get_permalink( $post_id ), '20261219T190000' ), 302 ),
+			$this->redirected
+		);
+	}
 }

@@ -83,6 +83,17 @@ describe( 'rsvp-template renderBlocks', () => {
 		expect( body.status ).toBe( 'attending' );
 	} );
 
+	it( 'asks for the date of a repeating event its context names', async () => {
+		getContext.mockReturnValue( { postId: 7, recurrenceId: '20990112T190000' } );
+
+		callbacks.renderBlocks();
+		await Promise.resolve();
+
+		const body = JSON.parse( global.fetch.mock.calls[ 0 ][ 1 ].body );
+
+		expect( body.recurrence_id ).toBe( '20990112T190000' );
+	} );
+
 	it( 'renders before another RSVP block has registered state.posts', async () => {
 		store( 'gatherpress' ).state.posts = ownState.posts;
 

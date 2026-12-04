@@ -24,6 +24,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Comment;
@@ -184,6 +185,7 @@ final class Rsvp_Form {
 	 *
 	 * @since 0.33.0
 	 * @since 0.37.0 Names the form.
+	 * @since TBD    Carries the date of a repeating event.
 	 *
 	 * @param string               $block_content The original block content.
 	 * @param array<string, mixed> $block         The block instance array, used to determine the event.
@@ -227,6 +229,7 @@ final class Rsvp_Form {
 			'<input type="hidden" name="' . esc_attr( Rsvp::COMMENT_TYPE ) . '" value="1">' .
 			'<input type="hidden" name="gatherpress_rsvp_form_id" value="' . esc_attr( $unique_form_id ) . '">' .
 			'<input type="hidden" name="gatherpress_form_schema_id" value="' . esc_attr( $schema_form_id ) . '">' .
+			$this->date_field( $post_id ) .
 			// Names the form's page for wp_get_referer(), which a Referer
 			// header cut to the origin by the Referrer-Policy cannot.
 			wp_referer_field( false );
@@ -263,7 +266,8 @@ final class Rsvp_Form {
 		$tag->set_attribute( 'data-wp-interactive', 'gatherpress' );
 		$tag->set_attribute( 'data-wp-init', 'callbacks.initRsvpForm' );
 		$tag->set_attribute( 'data-wp-on--submit', 'actions.handleRsvpFormSubmit' );
-		$tag->set_attribute( 'data-wp-context', wp_json_encode( array( 'postId' => $post_id ) ) );
+		$context = Occurrence_Link::get_instance()->context( $post_id );
+		$tag->set_attribute( 'data-wp-context', wp_json_encode( $context ) );
 
 		// The form's error reporting runs in an Interactivity module, which
 		// cannot import @wordpress/i18n, so the fallback message is rendered
@@ -1357,5 +1361,22 @@ final class Rsvp_Form {
 		}
 
 		return $tag->get_updated_html();
+	}
+
+	/**
+	 * The hidden input naming the date of a repeating event the form RSVPs for.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return string The input, or an empty string for an event whose RSVPs aren't kept per date.
+	 */
+	private function date_field( int $post_id ): string {
+		$date = Occurrence_Link::get_instance()->resolve( $post_id );
+
+		return null === $date
+			? ''
+			: sprintf( '<input type="hidden" name="recurrence_id" value="%s">', esc_attr( $date ) );
 	}
 }
