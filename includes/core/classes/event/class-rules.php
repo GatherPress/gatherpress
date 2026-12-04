@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Utility;
 use WP_Error;
 
@@ -124,14 +125,33 @@ final class Rules {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<int, mixed> $rows The new rules, as meta rows. An empty list removes every rule.
+	 * @param array<int, mixed> $rows           The new rules, as meta rows. An empty list removes every rule.
+	 * @param bool              $before_publish Whether the caller decided before the event was published in
+	 *                                          the same request, such as a REST save that publishes it, so its
+	 *                                          new status doesn't count as already published.
 	 *
 	 * @return bool|WP_Error True once saved, or why the rules were refused.
 	 */
-	public function replace( array $rows ): bool|WP_Error {
-		$rows = $this->prepare( $rows, wp_generate_uuid4() );
+	public function replace( array $rows, bool $before_publish = false ): bool|WP_Error {
+		return $this->locked( fn(): bool|WP_Error => $this->replace_rows( $rows, $before_publish ) );
+	}
 
-		if ( ! is_wp_error( $rows ) && $this->is_published() && $this->event->has_event_started() ) {
+	/**
+	 * Replace all of the event's rules, holding the event's rules lock.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed> $rows           The new rules, as meta rows.
+	 * @param bool              $before_publish Whether the caller decided before the event was published.
+	 *
+	 * @return bool|WP_Error True once saved, or why the rules were refused.
+	 */
+	protected function replace_rows( array $rows, bool $before_publish ): bool|WP_Error {
+		$rows    = $this->prepare( $rows, wp_generate_uuid4() );
+		$started = ! $before_publish && $this->is_published()
+			&& ( $this->event->has_event_started() || $this->has_past_rules() );
+
+		if ( ! is_wp_error( $rows ) && $started ) {
 			$rows = new WP_Error(
 				'gatherpress_rules_past_dates',
 				__( 'This event has dates in the past. Change its schedule from a future date instead.', 'gatherpress' )
@@ -161,6 +181,20 @@ final class Rules {
 	 * @return bool|WP_Error True once saved, or why the change was refused.
 	 */
 	public function change_from( string $date, array $rows ): bool|WP_Error {
+		return $this->locked( fn(): bool|WP_Error => $this->change_rows( $date, $rows ) );
+	}
+
+	/**
+	 * Change the event's schedule from a date on, holding the event's rules lock.
+	 *
+	 * @since TBD
+	 *
+	 * @param string            $date The first local date of the new schedule, as `Y-m-d`.
+	 * @param array<int, mixed> $rows The new rules, as meta rows.
+	 *
+	 * @return bool|WP_Error True once saved, or why the change was refused.
+	 */
+	protected function change_rows( string $date, array $rows ): bool|WP_Error {
 		$from = self::parse_date( $date );
 
 		if ( ! $from ) {
@@ -172,9 +206,6 @@ final class Rules {
 
 		$change_id = wp_generate_uuid4();
 		$rows      = $this->prepare( $rows, $change_id, $from );
-
-		// Read the persisted rules, not ones another `Rules` object has since rewritten.
-		$this->rules = null;
 
 		if ( ! is_wp_error( $rows ) && $this->is_published() && ! $this->is_after_today( $from, $rows ) ) {
 			$rows = new WP_Error(
@@ -214,6 +245,108 @@ final class Rules {
 	 */
 	public function stop( string $date ): bool|WP_Error {
 		return $this->change_from( $date, array() );
+	}
+
+	/**
+	 * Move the event's saved dates back to the series' first date, for an event with rules.
+	 *
+	 * For a save that changes no rules but may have sent other dates, so the
+	 * saved dates stay the ones the rules give.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function keep_saved_dates(): void {
+		if ( $this->all() ) {
+			$this->sync_saved_dates( $this->event->post->ID ?? 0 );
+		}
+	}
+
+	/**
+	 * Whether the event is published and its first date has started.
+	 *
+	 * A started series' first date is fixed, as the editor shows it, so its
+	 * dates come only from its rules.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a published series whose first date has started.
+	 */
+	public function has_started(): bool {
+		$first = $this->is_published() ? $this->first_occurrence() : null;
+
+		return null !== $first && $first->start <= new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+	}
+
+	/**
+	 * Whether a rule starts before today in the event's timezone, whatever the saved dates say.
+	 *
+	 * The saved dates follow the rules, but other code can move them, so
+	 * the rules decide whether a series has a past to keep.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if a rule starts before today.
+	 */
+	public function has_past_rules(): bool {
+		$timezone = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
+		$local    = ( new DateTimeImmutable( 'now', $timezone ) )->format( Rule::DATE_FORMAT );
+		$today    = new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) );
+
+		foreach ( $this->all() as $rule ) {
+			if ( $rule->starts_on < $today ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Why the event's saved date can't become its first rule, if it can't.
+	 *
+	 * A change to an event without rules keeps its saved date as a rule of
+	 * one date, so a caller can check this before saving anything.
+	 *
+	 * @since TBD
+	 *
+	 * @return WP_Error|null The reason, or null if it can.
+	 */
+	public function seed_error(): ?WP_Error {
+		$seed = $this->all() ? array() : $this->seed( '' );
+
+		return is_wp_error( $seed ) ? $seed : null;
+	}
+
+	/**
+	 * Run a rules write while holding the event's rules lock.
+	 *
+	 * Two saves at once would otherwise both clear the old rows before
+	 * either adds its own, and the event would end up with both sets. The
+	 * write reads the rules again once it has the lock, so it builds on what
+	 * the other save left.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $write The write.
+	 *
+	 * @return bool|WP_Error What the write returns, or an error if the lock couldn't be had.
+	 */
+	protected function locked( callable $write ): bool|WP_Error {
+		$busy = static fn(): WP_Error => new WP_Error(
+			'gatherpress_rules_busy',
+			__( 'Another save of this schedule is in progress. Try again in a moment.', 'gatherpress' )
+		);
+
+		return ( new Lock( $this->event->post->ID ?? 0, 'rules' ) )->run(
+			function () use ( $write ): bool|WP_Error {
+				$this->rules = null;
+
+				return $write();
+			},
+			$busy
+		);
 	}
 
 	/**
@@ -682,6 +815,28 @@ final class Rules {
 
 
 	/**
+	 * The series' first date: the earliest first date of its rules.
+	 *
+	 * @since TBD
+	 *
+	 * @return Occurrence|null The first date, or null without rules.
+	 */
+	protected function first_occurrence(): ?Occurrence {
+		$post_id = (int) ( $this->event->post->ID ?? 0 );
+		$first   = null;
+
+		foreach ( $this->all() as $rule ) {
+			$occurrence = $rule->first_occurrence( $post_id, Status::STATUS_SCHEDULED );
+
+			if ( ! $first || $occurrence->start < $first->start ) {
+				$first = $occurrence;
+			}
+		}
+
+		return $first;
+	}
+
+	/**
 	 * Move the event's saved dates to the first occurrence of its rules.
 	 *
 	 * Lists, the event page and the editor still read the saved dates, so
@@ -695,15 +850,7 @@ final class Rules {
 	 * @return void
 	 */
 	protected function sync_saved_dates( int $post_id ): void {
-		$first = null;
-
-		foreach ( $this->all() as $rule ) {
-			$occurrence = $rule->first_occurrence( $post_id, Status::STATUS_SCHEDULED );
-
-			if ( ! $first || $occurrence->start < $first->start ) {
-				$first = $occurrence;
-			}
-		}
+		$first = $this->first_occurrence();
 
 		if ( ! $first ) {
 			return;
@@ -763,7 +910,7 @@ final class Rules {
 	 *
 	 * @return bool True if the date is tomorrow or later everywhere the event happens.
 	 */
-	protected function is_after_today( DateTimeImmutable $date, array $rows ): bool {
+	public function is_after_today( DateTimeImmutable $date, array $rows ): bool {
 		$timezones = array( new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) ) );
 		$new       = array_filter( array_map( array( Rule::class, 'from_meta' ), $rows ) );
 
