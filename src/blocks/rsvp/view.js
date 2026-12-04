@@ -14,6 +14,7 @@ import {
 import {
 	getNonce,
 	initPostContext,
+	postKey,
 	sendRsvpApiRequest,
 } from '../../helpers/interactivity';
 
@@ -45,16 +46,16 @@ const guestCountsInFlight = new Set();
  *
  * @since 0.37.0
  *
- * @param {number|string} postId The event's post ID.
+ * @param {number|string} key The event's state key: its post ID, with the date for a repeating event.
  *
  * @return {Object|undefined} The stopped save, if there was one.
  */
-function cancelGuestCount( postId ) {
-	const pending = pendingGuestCounts[ postId ];
+function cancelGuestCount( key ) {
+	const pending = pendingGuestCounts[ key ];
 
 	if ( pending ) {
 		clearTimeout( pending.timer );
-		delete pendingGuestCounts[ postId ];
+		delete pendingGuestCounts[ key ];
 	}
 
 	return pending;
@@ -73,34 +74,34 @@ function cancelGuestCount( postId ) {
  *
  * @since 0.37.0
  *
- * @param {number|string} postId               The event's post ID.
+ * @param {number|string} key                  The event's state key: its post ID, with the date for a repeating event.
  * @param {boolean}       [restoreFocus=false] Whether to focus the field again after the save.
  *
  * @return {void}
  */
-function flushGuestCount( postId, restoreFocus = false ) {
-	const pending = pendingGuestCounts[ postId ];
+function flushGuestCount( key, restoreFocus = false ) {
+	const pending = pendingGuestCounts[ key ];
 
 	if ( ! pending ) {
 		return;
 	}
 
-	if ( guestCountsInFlight.has( String( postId ) ) ) {
+	if ( guestCountsInFlight.has( String( key ) ) ) {
 		clearTimeout( pending.timer );
 		pending.next = { restoreFocus };
 		return;
 	}
 
-	cancelGuestCount( postId );
-	guestCountsInFlight.add( String( postId ) );
+	cancelGuestCount( key );
+	guestCountsInFlight.add( String( key ) );
 
 	pending.save( restoreFocus ).finally( () => {
-		guestCountsInFlight.delete( String( postId ) );
+		guestCountsInFlight.delete( String( key ) );
 
-		const next = pendingGuestCounts[ postId ]?.next;
+		const next = pendingGuestCounts[ key ]?.next;
 
 		if ( next ) {
-			flushGuestCount( postId, next.restoreFocus );
+			flushGuestCount( key, next.restoreFocus );
 		}
 	} );
 }
@@ -109,8 +110,8 @@ function flushGuestCount( postId, restoreFocus = false ) {
 // earlier save is on its way. It outlives the page, because the RSVP
 // request is sent with `keepalive`.
 window.addEventListener( 'pagehide', () => {
-	Object.keys( pendingGuestCounts ).forEach( ( postId ) =>
-		cancelGuestCount( postId ).save( false ),
+	Object.keys( pendingGuestCounts ).forEach( ( key ) =>
+		cancelGuestCount( key ).save( false ),
 	);
 } );
 
@@ -156,30 +157,31 @@ const { state, actions } = store( 'gatherpress', {
 			const element = getElement();
 			const context = getContext();
 			const postId = context.postId || 0;
+			const key = postKey( context );
 
-			initPostContext( state, postId );
+			initPostContext( state, key );
 
 			const guests = parseInt( element.ref.value, 10 );
 
-			state.posts[ postId ].currentUser.guests = guests;
+			state.posts[ key ].currentUser.guests = guests;
 
 			// Find the closest trigger element for loading state.
 			const triggerElement = element.ref.closest( '.gatherpress-rsvp--trigger-update' );
 
 			// Each arrow key step is a change. Only the last value is saved and
 			// announced, once the changes stop for the delay.
-			cancelGuestCount( postId );
-			pendingGuestCounts[ postId ] = {
+			cancelGuestCount( key );
+			pendingGuestCounts[ key ] = {
 				// Kept here because a response to an older save replaces the count in state.
 				guests,
 				timer: setTimeout(
-					() => flushGuestCount( postId, true ),
+					() => flushGuestCount( key, true ),
 					GUEST_COUNT_SAVE_DELAY,
 				),
 				save: ( restoreFocus ) =>
 					sendRsvpApiRequest(
 						postId,
-						{ ...state.posts[ postId ].currentUser, guests, recurrenceId: context.recurrenceId },
+						{ ...state.posts[ key ].currentUser, guests, recurrenceId: context.recurrenceId },
 						state,
 						restoreFocus
 							? () => {
@@ -206,16 +208,17 @@ const { state, actions } = store( 'gatherpress', {
 		saveGuestCount() {
 			const context = getContext();
 
-			flushGuestCount( context.postId || 0 );
+			flushGuestCount( postKey( context ) );
 		},
 		updateAnonymous() {
 			const element = getElement();
 			const context = getContext();
 			const postId = context.postId || 0;
+			const key = postKey( context );
 
-			initPostContext( state, postId );
+			initPostContext( state, key );
 
-			const currentUser = state.posts[ postId ].currentUser;
+			const currentUser = state.posts[ key ].currentUser;
 
 			currentUser.anonymous = element.ref.checked ? 1 : 0;
 
@@ -238,20 +241,21 @@ const { state, actions } = store( 'gatherpress', {
 			const element = getElement();
 			const context = getContext();
 			const postId = context?.postId || 0;
+			const key = postKey( context );
 
-			initPostContext( state, postId );
+			initPostContext( state, key );
 
 			// This request sends the latest guest count too, so a waiting save is
 			// not needed. A response to an older save may have put an older count
 			// in state, so the count the person entered last goes back first.
-			const pendingGuestCount = cancelGuestCount( postId );
+			const pendingGuestCount = cancelGuestCount( key );
 
 			if ( pendingGuestCount ) {
-				state.posts[ postId ].currentUser.guests = pendingGuestCount.guests;
+				state.posts[ key ].currentUser.guests = pendingGuestCount.guests;
 			}
 
 			const setStatus = element.ref.dataset.setStatus ?? '';
-			const currentUserStatus = state.posts[ postId ].currentUser.status;
+			const currentUserStatus = state.posts[ key ].currentUser.status;
 
 			let status = 'not_attending';
 
@@ -271,8 +275,8 @@ const { state, actions } = store( 'gatherpress', {
 				status = currentUserStatus;
 			}
 
-			const guests = state.posts[ postId ].currentUser.guests;
-			const anonymous = state.posts[ postId ].currentUser.anonymous;
+			const guests = state.posts[ key ].currentUser.guests;
+			const anonymous = state.posts[ key ].currentUser.anonymous;
 
 			// Find the closest trigger element for loading state.
 			const triggerElement = element.ref.closest( '.gatherpress-rsvp--trigger-update' );
@@ -308,7 +312,7 @@ const { state, actions } = store( 'gatherpress', {
 					// `waiting_list` (#2428).
 					const newStatus =
 						response?.status ??
-						state.posts[ postId ].currentUser.status;
+						state.posts[ key ].currentUser.status;
 					const newStatusContainer = rsvpContainer.querySelector(
 						`[data-rsvp-status="${ newStatus }"]`,
 					);
@@ -367,29 +371,29 @@ const { state, actions } = store( 'gatherpress', {
 		monitorAnonymousStatus() {
 			const element = getElement();
 			const context = getContext();
-			const postId = context.postId || 0;
+			const key = postKey( context );
 
-			initPostContext( state, postId );
+			initPostContext( state, key );
 
-			element.ref.checked = state.posts[ postId ].currentUser.anonymous;
+			element.ref.checked = state.posts[ key ].currentUser.anonymous;
 			// Saved as it changes, so Enter must not submit the no-JavaScript form (#2039).
 			element.ref.removeAttribute( 'form' );
 		},
 		setGuestCount() {
 			const element = getElement();
 			const context = getContext();
-			const postId = context.postId || 0;
+			const key = postKey( context );
 
-			initPostContext( state, postId );
+			initPostContext( state, key );
 
-			const guests = state.posts[ postId ].currentUser.guests;
+			const guests = state.posts[ key ].currentUser.guests;
 
 			// While a newer count waits to be saved or is on its way, the
 			// response to an older save must not put the older count back
 			// in the field.
 			if (
-				! pendingGuestCounts[ postId ] &&
-				! guestCountsInFlight.has( String( postId ) )
+				! pendingGuestCounts[ key ] &&
+				! guestCountsInFlight.has( String( key ) )
 			) {
 				element.ref.value = guests;
 			}
@@ -399,9 +403,9 @@ const { state, actions } = store( 'gatherpress', {
 		renderRsvpBlock() {
 			const element = getElement();
 			const context = getContext();
-			const postId = context.postId || 0;
+			const key = postKey( context );
 
-			initPostContext( state, postId );
+			initPostContext( state, key );
 
 			const userDetails = element.ref.dataset.userDetails
 				? JSON.parse( element.ref.dataset.userDetails )
@@ -410,8 +414,8 @@ const { state, actions } = store( 'gatherpress', {
 			delete element.ref.dataset.userDetails;
 
 			if ( userDetails ) {
-				state.posts[ postId ] = {
-					...state.posts[ postId ],
+				state.posts[ key ] = {
+					...state.posts[ key ],
 					currentUser: {
 						status: userDetails?.status || 'no_status',
 						guests: userDetails?.guests || 0,
@@ -422,7 +426,7 @@ const { state, actions } = store( 'gatherpress', {
 
 			const innerBlocks =
 				element.ref.querySelectorAll( '[data-rsvp-status]' );
-			const currentStatus = state.posts[ postId ].currentUser.status;
+			const currentStatus = state.posts[ key ].currentUser.status;
 
 			let matched = false;
 
@@ -468,14 +472,14 @@ const { state, actions } = store( 'gatherpress', {
 		},
 		updateGuestCountDisplay() {
 			const context = getContext();
-			const postId = context?.postId || 0;
+			const key = postKey( context );
 
 			// Ensure the state is initialized.
-			initPostContext( state, context );
+			initPostContext( state, key );
 
 			// Retrieve the current guest count from the state.
 			const guestCount = parseInt(
-				state.posts[ postId ]?.currentUser?.guests || 0,
+				state.posts[ key ]?.currentUser?.guests || 0,
 				10,
 			);
 

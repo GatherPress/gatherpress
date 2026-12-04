@@ -7,6 +7,7 @@ import { store, getContext, getElement } from '@wordpress/interactivity';
  * Internal dependencies
  */
 import { stripScriptsAndEventHandlers } from '../../helpers/globals';
+import { postKey } from '../../helpers/interactivity';
 
 /**
  * Toggle a `.gatherpress--is-visible` / `.gatherpress--is-hidden` class
@@ -80,7 +81,7 @@ const { state } = store( 'gatherpress', {
 				},
 				body: JSON.stringify( {
 					status:
-						state.posts[ context.postId ]?.rsvpSelection ||
+						state.posts[ postKey( context ) ]?.rsvpSelection ||
 						'attending',
 					post_id: context.postId,
 					// Left out of the body when the event isn't kept per date.
@@ -111,7 +112,7 @@ const { state } = store( 'gatherpress', {
 
 					updateEmptyResponseMessages(
 						parent.parentElement,
-						state.posts[ context.postId ]?.rsvpSelection ||
+						state.posts[ postKey( context ) ]?.rsvpSelection ||
 							'attending',
 						res.responses.attending.count,
 					);

@@ -6,7 +6,7 @@ import { store, getElement, getContext } from '@wordpress/interactivity';
 /**
  * Internal dependencies
  */
-import { initPostContext } from '../../helpers/interactivity';
+import { initPostContext, postKey } from '../../helpers/interactivity';
 import { stripScriptsAndEventHandlers } from '../../helpers/globals';
 
 /**
@@ -67,7 +67,9 @@ const { state } = store( 'gatherpress', {
 				return;
 			}
 
-			initPostContext( state, postId );
+			const key = postKey( context );
+
+			initPostContext( state, key );
 
 			const element = getElement();
 			const currentElement = element.ref.querySelector( '.gatherpress-online-event__text' );
@@ -79,14 +81,14 @@ const { state } = store( 'gatherpress', {
 			const isLink = 'A' === currentElement.tagName;
 
 			// Initialize state from DOM on first run.
-			if ( undefined === state.posts[ postId ].onlineEventLink ) {
-				state.posts[ postId ].onlineEventLink = isLink ? currentElement.href : '';
+			if ( undefined === state.posts[ key ].onlineEventLink ) {
+				state.posts[ key ].onlineEventLink = isLink ? currentElement.href : '';
 				// Don't manipulate DOM on first run - PHP already rendered it correctly.
 				return;
 			}
 
-			// Access state.posts[postId].onlineEventLink for reactivity.
-			const onlineEventLink = state.posts[ postId ]?.onlineEventLink || '';
+			// Access the event's onlineEventLink for reactivity.
+			const onlineEventLink = state.posts[ key ]?.onlineEventLink || '';
 			const hasLink = '' !== onlineEventLink;
 
 			// Start from the full link text in the context (tooltip markup

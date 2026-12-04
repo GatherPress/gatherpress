@@ -106,6 +106,26 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
 }
 
 /**
+ * The key an event's RSVP state is kept under in `state.posts`.
+ *
+ * Each date of a repeating event has its own RSVPs, so its key includes
+ * the date: two dates of one event on a page don't share state.
+ *
+ * @since TBD
+ *
+ * @param {Object} context                A block's interactivity context.
+ * @param {number} context.postId         The event's post ID.
+ * @param {string} [context.recurrenceId] The date, for an event whose RSVPs are kept per date.
+ *
+ * @return {number|string} The post ID, or `postId:recurrenceId` for a date.
+ */
+export function postKey( context ) {
+	const postId = context?.postId || 0;
+
+	return context?.recurrenceId ? `${ postId }:${ context.recurrenceId }` : postId;
+}
+
+/**
  * Initializes the post context within the application state.
  *
  * This function ensures that the given `postId` has an entry in the `state.posts` object.
@@ -114,9 +134,9 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
  *
  * @since 0.33.0
  *
- * @param {Object} state  - The application state object to be updated.
- *                        Should contain a `posts` property.
- * @param {number} postId - The ID of the post to initialize in the state.
+ * @param {Object}        state  - The application state object to be updated.
+ *                               Should contain a `posts` property.
+ * @param {number|string} postId - The key of the post to initialize in the state, from `postKey()`.
  *
  * @return {void}
  *
@@ -295,6 +315,9 @@ export async function sendRsvpApiRequest(
 		return;
 	}
 
+	// The response is the date's for a repeating event, so it goes under the date's key.
+	const key = postKey( { postId, recurrenceId: args.recurrenceId } );
+
 	// Numbered when sent, so a guest count, status or anonymity change sent
 	// later always wins on the server, whichever arrives first.
 	rsvpSaveOrder += 1;
@@ -358,11 +381,11 @@ export async function sendRsvpApiRequest(
 			// announcement only mentions the online link when it transitions
 			// from initialized-but-empty to present (see announceRsvpSuccess).
 			const previousOnlineLink =
-				state?.posts?.[ postId ]?.onlineEventLink;
+				state?.posts?.[ key ]?.onlineEventLink;
 
 			if ( state ) {
-				state.posts[ postId ] = {
-					...state.posts[ postId ],
+				state.posts[ key ] = {
+					...state.posts[ key ],
 					eventResponses: {
 						attending: res.responses?.attending?.count ?? 0,
 						waitingList: res.responses?.waiting_list?.count ?? 0,
