@@ -295,6 +295,7 @@ class Test_Rules extends Base {
 	 *
 	 * @covers ::write
 	 * @covers ::has_shared_keys
+	 * @covers ::refusal
 	 *
 	 * @return void
 	 */
@@ -512,6 +513,7 @@ class Test_Rules extends Base {
 	 *
 	 * @covers ::change_from
 	 * @covers ::stop
+	 * @covers ::change_rows
 	 * @covers ::prepare
 	 * @covers ::is_after_today
 	 * @covers ::parse_date
