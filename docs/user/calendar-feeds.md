@@ -55,6 +55,7 @@ You can turn any link or button into a subscribe link without typing out a feed 
 | `#gatherpress-calendar-feed-venue-url` | The venue of the event the link sits in, or the venue page being viewed. |
 | `#gatherpress-calendar-feed-venue-{slug}-url` | The venue with that slug, for example `#gatherpress-calendar-feed-venue-city-library-url`. |
 | `#gatherpress-calendar-feed-topic-{slug}-url` | The topic with that slug, for example `#gatherpress-calendar-feed-topic-workshops-url`. |
+| `#gatherpress-calendar-feed-private-url` | The logged-in visitor's own private feed, with every event they can view, private events included. See [Private events](#private-events). |
 
 Every placeholder also has a `subscribe` form: replace `feed` with `subscribe`, as in `#gatherpress-calendar-subscribe-venue-url`. The `feed` form gives the feed's regular web address, which starts with `https://` on a site served over HTTPS. People can copy and paste it into their calendar app. The `subscribe` form gives the same feed as a `webcal://` address, which most devices open straight in the calendar app and offer to subscribe to. Offering both covers everyone.
 
@@ -68,8 +69,23 @@ A placeholder that has no feed to point to loses its address, so it doesn't work
 * `#gatherpress-calendar-feed-url` is on a page or post that is not a venue, a topic, the events archive or the front page;
 * `#gatherpress-calendar-feed-venue-url` is on an event without a venue, on an event whose venue is hidden by a password, or on a page that is not an event or a venue;
 * `#gatherpress-calendar-feed-archive-url` is on a page that is not an event or the events archive.
+* `#gatherpress-calendar-feed-private-url` is seen by a visitor who is not logged in, or the site uses plain permalinks.
 
 On a page that lists posts, such as a topic page, a link outside the list doesn't take the venue or archive of a listed event.
+
+## Private events
+
+Private events never appear in the public feeds, and calendar apps can't log in. So every user gets a private feed address of their own, which lists every event they can view, private events included. Calendar apps fetch it without logging in, because the address itself proves who it belongs to.
+
+To give logged-in visitors their address, add a link with `#gatherpress-calendar-subscribe-private-url` (or the `feed` form) to a page they can reach. Visitors who are not logged in don't get the link. Because the address belongs to the visitor who sees it, the page should not be cached for logged-in visitors. Most page caches already skip logged-in visitors; if yours caches pages for them too, leave out the pages with this link.
+
+The address works like a password: anyone who has it can read that user's feed. To stop an address that has been shared by mistake, open the user's profile, tick **Replace the private feed address when saving** under **Calendar Subscription**, and save. Calendars subscribed with the old address stop updating, and the link gives the new address from then on.
+
+The address is calculated from the site's security keys and salts (in `wp-config.php`). Changing them replaces every user's address, the same way it logs everyone out, so subscribed calendars stop updating until they are subscribed again with the new address.
+
+On a multisite network, one address works on every site the user belongs to, and each site's feed lists the events the user can view on that site.
+
+The private feed needs pretty permalinks (any setting under **Settings > Permalinks** other than Plain).
 
 ## Automatic discovery
 
