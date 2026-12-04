@@ -190,7 +190,9 @@ final class Date_Pages {
 	 */
 	public function link( string $link, WP_Post $post ): string {
 		$occurrence = Current_Occurrence::get_instance()->get( $post->ID );
-		$repeats    = $occurrence && ! post_password_required( $post ) && get_post_meta( $post->ID, Rules::META_KEY, false );
+		$repeats    = $occurrence
+			&& ! post_password_required( $post )
+			&& get_post_meta( $post->ID, Rules::META_KEY, false );
 
 		return $repeats ? self::url( $link, $occurrence['recurrence_id'] ) : $link;
 	}
