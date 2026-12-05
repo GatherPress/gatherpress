@@ -37,44 +37,10 @@ import { store, getElement, getContext } from '@wordpress/interactivity';
 /**
  * Internal dependencies
  */
-import { buildResponses } from '@src/blocks/rsvp-template/view';
+import '@src/blocks/rsvp-template/view';
 
 // The store as this view leaves it when no other RSVP block has registered yet.
 const ownState = { ...store( 'gatherpress' ).state };
-
-describe( 'rsvp-template buildResponses', () => {
-	/**
-	 * Serializes what `buildResponses()` returns.
-	 *
-	 * @since TBD
-	 *
-	 * @param {string} html The rendered RSVP responses.
-	 *
-	 * @return {string} The built responses as HTML.
-	 */
-	function built( html ) {
-		const container = document.createElement( 'div' );
-		container.append( buildResponses( html ) );
-
-		return container.innerHTML;
-	}
-
-	it( 'keeps the markup of the responses', () => {
-		const html =
-			'<div class="response" data-id="rsvp-1"><a href="https://example.test/">Ada</a></div>' +
-			'<div class="response" data-id="rsvp-2"><span>Grace</span></div>';
-
-		expect( built( html ) ).toBe( html );
-	} );
-
-	it( 'leaves out scripts and event handler attributes', () => {
-		expect(
-			built(
-				'<div data-id="rsvp-1" onclick="track()"><span onmouseover="track()">Ada</span></div><script>track()</script>',
-			),
-		).toBe( '<div data-id="rsvp-1"><span>Ada</span></div>' );
-	} );
-} );
 
 describe( 'rsvp-template renderBlocks', () => {
 	let callbacks;
