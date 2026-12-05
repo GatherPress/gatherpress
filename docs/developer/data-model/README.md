@@ -146,7 +146,7 @@ CREATE TABLE {$prefix}gatherpress_occurrence_index (
 
 **It is a cache.** The rules and the saved dates are the source of truth, and any event's rows can be rebuilt from them. Nothing keys on a row: per-date pages and RSVPs find a date by its event and key through `Occurrences::find()`, so a date beyond the index still works.
 
-**It stays small.** Rows hold dates only, never post content. Past rows are kept, since they are history. Future rows reach only as far as the horizon, 12 months by default (filter `gatherpress_occurrence_index_horizon`), so an open-ended series never fills the table. The local columns are in each occurrence's own timezone, named in `timezone`.
+**It stays small.** Rows hold dates only, never post content. Past rows are kept, since they are history. Future rows reach only as far as the horizon, 12 months by default (filter `gatherpress_event_occurrence_index_horizon`), so an open-ended series never fills the table. The local columns are in each occurrence's own timezone, named in `timezone`.
 
 **It keeps itself current:**
 
@@ -156,7 +156,9 @@ CREATE TABLE {$prefix}gatherpress_occurrence_index (
 - A deleted rule, including one removed from every event at once by `delete_post_meta_by_key()`, rebuilds its event at the end of the request.
 - A daily cron moves published repeating events' rows forward with the horizon, 50 events per run, adding only the dates after each event's last row.
 
-**Each site starts its own build on its first request** after updating, not on an admin visit: one statement copies every event in from `gatherpress_events`, then cron expands the events with rules 50 at a time, so no visitor waits for it. `Occurrence_Index::is_ready()` says whether a site's index is built, and queries use it only once it is. The index only caches what the rules and the events table say, so a failed write to it marks it unready and the next request builds it again from empty. The table is dropped when a site is deleted and on uninstall.
+**Each site starts its own build on its first request** after updating, not on an admin visit: one statement copies every event in from `gatherpress_events`, then cron expands the events with rules 50 at a time, so no viewer waits for it. `Occurrence_Index::is_ready()` says whether a site's index is built, and queries use it only once it is. The index only caches what the rules and the events table say, so a failed write to it marks it unready and the next request builds it again from empty. The table is dropped when a site is deleted and on uninstall.
+
+Its state lives in four options: `gatherpress_occurrence_index_schema` (the schema version, set once a build is published), `gatherpress_occurrence_index_build` (the last event a running build has expanded), `gatherpress_occurrence_index_lock` (the build lock) and `gatherpress_occurrence_index_stale` (set when a write fails). Two cron actions do the work: `gatherpress_event_occurrence_index_build` runs each batch of a build, and `gatherpress_event_occurrence_index_extend` runs daily, and again for each following batch with the post ID it starts after.
 
 Queries don't join the index yet. That comes next, together with each row showing its own date in loops and the calendar.
 

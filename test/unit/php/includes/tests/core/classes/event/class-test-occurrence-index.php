@@ -299,6 +299,24 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
+	 * Delete an event's rows from a moment on.
+	 *
+	 * @since TBD
+	 *
+	 * @param int               $post_id The event post ID.
+	 * @param DateTimeImmutable $from    The moment.
+	 *
+	 * @return void
+	 */
+	protected function delete_from( int $post_id, DateTimeImmutable $from ): void {
+		Utility::invoke_hidden_method(
+			Occurrence_Index::get_instance(),
+			'delete_rows',
+			array( $post_id, $from->setTimezone( new DateTimeZone( 'UTC' ) ) )
+		);
+	}
+
+	/**
 	 * Installing copies existing events in and cron expands the series, then nothing happens until the schema changes.
 	 *
 	 * @since TBD
@@ -594,8 +612,8 @@ class Test_Occurrence_Index extends Base {
 		$full = $this->keys( $series );
 
 		// As if the horizon was a month when they were indexed, and a past row was marked.
-		$index->delete( $series, $this->soon( 30 )->setTimezone( new DateTimeZone( 'UTC' ) ) );
-		$index->delete( $draft, $this->soon( 30 )->setTimezone( new DateTimeZone( 'UTC' ) ) );
+		$this->delete_from( $series, $this->soon( 30 ) );
+		$this->delete_from( $draft, $this->soon( 30 ) );
 		$draft_keys = $this->keys( $draft );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->update(
@@ -615,9 +633,9 @@ class Test_Occurrence_Index extends Base {
 
 		$month = static fn(): int => 1;
 
-		add_filter( 'gatherpress_occurrence_index_horizon', $month );
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $month );
 		$index->extend();
-		remove_filter( 'gatherpress_occurrence_index_horizon', $month );
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $month );
 
 		$this->assertLessThan( count( $full ), count( $this->keys( $series ) ), 'A shorter horizon drops rows.' );
 		$this->assertLessThanOrEqual( 7, count( $this->keys( $series ) ), 'Two past weeks and a month ahead.' );
@@ -759,16 +777,18 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * Deleting an event deletes its rows; a moment limits a delete to rows from then on.
+	 * Deleting an event deletes its rows, a moment limits a delete to rows from then on, and other posts are skipped.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::delete
+	 * @covers ::delete_rows
 	 *
 	 * @return void
 	 */
 	public function test_delete(): void {
-		$index   = Occurrence_Index::get_instance();
+		global $wpdb;
+
 		$post_id = $this->event();
 
 		$start = $this->soon( 7 );
@@ -776,7 +796,7 @@ class Test_Occurrence_Index extends Base {
 		$rows = array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
 
 		( new Event( $post_id ) )->rules()->replace( $rows );
-		$index->delete( $post_id, $start->modify( '+8 days' )->setTimezone( new DateTimeZone( 'UTC' ) ) );
+		$this->delete_from( $post_id, $start->modify( '+8 days' ) );
 
 		$this->assertSame(
 			array( $start->format( 'Ymd' ) . 'T190000', $start->modify( '+7 days' )->format( 'Ymd' ) . 'T190000' ),
@@ -787,6 +807,60 @@ class Test_Occurrence_Index extends Base {
 		wp_delete_post( $post_id, true );
 
 		$this->assertSame( array(), $this->rows( $post_id ), 'Deleting the event deletes its rows.' );
+
+		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$row  = array(
+			'post_id'            => $page,
+			'recurrence_id'      => '20261211T200000',
+			'datetime_start'     => '2026-12-11 20:00:00',
+			'datetime_start_gmt' => '2026-12-12 01:00:00',
+			'datetime_end'       => '2026-12-11 22:00:00',
+			'datetime_end_gmt'   => '2026-12-12 03:00:00',
+			'timezone'           => 'America/New_York',
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert( Occurrence_Index::table(), $row );
+		wp_delete_post( $page, true );
+
+		$this->assertCount( 1, $this->rows( $page ), 'A post without event dates runs no delete.' );
+	}
+
+	/**
+	 * The daily run reads a series that ended once, rather than a month at a time up to the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_rows
+	 *
+	 * @return void
+	 */
+	public function test_extend_skips_an_ended_series(): void {
+		$post_id = $this->event( 'publish' );
+		$reads   = 0;
+		$count   = static function ( array $occurrences ) use ( &$reads ): array {
+			++$reads;
+
+			return $occurrences;
+		};
+		$ended   = $this->row(
+			array(
+				'starts_on' => $this->soon( -21 )->format( 'Y-m-d' ),
+				'rrule'     => 'FREQ=WEEKLY;COUNT=2',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( array( $ended ) );
+
+		$keys = $this->keys( $post_id );
+
+		add_filter( 'gatherpress_event_occurrences', $count );
+		Occurrence_Index::get_instance()->extend();
+		remove_filter( 'gatherpress_event_occurrences', $count );
+
+		$this->assertCount( 2, $keys );
+		$this->assertSame( $keys, $this->keys( $post_id ), 'Nothing is added.' );
+		$this->assertSame( 1, $reads, 'One read, not one a month.' );
 	}
 
 	/**
@@ -806,11 +880,11 @@ class Test_Occurrence_Index extends Base {
 
 		$months = static fn(): int => 0;
 
-		add_filter( 'gatherpress_occurrence_index_horizon', $months );
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $months );
 
 		$this->assertSame( $now->modify( '+1 months' )->format( 'Y-m-d' ), $index->horizon()->format( 'Y-m-d' ) );
 
-		remove_filter( 'gatherpress_occurrence_index_horizon', $months );
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $months );
 	}
 
 	/**
@@ -912,7 +986,7 @@ class Test_Occurrence_Index extends Base {
 		$full = $this->keys( $post_id );
 
 		// As if indexing stopped two weeks ago.
-		$index->delete( $post_id, $start->modify( '+8 days' )->setTimezone( new DateTimeZone( 'UTC' ) ) );
+		$this->delete_from( $post_id, $start->modify( '+8 days' ) );
 		$index->rebuild( $post_id );
 
 		$this->assertSame( $full, $this->keys( $post_id ), 'Every date from the last indexed one on is back.' );
@@ -965,7 +1039,7 @@ class Test_Occurrence_Index extends Base {
 		$one_month = static fn(): int => 1;
 
 		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 48 );
-		add_filter( 'gatherpress_occurrence_index_horizon', $one_month );
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $one_month );
 		( new Event( $post_id ) )->rules()->replace(
 			array(
 				$this->row(
@@ -978,7 +1052,7 @@ class Test_Occurrence_Index extends Base {
 				),
 			)
 		);
-		remove_filter( 'gatherpress_occurrence_index_horizon', $one_month );
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $one_month );
 
 		$this->assertGreaterThanOrEqual( 48 * 27, count( $this->keys( $post_id ) ), '48 a day for about a month.' );
 	}
@@ -1005,7 +1079,7 @@ class Test_Occurrence_Index extends Base {
 		$one_month = static fn(): int => 1;
 
 		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 48 );
-		add_filter( 'gatherpress_occurrence_index_horizon', $one_month );
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $one_month );
 
 		// 30-day occurrences, 48 a day, so about 1,440 overlap any moment.
 		( new Event( $post_id ) )->rules()->replace(
@@ -1024,7 +1098,7 @@ class Test_Occurrence_Index extends Base {
 
 		$horizon = $index->horizon();
 
-		remove_filter( 'gatherpress_occurrence_index_horizon', $one_month );
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $one_month );
 
 		$starts = array_map(
 			static fn( array $row ): int => strtotime( $row['datetime_start_gmt'] . ' UTC' ),
@@ -1697,12 +1771,12 @@ class Test_Occurrence_Index extends Base {
 		$index = Occurrence_Index::get_instance();
 
 		$this->series( 1 );
-		$this->while_broken( 'SELECT DISTINCT m.post_id', array( $index, 'extend' ) );
+		$this->while_broken( 'SELECT e.post_id FROM', array( $index, 'extend' ) );
 
 		$this->assertTrue( $index->is_ready(), 'The daily run changes nothing.' );
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		$this->while_broken( 'SELECT DISTINCT m.post_id', fn() => $this->build( $index ) );
+		$this->while_broken( 'SELECT e.post_id FROM', fn() => $this->build( $index ) );
 
 		$this->assertFalse( $index->is_ready(), 'The build is not published.' );
 		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'The build ends.' );

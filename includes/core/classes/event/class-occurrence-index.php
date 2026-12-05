@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Traits\Singleton;
 use Throwable;
+use WP_Post;
 
 /**
  * Class Occurrence_Index.
@@ -102,7 +103,7 @@ final class Occurrence_Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const BUILD_ACTION = 'gatherpress_occurrence_index_build';
+	const BUILD_ACTION = 'gatherpress_event_occurrence_index_build';
 
 	/**
 	 * How many repeating events a build or daily run expands per request.
@@ -113,12 +114,15 @@ final class Occurrence_Index {
 	const BATCH_SIZE = 50;
 
 	/**
-	 * Daily cron action that moves repeating events' rows forward with the horizon.
+	 * Cron action that moves repeating events' rows forward with the horizon.
+	 *
+	 * Scheduled daily with no arguments, which starts at the first event, and
+	 * as single events carrying the post ID the next batch starts after.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
-	const CRON_ACTION = 'gatherpress_occurrence_index_extend';
+	const CRON_ACTION = 'gatherpress_event_occurrence_index_extend';
 
 	/**
 	 * How many months ahead repeating events are indexed, by default.
@@ -174,7 +178,7 @@ final class Occurrence_Index {
 		// Priority 11: as above, and scheduling is skipped until the index exists.
 		add_action( 'init', array( $this, 'schedule_extend' ), 11 );
 		add_action( 'gatherpress_event_datetimes_saved', array( $this, 'rebuild' ) );
-		add_action( 'deleted_post', array( $this, 'delete' ) );
+		add_action( 'deleted_post', array( $this, 'delete' ), 10, 2 );
 		add_action( 'added_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
 		add_action( 'updated_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
 		add_action( 'deleted_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
@@ -218,7 +222,7 @@ final class Occurrence_Index {
 	 * Runs on every request rather than only on an admin visit, and each site
 	 * of a network builds its own. The request empties the index and copies
 	 * every event in with one statement, then cron expands the events with
-	 * rules a batch at a time, so no visitor waits for that.
+	 * rules a batch at a time, so no viewer waits for that.
 	 *
 	 * The index is ready only once every event is in it, so queries never use
 	 * a partial one. A build that fails or stops keeps its lock, so the next
@@ -275,16 +279,14 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function build_batch(): void {
-		if ( ! $this->lock() ) {
-			return;
-		}
-
 		// Read under the lock, so the cursor belongs to the build this request holds.
-		$after = $this->stored( self::BUILD_OPTION );
+		$after = $this->lock() ? $this->stored( self::BUILD_OPTION ) : false;
 
 		if ( null === $after ) {
 			$this->unlock();
+		}
 
+		if ( ! is_string( $after ) ) {
 			return;
 		}
 
@@ -299,23 +301,27 @@ final class Occurrence_Index {
 				return;
 			}
 
+			// A failed batch ends the build and keeps the lock, so the next one waits out the timeout.
 			if ( null === $batch || ! $written ) {
 				delete_option( self::BUILD_OPTION );
 
 				return;
 			}
 
-			if ( self::BATCH_SIZE === count( $batch ) ) {
-				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
-				$this->unlock();
-				wp_schedule_single_event( time(), self::BUILD_ACTION );
+			$more = self::BATCH_SIZE === count( $batch );
 
-				return;
+			if ( $more ) {
+				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
+			} else {
+				delete_option( self::BUILD_OPTION );
+				update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
 			}
 
-			delete_option( self::BUILD_OPTION );
-			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
 			$this->unlock();
+
+			if ( $more ) {
+				wp_schedule_single_event( time(), self::BUILD_ACTION );
+			}
 		} finally {
 			$this->building = false;
 		}
@@ -533,7 +539,8 @@ final class Occurrence_Index {
 	 * Fill the index from the events table.
 	 *
 	 * An event without rules is exactly its row in the events table, so one
-	 * statement copies all of them, building each key from its local start.
+	 * statement copies all of them, building each key from its local start
+	 * with string functions that MySQL, MariaDB and SQLite share.
 	 *
 	 * @since TBD
 	 *
@@ -550,24 +557,30 @@ final class Occurrence_Index {
 					datetime_end, datetime_end_gmt, timezone)
 				SELECT e.post_id,
 					IF(
-						COALESCE( m.all_day, %s ) NOT IN ( %s, %s ),
-						DATE_FORMAT( e.datetime_start, %s ),
-						DATE_FORMAT( e.datetime_start, %s )
+						COALESCE( m.all_day, 0 ),
+						SUBSTR( REPLACE( e.datetime_start, %s, %s ), 1, 8 ),
+						REPLACE( REPLACE( REPLACE( e.datetime_start, %s, %s ), %s, %s ), %s, %s )
 					),
 					e.datetime_start, e.datetime_start_gmt, e.datetime_end, e.datetime_end_gmt,
 					COALESCE( e.timezone, %s )
 				FROM %i e
 				LEFT JOIN (
-					SELECT post_id, MAX( meta_value ) AS all_day FROM %i WHERE meta_key = %s GROUP BY post_id
+					SELECT post_id, MAX( meta_value NOT IN ( %s, %s ) ) AS all_day
+					FROM %i WHERE meta_key = %s GROUP BY post_id
 				) m ON m.post_id = e.post_id',
 				self::table(),
+				'-',
 				'',
+				'-',
 				'',
-				'0',
-				'%Y%m%d',
-				'%Y%m%dT%H%i%s',
+				':',
+				'',
+				' ',
+				'T',
 				'',
 				Event::table(),
+				'',
+				'0',
 				$wpdb->postmeta,
 				'gatherpress_is_all_day'
 			)
@@ -594,20 +607,27 @@ final class Occurrence_Index {
 
 		if ( $published_only ) {
 			$placeholders = implode( ', ', array_fill( 0, count( Rules::PUBLISHED_STATUSES ), '%s' ) );
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One placeholder per status.
-			$statuses = $wpdb->prepare( " AND p.post_status IN ( {$placeholders} )", Rules::PUBLISHED_STATUSES );
+			// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One placeholder per status.
+			$statuses = $wpdb->prepare(
+				" INNER JOIN %i p ON p.ID = e.post_id AND p.post_status IN ( {$placeholders} )",
+				$wpdb->posts,
+				...Rules::PUBLISHED_STATUSES
+			);
+			// phpcs:enable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 
+		// Walking the events table's primary key in order stops after a batch, with no sort.
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Listing events with rules; $statuses is prepared above.
 		$post_ids = $wpdb->get_col(
-			$wpdb->prepare(
-				'SELECT DISTINCT m.post_id FROM %i m INNER JOIN %i p ON p.ID = m.post_id
-				WHERE m.meta_key = %s AND m.post_id > %d',
+			$wpdb->prepare( 'SELECT e.post_id FROM %i e', Event::table() ) . $statuses . $wpdb->prepare(
+				' WHERE e.post_id > %d
+				AND EXISTS ( SELECT 1 FROM %i m WHERE m.post_id = e.post_id AND m.meta_key = %s )
+				ORDER BY e.post_id LIMIT %d',
+				$after,
 				$wpdb->postmeta,
-				$wpdb->posts,
 				Rules::META_KEY,
-				$after
-			) . $statuses . $wpdb->prepare( ' ORDER BY m.post_id LIMIT %d', self::BATCH_SIZE )
+				self::BATCH_SIZE
+			)
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 
@@ -882,8 +902,12 @@ final class Occurrence_Index {
 
 		$event = new Event( $post_id );
 		$end   = $this->rows_end( $event->get_datetime() );
+		$next  = $last->modify( '+1 second' );
 
-		return $this->delete_rows( $post_id, $end ) && $this->insert( $event, $last, $end );
+		// One read finds whether any date follows, so a series that ended isn't read a month at a time every day.
+		$ahead = $next < $end && array() !== $event->occurrences()->starting_in( $next, $end );
+
+		return $this->delete_rows( $post_id, $end ) && ( ! $ahead || $this->insert( $event, $next, $end ) );
 	}
 
 	/**
@@ -902,19 +926,23 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Delete an event's rows, all of them or those starting from a moment on.
+	 * Delete an event's rows.
 	 *
-	 * Hooked to `deleted_post`.
+	 * Hooked to `deleted_post`. Posts of types without event dates are skipped.
 	 *
 	 * @since TBD
 	 *
-	 * @param int                    $post_id The event's post ID.
-	 * @param DateTimeImmutable|null $from    Delete only rows starting at or after this, if given.
+	 * @param int          $post_id The post ID.
+	 * @param WP_Post|null $post    The deleted post, which `deleted_post` passes once its row is gone.
 	 *
 	 * @return void
 	 */
-	public function delete( int $post_id, ?DateTimeImmutable $from = null ): void {
-		if ( ! $this->delete_rows( $post_id, $from ) ) {
+	public function delete( int $post_id, ?WP_Post $post = null ): void {
+		if ( ! post_type_supports( (string) get_post_type( $post ?? $post_id ), Event::SUPPORT ) ) {
+			return;
+		}
+
+		if ( ! $this->delete_rows( $post_id ) ) {
 			$this->invalidate();
 		}
 	}
@@ -1021,7 +1049,7 @@ final class Occurrence_Index {
 		 *
 		 * @return int The number of months, at least 1.
 		 */
-		$months = (int) apply_filters( 'gatherpress_occurrence_index_horizon', self::HORIZON_MONTHS );
+		$months = (int) apply_filters( 'gatherpress_event_occurrence_index_horizon', self::HORIZON_MONTHS );
 
 		return $this->utc( 'now' )->modify( sprintf( '+%d months', max( 1, $months ) ) );
 	}
