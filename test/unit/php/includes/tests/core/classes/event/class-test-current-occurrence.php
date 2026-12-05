@@ -126,11 +126,15 @@ class Test_Current_Occurrence extends Base {
 
 		$current->set( $post_id, $set );
 
-		$this->assertSame( $set, $current->get( $post_id ), 'A date set directly wins.' );
+		$this->assertSame( $this->occurrence(), $current->get( $post_id ), 'A loop row keeps its own date.' );
+
+		$GLOBALS['post'] = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->assertSame( $set, $current->get( $post_id ), 'Outside a row, the date set directly.' );
 
 		$current->clear( $post_id );
 
-		$this->assertSame( $this->occurrence(), $current->get( $post_id ) );
+		$this->assertNull( $current->get( $post_id ) );
 	}
 
 	/**
