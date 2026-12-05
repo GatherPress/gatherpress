@@ -241,11 +241,12 @@ Every one of these is required; skipping any of them bites the next release:
   table to `X.Y+1.x`, which overstates support while `X.Y.N` is the released
   line. Correct that row by hand until `patch_security_table()` learns to
   skip pre-release versions.
-- [ ] **Delete the spent branches** in both core and alpha, once their PRs
-  have merged: `version-X.Y.Z`, `release/X.Y.Z`,
-  `sync/X.Y.Z-changelog-parity`, any hand-built `rollup/X.Y.Z`, and the
-  credits-file PR branch. Neither repository deletes a branch when its PR
-  merges.
+- [ ] **Check the spent branches are gone** in both core and alpha:
+  `version-X.Y.Z`, `release/X.Y.Z`, `sync/X.Y.Z-changelog-parity`, any
+  hand-built `rollup/X.Y.Z`, and the credits-file PR branch. Both
+  repositories delete a branch when its PR merges, so only the branch of a
+  PR closed without merging, such as a `DIRTY` alpha rollup that was
+  rebuilt, needs deleting by hand.
 
 **Verify:**
 
