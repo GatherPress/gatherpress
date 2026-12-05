@@ -153,9 +153,10 @@ CREATE TABLE {$prefix}gatherpress_occurrence_index (
 - Saving an event's dates rebuilds its rows, and every rule write saves the dates. A published event with rules rebuilds from today on, since its past can't change.
 - Rule meta written directly, such as by an import, rebuilds the event at the end of the request.
 - Deleting an event deletes its rows.
-- A daily cron moves repeating events' rows forward with the horizon.
+- A deleted rule, including one removed from every event at once by `delete_post_meta_by_key()`, rebuilds its event at the end of the request.
+- A daily cron moves published repeating events' rows forward with the horizon, 50 events per run, adding only the dates after each event's last row.
 
-**Each site builds its own on its first request** after updating, not on an admin visit: one statement copies every event in from `gatherpress_events`, then events with rules are expanded. `Occurrence_Index::is_ready()` says whether a site's index is built, and queries use it only once it is. The index only caches what the rules and the events table say, so a failed write to it marks it unready and the next request builds it again from empty. The table is dropped when a site is deleted and on uninstall.
+**Each site starts its own build on its first request** after updating, not on an admin visit: one statement copies every event in from `gatherpress_events`, then cron expands the events with rules 50 at a time, so no visitor waits for it. `Occurrence_Index::is_ready()` says whether a site's index is built, and queries use it only once it is. The index only caches what the rules and the events table say, so a failed write to it marks it unready and the next request builds it again from empty. The table is dropped when a site is deleted and on uninstall.
 
 Queries don't join the index yet. That comes next, together with each row showing its own date in loops and the calendar.
 

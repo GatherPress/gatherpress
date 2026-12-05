@@ -88,6 +88,30 @@ final class Occurrence_Index {
 	const LOCK_TIMEOUT = 600;
 
 	/**
+	 * Option holding the last event a build has expanded, while a build runs.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const BUILD_OPTION = 'gatherpress_occurrence_index_build';
+
+	/**
+	 * Cron action that expands the next batch of repeating events during a build.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const BUILD_ACTION = 'gatherpress_occurrence_index_build';
+
+	/**
+	 * How many repeating events a build or daily run expands per request.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const BATCH_SIZE = 50;
+
+	/**
 	 * Daily cron action that moves repeating events' rows forward with the horizon.
 	 *
 	 * @since TBD
@@ -145,8 +169,10 @@ final class Occurrence_Index {
 		add_action( 'added_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
 		add_action( 'updated_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
 		add_action( 'deleted_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
+		add_action( 'delete_post_meta', array( $this, 'handle_rule_meta_bulk_delete' ), 10, 3 );
 		add_action( 'shutdown', array( $this, 'rebuild_pending' ) );
 		add_action( self::CRON_ACTION, array( $this, 'extend' ) );
+		add_action( self::BUILD_ACTION, array( $this, 'build_batch' ) );
 	}
 
 	/**
@@ -178,10 +204,12 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Build the current site's index if it hasn't been built yet.
+	 * Start building the current site's index if it hasn't been built yet.
 	 *
-	 * Runs on every request rather than only on an admin visit, so the front
-	 * end never waits for one, and each site of a network builds its own.
+	 * Runs on every request rather than only on an admin visit, and each site
+	 * of a network builds its own. The request empties the index and copies
+	 * every event in with one statement, then cron expands the events with
+	 * rules a batch at a time, so no visitor waits for that.
 	 *
 	 * The index is ready only once every event is in it, so queries never use
 	 * a partial one. A build that fails or stops keeps its lock, so the next
@@ -192,8 +220,18 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function maybe_install(): void {
+		if ( $this->is_ready() ) {
+			return;
+		}
+
+		if ( null !== $this->stored( self::BUILD_OPTION ) ) {
+			$this->resume_build();
+
+			return;
+		}
+
 		// Only one request builds, so the first visits after an update don't all repeat the work.
-		if ( $this->is_ready() || ! $this->lock() ) {
+		if ( ! $this->lock() ) {
 			return;
 		}
 
@@ -206,13 +244,78 @@ final class Occurrence_Index {
 			$this->create_table();
 
 			// The index is a cache of the rules and dates, so a build starts empty.
-			if ( $this->clear() && $this->copy_events() && $this->expand_repeating() && ! $this->went_stale() ) {
-				update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
+			if ( $this->clear() && $this->copy_events() ) {
+				update_option( self::BUILD_OPTION, '0', false );
 				delete_option( self::LOCK_OPTION );
+				wp_schedule_single_event( time(), self::BUILD_ACTION );
 			}
 		} finally {
 			$this->building = false;
 		}
+	}
+
+	/**
+	 * Expand the next batch of events with rules, and publish the index after the last.
+	 *
+	 * Hooked to `BUILD_ACTION`. Each batch schedules the next. A batch whose
+	 * writes fail, or that finds the index went stale, ends the build and
+	 * keeps the lock, so the next build waits out `LOCK_TIMEOUT`.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function build_batch(): void {
+		$after = $this->stored( self::BUILD_OPTION );
+
+		if ( null === $after || ! $this->lock() ) {
+			return;
+		}
+
+		$this->building = true;
+
+		try {
+			$batch = $this->repeating( (int) $after, false );
+
+			if ( ! $this->rebuild_all( $batch ) || $this->went_stale() ) {
+				delete_option( self::BUILD_OPTION );
+
+				return;
+			}
+
+			if ( self::BATCH_SIZE === count( $batch ) ) {
+				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
+				delete_option( self::LOCK_OPTION );
+				wp_schedule_single_event( time(), self::BUILD_ACTION );
+
+				return;
+			}
+
+			delete_option( self::BUILD_OPTION );
+			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
+			delete_option( self::LOCK_OPTION );
+		} finally {
+			$this->building = false;
+		}
+	}
+
+	/**
+	 * Schedule the next batch of a build whose batch was lost, such as to a run that PHP stopped.
+	 *
+	 * Nothing is scheduled while a batch is scheduled or another request holds the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function resume_build(): void {
+		$age = $this->lock_age();
+
+		if ( wp_next_scheduled( self::BUILD_ACTION ) || ( null !== $age && $age < self::LOCK_TIMEOUT ) ) {
+			return;
+		}
+
+		wp_schedule_single_event( time(), self::BUILD_ACTION );
 	}
 
 	/**
@@ -242,15 +345,52 @@ final class Occurrence_Index {
 			return true;
 		}
 
-		wp_cache_delete( self::LOCK_OPTION, 'options' );
+		$age = $this->lock_age();
 
-		if ( time() - (int) get_option( self::LOCK_OPTION ) < self::LOCK_TIMEOUT ) {
+		if ( null === $age || $age < self::LOCK_TIMEOUT ) {
 			return false;
 		}
 
 		update_option( self::LOCK_OPTION, (string) time(), false );
 
 		return true;
+	}
+
+	/**
+	 * Seconds since the build lock was taken.
+	 *
+	 * @since TBD
+	 *
+	 * @return int|null The seconds, or null if nothing holds it.
+	 */
+	protected function lock_age(): ?int {
+		$held = $this->stored( self::LOCK_OPTION );
+
+		return null === $held ? null : time() - (int) $held;
+	}
+
+	/**
+	 * An option's value, read from its row.
+	 *
+	 * The lock, build and stale options are set by other requests, and a
+	 * persistent object cache can still list one as missing after this site
+	 * deleted it, so `get_option()` can't be trusted for them.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $name The option name.
+	 *
+	 * @return string|null The value, or null if there is no row.
+	 */
+	protected function stored( string $name ): ?string {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Another request may have set it since this one cached its options.
+		$value = $wpdb->get_var(
+			$wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, $name )
+		);
+
+		return null === $value ? null : (string) $value;
 	}
 
 	/**
@@ -330,27 +470,56 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Rebuild every event with rules.
-	 *
-	 * Used once the events are copied in, and by the daily cron. A failed
-	 * rebuild doesn't stop the others.
+	 * The next events with rules, by post ID.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True if every rebuild was written.
+	 * @param int  $after          List events after this post ID.
+	 * @param bool $published_only Whether to list only published and private events.
+	 *
+	 * @return int[] Up to `BATCH_SIZE` post IDs, in order.
 	 */
-	protected function expand_repeating(): bool {
+	protected function repeating( int $after, bool $published_only ): array {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Listing events with rules.
-		$repeating = $wpdb->get_col(
-			$wpdb->prepare( 'SELECT DISTINCT post_id FROM %i WHERE meta_key = %s', $wpdb->postmeta, Rules::META_KEY )
-		);
+		$statuses = '';
 
+		if ( $published_only ) {
+			$placeholders = implode( ', ', array_fill( 0, count( Rules::PUBLISHED_STATUSES ), '%s' ) );
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One placeholder per status.
+			$statuses = $wpdb->prepare( " AND p.post_status IN ( {$placeholders} )", Rules::PUBLISHED_STATUSES );
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Listing events with rules; $statuses is prepared above.
+		$post_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT DISTINCT m.post_id FROM %i m INNER JOIN %i p ON p.ID = m.post_id
+				WHERE m.meta_key = %s AND m.post_id > %d',
+				$wpdb->postmeta,
+				$wpdb->posts,
+				Rules::META_KEY,
+				$after
+			) . $statuses . $wpdb->prepare( ' ORDER BY m.post_id LIMIT %d', self::BATCH_SIZE )
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+
+		return array_map( 'intval', $post_ids );
+	}
+
+	/**
+	 * Rebuild events. A failed rebuild doesn't stop the others.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $post_ids The events' post IDs.
+	 *
+	 * @return bool True if every rebuild was written.
+	 */
+	protected function rebuild_all( array $post_ids ): bool {
 		$written = true;
 
-		foreach ( $repeating as $post_id ) {
-			$written = $this->rebuild_rows( (int) $post_id ) && $written;
+		foreach ( $post_ids as $post_id ) {
+			$written = $this->rebuild_rows( $post_id ) && $written;
 		}
 
 		return $written;
@@ -404,9 +573,7 @@ final class Occurrence_Index {
 		$written = $this->delete_rows( $post_id, $from );
 
 		if ( $first ) {
-			// The saved dates are the series' first occurrence, so it is indexed even past the horizon.
-			$last    = max( $this->horizon(), $this->utc( $data['datetime_end_gmt'] )->modify( '+1 day' ) );
-			$written = $this->insert( $event, max( $first, $from ?? $first ), $last ) && $written;
+			$written = $this->insert( $event, max( $first, $from ?? $first ), $this->rows_end( $data ) ) && $written;
 		}
 
 		return $written;
@@ -420,7 +587,10 @@ final class Occurrence_Index {
 	 * @return bool True if rebuilds write.
 	 */
 	protected function is_writable(): bool {
-		return $this->building || $this->is_ready() || false !== get_option( self::LOCK_OPTION );
+		return $this->building
+			|| $this->is_ready()
+			|| null !== $this->stored( self::BUILD_OPTION )
+			|| null !== $this->stored( self::LOCK_OPTION );
 	}
 
 	/**
@@ -472,24 +642,113 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function handle_rule_meta_change( mixed $meta_id, int $object_id, string $meta_key ): void {
-		if ( Rules::META_KEY === $meta_key ) {
+		if ( $object_id && Rules::META_KEY === $meta_key ) {
 			$this->pending[ get_current_blog_id() ][ $object_id ] = true;
 		}
 	}
 
 	/**
-	 * Move every repeating event's rows forward to the horizon.
+	 * Note the events to rebuild before their rule meta is deleted for every post at once.
 	 *
-	 * Hooked to the daily cron.
+	 * Hooked to `delete_post_meta`. `delete_post_meta_by_key()` fires the
+	 * delete hooks once with no post ID, so the events are read from the
+	 * meta IDs while the rows still exist.
 	 *
 	 * @since TBD
 	 *
+	 * @param mixed  $meta_ids  The meta IDs to delete.
+	 * @param int    $object_id The post ID, or 0 for a delete across every post.
+	 * @param string $meta_key  The meta key.
+	 *
 	 * @return void
 	 */
-	public function extend(): void {
-		if ( ! $this->expand_repeating() ) {
-			$this->invalidate();
+	public function handle_rule_meta_bulk_delete( mixed $meta_ids, int $object_id, string $meta_key ): void {
+		global $wpdb;
+
+		$meta_ids = array_map( 'intval', (array) $meta_ids );
+
+		if ( $object_id || Rules::META_KEY !== $meta_key || ! $meta_ids ) {
+			return;
 		}
+
+		$placeholders = implode( ', ', array_fill( 0, count( $meta_ids ), '%d' ) );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One placeholder per meta ID.
+		$post_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT post_id FROM %i WHERE meta_id IN ( {$placeholders} )",
+				$wpdb->postmeta,
+				...$meta_ids
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		foreach ( $post_ids as $post_id ) {
+			$this->pending[ get_current_blog_id() ][ (int) $post_id ] = true;
+		}
+	}
+
+	/**
+	 * Move published repeating events' rows forward to the horizon, a batch at a time.
+	 *
+	 * Hooked to the daily cron, which starts at the first event, and to the
+	 * runs each batch schedules for the next. Only dates after an event's
+	 * last row are added, so a run that stops leaves nothing to undo, and
+	 * the next day's run adds what it missed. Drafts and trashed events
+	 * aren't listed, and rebuild when they're saved.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $after Start after this post ID.
+	 *
+	 * @return void
+	 */
+	public function extend( int $after = 0 ): void {
+		if ( ! $this->is_writable() ) {
+			return;
+		}
+
+		$batch   = $this->repeating( $after, true );
+		$written = true;
+
+		foreach ( $batch as $post_id ) {
+			$written = $this->extend_rows( $post_id ) && $written;
+		}
+
+		if ( ! $written ) {
+			$this->invalidate();
+
+			return;
+		}
+
+		if ( self::BATCH_SIZE === count( $batch ) ) {
+			wp_schedule_single_event( time(), self::CRON_ACTION, array( end( $batch ) ) );
+		}
+	}
+
+	/**
+	 * Add an event's dates from its last row up to the horizon.
+	 *
+	 * Rows past the horizon, left by a longer one, are deleted. An event
+	 * without rows is rebuilt.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return bool True if written.
+	 */
+	protected function extend_rows( int $post_id ): bool {
+		$last = $this->last_indexed( $post_id );
+
+		if ( ! $last ) {
+			return $this->rebuild_rows( $post_id );
+		}
+
+		$event = new Event( $post_id );
+		$end   = $this->rows_end( $event->get_datetime() );
+
+		return $this->delete_rows( $post_id, $end ) && $this->insert( $event, $last, $end );
 	}
 
 	/**
@@ -566,12 +825,7 @@ final class Occurrence_Index {
 	 * @return bool True if the index went stale.
 	 */
 	protected function went_stale(): bool {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Another request may have set it since this one cached its options.
-		return null !== $wpdb->get_var(
-			$wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, self::STALE_OPTION )
-		);
+		return null !== $this->stored( self::STALE_OPTION );
 	}
 
 	/**
@@ -637,8 +891,6 @@ final class Occurrence_Index {
 	 * @return DateTimeImmutable|null Where to start, in UTC, or null to rebuild in full.
 	 */
 	protected function rebuild_from( Event $event ): ?DateTimeImmutable {
-		global $wpdb;
-
 		$post_id   = $event->post->ID ?? 0;
 		$published = in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true );
 
@@ -646,12 +898,50 @@ final class Occurrence_Index {
 			return null;
 		}
 
+		$last = $this->last_indexed( $post_id );
+
+		return $last ? min( $this->utc( 'today' ), $last ) : null;
+	}
+
+	/**
+	 * The start of an event's last row.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return DateTimeImmutable|null The start, in UTC, or null if it has no rows.
+	 */
+	protected function last_indexed( int $post_id ): ?DateTimeImmutable {
+		global $wpdb;
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading this cache table.
 		$last = $wpdb->get_var(
 			$wpdb->prepare( 'SELECT MAX( datetime_start_gmt ) FROM %i WHERE post_id = %d', self::table(), $post_id )
 		);
 
-		return $last ? min( $this->utc( 'today' ), $this->utc( $last ) ) : null;
+		return $last ? $this->utc( $last ) : null;
+	}
+
+	/**
+	 * Where an event's rows end: the horizon, or after its saved dates if those are later.
+	 *
+	 * The saved dates are the series' first occurrence, so it is indexed even past the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The event's saved dates, from `Event::get_datetime()`.
+	 *
+	 * @return DateTimeImmutable The moment, in UTC.
+	 */
+	protected function rows_end( array $data ): DateTimeImmutable {
+		$horizon = $this->horizon();
+
+		if ( empty( $data['datetime_end_gmt'] ) ) {
+			return $horizon;
+		}
+
+		return max( $horizon, $this->utc( $data['datetime_end_gmt'] )->modify( '+1 day' ) );
 	}
 
 	/**

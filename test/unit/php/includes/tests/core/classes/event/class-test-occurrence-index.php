@@ -42,7 +42,51 @@ class Test_Occurrence_Index extends Base {
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) );
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 		delete_option( Occurrence_Index::STALE_OPTION );
+		delete_option( Occurrence_Index::BUILD_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
 		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
+	}
+
+	/**
+	 * Build the index as cron would: start it, then run its batches until it's done.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence_Index $index The index.
+	 *
+	 * @return void
+	 */
+	protected function build( Occurrence_Index $index ): void {
+		$index->maybe_install();
+
+		$runs = 0;
+
+		while ( $runs++ < 10 && false !== get_option( Occurrence_Index::BUILD_OPTION ) ) {
+			$index->build_batch();
+		}
+	}
+
+	/**
+	 * Create published events whose rules start past the horizon, so each has one row.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $count How many.
+	 *
+	 * @return int[] Their post IDs, in order.
+	 */
+	protected function series( int $count ): array {
+		$post_ids = array();
+
+		for ( $i = 0; $i < $count; $i++ ) {
+			$post_id = $this->event( 'publish' );
+
+			( new Event( $post_id ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-05' ) ) ) );
+			$post_ids[] = $post_id;
+		}
+
+		return $post_ids;
 	}
 
 	/**
@@ -212,6 +256,12 @@ class Test_Occurrence_Index extends Base {
 			),
 			array(
 				'type'     => 'action',
+				'name'     => 'delete_post_meta',
+				'priority' => 10,
+				'callback' => array( $instance, 'handle_rule_meta_bulk_delete' ),
+			),
+			array(
+				'type'     => 'action',
 				'name'     => 'shutdown',
 				'priority' => 10,
 				'callback' => array( $instance, 'rebuild_pending' ),
@@ -221,6 +271,12 @@ class Test_Occurrence_Index extends Base {
 				'name'     => Occurrence_Index::CRON_ACTION,
 				'priority' => 10,
 				'callback' => array( $instance, 'extend' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => Occurrence_Index::BUILD_ACTION,
+				'priority' => 10,
+				'callback' => array( $instance, 'build_batch' ),
 			),
 		);
 
@@ -243,15 +299,17 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * Installing builds the table and copies existing events in, then does nothing until the schema changes.
+	 * Installing copies existing events in and cron expands the series, then nothing happens until the schema changes.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::maybe_install
+	 * @covers ::build_batch
 	 * @covers ::is_ready
 	 * @covers ::create_table
 	 * @covers ::copy_events
-	 * @covers ::expand_repeating
+	 * @covers ::repeating
+	 * @covers ::rebuild_all
 	 * @covers ::lock
 	 *
 	 * @return void
@@ -294,8 +352,17 @@ class Test_Occurrence_Index extends Base {
 			return $occurrences;
 		};
 
-		add_filter( 'gatherpress_event_occurrences', $watch );
 		$index->maybe_install();
+
+		$this->assertFalse( $index->is_ready(), 'The request only copies.' );
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'The build starts at the first series.' );
+		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Cron expands the series.' );
+		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'The lock is released between batches.' );
+		$this->assertCount( 1, $this->rows( $running ), 'A series has only its saved date until cron runs.' );
+		$this->assertCount( 1, $this->rows( $timed ), 'An event without rules is copied in the request.' );
+
+		add_filter( 'gatherpress_event_occurrences', $watch );
+		$index->build_batch();
 		remove_filter( 'gatherpress_event_occurrences', $watch );
 
 		$this->assertNotEmpty( $ready_while_expanding );
@@ -330,6 +397,7 @@ class Test_Occurrence_Index extends Base {
 		);
 		$this->assertGreaterThanOrEqual( 55, count( $keys ), 'Three past weeks and a year ahead.' );
 		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'The lock is released.' );
+		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'The build is done.' );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) );
@@ -484,26 +552,165 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * The daily run rebuilds every event with rules.
+	 * The daily run adds a published series' dates after its last row, and leaves drafts alone.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::extend
+	 * @covers ::extend_rows
+	 * @covers ::last_indexed
+	 * @covers ::rows_end
 	 *
 	 * @return void
 	 */
 	public function test_extend(): void {
 		global $wpdb;
 
-		$post_id = $this->event();
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event( 'publish' );
+		$draft  = $this->event();
+		$start  = $this->soon( -14 );
+		$weekly = array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
 
-		( new Event( $post_id ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-05' ) ) ) );
+		( new Event( $series ) )->rules()->replace( $weekly );
+		( new Event( $draft ) )->rules()->replace( $weekly );
+
+		$full = $this->keys( $series );
+
+		// As if the horizon was a month when they were indexed, and a past row was marked.
+		$index->delete( $series, $this->soon( 30 )->setTimezone( new DateTimeZone( 'UTC' ) ) );
+		$index->delete( $draft, $this->soon( 30 )->setTimezone( new DateTimeZone( 'UTC' ) ) );
+		$draft_keys = $this->keys( $draft );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE post_id = %d', Occurrence_Index::table(), $post_id ) );
+		$wpdb->update(
+			Occurrence_Index::table(),
+			array( 'timezone' => 'Marked' ),
+			array(
+				'post_id'       => $series,
+				'recurrence_id' => $start->format( 'Ymd' ) . 'T190000',
+			)
+		);
 
-		Occurrence_Index::get_instance()->extend();
+		$index->extend();
 
-		$this->assertSame( '20990105T190000', $this->keys( $post_id )[0] );
+		$this->assertSame( $full, $this->keys( $series ), 'Every date up to the horizon is back.' );
+		$this->assertSame( 'Marked', $this->rows( $series )[0]['timezone'], 'Earlier rows are left as they were.' );
+		$this->assertSame( $draft_keys, $this->keys( $draft ), 'A draft is skipped.' );
+
+		$month = static fn(): int => 1;
+
+		add_filter( 'gatherpress_occurrence_index_horizon', $month );
+		$index->extend();
+		remove_filter( 'gatherpress_occurrence_index_horizon', $month );
+
+		$this->assertLessThan( count( $full ), count( $this->keys( $series ) ), 'A shorter horizon drops rows.' );
+		$this->assertLessThanOrEqual( 7, count( $this->keys( $series ) ), 'Two past weeks and a month ahead.' );
+
+		$index->delete( $series );
+		$index->extend();
+
+		$this->assertSame( $full, $this->keys( $series ), 'A series without rows is rebuilt.' );
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->delete( $series );
+		$index->extend();
+
+		$this->assertSame( array(), $this->rows( $series ), 'Nothing is written before the index exists.' );
+	}
+
+	/**
+	 * The build and the daily run each work through events a batch at a time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::build_batch
+	 * @covers ::extend
+	 * @covers ::repeating
+	 *
+	 * @return void
+	 */
+	public function test_batches(): void {
+		$index    = Occurrence_Index::get_instance();
+		$post_ids = $this->series( Occurrence_Index::BATCH_SIZE + 1 );
+		$last     = $post_ids[ Occurrence_Index::BATCH_SIZE - 1 ];
+
+		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION );
+		$index->extend();
+
+		$this->assertIsInt(
+			wp_next_scheduled( Occurrence_Index::CRON_ACTION, array( $last ) ),
+			'A full daily batch schedules the next, after its last event.'
+		);
+
+		$index->delete( end( $post_ids ) );
+		$index->extend( $last );
+
+		$this->assertSame(
+			array( '20990105T190000' ),
+			$this->keys( end( $post_ids ) ),
+			'The next batch starts after it.'
+		);
+		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION, array( $last ) );
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->maybe_install();
+		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
+		$index->build_batch();
+
+		$this->assertSame(
+			(string) $last,
+			get_option( Occurrence_Index::BUILD_OPTION ),
+			'A full batch moves the cursor.'
+		);
+		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'And schedules the next batch.' );
+		$this->assertFalse( $index->is_ready() );
+
+		$index->build_batch();
+
+		$this->assertTrue( $index->is_ready(), 'The last batch publishes the index.' );
+		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ) );
+	}
+
+	/**
+	 * A build whose next batch was lost is scheduled again, unless a batch is scheduled or running.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 * @covers ::resume_build
+	 * @covers ::build_batch
+	 *
+	 * @return void
+	 */
+	public function test_resume_build(): void {
+		$index = Occurrence_Index::get_instance();
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->build_batch();
+
+		$this->assertFalse( $index->is_ready(), 'No build, no batch.' );
+
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		add_option( Occurrence_Index::LOCK_OPTION, (string) time(), '', false );
+		$index->maybe_install();
+
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Not while a batch holds the lock.' );
+
+		$index->build_batch();
+
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'A batch waits for the lock.' );
+
+		update_option( Occurrence_Index::LOCK_OPTION, (string) ( time() - Occurrence_Index::LOCK_TIMEOUT - 1 ), false );
+		$index->maybe_install();
+		$scheduled = wp_next_scheduled( Occurrence_Index::BUILD_ACTION );
+		$index->maybe_install();
+
+		$this->assertIsInt( $scheduled, 'A lost batch is scheduled again.' );
+		$this->assertSame( $scheduled, wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Once.' );
+
+		$index->build_batch();
+
+		$this->assertTrue( $index->is_ready() );
 	}
 
 	/**
@@ -610,10 +817,54 @@ class Test_Occurrence_Index extends Base {
 		$this->assertFalse( $index->is_ready(), 'Another request holds the lock.' );
 
 		update_option( Occurrence_Index::LOCK_OPTION, (string) ( time() - Occurrence_Index::LOCK_TIMEOUT - 1 ), false );
-		$index->maybe_install();
+		$this->build( $index );
 
 		$this->assertTrue( $index->is_ready(), 'An abandoned lock is taken over.' );
 		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ) );
+	}
+
+	/**
+	 * A lock row another request wrote is seen though this request's cache lists the option as missing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::lock
+	 * @covers ::lock_age
+	 * @covers ::stored
+	 * @covers ::is_writable
+	 *
+	 * @return void
+	 */
+	public function test_lock_read_past_the_cache(): void {
+		global $wpdb;
+
+		$index = Occurrence_Index::get_instance();
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		get_option( Occurrence_Index::LOCK_OPTION );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => Occurrence_Index::LOCK_OPTION,
+				'option_value' => (string) time(),
+				'autoload'     => 'no',
+			)
+		);
+
+		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'The cache still lists it as missing.' );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'lock' ), 'Held by the other request.' );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'is_writable' ), 'Saves write during its build.' );
+
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		$lock = fn() => Utility::invoke_hidden_method( $index, 'lock' );
+
+		$this->assertFalse(
+			$this->while_broken( 'INSERT IGNORE INTO `' . $wpdb->options . '`', $lock ),
+			'A lock that could not be written is not taken.'
+		);
+		$this->assertNull( Utility::invoke_hidden_method( $index, 'lock_age' ) );
 	}
 
 	/**
@@ -777,8 +1028,8 @@ class Test_Occurrence_Index extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::maybe_install
-	 * @covers ::expand_repeating
+	 * @covers ::build_batch
+	 * @covers ::rebuild_all
 	 *
 	 * @return void
 	 */
@@ -789,11 +1040,12 @@ class Test_Occurrence_Index extends Base {
 		( new Event( $series ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-05' ) ) ) );
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		delete_option( Occurrence_Index::LOCK_OPTION );
-		$this->while_broken( 'VALUES (' . $series . ',', array( $index, 'maybe_install' ) );
+		$this->while_broken( 'VALUES (' . $series . ',', fn() => $this->build( $index ) );
 
 		$this->assertFalse( $index->is_ready() );
-		$this->assertNotFalse( get_option( Occurrence_Index::LOCK_OPTION ) );
+		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'The build ends.' );
+		wp_cache_delete( 'notoptions', 'options' );
+		$this->assertNotFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'Its lock waits out the timeout.' );
 	}
 
 	/**
@@ -826,6 +1078,13 @@ class Test_Occurrence_Index extends Base {
 
 		$this->assertSame( array( '20261218T200000' ), $this->keys( $post_id ) );
 		$this->assertFalse( $index->is_ready() );
+
+		// Between batches, with no lock held.
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		$this->save_dates( $post_id, '2026-12-25 20:00:00', '2026-12-25 22:00:00' );
+
+		$this->assertSame( array( '20261225T200000' ), $this->keys( $post_id ) );
 	}
 
 	/**
@@ -901,8 +1160,7 @@ class Test_Occurrence_Index extends Base {
 			)
 		);
 		$index->invalidate();
-		delete_option( Occurrence_Index::LOCK_OPTION );
-		$index->maybe_install();
+		$this->build( $index );
 
 		$this->assertTrue( $index->is_ready() );
 		$this->assertSame( array(), $this->rows( 999999 ), 'A stale row is gone.' );
@@ -914,7 +1172,7 @@ class Test_Occurrence_Index extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::maybe_install
+	 * @covers ::build_batch
 	 * @covers ::went_stale
 	 *
 	 * @return void
@@ -933,12 +1191,12 @@ class Test_Occurrence_Index extends Base {
 		};
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		delete_option( Occurrence_Index::LOCK_OPTION );
 		add_filter( 'gatherpress_event_occurrences', $fail_elsewhere );
-		$index->maybe_install();
+		$this->build( $index );
 		remove_filter( 'gatherpress_event_occurrences', $fail_elsewhere );
 
 		$this->assertFalse( $index->is_ready() );
+		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'The build ends.' );
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'went_stale' ) );
 		delete_option( Occurrence_Index::STALE_OPTION );
 		$this->assertFalse( Utility::invoke_hidden_method( $index, 'went_stale' ) );
@@ -955,6 +1213,7 @@ class Test_Occurrence_Index extends Base {
 	 *
 	 * @covers ::is_ready
 	 * @covers ::maybe_install
+	 * @covers ::build_batch
 	 * @covers ::invalidate
 	 *
 	 * @return void
@@ -970,9 +1229,8 @@ class Test_Occurrence_Index extends Base {
 		};
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		delete_option( Occurrence_Index::LOCK_OPTION );
 		add_filter( 'pre_update_option_' . Occurrence_Index::SCHEMA_OPTION, $fail_first );
-		$index->maybe_install();
+		$this->build( $index );
 		remove_filter( 'pre_update_option_' . Occurrence_Index::SCHEMA_OPTION, $fail_first );
 
 		$this->assertSame(
@@ -994,11 +1252,10 @@ class Test_Occurrence_Index extends Base {
 			throw new RuntimeException( 'The request stopped.' );
 		};
 
-		delete_option( Occurrence_Index::LOCK_OPTION );
 		add_filter( 'gatherpress_event_occurrences', $stop );
 
 		try {
-			$index->maybe_install();
+			$this->build( $index );
 		} catch ( RuntimeException $stopped ) {
 			unset( $stopped );
 		}
@@ -1012,7 +1269,7 @@ class Test_Occurrence_Index extends Base {
 		$this->assertNotFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'Its lock waits out the timeout.' );
 
 		delete_option( Occurrence_Index::LOCK_OPTION );
-		$index->maybe_install();
+		$this->build( $index );
 
 		$this->assertTrue( $index->is_ready(), 'A build that finishes clears the flag and publishes.' );
 	}
@@ -1053,7 +1310,8 @@ class Test_Occurrence_Index extends Base {
 	 *
 	 * @covers ::lock
 	 * @covers ::copy_events
-	 * @covers ::expand_repeating
+	 * @covers ::rebuild_all
+	 * @covers ::rows_end
 	 * @covers ::rebuild_from
 	 * @covers ::rebuild_rows
 	 * @covers ::delete_rows
@@ -1098,7 +1356,12 @@ class Test_Occurrence_Index extends Base {
 			'Not indexed yet.'
 		);
 
-		Utility::invoke_hidden_method( $index, 'expand_repeating' );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'rebuild_all', array( array( $series ) ) ) );
+		$this->assertEquals(
+			$index->horizon()->format( 'Y-m-d' ),
+			Utility::invoke_hidden_method( $index, 'rows_end', array( array() ) )->format( 'Y-m-d' ),
+			'Without saved dates, rows end at the horizon.'
+		);
 
 		$this->assertEquals(
 			$this->utc_today(),
@@ -1151,6 +1414,55 @@ class Test_Occurrence_Index extends Base {
 		$this->assertFalse( $this->while_broken( 'DELETE FROM', $delete_rows ), 'A failed delete.' );
 		$this->assertFalse( $this->while_broken( 'DELETE FROM', $rebuild ), 'A rebuild whose delete failed.' );
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'delete_rows', array( $series ) ) );
+	}
+
+	/**
+	 * Deleting every rule at once rebuilds each former series from its saved date at shutdown.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rule_meta_bulk_delete
+	 * @covers ::handle_rule_meta_change
+	 *
+	 * @return void
+	 */
+	public function test_rule_meta_deleted_for_every_post(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event( 'publish' );
+		$start  = $this->soon( 7 );
+
+		( new Event( $series ) )->rules()->replace(
+			array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) )
+		);
+		$this->assertGreaterThan( 1, count( $this->keys( $series ) ) );
+		Utility::set_and_get_hidden_property( $index, 'pending', array() );
+
+		$index->handle_rule_meta_bulk_delete( array( 1 ), $series, Rules::META_KEY );
+		$index->handle_rule_meta_bulk_delete( array( 1 ), 0, 'gatherpress_other' );
+		$index->handle_rule_meta_bulk_delete( array(), 0, Rules::META_KEY );
+		$index->handle_rule_meta_change( array(), 0, Rules::META_KEY );
+
+		$this->assertSame(
+			array(),
+			Utility::get_hidden_property( $index, 'pending' ),
+			'Only a delete across every post.'
+		);
+
+		delete_post_meta_by_key( Rules::META_KEY );
+
+		$this->assertSame(
+			array( get_current_blog_id() => array( $series => true ) ),
+			Utility::get_hidden_property( $index, 'pending' ),
+			'The series is queued, and post 0 is not.'
+		);
+
+		$index->rebuild_pending();
+
+		$this->assertSame(
+			array( $start->format( 'Ymd' ) . 'T190000' ),
+			$this->keys( $series ),
+			'Only its saved date is left.'
+		);
 	}
 
 	/**
@@ -1208,7 +1520,7 @@ class Test_Occurrence_Index extends Base {
 		switch_to_blog( $site_id );
 		// The plugin isn't network-active here, so the new site's tables are created as activation would.
 		Utility::invoke_hidden_method( Core_Setup::get_instance(), 'create_tables' );
-		$index->maybe_install();
+		$this->build( $index );
 
 		$post_id = $this->event();
 
