@@ -9,6 +9,7 @@ import {
 	durationOptions,
 	useMatchedDuration,
 } from '../helpers/datetime';
+import { useIsStartedSeries } from '../helpers/repeat';
 
 /**
  * Duration component for GatherPress.
@@ -32,12 +33,14 @@ const Duration = () => {
 	// equals start + N hours", which is what the SelectControl's display
 	// needs to track. See `useMatchedDuration` for the #1607 context.
 	const duration = useMatchedDuration();
+	const frozen = useIsStartedSeries();
 	const dispatch = useDispatch();
 	const { setDateTimeEnd, setDuration } = dispatch( 'gatherpress/datetime' );
 	return (
 		<SelectControl
 			__next40pxDefaultSize
 			label={ __( 'Duration', 'gatherpress' ) }
+			disabled={ frozen }
 			value={
 				durationOptions().some( ( option ) => option.value === duration )
 					? duration
