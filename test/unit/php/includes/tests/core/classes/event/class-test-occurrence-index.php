@@ -846,7 +846,7 @@ class Test_Occurrence_Index extends Base {
 		$ended   = $this->row(
 			array(
 				'starts_on' => $this->soon( -21 )->format( 'Y-m-d' ),
-				'rrule'     => 'FREQ=WEEKLY;COUNT=2',
+				'ends_on'   => $this->soon( -14 )->format( 'Y-m-d' ),
 			)
 		);
 
@@ -1231,7 +1231,14 @@ class Test_Occurrence_Index extends Base {
 		$cases = array(
 			'rebuild' => array( 'DELETE FROM ' . $table, fn() => $index->rebuild( $series ) ),
 			'delete'  => array( 'DELETE FROM ' . $table, fn() => $index->delete( $series ) ),
-			'extend'  => array( 'INSERT IGNORE INTO ' . $table, array( $index, 'extend' ) ),
+			'extend'  => array(
+				'INSERT IGNORE INTO ' . $table,
+				function () use ( $index, $series ): void {
+					// A month of rows left, so the daily run has dates to add.
+					$this->delete_from( $series, $this->soon( 30 ) );
+					$index->extend();
+				},
+			),
 		);
 
 		foreach ( $cases as $name => $case ) {
