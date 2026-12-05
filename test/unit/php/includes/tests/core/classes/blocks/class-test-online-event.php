@@ -1001,7 +1001,7 @@ class Test_Online_Event extends Base {
 	/**
 	 * Tests limit_link_text keeps only the text, line breaks and tooltips.
 	 *
-	 * @since TBD
+	 * @since 0.37.1
 	 * @covers ::limit_link_text
 	 *
 	 * @return void
@@ -1031,7 +1031,7 @@ class Test_Online_Event extends Base {
 	/**
 	 * Tests the online-event-link block shows only the text, line breaks and tooltips.
 	 *
-	 * @since TBD
+	 * @since 0.37.1
 	 * @covers ::limit_link_text
 	 *
 	 * @return void
@@ -1063,7 +1063,7 @@ class Test_Online_Event extends Base {
 	/**
 	 * Tests the online-event-link block falls back to the default text when nothing of its link text is left.
 	 *
-	 * @since TBD
+	 * @since 0.37.1
 	 * @covers ::limit_link_text
 	 *
 	 * @return void
