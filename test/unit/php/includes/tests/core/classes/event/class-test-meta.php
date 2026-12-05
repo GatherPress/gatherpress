@@ -917,7 +917,7 @@ class Test_Meta extends Base {
 			)
 		);
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta(
 			$post_id,
 			Rules::META_KEY,
@@ -973,7 +973,7 @@ class Test_Meta extends Base {
 		);
 
 		// Raw rows, so one can carry a key the write methods would drop.
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $post_id, Rules::META_KEY, $row );
 		add_post_meta( $post_id, Rules::META_KEY, array_merge( $row, array( 'venue' => 9 ) ) );
 		add_post_meta(
