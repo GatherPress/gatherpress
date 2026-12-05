@@ -354,7 +354,7 @@ final class Occurrence_Index {
 	protected function lock(): bool {
 		global $wpdb;
 
-		$token = sprintf( '%d:%s', time(), wp_generate_uuid4() );
+		$token = $this->lock_value();
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- An atomic lock, as WP_Upgrader::create_lock() takes one.
 		$taken = $wpdb->query(
@@ -397,14 +397,51 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Whether this request still holds the build lock, rather than having lost it to a takeover.
+	 * Renew the build lock if this request still holds it, rather than having lost it to a takeover.
+	 *
+	 * Checking and renewing are one statement, so the lock is fresh for a
+	 * full `LOCK_TIMEOUT` after this returns true, however close to expiring
+	 * it was before.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True if the lock holds this request's token.
+	 * @return bool True if this request holds the lock.
 	 */
 	protected function holds_lock(): bool {
-		return $this->stored( self::LOCK_OPTION ) === $this->lock_token;
+		global $wpdb;
+
+		$token = $this->lock_value();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Renewing the lock taken above.
+		$renewed = $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET option_value = %s WHERE option_name = %s AND option_value = %s',
+				$wpdb->options,
+				$token,
+				self::LOCK_OPTION,
+				$this->lock_token
+			)
+		);
+		wp_cache_delete( self::LOCK_OPTION, 'options' );
+
+		if ( 1 !== $renewed ) {
+			return false;
+		}
+
+		$this->lock_token = $token;
+
+		return true;
+	}
+
+	/**
+	 * A new value for the build lock: when it was taken, and a token only this request knows.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The value.
+	 */
+	protected function lock_value(): string {
+		return sprintf( '%d:%s', time(), wp_generate_uuid4() );
 	}
 
 	/**

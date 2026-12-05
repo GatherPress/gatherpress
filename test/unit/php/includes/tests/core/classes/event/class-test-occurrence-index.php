@@ -1620,6 +1620,44 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
+	 * Checking the lock renews it, so a lock about to expire can't be taken between the check and the write.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::holds_lock
+	 * @covers ::lock_value
+	 *
+	 * @return void
+	 */
+	public function test_holding_the_lock_renews_it(): void {
+		global $wpdb;
+
+		$index = Occurrence_Index::get_instance();
+		$old   = sprintf( '%d:mine', time() - Occurrence_Index::LOCK_TIMEOUT + 1 );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => Occurrence_Index::LOCK_OPTION,
+				'option_value' => $old,
+				'autoload'     => 'no',
+			)
+		);
+		Utility::set_and_get_hidden_property( $index, 'lock_token', $old );
+
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'holds_lock' ) );
+		$this->assertLessThan( 2, Utility::invoke_hidden_method( $index, 'lock_age' ), 'The lock is fresh again.' );
+
+		// A second after the old lock would have expired, another request can't take it.
+		$this->assertFalse( Utility::invoke_hidden_method( Occurrence_Index::get_instance(), 'lock' ) );
+
+		Utility::set_and_get_hidden_property( $index, 'lock_token', $old );
+
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'holds_lock' ), 'A token the lock no longer holds.' );
+	}
+
+	/**
 	 * A failed lookup of events with rules neither publishes a build nor changes the index in the daily run.
 	 *
 	 * @since TBD
