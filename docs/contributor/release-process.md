@@ -214,11 +214,14 @@ Every one of these is required; skipping any of them bites the next release:
   the `version-X.Y.Z` branch, so it only reaches main; the rollup PR carries
   it back when develop is missing it. For a minor it is already there from
   the bump.
-- [ ] **Release GatherPress Alpha**: merge its `version-X.Y.Z` sync PR if not already done, **and make sure alpha has a changelog entry file for `X.Y.Z` on the branch it releases from**. Alpha's rollup has nothing to write without one and its release fails at "Extract release body" before tagging; 0.35.3 needed a second PR for exactly this. A local `npm run version:bump` for a stable version adds `.github/changelog/sync-X-Y-Z` to the sibling `../gatherpress-alpha` checkout when it has no entries, so commit that file with the header change. The Version Bump workflow has no sibling checkout, so after it, add the entry by hand ("Track the GatherPress X.Y.Z release, which the plugin is version-locked to.", or "patch release" for a patch). Then let the core release workflow's `alpha-handoff` job dispatch alpha's release (automatic with the `GATHERPRESS_ALPHA_TOKEN` secret; otherwise run the `gh workflow run release.yml` one-liner from the job summary, a manual `git tag X.Y.Z && git push origin X.Y.Z` on alpha still works too, tagged on the branch that version lives on: `main` for a stable, `develop` for a pre-release). Alpha's release train mirrors core's, so its stable releases also want a develop→main merge before the tag. Merge alpha's own rollup PR afterward, then alpha's **changelog parity PR** too: on a stable tag its workflow opens `sync/X.Y.Z-changelog-parity` against `main`, not on auto-merge, and like core's it takes a merge commit, never a squash. That step arrived in alpha #122, so a release whose alpha `main` doesn't have it yet still needs the rollup squash cherry-picked across by hand. Alpha's `main` also runs whatever copy of the workflow it has, which lags `develop` until alpha's next release merge; if a dispatch from the Actions tab builds the wrong branch, dispatch with `--ref main` (alpha #79 makes the checkout follow the version instead).
-- [ ] **Bring the demo data in line with the new version**: follow the
+- [ ] **Release GatherPress Alpha**: merge its `version-X.Y.Z` sync PR if not already done, **and make sure alpha has a changelog entry file for `X.Y.Z` on the branch it releases from**. Alpha's rollup has nothing to write without one and its release fails at "Extract release body" before tagging; 0.35.3 needed a second PR for exactly this. A local `npm run version:bump` for a stable version adds `.github/changelog/sync-X-Y-Z` to the sibling `../gatherpress-alpha` checkout when it has no entries, so commit that file with the header change. The Version Bump workflow has no sibling checkout, so after it, add the entry by hand ("Track the GatherPress X.Y.Z release, which the plugin is version-locked to.", or "patch release" for a patch). Then let the core release workflow's `alpha-handoff` job dispatch alpha's release (automatic with the `GATHERPRESS_ALPHA_TOKEN` secret; otherwise run the `gh workflow run release.yml` one-liner from the job summary, a manual `git tag X.Y.Z && git push origin X.Y.Z` on alpha still works too, tagged on the branch that version lives on: `main` for a stable, `develop` for a pre-release). Alpha's release train mirrors core's, so its stable releases also want a develop→main merge before the tag. Merge alpha's own rollup PR afterward (unlike core's, it is not on auto-merge; if it is `DIRTY`, rebuild it on `develop` as alpha's runbook describes under "The rollup PR is DIRTY" rather than merging it), then alpha's **changelog parity PR** too: on a stable tag its workflow opens `sync/X.Y.Z-changelog-parity` against `main`, not on auto-merge, and like core's it takes a merge commit, never a squash. That step arrived in alpha #122, so a release whose alpha `main` doesn't have it yet still needs the rollup squash cherry-picked across by hand. Alpha's `main` also runs whatever copy of the workflow it has, which lags `develop` until alpha's next release merge; if a dispatch from the Actions tab builds the wrong branch, dispatch with `--ref main` (alpha #79 makes the checkout follow the version instead).
+- [ ] **Bring the demo data in line with the new version** (minor and major
+  releases only, not patches): follow the
   "Preparing demo-data for a new version of GatherPress" steps in the
   [gatherpress-demo-data README](https://github.com/GatherPress/gatherpress-demo-data#readme)
-  so the Playground demo content matches the release.
+  so the Playground demo content matches the release. The demo data has one
+  file per minor, and a patch keeps the `X.Y.0` file and its blueprint, as
+  0.36.1 and 0.36.2 did.
 - [ ] **Open the next cycle** (minor and major releases only, not patches): bump develop to `X.Y+1.0-alpha.0` via the **Version Bump** workflow and merge its PR. Add the `credits/X.Y+1.0-alpha.0.json` file first (the workflow refuses a version with no credits file), with `leads` and `noteworthy` copied from the most recent release's file (for a line that took patches, the `X.Y.N` file that landed on main rather than the `X.Y.0` one on develop) and `contributors` left empty. Contributors are credited for the version they worked on, so each cycle's list starts fresh and fills from `credits/unreleased.json`.
 
   This is a marker, not a release. Nothing is tagged, and only tags deploy,
@@ -238,15 +241,18 @@ Every one of these is required; skipping any of them bites the next release:
   table to `X.Y+1.x`, which overstates support while `X.Y.N` is the released
   line. Correct that row by hand until `patch_security_table()` learns to
   skip pre-release versions.
-- [ ] **Delete the spent branches**: `version-X.Y.Z` (core and alpha) and the
-  credits-file PR branch. The `release/X.Y.Z` branches go when their PRs merge.
+- [ ] **Delete the spent branches** in both core and alpha, once their PRs
+  have merged: `version-X.Y.Z`, `release/X.Y.Z`,
+  `sync/X.Y.Z-changelog-parity`, any hand-built `rollup/X.Y.Z`, and the
+  credits-file PR branch. Neither repository deletes a branch when its PR
+  merges.
 
 **Verify:**
 
 - [GitHub Releases page](https://github.com/GatherPress/gatherpress/releases) shows the new tag as "Latest release" with the zip attached.
 - The shipped changelog is the rolled one: `unzip -p gatherpress.X.Y.Z.zip gatherpress/CHANGELOG.md | head -20` opens with `## [X.Y.Z]`, and so does <https://plugins.svn.wordpress.org/gatherpress/tags/X.Y.Z/CHANGELOG.md>. Every release before 0.35.3 shipped the previous version's changelog here, because the build and deploy jobs checked out the tag commit while the rollup wrote the section in its own job; the workflow now hands the rolled file to both. If a shipped copy is wrong anyway, see "The shipped CHANGELOG.md is one release behind" below.
 - wp.org listing at <https://wordpress.org/plugins/gatherpress/> shows the new version (after the confirmation click; the directory can lag a few minutes).
-- `develop` and `main` both have the `[X.Y.Z]` CHANGELOG section and an empty `.github/changelog/`.
+- `develop` and `main` both have the `[X.Y.Z]` CHANGELOG section, and none of the release's entry files are left on either. After a minor, `.github/changelog/` is empty on both. After a patch, only `main`'s is: `develop` keeps the entries queued for the next minor, and only the ones the patch cherry-picked are gone.
 
 ## Patch release flow
 
