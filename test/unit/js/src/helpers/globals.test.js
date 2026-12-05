@@ -9,8 +9,64 @@ import { describe, expect, it, beforeEach, afterEach } from '@jest/globals';
 import {
 	toCamelCase,
 	stripScriptsAndEventHandlers,
+	buildTrustedHtml,
 	getUrlParam,
 } from '@src/helpers/globals';
+
+describe( 'buildTrustedHtml', () => {
+	/**
+	 * Serializes what `buildTrustedHtml()` returns.
+	 *
+	 * @since 0.37.1
+	 *
+	 * @param {string} html Raw HTML string.
+	 *
+	 * @return {string} The built elements as HTML.
+	 */
+	function built( html ) {
+		const container = document.createElement( 'div' );
+		container.append( buildTrustedHtml( html ) );
+
+		return container.innerHTML;
+	}
+
+	it( 'returns a fragment', () => {
+		expect( buildTrustedHtml( '<p>Ada</p>' ) ).toBeInstanceOf( DocumentFragment );
+	} );
+
+	it( 'keeps the markup', () => {
+		const html =
+			'<div class="response" data-id="rsvp-1"><a href="https://example.test/">Ada</a></div>' +
+			'<div class="response" data-id="rsvp-2"><span>Grace</span></div>';
+
+		expect( built( html ) ).toBe( html );
+	} );
+
+	it( 'leaves out scripts and event handler attributes', () => {
+		expect(
+			built(
+				'<div data-id="rsvp-1" onclick="track()"><span onmouseover="track()">Ada</span></div><script>track()</script>',
+			),
+		).toBe( '<div data-id="rsvp-1"><span>Ada</span></div>' );
+	} );
+
+	it( 'keeps leading style and link elements', () => {
+		const html =
+			'<style>.response{color:red}</style><link rel="stylesheet" href="https://example.test/a.css"><div class="response">Ada</div>';
+
+		expect( built( html ) ).toBe( html );
+	} );
+
+	it( 'builds nothing from empty input', () => {
+		expect( buildTrustedHtml( '' ).childNodes ).toHaveLength( 0 );
+	} );
+
+	it( 'does NOT strip javascript: URLs', () => {
+		expect( built( '<a href="javascript:alert(1)">x</a>' ) ).toContain(
+			'href="javascript:alert(1)"',
+		);
+	} );
+} );
 
 /**
  * Coverage for stripScriptsAndEventHandlers.

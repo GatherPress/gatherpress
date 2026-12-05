@@ -620,11 +620,11 @@ class Test_Repeat_Field extends Base {
 
 		$past = $this->event();
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		$ended = $this->rule_row( $this->day( -30 ), array( 'ends_on' => $this->day( -2 ) ) );
 
 		add_post_meta( $past, Rules::META_KEY, $ended );
-		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 
 		$schedule = $this->schedule( $past );
 
@@ -661,13 +661,13 @@ class Test_Repeat_Field extends Base {
 			$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
 			update_post_meta( $post_id, 'gatherpress_timezone', 'America/New_York' );
-			add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+			add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 
 			foreach ( $rows as $row ) {
 				add_post_meta( $post_id, Rules::META_KEY, $row );
 			}
 
-			remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+			remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 
 			$this->assertSame( $showable, $this->schedule( $post_id )['showable'], $label );
 		}

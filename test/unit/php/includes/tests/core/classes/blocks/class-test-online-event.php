@@ -997,4 +997,97 @@ class Test_Online_Event extends Base {
 			'The context should keep the full text, so the note can come back when the link goes away.'
 		);
 	}
+
+	/**
+	 * Tests limit_link_text keeps only the text, line breaks and tooltips.
+	 *
+	 * @since 0.37.1
+	 * @covers ::limit_link_text
+	 *
+	 * @return void
+	 */
+	public function test_limit_link_text(): void {
+		$instance = Online_Event::get_instance();
+		$tooltip  = '<span class="gatherpress-tooltip" data-gatherpress-tooltip="Note" '
+			. 'data-gatherpress-tooltip-text-color="#fff" data-gatherpress-tooltip-bg-color="#000" '
+			. 'tabindex="0">here</span>';
+
+		$this->assertSame( $tooltip, $instance->limit_link_text( $tooltip ), 'The tooltip format should stay.' );
+		$this->assertSame(
+			'Join online<br>now',
+			$instance->limit_link_text( '<strong>Join</strong> <a href="https://example.test/">online</a><br>now' ),
+			'Other markup should be reduced to its text, and line breaks should stay.'
+		);
+		$this->assertSame(
+			'<span class="gatherpress-tooltip" data-gatherpress-tooltip="Note">here</span>',
+			$instance->limit_link_text(
+				'<span class="gatherpress-tooltip" data-gatherpress-tooltip="Note" data-extra="1" '
+					. 'style="color: red">here</span>'
+			),
+			'Attributes other than the tooltip format\'s should go.'
+		);
+	}
+
+	/**
+	 * Tests the online-event-link block shows only the text, line breaks and tooltips.
+	 *
+	 * @since 0.37.1
+	 * @covers ::limit_link_text
+	 *
+	 * @return void
+	 */
+	public function test_online_event_link_render_limits_link_text(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$block    = sprintf(
+			'<!-- wp:gatherpress/online-event-link %s /-->',
+			wp_json_encode( array( 'linkText' => '<em>Join</em><br><span data-extra="1">here</span>' ) )
+		);
+
+		$this->go_to( get_permalink( $event_id ) );
+
+		$output = do_blocks( $block );
+
+		$this->assertStringNotContainsString(
+			'data-extra',
+			$output,
+			'Other attributes should not be shown or kept in the context.'
+		);
+		$this->assertStringNotContainsString( '<em>', $output, 'Other markup should be reduced to its text.' );
+		$this->assertStringContainsString(
+			'Join<br><span>here</span>',
+			$output,
+			'The text and line breaks should stay.'
+		);
+	}
+
+	/**
+	 * Tests the online-event-link block falls back to the default text when nothing of its link text is left.
+	 *
+	 * @since 0.37.1
+	 * @covers ::limit_link_text
+	 *
+	 * @return void
+	 */
+	public function test_online_event_link_render_default_text_after_limiting(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$block    = sprintf(
+			'<!-- wp:gatherpress/online-event-link %s /-->',
+			wp_json_encode( array( 'linkText' => '<em></em>' ) )
+		);
+
+		$this->go_to( get_permalink( $event_id ) );
+
+		$output = do_blocks( $block );
+
+		$this->assertMatchesRegularExpression(
+			'#<span class="gatherpress-online-event__text">\s*Online event\s*</span>#',
+			$output,
+			'The visible text should be the default.'
+		);
+		$this->assertStringContainsString(
+			'"linkText":"Online event"',
+			$output,
+			'The context should hold the default text.'
+		);
+	}
 }
