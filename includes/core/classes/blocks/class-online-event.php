@@ -230,7 +230,7 @@ final class Online_Event {
 	 * The block's text only takes the tooltip format and line breaks, so this
 	 * keeps what it can save, the same way the view script rebuilds it.
 	 *
-	 * @since TBD
+	 * @since 0.37.1
 	 *
 	 * @param string $html The link text HTML.
 	 *

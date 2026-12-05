@@ -11,7 +11,7 @@ import { initPostContext } from '../../helpers/interactivity';
 /**
  * Attributes of the tooltip format kept when link text is rebuilt.
  *
- * @since TBD
+ * @since 0.37.1
  *
  * @type {string[]}
  */
@@ -25,7 +25,7 @@ const TOOLTIP_ATTRIBUTES = [
 /**
  * Copies the text and tooltips of a node's children into an element.
  *
- * @since TBD
+ * @since 0.37.1
  *
  * @param {Node} target The node to append to.
  * @param {Node} source The node to read.
@@ -76,7 +76,7 @@ function appendTextAndTooltips( target, source ) {
  * The link text only takes the tooltip format and line breaks, so this keeps
  * the text, the tooltips and the line breaks, and nothing else.
  *
- * @since TBD
+ * @since 0.37.1
  *
  * @param {string} html The saved link text.
  *

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-The Online Event Link block keeps only the text, line breaks and tooltips of its link text, including when an RSVP switches it between a link and plain text.
