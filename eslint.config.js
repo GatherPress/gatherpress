@@ -57,4 +57,32 @@ module.exports = [
 			yoda: [ 'error', 'always', { exceptRange: true } ],
 		},
 	},
+	{
+		// View scripts run on the front end, where markup set as a string
+		// runs whatever it carries. Build elements instead, and pass HTML
+		// from GatherPress's own endpoints through buildTrustedHtml().
+		files: [ 'src/**/view.js' ],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector:
+						'AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]',
+					message:
+						'Build elements instead of setting innerHTML or outerHTML. For trusted HTML from a GatherPress endpoint, use buildTrustedHtml() from src/helpers/globals.js.',
+				},
+				{
+					selector:
+						'CallExpression[callee.property.name=/^(insertAdjacentHTML|createContextualFragment)$/]',
+					message:
+						'Build elements instead of inserting an HTML string. For trusted HTML from a GatherPress endpoint, use buildTrustedHtml() from src/helpers/globals.js.',
+				},
+				{
+					selector:
+						"CallExpression[callee.object.name='document'][callee.property.name=/^write(ln)?$/]",
+					message: 'Build elements instead of calling document.write().',
+				},
+			],
+		},
+	},
 ];
