@@ -23,6 +23,7 @@ use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Setup;
+use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -432,6 +433,144 @@ class Test_Rsvp_Dates extends Base {
 
 		$this->assertTrue( $form[1]['success'] );
 		$this->assertSame( $next, Occurrence_Link::get_instance()->date_of( $form[1]['comment_id'] ) );
+	}
+
+	/**
+	 * Send a request through the REST server.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $method The HTTP method.
+	 * @param string               $route  The route, after the event namespace.
+	 * @param array<string, mixed> $params The request params.
+	 *
+	 * @return array{0: int, 1: mixed} The status and the error code, or the data.
+	 */
+	protected function dispatch( string $method, string $route, array $params ): array {
+		$request = new WP_REST_Request( $method, '/gatherpress/v1/event/' . $route );
+
+		foreach ( $params as $key => $value ) {
+			$request->set_param( $key, $value );
+		}
+
+		$response = rest_do_request( $request );
+		$data     = $response->get_data();
+
+		$this->forget_shown_dates();
+
+		return array( $response->get_status(), $data['code'] ?? $data );
+	}
+
+	/**
+	 * A requester without access to a private or draft event learns nothing about its dates.
+	 *
+	 * WordPress validates args before it checks permission, so a date the
+	 * event has and one it doesn't must be refused the same way.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 *
+	 * @return void
+	 */
+	public function test_rest_hides_dates_without_access(): void {
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+
+		$series   = $this->series();
+		$real     = '20990112T190000';
+		$unknown  = '20990112T200000';
+		$requests = array(
+			array( 'GET', 'rsvp-responses', array( 'post_id' => $series ) ),
+			array(
+				'POST',
+				'rsvp',
+				array(
+					'post_id' => $series,
+					'status'  => 'attending',
+				),
+			),
+			array(
+				'POST',
+				'rsvp-form',
+				array(
+					'comment_post_ID' => $series,
+					'author'          => 'Sam',
+					'email'           => 'sam@example.org',
+				),
+			),
+		);
+
+		foreach ( array( 'private', 'draft' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $series,
+					'post_status' => $status,
+				)
+			);
+
+			foreach ( array( 0, $this->user() ) as $user ) {
+				wp_set_current_user( $user );
+
+				foreach ( $requests as list( $method, $route, $params ) ) {
+					$for_real    = $this->dispatch( $method, $route, $params + array( 'recurrence_id' => $real ) );
+					$for_unknown = $this->dispatch( $method, $route, $params + array( 'recurrence_id' => $unknown ) );
+					$label       = sprintf( '%s on a %s event, user %d.', $route, $status, $user );
+
+					$this->assertSame( $for_real, $for_unknown, $label );
+					$this->assertNotSame( 'rest_invalid_param', $for_unknown[1], $label );
+				}
+			}
+		}
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * Whoever may use a private event's RSVPs is still refused a date it doesn't have.
+	 *
+	 * An editor can read them, and a magic link lets its holder RSVP without
+	 * reading them, so for both the date is checked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 *
+	 * @return void
+	 */
+	public function test_rest_checks_the_date_for_access(): void {
+		$series = $this->series();
+		$saved  = ( new Rsvp( $series, '20990112T190000' ) )->save( 'sam@example.org', 'attending', 0, 0 );
+		$token  = new Token( $saved['comment_id'] );
+		$params = array(
+			'post_id'       => $series,
+			'status'        => 'not_attending',
+			'recurrence_id' => '20990112T200000',
+		);
+
+		$token->generate_token();
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'private',
+			)
+		);
+
+		wp_set_current_user( (int) $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame(
+			array( 400, 'rest_invalid_param' ),
+			$this->dispatch( 'POST', 'rsvp', $params ),
+			'An editor.'
+		);
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $series, sprintf( '%d_%s', $saved['comment_id'], $token->get_token() ) );
+
+		$this->assertSame(
+			array( 400, 'rest_invalid_param' ),
+			$this->dispatch( 'POST', 'rsvp', $params ),
+			'A magic link holder.'
+		);
 	}
 
 	/**
