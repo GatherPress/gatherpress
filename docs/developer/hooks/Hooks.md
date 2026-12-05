@@ -152,6 +152,11 @@
 
 - [`gatherpress_event_rule_max_times`](gatherpress_event_rule_max_times.md) Filters the most times of day a repeat rule accepts.
 
+## class-rules.php
+
+- [`gatherpress_event_rule_max_count`](gatherpress_event_rule_max_count.md) Filters the most repeat rules one event can have.
+- [`gatherpress_event_rule_meta_write_allowed`](gatherpress_event_rule_meta_write_allowed.md) Filters whether rule meta may be written directly, outside the `Rules` write methods.
+
 ## class-saved-image.php
 
 - [`gatherpress_static_map_delete_unused_delay`](gatherpress_static_map_delete_unused_delay.md) Filters how long a replaced static map PNG stays on disk.
