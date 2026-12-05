@@ -253,7 +253,7 @@ final class Occurrence_Index {
 			$this->create_table();
 
 			// The index is a cache of the rules and dates, so a build starts empty.
-			if ( $this->holds_lock() && $this->clear() && $this->copy_events() ) {
+			if ( $this->clear() && $this->copy_events() ) {
 				update_option( self::BUILD_OPTION, '0', false );
 				$this->unlock();
 				wp_schedule_single_event( time(), self::BUILD_ACTION );
@@ -292,14 +292,14 @@ final class Occurrence_Index {
 
 		try {
 			$batch   = $this->repeating( (int) $after, false );
-			$written = null !== $batch && $this->rebuild_all( $batch );
+			$written = null !== $batch && $this->rebuild_all( $batch ) && ! $this->went_stale();
 
 			// A batch that ran past the timeout leaves the build to the request that took its lock over.
 			if ( ! $this->holds_lock() ) {
 				return;
 			}
 
-			if ( null === $batch || ! $written || $this->went_stale() ) {
+			if ( null === $batch || ! $written ) {
 				delete_option( self::BUILD_OPTION );
 
 				return;
@@ -937,17 +937,31 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Empty the index before a build.
+	 * Empty the index before a build, if this request holds the lock.
+	 *
+	 * The delete checks the lock in the same statement, so a request that
+	 * lost the lock to a takeover, however late, can't empty an index that
+	 * another build has published since.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True if emptied.
+	 * @return bool True if emptied and this request still holds the lock.
 	 */
 	protected function clear(): bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Emptying a plugin-owned cache table.
-		return false !== $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', self::table() ) );
+		$cleared = $wpdb->query(
+			$wpdb->prepare(
+				'DELETE FROM %i WHERE EXISTS ( SELECT 1 FROM %i WHERE option_name = %s AND option_value = %s )',
+				self::table(),
+				$wpdb->options,
+				self::LOCK_OPTION,
+				$this->lock_token
+			)
+		);
+
+		return false !== $cleared && $this->holds_lock();
 	}
 
 	/**

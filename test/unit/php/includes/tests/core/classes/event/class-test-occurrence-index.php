@@ -1246,6 +1246,8 @@ class Test_Occurrence_Index extends Base {
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'went_stale' ) );
 		delete_option( Occurrence_Index::STALE_OPTION );
 		$this->assertFalse( Utility::invoke_hidden_method( $index, 'went_stale' ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'clear' ), 'Not without the lock.' );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'lock' ) );
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'clear' ) );
 		$clear = fn() => Utility::invoke_hidden_method( $index, 'clear' );
 
@@ -1577,6 +1579,7 @@ class Test_Occurrence_Index extends Base {
 	 * @covers ::maybe_install
 	 * @covers ::build_batch
 	 * @covers ::holds_lock
+	 * @covers ::clear
 	 *
 	 * @return void
 	 */
@@ -1616,6 +1619,25 @@ class Test_Occurrence_Index extends Base {
 
 		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'The cursor is left to the new holder.' );
 		$this->assertFalse( $index->is_ready(), 'The build is not published.' );
+
+		// Taken over after the request last checked its lock, just before it empties the index.
+		$table   = Occurrence_Index::table();
+		$late    = static function ( string $query ) use ( $take, $table ): string {
+			if ( str_starts_with( $query, 'DELETE FROM `' . $table . '` WHERE EXISTS' ) ) {
+				$take();
+			}
+
+			return $query;
+		};
+		$cleared = static fn(): bool => Utility::invoke_hidden_method( $index, 'clear' );
+
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'lock' ) );
+		add_filter( 'query', $late );
+		$this->assertFalse( $cleared(), 'A takeover before the delete stops it.' );
+		remove_filter( 'query', $late );
+
+		$this->assertSame( $rows, $this->rows( $series ), 'The index is not emptied.' );
 	}
 
 	/**
