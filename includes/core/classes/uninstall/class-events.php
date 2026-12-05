@@ -72,7 +72,7 @@ final class Events extends Post_Type {
 	 * never in the network one.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Also drops the date index table.
+	 * @since TBD    Also drops the date index table and marks the index unbuilt.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -85,5 +85,8 @@ final class Events extends Post_Type {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Dropping a plugin-owned table on uninstall.
 			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table ) );
 		}
+
+		// Without its table, the index is unbuilt, even if the Options task keeps the rest.
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
 	}
 }

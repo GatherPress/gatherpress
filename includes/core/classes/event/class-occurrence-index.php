@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Traits\Singleton;
+use Throwable;
 
 /**
  * Class Occurrence_Index.
@@ -144,6 +145,14 @@ final class Occurrence_Index {
 	protected bool $building = false;
 
 	/**
+	 * The value this request wrote to the build lock, so it only releases its own.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	protected string $lock_token = '';
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -246,7 +255,7 @@ final class Occurrence_Index {
 			// The index is a cache of the rules and dates, so a build starts empty.
 			if ( $this->clear() && $this->copy_events() ) {
 				update_option( self::BUILD_OPTION, '0', false );
-				delete_option( self::LOCK_OPTION );
+				$this->unlock();
 				wp_schedule_single_event( time(), self::BUILD_ACTION );
 			}
 		} finally {
@@ -266,9 +275,16 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function build_batch(): void {
+		if ( ! $this->lock() ) {
+			return;
+		}
+
+		// Read under the lock, so the cursor belongs to the build this request holds.
 		$after = $this->stored( self::BUILD_OPTION );
 
-		if ( null === $after || ! $this->lock() ) {
+		if ( null === $after ) {
+			$this->unlock();
+
 			return;
 		}
 
@@ -277,7 +293,7 @@ final class Occurrence_Index {
 		try {
 			$batch = $this->repeating( (int) $after, false );
 
-			if ( ! $this->rebuild_all( $batch ) || $this->went_stale() ) {
+			if ( null === $batch || ! $this->rebuild_all( $batch ) || $this->went_stale() ) {
 				delete_option( self::BUILD_OPTION );
 
 				return;
@@ -285,7 +301,7 @@ final class Occurrence_Index {
 
 			if ( self::BATCH_SIZE === count( $batch ) ) {
 				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
-				delete_option( self::LOCK_OPTION );
+				$this->unlock();
 				wp_schedule_single_event( time(), self::BUILD_ACTION );
 
 				return;
@@ -293,7 +309,7 @@ final class Occurrence_Index {
 
 			delete_option( self::BUILD_OPTION );
 			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
-			delete_option( self::LOCK_OPTION );
+			$this->unlock();
 		} finally {
 			$this->building = false;
 		}
@@ -321,7 +337,9 @@ final class Occurrence_Index {
 	/**
 	 * Take the build lock, or a lock left by a build that never finished.
 	 *
-	 * Written with `INSERT IGNORE`, so of two requests at once only one gets it.
+	 * Written with `INSERT IGNORE`, so of two requests at once only one gets
+	 * it. An abandoned lock is replaced only if it still holds the value this
+	 * request read, so of two requests taking it over only one gets it.
 	 *
 	 * @since TBD
 	 *
@@ -330,30 +348,72 @@ final class Occurrence_Index {
 	protected function lock(): bool {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- An atomic lock, as WP_Upgrader::create_lock() takes one.
+		$token = sprintf( '%d:%s', time(), wp_generate_uuid4() );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- An atomic lock, as WP_Upgrader::create_lock() takes one.
 		$taken = $wpdb->query(
 			$wpdb->prepare(
 				'INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, %s)',
 				$wpdb->options,
 				self::LOCK_OPTION,
-				(string) time(),
+				$token,
 				'no'
 			)
 		);
 
-		if ( $taken ) {
-			return true;
+		if ( ! $taken ) {
+			$held = $this->stored( self::LOCK_OPTION );
+
+			if ( null === $held || time() - (int) $held < self::LOCK_TIMEOUT ) {
+				return false;
+			}
+
+			$taken = $wpdb->query(
+				$wpdb->prepare(
+					'UPDATE %i SET option_value = %s WHERE option_name = %s AND option_value = %s',
+					$wpdb->options,
+					$token,
+					self::LOCK_OPTION,
+					$held
+				)
+			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			wp_cache_delete( self::LOCK_OPTION, 'options' );
 		}
 
-		$age = $this->lock_age();
-
-		if ( null === $age || $age < self::LOCK_TIMEOUT ) {
+		if ( 1 !== $taken ) {
 			return false;
 		}
 
-		update_option( self::LOCK_OPTION, (string) time(), false );
+		$this->lock_token = $token;
 
 		return true;
+	}
+
+	/**
+	 * Release the build lock, if this request still holds it.
+	 *
+	 * A batch that ran past `LOCK_TIMEOUT` may have lost its lock to another
+	 * request, which keeps it.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function unlock(): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Releasing the lock taken above.
+		$wpdb->query(
+			$wpdb->prepare(
+				'DELETE FROM %i WHERE option_name = %s AND option_value = %s',
+				$wpdb->options,
+				self::LOCK_OPTION,
+				$this->lock_token
+			)
+		);
+		wp_cache_delete( self::LOCK_OPTION, 'options' );
+		$this->lock_token = '';
 	}
 
 	/**
@@ -447,7 +507,11 @@ final class Occurrence_Index {
 					(post_id, recurrence_id, datetime_start, datetime_start_gmt,
 					datetime_end, datetime_end_gmt, timezone)
 				SELECT e.post_id,
-					IF( m.all_day = %s, DATE_FORMAT( e.datetime_start, %s ), DATE_FORMAT( e.datetime_start, %s ) ),
+					IF(
+						COALESCE( m.all_day, %s ) NOT IN ( %s, %s ),
+						DATE_FORMAT( e.datetime_start, %s ),
+						DATE_FORMAT( e.datetime_start, %s )
+					),
 					e.datetime_start, e.datetime_start_gmt, e.datetime_end, e.datetime_end_gmt,
 					COALESCE( e.timezone, %s )
 				FROM %i e
@@ -455,7 +519,9 @@ final class Occurrence_Index {
 					SELECT post_id, MAX( meta_value ) AS all_day FROM %i WHERE meta_key = %s GROUP BY post_id
 				) m ON m.post_id = e.post_id',
 				self::table(),
-				'1',
+				'',
+				'',
+				'0',
 				'%Y%m%d',
 				'%Y%m%dT%H%i%s',
 				'',
@@ -477,9 +543,9 @@ final class Occurrence_Index {
 	 * @param int  $after          List events after this post ID.
 	 * @param bool $published_only Whether to list only published and private events.
 	 *
-	 * @return int[] Up to `BATCH_SIZE` post IDs, in order.
+	 * @return int[]|null Up to `BATCH_SIZE` post IDs, in order, or null if the query failed.
 	 */
-	protected function repeating( int $after, bool $published_only ): array {
+	protected function repeating( int $after, bool $published_only ): ?array {
 		global $wpdb;
 
 		$statuses = '';
@@ -502,6 +568,10 @@ final class Occurrence_Index {
 			) . $statuses . $wpdb->prepare( ' ORDER BY m.post_id LIMIT %d', self::BATCH_SIZE )
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+
+		if ( $wpdb->last_error ) {
+			return null;
+		}
 
 		return array_map( 'intval', $post_ids );
 	}
@@ -541,10 +611,21 @@ final class Occurrence_Index {
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
+	 * @throws Throwable Whatever the rebuild threw, after marking the index unready.
+	 *
 	 * @return void
 	 */
 	public function rebuild( int $post_id ): void {
-		if ( ! $this->rebuild_rows( $post_id ) ) {
+		try {
+			$written = $this->rebuild_rows( $post_id );
+		} catch ( Throwable $error ) {
+			// The event's rows may already be deleted.
+			$this->invalidate();
+
+			throw $error;
+		}
+
+		if ( ! $written ) {
 			$this->invalidate();
 		}
 	}
@@ -587,10 +668,11 @@ final class Occurrence_Index {
 	 * @return bool True if rebuilds write.
 	 */
 	protected function is_writable(): bool {
+		// A build publishes the schema before it releases the lock, so reading in this order misses neither.
 		return $this->building
-			|| $this->is_ready()
+			|| null !== $this->stored( self::LOCK_OPTION )
 			|| null !== $this->stored( self::BUILD_OPTION )
-			|| null !== $this->stored( self::LOCK_OPTION );
+			|| self::SCHEMA_VERSION === $this->stored( self::SCHEMA_OPTION );
 	}
 
 	/**
@@ -683,6 +765,13 @@ final class Occurrence_Index {
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
+		// Without the events, their rows can't be fixed, so the index is built again.
+		if ( $wpdb->last_error ) {
+			$this->invalidate();
+
+			return;
+		}
+
 		foreach ( $post_ids as $post_id ) {
 			$this->pending[ get_current_blog_id() ][ (int) $post_id ] = true;
 		}
@@ -710,6 +799,10 @@ final class Occurrence_Index {
 
 		$batch   = $this->repeating( $after, true );
 		$written = true;
+
+		if ( null === $batch ) {
+			return;
+		}
 
 		foreach ( $batch as $post_id ) {
 			$written = $this->extend_rows( $post_id ) && $written;
@@ -924,9 +1017,10 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Where an event's rows end: the horizon, or after its saved dates if those are later.
+	 * Where an event's rows end: the horizon, or just after its saved start if that is later.
 	 *
-	 * The saved dates are the series' first occurrence, so it is indexed even past the horizon.
+	 * The saved dates are the series' first occurrence, so it is indexed even
+	 * past the horizon, and no later date is.
 	 *
 	 * @since TBD
 	 *
@@ -937,11 +1031,11 @@ final class Occurrence_Index {
 	protected function rows_end( array $data ): DateTimeImmutable {
 		$horizon = $this->horizon();
 
-		if ( empty( $data['datetime_end_gmt'] ) ) {
+		if ( empty( $data['datetime_start_gmt'] ) ) {
 			return $horizon;
 		}
 
-		return max( $horizon, $this->utc( $data['datetime_end_gmt'] )->modify( '+1 day' ) );
+		return max( $horizon, $this->utc( $data['datetime_start_gmt'] )->modify( '+1 second' ) );
 	}
 
 	/**
