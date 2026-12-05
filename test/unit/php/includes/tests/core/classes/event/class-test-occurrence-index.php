@@ -847,7 +847,6 @@ class Test_Occurrence_Index extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::lock
-	 * @covers ::lock_age
 	 * @covers ::stored
 	 * @covers ::is_writable
 	 *
@@ -882,7 +881,7 @@ class Test_Occurrence_Index extends Base {
 			$this->while_broken( 'INSERT IGNORE INTO `' . $wpdb->options . '`', $lock ),
 			'A lock that could not be written is not taken.'
 		);
-		$this->assertNull( Utility::invoke_hidden_method( $index, 'lock_age' ) );
+		$this->assertNull( Utility::invoke_hidden_method( $index, 'stored', array( Occurrence_Index::LOCK_OPTION ) ) );
 	}
 
 	/**
@@ -1647,14 +1646,16 @@ class Test_Occurrence_Index extends Base {
 		Utility::set_and_get_hidden_property( $index, 'lock_token', $old );
 
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'holds_lock' ) );
-		$this->assertLessThan( 2, Utility::invoke_hidden_method( $index, 'lock_age' ), 'The lock is fresh again.' );
+		$held = Utility::invoke_hidden_method( $index, 'stored', array( Occurrence_Index::LOCK_OPTION ) );
+
+		$this->assertLessThan( 2, time() - (int) $held, 'The lock is fresh again.' );
 
 		// A second after the old lock would have expired, another request can't take it.
 		$this->assertFalse( Utility::invoke_hidden_method( Occurrence_Index::get_instance(), 'lock' ) );
 
 		Utility::set_and_get_hidden_property( $index, 'lock_token', $old );
 
-		$this->assertFalse( Utility::invoke_hidden_method( $index, 'holds_lock' ), 'A token the lock no longer holds.' );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'holds_lock' ), 'A token it no longer holds.' );
 	}
 
 	/**

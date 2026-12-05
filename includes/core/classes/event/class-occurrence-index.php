@@ -331,9 +331,10 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	protected function resume_build(): void {
-		$age = $this->lock_age();
+		$held = $this->stored( self::LOCK_OPTION );
+		$busy = null !== $held && time() - (int) $held < self::LOCK_TIMEOUT;
 
-		if ( wp_next_scheduled( self::BUILD_ACTION ) || ( null !== $age && $age < self::LOCK_TIMEOUT ) ) {
+		if ( $busy || wp_next_scheduled( self::BUILD_ACTION ) ) {
 			return;
 		}
 
@@ -468,19 +469,6 @@ final class Occurrence_Index {
 		);
 		wp_cache_delete( self::LOCK_OPTION, 'options' );
 		$this->lock_token = '';
-	}
-
-	/**
-	 * Seconds since the build lock was taken.
-	 *
-	 * @since TBD
-	 *
-	 * @return int|null The seconds, or null if nothing holds it.
-	 */
-	protected function lock_age(): ?int {
-		$held = $this->stored( self::LOCK_OPTION );
-
-		return null === $held ? null : time() - (int) $held;
 	}
 
 	/**
