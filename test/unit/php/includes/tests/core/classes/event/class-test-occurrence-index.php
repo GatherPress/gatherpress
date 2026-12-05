@@ -464,7 +464,7 @@ class Test_Occurrence_Index extends Base {
 		$start = $this->soon( 7 );
 
 		$this->save_dates( $post_id, $start->format( 'Y-m-d' ) . ' 19:00:00', $start->format( 'Y-m-d' ) . ' 20:30:00' );
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $post_id, Rules::META_KEY, $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
 		add_post_meta( $post_id, 'gatherpress_other', 'x' );
 
@@ -560,7 +560,7 @@ class Test_Occurrence_Index extends Base {
 			$this->keys( $post_id )
 		);
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		wp_delete_post( $post_id, true );
 
 		$this->assertSame( array(), $this->rows( $post_id ), 'Deleting the event deletes its rows.' );
@@ -1213,7 +1213,7 @@ class Test_Occurrence_Index extends Base {
 		$post_id = $this->event();
 
 		$this->save_dates( $post_id, $start->format( 'Y-m-d' ) . ' 19:00:00', $start->format( 'Y-m-d' ) . ' 20:30:00' );
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $post_id, Rules::META_KEY, $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
 		restore_current_blog();
 
