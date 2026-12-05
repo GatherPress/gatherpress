@@ -1059,4 +1059,35 @@ class Test_Online_Event extends Base {
 			'The text and line breaks should stay.'
 		);
 	}
+
+	/**
+	 * Tests the online-event-link block falls back to the default text when nothing of its link text is left.
+	 *
+	 * @since TBD
+	 * @covers ::limit_link_text
+	 *
+	 * @return void
+	 */
+	public function test_online_event_link_render_default_text_after_limiting(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$block    = sprintf(
+			'<!-- wp:gatherpress/online-event-link %s /-->',
+			wp_json_encode( array( 'linkText' => '<em></em>' ) )
+		);
+
+		$this->go_to( get_permalink( $event_id ) );
+
+		$output = do_blocks( $block );
+
+		$this->assertMatchesRegularExpression(
+			'#<span class="gatherpress-online-event__text">\s*Online event\s*</span>#',
+			$output,
+			'The visible text should be the default.'
+		);
+		$this->assertStringContainsString(
+			'"linkText":"Online event"',
+			$output,
+			'The context should hold the default text.'
+		);
+	}
 }
