@@ -6,7 +6,7 @@ import { store, getContext, getElement } from '@wordpress/interactivity';
 /**
  * Internal dependencies
  */
-import { stripScriptsAndEventHandlers } from '../../helpers/globals';
+import { buildTrustedHtml } from '../../helpers/globals';
 
 /**
  * Toggle a `.gatherpress--is-visible` / `.gatherpress--is-hidden` class
@@ -116,15 +116,8 @@ const { state } = store( 'gatherpress', {
 						res.responses.attending.count,
 					);
 
-					// `res.content` is HTML rendered by GatherPress's own
-					// `/rsvp-status-html` REST endpoint, which escapes
-					// at template time. The strip pass here is
-					// defense-in-depth — not a substitute for proper
-					// server-side escaping.
-					element.ref.insertAdjacentHTML(
-						'beforebegin',
-						stripScriptsAndEventHandlers( res.content ),
-					);
+					// `res.content` is rendered by GatherPress's own `/rsvp-status-html` endpoint.
+					element.ref.before( buildTrustedHtml( res.content ) );
 				} )
 				.catch( () => {} );
 		},

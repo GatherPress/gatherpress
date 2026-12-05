@@ -29,7 +29,7 @@ $gatherpress_current_post_id = ! empty( $block->context['postId'] )
 $gatherpress_is_event = post_type_supports( (string) get_post_type( $gatherpress_current_post_id ), Event::SUPPORT );
 
 // Get the link text from block attributes, default to "Online event".
-$gatherpress_link_text = $attributes['linkText'] ?? '';
+$gatherpress_link_text = Online_Event::get_instance()->limit_link_text( (string) ( $attributes['linkText'] ?? '' ) );
 if ( empty( $gatherpress_link_text ) ) {
 	$gatherpress_link_text = __( 'Online event', 'gatherpress' );
 }
