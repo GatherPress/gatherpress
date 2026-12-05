@@ -1246,6 +1246,8 @@ class Test_Occurrence_Index extends Base {
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'went_stale' ) );
 		delete_option( Occurrence_Index::STALE_OPTION );
 		$this->assertFalse( Utility::invoke_hidden_method( $index, 'went_stale' ) );
+		// The failed build keeps its lock until the timeout.
+		delete_option( Occurrence_Index::LOCK_OPTION );
 		$this->assertFalse( Utility::invoke_hidden_method( $index, 'clear' ), 'Not without the lock.' );
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'lock' ) );
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'clear' ) );
