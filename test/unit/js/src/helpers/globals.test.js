@@ -17,7 +17,7 @@ describe( 'buildTrustedHtml', () => {
 	/**
 	 * Serializes what `buildTrustedHtml()` returns.
 	 *
-	 * @since TBD
+	 * @since 0.37.1
 	 *
 	 * @param {string} html Raw HTML string.
 	 *

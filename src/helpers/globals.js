@@ -67,7 +67,7 @@ export function stripScriptsAndEventHandlers( html ) {
  * that is already trusted, such as the output of GatherPress's own REST
  * endpoints. For untrusted HTML reach for DOMPurify or equivalent.
  *
- * @since TBD
+ * @since 0.37.1
  *
  * @param {string} html Raw HTML string.
  *
