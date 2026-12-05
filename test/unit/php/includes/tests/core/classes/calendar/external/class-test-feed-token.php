@@ -218,6 +218,16 @@ class Test_Feed_Token extends Base {
 
 		$this->assertStringContainsString( Feed_Token::REGENERATE_FIELD, $output, 'The replace box should show.' );
 		$this->assertStringNotContainsString( '/private/', $output, 'The address should not show.' );
+		$this->assertStringContainsString(
+			'aria-describedby="gatherpress-regenerate-calendar-token-description"',
+			$output,
+			'The box should point at its warning.'
+		);
+		$this->assertStringContainsString(
+			'id="gatherpress-regenerate-calendar-token-description"',
+			$output,
+			'The warning should have the id the box points at.'
+		);
 		$this->assertSame(
 			'',
 			(string) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),

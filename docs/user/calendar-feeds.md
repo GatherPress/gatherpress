@@ -69,7 +69,7 @@ A placeholder that has no feed to point to loses its address, so it doesn't work
 * `#gatherpress-calendar-feed-url` is on a page or post that is not a venue, a topic, the events archive or the front page;
 * `#gatherpress-calendar-feed-venue-url` is on an event without a venue, on an event whose venue is hidden by a password, or on a page that is not an event or a venue;
 * `#gatherpress-calendar-feed-archive-url` is on a page that is not an event or the events archive.
-* `#gatherpress-calendar-feed-private-url` is seen by a visitor who is not logged in, or the site uses plain permalinks.
+* `#gatherpress-calendar-feed-private-url` is seen by a visitor who is not logged in, or the site uses plain permalinks. This link is also hidden: a Button block with it is left out, and any other link gets the `hidden` attribute.
 
 On a page that lists posts, such as a topic page, a link outside the list doesn't take the venue or archive of a listed event.
 
@@ -77,7 +77,7 @@ On a page that lists posts, such as a topic page, a link outside the list doesn'
 
 Private events never appear in the public feeds, and calendar apps can't log in. So every user gets a private feed address of their own, which lists every event they can view, private events included. Calendar apps fetch it without logging in, because the address itself proves who it belongs to.
 
-To give logged-in visitors their address, add a link with `#gatherpress-calendar-subscribe-private-url` (or the `feed` form) to a page they can reach. Visitors who are not logged in don't get the link. Because the address belongs to the visitor who sees it, the page should not be cached for logged-in visitors. Most page caches already skip logged-in visitors; if yours caches pages for them too, leave out the pages with this link.
+To give logged-in visitors their address, add a link with `#gatherpress-calendar-subscribe-private-url` (or the `feed` form) to a page they can reach. Visitors who are not logged in don't see it: a Button with this link is left out for them, and a link in other text is hidden. Because the address belongs to the visitor who sees it, the page should not be cached for logged-in visitors. Most page caches already skip logged-in visitors; if yours caches pages for them too, leave out the pages with this link.
 
 The address works like a password: anyone who has it can read that user's feed. To stop an address that has been shared by mistake, open the user's profile, tick **Replace the private feed address when saving** under **Calendar Subscription**, and save. Calendars subscribed with the old address stop updating, and the link gives the new address from then on.
 

@@ -29,11 +29,12 @@ if ( ! isset( $regenerate_field ) ) {
 						name="<?php echo esc_attr( $regenerate_field ); ?>"
 						type="checkbox"
 						id="gatherpress-regenerate-calendar-token"
+						aria-describedby="gatherpress-regenerate-calendar-token-description"
 						value="1"
 					/>
 					<?php esc_html_e( 'Replace the private feed address when saving', 'gatherpress' ); ?>
 				</label>
-				<p class="description">
+				<p class="description" id="gatherpress-regenerate-calendar-token-description">
 					<?php esc_html_e( 'Calendars subscribed with the old address stop updating.', 'gatherpress' ); ?>
 				</p>
 			</td>

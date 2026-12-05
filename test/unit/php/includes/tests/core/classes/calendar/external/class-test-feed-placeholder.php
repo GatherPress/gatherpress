@@ -216,6 +216,100 @@ class Test_Feed_Placeholder extends Base {
 	}
 
 	/**
+	 * A private link a logged-out visitor can't use is hidden.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_placeholders
+	 * @covers ::is_private
+	 *
+	 * @return void
+	 */
+	public function test_logged_out_private_link_is_hidden(): void {
+		$instance = Feed_Placeholder::get_instance();
+		$block    = array(
+			'blockName' => 'core/paragraph',
+			'attrs'     => array(),
+		);
+		$link     = '<p><a href="%s">Subscribe</a></p>';
+		$tag      = new WP_HTML_Tag_Processor(
+			$instance->replace_placeholders( sprintf( $link, '#gatherpress-calendar-subscribe-private-url' ), $block )
+		);
+
+		$tag->next_tag( array( 'tag_name' => 'a' ) );
+
+		$this->assertNull( $tag->get_attribute( 'href' ), 'The private link should have no href.' );
+		$this->assertTrue( $tag->get_attribute( 'hidden' ), 'The private link should be hidden.' );
+		$this->assertTrue(
+			$tag->get_attribute( Feed_Placeholder::UNRESOLVED_ATTRIBUTE ),
+			'The private link should be marked.'
+		);
+
+		$tag = new WP_HTML_Tag_Processor(
+			$instance->replace_placeholders( sprintf( $link, '#gatherpress-calendar-feed-topic-missing-url' ), $block )
+		);
+
+		$tag->next_tag( array( 'tag_name' => 'a' ) );
+
+		$this->assertNull( $tag->get_attribute( 'hidden' ), 'Another unresolved link should not be hidden.' );
+	}
+
+	/**
+	 * A Button block with a private link a logged-out visitor can't use is left out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_placeholders
+	 * @covers ::is_private
+	 *
+	 * @return void
+	 */
+	public function test_logged_out_private_button_is_left_out(): void {
+		global $wp_rewrite;
+
+		$instance = Feed_Placeholder::get_instance();
+		$button   = '<div class="wp-block-button">'
+			. '<a class="wp-block-button__link wp-element-button" href="%s">Subscribe</a></div>';
+		$block    = array(
+			'blockName' => 'core/button',
+			'attrs'     => array(),
+		);
+
+		$this->assertSame(
+			'',
+			$instance->replace_placeholders( sprintf( $button, '#gatherpress-calendar-feed-private-url' ), $block ),
+			'A logged-out visitor should get no private button.'
+		);
+		$this->assertStringContainsString(
+			Feed_Placeholder::UNRESOLVED_ATTRIBUTE,
+			$instance->replace_placeholders(
+				sprintf( $button, '#gatherpress-calendar-feed-topic-missing-url' ),
+				$block
+			),
+			'A button with another unresolved placeholder should stay.'
+		);
+
+		$structure = (string) $wp_rewrite->permalink_structure;
+		$user_id   = $this->factory->user->create();
+
+		$wp_rewrite->set_permalink_structure( '/%postname%/' );
+		wp_set_current_user( $user_id );
+
+		$url  = Private_Feed::get_instance()->get_feed_url( $user_id );
+		$html = $instance->replace_placeholders( sprintf( $button, '#gatherpress-calendar-feed-private-url' ), $block );
+
+		wp_set_current_user( 0 );
+		$wp_rewrite->set_permalink_structure( $structure );
+
+		$this->assertStringContainsString( '/private/', $url, 'The user should have a private feed URL.' );
+		$this->assertStringContainsString(
+			sprintf( 'href="%s"', esc_url( $url ) ),
+			$html,
+			'A logged-in user should get the button with their address.'
+		);
+	}
+
+	/**
 	 * The page placeholder gives the front page's site-wide feed.
 	 *
 	 * @since 0.37.0
