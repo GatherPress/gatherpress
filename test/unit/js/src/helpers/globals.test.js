@@ -50,6 +50,13 @@ describe( 'buildTrustedHtml', () => {
 		).toBe( '<div data-id="rsvp-1"><span>Ada</span></div>' );
 	} );
 
+	it( 'keeps leading style and link elements', () => {
+		const html =
+			'<style>.response{color:red}</style><link rel="stylesheet" href="https://example.test/a.css"><div class="response">Ada</div>';
+
+		expect( built( html ) ).toBe( html );
+	} );
+
 	it( 'builds nothing from empty input', () => {
 		expect( buildTrustedHtml( '' ).childNodes ).toHaveLength( 0 );
 	} );

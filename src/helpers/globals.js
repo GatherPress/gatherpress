@@ -57,7 +57,7 @@ export function stripScriptsAndEventHandlers( html ) {
  * `on*` event handler attributes. **Not a general-purpose HTML sanitizer.**
  *
  * The element counterpart of `stripScriptsAndEventHandlers()`: the HTML is
- * parsed in a separate document and returned as a fragment, ready to put in
+ * parsed in an inert template and returned as a fragment, ready to put in
  * place with `before()`, `append()` or `replaceWith()`, so nothing is
  * assigned to `innerHTML` on the page.
  *
@@ -74,10 +74,17 @@ export function stripScriptsAndEventHandlers( html ) {
  * @return {DocumentFragment} The HTML as elements, without scripts or event handler attributes.
  */
 export function buildTrustedHtml( html ) {
-	const { body } = new window.DOMParser().parseFromString( html, 'text/html' );
+	// A template parses its HTML as content, so leading elements such as
+	// `<style>` stay with it rather than moving to a document head, and
+	// nothing in it runs or loads.
+	const template = document.createElement( 'template' );
 
-	body.querySelectorAll( 'script' ).forEach( ( script ) => script.remove() );
-	body.querySelectorAll( '*' ).forEach( ( element ) => {
+	template.innerHTML = html;
+
+	const { content } = template;
+
+	content.querySelectorAll( 'script' ).forEach( ( script ) => script.remove() );
+	content.querySelectorAll( '*' ).forEach( ( element ) => {
 		Array.from( element.attributes ).forEach( ( { name } ) => {
 			if ( name.startsWith( 'on' ) ) {
 				element.removeAttribute( name );
@@ -85,11 +92,7 @@ export function buildTrustedHtml( html ) {
 		} );
 	} );
 
-	const fragment = document.createDocumentFragment();
-
-	fragment.append( ...body.childNodes );
-
-	return fragment;
+	return content;
 }
 
 /**
