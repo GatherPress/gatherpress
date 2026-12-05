@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The RSVP list puts updated responses in place after an RSVP change.

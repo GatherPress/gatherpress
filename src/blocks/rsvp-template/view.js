@@ -4,9 +4,34 @@
 import { store, getContext, getElement } from '@wordpress/interactivity';
 
 /**
- * Internal dependencies
+ * Builds the RSVP responses returned by the endpoint as elements.
+ *
+ * Scripts and event handler attributes are left out.
+ *
+ * @since TBD
+ *
+ * @param {string} html The rendered RSVP responses.
+ *
+ * @return {DocumentFragment} The RSVP responses.
  */
-import { stripScriptsAndEventHandlers } from '../../helpers/globals';
+export function buildResponses( html ) {
+	const { body } = new window.DOMParser().parseFromString( html, 'text/html' );
+
+	body.querySelectorAll( 'script' ).forEach( ( script ) => script.remove() );
+	body.querySelectorAll( '*' ).forEach( ( element ) => {
+		Array.from( element.attributes ).forEach( ( { name } ) => {
+			if ( name.startsWith( 'on' ) ) {
+				element.removeAttribute( name );
+			}
+		} );
+	} );
+
+	const fragment = document.createDocumentFragment();
+
+	fragment.append( ...body.childNodes );
+
+	return fragment;
+}
 
 /**
  * Toggle a `.gatherpress--is-visible` / `.gatherpress--is-hidden` class
@@ -114,15 +139,8 @@ const { state } = store( 'gatherpress', {
 						res.responses.attending.count,
 					);
 
-					// `res.content` is HTML rendered by GatherPress's own
-					// `/rsvp-status-html` REST endpoint, which escapes
-					// at template time. The strip pass here is
-					// defense-in-depth — not a substitute for proper
-					// server-side escaping.
-					element.ref.insertAdjacentHTML(
-						'beforebegin',
-						stripScriptsAndEventHandlers( res.content ),
-					);
+					// `res.content` is rendered by GatherPress's own `/rsvp-status-html` endpoint.
+					element.ref.before( buildResponses( res.content ) );
 				} )
 				.catch( () => {} );
 		},
