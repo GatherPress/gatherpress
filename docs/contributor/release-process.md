@@ -49,11 +49,11 @@ npm i --package-lock-only
 It reads the target version's credits file at
 `.github/scripts/release/credits/X.Y.Z.json` (hand-added first via a normal
 PR; new contributors accumulate in `credits/unreleased.json` and fold in
-automatically at bump time). A patch version with no file starts from the
-previous patch's leads and noteworthy, so `X.Y.1` starts from `X.Y.0`, with
-`contributors` left empty. Contributors are credited for the version they
-worked on and never carry over from another version; only `leads` and
-`noteworthy` do. It then writes:
+automatically at bump time). A patch version with no file starts as a copy
+of the previous patch's file, so `X.Y.1` starts from `X.Y.0`, contributors
+included: a patch keeps everyone credited for the release it patches and only
+adds to them. Only a new minor or major cycle starts `contributors` empty (see
+"Open the next cycle" below). It then writes:
 
 - `gatherpress.php` `Version:` header, `package.json` version, `readme.txt`
   `Stable tag:`, the version badge in `README.md`, and the regenerated
