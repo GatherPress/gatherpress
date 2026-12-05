@@ -46,7 +46,7 @@ class Test_Rules extends Base {
 		$this->assertSame( array(), ( new Event( $post_id ) )->rules()->all(), 'An event without rules has none.' );
 
 		// Raw rows, including one that is not a valid rule.
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $post_id, Rules::META_KEY, $row );
 		add_post_meta( $post_id, Rules::META_KEY, array_merge( $row, array( 'rrule' => 'FREQ=HOURLY' ) ) );
 		add_post_meta( $post_id, Rules::META_KEY, array_merge( $row, array( 'starts_on' => '2027-06-04' ) ) );
@@ -640,7 +640,7 @@ class Test_Rules extends Base {
 	public function test_change_from_keeps_unknown_keys(): void {
 		$post_id = $this->event();
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta(
 			$post_id,
 			Rules::META_KEY,
@@ -651,7 +651,7 @@ class Test_Rules extends Base {
 				)
 			)
 		);
-		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 
 		$this->assertTrue( ( new Event( $post_id ) )->rules()->stop( '2099-01-01' ) );
 
@@ -676,12 +676,12 @@ class Test_Rules extends Base {
 		$rows    = array( $this->row(), $this->row( array( 'times' => array( '09:00' ) ) ) );
 		$one     = static fn(): int => 1;
 
-		add_filter( 'gatherpress_event_max_rules', $one );
+		add_filter( 'gatherpress_event_rule_max_count', $one );
 
 		$this->assertSame( 'gatherpress_rules_too_many', $rules->replace( $rows )->get_error_code() );
 		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
 
-		remove_filter( 'gatherpress_event_max_rules', $one );
+		remove_filter( 'gatherpress_event_rule_max_count', $one );
 
 		$this->assertTrue( $rules->replace( $rows ), 'The default allows more.' );
 	}
@@ -698,9 +698,9 @@ class Test_Rules extends Base {
 	public function test_write_keeps_unknown_rows(): void {
 		$post_id = $this->event();
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $post_id, Rules::META_KEY, $this->row( array( 'rrule' => 'FREQ=MONTHLY;BYMONTHDAY=-1' ) ) );
-		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 
 		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
 
@@ -750,12 +750,12 @@ class Test_Rules extends Base {
 			'Revisions can copy rules.'
 		);
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		$this->assertIsInt(
 			add_post_meta( $post_id, Rules::META_KEY, $this->row() ),
 			'The filter lets a write through.'
 		);
-		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 
 		$this->assertTrue( delete_post_meta_by_key( Rules::META_KEY ), 'Deleting the key everywhere is allowed.' );
 		$this->assertSame( array(), $this->stored( $post_id ) );
@@ -984,9 +984,9 @@ class Test_Rules extends Base {
 			)
 		);
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $post_id, Rules::META_KEY, wp_slash( $unknown ) );
-		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 
 		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
 

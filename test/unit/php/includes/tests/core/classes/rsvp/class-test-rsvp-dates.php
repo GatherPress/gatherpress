@@ -884,11 +884,11 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 2, ( new Rsvp( $series ) )->responses()['all']['count'], 'Cached for viewers.' );
 
 		// An import writes the meta directly, past the check a save makes.
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		delete_post_meta( $series, Rules::META_KEY );
 		add_post_meta( $series, Rules::META_KEY, $row( 'UTC' ) );
 		add_post_meta( $series, Rules::META_KEY, $row( 'Europe/Paris' ) );
-		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		$this->forget_shown_dates();
 
 		$this->assertFalse( $link->has_date( $series, '20990112T190000' ), 'Two moments, one ID.' );
@@ -975,7 +975,7 @@ class Test_Rsvp_Dates extends Base {
 		( new Rsvp( $series ) )->save( $user, 'attending' );
 
 		// From January 12, a Paris rule shares the UTC rule's IDs; the first date stays unambiguous.
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta(
 			$series,
 			Rules::META_KEY,
@@ -987,7 +987,7 @@ class Test_Rsvp_Dates extends Base {
 				'duration'  => 60,
 			)
 		);
-		remove_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		$this->forget_shown_dates();
 
 		$later = new Rsvp( $series, '20990112T190000' );
