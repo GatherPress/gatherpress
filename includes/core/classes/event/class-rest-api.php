@@ -559,6 +559,12 @@ final class Rest_Api {
 	 * refused rather than saved for another date. An event whose RSVPs
 	 * aren't kept per date ignores it.
 	 *
+	 * WordPress validates args before it checks permission, so the date is
+	 * only checked for a requester who may use the event's RSVPs: one who
+	 * can read them, or who holds a magic link for the event. Anyone else
+	 * is refused the same way whatever the date, rather than learning
+	 * which dates a private or draft event has.
+	 *
 	 * @since TBD
 	 *
 	 * @param string $post_param The request param holding the event's post ID.
@@ -572,6 +578,11 @@ final class Rest_Api {
 			'validate_callback' => static function ( $value, WP_REST_Request $request ) use ( $post_param ): bool {
 				$post_id = (int) $request->get_param( $post_param );
 				$link    = Occurrence_Link::get_instance();
+
+				// Without access the request is refused anyway, and the date must not tell it anything.
+				if ( ! Event::can_read_rsvps( $post_id ) && ! Token::from_cookie( $post_id ) ) {
+					return is_string( $value );
+				}
 
 				// An occurrence's old ID, from a page left open across a schedule change, still names it.
 				$known = ! $link->applies_to( $post_id )
