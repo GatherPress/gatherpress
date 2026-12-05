@@ -147,8 +147,9 @@ final class Rules {
 	 * @return bool|WP_Error True once saved, or why the rules were refused.
 	 */
 	protected function replace_rows( array $rows, bool $before_publish ): bool|WP_Error {
-		$rows    = $this->prepare( $rows, wp_generate_uuid4() );
-		$started = ! $before_publish && $this->is_published()
+		$previous = $this->all();
+		$rows     = $this->prepare( $rows, wp_generate_uuid4() );
+		$started  = ! $before_publish && $this->is_published()
 			&& ( $this->event->has_event_started() || $this->has_past_rules() );
 
 		if ( ! is_wp_error( $rows ) && $started ) {
@@ -158,7 +159,7 @@ final class Rules {
 			);
 		}
 
-		return is_wp_error( $rows ) ? $rows : $this->write( $rows );
+		return is_wp_error( $rows ) ? $rows : $this->written( $previous, null, $this->write( $rows ) );
 	}
 
 	/**
@@ -204,6 +205,7 @@ final class Rules {
 			);
 		}
 
+		$previous  = $this->all();
 		$change_id = wp_generate_uuid4();
 		$rows      = $this->prepare( $rows, $change_id, $from );
 
@@ -231,7 +233,43 @@ final class Rules {
 			);
 		}
 
-		return is_wp_error( $kept ) ? $kept : $this->write( array_merge( $kept, $rows ) );
+		$merged = is_wp_error( $kept ) ? $kept : array_merge( $kept, $rows );
+
+		return is_wp_error( $merged ) ? $merged : $this->written( $previous, $from, $this->write( $merged ) );
+	}
+
+	/**
+	 * Announce a schedule that was written, so what's bound to its dates can follow them.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule[]                 $previous The rules before the write.
+	 * @param DateTimeImmutable|null $from     The first date the change applies to, or null for a whole schedule.
+	 * @param bool|WP_Error          $result   The write's result.
+	 *
+	 * @return bool|WP_Error The write's result, unchanged.
+	 */
+	protected function written( array $previous, ?DateTimeImmutable $from, bool|WP_Error $result ): bool|WP_Error {
+		if ( true === $result ) {
+			/**
+			 * Fires after an event's repeat rules are written.
+			 *
+			 * @since TBD
+			 *
+			 * @param int         $post_id  The event post ID.
+			 * @param Rule[]      $previous The rules before the write.
+			 * @param string|null $from     The first local date the change applies to, as `Y-m-d`, or null when
+			 *                              the whole schedule was replaced.
+			 */
+			do_action(
+				'gatherpress_event_rules_written',
+				(int) ( $this->event->post->ID ?? 0 ),
+				$previous,
+				$from?->format( Rule::DATE_FORMAT )
+			);
+		}
+
+		return $result;
 	}
 
 	/**
@@ -812,7 +850,6 @@ final class Rules {
 
 		return true;
 	}
-
 
 	/**
 	 * The series' first date: the earliest first date of its rules.

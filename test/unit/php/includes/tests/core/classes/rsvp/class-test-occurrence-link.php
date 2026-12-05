@@ -1,0 +1,444 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Rsvp\Occurrence_Link.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Rsvp;
+
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP_Comment_Query;
+
+/**
+ * Class Test_Occurrence_Link.
+ *
+ * @coversDefaultClass \GatherPress\Core\Rsvp\Occurrence_Link
+ */
+class Test_Occurrence_Link extends Base {
+
+	/**
+	 * Reset the current dates and the table's rows.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		global $wpdb;
+
+		parent::set_up();
+
+		Occurrence_Link::get_instance()->maybe_install();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Link::table() ) );
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * A published event repeating every Monday at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series(): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * An RSVP comment on an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return int The comment ID.
+	 */
+	protected function rsvp( int $post_id ): int {
+		return (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+	}
+
+	/**
+	 * The IDs an RSVP query on one date finds.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $date    The date's recurrence ID.
+	 *
+	 * @return int[] The comment IDs.
+	 */
+	protected function found( int $post_id, string $date ): array {
+		$ids = Rsvp\Query::get_instance()->get_rsvps(
+			array(
+				'post_id'                  => $post_id,
+				'fields'                   => 'ids',
+				'status'                   => 'all',
+				Occurrence_Link::QUERY_VAR => $date,
+			)
+		);
+
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Occurrence_Link::get_instance();
+
+		$this->assert_hooks(
+			array(
+				array(
+					'type'     => 'action',
+					'name'     => 'init',
+					'priority' => 10,
+					'callback' => array( $instance, 'maybe_install' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'comments_clauses',
+					'priority' => 10,
+					'callback' => array( $instance, 'scope_clauses' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'pre_get_comments',
+					'priority' => 10,
+					'callback' => array( $instance, 'vary_cache_key' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'deleted_comment',
+					'priority' => 10,
+					'callback' => array( $instance, 'unlink' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'gatherpress_event_dates_carried',
+					'priority' => 10,
+					'callback' => array( $instance, 'carry' ),
+				),
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * The table is created once, and only then is it ready.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::table
+	 * @covers ::is_ready
+	 * @covers ::maybe_install
+	 * @covers ::create_table
+	 *
+	 * @return void
+	 */
+	public function test_install(): void {
+		global $wpdb;
+
+		$instance = Occurrence_Link::get_instance();
+
+		$this->assertSame( $wpdb->prefix . 'gatherpress_occurrence_comments', Occurrence_Link::table() );
+
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$this->assertFalse( $instance->is_ready() );
+
+		$instance->maybe_install();
+		$this->assertTrue( $instance->is_ready() );
+
+		// A failed create leaves it unready.
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$break      = static fn( string $query ): string => str_starts_with( $query, 'SHOW' ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+		$instance->create_table();
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+
+		$this->assertFalse( $instance->is_ready() );
+		$instance->maybe_install();
+		$this->assertTrue( $instance->is_ready() );
+	}
+
+	/**
+	 * Only repeating events of a post type supporting both RSVPs and event dates keep RSVPs per date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::applies_to
+	 *
+	 * @return void
+	 */
+	public function test_applies_to(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		register_post_type(
+			'gp_rsvp_only',
+			array(
+				'public'   => true,
+				'supports' => array( Rsvp::SUPPORT ),
+			)
+		);
+		$rsvp_only = $this->factory()->post->create( array( 'post_type' => 'gp_rsvp_only' ) );
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta( $rsvp_only, 'gatherpress_rule', array( 'rrule' => 'FREQ=DAILY' ) );
+
+		$this->assertTrue( $instance->applies_to( $series ) );
+		$this->assertFalse( $instance->applies_to( $one_off ), 'Not repeating.' );
+		$this->assertFalse( $instance->applies_to( $rsvp_only ), 'No event dates.' );
+
+		remove_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+		$this->assertFalse( $instance->applies_to( $series ), 'No RSVPs.' );
+		add_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$this->assertFalse( $instance->applies_to( $series ), 'No table yet.' );
+		$instance->maybe_install();
+
+		unregister_post_type( 'gp_rsvp_only' );
+	}
+
+	/**
+	 * The date asked for if the event has it, else the date being shown, else the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers ::has_date
+	 * @covers ::first_date
+	 * @covers ::show
+	 * @covers ::context
+	 *
+	 * @return void
+	 */
+	public function test_resolve(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->assertNull( $instance->resolve( $one_off, '20990112T190000' ) );
+		$this->assertSame( array( 'postId' => $one_off ), $instance->context( $one_off ) );
+		$this->assertSame( '20990105T190000', $instance->first_date( $series ) );
+		$this->assertSame( '', $instance->first_date( $one_off ), 'No saved date.' );
+
+		$this->assertSame( '20990112T190000', $instance->resolve( $series, '20990112T190000' ) );
+		$this->assertSame( '20990105T190000', $instance->resolve( $series, '20990113T190000' ), 'Not its date.' );
+		$this->assertSame( '20990105T190000', $instance->resolve( $series, 'soon' ), 'Malformed.' );
+		$this->assertSame( '20990105T190000', $instance->resolve( $series ) );
+		$this->assertFalse( $instance->has_date( $series, '20990113T190000' ) );
+
+		$this->assertFalse( $instance->show( $series, '20990113T190000' ) );
+		$this->assertTrue( $instance->show( $series, '20990119T190000' ) );
+		$this->assertSame( '20990119T190000', $instance->resolve( $series ), 'The date being shown.' );
+		$this->assertSame(
+			array(
+				'postId'       => $series,
+				'recurrenceId' => '20990119T190000',
+			),
+			$instance->context( $series )
+		);
+	}
+
+	/**
+	 * Linking, finding an RSVP's date, the dates with RSVPs, and unlinking.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link
+	 * @covers ::date_of
+	 * @covers ::dates_with_rsvps
+	 * @covers ::unlink
+	 * @covers ::link_to_shown_date
+	 *
+	 * @return void
+	 */
+	public function test_links(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$linked   = $this->rsvp( $series );
+		$legacy   = $this->rsvp( $series );
+		$plain    = $this->rsvp( $one_off );
+
+		$this->assertTrue( $instance->link( $linked, $series, '20990112T190000' ) );
+		$this->assertSame( '20990112T190000', $instance->date_of( $linked ) );
+		$this->assertSame( '20990105T190000', $instance->date_of( $legacy ), 'Without a row, the first date.' );
+		$this->assertNull( $instance->date_of( $plain ) );
+		$this->assertSame( array( '20990105T190000', '20990112T190000' ), $instance->dates_with_rsvps( $series ) );
+		$this->assertSame( array(), $instance->dates_with_rsvps( $one_off ) );
+
+		$instance->show( $series, '20990119T190000' );
+		$instance->link_to_shown_date( $legacy );
+		$instance->link_to_shown_date( $plain );
+
+		$this->assertSame( '20990119T190000', $instance->date_of( $legacy ) );
+		$this->assertNull( $instance->date_of( $plain ), 'Not linked.' );
+
+		wp_delete_comment( $linked, true );
+		$this->assertSame(
+			array( '20990105T190000', '20990119T190000' ),
+			$instance->dates_with_rsvps( $series ),
+			'Its row went with it.'
+		);
+
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$instance->unlink( $legacy );
+		$instance->maybe_install();
+
+		$this->assertSame( '20990119T190000', $instance->date_of( $legacy ), 'Not unlinked without a table.' );
+	}
+
+	/**
+	 * A query on one date finds its RSVPs, and the first date also the unlinked ones.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::scope_clauses
+	 * @covers ::scope_sql
+	 * @covers ::vary_cache_key
+	 *
+	 * @return void
+	 */
+	public function test_scope(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$first    = $this->rsvp( $series );
+		$second   = $this->rsvp( $series );
+		$legacy   = $this->rsvp( $series );
+
+		$instance->link( $first, $series, '20990105T190000' );
+		$instance->link( $second, $series, '20990112T190000' );
+
+		$this->assertEqualsCanonicalizing( array( $first, $legacy ), $this->found( $series, '20990105T190000' ) );
+		$this->assertSame( array( $second ), $this->found( $series, '20990112T190000' ) );
+		$this->assertSame( array(), $this->found( $series, '20990119T190000' ) );
+
+		$query = new WP_Comment_Query();
+
+		$query->query_vars = array( 'post_id' => $series );
+		$clauses           = array( 'where' => '' );
+
+		$this->assertSame( $clauses, $instance->scope_clauses( $clauses, $query ), 'No date.' );
+
+		$query->query_vars[ Occurrence_Link::QUERY_VAR ] = '20990112T190000';
+		$query->query_vars['cache_domain']               = 'core';
+		$instance->vary_cache_key( $query );
+
+		$this->assertSame(
+			'core:gatherpress_date_20990112T190000:20990105T190000',
+			$query->query_vars['cache_domain']
+		);
+
+		// A schedule that moves the first date gives the same date a new key.
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-10',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=SA',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$moved = new WP_Comment_Query();
+
+		$moved->query_vars = array(
+			'post_id'                  => $series,
+			Occurrence_Link::QUERY_VAR => '20990112T190000',
+			'cache_domain'             => 'core',
+		);
+		$instance->vary_cache_key( $moved );
+		$this->assertNotSame( $query->query_vars['cache_domain'], $moved->query_vars['cache_domain'] );
+
+		$plain = new WP_Comment_Query();
+
+		$plain->query_vars = array( 'cache_domain' => 'core' );
+		$instance->vary_cache_key( $plain );
+		$this->assertSame( 'core', $plain->query_vars['cache_domain'] );
+	}
+
+	/**
+	 * A comment-form RSVP shows its posted date, and core's duplicate check is turned off for it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_prepare_form_submission(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$instance->prepare_form_submission( $one_off );
+		$this->assertFalse( has_filter( 'duplicate_comment_id', '__return_zero' ) );
+
+		$this->set_post_params( array( 'recurrence_id' => '20990112T190000' ) );
+		$instance->prepare_form_submission( $series );
+
+		$this->assertSame( 10, has_filter( 'duplicate_comment_id', '__return_zero' ) );
+		$this->assertSame( '20990112T190000', $instance->resolve( $series ) );
+
+		remove_filter( 'duplicate_comment_id', '__return_zero' );
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		$instance->prepare_form_submission( $series );
+
+		$this->assertSame( '20990105T190000', $instance->resolve( $series ), 'No posted date: the first.' );
+		remove_filter( 'duplicate_comment_id', '__return_zero' );
+	}
+}

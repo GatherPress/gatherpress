@@ -163,6 +163,24 @@ describe( 'sendRsvpApiRequest', () => {
 		expect( second.save_order ).toBe( first.save_order + 1 );
 	} );
 
+	it( 'sends the date of a repeating event, and leaves it out otherwise', async () => {
+		rsvpPayload = { success: true, status: 'attending', guests: 0, anonymous: false };
+
+		await sendRsvpApiRequest(
+			123,
+			{ status: 'attending', guests: 0, anonymous: false, recurrenceId: '20990112T190000' },
+			state,
+		);
+		await sendRsvpApiRequest( 123, { status: 'attending', guests: 0, anonymous: false }, state );
+
+		const [ dated, plain ] = global.fetch.mock.calls
+			.filter( ( [ url ] ) => url.endsWith( '/rsvp' ) )
+			.map( ( [ , options ] ) => JSON.parse( options.body ) );
+
+		expect( dated.recurrence_id ).toBe( '20990112T190000' );
+		expect( plain ).not.toHaveProperty( 'recurrence_id' );
+	} );
+
 	it( 'falls back to 0 for every count when responses is missing entirely', async () => {
 		rsvpPayload = {
 			success: true,

@@ -83,6 +83,8 @@ const { state } = store( 'gatherpress', {
 						state.posts[ context.postId ]?.rsvpSelection ||
 						'attending',
 					post_id: context.postId,
+					// Left out of the body when the event isn't kept per date.
+					recurrence_id: context.recurrenceId,
 					block_data: element.ref.dataset.blockTemplate,
 					block_signature: element.ref.dataset.blockSignature,
 					limit_enabled:

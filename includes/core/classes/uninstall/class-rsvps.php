@@ -12,6 +12,7 @@ namespace GatherPress\Core\Uninstall;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Flag\Base as Flag;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -107,6 +108,7 @@ final class Rsvps extends Base {
 	 * The taxonomies are scoped by taxonomy name, so they can go last.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Also removes the rows linking RSVPs to dates.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -142,6 +144,55 @@ final class Rsvps extends Base {
 
 		foreach ( self::taxonomies() as $taxonomy ) {
 			Taxonomy_Cleanup::remove( $taxonomy );
+		}
+
+		$this->remove_date_links();
+	}
+
+	/**
+	 * Remove the rows linking RSVPs to dates, and the table once nothing else uses it.
+	 *
+	 * Runs after the RSVP comments are gone. The table can also hold rows for
+	 * other comments, such as the Recurring Events plugin's per-date
+	 * discussion, so only rows whose comment no longer exists are deleted, and
+	 * the table is dropped only when that leaves it empty.
+	 *
+	 * @since TBD
+	 *
+	 * @global \wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @return void
+	 */
+	protected function remove_date_links(): void {
+		global $wpdb;
+
+		$table = Occurrence_Link::table();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Checking for a plugin-owned table on uninstall.
+		if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
+		$wpdb->query(
+			$wpdb->prepare(
+				'DELETE l FROM %i AS l LEFT JOIN %i AS c ON c.comment_ID = l.comment_id WHERE c.comment_ID IS NULL',
+				$table,
+				$wpdb->comments
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Checking what's left on uninstall.
+		$left = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table ) );
+
+		// Only a count that worked proves the table empty; a failed one returns null.
+		if ( '0' !== $left ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Dropping a plugin-owned table on uninstall.
+		if ( false !== $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table ) ) ) {
+			delete_option( Occurrence_Link::SCHEMA_OPTION );
 		}
 	}
 

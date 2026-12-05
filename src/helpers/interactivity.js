@@ -258,12 +258,14 @@ let rsvpSaveOrder = 0;
  * the request, it automatically retries once with a fresh nonce.
  *
  * @since 0.33.0
+ * @since TBD    Sends the date of a repeating event.
  *
  * @param {number}      postId                 - The ID of the post for which the RSVP is being updated.
  * @param {Object}      args                   - An object containing the RSVP details.
  * @param {string}      args.status            - The RSVP status (`attending`, `not_attending`, etc.).
  * @param {number}      [args.guests=0]        - The number of additional guests.
  * @param {boolean}     [args.anonymous=false] - Whether the RSVP is anonymous.
+ * @param {string}      [args.recurrenceId]    - The date of a repeating event the RSVP is for.
  * @param {Object}      [state=null]           - A state object to update with the API response data.
  * @param {Function}    [onSuccess=null]       - A callback function to execute on a successful API response.
  *                                             Receives the API response as its argument.
@@ -327,6 +329,8 @@ export async function sendRsvpApiRequest(
 					anonymous: args.anonymous,
 					save_page: RSVP_SAVE_PAGE,
 					save_order: saveOrder,
+					// Left out of the body when the event isn't kept per date.
+					recurrence_id: args.recurrenceId,
 				} ),
 			},
 		);

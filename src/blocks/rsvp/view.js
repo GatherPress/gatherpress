@@ -179,7 +179,7 @@ const { state, actions } = store( 'gatherpress', {
 				save: ( restoreFocus ) =>
 					sendRsvpApiRequest(
 						postId,
-						{ ...state.posts[ postId ].currentUser, guests },
+						{ ...state.posts[ postId ].currentUser, guests, recurrenceId: context.recurrenceId },
 						state,
 						restoreFocus
 							? () => {
@@ -222,7 +222,7 @@ const { state, actions } = store( 'gatherpress', {
 			// Find the closest trigger element for loading state.
 			const triggerElement = element.ref.closest( '.gatherpress-rsvp--trigger-update' );
 
-			sendRsvpApiRequest( postId, currentUser, state, () => {
+			sendRsvpApiRequest( postId, { ...currentUser, recurrenceId: context.recurrenceId }, state, () => {
 				// Use a short timeout to restore focus after data-wp-watch updates the DOM.
 				setTimeout( () => {
 					element.ref.focus();
@@ -283,6 +283,7 @@ const { state, actions } = store( 'gatherpress', {
 					status,
 					guests,
 					anonymous,
+					recurrenceId: context.recurrenceId,
 				},
 				state,
 				( response ) => {
