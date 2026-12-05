@@ -224,11 +224,11 @@ $result = $event->rules()->change_from(
 );
 ```
 
-The new rows are validated, stored in canonical form, and share one new `change_id` with the rules the change ends, so a change records what it started and what it stopped. Rows that aren't valid rules, such as one written by a later version, are kept as they were, and a rule the change keeps keeps any keys this version doesn't know. An event has at most 100 rules, a limit the `gatherpress_event_max_rules` filter can change, and a write that would leave more is refused.
+The new rows are validated, stored in canonical form, and share one new `change_id` with the rules the change ends, so a change records what it started and what it stopped. Rows that aren't valid rules, such as one written by a later version, are kept as they were, and a rule the change keeps keeps any keys this version doesn't know. An event has at most 100 rules, a limit the `gatherpress_event_rule_max_count` filter can change, and a write that would leave more is refused.
 
 After every write, the event's saved datetimes, timezone, all-day flag and the editor's `gatherpress_datetime` move to the series' first occurrence, so the next save of the event keeps them. Lists, calendars, the event page and the editor still read those, so they show a series by its first date, and treat it as past once that date has passed, until dates are expanded in `WP_Query`. What changing an event's date in the editor does once it has rules is decided with the editor UI.
 
-Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta()` and `delete_post_meta()` are refused. Writes to a revision, `delete_post_meta_by_key()`, and imports that set `WP_IMPORTING`, such as the WordPress Importer, are let through, and the `gatherpress_rule_meta_write_allowed` filter can allow others. The meta is read-only through REST. So a copy made by a duplicate-post plugin, which writes meta with `add_post_meta()`, gets no rules: it's a single event on the original's first date.
+Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta()` and `delete_post_meta()` are refused. Writes to a revision, `delete_post_meta_by_key()`, and imports that set `WP_IMPORTING`, such as the WordPress Importer, are let through, and the `gatherpress_event_rule_meta_write_allowed` filter can allow others. The meta is read-only through REST. So a copy made by a duplicate-post plugin, which writes meta with `add_post_meta()`, gets no rules: it's a single event on the original's first date.
 
 ## REST endpoints
 
