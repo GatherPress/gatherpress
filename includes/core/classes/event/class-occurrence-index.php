@@ -253,7 +253,7 @@ final class Occurrence_Index {
 			$this->create_table();
 
 			// The index is a cache of the rules and dates, so a build starts empty.
-			if ( $this->clear() && $this->copy_events() ) {
+			if ( $this->holds_lock() && $this->clear() && $this->copy_events() ) {
 				update_option( self::BUILD_OPTION, '0', false );
 				$this->unlock();
 				wp_schedule_single_event( time(), self::BUILD_ACTION );
@@ -291,9 +291,15 @@ final class Occurrence_Index {
 		$this->building = true;
 
 		try {
-			$batch = $this->repeating( (int) $after, false );
+			$batch   = $this->repeating( (int) $after, false );
+			$written = null !== $batch && $this->rebuild_all( $batch );
 
-			if ( null === $batch || ! $this->rebuild_all( $batch ) || $this->went_stale() ) {
+			// A batch that ran past the timeout leaves the build to the request that took its lock over.
+			if ( ! $this->holds_lock() ) {
+				return;
+			}
+
+			if ( null === $batch || ! $written || $this->went_stale() ) {
 				delete_option( self::BUILD_OPTION );
 
 				return;
@@ -388,6 +394,17 @@ final class Occurrence_Index {
 		$this->lock_token = $token;
 
 		return true;
+	}
+
+	/**
+	 * Whether this request still holds the build lock, rather than having lost it to a takeover.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if the lock holds this request's token.
+	 */
+	protected function holds_lock(): bool {
+		return $this->stored( self::LOCK_OPTION ) === $this->lock_token;
 	}
 
 	/**

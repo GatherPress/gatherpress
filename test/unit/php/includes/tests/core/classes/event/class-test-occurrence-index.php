@@ -1571,6 +1571,55 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
+	 * A request that lost its lock to a takeover neither empties the index nor moves or publishes the build.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 * @covers ::build_batch
+	 * @covers ::holds_lock
+	 *
+	 * @return void
+	 */
+	public function test_lost_lock_writes_nothing(): void {
+		global $wpdb;
+
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->series( 1 )[0];
+		$rows   = $this->rows( $series );
+		$take   = static function () use ( $wpdb ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$wpdb->options,
+				array( 'option_value' => 'other' ),
+				array( 'option_name' => Occurrence_Index::LOCK_OPTION )
+			);
+		};
+		$taken  = static function ( array $occurrences ) use ( $take ): array {
+			$take();
+
+			return $occurrences;
+		};
+
+		$index->invalidate();
+		add_action( 'delete_option_' . Occurrence_Index::STALE_OPTION, $take );
+		$index->maybe_install();
+		remove_action( 'delete_option_' . Occurrence_Index::STALE_OPTION, $take );
+
+		$this->assertSame( $rows, $this->rows( $series ), 'The index is not emptied.' );
+		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'No build starts.' );
+
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		add_filter( 'gatherpress_event_occurrences', $taken );
+		$index->build_batch();
+		remove_filter( 'gatherpress_event_occurrences', $taken );
+
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'The cursor is left to the new holder.' );
+		$this->assertFalse( $index->is_ready(), 'The build is not published.' );
+	}
+
+	/**
 	 * A failed lookup of events with rules neither publishes a build nor changes the index in the daily run.
 	 *
 	 * @since TBD
