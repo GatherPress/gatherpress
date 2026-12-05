@@ -231,7 +231,7 @@ class Test_Occurrence_Link extends Base {
 		);
 		$rsvp_only = $this->factory()->post->create( array( 'post_type' => 'gp_rsvp_only' ) );
 
-		add_filter( 'gatherpress_rule_meta_write_allowed', '__return_true' );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $rsvp_only, 'gatherpress_rule', array( 'rrule' => 'FREQ=DAILY' ) );
 
 		$this->assertTrue( $instance->applies_to( $series ) );

@@ -461,7 +461,7 @@ final class Rules {
 		 * @return bool Whether the write is allowed.
 		 */
 		return (bool) apply_filters(
-			'gatherpress_rule_meta_write_allowed',
+			'gatherpress_event_rule_meta_write_allowed',
 			defined( 'WP_IMPORTING' ) && WP_IMPORTING,
 			$object_id
 		);
@@ -610,7 +610,7 @@ final class Rules {
 	/**
 	 * Save rows as the event's rules, then move its saved dates to the series' first date.
 	 *
-	 * Rows whose dates could share a key, or more rows than `gatherpress_event_max_rules` allows, are refused.
+	 * Rows whose dates could share a key, or more rows than `gatherpress_event_rule_max_count` allows, are refused.
 	 *
 	 * Rows that aren't valid rules, which a later version may have written,
 	 * are kept as they were. If the old rows can't be deleted, nothing
@@ -694,7 +694,7 @@ final class Rules {
 		 *
 		 * @return int The most rules.
 		 */
-		$max_rules = (int) apply_filters( 'gatherpress_event_max_rules', self::MAX_RULES );
+		$max_rules = (int) apply_filters( 'gatherpress_event_rule_max_count', self::MAX_RULES );
 
 		if ( count( $rows ) > $max_rules ) {
 			return new WP_Error(

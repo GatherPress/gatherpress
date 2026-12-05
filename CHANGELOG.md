@@ -9,6 +9,11 @@ Pending entries for the next release live as individual files under
 [`.github/changelog/`](.github/changelog/) and get rolled up into a new
 version section by `composer changelog:write` at release time.
 
+## [0.37.1] - 2026-12-05
+### Fixed
+- The Online Event Link block keeps only the text, line breaks and tooltips of its link text, including when an RSVP switches it between a link and plain text. [#2753](https://github.com/GatherPress/gatherpress/pull/2753)
+- The RSVP list puts updated responses in place after an RSVP change. [#2754](https://github.com/GatherPress/gatherpress/pull/2754)
+
 ## [0.37.0] - 2026-11-27
 ### Added
 - Added a viewer local time tooltip to the Event Date block and an administrative setting under Events > Date & Time. When enabled and the event date displays a timezone, viewers in a different timezone see the converted event time in their local timezone via an accessible tooltip. [#2065](https://github.com/GatherPress/gatherpress/pull/2065)
@@ -739,6 +744,7 @@ Initial public release. Represents 18+ months of pre-1.0 development and ships t
 - Initial unit test suite with code coverage via SonarCloud.
 - Multilingual screenshots and i18n scaffolding.
 
+[0.37.1]: https://github.com/GatherPress/gatherpress/compare/0.37.0...0.37.1
 [0.37.0]: https://github.com/GatherPress/gatherpress/compare/0.36.2...0.37.0
 [0.36.2]: https://github.com/GatherPress/gatherpress/compare/0.36.1...0.36.2
 [0.36.1]: https://github.com/GatherPress/gatherpress/compare/0.36.0...0.36.1

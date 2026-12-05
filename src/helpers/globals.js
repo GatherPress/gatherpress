@@ -53,6 +53,49 @@ export function stripScriptsAndEventHandlers( html ) {
 }
 
 /**
+ * Builds trusted HTML as elements, leaving out `<script>` elements and
+ * `on*` event handler attributes. **Not a general-purpose HTML sanitizer.**
+ *
+ * The element counterpart of `stripScriptsAndEventHandlers()`: the HTML is
+ * parsed in an inert template and returned as a fragment, ready to put in
+ * place with `before()`, `append()` or `replaceWith()`, so nothing is
+ * assigned to `innerHTML` on the page.
+ *
+ * It has the same gaps: `javascript:` and `data:` URLs, `<iframe>`,
+ * `<object>`, `<embed>`, `<form>` and `<style>` elements, and `srcdoc`,
+ * `formaction` and `style` attributes all come through. Use it only on HTML
+ * that is already trusted, such as the output of GatherPress's own REST
+ * endpoints. For untrusted HTML reach for DOMPurify or equivalent.
+ *
+ * @since 0.37.1
+ *
+ * @param {string} html Raw HTML string.
+ *
+ * @return {DocumentFragment} The HTML as elements, without scripts or event handler attributes.
+ */
+export function buildTrustedHtml( html ) {
+	// A template parses its HTML as content, so leading elements such as
+	// `<style>` stay with it rather than moving to a document head, and
+	// nothing in it runs or loads.
+	const template = document.createElement( 'template' );
+
+	template.innerHTML = html;
+
+	const { content } = template;
+
+	content.querySelectorAll( 'script' ).forEach( ( script ) => script.remove() );
+	content.querySelectorAll( '*' ).forEach( ( element ) => {
+		Array.from( element.attributes ).forEach( ( { name } ) => {
+			if ( name.startsWith( 'on' ) ) {
+				element.removeAttribute( name );
+			}
+		} );
+	} );
+
+	return content;
+}
+
+/**
  * Converts a snake_case string to camelCase.
  *
  * This function transforms a string in snake_case format into camelCase format by

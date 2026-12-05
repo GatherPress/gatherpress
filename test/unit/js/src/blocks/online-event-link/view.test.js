@@ -46,7 +46,10 @@ import { store, getElement, getContext } from '@wordpress/interactivity';
 /**
  * Internal dependencies
  */
-import { removeTooltips } from '@src/blocks/online-event-link/view';
+import {
+	buildLinkText,
+	removeTooltips,
+} from '@src/blocks/online-event-link/view';
 import { postKey } from '@src/helpers/interactivity';
 
 /**
@@ -117,6 +120,53 @@ describe( 'online-event-link removeTooltips', () => {
 		removeTooltips( link );
 
 		expect( link.innerHTML ).toBe( '<strong>Join</strong> the call' );
+	} );
+} );
+
+describe( 'online-event-link buildLinkText', () => {
+	/**
+	 * Serializes what `buildLinkText()` returns.
+	 *
+	 * @since 0.37.1
+	 *
+	 * @param {string} html The saved link text.
+	 *
+	 * @return {string} The built link text as HTML.
+	 */
+	function built( html ) {
+		const container = document.createElement( 'div' );
+		container.append( buildLinkText( html ) );
+
+		return container.innerHTML;
+	}
+
+	it( 'keeps the text and the tooltip of the saved link text', () => {
+		expect( built( TOOLTIP_TEXT ) ).toBe( TOOLTIP_TEXT );
+		expect( built( 'Online &amp; in person' ) ).toBe( 'Online &amp; in person' );
+	} );
+
+	it( 'keeps the tooltip settings and drops the screen-reader note and state', () => {
+		expect( built( INITIALIZED_TOOLTIP_TEXT ) ).toBe(
+			'<span class="gatherpress-tooltip" data-gatherpress-tooltip="Link available for attendees only." data-gatherpress-tooltip-text-color="#fff" data-gatherpress-tooltip-bg-color="#000" tabindex="0">Online event</span>',
+		);
+	} );
+
+	it( 'keeps only the text of markup other than the tooltip format', () => {
+		expect(
+			built(
+				'<strong>Join</strong> <a href="https://example.test/">online</a> <span class="gatherpress-tooltip extra" data-gatherpress-tooltip="Note" data-extra="1" style="color: red"><em>here</em></span>',
+			),
+		).toBe(
+			'Join online <span class="gatherpress-tooltip" data-gatherpress-tooltip="Note">here</span>',
+		);
+	} );
+
+	it( 'keeps line breaks', () => {
+		expect( built( 'Join<br class="x">online' ) ).toBe( 'Join<br>online' );
+	} );
+
+	it( 'skips comment nodes and keeps the text around them', () => {
+		expect( built( 'A<!-- note -->B' ) ).toBe( 'AB' );
 	} );
 } );
 
@@ -236,6 +286,44 @@ describe( 'online-event-link updateOnlineEventLink', () => {
 
 		expect( text.tagName ).toBe( 'SPAN' );
 		expect( text.innerHTML ).toBe( TOOLTIP_TEXT );
+	} );
+
+	it( 'keeps only the text and tooltip of the link text when it changes', () => {
+		const wrapper = setupDom(
+			`<a class="gatherpress-online-event__text" href="${ MEETING_URL }">Online event</a>`,
+		);
+		mockBlock( wrapper, {
+			postId: POST_ID,
+			linkText: `<em>Join</em> ${ TOOLTIP_TEXT }`,
+		} );
+
+		runWithLink( '' );
+
+		const text = wrapper.querySelector( '.gatherpress-online-event__text' );
+
+		expect( text.tagName ).toBe( 'SPAN' );
+		expect( text.innerHTML ).toBe( `Join ${ TOOLTIP_TEXT }` );
+	} );
+
+	it( 'keeps line breaks when the link comes and goes', () => {
+		const wrapper = setupDom(
+			'<span class="gatherpress-online-event__text">Join<br>online</span>',
+		);
+		mockBlock( wrapper, { postId: POST_ID, linkText: 'Join<br>online' } );
+
+		runWithLink( MEETING_URL );
+
+		const link = wrapper.querySelector( 'a.gatherpress-online-event__text' );
+
+		expect( link.innerHTML ).toBe( 'Join<br>online' );
+
+		state.posts[ POST_ID ].onlineEventLink = '';
+		callbacks.updateOnlineEventLink();
+
+		const text = wrapper.querySelector( '.gatherpress-online-event__text' );
+
+		expect( text.tagName ).toBe( 'SPAN' );
+		expect( text.innerHTML ).toBe( 'Join<br>online' );
 	} );
 
 	it( 'updates the address of a link that stays a link', () => {
