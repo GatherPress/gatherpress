@@ -144,3 +144,47 @@ describe( 'rsvp-response processRsvpDropdown trigger disabled state', () => {
 		expect( trigger.hasAttribute( 'aria-disabled' ) ).toBe( false );
 	} );
 } );
+
+describe( 'rsvp-response state for one date of a repeating event', () => {
+	const key = '55:20990112T190000';
+	let state;
+	let actions;
+	let callbacks;
+
+	beforeEach( () => {
+		( { state, actions, callbacks } = store( 'gatherpress' ) );
+		state.posts = {};
+		actions.linkHandler = jest.fn();
+		getContext.mockReturnValue( { postId: 55, recurrenceId: '20990112T190000' } );
+	} );
+
+	it( 'keeps the selection under the date', () => {
+		const link = document.createElement( 'a' );
+
+		link.dataset.status = 'waiting_list';
+		getElement.mockReturnValue( { ref: link } );
+
+		actions.processRsvpSelection( { preventDefault: jest.fn() } );
+
+		expect( state.posts[ key ].rsvpSelection ).toBe( 'waiting_list' );
+		expect( state.posts[ 55 ] ).toBeUndefined();
+	} );
+
+	it( 'shows the toggle from the date\'s count', () => {
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp-response" data-limit-enabled="1" data-limit="2">
+				<div class="toggle gatherpress--is-hidden"><a role="button" data-show-all="Show all">Show fewer</a></div>
+			</div>
+		`;
+
+		const toggle = document.querySelector( '.toggle' );
+
+		getElement.mockReturnValue( { ref: toggle } );
+		state.posts[ key ] = { rsvpSelection: 'attending', eventResponses: { attending: 5 } };
+
+		callbacks.showHideToggle();
+
+		expect( toggle.classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( toggle.querySelector( 'a' ).textContent ).toBe( 'Show all' );
+	} );
+} );

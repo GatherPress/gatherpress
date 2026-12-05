@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Online_Event;
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 
 if ( ! isset( $attributes ) || ! is_array( $attributes ) ) {
 	return;
@@ -55,10 +56,11 @@ $gatherpress_link_html = $gatherpress_has_link
 	? Online_Event::get_instance()->remove_tooltips( $gatherpress_link_text )
 	: $gatherpress_link_text;
 
+// The post ID, and the date for a repeating event, so this shares the RSVP blocks' state for that date.
 $gatherpress_context_json = wp_json_encode(
-	array(
-		'postId'   => $gatherpress_current_post_id,
-		'linkText' => wp_kses_post( $gatherpress_link_text ),
+	array_merge(
+		Occurrence_Link::get_instance()->context( $gatherpress_current_post_id ),
+		array( 'linkText' => wp_kses_post( $gatherpress_link_text ) )
 	),
 	JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 );
