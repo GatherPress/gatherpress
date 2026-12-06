@@ -386,6 +386,14 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
     - ✅ Good: `$tab = Utility::get_http_input( INPUT_GET, 'tab', 'sanitize_key' );`
     - ❌ Bad: `$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';`
     - Read the superglobal directly only where the helper cannot work, and say why in a short comment: `$_SERVER` (`INPUT_SERVER` is unreliable under FastCGI, and `filter_input()` misses runtime changes), array values such as bulk-action IDs, and loops over every key.
+- **Check `Core\Utility` before writing a check or helper.** It already covers many request and data checks. For example, `Utility::is_page_request()` is false for admin, REST, AJAX and feed requests.
+    - ✅ Good: `return Utility::is_page_request() && ! $query->is_singular();`
+    - ❌ Bad: `return ! is_admin() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) && ! $query->is_feed();`. Besides repeating the helper, `$query->is_feed()` is true only for the main query, so a secondary query run while a feed is served slips through.
+- **Hook priorities stay as close to the default as the ordering needs.** Leave a callback at 10 unless its order matters. Then move only as far as needed: 9 or 11 to run just before or after the default, 12 to run after something hooked at 11, and `PHP_INT_MIN` or `PHP_INT_MAX` only for truly first or last. Every non-default priority gets a one-line comment naming what it runs before or after.
+    - ✅ Good: `// After the date index is joined at 11, so its columns are there to order by.` above `add_filter( 'posts_clauses', array( $this, 'select_entries' ), 12, 2 );`
+    - ❌ Bad: an unexplained `5` or `20`.
+- **Refactor rather than add a suppression a refactor avoids.** For example, `WordPress.DB.PreparedSQL.NotPrepared` fires on a format string built by concatenation. Pass a literal to each `$wpdb->prepare()` and concatenate the prepared pieces instead of adding a `phpcs:ignore`. The same goes for PHPMD and SonarCloud limits: never raise or suppress one, refactor the code.
+- **The global post and nested loops in blocks**: `WP_Block::render()` saves the global `$post` before each dynamic block's render callback and restores it afterward. So a nested Query Loop's `wp_reset_postdata()` does not leak past its block, and the blocks after it see the outer loop's post. A nested loop run outside a block callback, such as in a classic PHP template, or a block that runs its own loop and renders inner blocks within one callback, does leave the post changed.
 - **Method organization**: Place related methods in logically grouped classes (e.g., form-related methods in `Rsvp_Form`)
 - **Singleton pattern**: Many GatherPress classes use the Singleton trait - check if a class has `use Singleton;`
     - **Singleton classes** (Blocks, Settings, Setup classes): Use `ClassName::get_instance()`
@@ -482,6 +490,8 @@ Coverage gaps flagged by SonarCloud or the `test:unit:js` / `test:unit:php` cove
 - ❌ Bad: relying on the existing `test_render_*` tests to cover `paint_tile` transitively. They exercise the code path (the helper IS called) but xdebug records the helper body as uncovered, and the PR coverage gate fails.
 - **Apply this proactively**, not just when the gate fails: any time you extract a helper for cognitive-complexity reduction, add the direct invokes in the same PR.
 - **Two cases that genuinely need `@codeCoverageIgnore`** even after adding direct invokes: (1) WP-locale-switcher cleanup branches like `if ( $switched_locale ) { restore_previous_locale(); }`. `Switch_to_user_locale()` returns false in the test runner regardless of `get_user_locale` filters because the test env's `WP_Locale_Switcher` is stubbed; (2) classic-theme guards like `if ( ! function_exists( 'get_block_templates' ) ) { return; }`. The function always exists in the WP test bootstrap. Mark these with a short comment explaining what's untestable.
+
+**Put back any global state a test changes that WordPress doesn't reset.** Between tests, WordPress rolls back the database and restores hooks, `$wp_query` and the post globals, but not singletons or static properties, such as the block type registry or a GatherPress class's instance. A test that, for example, empties `WP_Block_Type_Registry` to check which blocks GatherPress registers must restore it, or every later test renders core blocks such as `core/query` as their raw saved HTML. The failure shows up only in the full suite, far from its cause. Restore in `tear_down()` when an assertion failure could skip the cleanup.
 
 When writing PHPUnit tests that need WordPress post context:
 
