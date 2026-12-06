@@ -162,9 +162,9 @@ Its state lives in four options: `gatherpress_occurrence_index_schema` (the sche
 
 ### Queries list each date
 
-Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, ordering by date, Query Loops, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
+Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, Query Loops of upcoming or past events, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
 
-A query joins the events table when it filters or orders by event dates: an upcoming or past list, a date filter, or ordering by date. An event query without any of these, such as a Query Loop listing every event by publish date, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
+A query joins the events table when it lists upcoming or past events or filters by event dates. An event query without either, such as a Query Loop listing every event, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
 
 The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date and loads each post once. An event calendar that reads the date index lists its entries earliest first, so a view past the limit loses its last dates. Any other calendar, including an event calendar before the index is built, keeps its Query block's order.
 
@@ -179,7 +179,7 @@ A one-row-per-event list still reads its upcoming or past filter, its month filt
 
 Until a site's index is built, queries keep using `gatherpress_events`.
 
-**Each row knows its date.** A row selects its date as `gatherpress_occurrence_*` properties on the post. While the loop's global `$post` is that row, `Event::get_datetime()` and `Event::is_all_day()` return that date, so the Event Date and Add to Calendar blocks show it. A nested loop or `wp_reset_postdata()` puts the outer row back. `Event::get_saved_datetime()` always returns the saved dates, the series' first date. `Event\Current_Occurrence` reads the row and lets the calendar, which renders entries from plain posts, set an entry's date while it renders.
+**Each row knows its date.** A row selects its date as `gatherpress_occurrence_*` properties on the post. While the loop's global `$post` is that row, `Event::get_datetime()` and `Event::is_all_day()` return that date, so the Event Date and Add to Calendar blocks show it. A nested Query Loop block doesn't disturb that, since WordPress restores the global `$post` after each dynamic block renders. A nested loop run outside a block, such as in a PHP template, ends with `wp_reset_postdata()`, which puts back the main query's post rather than the outer loop's row. `$post` stays that post, but `Event::get_datetime()` for the outer loop's event still returns the row's date, which `Current_Occurrence` keeps for each running loop. `Event::get_saved_datetime()` always returns the saved dates, the series' first date. `Event\Current_Occurrence` reads the row and lets the calendar, which renders entries from plain posts, set an entry's date while it renders.
 
 ## Occurrences
 

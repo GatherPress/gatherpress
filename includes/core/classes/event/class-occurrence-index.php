@@ -884,6 +884,9 @@ final class Occurrence_Index {
 			return;
 		}
 
+		// New dates change what a cached date-window query finds, and WordPress keys that cache on posts changing.
+		wp_cache_set_posts_last_changed();
+
 		if ( self::BATCH_SIZE === count( $batch ) ) {
 			wp_schedule_single_event( time(), self::CRON_ACTION, array( end( $batch ) ) );
 		}

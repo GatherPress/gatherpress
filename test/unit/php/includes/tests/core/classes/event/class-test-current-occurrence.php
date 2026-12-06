@@ -16,9 +16,12 @@ use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use ReflectionProperty;
+use RuntimeException;
 use WP_Post;
 use WP_Query;
+use WeakMap;
 
 /**
  * Class Test_Current_Occurrence.
@@ -68,7 +71,10 @@ class Test_Current_Occurrence extends Base {
 	}
 
 	/**
-	 * Restore the global post after each test.
+	 * Restore the global post, and clear the dates the shared instance holds, after each test.
+	 *
+	 * WordPress doesn't reset a singleton between tests, so a test that
+	 * fails before its own cleanup would leave a date for later tests.
 	 *
 	 * @since TBD
 	 *
@@ -76,6 +82,11 @@ class Test_Current_Occurrence extends Base {
 	 */
 	public function tear_down(): void {
 		unset( $GLOBALS['post'] );
+
+		$instance = Current_Occurrence::get_instance();
+
+		Utility::set_and_get_hidden_property( $instance, 'current', array() );
+		Utility::set_and_get_hidden_property( $instance, 'rows', new WeakMap() );
 
 		parent::tear_down();
 	}
@@ -352,7 +363,27 @@ class Test_Current_Occurrence extends Base {
 		$this->assertSame( $set, $current->get( $post_id ), 'The date set before is put back.' );
 		$this->assertSame( 'as is', $current->with( $post_id, null, static fn(): string => 'as is' ) );
 
+		$thrown = null;
+
+		try {
+			$current->with(
+				$post_id,
+				$occurrence,
+				static function (): void {
+					throw new RuntimeException( 'Failed.' );
+				}
+			);
+		} catch ( RuntimeException $exception ) {
+			$thrown = $exception;
+		}
+
+		$this->assertInstanceOf( RuntimeException::class, $thrown, 'The exception reaches the caller.' );
+		$this->assertSame( $set, $current->get( $post_id ), 'The date set before is put back after it.' );
+
 		$current->clear( $post_id );
+		$current->with( $post_id, $occurrence, static fn() => null );
+
+		$this->assertNull( $current->get( $post_id ), 'With none set before, none is left.' );
 	}
 
 	/**
@@ -373,19 +404,24 @@ class Test_Current_Occurrence extends Base {
 		$current->set( $post_id, $this->occurrence( '20261218' ) );
 		$this->assertTrue( $event->is_all_day() );
 
+		// Dates that stay ahead of today, since a published event refuses changes to past dates.
+		$timezone = new DateTimeZone( 'America/New_York' );
+		$start    = ( new DateTimeImmutable( '+7 days', $timezone ) )->format( 'Y-m-d' );
+		$change   = ( new DateTimeImmutable( '+30 days', $timezone ) )->format( 'Y-m-d' );
+
 		$event->save_datetimes(
 			array(
-				'datetime_start' => '2026-12-11 19:00:00',
-				'datetime_end'   => '2026-12-11 20:30:00',
+				'datetime_start' => $start . ' 19:00:00',
+				'datetime_end'   => $start . ' 20:30:00',
 				'timezone'       => 'America/New_York',
 			)
 		);
 		$current->clear( $post_id );
 
-		$this->assertSame( '2026-12-11 19:00:00', ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] );
+		$this->assertSame( $start . ' 19:00:00', ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] );
 
 		$current->set( $post_id, $this->occurrence( '20261218' ) );
-		$event->rules()->change_from( '2027-01-01', array() );
+		$event->rules()->change_from( $change, array() );
 		$current->clear( $post_id );
 
 		$rules = ( new Event( $post_id ) )->rules()->all();
@@ -547,13 +583,14 @@ class Test_Current_Occurrence extends Base {
 		// Plugin boot already built it, so clear it, or the constructor doesn't run.
 		$property->setValue( null, null );
 
-		$instance = Current_Occurrence::get_instance();
+		try {
+			$instance = Current_Occurrence::get_instance();
 
-		$this->assertSame( 10, has_action( 'the_post', array( $instance, 'track_row' ) ) );
-		$this->assertSame( 10, has_action( 'loop_end', array( $instance, 'untrack' ) ) );
-
-		remove_action( 'the_post', array( $instance, 'track_row' ) );
-		remove_action( 'loop_end', array( $instance, 'untrack' ) );
-		$property->setValue( null, $original );
+			$this->assertSame( 10, has_action( 'the_post', array( $instance, 'track_row' ) ) );
+			$this->assertSame( 10, has_action( 'loop_end', array( $instance, 'untrack' ) ) );
+		} finally {
+			// The plugin's own instance, which its hooks call, stays in place for later tests.
+			$property->setValue( null, $original );
+		}
 	}
 }

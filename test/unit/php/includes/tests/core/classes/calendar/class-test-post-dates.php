@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Calendar;
 
 use GatherPress\Core\Calendar\Post_Dates;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Tests\Base;
 
 /**
@@ -248,5 +249,27 @@ class Test_Post_Dates extends Base {
 
 		$this->assertTrue( $all_day->is_all_day, 'A date key without a time is all day.' );
 		$this->assertSame( '2026-10-24', $all_day->end_date );
+
+		// Without a date given, the saved dates, even while another date of the event is current.
+		$previous = Current_Occurrence::get_instance()->replace(
+			$post_id,
+			array(
+				'recurrence_id'      => '20261030',
+				'datetime_start'     => '2026-10-30 00:00:00',
+				'datetime_start_gmt' => '2026-10-30 00:00:00',
+				'datetime_end'       => '2026-10-30 23:59:59',
+				'datetime_end_gmt'   => '2026-10-30 23:59:59',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		try {
+			$saved = new Post_Dates( $post_id );
+
+			$this->assertSame( '2026-10-16', $saved->start_date, 'The saved first date.' );
+			$this->assertFalse( $saved->is_all_day, 'The saved all-day flag.' );
+		} finally {
+			Current_Occurrence::get_instance()->replace( $post_id, $previous );
+		}
 	}
 }

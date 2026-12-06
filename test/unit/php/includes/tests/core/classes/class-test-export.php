@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Export;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -252,6 +253,29 @@ class Test_Export extends Base {
 			$export->datetimes_callback( $post ),
 			'Failed to assert that datetimes data matches'
 		);
+
+		// A later date of the event is current, as in a loop of each date.
+		$previous = Current_Occurrence::get_instance()->replace(
+			$post->ID,
+			array(
+				'recurrence_id'      => '20200518T150000',
+				'datetime_start'     => '2020-05-18 15:00:00',
+				'datetime_start_gmt' => '2020-05-18 19:00:00',
+				'datetime_end'       => '2020-05-18 17:00:00',
+				'datetime_end_gmt'   => '2020-05-18 21:00:00',
+				'timezone'           => 'America/New_York',
+			)
+		);
+
+		try {
+			$this->assertSame(
+				$datetimes_data,
+				$export->datetimes_callback( $post ),
+				'The saved dates, not the current one.'
+			);
+		} finally {
+			Current_Occurrence::get_instance()->replace( $post->ID, $previous );
+		}
 	}
 
 	/**

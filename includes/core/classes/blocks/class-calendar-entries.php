@@ -298,7 +298,8 @@ final class Calendar_Entries {
 	 * Render entry inner template while managing global post state.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the entry's date of a repeating event, and restores the date set before.
+	 * @since TBD    Shows the entry's date of a repeating event, or its saved dates, and restores the date set
+	 *               before.
 	 *
 	 * @param WP_Post              $post      Post object.
 	 * @param WP_Block             $block     Calendar Entries block instance.
@@ -315,10 +316,11 @@ final class Calendar_Entries {
 
 		setup_postdata( $post );
 
-		// The entry is one date of a repeating event, so its blocks show that date.
+		// The entry's blocks show its date of a repeating event, or else the saved dates, even inside
+		// an entry of the same event with a date of its own.
 		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : null;
 		$occurrences = Current_Occurrence::get_instance();
-		$previous    = $occurrence ? $occurrences->replace( $post->ID, $occurrence ) : null;
+		$previous    = $occurrences->replace( $post->ID, $occurrence );
 
 		/**
 		 * Parsed inner blocks of the entry template.
@@ -334,9 +336,7 @@ final class Calendar_Entries {
 		try {
 			$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
 		} finally {
-			if ( $occurrence ) {
-				$occurrences->replace( $post->ID, $previous );
-			}
+			$occurrences->replace( $post->ID, $previous );
 
 			wp_reset_postdata();
 

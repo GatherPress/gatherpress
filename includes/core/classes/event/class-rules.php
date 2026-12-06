@@ -131,7 +131,10 @@ final class Rules {
 	public function replace( array $rows ): bool|WP_Error {
 		$rows = $this->prepare( $rows, wp_generate_uuid4() );
 
-		if ( ! is_wp_error( $rows ) && $this->is_published() && $this->event->has_event_started() ) {
+		// The saved start, not a loop row's date, so a later row of a running series can't lift the guard.
+		$start = $this->event->get_saved_datetime()['datetime_start_gmt'];
+
+		if ( ! is_wp_error( $rows ) && $this->is_published() && '' !== $start && time() >= strtotime( $start ) ) {
 			$rows = new WP_Error(
 				'gatherpress_rules_past_dates',
 				__( 'This event has dates in the past. Change its schedule from a future date instead.', 'gatherpress' )

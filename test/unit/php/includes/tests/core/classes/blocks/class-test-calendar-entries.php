@@ -844,28 +844,54 @@ class Test_Calendar_Entries extends Base {
 		);
 		$occurrence = Current_Occurrence::get_instance();
 
-		$occurrence->set( $post_id, $outer );
-		$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+		$previous = $occurrence->replace( $post_id, $outer );
 
-		$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its date.' );
-
-		$throw = static function (): void {
-			throw new \RuntimeException( 'The entry failed.' );
-		};
-
-		add_action( 'gatherpress_calendar_entry_render', $throw );
-
+		// Finally: the shared instance keeps its state across tests, so a failed assertion mustn't leave a date.
 		try {
 			$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
-		} catch ( \RuntimeException $failed ) {
-			unset( $failed );
+
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its date.' );
+
+			$throw = static function (): void {
+				throw new \RuntimeException( 'The entry failed.' );
+			};
+
+			add_action( 'gatherpress_calendar_entry_render', $throw );
+
+			try {
+				$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+			} catch ( \RuntimeException $failed ) {
+				unset( $failed );
+			}
+
+			remove_action( 'gatherpress_calendar_entry_render', $throw );
+
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no date behind.' );
+
+			$inside = 'unset';
+			$saved  = static function ( int $id ) use ( $occurrence, &$inside ): void {
+				$inside = $occurrence->get( $id );
+			};
+
+			add_action( 'gatherpress_calendar_entry_render', $saved );
+			$this->render_entries(
+				'<!-- wp:post-title /-->',
+				array(
+					array(
+						'id'         => $post_id,
+						'occurrence' => null,
+					),
+				)
+			);
+			remove_action( 'gatherpress_calendar_entry_render', $saved );
+
+			$this->assertNull( $inside, 'An entry without a date shows the saved dates, not the outer date.' );
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'Then the outer date is back.' );
+			$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date before.' );
+			$this->assertNull( $occurrence->replace( $post_id, null ) );
+		} finally {
+			$occurrence->replace( $post_id, $previous );
 		}
-
-		remove_action( 'gatherpress_calendar_entry_render', $throw );
-
-		$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no date behind.' );
-		$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date set before.' );
-		$this->assertNull( $occurrence->replace( $post_id, null ) );
 	}
 
 	/**

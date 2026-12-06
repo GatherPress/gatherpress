@@ -4215,6 +4215,18 @@ class Test_Query extends Base {
 			$starts
 		);
 		$this->assertGreaterThan( 50, $query->found_posts, 'Pagination counts dates.' );
+
+		$parents = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => true,
+				'fields'                 => 'id=>parent',
+				'post__in'               => array( $post_id ),
+			)
+		);
+
+		$this->assertCount( 1, $parents->posts, 'IDs with parents list the event once, even asked for each date.' );
 	}
 
 	/**
@@ -4320,6 +4332,15 @@ class Test_Query extends Base {
 
 		$this->assertTrue( $uses( array() ), 'A front-end list uses it.' );
 		$this->assertFalse( $uses( array( 'fields' => 'ids' ) ), 'Duplicate IDs carry no dates.' );
+		$this->assertFalse(
+			$uses(
+				array(
+					'fields'                 => 'id=>parent',
+					Query::OCCURRENCES_PARAM => true,
+				)
+			),
+			'Nor IDs with parents, even when each date is asked for.'
+		);
 		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => false ) ), 'Turned off.' );
 		$this->assertFalse( $uses( array( 'posts_per_page' => -1 ) ), 'Every event at once lists each event once.' );
 		$this->assertFalse( $uses( array( 'nopaging' => true ) ), 'Without paging too.' );
