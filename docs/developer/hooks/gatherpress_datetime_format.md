@@ -40,7 +40,7 @@ add_filter(
 apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 ```
 
-- [includes/core/classes/event/class-event.php:852](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L852)
+- [includes/core/classes/event/class-event.php:851](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L851)
 ```php
 apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 ```
