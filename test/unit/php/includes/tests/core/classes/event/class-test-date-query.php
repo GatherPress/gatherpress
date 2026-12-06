@@ -9,6 +9,8 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event\Date_Query;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Tests\Base;
 
 /**
@@ -331,6 +333,35 @@ class Test_Date_Query extends Base {
 				),
 				'A `before` after the span closes should not widen it.',
 			),
+		);
+	}
+
+	/**
+	 * The overlap condition reads the events table, or asks the date index for any date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::overlap_sql
+	 *
+	 * @return void
+	 */
+	public function test_overlap_sql(): void {
+		global $wpdb;
+
+		$events = Event::table();
+		$index  = Occurrence_Index::table();
+
+		$this->assertSame( '', Date_Query::overlap_sql( 'datetime_start_gmt', '', '', true ), 'No bounds.' );
+		$this->assertSame(
+			" AND `{$events}`.`datetime_start` <= '2026-06-30 23:59:59'"
+				. " AND `{$events}`.`datetime_end` >= '2026-06-01 00:00:00'",
+			Date_Query::overlap_sql( 'datetime_start', '2026-06-01 00:00:00', '2026-06-30 23:59:59', false )
+		);
+		$this->assertSame(
+			" AND EXISTS ( SELECT 1 FROM `{$index}` AS `gatherpress_dates`"
+				. " WHERE `gatherpress_dates`.post_id = `{$wpdb->posts}`.ID"
+				. " AND `gatherpress_dates`.`datetime_end_gmt` >= '2026-06-01 00:00:00' )",
+			Date_Query::overlap_sql( 'datetime_start_gmt', '2026-06-01 00:00:00', '', true )
 		);
 	}
 }

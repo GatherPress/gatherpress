@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event;
 
 use DateTimeZone;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rule;
 use GatherPress\Core\Event\Rules;
@@ -278,6 +279,29 @@ class Test_Rules extends Base {
 			'gatherpress_rules_past_dates',
 			( new Event( $published ) )->rules()->replace( array( $this->row() ) )->get_error_code()
 		);
+
+		// A later, upcoming date of the event is current, as in a loop row; the saved start still decides.
+		$previous = Current_Occurrence::get_instance()->replace(
+			$published,
+			array(
+				'recurrence_id'      => '20990109T200000',
+				'datetime_start'     => '2099-01-09 20:00:00',
+				'datetime_start_gmt' => '2099-01-09 20:00:00',
+				'datetime_end'       => '2099-01-09 22:00:00',
+				'datetime_end_gmt'   => '2099-01-09 22:00:00',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		try {
+			$this->assertSame(
+				'gatherpress_rules_past_dates',
+				( new Event( $published ) )->rules()->replace( array() )->get_error_code(),
+				'A row of a later date does not lift the guard.'
+			);
+		} finally {
+			Current_Occurrence::get_instance()->replace( $published, $previous );
+		}
 
 		$upcoming = $this->event( 'publish' );
 

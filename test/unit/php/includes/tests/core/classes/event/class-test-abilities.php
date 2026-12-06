@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use DateTime;
 use GatherPress\Core\Event\Abilities;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Tests\Base;
 
 /**
@@ -493,5 +494,71 @@ class Test_Abilities extends Base {
 		$this->assertArrayHasKey( 'start', $item_props, 'Failed to assert start in output item properties.' );
 		$this->assertArrayHasKey( 'end', $item_props, 'Failed to assert end in output item properties.' );
 		$this->assertArrayHasKey( 'timezone', $item_props, 'Failed to assert timezone in output item properties.' );
+	}
+
+	/**
+	 * A published weekly series that started two weeks ago, with the date index ready.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function running_series(): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => 'gatherpress_event',
+				'post_status' => 'draft',
+			)
+		);
+		$start   = new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A series that started already lists its next date, the one that makes it upcoming.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_upcoming_events
+	 *
+	 * @return void
+	 */
+	public function test_get_upcoming_events_lists_a_series_by_its_next_date(): void {
+		$post_id = $this->running_series();
+		$next    = ( new Event( $post_id ) )->occurrences()->primary();
+		$events  = array_values(
+			array_filter(
+				Abilities::get_instance()->get_upcoming_events( array( 'count' => 5 ) ),
+				static fn( array $event ): bool => $post_id === $event['id']
+			)
+		);
+
+		$this->assertCount( 1, $events );
+		$this->assertSame(
+			$next->start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' ),
+			$events[0]['start']
+		);
+		$this->assertGreaterThan( gmdate( 'Y-m-d H:i:s' ), $events[0]['end'], 'Not the first date, two weeks ago.' );
 	}
 }

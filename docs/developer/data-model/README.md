@@ -160,7 +160,26 @@ CREATE TABLE {$prefix}gatherpress_occurrence_index (
 
 Its state lives in four options: `gatherpress_occurrence_index_schema` (the schema version, set once a build is published), `gatherpress_occurrence_index_build` (the last event a running build has expanded), `gatherpress_occurrence_index_lock` (the build lock) and `gatherpress_occurrence_index_stale` (set when a write fails). Two cron actions do the work: `gatherpress_event_occurrence_index_build` runs each batch of a build, and `gatherpress_event_occurrence_index_extend` runs daily, and again for each following batch with the post ID it starts after.
 
-Queries don't join the index yet. That comes next, together with each row showing its own date in loops and the calendar.
+### Queries list each date
+
+Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, Query Loops of upcoming or past events, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
+
+A query joins the events table when it lists upcoming or past events or filters by event dates. An event query without either, such as a Query Loop listing every event, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
+
+The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date and loads each post once. An event calendar that reads the date index lists its entries earliest first, so a view past the limit loses its last dates. Any other calendar, including an event calendar before the index is built, keeps its Query block's order.
+
+These stay one row per event:
+
+- Queries for IDs (`fields => ids`), since duplicate IDs carry no dates. Reminders, the iCal feed, abilities and `Event\Query::get_events_list()` query IDs.
+- The admin, REST and AJAX requests, feeds (every query while one is served), and an event's own page.
+- Queries for every event at once (`posts_per_page => -1` or `nopaging`), since a row per date of every series can run out of memory.
+- Any query that sets `gatherpress_occurrences` to false (or `0`). Setting it to true (or `1`) turns the index on where it would otherwise be off, including for a query of every event.
+
+A one-row-per-event list still reads its upcoming or past filter, its month filter and its date window from the index, since the events table holds only a series' first date: an event is upcoming while any of its dates is, and past once any of them is, so a running series appears in both, and it is in a month or window when any of its dates overlaps it. Upcoming orders by each event's next date and past by its latest. The admin's Upcoming and Past counts match.
+
+Until a site's index is built, queries keep using `gatherpress_events`.
+
+**Each row knows its date.** A row selects its date as `gatherpress_occurrence_*` properties on the post. While the loop's global `$post` is that row, `Event::get_datetime()` and `Event::is_all_day()` return that date, so the Event Date and Add to Calendar blocks show it. A nested Query Loop block doesn't disturb that, since WordPress restores the global `$post` after each dynamic block renders. A nested loop run outside a block, such as in a PHP template, ends with `wp_reset_postdata()`, which puts back the main query's post rather than the outer loop's row. `$post` stays that post, but `Event::get_datetime()` for the outer loop's event still returns the row's date, which `Current_Occurrence` keeps for each running loop. `Event::get_saved_datetime()` always returns the saved dates, the series' first date. `Event\Current_Occurrence` reads the row and lets the calendar, which renders entries from plain posts, set an entry's date while it renders.
 
 ## Occurrences
 

@@ -131,7 +131,10 @@ final class Rules {
 	public function replace( array $rows ): bool|WP_Error {
 		$rows = $this->prepare( $rows, wp_generate_uuid4() );
 
-		if ( ! is_wp_error( $rows ) && $this->is_published() && $this->event->has_event_started() ) {
+		// The saved start, not a loop row's date, so a later row of a running series can't lift the guard.
+		$start = $this->event->get_saved_datetime()['datetime_start_gmt'];
+
+		if ( ! is_wp_error( $rows ) && $this->is_published() && '' !== $start && time() >= strtotime( $start ) ) {
 			$rows = new WP_Error(
 				'gatherpress_rules_past_dates',
 				__( 'This event has dates in the past. Change its schedule from a future date instead.', 'gatherpress' )
@@ -403,16 +406,18 @@ final class Rules {
 	 *                         or one with seconds.
 	 */
 	protected function seed( string $change_id ): array|WP_Error {
-		$data = $this->event->get_datetime();
+		$data = $this->event->get_saved_datetime();
 
 		if ( empty( $data['datetime_start'] ) || empty( $data['datetime_end'] ) ) {
 			return array();
 		}
 
-		$timezone   = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
-		$start      = new DateTimeImmutable( $data['datetime_start'], $timezone );
-		$end        = new DateTimeImmutable( $data['datetime_end'], $timezone );
-		$is_all_day = $this->event->is_all_day();
+		$timezone = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
+		$start    = new DateTimeImmutable( $data['datetime_start'], $timezone );
+		$end      = new DateTimeImmutable( $data['datetime_end'], $timezone );
+
+		// The saved flag, as the saved dates, not the date a loop or the calendar shows.
+		$is_all_day = (bool) get_post_meta( $this->event->post->ID ?? 0, 'gatherpress_is_all_day', true );
 		$rule       = Rule::from_meta(
 			array(
 				'change_id'  => $change_id,
