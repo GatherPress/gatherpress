@@ -342,6 +342,7 @@ class Test_Date_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::overlap_sql
+	 * @covers ::overlap_condition
 	 *
 	 * @return void
 	 */
@@ -363,5 +364,49 @@ class Test_Date_Query extends Base {
 				. " AND `gatherpress_dates`.`datetime_end_gmt` >= '2026-06-01 00:00:00' )",
 			Date_Query::overlap_sql( 'datetime_start_gmt', '2026-06-01 00:00:00', '', true )
 		);
+	}
+
+	/**
+	 * A month's bounds, and a date window's condition on the date index.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::month_bounds
+	 * @covers ::window_condition
+	 * @covers ::overlap_condition
+	 *
+	 * @return void
+	 */
+	public function test_month_bounds_and_window_condition(): void {
+		global $wpdb;
+
+		$this->assertSame(
+			array( '2027-02-01 00:00:00', '2027-02-28 23:59:59' ),
+			Date_Query::month_bounds( '202702' )
+		);
+		$this->assertNull( Date_Query::month_bounds( '2027-02' ), 'Not YYYYMM.' );
+		$this->assertNull( Date_Query::month_bounds( '202713' ), 'No 13th month.' );
+
+		$this->assertSame( '', Date_Query::window_condition( null ), 'No window.' );
+		$this->assertSame( '', Date_Query::window_condition( array( 'start' => '2027-02-01' ) ), 'No column.' );
+		$this->assertSame(
+			$wpdb->prepare(
+				' AND %i.%i <= %s AND %i.%i >= %s',
+				Occurrence_Index::ALIAS,
+				'datetime_start_gmt',
+				'2027-02-28 23:59:59',
+				Occurrence_Index::ALIAS,
+				'datetime_end_gmt',
+				'2027-02-01 00:00:00'
+			),
+			Date_Query::window_condition(
+				array(
+					'column' => 'datetime_start_gmt',
+					'start'  => '2027-02-01 00:00:00',
+					'end'    => '2027-02-28 23:59:59',
+				)
+			)
+		);
+		$this->assertSame( '', Date_Query::overlap_condition( 'events', 'datetime_start', '', '' ), 'No bounds.' );
 	}
 }
