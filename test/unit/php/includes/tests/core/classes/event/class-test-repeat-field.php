@@ -2027,6 +2027,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @covers ::plan
 	 * @covers ::apply
+	 * @covers ::write_plan
+	 * @covers \GatherPress\Core\Event\Rules::locked
 	 *
 	 * @return void
 	 */
@@ -2049,6 +2051,42 @@ class Test_Repeat_Field extends Base {
 		$this->assertSame( 'gatherpress_repeat_changed', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertCount( 1, $this->rules( $post_id ), 'Nothing is written.' );
+
+		// Another save writes just before this one gets the rules lock, after its plan was made.
+		$plan        = array(
+			'action' => 'stop',
+			'from'   => $this->day( 5 ),
+			'rules'  => Utility::invoke_hidden_method(
+				Repeat_Field::get_instance(),
+				'rows_of',
+				array( ( new Event( $post_id ) )->rules()->all() )
+			),
+		);
+		$interleaved = false;
+		$other       = function ( string $query ) use ( &$interleaved, $post_id ): string {
+			if ( ! $interleaved && str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				$interleaved = true;
+
+				( new Event( $post_id ) )->rules()->change_from(
+					$this->day( 20 ),
+					array( $this->rule_row( $this->day( 20 ), array( 'rrule' => 'FREQ=DAILY' ) ) )
+				);
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $other );
+		$result = Utility::invoke_hidden_method( Repeat_Field::get_instance(), 'apply', array( $post_id, $plan ) );
+		remove_filter( 'query', $other );
+
+		$this->assertTrue( $interleaved );
+		$this->assertSame( 'gatherpress_repeat_changed', $result->get_error_code(), 'Checked under the lock.' );
+		$this->assertContains(
+			$this->day( 20 ) . ' open FREQ=DAILY 19:00',
+			$this->rules( $post_id ),
+			"The other save's change stays."
+		);
 	}
 
 	/**

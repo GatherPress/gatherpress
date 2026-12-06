@@ -401,7 +401,9 @@ final class Rules {
 	 * Two saves at once would otherwise both clear the old rows before
 	 * either adds its own, and the event would end up with both sets. The
 	 * write reads the rules again once it has the lock, so it builds on what
-	 * the other save left.
+	 * the other save left. A caller that checks the rules before writing runs
+	 * both here, so no save changes them in between. The lock is re-entrant,
+	 * so the writes it calls run under it.
 	 *
 	 * @since TBD
 	 *
@@ -409,7 +411,7 @@ final class Rules {
 	 *
 	 * @return bool|WP_Error What the write returns, or an error if the lock couldn't be had.
 	 */
-	protected function locked( callable $write ): bool|WP_Error {
+	public function locked( callable $write ): bool|WP_Error {
 		$busy = static fn(): WP_Error => new WP_Error(
 			'gatherpress_rules_busy',
 			__( 'Another save of this schedule is in progress. Try again in a moment.', 'gatherpress' )

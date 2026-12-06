@@ -843,13 +843,31 @@ final class Repeat_Field {
 	 */
 	protected function apply( int $post_id, array $plan ): bool|WP_Error {
 		$rules = ( new Event( $post_id ) )->rules();
-		$seed  = $plan['seed'] ?? null;
+
+		// A save that changes no rules writes nothing another save could undo.
+		if ( 'none' === $plan['action'] ) {
+			return $rules->keep_saved_dates();
+		}
+
+		// Under the rules lock, so no other save changes the rules between the check and the write.
+		return $rules->locked( fn(): bool|WP_Error => $this->write_plan( $rules, $plan ) );
+	}
+
+	/**
+	 * Write a plan's rules, unless another save has changed the rules it was built on.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rules                $rules The event's rules.
+	 * @param array<string, mixed> $plan  The plan.
+	 *
+	 * @return bool|WP_Error True once written, or why it couldn't be.
+	 */
+	protected function write_plan( Rules $rules, array $plan ): bool|WP_Error {
+		$seed = $plan['seed'] ?? null;
 
 		// A plan built on rules another save has changed since would undo that save, so the client reloads.
-		$stale = 'none' !== $plan['action'] && isset( $plan['rules'] )
-			&& $plan['rules'] !== $this->rows_of( $rules->all() );
-
-		if ( $stale ) {
+		if ( isset( $plan['rules'] ) && $plan['rules'] !== $this->rows_of( $rules->all() ) ) {
 			return new WP_Error(
 				'gatherpress_repeat_changed',
 				__( 'Another save changed this schedule. Reload the event and try again.', 'gatherpress' ),
@@ -858,7 +876,6 @@ final class Repeat_Field {
 		}
 
 		return match ( $plan['action'] ) {
-			'none'   => $rules->keep_saved_dates(),
 			'stop'   => $rules->stop( $plan['from'], $seed ),
 			'change' => $rules->change_from( $plan['from'], $plan['rows'], $seed ),
 			default  => $rules->replace( $plan['rows'], (bool) ( $plan['before_publish'] ?? false ) ),
