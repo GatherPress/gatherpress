@@ -417,8 +417,12 @@ final class Rules {
 			__( 'Another save of this schedule is in progress. Try again in a moment.', 'gatherpress' )
 		);
 
-		return ( new Lock( $this->event->post->ID ?? 0, 'rules' ) )->run(
-			function () use ( $write ): bool|WP_Error {
+		$post_id = $this->event->post->ID ?? 0;
+
+		return ( new Lock( $post_id, 'rules' ) )->run(
+			function () use ( $write, $post_id ): bool|WP_Error {
+				// Read from the database, not this request's meta cache, which can predate another save's write.
+				wp_cache_delete( $post_id, 'post_meta' );
 				$this->rules = null;
 
 				return $write();

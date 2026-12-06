@@ -2087,6 +2087,43 @@ class Test_Repeat_Field extends Base {
 			$this->rules( $post_id ),
 			"The other save's change stays."
 		);
+
+		// Another request's save, written to the database after this request has the rules in its meta cache.
+		global $wpdb;
+
+		$cached = $this->started_series( 14 );
+		$plan   = array(
+			'action' => 'stop',
+			'from'   => $this->day( 5 ),
+			'rules'  => Utility::invoke_hidden_method(
+				Repeat_Field::get_instance(),
+				'rows_of',
+				array( ( new Event( $cached ) )->rules()->all() )
+			),
+		);
+
+		get_post_meta( $cached, Rules::META_KEY, false );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Another request's write, which skips this request's cache.
+		$wpdb->insert(
+			$wpdb->postmeta,
+			array(
+				'post_id'    => $cached,
+				'meta_key'   => Rules::META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => maybe_serialize( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					$this->rule_row(
+						$this->day( 20 ),
+						array(
+							'rrule'     => 'FREQ=DAILY',
+							'change_id' => 'other',
+						)
+					)
+				),
+			)
+		);
+
+		$result = Utility::invoke_hidden_method( Repeat_Field::get_instance(), 'apply', array( $cached, $plan ) );
+
+		$this->assertSame( 'gatherpress_repeat_changed', $result->get_error_code(), 'Read past the meta cache.' );
 	}
 
 	/**
