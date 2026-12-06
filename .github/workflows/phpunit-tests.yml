@@ -39,7 +39,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php_versions }}
-          coverage: xdebug
+          coverage: none
 
       - name: Composer Install
         run: composer install --optimize-autoloader --prefer-dist
@@ -61,12 +61,19 @@ jobs:
           php --version
           composer --version
 
+      # The tests run in wp-env's container, so it, not the runner, takes the matrix's PHP version.
+      # Coverage is collected by the PR Coverage and SonarCloud workflows, so these runs skip it.
       - name: Running PHPUnit Tests
+        env:
+          WP_ENV_PHP_VERSION: ${{ matrix.php_versions }}
         run: |
-          php --version
           npm install
           npm run build
-          npm run test:unit:php
+          npm run wp-env -- start --config .wp-env.test.json
+          npm run wp-env -- run --config .wp-env.test.json wordpress php --version
+          npm run wp-env -- run --config .wp-env.test.json wordpress php \
+            /var/www/html/wp-content/plugins/gatherpress/vendor/bin/phpunit \
+            -c /var/www/html/wp-content/plugins/gatherpress/phpunit.xml.dist
         if: ${{ success() || failure() }}
 
   test-php-multisite:
@@ -80,7 +87,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.1'
-          coverage: xdebug
+          coverage: none
 
       - name: Composer Install
         run: composer install --optimize-autoloader --prefer-dist
@@ -100,9 +107,14 @@ jobs:
           composer --version
 
       - name: Running PHPUnit Multisite Tests
+        env:
+          WP_ENV_PHP_VERSION: '8.1'
         run: |
-          php --version
           npm install
           npm run build
-          npm run test:unit:php:multisite
+          npm run wp-env -- start --config .wp-env.test.json
+          npm run wp-env -- run --config .wp-env.test.json wordpress php --version
+          npm run wp-env -- run --config .wp-env.test.json wordpress php \
+            /var/www/html/wp-content/plugins/gatherpress/vendor/bin/phpunit \
+            -c /var/www/html/wp-content/plugins/gatherpress/phpunit-multisite.xml.dist
         if: ${{ success() || failure() }}
