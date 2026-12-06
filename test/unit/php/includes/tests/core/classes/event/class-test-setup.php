@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Event\Repeat_Field;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -74,6 +75,7 @@ class Test_Setup extends Base {
 			Occurrence_Index::class   => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
 			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
 			Reminder::class           => array( Reminder::SWEEP_ACTION, 'sweep' ),
+			Repeat_Field::class       => array( 'rest_api_init', 'register' ),
 			Rest_Api::class           => array( 'rest_api_init', 'register_endpoints' ),
 			Scheduler::class          => array( 'transition_post_status', 'handle_transition_post_status' ),
 		);
@@ -770,6 +772,9 @@ class Test_Setup extends Base {
 		$json = (string) get_post_meta( $post_id, 'gatherpress_datetime', true );
 
 		$this->assertStringContainsString( '2020-01-06 19:00:00', $json );
+
+		// The draft insert queued its dates for shutdown; resolve them so the shared instance is left clean.
+		Setup::get_instance()->resolve_pending_datetimes();
 	}
 
 	/**

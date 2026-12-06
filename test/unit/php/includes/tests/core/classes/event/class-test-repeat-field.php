@@ -305,9 +305,9 @@ class Test_Repeat_Field extends Base {
 	 * @covers ::apply
 	 * @covers ::row
 	 * @covers ::valid_row
-	 * @covers ::rrule
+	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
 	 * @covers ::request_dates
-	 * @covers ::has_started
+	 * @covers \GatherPress\Core\Event\Rules::is_under_way
 	 * @covers ::describe_schedule
 	 * @covers ::describe
 	 * @covers ::datetime_payload
@@ -355,7 +355,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @covers ::plan_replace
 	 * @covers ::request_dates
-	 * @covers ::rrule
+	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
 	 *
 	 * @return void
 	 */
@@ -396,7 +396,7 @@ class Test_Repeat_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::plan
-	 * @covers ::rrule
+	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
 	 * @covers ::week_start
 	 *
 	 * @return void
@@ -473,8 +473,9 @@ class Test_Repeat_Field extends Base {
 
 		$this->save( $post_id, $body );
 		$change_id = ( new Event( $post_id ) )->rules()->all()[0]->change_id;
-		$this->save( $post_id, $body );
+		$response  = $this->save( $post_id, $body );
 
+		$this->assertSame( 200, $response->get_status(), 'The unchanged save succeeds.' );
 		$this->assertSame( $change_id, ( new Event( $post_id ) )->rules()->all()[0]->change_id );
 	}
 
@@ -871,7 +872,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @covers ::grouped
 	 * @covers ::plan_replace
-	 * @covers ::rrule
+	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
 	 * @covers ::request_dates
 	 *
 	 * @return void
@@ -887,19 +888,10 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertInstanceOf(
 			WP_Error::class,
-			Utility::invoke_hidden_method( $instance, 'plan_replace', array( 0, array( 'frequency' => 'X' ), $dates ) )
-		);
-		$this->assertSame(
-			'FREQ=MONTHLY;BYMONTHDAY=11',
 			Utility::invoke_hidden_method(
 				$instance,
-				'rrule',
-				array(
-					array(
-						'frequency' => 'monthly',
-						'month_day' => 11,
-					),
-				)
+				'plan_replace',
+				array( 0, array( 'pattern' => array( 'frequency' => 'X' ) ), $dates )
 			)
 		);
 		$no_dates = Utility::invoke_hidden_method( $instance, 'request_dates', array( 0, new WP_REST_Request() ) );
@@ -976,7 +968,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::has_started
+	 * @covers \GatherPress\Core\Event\Rules::is_under_way
 	 * @covers ::validate
 	 * @covers ::update_value
 	 *
@@ -1011,7 +1003,7 @@ class Test_Repeat_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::first_date
-	 * @covers ::names_its_days
+	 * @covers \GatherPress\Core\Event\Repeat_Pattern::names_its_days
 	 * @covers ::change_row
 	 *
 	 * @return void
@@ -1298,10 +1290,10 @@ class Test_Repeat_Field extends Base {
 			)
 		);
 
-		$before = $this->rules( $post_id );
+		$before   = $this->rules( $post_id );
+		$response = $this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $current ) ) );
 
-		$this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $current ) ) );
-
+		$this->assertSame( 200, $response->get_status(), 'The unchanged save succeeds.' );
 		$this->assertSame( $before, $this->rules( $post_id ), 'No rule is ended or added.' );
 	}
 
@@ -1507,7 +1499,8 @@ class Test_Repeat_Field extends Base {
 	 */
 	public function test_change_refused_before_saving(): void {
 		$instance = Repeat_Field::get_instance();
-		$post_id  = $this->started_series( 14 );
+		$post_id  = $this->event();
+		$far_west = 'Pacific/Pago_Pago';
 		$far_east = new DateTimeZone( 'Pacific/Kiritimati' );
 		$today    = ( new DateTimeImmutable( 'now', $far_east ) )->format( 'Y-m-d' );
 		$plan     = static fn( string $from ): array => array(
@@ -1515,11 +1508,33 @@ class Test_Repeat_Field extends Base {
 			'from'   => $from,
 		);
 
-		( new Event( $post_id ) )->rules()->change_from(
+		// A series in Pago Pago, which is always a day or more behind Kiritimati.
+		( new Event( $post_id ) )->rules()->replace(
+			array( $this->rule_row( $this->day( -14 ), array( 'timezone' => $far_west ) ) )
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$changed = ( new Event( $post_id ) )->rules()->change_from(
 			$this->day( 3 ),
 			array( $this->rule_row( $this->day( 3 ), array( 'timezone' => 'Pacific/Kiritimati' ) ) )
 		);
+		$zones   = array_map(
+			static fn( $rule ): string => $rule->timezone->getName(),
+			( new Event( $post_id ) )->rules()->all()
+		);
 
+		$this->assertTrue( $changed );
+		$this->assertContains( 'Pacific/Kiritimati', $zones, 'The rule in Kiritimati is saved.' );
+		$this->assertGreaterThan(
+			( new DateTimeImmutable( 'now', new DateTimeZone( $far_west ) ) )->format( 'Y-m-d' ),
+			$today,
+			"Kiritimati's today is after the event's, so only its rule can refuse it."
+		);
 		$this->assertInstanceOf(
 			WP_Error::class,
 			Utility::invoke_hidden_method( $instance, 'writable', array( new Event( $post_id ), $plan( $today ) ) ),
@@ -1529,7 +1544,7 @@ class Test_Repeat_Field extends Base {
 		$later = ( new DateTimeImmutable( 'now', $far_east ) )->modify( '+2 days' )->format( 'Y-m-d' );
 
 		$this->assertSame(
-			$plan( $later ),
+			$plan( $later ) + array( 'seed' => array() ),
 			Utility::invoke_hidden_method( $instance, 'writable', array( new Event( $post_id ), $plan( $later ) ) )
 		);
 
@@ -1627,6 +1642,12 @@ class Test_Repeat_Field extends Base {
 			)
 		);
 
+		$this->assertContains(
+			$this->day( 10 ) . ' open FREQ=DAILY 18:00',
+			$this->rules( $post_id ),
+			'The change from day 10 is saved first.'
+		);
+
 		$response = $this->save(
 			$post_id,
 			array(
@@ -1639,6 +1660,11 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertContains( $this->day( 12 ) . ' open FREQ=DAILY 17:00', $this->rules( $post_id ) );
+		$this->assertContains(
+			$this->day( 10 ) . ' ' . $this->day( 11 ) . ' FREQ=DAILY 18:00',
+			$this->rules( $post_id ),
+			'Days 10 and 11 keep 18:00.'
+		);
 	}
 
 	/**
@@ -1687,8 +1713,7 @@ class Test_Repeat_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::apply
-	 * @covers ::keep_saved_dates
-	 * @covers ::has_started
+	 * @covers \GatherPress\Core\Event\Rules::is_under_way
 	 * @covers \GatherPress\Core\Event\Rules::has_past_rules
 	 * @covers \GatherPress\Core\Event\Rules::keep_saved_dates
 	 *
@@ -1722,9 +1747,7 @@ class Test_Repeat_Field extends Base {
 			)
 		);
 
-		$started = Utility::invoke_hidden_method( Repeat_Field::get_instance(), 'has_started', array( $post_id ) );
-
-		$this->assertTrue( $started );
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->is_under_way() );
 	}
 
 	/**
@@ -1910,5 +1933,377 @@ class Test_Repeat_Field extends Base {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( $before['datetime_start'], $after['datetime_start'], 'The start stays.' );
 		$this->assertSame( $before['datetime_end'], $after['datetime_end'], 'The end stays.' );
+	}
+
+	/**
+	 * An event that hasn't started keeps its scheduled change when its schedule is sent back, unless it's set to null.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::plan_replace
+	 * @covers ::with_pending
+	 *
+	 * @return void
+	 */
+	public function test_unstarted_event_keeps_its_scheduled_change(): void {
+		$post_id = $this->event( 'publish', 7 );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row( $this->day( 7 ), array( 'ends_on' => $this->day( 20 ) ) ),
+				$this->rule_row( $this->day( 21 ), array( 'rrule' => 'FREQ=DAILY' ) ),
+			)
+		);
+
+		$before = $this->rules( $post_id );
+		$read   = $this->schedule( $post_id );
+
+		$this->assertNotNull( $read['scheduled'] );
+
+		$response = $this->save( $post_id, array( Repeat_Field::FIELD => $read ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $before, $this->rules( $post_id ), 'Sent back as read, nothing changes.' );
+
+		// A new first date on the scheduled change's own date leaves no room before it, so it isn't kept.
+		$row = Utility::invoke_hidden_method(
+			Repeat_Field::get_instance(),
+			'valid_row',
+			array( $this->rule_row( $this->day( 21 ) ) )
+		);
+
+		$this->assertSame(
+			array( $row ),
+			Utility::invoke_hidden_method(
+				Repeat_Field::get_instance(),
+				'with_pending',
+				array( $post_id, $row, array( 'pattern' => array() ) )
+			)
+		);
+
+		$this->save( $post_id, array( Repeat_Field::FIELD => array( 'scheduled' => null ) + $read ) );
+
+		$this->assertCount( 1, $this->rules( $post_id ), 'Set to null, the scheduled change goes.' );
+	}
+
+	/**
+	 * Replacing a published event's rules is checked again when they're written; a draft this save publishes isn't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::plan_replace
+	 *
+	 * @return void
+	 */
+	public function test_replacement_on_a_published_event_is_checked_again(): void {
+		$instance = Repeat_Field::get_instance();
+		$dates    = array(
+			'start'      => new DateTimeImmutable( $this->day( 7 ) . ' 19:00', new DateTimeZone( 'America/New_York' ) ),
+			'timezone'   => 'America/New_York',
+			'is_all_day' => false,
+			'duration'   => 90,
+		);
+		$value    = array( 'pattern' => array( 'frequency' => 'DAILY' ) );
+
+		$published = Utility::invoke_hidden_method(
+			$instance,
+			'plan_replace',
+			array( $this->event( 'publish', 7 ), $value, $dates )
+		);
+		$draft     = Utility::invoke_hidden_method(
+			$instance,
+			'plan_replace',
+			array( $this->event(), $value, $dates )
+		);
+
+		$this->assertFalse( $published['before_publish'] );
+		$this->assertTrue( $draft['before_publish'] );
+	}
+
+	/**
+	 * A plan built on rules another save has since changed is refused rather than undoing that save.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::plan
+	 * @covers ::apply
+	 *
+	 * @return void
+	 */
+	public function test_stale_plan_is_refused(): void {
+		$post_id = $this->started_series( 14 );
+		$result  = Utility::invoke_hidden_method(
+			Repeat_Field::get_instance(),
+			'apply',
+			array(
+				$post_id,
+				array(
+					'action' => 'stop',
+					'from'   => $this->day( 5 ),
+					'rules'  => array(),
+				),
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gatherpress_repeat_changed', $result->get_error_code() );
+		$this->assertSame( 409, $result->get_error_data()['status'] );
+		$this->assertCount( 1, $this->rules( $post_id ), 'Nothing is written.' );
+	}
+
+	/**
+	 * Shortening compares patterns in canonical form, and refuses an end date that isn't on the calendar.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shortened
+	 * @covers ::day_after
+	 *
+	 * @return void
+	 */
+	public function test_shortening_canonical_and_invalid_dates(): void {
+		$instance = Repeat_Field::get_instance();
+		$zone     = new DateTimeZone( 'America/New_York' );
+		$current  = Rule::from_meta(
+			$this->rule_row( $this->day( -14 ), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO' ) )
+		);
+		$dates    = array(
+			'start'      => new DateTimeImmutable( $this->day( -14 ) . ' 19:00', $zone ),
+			'timezone'   => 'America/New_York',
+			'is_all_day' => false,
+			'duration'   => 90,
+		);
+		$tomorrow = ( new DateTimeImmutable( 'tomorrow', $zone ) )->format( 'Y-m-d' );
+		$from     = new DateTimeImmutable( $tomorrow, new DateTimeZone( 'UTC' ) );
+		$pattern  = array(
+			'frequency' => 'weekly',
+			'interval'  => 2,
+			'weekdays'  => array( 'mo' ),
+		);
+
+		$plan = Utility::invoke_hidden_method(
+			$instance,
+			'shortened',
+			array( $current, $pattern + array( 'ends_on' => $tomorrow ), $dates, $from )
+		);
+
+		$this->assertSame( 'stop', $plan['action'], 'Lowercase days are the same pattern.' );
+
+		$invalid = Utility::invoke_hidden_method(
+			$instance,
+			'shortened',
+			array( $current, $pattern + array( 'ends_on' => '2028-02-30' ), $dates, $from )
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $invalid, 'February 30th is refused, not rolled into March.' );
+	}
+
+	/**
+	 * A started one-off kept as a rule keeps its saved all-day flag, not one the same request sends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::writable
+	 * @covers ::apply
+	 * @covers \GatherPress\Core\Event\Rules::seed_rows
+	 * @covers \GatherPress\Core\Event\Rules::end_before
+	 *
+	 * @return void
+	 */
+	public function test_started_one_off_keeps_its_saved_flag(): void {
+		$post_id  = $this->event( 'publish', -3 );
+		$response = $this->save(
+			$post_id,
+			array(
+				'meta'              => array( 'gatherpress_is_all_day' => true ),
+				Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'DAILY' ) ),
+			)
+		);
+		$past     = ( new Event( $post_id ) )->rules()->all()[0];
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertFalse( $past->is_all_day, 'The past date stays timed.' );
+		$this->assertSame( array( '19:00' ), $past->times );
+	}
+
+	/**
+	 * A change that would leave more rules than allowed is refused before the post is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::writable
+	 * @covers \GatherPress\Core\Event\Rules::refusal_for
+	 *
+	 * @return void
+	 */
+	public function test_rule_count_is_checked_before_saving(): void {
+		$post_id = $this->started_series( 14 );
+		$title   = get_the_title( $post_id );
+		$one     = static fn(): int => 1;
+
+		add_filter( 'gatherpress_event_rule_max_count', $one );
+
+		$response = $this->save(
+			$post_id,
+			array(
+				'title'             => 'After',
+				Repeat_Field::FIELD => array(
+					'pattern' => array(
+						'frequency' => 'WEEKLY',
+						'weekdays'  => array( $this->weekday( $this->day( -14 ) ) ),
+						'times'     => array( '20:00' ),
+					),
+				),
+			)
+		);
+
+		remove_filter( 'gatherpress_event_rule_max_count', $one );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( $title, get_the_title( $post_id ), 'The title is not saved.' );
+	}
+
+	/**
+	 * A yearly change repeats on the series' saved first date, not a start the request sends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::first_date
+	 *
+	 * @return void
+	 */
+	public function test_yearly_change_keeps_the_anniversary(): void {
+		$zone  = new DateTimeZone( 'America/New_York' );
+		$dates = array(
+			'start'      => new DateTimeImmutable( '2026-07-20 19:00', $zone ),
+			'anchor'     => new DateTimeImmutable( '2026-06-15 19:00', $zone ),
+			'timezone'   => 'America/New_York',
+			'is_all_day' => false,
+			'duration'   => 60,
+		);
+		$first = Utility::invoke_hidden_method(
+			Repeat_Field::get_instance(),
+			'first_date',
+			array(
+				array( 'frequency' => 'YEARLY' ),
+				$dates,
+				new DateTimeImmutable( '2027-01-01', new DateTimeZone( 'UTC' ) ),
+			)
+		);
+
+		$this->assertSame( '2027-06-15', $first->format( 'Y-m-d' ) );
+	}
+
+	/**
+	 * The week start comes from the rule being edited, not a scheduled change's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::week_start
+	 *
+	 * @return void
+	 */
+	public function test_week_start_follows_the_edited_rule(): void {
+		$post_id = $this->event( 'draft', 7 );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row(
+					$this->day( 7 ),
+					array(
+						'rrule'   => 'FREQ=WEEKLY;INTERVAL=2',
+						'ends_on' => $this->day( 20 ),
+					)
+				),
+				$this->rule_row( $this->day( 21 ), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=2;WKST=SU' ) ),
+			)
+		);
+
+		$this->assertSame(
+			'MO',
+			Utility::invoke_hidden_method( Repeat_Field::get_instance(), 'week_start', array( $post_id ) )
+		);
+	}
+
+	/**
+	 * A rule that started earlier today makes a published event under way, though its saved start is tomorrow.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rules::is_under_way
+	 *
+	 * @return void
+	 */
+	public function test_rule_started_earlier_today(): void {
+		$post_id = $this->event( 'draft', 1 );
+		$today   = ( new DateTimeImmutable( 'now', new DateTimeZone( 'America/New_York' ) ) )->format( 'Y-m-d' );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array( $this->rule_row( $today, array( 'times' => array( '00:00' ) ) ) )
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $this->day( 1 ) . ' 19:00:00',
+				'datetime_end'   => $this->day( 1 ) . ' 20:30:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->is_under_way() );
+	}
+
+	/**
+	 * A no-change save leaves a busy rules lock alone, since the save holding it syncs the dates itself.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rules::keep_saved_dates
+	 *
+	 * @return void
+	 */
+	public function test_keep_saved_dates_leaves_a_busy_lock(): void {
+		$post_id = $this->started_series( 14 );
+		$moved   = static function () use ( $post_id ): void {
+			( new Event( $post_id ) )->save_datetimes(
+				array(
+					'datetime_start' => gmdate( 'Y-m-d', strtotime( '+30 days' ) ) . ' 19:00:00',
+					'datetime_end'   => gmdate( 'Y-m-d', strtotime( '+30 days' ) ) . ' 20:30:00',
+					'timezone'       => 'America/New_York',
+				)
+			);
+		};
+
+		$moved();
+
+		$moved_start = ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'];
+
+		// Another request holds the lock: GET_LOCK times out.
+		$busy = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		add_filter( 'query', $busy );
+		$kept = ( new Event( $post_id ) )->rules()->keep_saved_dates();
+		remove_filter( 'query', $busy );
+
+		$this->assertTrue( $kept );
+		$this->assertSame(
+			$moved_start,
+			( new Event( $post_id ) )->get_saved_datetime()['datetime_start'],
+			'Held elsewhere, the lock is left alone.'
+		);
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->keep_saved_dates() );
+		$this->assertSame(
+			$this->day( -14 ) . ' 19:00:00',
+			( new Event( $post_id ) )->get_saved_datetime()['datetime_start'],
+			'Free, the dates move back to the first date.'
+		);
 	}
 }

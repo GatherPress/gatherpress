@@ -149,12 +149,7 @@ final class Rules {
 	protected function replace_rows( array $rows, bool $before_publish ): bool|WP_Error {
 		$rows = $this->prepare( $rows, wp_generate_uuid4() );
 
-		// The saved start, not a loop row's date, so a later row of a running series can't lift the guard.
-		$start   = $this->event->get_saved_datetime()['datetime_start_gmt'];
-		$started = ! $before_publish && $this->is_published()
-			&& ( ( '' !== $start && time() >= strtotime( $start ) ) || $this->has_past_rules() );
-
-		if ( ! is_wp_error( $rows ) && $started ) {
+		if ( ! is_wp_error( $rows ) && ! $before_publish && $this->is_under_way() ) {
 			$rows = new WP_Error(
 				'gatherpress_rules_past_dates',
 				__( 'This event has dates in the past. Change its schedule from a future date instead.', 'gatherpress' )
@@ -175,16 +170,19 @@ final class Rules {
 	 *
 	 * @since TBD
 	 *
-	 * @param string            $date The first local date of the new schedule, as `Y-m-d`. On a published
-	 *                                event it must be after today in the event's timezone and in each
-	 *                                current and new rule's, so nothing that has happened, or is happening
-	 *                                today, changes.
-	 * @param array<int, mixed> $rows The new rules, as meta rows, each starting on or after `$date`.
+	 * @param string                 $date The first local date of the new schedule, as `Y-m-d`. On a
+	 *                                     published event it must be after today in the event's timezone and
+	 *                                     in each current and new rule's, so nothing that has happened, or is
+	 *                                     happening today, changes.
+	 * @param array<int, mixed>      $rows The new rules, as meta rows, each starting on or after `$date`.
+	 * @param array<int, mixed>|null $seed The event's saved date as a rule, from `seed_rows()` before the
+	 *                                     request saved new dates, to keep in place of the saved date at
+	 *                                     write time. Used only when the event still has no rules.
 	 *
 	 * @return bool|WP_Error True once saved, or why the change was refused.
 	 */
-	public function change_from( string $date, array $rows ): bool|WP_Error {
-		return $this->locked( fn(): bool|WP_Error => $this->change_rows( $date, $rows ) );
+	public function change_from( string $date, array $rows, ?array $seed = null ): bool|WP_Error {
+		return $this->locked( fn(): bool|WP_Error => $this->change_rows( $date, $rows, $seed ) );
 	}
 
 	/**
@@ -192,12 +190,13 @@ final class Rules {
 	 *
 	 * @since TBD
 	 *
-	 * @param string            $date The first local date of the new schedule, as `Y-m-d`.
-	 * @param array<int, mixed> $rows The new rules, as meta rows.
+	 * @param string                 $date The first local date of the new schedule, as `Y-m-d`.
+	 * @param array<int, mixed>      $rows The new rules, as meta rows.
+	 * @param array<int, mixed>|null $seed The saved date as a rule, for an event without rules.
 	 *
 	 * @return bool|WP_Error True once saved, or why the change was refused.
 	 */
-	protected function change_rows( string $date, array $rows ): bool|WP_Error {
+	protected function change_rows( string $date, array $rows, ?array $seed = null ): bool|WP_Error {
 		$from = self::parse_date( $date );
 
 		if ( ! $from ) {
@@ -221,7 +220,7 @@ final class Rules {
 			return $rows;
 		}
 
-		$kept = $this->end_before( $from, $change_id );
+		$kept = $this->end_before( $from, $change_id, $seed );
 
 		// An event can't be left without dates, which a change before its first one with no new rules would do.
 		if ( array() === $kept && array() === $rows ) {
@@ -242,12 +241,13 @@ final class Rules {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $date The first local date without occurrences, as `Y-m-d`.
+	 * @param string                 $date The first local date without occurrences, as `Y-m-d`.
+	 * @param array<int, mixed>|null $seed The saved date as a rule, as for `change_from()`.
 	 *
 	 * @return bool|WP_Error True once saved, or why the change was refused.
 	 */
-	public function stop( string $date ): bool|WP_Error {
-		return $this->change_from( $date, array() );
+	public function stop( string $date, ?array $seed = null ): bool|WP_Error {
+		return $this->change_from( $date, array(), $seed );
 	}
 
 	/**
@@ -258,12 +258,22 @@ final class Rules {
 	 *
 	 * @since TBD
 	 *
-	 * @return void
+	 * @return true Always, since a save that changes no rules has nothing to fail.
 	 */
-	public function keep_saved_dates(): void {
-		if ( $this->all() ) {
-			$this->sync_saved_dates( $this->event->post->ID ?? 0 );
-		}
+	public function keep_saved_dates(): bool {
+		// Under the lock, so the dates read match the rules written. A busy lock is left alone: the save
+		// holding it moves the saved dates to its own rules when it writes them.
+		$this->locked(
+			function (): bool {
+				if ( $this->all() ) {
+					$this->sync_saved_dates( $this->event->post->ID ?? 0 );
+				}
+
+				return true;
+			}
+		);
+
+		return true;
 	}
 
 	/**
@@ -280,6 +290,26 @@ final class Rules {
 		$first = $this->is_published() ? $this->first_occurrence() : null;
 
 		return null !== $first && $first->start <= new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+	}
+
+	/**
+	 * Whether the event is published and has dates that have begun, so its past must be kept.
+	 *
+	 * Reads the saved start, not a loop row's date, so a later row of a running
+	 * series can't hide it, and the rules' own first date, which can start
+	 * earlier today than the saved start says.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a published event that has begun.
+	 */
+	public function is_under_way(): bool {
+		$start = $this->event->get_saved_datetime()['datetime_start_gmt'];
+
+		return $this->is_published()
+			&& ( ( '' !== $start && time() >= strtotime( $start ) )
+				|| $this->has_started()
+				|| $this->has_past_rules() );
 	}
 
 	/**
@@ -317,9 +347,52 @@ final class Rules {
 	 * @return WP_Error|null The reason, or null if it can.
 	 */
 	public function seed_error(): ?WP_Error {
-		$seed = $this->all() ? array() : $this->seed( '' );
+		$seed = $this->seed_rows();
 
 		return is_wp_error( $seed ) ? $seed : null;
+	}
+
+	/**
+	 * The event's saved date as a rule row, for an event without rules.
+	 *
+	 * Read before a request saves new dates, and passed to `change_from()`
+	 * or `stop()`, it keeps the date as it was when the change was planned.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<int, array<string, mixed>>|WP_Error The row, none for an event with rules or no saved date,
+	 *                                                   or why the saved date can't be a rule.
+	 */
+	public function seed_rows(): array|WP_Error {
+		$seed = $this->all() ? array() : $this->seed( '' );
+
+		return is_wp_error( $seed ) ? $seed : array_map( static fn( Rule $rule ): array => $rule->to_meta(), $seed );
+	}
+
+	/**
+	 * Why a change or replacement would be refused for the rows it would leave, if it would.
+	 *
+	 * The same check the write makes, so a caller can refuse before saving
+	 * anything else. The write checks again, for a save in between.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed>      $rows The new rules, as meta rows.
+	 * @param string|null            $date The change date, as `Y-m-d`, or null for a replacement.
+	 * @param array<int, mixed>|null $seed The saved date as a rule, as for `change_from()`.
+	 *
+	 * @return WP_Error|null The reason, or null when the rows can be saved.
+	 */
+	public function refusal_for( array $rows, ?string $date = null, ?array $seed = null ): ?WP_Error {
+		$from = null === $date ? null : self::parse_date( $date );
+		$rows = $this->prepare( $rows, '', $from );
+		$kept = $from ? $this->end_before( $from, '', $seed ) : array();
+
+		if ( is_wp_error( $rows ) || is_wp_error( $kept ) ) {
+			return is_wp_error( $rows ) ? $rows : $kept;
+		}
+
+		return $this->refusal( array_merge( $kept, $rows ) );
 	}
 
 	/**
@@ -486,14 +559,30 @@ final class Rules {
 	 *
 	 * @since TBD
 	 *
-	 * @param DateTimeImmutable $from      The first date of the new schedule.
-	 * @param string            $change_id The change's ID.
+	 * @param DateTimeImmutable      $from      The first date of the new schedule.
+	 * @param string                 $change_id The change's ID.
+	 * @param array<int, mixed>|null $seed      The saved date as a rule, read before the request saved new
+	 *                                          dates, for an event without rules.
 	 *
 	 * @return array<int, array<string, mixed>>|WP_Error The rows to keep, or an error if the event's saved
 	 *                                                   date can't be kept as a rule.
 	 */
-	protected function end_before( DateTimeImmutable $from, string $change_id ): array|WP_Error {
+	protected function end_before( DateTimeImmutable $from, string $change_id, ?array $seed = null ): array|WP_Error {
 		$rules = $this->all() ? $this->all() : $this->seed( $change_id );
+
+		// The saved date as planned, not as the request has since saved it.
+		if ( ! $this->all() && null !== $seed ) {
+			$rules = array_values(
+				array_filter(
+					array_map(
+						static fn( mixed $row ): ?Rule => Rule::from_meta(
+							array_merge( (array) $row, array( 'change_id' => $change_id ) )
+						),
+						$seed
+					)
+				)
+			);
+		}
 
 		if ( is_wp_error( $rules ) ) {
 			return $rules;
@@ -941,7 +1030,7 @@ final class Rules {
 	 *
 	 * @return DateTimeImmutable|null The date at midnight UTC, or null if it isn't a valid date.
 	 */
-	protected static function parse_date( string $date ): ?DateTimeImmutable {
+	public static function parse_date( string $date ): ?DateTimeImmutable {
 		$parsed = DateTimeImmutable::createFromFormat( '!' . Rule::DATE_FORMAT, $date, new DateTimeZone( 'UTC' ) );
 
 		return $parsed && $parsed->format( Rule::DATE_FORMAT ) === $date ? $parsed : null;

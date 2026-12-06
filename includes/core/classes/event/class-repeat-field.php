@@ -444,27 +444,37 @@ final class Repeat_Field {
 			$value['pattern'] = $pattern;
 		}
 
-		return $this->has_started( $post_id )
+		// The state before the request decides, so an event's first publish, which nobody has seen yet,
+		// replaces its rules with the dates entered.
+		$started = $post_id && ( new Event( $post_id ) )->rules()->is_under_way();
+		$plan    = $started
 			? $this->plan_change( new Event( $post_id ), $value, $dates )
-			: $this->plan_replace( $post_id, $pattern, $dates );
+			: $this->plan_replace( $post_id, $value, $dates );
+
+		// The rules the plan was built on, so a save that changed them in between isn't undone.
+		return is_wp_error( $plan )
+			? $plan
+			: $plan + array( 'rules' => $this->rows_of( ( new Event( $post_id ) )->rules()->all() ) );
 	}
 
 	/**
 	 * Plan replacing the rules of an event that hasn't started.
 	 *
 	 * The rule takes its time and length from the event's dates in the
-	 * request, ignoring any in the pattern, so it always matches them.
+	 * request, ignoring any in the pattern, so it always matches them. A
+	 * scheduled change is kept unless the request sets `scheduled` to null.
 	 *
 	 * @since TBD
 	 *
-	 * @param int                       $post_id The event's post ID, or 0.
-	 * @param array<string, mixed>|null $pattern The pattern, or null to stop repeating.
-	 * @param array<string, mixed>      $dates   The event's dates in the request.
+	 * @param int                  $post_id The event's post ID, or 0.
+	 * @param array<string, mixed> $value   The field's value, with its pattern, or a null one to stop repeating.
+	 * @param array<string, mixed> $dates   The event's dates in the request.
 	 *
 	 * @return array<string, mixed>|WP_Error The plan, or why the pattern is invalid.
 	 */
-	protected function plan_replace( int $post_id, ?array $pattern, array $dates ): array|WP_Error {
-		$rows = array();
+	protected function plan_replace( int $post_id, array $value, array $dates ): array|WP_Error {
+		$pattern = $value['pattern'];
+		$rows    = array();
 
 		if ( null !== $pattern ) {
 			// The event's own dates give the time and length; those in the pattern are only for a change.
@@ -475,17 +485,40 @@ final class Repeat_Field {
 				return $row;
 			}
 
-			$rows[] = $row;
+			$rows = $this->with_pending( $post_id, $row, $value );
 		}
 
 		$unchanged = $post_id && $this->rows_of( ( new Event( $post_id ) )->rules()->all() ) === $rows;
 
-		// Decided before the save, which may publish the event before the rules are written.
+		// An event this save publishes was decided before the save. One already published is checked again
+		// when its rules are written, in case it starts in between.
 		return array(
 			'action'         => $unchanged ? 'none' : 'replace',
 			'rows'           => $rows,
-			'before_publish' => true,
+			'before_publish' => ! in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true ),
 		);
+	}
+
+	/**
+	 * The rows replacing an unstarted event's rules: the new rule, then its scheduled change if it keeps one.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event's post ID, or 0.
+	 * @param array<string, mixed> $row     The new rule's row.
+	 * @param array<string, mixed> $value   The field's value.
+	 *
+	 * @return array<int, array<string, mixed>> The rows.
+	 */
+	protected function with_pending( int $post_id, array $row, array $value ): array {
+		$live     = $post_id ? $this->grouped( new Event( $post_id ) )['live'] : array();
+		$dropping = array_key_exists( 'scheduled', $value ) && null === $value['scheduled'];
+		$from     = new DateTimeImmutable( (string) $row['starts_on'], new DateTimeZone( 'UTC' ) );
+
+		// A scheduled change from on or before the new first date has no place after it.
+		$scheduled = $dropping || ! isset( $live[1] ) || $live[1]->starts_on <= $from ? null : $live[1];
+
+		return $this->with_scheduled( $row, $live[0] ?? null, $scheduled, $from );
 	}
 
 	/**
@@ -500,11 +533,17 @@ final class Repeat_Field {
 	 * @return array<string, mixed>|WP_Error The plan, or why the change can't be made.
 	 */
 	protected function plan_change( Event $event, array $value, array $dates ): array|WP_Error {
-		$from = $this->change_date( $value['from'] ?? null, $dates['timezone'] );
+		$from  = $this->change_date( $value['from'] ?? null, $dates['timezone'] );
+		$saved = $event->get_saved_datetime()['datetime_start'];
 
 		if ( is_wp_error( $from ) ) {
 			return $from;
 		}
+
+		// A yearly change keeps the series' anniversary, its saved first date, whatever start the request sends.
+		$dates['anchor'] = '' === $saved
+			? $dates['start']
+			: new DateTimeImmutable( $saved, $this->event_timezone( $event ) );
 
 		$plan = null === $value['pattern']
 			? array(
@@ -582,13 +621,22 @@ final class Repeat_Field {
 	): array|WP_Error|null {
 		$draft = $this->row( $pattern, $dates, $from->format( Rule::DATE_FORMAT ) );
 		$ends  = $current?->ends_on?->format( Rule::DATE_FORMAT );
-		$same  = $current && $this->same_pattern( $this->without_change_id( $current->to_meta() ), $draft );
+
+		// Compared in canonical form, so `mo` matches `MO`, and without the end, before which the rule may
+		// have no date.
+		$canon = $this->valid_row( array_merge( $draft, array( 'ends_on' => null ) ) );
+		$same  = $current && ! is_wp_error( $canon )
+			&& $this->same_pattern( $this->without_change_id( $current->to_meta() ), $canon );
 
 		if ( ! $same || null === $draft['ends_on'] || ( null !== $ends && $draft['ends_on'] >= $ends ) ) {
 			return null;
 		}
 
-		$stop = $this->day_after( $draft['ends_on'] );
+		$stop = $this->day_after( (string) $draft['ends_on'] );
+
+		if ( null === $stop ) {
+			return $this->error( __( 'The end date is not a valid date.', 'gatherpress' ) );
+		}
 
 		// The rule can end today at the earliest, so it stops from tomorrow.
 		return $stop >= $from->format( Rule::DATE_FORMAT )
@@ -624,9 +672,18 @@ final class Repeat_Field {
 			);
 		}
 
-		$seed = 'none' === $plan['action'] ? null : $rules->seed_error();
+		if ( 'none' === $plan['action'] ) {
+			return $plan;
+		}
 
-		return null === $seed ? $plan : $this->error( $seed->get_error_message() );
+		// The saved date as it is before the save, kept as a rule at write time, and the rows the write would
+		// leave, checked now so a refusal comes before the post is saved.
+		$seed    = $rules->seed_rows();
+		$refusal = is_wp_error( $seed )
+			? $seed
+			: $rules->refusal_for( (array) ( $plan['rows'] ?? array() ), $plan['from'] ?? null, $seed );
+
+		return null === $refusal ? $plan + array( 'seed' => $seed ) : $this->error( $refusal->get_error_message() );
 	}
 
 	/**
@@ -733,7 +790,7 @@ final class Repeat_Field {
 			return $candidate;
 		}
 
-		if ( ! $this->names_its_days( $pattern ) ) {
+		if ( ! Repeat_Pattern::names_its_days( $pattern ) ) {
 			return $this->error( __( 'Choose which days the new schedule repeats on.', 'gatherpress' ) );
 		}
 
@@ -745,23 +802,6 @@ final class Repeat_Field {
 		return null === $first
 			? $this->error( __( 'The repeating schedule has no dates on or after the change date.', 'gatherpress' ) )
 			: $this->valid_row( $this->row( $pattern, $dates, $first->format( Rule::DATE_FORMAT ) ) );
-	}
-
-	/**
-	 * Whether a pattern names the days it repeats on, where its frequency needs them.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, mixed> $pattern The pattern.
-	 *
-	 * @return bool True for a daily or yearly pattern, or a weekly or monthly one with its days.
-	 */
-	protected function names_its_days( array $pattern ): bool {
-		return match ( strtoupper( (string) ( $pattern['frequency'] ?? '' ) ) ) {
-			'WEEKLY'  => ! empty( $pattern['weekdays'] ),
-			'MONTHLY' => ! empty( $pattern['month_day'] ) || ! empty( $pattern['ordinal_weekday'] ),
-			default   => true,
-		};
 	}
 
 	/**
@@ -784,7 +824,7 @@ final class Repeat_Field {
 	protected function first_date( array $pattern, array $dates, DateTimeImmutable $from ): ?DateTimeImmutable {
 		$yearly = 'YEARLY' === strtoupper( (string) ( $pattern['frequency'] ?? '' ) );
 		// A rule's start always counts as a date, so ask one starting the day before, without the interval.
-		$start = $yearly ? $dates['start'] : $from->modify( '-1 day' );
+		$start = $yearly ? ( $dates['anchor'] ?? $dates['start'] ) : $from->modify( '-1 day' );
 		$shape = $yearly ? $pattern : array( 'interval' => 1 ) + $pattern;
 		$probe = Rule::from_meta( $this->row( $shape, $dates, $start->format( Rule::DATE_FORMAT ) ) );
 
@@ -803,11 +843,24 @@ final class Repeat_Field {
 	 */
 	protected function apply( int $post_id, array $plan ): bool|WP_Error {
 		$rules = ( new Event( $post_id ) )->rules();
+		$seed  = $plan['seed'] ?? null;
+
+		// A plan built on rules another save has changed since would undo that save, so the client reloads.
+		$stale = 'none' !== $plan['action'] && isset( $plan['rules'] )
+			&& $plan['rules'] !== $this->rows_of( $rules->all() );
+
+		if ( $stale ) {
+			return new WP_Error(
+				'gatherpress_repeat_changed',
+				__( 'Another save changed this schedule. Reload the event and try again.', 'gatherpress' ),
+				array( 'status' => 409 )
+			);
+		}
 
 		return match ( $plan['action'] ) {
-			'none'   => $this->keep_saved_dates( $rules ),
-			'stop'   => $rules->stop( $plan['from'] ),
-			'change' => $rules->change_from( $plan['from'], $plan['rows'] ),
+			'none'   => $rules->keep_saved_dates(),
+			'stop'   => $rules->stop( $plan['from'], $seed ),
+			'change' => $rules->change_from( $plan['from'], $plan['rows'], $seed ),
 			default  => $rules->replace( $plan['rows'], (bool) ( $plan['before_publish'] ?? false ) ),
 		};
 	}
@@ -878,7 +931,7 @@ final class Repeat_Field {
 		return array(
 			'starts_on'  => $starts_on,
 			'ends_on'    => $pattern['ends_on'] ?? null,
-			'rrule'      => $this->rrule( $pattern ),
+			'rrule'      => Repeat_Pattern::rrule( $pattern ),
 			'is_all_day' => $dates['is_all_day'],
 			'times'      => $dates['is_all_day'] ? array() : ( $pattern['times'] ?? $times ),
 			'timezone'   => $dates['timezone'],
@@ -906,41 +959,6 @@ final class Repeat_Field {
 	}
 
 	/**
-	 * The `RRULE` a pattern describes.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, mixed> $pattern The pattern.
-	 *
-	 * @return string The pattern as an `RRULE` string, which `Rule` validates.
-	 */
-	protected function rrule( array $pattern ): string {
-		$parts    = array( 'FREQ=' . strtoupper( (string) ( $pattern['frequency'] ?? '' ) ) );
-		$interval = (int) ( $pattern['interval'] ?? 1 );
-		$ordinal  = $pattern['ordinal_weekday'] ?? null;
-		$week     = (string) ( $pattern['week_start'] ?? 'MO' );
-
-		if ( 1 < $interval ) {
-			$parts[] = 'INTERVAL=' . $interval;
-		}
-
-		if ( ! empty( $pattern['weekdays'] ) && is_array( $pattern['weekdays'] ) ) {
-			$parts[] = 'BYDAY=' . implode( ',', array_map( 'strval', $pattern['weekdays'] ) );
-		} elseif ( is_array( $ordinal ) && 2 === count( $ordinal ) ) {
-			$parts[] = 'BYDAY=' . (int) $ordinal[0] . strtoupper( (string) $ordinal[1] );
-		} elseif ( ! empty( $pattern['month_day'] ) ) {
-			$parts[] = 'BYMONTHDAY=' . (int) $pattern['month_day'];
-		}
-
-		// Written the way `Rule::rrule()` writes it, so an unchanged pattern compares equal.
-		if ( 'FREQ=WEEKLY' === $parts[0] && 'MO' !== $week ) {
-			$parts[] = 'WKST=' . $week;
-		}
-
-		return implode( ';', $parts );
-	}
-
-	/**
 	 * The weekday a weekly pattern's weeks start on.
 	 *
 	 * An event's schedule keeps the week start it was first given, so a later
@@ -954,10 +972,18 @@ final class Repeat_Field {
 	 * @return string `MO` to `SU`.
 	 */
 	protected function week_start( int $post_id ): string {
-		$rules  = $post_id ? ( new Event( $post_id ) )->rules()->all() : array();
-		$weekly = array_filter( $rules, static fn( Rule $rule ): bool => 'WEEKLY' === $rule->frequency );
-		$site   = get_option( 'start_of_week', 1 );
-		$site   = is_numeric( $site ) ? (int) $site : 1;
+		// Without a post, `Event` would read the global one.
+		$event   = new Event( $post_id );
+		$current = $post_id ? ( $this->grouped( $event )['live'][0] ?? null ) : null;
+		$rules   = $post_id ? $event->rules()->all() : array();
+		$weekly  = array_filter( $rules, static fn( Rule $rule ): bool => 'WEEKLY' === $rule->frequency );
+		$site    = get_option( 'start_of_week', 1 );
+		$site    = is_numeric( $site ) ? (int) $site : 1;
+
+		// The rule being edited keeps its own, so sending it back changes nothing.
+		if ( $current && 'WEEKLY' === $current->frequency ) {
+			return $current->week_start;
+		}
 
 		// WordPress counts the week from Sunday, as 0.
 		return $weekly ? end( $weekly )->week_start : Rules::WEEKDAYS[ ( $site + 6 ) % 7 ];
@@ -978,8 +1004,7 @@ final class Repeat_Field {
 		$date  = null === $from ? $today->modify( '+1 day' ) : null;
 
 		if ( is_string( $from ) ) {
-			$parsed = DateTimeImmutable::createFromFormat( '!' . Rule::DATE_FORMAT, $from, new DateTimeZone( 'UTC' ) );
-			$date   = $parsed && $parsed->format( Rule::DATE_FORMAT ) === $from ? $parsed : null;
+			$date = Rules::parse_date( $from );
 		}
 
 		if ( null === $date || $date <= $today ) {
@@ -1070,41 +1095,6 @@ final class Repeat_Field {
 	}
 
 	/**
-	 * Whether the event was published and its first date had started before this request.
-	 *
-	 * The state before the request decides, so an event's first publish,
-	 * which nobody has seen yet, replaces its rules with the dates entered.
-	 *
-	 * @since TBD
-	 *
-	 * @param int $post_id The event's post ID, or 0.
-	 *
-	 * @return bool True for a started, published event.
-	 */
-	protected function has_started( int $post_id ): bool {
-		$event = new Event( $post_id );
-
-		return $post_id
-			&& in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true )
-			&& ( $event->has_event_started() || $event->rules()->has_past_rules() );
-	}
-
-	/**
-	 * Keep a no-change save's saved dates on the series' first date.
-	 *
-	 * @since TBD
-	 *
-	 * @param Rules $rules The event's rules.
-	 *
-	 * @return bool True.
-	 */
-	protected function keep_saved_dates( Rules $rules ): bool {
-		$rules->keep_saved_dates();
-
-		return true;
-	}
-
-	/**
 	 * The event's timezone.
 	 *
 	 * @since TBD
@@ -1139,12 +1129,13 @@ final class Repeat_Field {
 	 *
 	 * @param string $date The date, as `Y-m-d`.
 	 *
-	 * @return string The next day, as `Y-m-d`.
+	 * @return string|null The next day, as `Y-m-d`, or null for a date that isn't on the calendar.
 	 */
-	protected function day_after( string $date ): string {
-		$day = new DateTimeImmutable( $date, new DateTimeZone( 'UTC' ) );
+	protected function day_after( string $date ): ?string {
+		// Strictly parsed, so a date like February 30th isn't rolled into March.
+		$day = Rules::parse_date( $date );
 
-		return $day->modify( '+1 day' )->format( Rule::DATE_FORMAT );
+		return $day ? $day->modify( '+1 day' )->format( Rule::DATE_FORMAT ) : null;
 	}
 
 	/**
