@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Tests\Base;
+use ReflectionProperty;
 use WP_Post;
 use WP_Query;
 
@@ -242,8 +243,6 @@ class Test_Current_Occurrence extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::__construct
-	 * @covers ::setup_hooks
 	 * @covers ::track_row
 	 * @covers ::untrack
 	 * @covers ::get
@@ -263,9 +262,6 @@ class Test_Current_Occurrence extends Base {
 				'p'         => $post_id,
 			)
 		);
-
-		$this->assertSame( 10, has_action( 'the_post', array( $current, 'track_row' ) ) );
-		$this->assertSame( 10, has_action( 'loop_end', array( $current, 'untrack' ) ) );
 
 		$outer->posts      = array( $this->row( $post_id, $date ) );
 		$outer->post_count = 1;
@@ -491,5 +487,32 @@ class Test_Current_Occurrence extends Base {
 		$this->assertFalse( $dates->have_posts() );
 
 		$wp_query->post = $main_post;
+	}
+
+	/**
+	 * Building the class hooks it to each loop's posts and end.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$property = new ReflectionProperty( Current_Occurrence::class, 'instance' );
+		$original = $property->getValue();
+
+		// Plugin boot already built it, so clear it, or the constructor doesn't run.
+		$property->setValue( null, null );
+
+		$instance = Current_Occurrence::get_instance();
+
+		$this->assertSame( 10, has_action( 'the_post', array( $instance, 'track_row' ) ) );
+		$this->assertSame( 10, has_action( 'loop_end', array( $instance, 'untrack' ) ) );
+
+		remove_action( 'the_post', array( $instance, 'track_row' ) );
+		remove_action( 'loop_end', array( $instance, 'untrack' ) );
+		$property->setValue( null, $original );
 	}
 }
