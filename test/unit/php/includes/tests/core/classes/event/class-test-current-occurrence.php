@@ -391,10 +391,10 @@ class Test_Current_Occurrence extends Base {
 	}
 
 	/**
-	 * On a series' own page, an Event Date block after a nested loop in a later row shows that row's date.
+	 * On a series' own page, an Event Date block after a nested Query Loop in a later row shows that row's date.
 	 *
-	 * The nested loop's `wp_reset_postdata()` puts back the page's post, the
-	 * same event without a date.
+	 * The nested Post Template's `wp_reset_postdata()` puts back the page's
+	 * post, the same event without a date.
 	 *
 	 * @since TBD
 	 *
@@ -404,6 +404,7 @@ class Test_Current_Occurrence extends Base {
 	 */
 	public function test_event_date_after_a_nested_loop_on_the_series_page(): void {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		$this->factory()->post->create( array( 'post_title' => 'Zyxnestedloop' ) );
 
 		$post_id  = $this->factory()->post->create(
 			array(
@@ -411,7 +412,6 @@ class Test_Current_Occurrence extends Base {
 				'post_status' => 'draft',
 			)
 		);
-		$other    = $this->factory()->post->create();
 		$timezone = new DateTimeZone( 'America/New_York' );
 		$first    = new DateTimeImmutable( 'tomorrow', $timezone );
 
@@ -451,17 +451,17 @@ class Test_Current_Occurrence extends Base {
 		$dates->the_post();
 		$dates->the_post();
 
-		$nested = new WP_Query( array( 'p' => $other ) );
+		// The second row renders a nested Query Loop, then the event's date.
+		$render = do_blocks(
+			'<!-- wp:query {"queryId":91,"query":{"postType":"post","search":"Zyxnestedloop",'
+			. '"perPage":1,"inherit":false}} -->'
+			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+			. '<!-- /wp:query -->'
+			. '<!-- wp:gatherpress/event-date /-->'
+		);
 
-		while ( $nested->have_posts() ) {
-			$nested->the_post();
-		}
-
-		wp_reset_postdata();
-
-		$this->assertSame( $post_id, get_the_ID(), 'The page puts back the same event, without a date.' );
-
-		$render = do_blocks( '<!-- wp:gatherpress/event-date /-->' );
+		$this->assertStringContainsString( 'Zyxnestedloop', $render, 'The nested Post Template ran.' );
+		$this->assertSame( $post_id, get_the_ID(), 'It put back the page, the same event without a date.' );
 
 		$second = $first->modify( '+7 days' )->format( $format );
 
