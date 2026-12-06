@@ -33,6 +33,8 @@ use WP_Term;
  * - `#gatherpress-calendar-feed-venue-url`: the current event's venue, or the venue being viewed.
  * - `#gatherpress-calendar-feed-venue-{slug}-url`: the venue with that slug.
  * - `#gatherpress-calendar-feed-topic-{slug}-url`: the topic with that slug.
+ * - `#gatherpress-calendar-feed-private-url`: the viewer's private feed, with
+ *   the private events they can read. Hidden when logged out.
  *
  * Each has a `subscribe` form, such as `#gatherpress-calendar-subscribe-site-url`,
  * which gives the same feed as a `webcal://` URL.
@@ -72,9 +74,11 @@ final class Feed_Placeholder {
 	 * Pattern that splits a placeholder into its format and feed.
 	 *
 	 * @since 0.37.0
+	 * @since TBD Adds the `private` feed.
 	 * @var string
 	 */
-	const PATTERN = '/^#gatherpress-calendar-(feed|subscribe)(?:-(site|archive|venue|venue-(.+)|topic-(.+)))?-url$/';
+	const PATTERN = '/^#gatherpress-calendar-(feed|subscribe)'
+		. '(?:-(site|archive|venue|private|venue-(.+)|topic-(.+)))?-url$/';
 
 	/**
 	 * Class constructor.
@@ -99,9 +103,12 @@ final class Feed_Placeholder {
 	/**
 	 * Replaces calendar feed placeholder hrefs with feed URLs.
 	 *
-	 * A placeholder with no feed loses its `href`.
+	 * A placeholder with no feed loses its `href`. A private placeholder with
+	 * no feed, seen by a visitor who is not logged in, is hidden as well: a
+	 * Button block with it is left out, and any other link gets `hidden`.
 	 *
 	 * @since 0.37.0
+	 * @since TBD Hides unresolved private placeholders.
 	 *
 	 * @param string               $block_content The block's HTML.
 	 * @param array<string, mixed> $block         The parsed block data.
@@ -127,14 +134,36 @@ final class Feed_Placeholder {
 			$url = $this->get_url( $href, $post_id );
 
 			if ( '' === $url ) {
+				// A Button block is nothing but its link, so it goes with it.
+				if ( $this->is_private( $href ) && 'core/button' === ( $block['blockName'] ?? '' ) ) {
+					return '';
+				}
+
 				$tag->remove_attribute( 'href' );
 				$tag->set_attribute( self::UNRESOLVED_ATTRIBUTE, true );
+
+				if ( $this->is_private( $href ) ) {
+					$tag->set_attribute( 'hidden', true );
+				}
 			} else {
 				$tag->set_attribute( 'href', $url );
 			}
 		}
 
 		return $tag->get_updated_html();
+	}
+
+	/**
+	 * Whether a placeholder is for the viewer's private feed.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $placeholder The link's href.
+	 *
+	 * @return bool True for the `feed` and `subscribe` forms of the private placeholder.
+	 */
+	private function is_private( string $placeholder ): bool {
+		return 1 === preg_match( self::PATTERN, $placeholder, $matches ) && 'private' === ( $matches[2] ?? '' );
 	}
 
 	/**
@@ -182,6 +211,7 @@ final class Feed_Placeholder {
 			'' !== ( $matches[4] ?? '' ) => $this->get_topic_feed_url( $matches[4] ),
 			'' !== ( $matches[3] ?? '' ) => $this->get_venue_feed_url( $this->get_venue_by_slug( $matches[3] ) ),
 			'site' === $feed             => get_feed_link( Setup::ICAL_SLUG ),
+			'private' === $feed          => Private_Feed::get_instance()->get_feed_url( get_current_user_id() ),
 			'archive' === $feed          => $this->get_archive_feed_url( $post_id ),
 			'venue' === $feed            => $this->get_venue_feed_url( $this->get_venue_in_context( $post_id ) ),
 			default                      => $this->get_page_feed_url(),

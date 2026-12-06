@@ -67,6 +67,8 @@ final class Setup {
 	public function __construct() {
 		Cache::get_instance();
 		Feed_Placeholder::get_instance();
+		Feed_Token::get_instance();
+		Private_Feed::get_instance();
 
 		$this->setup_hooks();
 	}
@@ -1368,7 +1370,11 @@ final class Setup {
 	 * Add `Vary: Accept` header for event-related HTML views so downstream caches
 	 * (proxies, CDNs) differentiate responses based on the Accept header.
 	 *
+	 * Private feed URLs also get `X-Robots-Tag: noindex, nofollow`: the address
+	 * is a secret and should stay out of search engines.
+	 *
 	 * @since 0.36.0
+	 * @since TBD Adds `X-Robots-Tag` to private feed URLs.
 	 *
 	 * @param array<string, string> $headers Associative array of HTTP headers to be sent.
 	 *
@@ -1384,6 +1390,10 @@ final class Setup {
 			}
 
 			$headers['Vary'] = implode( ', ', $fields );
+		}
+
+		if ( Private_Feed::get_instance()->is_private_request() ) {
+			$headers['X-Robots-Tag'] = 'noindex, nofollow';
 		}
 
 		return $headers;
