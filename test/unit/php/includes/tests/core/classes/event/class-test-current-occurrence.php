@@ -255,7 +255,14 @@ class Test_Current_Occurrence extends Base {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$other   = $this->factory()->post->create();
 		$date    = $this->occurrence( '20261225T190000' );
-		$outer   = new WP_Query();
+
+		// A real query, so its fields are `all` and the loop keeps the row it's given.
+		$outer = new WP_Query(
+			array(
+				'post_type' => Event::POST_TYPE,
+				'p'         => $post_id,
+			)
+		);
 
 		$this->assertSame( 10, has_action( 'the_post', array( $current, 'track_row' ) ) );
 		$this->assertSame( 10, has_action( 'loop_end', array( $current, 'untrack' ) ) );
@@ -404,7 +411,12 @@ class Test_Current_Occurrence extends Base {
 	 */
 	public function test_event_date_after_a_nested_loop_on_the_series_page(): void {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
-		$this->factory()->post->create( array( 'post_title' => 'Zyxnestedloop' ) );
+		$this->factory()->post->create(
+			array(
+				'post_type'  => 'page',
+				'post_title' => 'Zyxnestedloop',
+			)
+		);
 
 		$post_id  = $this->factory()->post->create(
 			array(
@@ -453,8 +465,7 @@ class Test_Current_Occurrence extends Base {
 
 		// The second row renders a nested Query Loop, then the event's date.
 		$render = do_blocks(
-			'<!-- wp:query {"queryId":91,"query":{"postType":"post","search":"Zyxnestedloop",'
-			. '"perPage":1,"inherit":false}} -->'
+			'<!-- wp:query {"queryId":91,"query":{"postType":"page","perPage":1,"inherit":false}} -->'
 			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
 			. '<!-- /wp:query -->'
 			. '<!-- wp:gatherpress/event-date /-->'
