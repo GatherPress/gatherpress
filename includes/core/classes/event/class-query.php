@@ -549,7 +549,8 @@ final class Query {
 
 		return $this->adjust_event_month_sql(
 			$query_pieces,
-			is_scalar( $gatherpress_event_month ) ? (string) $gatherpress_event_month : ''
+			is_scalar( $gatherpress_event_month ) ? (string) $gatherpress_event_month : '',
+			$wp_query
 		);
 	}
 
@@ -571,20 +572,20 @@ final class Query {
 	 * table have no dates to overlap with and drop out of every month.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads a one-row-per-event list's dates from the date index.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param string                $month        Month to filter by, as `YYYYMM`.
+	 * @param WP_Query|null         $query        The query, which decides whether dates are read from the
+	 *                                            date index. Since TBD.
 	 *
 	 * @return array<string, string> The query pieces, with the month condition appended when $month is valid.
 	 */
-	protected function adjust_event_month_sql( array $query_pieces, string $month ): array {
-		global $wpdb;
-
+	protected function adjust_event_month_sql( array $query_pieces, string $month, ?WP_Query $query = null ): array {
 		if ( 1 !== preg_match( '/^(\d{4})(0[1-9]|1[0-2])$/', $month, $matches ) ) {
 			return $query_pieces;
 		}
 
-		$table = Event::table();
 		$year  = (int) $matches[1];
 		$month = (int) $matches[2];
 
@@ -593,14 +594,11 @@ final class Query {
 		$opens  = sprintf( '%04d-%02d-01 00:00:00', $year, $month );
 		$closes = gmdate( 'Y-m-t 23:59:59', (int) gmmktime( 0, 0, 0, $month, 1, $year ) );
 
-		$query_pieces['where'] .= $wpdb->prepare(
-			' AND %i.%i <= %s AND %i.%i >= %s',
-			$table,
+		$query_pieces['where'] .= Date_Query::overlap_sql(
 			'datetime_start',
+			$opens,
 			$closes,
-			$table,
-			'datetime_end',
-			$opens
+			$this->lists_once_by_index( $query )
 		);
 
 		return $query_pieces;
@@ -734,11 +732,12 @@ final class Query {
 	/**
 	 * List a repeating event once per date by joining the date index instead of the events table.
 	 *
-	 * The index has the events table's columns, so every condition and
-	 * order the event SQL built on the events table applies to each date.
-	 * Each row also selects its date, which `Current_Occurrence` reads in
-	 * the loop. A grouped query, such as one filtering by several terms, is
-	 * grouped by date too, so the dates aren't folded back into one row.
+	 * The index is joined under the events table's name and has its
+	 * columns, so every condition and order on the events table, including
+	 * one a plugin adds later, applies to each date. Each row also selects
+	 * its date, which `Current_Occurrence` reads in the loop. A grouped
+	 * query, such as one filtering by several terms, is grouped by date too,
+	 * so the dates aren't folded back into one row.
 	 *
 	 * @since TBD
 	 *
@@ -769,26 +768,42 @@ final class Query {
 			return $pieces;
 		}
 
-		$index   = Occurrence_Index::table();
-		$columns = array();
+		$join = preg_replace(
+			'/JOIN\s+`?' . preg_quote( $events, '/' ) . '`?\s+ON/',
+			'JOIN ' . Occurrence_Index::table() . ' AS ' . $events . ' ON',
+			(string) $pieces['join'],
+			1,
+			$aliased
+		);
 
-		foreach ( array( 'join', 'where', 'orderby', 'groupby' ) as $clause ) {
-			$pieces[ $clause ] = str_replace( $events, $index, (string) ( $pieces[ $clause ] ?? '' ) );
+		// An events table joined some other way can't be swapped for the index.
+		if ( 1 !== $aliased ) {
+			return $pieces;
 		}
 
+		$pieces['join'] = (string) $join;
+		$columns        = array();
+
 		foreach ( Current_Occurrence::FIELDS as $field ) {
-			$columns[] = sprintf( '%1$s.%2$s AS %3$s%2$s', $index, $field, Current_Occurrence::PROPERTY_PREFIX );
+			$columns[] = sprintf( '%1$s.%2$s AS %3$s%2$s', $events, $field, Current_Occurrence::PROPERTY_PREFIX );
 		}
 
 		$pieces['fields'] = (string) ( $pieces['fields'] ?? '' ) . ', ' . implode( ', ', $columns );
+		$groupby          = (string) ( $pieces['groupby'] ?? '' );
 
-		if ( '' !== trim( $pieces['groupby'] ) ) {
-			$pieces['groupby'] .= sprintf( ', %1$s.post_id, %1$s.recurrence_id, %1$s.datetime_start_gmt', $index );
+		if ( '' !== trim( $groupby ) ) {
+			$pieces['groupby'] = $groupby
+				. sprintf( ', %1$s.post_id, %1$s.recurrence_id, %1$s.datetime_start_gmt', $events );
 		}
 
+		$orderby = (string) ( $pieces['orderby'] ?? '' );
+
 		// Showtimes and series often share a start, so a tiebreak keeps pages from repeating or skipping rows.
-		if ( '' !== trim( (string) ( $pieces['orderby'] ?? '' ) ) ) {
-			$pieces['orderby'] .= sprintf( ', %1$s.post_id ASC, %1$s.recurrence_id ASC', $index );
+		// It follows the first order's direction, so the start key's order can serve the whole ORDER BY.
+		if ( '' !== trim( $orderby ) ) {
+			$direction         = 1 === preg_match( '/\sDESC\b/i', explode( ',', $orderby )[0] ) ? 'DESC' : 'ASC';
+			$pieces['orderby'] = $orderby
+				. sprintf( ', %1$s.post_id %2$s, %1$s.recurrence_id %2$s', $events, $direction );
 		}
 
 		return $pieces;
@@ -890,8 +905,12 @@ final class Query {
 			return $possible && false !== $requested;
 		}
 
+		// Every event at once, a row per date, could hold every date of every series in memory.
+		$unpaged = $query->get( 'nopaging' ) || -1 === (int) $query->get( 'posts_per_page' );
+
 		// Lists people browse use the index; editing, the API, feeds and an event's own page don't.
-		return ! is_admin()
+		return ! $unpaged
+			&& ! is_admin()
 			&& ! ( defined( 'REST_REQUEST' ) && REST_REQUEST )
 			&& ! $query->is_feed()
 			&& ! $query->is_singular();
@@ -1055,6 +1074,7 @@ final class Query {
 	 * local pair according to the column the window was resolved for.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads a one-row-per-event list's dates from the date index.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param WP_Query              $query        The WP_Query instance (passed by reference).
@@ -1062,36 +1082,19 @@ final class Query {
 	 * @return array<string, string> The query pieces, narrowed when the query carries a window.
 	 */
 	public function adjust_event_date_window_sql( array $query_pieces, WP_Query $query ): array {
-		global $wpdb;
-
 		$window = $query->get( self::EVENT_DATE_WINDOW_PARAM );
 
 		if ( empty( $window ) || ! is_array( $window ) || empty( $window['column'] ) ) {
 			return $query_pieces;
 		}
 
-		$query_pieces = $this->ensure_events_join( $query_pieces );
-		$table        = Event::table();
-		$start_column = (string) $window['column'];
-		$end_column   = str_replace( 'datetime_start', 'datetime_end', $start_column );
-
-		if ( ! empty( $window['end'] ) ) {
-			$query_pieces['where'] .= $wpdb->prepare(
-				' AND %i.%i <= %s',
-				$table,
-				$start_column,
-				$window['end']
-			);
-		}
-
-		if ( ! empty( $window['start'] ) ) {
-			$query_pieces['where'] .= $wpdb->prepare(
-				' AND %i.%i >= %s',
-				$table,
-				$end_column,
-				$window['start']
-			);
-		}
+		$query_pieces           = $this->ensure_events_join( $query_pieces );
+		$query_pieces['where'] .= Date_Query::overlap_sql(
+			(string) $window['column'],
+			(string) ( $window['start'] ?? '' ),
+			(string) ( $window['end'] ?? '' ),
+			$this->lists_once_by_index( $query )
+		);
 
 		return $query_pieces;
 	}

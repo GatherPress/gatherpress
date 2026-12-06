@@ -4308,6 +4308,17 @@ class Test_Query extends Base {
 		$this->assertTrue( $uses( array() ), 'A front-end list uses it.' );
 		$this->assertFalse( $uses( array( 'fields' => 'ids' ) ), 'Duplicate IDs carry no dates.' );
 		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => false ) ), 'Turned off.' );
+		$this->assertFalse( $uses( array( 'posts_per_page' => -1 ) ), 'Every event at once lists each event once.' );
+		$this->assertFalse( $uses( array( 'nopaging' => true ) ), 'Without paging too.' );
+		$this->assertTrue(
+			$uses(
+				array(
+					'posts_per_page'         => -1,
+					Query::OCCURRENCES_PARAM => true,
+				)
+			),
+			'Unless each date is asked for.'
+		);
 
 		$feed = new WP_Query();
 
@@ -4491,24 +4502,146 @@ class Test_Query extends Base {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
 		$index  = Occurrence_Index::table();
-		$pieces = Query::get_instance()->join_occurrence_index(
-			array(
-				'join'    => ' LEFT JOIN ' . Event::table() . ' ON 1=1',
-				'where'   => '',
-				'fields'  => 'wp_posts.*',
-				'groupby' => 'wp_posts.ID',
-				'orderby' => Event::table() . '.datetime_start_gmt ASC',
-			),
-			new WP_Query()
+		$events = Event::table();
+		$clause = array(
+			'join'    => " LEFT JOIN {$events} ON 1=1",
+			'where'   => '',
+			'fields'  => 'wp_posts.*',
+			'groupby' => 'wp_posts.ID',
+			'orderby' => "{$events}.datetime_start_gmt ASC",
 		);
+		$pieces = Query::get_instance()->join_occurrence_index( $clause, new WP_Query() );
 
+		$this->assertSame( " LEFT JOIN {$index} AS {$events} ON 1=1", $pieces['join'], 'The index takes the name.' );
 		$this->assertSame(
-			"{$index}.datetime_start_gmt ASC, {$index}.post_id ASC, {$index}.recurrence_id ASC",
+			"{$events}.datetime_start_gmt ASC, {$events}.post_id ASC, {$events}.recurrence_id ASC",
 			$pieces['orderby']
 		);
 		$this->assertSame(
-			"wp_posts.ID, {$index}.post_id, {$index}.recurrence_id, {$index}.datetime_start_gmt",
+			"wp_posts.ID, {$events}.post_id, {$events}.recurrence_id, {$events}.datetime_start_gmt",
 			$pieces['groupby']
 		);
+
+		$clause['orderby'] = "{$events}.datetime_start_gmt DESC, wp_posts.ID ASC";
+		$pieces            = Query::get_instance()->join_occurrence_index( $clause, new WP_Query() );
+
+		$this->assertSame(
+			"{$events}.datetime_start_gmt DESC, wp_posts.ID ASC, {$events}.post_id DESC, {$events}.recurrence_id DESC",
+			$pieces['orderby'],
+			'The tiebreak follows the first order.'
+		);
+
+		$clause['join'] = " INNER JOIN {$events} AS e ON 1=1";
+
+		$this->assertSame(
+			$clause,
+			Query::get_instance()->join_occurrence_index( $clause, new WP_Query() ),
+			'An events table joined under another name is left alone.'
+		);
+	}
+
+	/**
+	 * A condition a plugin adds on the events table after the index is joined reads each date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_late_events_table_sql_reads_each_date(): void {
+		$post_id = $this->weekly_event();
+		$events  = Event::table();
+		$late    = static function ( array $pieces ) use ( $events ): array {
+			$pieces['where'] .= " AND {$events}.recurrence_id <> ''";
+
+			return $pieces;
+		};
+
+		add_filter( 'posts_clauses', $late, 20 );
+		$query = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				'posts_per_page'         => 3,
+				'post__in'               => array( $post_id ),
+			)
+		);
+		remove_filter( 'posts_clauses', $late, 20 );
+
+		$this->assertSame( array( $post_id, $post_id, $post_id ), wp_list_pluck( $query->posts, 'ID' ) );
+	}
+
+	/**
+	 * A list of every event at once lists each event once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uses_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_unpaged_list_lists_each_event_once(): void {
+		$post_id = $this->weekly_event();
+		$list    = static fn( array $paging ): array => ( new WP_Query(
+			array_merge(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM => 'upcoming',
+					'post__in'               => array( $post_id ),
+				),
+				$paging
+			)
+		) )->posts;
+
+		$this->assertCount( 1, $list( array( 'posts_per_page' => -1 ) ) );
+		$this->assertCount( 1, $list( array( 'nopaging' => true ) ) );
+		$this->assertCount( 2, $list( array( 'posts_per_page' => 2 ) ), 'A page of dates.' );
+	}
+
+	/**
+	 * The admin month filter and a date window find a series by any of its dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_month_sql
+	 * @covers ::adjust_event_date_window_sql
+	 *
+	 * @return void
+	 */
+	public function test_month_and_window_find_a_series_by_any_date(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+		$window  = new WP_Query(
+			array(
+				'post_type'      => Event::POST_TYPE,
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'date_query'     => array(
+					array(
+						'year'     => (int) $later->format( 'Y' ),
+						'monthnum' => (int) $later->format( 'n' ),
+					),
+				),
+			)
+		);
+
+		$this->assertContains( $post_id, $window->posts, 'A window after the first date.' );
+
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$month = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'gatherpress_event_date' => $later->format( 'Ym' ),
+				'fields'                 => 'ids',
+				'posts_per_page'         => -1,
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		$this->assertSame( array( $post_id ), $month->posts, 'A month after the first date.' );
 	}
 }
