@@ -1197,7 +1197,8 @@ class Event {
 	 * and ensures consistency in the format of datetime values.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Stores the normalized timezone and fires `gatherpress_event_datetimes_saved`.
+	 * @since TBD Stores the normalized timezone, fires `gatherpress_event_datetimes_saved`, and reads the saved
+	 *            all-day flag rather than a loop row's.
 	 *
 	 * @param array{post_id?: int, datetime_start?: string, datetime_end?: string, timezone?: string} $params {
 	 *     An array of arguments used to save event data to the custom event table.
@@ -1261,7 +1262,8 @@ class Event {
 		$fields['datetime_start'] = $this->normalize_datetime( (string) $fields['datetime_start'], $timezone );
 		$fields['datetime_end']   = $this->normalize_datetime( (string) $fields['datetime_end'], $timezone );
 
-		if ( $this->is_all_day() ) {
+		// The saved flag, not the date a loop or the calendar shows, since this writes the saved dates.
+		if ( get_post_meta( $this->post->ID, 'gatherpress_is_all_day', true ) ) {
 			$fields['datetime_start'] = self::to_day_boundary( $fields['datetime_start'], 'start' );
 			$fields['datetime_end']   = self::to_day_boundary( $fields['datetime_end'], 'end' );
 		}

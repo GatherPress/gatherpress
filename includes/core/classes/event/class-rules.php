@@ -147,9 +147,12 @@ final class Rules {
 	 * @return bool|WP_Error True once saved, or why the rules were refused.
 	 */
 	protected function replace_rows( array $rows, bool $before_publish ): bool|WP_Error {
-		$rows    = $this->prepare( $rows, wp_generate_uuid4() );
+		$rows = $this->prepare( $rows, wp_generate_uuid4() );
+
+		// The saved start, not a loop row's date, so a later row of a running series can't lift the guard.
+		$start   = $this->event->get_saved_datetime()['datetime_start_gmt'];
 		$started = ! $before_publish && $this->is_published()
-			&& ( $this->event->has_event_started() || $this->has_past_rules() );
+			&& ( ( '' !== $start && time() >= strtotime( $start ) ) || $this->has_past_rules() );
 
 		if ( ! is_wp_error( $rows ) && $started ) {
 			$rows = new WP_Error(
@@ -542,10 +545,12 @@ final class Rules {
 			return array();
 		}
 
-		$timezone   = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
-		$start      = new DateTimeImmutable( $data['datetime_start'], $timezone );
-		$end        = new DateTimeImmutable( $data['datetime_end'], $timezone );
-		$is_all_day = $this->event->is_all_day();
+		$timezone = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
+		$start    = new DateTimeImmutable( $data['datetime_start'], $timezone );
+		$end      = new DateTimeImmutable( $data['datetime_end'], $timezone );
+
+		// The saved flag, as the saved dates, not the date a loop or the calendar shows.
+		$is_all_day = (bool) get_post_meta( $this->event->post->ID ?? 0, 'gatherpress_is_all_day', true );
 		$rule       = Rule::from_meta(
 			array(
 				'change_id'  => $change_id,

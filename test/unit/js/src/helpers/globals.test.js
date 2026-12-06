@@ -8,7 +8,6 @@ import { describe, expect, it, beforeEach, afterEach } from '@jest/globals';
  */
 import {
 	toCamelCase,
-	stripScriptsAndEventHandlers,
 	buildTrustedHtml,
 	getUrlParam,
 } from '@src/helpers/globals';
@@ -66,187 +65,42 @@ describe( 'buildTrustedHtml', () => {
 			'href="javascript:alert(1)"',
 		);
 	} );
-} );
-
-/**
- * Coverage for stripScriptsAndEventHandlers.
- *
- * The function is a narrow defense-in-depth helper, NOT a general HTML
- * sanitizer. The "removes ..." cases below cover what it strips; the
- * "does NOT strip ..." cases lock in the intentional gaps so a future
- * contributor doesn't mistake this helper for safe-by-default HTML
- * sanitization. Untrusted HTML still needs DOMPurify or equivalent.
- */
-describe( 'stripScriptsAndEventHandlers', () => {
-	it( 'removes script tags from HTML', () => {
-		const html = '<div>Safe content<script>alert("xss");</script></div>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).not.toContain( '<script>' );
-		expect( sanitized ).toContain( '<div>Safe content</div>' );
-	} );
-
-	it( 'removes onclick attributes from HTML elements', () => {
-		const html = '<button onclick="alert(\'xss\')">Click me</button>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).not.toContain( 'onclick' );
-		expect( sanitized ).toContain( '<button>Click me</button>' );
-	} );
-
-	it( 'removes multiple on* event handlers from HTML elements', () => {
-		const html =
-			'<div onmouseover="alert(1)" onload="alert(2)" onclick="alert(3)">Test</div>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).not.toContain( 'onmouseover' );
-		expect( sanitized ).not.toContain( 'onload' );
-		expect( sanitized ).not.toContain( 'onclick' );
-		expect( sanitized ).toContain( '<div>Test</div>' );
-	} );
-
-	it( 'handles nested elements with unsafe attributes', () => {
-		const html =
-			'<div><p onclick="bad()">Text</p><span onmouseover="evil()">More</span></div>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).not.toContain( 'onclick' );
-		expect( sanitized ).not.toContain( 'onmouseover' );
-		expect( sanitized ).toContain( '<div><p>Text</p><span>More</span></div>' );
-	} );
-
-	it( 'handles nested script tags', () => {
-		const html =
-			'<div>Start<script>bad code</script>Middle<script>more bad</script>End</div>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).not.toContain( '<script>' );
-		expect( sanitized ).toContain( '<div>StartMiddleEnd</div>' );
-	} );
-
-	it( 'preserves safe HTML content and attributes', () => {
-		const html =
-			'<a href="https://example.com" target="_blank" class="link">Safe Link</a>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).toContain( 'href="https://example.com"' );
-		expect( sanitized ).toContain( 'target="_blank"' );
-		expect( sanitized ).toContain( 'class="link"' );
-		expect( sanitized ).toContain( '>Safe Link</a>' );
-	} );
-
-	it( 'handles empty input', () => {
-		expect( stripScriptsAndEventHandlers( '' ) ).toBe( '' );
-	} );
-
-	it( 'handles plain text without HTML', () => {
-		const text = 'Just some plain text without any HTML';
-
-		expect( stripScriptsAndEventHandlers( text ) ).toBe( text );
-	} );
-
-	it( 'handles malformed HTML gracefully', () => {
-		const malformed = '<div>Unclosed div<script>alert("bad");</script>';
-		const sanitized = stripScriptsAndEventHandlers( malformed );
-
-		expect( sanitized ).not.toContain( '<script>' );
-		expect( sanitized ).toContain( '<div>Unclosed div' );
-	} );
-
-	it( 'handles script elements that are already detached', () => {
-		// Create a document with a script element.
-		const html = '<div id="container"><script>bad();</script></div>';
-
-		// Mock getElementsByTagName to return an element without a parentNode.
-		const originalCreateHTMLDocument =
-			document.implementation.createHTMLDocument;
-		document.implementation.createHTMLDocument = function( title ) {
-			const doc = originalCreateHTMLDocument.call( this, title );
-			const originalGetElementsByTagName =
-				doc.body.getElementsByTagName;
-
-			// Override getElementsByTagName to test the defensive check.
-			doc.body.getElementsByTagName = function( tagName ) {
-				const elements = originalGetElementsByTagName.call(
-					this,
-					tagName,
-				);
-
-				// Create a detached script element to test the parentNode check.
-				if ( 0 < elements.length ) {
-					const detachedScript = doc.createElement( 'script' );
-					detachedScript.textContent = 'detached();';
-
-					// Create a new collection that includes the detached element.
-					const newCollection = Array.from( elements );
-					newCollection.push( detachedScript );
-
-					return newCollection;
-				}
-
-				return elements;
-			};
-
-			return doc;
-		};
-
-		// This should not throw even with a detached script element.
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		// Restore original implementation.
-		document.implementation.createHTMLDocument =
-			originalCreateHTMLDocument;
-
-		expect( sanitized ).not.toContain( '<script>' );
-		expect( sanitized ).toContain( '<div' );
-	} );
 
 	// The following cases lock in what the helper is INTENTIONALLY NOT
 	// doing. If any of them flips to "stripped", that's a behavior change
-	// that needs deliberate review and a docblock update — not a quiet
+	// that needs deliberate review and a docblock update, not a quiet
 	// improvement.
 
-	it( 'does NOT strip javascript: URLs', () => {
-		const html = '<a href="javascript:alert(1)">click</a>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).toContain( 'javascript:alert(1)' );
-	} );
-
 	it( 'does NOT strip data: URIs with executable payloads', () => {
-		const html =
-			'<iframe src="data:text/html,<script>alert(1)</script>"></iframe>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).toContain( 'data:text/html' );
+		expect(
+			built( '<iframe src="data:text/html,<script>alert(1)</script>"></iframe>' ),
+		).toContain( 'data:text/html' );
 	} );
 
 	it( 'does NOT strip iframe / object / embed elements', () => {
-		const html =
-			'<iframe src="https://evil.test"></iframe><object data="x"></object><embed src="y">';
-		const sanitized = stripScriptsAndEventHandlers( html );
+		const html = built(
+			'<iframe src="https://evil.test"></iframe><object data="x"></object><embed src="y">',
+		);
 
-		expect( sanitized ).toContain( '<iframe' );
-		expect( sanitized ).toContain( '<object' );
-		expect( sanitized ).toContain( '<embed' );
+		expect( html ).toContain( '<iframe' );
+		expect( html ).toContain( '<object' );
+		expect( html ).toContain( '<embed' );
 	} );
 
 	it( 'does NOT strip srcdoc / formaction attributes', () => {
-		const html =
+		const html = built(
 			'<iframe srcdoc="<script>alert(1)</script>"></iframe>' +
-			'<button formaction="javascript:alert(1)">x</button>';
-		const sanitized = stripScriptsAndEventHandlers( html );
+				'<button formaction="javascript:alert(1)">x</button>',
+		);
 
-		expect( sanitized ).toContain( 'srcdoc' );
-		expect( sanitized ).toContain( 'formaction' );
+		expect( html ).toContain( 'srcdoc' );
+		expect( html ).toContain( 'formaction' );
 	} );
 
 	it( 'does NOT strip inline style attributes', () => {
-		const html =
-			'<div style="background:url(javascript:alert(1))">x</div>';
-		const sanitized = stripScriptsAndEventHandlers( html );
-
-		expect( sanitized ).toContain( 'style=' );
+		expect(
+			built( '<div style="background:url(javascript:alert(1))">x</div>' ),
+		).toContain( 'style=' );
 	} );
 } );
 

@@ -11,8 +11,11 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeZone;
 use GatherPress\Core\Traits\Singleton;
+use WeakMap;
 use WP_Post;
+use WP_Query;
 
 /**
  * Class Current_Occurrence.
@@ -23,10 +26,12 @@ use WP_Post;
  * Date and Add to Calendar blocks show the row's date. Outside such a loop,
  * an event reads its saved dates as before.
  *
- * Reading the global `$post` means WordPress decides which row is current:
- * a nested loop and `wp_reset_postdata()` put the outer row back, and a loop
- * that stops early leaves nothing behind. The calendar, which renders its
- * entries from plain posts, sets each entry's date directly instead.
+ * Reading the global `$post` means WordPress decides which row is current.
+ * A nested loop's `wp_reset_postdata()` puts back the main query's post,
+ * not the outer row, so the row of each loop still running is kept too,
+ * until its loop ends or its query is gone, and a loop that stops early
+ * leaves nothing behind once its query is. The calendar, which renders
+ * its entries from plain posts, sets each entry's date directly instead.
  *
  * @since TBD
  */
@@ -69,6 +74,72 @@ final class Current_Occurrence {
 	protected array $current = array();
 
 	/**
+	 * The row each running loop is on, by query, for a row a nested loop has reset the global post away from.
+	 *
+	 * @since TBD
+	 * @var WeakMap<WP_Query, WP_Post>
+	 */
+	protected WeakMap $rows;
+
+	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 */
+	protected function __construct() {
+		$this->rows = new WeakMap();
+		$this->setup_hooks();
+	}
+
+	/**
+	 * Register the hooks that follow each loop's row.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function setup_hooks(): void {
+		add_action( 'the_post', array( $this, 'track_row' ), 10, 2 );
+		add_action( 'loop_end', array( $this, 'untrack' ) );
+	}
+
+	/**
+	 * Note the row a loop moved to, if it carries a date.
+	 *
+	 * Hooked to `the_post`, which `setup_postdata()` also fires for a post
+	 * that isn't the query's own, so only the query's current post counts.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post  $post  The post set up.
+	 * @param WP_Query $query The query.
+	 *
+	 * @return void
+	 */
+	public function track_row( WP_Post $post, WP_Query $query ): void {
+		if ( $query->post === $post && null !== self::from_post( $post ) ) {
+			$this->rows[ $query ] = $post;
+		} else {
+			unset( $this->rows[ $query ] );
+		}
+	}
+
+	/**
+	 * Forget a loop's row once the loop ends.
+	 *
+	 * Hooked to `loop_end`.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query.
+	 *
+	 * @return void
+	 */
+	public function untrack( WP_Query $query ): void {
+		unset( $this->rows[ $query ] );
+	}
+
+	/**
 	 * Set an event's current date while something renders it outside a loop.
 	 *
 	 * Clear it with `clear()` once done.
@@ -89,12 +160,14 @@ final class Current_Occurrence {
 	 *
 	 * For something that renders an event inside something else that may
 	 * have set its date, such as a calendar inside an entry template: put the
-	 * returned date back afterwards with another call.
+	 * returned date back afterwards with another call. An empty array sets
+	 * the saved dates, even while a loop over the event's dates is running.
 	 *
 	 * @since TBD
 	 *
 	 * @param int                        $post_id    The event's post ID.
-	 * @param array<string, string>|null $occurrence The date, keyed by `FIELDS`, or null to clear it.
+	 * @param array<string, string>|null $occurrence The date, keyed by `FIELDS`, an empty array for the saved
+	 *                                               dates, or null to clear it.
 	 *
 	 * @return array<string, string>|null The date set before, or null if none was.
 	 */
@@ -111,6 +184,34 @@ final class Current_Occurrence {
 	}
 
 	/**
+	 * Run a callback while an event's current date is an occurrence, then put back what was set before.
+	 *
+	 * For something that reads an event outside a loop but should show one
+	 * of its dates, such as an upcoming list showing a series' next date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int             $post_id    The event's post ID.
+	 * @param Occurrence|null $occurrence The occurrence, or null to run the callback as it is.
+	 * @param callable        $callback   The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	public function with( int $post_id, ?Occurrence $occurrence, callable $callback ): mixed {
+		if ( null === $occurrence ) {
+			return $callback();
+		}
+
+		$previous = $this->replace( $post_id, self::from_occurrence( $occurrence ) );
+
+		try {
+			return $callback();
+		} finally {
+			$this->replace( $post_id, $previous );
+		}
+	}
+
+	/**
 	 * Clear an event's current date.
 	 *
 	 * @since TBD
@@ -124,7 +225,8 @@ final class Current_Occurrence {
 	}
 
 	/**
-	 * An event's current date: one set directly, or the loop row's when the global post is that event.
+	 * An event's current date: one set directly, the loop row's when the global post is that event,
+	 * or else the row a running loop is on for it.
 	 *
 	 * @since TBD
 	 *
@@ -133,10 +235,25 @@ final class Current_Occurrence {
 	 * @return array<string, string>|null The date, keyed by `FIELDS`, or null to read the saved dates.
 	 */
 	public function get( int $post_id ): ?array {
-		$post = $GLOBALS['post'] ?? null;
-		$row  = $post instanceof WP_Post && $post_id === $post->ID ? self::from_post( $post ) : null;
+		// An empty date set directly is the saved dates, so no loop row shows through.
+		if ( array_key_exists( $post_id, $this->current ) ) {
+			return array() === $this->current[ $post_id ] ? null : $this->current[ $post_id ];
+		}
 
-		return $this->current[ $post_id ] ?? $row;
+		$post = $GLOBALS['post'] ?? null;
+		$row  = null;
+
+		if ( $post instanceof WP_Post && $post_id === $post->ID && null !== self::from_post( $post ) ) {
+			$row = $post;
+		} else {
+			// After a nested loop resets the global post, which may be this event without a date, as on its own
+			// page: the innermost running loop's row, since loops start in order.
+			foreach ( $this->rows as $tracked ) {
+				$row = $post_id === $tracked->ID ? $tracked : $row;
+			}
+		}
+
+		return $row ? self::from_post( $row ) : null;
 	}
 
 	/**
@@ -162,6 +279,41 @@ final class Current_Occurrence {
 		}
 
 		return $occurrence;
+	}
+
+	/**
+	 * An occurrence's date, keyed by `FIELDS`, to set as an event's current date.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The occurrence.
+	 *
+	 * @return array<string, string> The date.
+	 */
+	public static function from_occurrence( Occurrence $occurrence ): array {
+		$utc = new DateTimeZone( 'UTC' );
+
+		return array(
+			'recurrence_id'      => $occurrence->recurrence_id,
+			'datetime_start'     => $occurrence->start->format( Event::DATETIME_FORMAT ),
+			'datetime_start_gmt' => $occurrence->start->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
+			'datetime_end'       => $occurrence->end->format( Event::DATETIME_FORMAT ),
+			'datetime_end_gmt'   => $occurrence->end->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
+			'timezone'           => $occurrence->start->getTimezone()->getName(),
+		);
+	}
+
+	/**
+	 * Whether a date key is all day, which it is when it has no time.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $key The date key, `Ymd` or `Ymd\THis`.
+	 *
+	 * @return bool True for `Ymd`.
+	 */
+	public static function is_all_day_key( string $key ): bool {
+		return 8 === strlen( $key );
 	}
 
 	/**
@@ -203,6 +355,6 @@ final class Current_Occurrence {
 	public function is_all_day( ?WP_Post $post ): ?bool {
 		$occurrence = $post ? $this->get( $post->ID ) : null;
 
-		return null === $occurrence ? null : 8 === strlen( $occurrence['recurrence_id'] );
+		return null === $occurrence ? null : self::is_all_day_key( $occurrence['recurrence_id'] );
 	}
 }
