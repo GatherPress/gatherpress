@@ -276,10 +276,10 @@ final class Repeat_Field {
 				'minItems' => 2,
 				'maxItems' => 2,
 			),
+			// No maxItems: `Rule` refuses too many times against the filtered limit, which a site may raise.
 			'times'           => array(
-				'type'     => 'array',
-				'maxItems' => Rule::MAX_TIMES,
-				'items'    => array(
+				'type'  => 'array',
+				'items' => array(
 					'type'    => 'string',
 					'pattern' => '^([01]\\d|2[0-3]):[0-5]\\d$',
 				),

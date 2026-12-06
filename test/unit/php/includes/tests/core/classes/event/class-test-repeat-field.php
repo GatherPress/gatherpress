@@ -1127,6 +1127,34 @@ class Test_Repeat_Field extends Base {
 		);
 
 		$this->assertNotSame( 'rest_invalid_param', $response->get_data()['code'] ?? null, 'A null frequency passes.' );
+
+		// A site that raises the limit on times of day can save more than the default 24.
+		$times = array();
+
+		for ( $minutes = 0; $minutes <= 720; $minutes += 30 ) {
+			$times[] = sprintf( '%02d:%02d', intdiv( $minutes, 60 ), $minutes % 60 );
+		}
+
+		$more = static fn(): int => 30;
+
+		add_filter( 'gatherpress_event_rule_max_times', $more );
+
+		$response = $this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'pattern' => array(
+						'frequency' => 'DAILY',
+						'times'     => $times,
+					),
+				),
+			)
+		);
+
+		remove_filter( 'gatherpress_event_rule_max_times', $more );
+
+		$this->assertCount( 25, $times );
+		$this->assertSame( 200, $response->get_status(), 'More times than the default, under a raised limit.' );
 	}
 
 	/**
