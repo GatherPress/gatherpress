@@ -225,9 +225,11 @@ Each occurrence is built from its own local date and time in the rule's timezone
 
 Rules change only through three methods on `Event::rules()`, each returning `true` or a `WP_Error` that says why the change was refused:
 
-- `replace( $rows )` replaces every rule. It is for drafts and events that haven't started, and refuses a published or private event whose saved start has passed.
-- `change_from( $date, $rows )` changes the schedule from a local `Y-m-d` date on. Rules with dates from `$date` on end the day before it, a rule that starts on or after `$date` is removed, and the new rules must start on or after it. An event without rules keeps its saved date as a rule of that one date, and the change is refused if that date can't be a rule, such as one lasting longer than 366 days. On a published or private event, `$date` must be after today in the event's timezone and in every rule's, so no date that has happened, or is happening today, changes. Changing a single date, such as cancelling tonight's, waits for the exceptions table.
-- `stop( $date )` ends every rule the day before `$date`. A change before the event's first date that adds no rules is refused, since it would leave the event without dates.
+- `replace( $rows, $before_publish = false )` replaces every rule. It is for drafts and events that haven't started, and refuses a published or private event that is under way (`is_under_way()`): its saved start has passed, its rules' first date has started, or a rule starts before today. `$before_publish` is for a caller that decided before the same request published the event, such as a REST save that publishes it, so the new status doesn't count.
+- `change_from( $date, $rows, $seed = null )` changes the schedule from a local `Y-m-d` date on. Rules with dates from `$date` on end the day before it, a rule that starts on or after `$date` is removed, and the new rules must start on or after it. An event without rules keeps its saved date as a rule of that one date, and the change is refused if that date can't be a rule, such as one lasting longer than 366 days. `$seed`, from `seed_rows()` read before the request saved new dates, keeps that date as it was then. On a published or private event, `$date` must be after today in the event's timezone and in every rule's, so no date that has happened, or is happening today, changes. Changing a single date, such as cancelling tonight's, waits for the exceptions table.
+- `stop( $date, $seed = null )` ends every rule the day before `$date`. A change before the event's first date that adds no rules is refused, since it would leave the event without dates.
+
+Each write holds a lock on the event's rules and reads them from the database once it has it, so two writes at once run in turn. A write that can't get the lock returns `gatherpress_rules_busy`. `locked()` runs a caller's own check and write under the same lock, and `refusal_for( $rows, $date, $seed )` runs the write's final check without writing, so a caller can refuse before it saves anything else.
 
 Every write also refuses rules in different timezones whose dates overlap. A key is a local date and time, so two of their dates could share one, and a key is a date's link and its RSVPs' identity. A change into another timezone ends the old rules the day before the new ones start, so it is allowed, unless a skipped local hour moves the old rules' last showtime onto a key the new rules use.
 
@@ -249,6 +251,34 @@ $result = $event->rules()->change_from(
 The new rows are validated, stored in canonical form, and share one new `change_id` with the rules the change ends, so a change records what it started and what it stopped. Rows that aren't valid rules, such as one written by a later version, are kept as they were, and a rule the change keeps keeps any keys this version doesn't know. An event has at most 100 rules, a limit the `gatherpress_event_rule_max_count` filter can change, and a write that would leave more is refused.
 
 After every write, the event's saved datetimes, timezone, all-day flag and the editor's `gatherpress_datetime` move to the series' first occurrence, so the next save of the event keeps them. Lists, calendars, the event page and the editor still read those, so they show a series by its first date, and treat it as past once that date has passed, until dates are expanded in `WP_Query`. What changing an event's date in the editor does once it has rules is decided with the editor UI.
+
+#### Through REST: `gatherpress_repeat`
+
+Every event post type has a `gatherpress_repeat` REST field, which the editor reads with the post and saves with its Save button.
+
+Reading it describes the schedule as one pattern:
+
+- `pattern`: the first rule with dates from tomorrow on, the first date an edit can change. When every rule is history, the last one.
+- `scheduled`: a second such rule, starting after the first ends, such as a change from next month.
+- `ended`: whether every rule is history.
+- `showable`: whether one pattern can show the schedule. It's false for more than two live rules, two that run at once, several times of day, or a rule in another timezone than the event.
+
+Each pattern has `starts_on`, `ends_on`, `frequency`, `interval`, `weekdays`, `month_day`, `ordinal_weekday`, `times`, `duration`, `is_all_day` and `timezone`. A password-protected event hides it like its dates.
+
+Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": null }`. A bare `null` is rejected; `{ "pattern": null }` stops the event repeating. A pattern has `frequency`, and optionally `interval`, `weekdays`, `month_day` or `ordinal_weekday`, `ends_on`, `times` and `duration`. The field's REST schema checks each key's type and range, so a value such as `"interval": 0` or a time of `25:00` is refused with `rest_invalid_param`. When a schedule is created or replaced, the rule always takes its time of day and length from the event's dates (`meta.gatherpress_datetime`, in the same request or saved), and `times` and `duration` are ignored, so send the dates to set them. `times` and `duration` only override the event's dates in a change to a started event. A value without a `pattern` key is refused.
+
+- An event that wasn't both published and started before the request gets its rules replaced, starting on its start date, so a first publish keeps the dates entered.
+- A published event that has started changes from `from`, tomorrow in its timezone by default. A new weekly or monthly pattern must name its days, and a yearly one keeps the series' anniversary. The new rule starts on its first matching date on or after `from`, so every other Thursday from a Saturday starts on the next Thursday.
+- A weekly rule's week start (`WKST`) comes from the event's existing weekly rule, so a schedule keeps its dates when the site's "Week Starts On" setting changes. A new weekly schedule takes that setting.
+- A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
+- A scheduled change is kept through an edit to the current pattern, whether `scheduled` is left out or sent back as read, on an event that has started or not. Only `null` removes it.
+- An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
+- Two saves at once write in turn, holding a lock on the event's rules. A save whose plan was made before another save changed the rules fails with `gatherpress_repeat_changed` (409) rather than undoing that save, so the author reloads and tries again. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
+- A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
+- Once a published series' first date has started, its saved dates always stay on that date. A request that sends new dates (`meta.gatherpress_datetime`) can't move them, so change the schedule instead.
+- Publishing a draft whose saved start has passed replaces its rules as a draft would, since the decision is made before the save publishes it.
+
+The save is checked on `rest_pre_insert_{post_type}`, before anything is saved, so a schedule that can't be written fails the request with `gatherpress_invalid_repeat` and leaves the post as it was. That includes a change or replacement that would leave more rules than `gatherpress_event_rule_max_count` allows, and any save to a schedule the field reports as not `showable`, since a save could only drop the rules it can't show. `{ "pattern": null }` needs no dates, so it stops repeating even when the event has none. A write that fails after that check, such as `gatherpress_rules_busy` while another save holds the rules or `gatherpress_repeat_changed`, comes after WordPress has saved the post, so the request's other changes are already saved. A client should reload the event before retrying. Such an error is a 409 when reloading can resolve it (a busy lock, past dates, or `gatherpress_repeat_changed`), a 500 when the write failed, and a 400 otherwise. Autosaves don't carry the field, and rules aren't revisioned, so a preview or a restored revision doesn't change the schedule.
 
 Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta()` and `delete_post_meta()` are refused. Writes to a revision, `delete_post_meta_by_key()`, and imports that set `WP_IMPORTING`, such as the WordPress Importer, are let through, and the `gatherpress_event_rule_meta_write_allowed` filter can allow others. The meta is read-only through REST. So a copy made by a duplicate-post plugin, which writes meta with `add_post_meta()`, gets no rules: it's a single event on the original's first date.
 
