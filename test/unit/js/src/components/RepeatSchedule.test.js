@@ -638,6 +638,43 @@ describe( 'RepeatSchedule component', () => {
 		);
 	} );
 
+	it( 'keeps a time and length edited in the same session through a new frequency', () => {
+		// Undefined until the first edit, so the editor shows the saved pattern.
+		let edited;
+		const reflect = () =>
+			mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
+
+		// Each edit shows on the next render, as the editor store would.
+		mockEditPost.mockImplementation( ( changes ) => {
+			edited = changes.gatherpress_repeat;
+			reflect();
+		} );
+		reflect();
+
+		const { rerender } = render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Time from then on' ), { target: { value: '20:00' } } );
+		rerender( <RepeatSchedule /> );
+		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '60' } } );
+		rerender( <RepeatSchedule /> );
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
+
+		expect( lastSaved().pattern ).toEqual(
+			expect.objectContaining( { frequency: 'DAILY', times: [ '20:00' ], duration: 60 } ),
+		);
+	} );
+
+	it( 'sends no time or length when a draft changes an existing frequency', () => {
+		mockEditor( { saved: { pattern: weekly, showable: true } } );
+		render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
+
+		expect( lastSaved().pattern.frequency ).toBe( 'DAILY' );
+		expect( lastSaved().pattern ).not.toHaveProperty( 'times' );
+		expect( lastSaved().pattern ).not.toHaveProperty( 'duration' );
+	} );
+
 	it( 'leaves a started series alone when its current dates and first date differ on all day', () => {
 		mockEditor( {
 			saved: { pattern: { ...weekly, is_all_day: true, times: [] }, showable: true },
