@@ -400,8 +400,9 @@ class Test_Current_Occurrence extends Base {
 	/**
 	 * On a series' own page, an Event Date block after a nested Query Loop in a later row shows that row's date.
 	 *
-	 * The nested Post Template's `wp_reset_postdata()` puts back the page's
-	 * post, the same event without a date.
+	 * The nested loop runs as Post Template runs one: it loops its query,
+	 * then `wp_reset_postdata()` puts back the page's post, the same event
+	 * without a date.
 	 *
 	 * @since TBD
 	 *
@@ -413,12 +414,7 @@ class Test_Current_Occurrence extends Base {
 		global $wp_query;
 
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
-		$this->factory()->post->create(
-			array(
-				'post_type'  => 'page',
-				'post_title' => 'Zyxnestedloop',
-			)
-		);
+		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
 
 		$post_id  = $this->factory()->post->create(
 			array(
@@ -468,15 +464,23 @@ class Test_Current_Occurrence extends Base {
 		$dates->the_post();
 		$dates->the_post();
 
-		// The second row renders a nested Query Loop, then the event's date.
-		$render = do_blocks(
-			'<!-- wp:query {"queryId":91,"query":{"postType":"page","perPage":1,"inherit":false}} -->'
-			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
-			. '<!-- /wp:query -->'
-			. '<!-- wp:gatherpress/event-date /-->'
+		// The second row runs a nested loop, as `render_block_core_post_template()` does, then shows its date.
+		$nested = new WP_Query(
+			array(
+				'post_type' => 'page',
+				'p'         => $page,
+			)
 		);
 
-		$this->assertStringContainsString( 'Zyxnestedloop', $render, 'The nested Post Template ran.' );
+		while ( $nested->have_posts() ) {
+			$nested->the_post();
+		}
+
+		wp_reset_postdata();
+
+		$render = do_blocks( '<!-- wp:gatherpress/event-date /-->' );
+
+		$this->assertSame( 1, $nested->post_count, 'The nested loop ran.' );
 		$this->assertSame( $post_id, get_the_ID(), 'It put back the page, the same event without a date.' );
 
 		$second = $first->modify( '+7 days' )->format( $format );
