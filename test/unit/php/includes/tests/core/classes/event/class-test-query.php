@@ -4760,4 +4760,115 @@ class Test_Query extends Base {
 
 		$this->assertSame( array( $post_id ), $month->posts, 'A month after the first date.' );
 	}
+
+	/**
+	 * A one-row list filtered by a date window or month shows each event's date within it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_by_index
+	 * @covers ::adjust_admin_event_sorting
+	 * @covers \GatherPress\Core\Event\Date_Query::window_condition
+	 * @covers \GatherPress\Core\Event\Date_Query::month_bounds
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_shows_a_date_within_its_window(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+		$shown   = static fn( WP_Query $query ): string => substr(
+			(string) Current_Occurrence::from_post( $query->posts[0] )['datetime_start'],
+			0,
+			7
+		);
+		$window  = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+				'date_query'             => array(
+					array(
+						'year'     => (int) $later->format( 'Y' ),
+						'monthnum' => (int) $later->format( 'n' ),
+					),
+				),
+			)
+		);
+
+		$this->assertCount( 1, $window->posts );
+		$this->assertSame( $later->format( 'Y-m' ), $shown( $window ), 'The date in the window, not the next one.' );
+
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$month = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				'gatherpress_event_date' => $later->format( 'Ym' ),
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		$this->assertCount( 1, $month->posts );
+		$this->assertSame( $later->format( 'Y-m' ), $shown( $month ), 'The date in the filtered month.' );
+	}
+
+	/**
+	 * Two dates of one event that share a key, as imported rules in two timezones can, don't list it twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_by_index
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_joins_the_whole_date(): void {
+		global $wpdb;
+
+		$post_id = $this->weekly_event();
+		$next    = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+			)
+		);
+		$date    = Current_Occurrence::from_post( $next->posts[0] );
+
+		// The same key in another timezone, long past.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- An imported row, written as an import would.
+		$wpdb->insert(
+			Occurrence_Index::table(),
+			array(
+				'post_id'            => $post_id,
+				'recurrence_id'      => $date['recurrence_id'],
+				'datetime_start'     => '2000-01-01 19:00:00',
+				'datetime_start_gmt' => '2000-01-01 19:00:00',
+				'datetime_end'       => '2000-01-01 20:00:00',
+				'datetime_end_gmt'   => '2000-01-01 20:00:00',
+				'timezone'           => 'Europe/London',
+			)
+		);
+
+		$again = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+			)
+		);
+
+		$this->assertCount( 1, $again->posts, 'Listed once.' );
+		$this->assertSame(
+			$date['datetime_start_gmt'],
+			Current_Occurrence::from_post( $again->posts[0] )['datetime_start_gmt'],
+			'With its upcoming date.'
+		);
+	}
 }

@@ -220,7 +220,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'past' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 0 ), // Integer 0 - the critical test case.
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_occurrences', 0 ), // An explicit off, as the editor sends it.
 			array( 'orderby', 'datetime' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -260,6 +260,8 @@ class Test_Event_Query extends Base {
 		);
 
 		$result = $instance->rest_query( $initial_args, $request );
+
+		$this->assertFalse( $result['gatherpress_occurrences'], 'An explicit 0 turns each date off.' );
 
 		// Verify that integer 0 value survives array_filter and is in final result.
 		$this->assertArrayHasKey( 'include_unfinished', $result );

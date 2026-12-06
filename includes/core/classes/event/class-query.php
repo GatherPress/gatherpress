@@ -536,23 +536,23 @@ final class Query {
 		// past is non-inclusive (running events excluded). This makes
 		// the buckets mutually exclusive at `datetime_end_gmt` so a
 		// running event appears only in upcoming, never in both.
-		$inclusive    = ( 'past' !== $gatherpress_events_query );
+		$inclusive = ( 'past' !== $gatherpress_events_query );
+		$month     = $wp_query->get( self::EVENT_DATE_QUERY_PARAM );
+		$month     = is_scalar( $month ) ? (string) $month : '';
+		$bounds    = Date_Query::month_bounds( $month );
+
+		// A one-row list shows each event's date within the month it's filtered by.
 		$query_pieces = $this->adjust_event_sql(
 			$query_pieces,
 			$gatherpress_events_query,
 			$wp_query->get( 'order' ),
 			$wp_query->get( 'orderby' ),
 			$inclusive,
-			$wp_query
+			$wp_query,
+			$bounds ? Date_Query::overlap_condition( Occurrence_Index::ALIAS, 'datetime_start', ...$bounds ) : ''
 		);
 
-		$gatherpress_event_month = $wp_query->get( self::EVENT_DATE_QUERY_PARAM );
-
-		return $this->adjust_event_month_sql(
-			$query_pieces,
-			is_scalar( $gatherpress_event_month ) ? (string) $gatherpress_event_month : '',
-			$wp_query
-		);
+		return $this->adjust_event_month_sql( $query_pieces, $month, $wp_query );
 	}
 
 	/**
@@ -583,22 +583,16 @@ final class Query {
 	 * @return array<string, string> The query pieces, with the month condition appended when $month is valid.
 	 */
 	protected function adjust_event_month_sql( array $query_pieces, string $month, ?WP_Query $query = null ): array {
-		if ( 1 !== preg_match( '/^(\d{4})(0[1-9]|1[0-2])$/', $month, $matches ) ) {
+		$bounds = Date_Query::month_bounds( $month );
+
+		if ( null === $bounds ) {
 			return $query_pieces;
 		}
 
-		$year  = (int) $matches[1];
-		$month = (int) $matches[2];
-
-		// `t` resolves to the last day of the month, so the window closes on
-		// the final second rather than opening the next month's first.
-		$opens  = sprintf( '%04d-%02d-01 00:00:00', $year, $month );
-		$closes = gmdate( 'Y-m-t 23:59:59', (int) gmmktime( 0, 0, 0, $month, 1, $year ) );
-
 		$query_pieces['where'] .= Date_Query::overlap_sql(
 			'datetime_start',
-			$opens,
-			$closes,
+			$bounds[0],
+			$bounds[1],
 			$this->lists_once_by_index( $query )
 		);
 
@@ -631,6 +625,8 @@ final class Query {
 	 *                                         (Default: true).
 	 * @param WP_Query|null         $query     The query, which decides whether a repeating event is read from
 	 *                                         the date index. Since TBD.
+	 * @param string                $within    A condition on the date index a one-row list's shown date also
+	 *                                         meets, such as a month filter's. Since TBD.
 	 *
 	 * @return array<string, string> An array containing adjusted SQL clauses for the Event query.
 	 */
@@ -640,7 +636,8 @@ final class Query {
 		string $order = 'DESC',
 		$order_by = array( 'datetime' ),
 		bool $inclusive = true,
-		?WP_Query $query = null
+		?WP_Query $query = null,
+		string $within = ''
 	): array {
 		global $wpdb;
 
@@ -709,7 +706,9 @@ final class Query {
 
 		// Only upcoming and past have a date condition; any other type adds none, as below.
 		if ( in_array( $type, array( 'upcoming', 'past' ), true ) && $this->lists_once_by_index( $query ) ) {
-			return $this->filter_by_index( $pieces, $type, $column, $current, $order );
+			$within .= Date_Query::window_condition( $query?->get( self::EVENT_DATE_WINDOW_PARAM ) );
+
+			return $this->filter_by_index( $pieces, $type, $column, $current, $order, $within );
 		}
 
 		// Append a date-based condition to the WHERE clause, filtering as
@@ -831,6 +830,8 @@ final class Query {
 	 * @param string                $column  The index column to compare.
 	 * @param string                $current Now, in GMT.
 	 * @param string                $order   `ASC` or `DESC`.
+	 * @param string                $within  A condition on the date index the shown date also meets, such as a
+	 *                                       date window's.
 	 *
 	 * @return array<string, string> The clauses.
 	 */
@@ -839,7 +840,8 @@ final class Query {
 		string $type,
 		string $column,
 		string $current,
-		string $order
+		string $order,
+		string $within = ''
 	): array {
 		global $wpdb;
 
@@ -854,23 +856,26 @@ final class Query {
 
 		list( $condition, $first ) = $lists[ $type ];
 
-		// The key of the event's date in the list. An event with none has no row to join.
+		// The event's date in the list, within any window the list has. An event with none has no row to join.
 		$key = $wpdb->prepare(
-			'SELECT %i.recurrence_id FROM %i AS %i WHERE %i.post_id = %i.ID',
+			'SELECT %i.recurrence_id, %i.datetime_start_gmt FROM %i AS %i WHERE %i.post_id = %i.ID',
+			$alias,
 			$alias,
 			Occurrence_Index::table(),
 			$alias,
 			$alias,
 			$wpdb->posts
-		) . $condition
+		) . $condition . $within
 			. sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s LIMIT 1', $alias, $first );
 
+		// The whole row's identity: imported rules in two timezones can give two dates one key.
 		$pieces['join']  .= $wpdb->prepare(
-			' JOIN %i AS %i ON %i.post_id = %i.ID AND %i.recurrence_id = ',
+			' JOIN %i AS %i ON %i.post_id = %i.ID AND ( %i.recurrence_id, %i.datetime_start_gmt ) = ',
 			Occurrence_Index::table(),
 			$shown,
 			$shown,
 			$wpdb->posts,
+			$shown,
 			$shown
 		) . '( ' . $key . ' )';
 		$pieces['fields'] = implode(

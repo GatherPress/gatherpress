@@ -342,17 +342,8 @@ final class Date_Query {
 	public static function overlap_sql( string $start_column, string $opens, string $closes, bool $any_date ): string {
 		global $wpdb;
 
-		$table      = $any_date ? Occurrence_Index::ALIAS : Event::table();
-		$end_column = str_replace( 'datetime_start', 'datetime_end', $start_column );
-		$condition  = '';
-
-		if ( '' !== $closes ) {
-			$condition .= $wpdb->prepare( ' AND %i.%i <= %s', $table, $start_column, $closes );
-		}
-
-		if ( '' !== $opens ) {
-			$condition .= $wpdb->prepare( ' AND %i.%i >= %s', $table, $end_column, $opens );
-		}
+		$table     = $any_date ? Occurrence_Index::ALIAS : Event::table();
+		$condition = self::overlap_condition( $table, $start_column, $opens, $closes );
 
 		if ( ! $any_date || '' === $condition ) {
 			return $condition;
@@ -367,6 +358,85 @@ final class Date_Query {
 		);
 
 		return ' AND EXISTS ( ' . $dates . $condition . ' )';
+	}
+
+	/**
+	 * The condition that a table's dates overlap a window, without the date index's `EXISTS`.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $table        The table or alias holding the dates.
+	 * @param string $start_column `datetime_start` or `datetime_start_gmt`.
+	 * @param string $opens        Where the window opens, or '' for no bound.
+	 * @param string $closes       Where the window closes, or '' for no bound.
+	 *
+	 * @return string The condition, starting with ` AND`, or '' with no bound.
+	 */
+	public static function overlap_condition(
+		string $table,
+		string $start_column,
+		string $opens,
+		string $closes
+	): string {
+		global $wpdb;
+
+		$end_column = str_replace( 'datetime_start', 'datetime_end', $start_column );
+		$condition  = '';
+
+		if ( '' !== $closes ) {
+			$condition .= $wpdb->prepare( ' AND %i.%i <= %s', $table, $start_column, $closes );
+		}
+
+		if ( '' !== $opens ) {
+			$condition .= $wpdb->prepare( ' AND %i.%i >= %s', $table, $end_column, $opens );
+		}
+
+		return $condition;
+	}
+
+	/**
+	 * Where a `YYYYMM` month opens and closes, as local datetimes.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $month The month, as `YYYYMM`.
+	 *
+	 * @return array{0: string, 1: string}|null The opening and closing datetimes, or null for another value.
+	 */
+	public static function month_bounds( string $month ): ?array {
+		if ( 1 !== preg_match( '/^(\d{4})(0[1-9]|1[0-2])$/', $month, $matches ) ) {
+			return null;
+		}
+
+		$year  = (int) $matches[1];
+		$month = (int) $matches[2];
+
+		// `t` resolves to the last day of the month, so the window closes on
+		// the final second rather than opening the next month's first.
+		return array(
+			sprintf( '%04d-%02d-01 00:00:00', $year, $month ),
+			gmdate( 'Y-m-t 23:59:59', (int) gmmktime( 0, 0, 0, $month, 1, $year ) ),
+		);
+	}
+
+	/**
+	 * The condition a query's date window puts on the date index, for the date a one-row list shows.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $window The query's `gatherpress_event_date_window` value.
+	 *
+	 * @return string The condition, starting with ` AND`, or '' without a window.
+	 */
+	public static function window_condition( mixed $window ): string {
+		return is_array( $window ) && ! empty( $window['column'] )
+			? self::overlap_condition(
+				Occurrence_Index::ALIAS,
+				(string) $window['column'],
+				(string) ( $window['start'] ?? '' ),
+				(string) ( $window['end'] ?? '' )
+			)
+			: '';
 	}
 
 	/**
