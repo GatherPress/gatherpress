@@ -111,8 +111,9 @@ final class Query_Builder {
 		 * Defaults to 500. An entry is a post, or one date of a repeating event, so a series that
 		 * repeats daily takes about 30 entries in a month view. A calendar queries all entries of
 		 * its date range in one query, so entries past this number do not show: an event calendar
-		 * lists them earliest first and loses its last dates, and a calendar of other posts keeps
-		 * its Query block's order. Raise it for a busy calendar, such as a cinema's. Each entry is
+		 * that reads the date index lists them earliest first and loses its last dates, and any
+		 * other calendar, including an event calendar before the index is built, keeps its Query
+		 * block's order. Raise it for a busy calendar, such as a cinema's. Each entry is
 		 * only an ID and a date, and each post loads once. Values below 1 become 1.
 		 *
 		 * @since 0.37.0

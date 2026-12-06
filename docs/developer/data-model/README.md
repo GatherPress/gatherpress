@@ -166,7 +166,7 @@ Front-end event queries that join `gatherpress_events` join the index instead, s
 
 A query joins the events table when it filters or orders by event dates: an upcoming or past list, a date filter, or ordering by date. An event query without any of these, such as a Query Loop listing every event by publish date, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
 
-The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date and loads each post once. An event calendar lists its entries earliest first, so a view past the limit loses its last dates. A calendar of other posts keeps its Query block's order.
+The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date and loads each post once. An event calendar that reads the date index lists its entries earliest first, so a view past the limit loses its last dates. Any other calendar, including an event calendar before the index is built, keeps its Query block's order.
 
 These stay one row per event:
 

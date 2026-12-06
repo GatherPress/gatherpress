@@ -236,10 +236,11 @@ final class Current_Occurrence {
 		$post = $GLOBALS['post'] ?? null;
 		$row  = null;
 
-		if ( $post instanceof WP_Post && $post_id === $post->ID ) {
+		if ( $post instanceof WP_Post && $post_id === $post->ID && null !== self::from_post( $post ) ) {
 			$row = $post;
 		} else {
-			// After a nested loop resets the global post: the innermost running loop's row, since loops start in order.
+			// After a nested loop resets the global post, which may be this event without a date, as on its own
+			// page: the innermost running loop's row, since loops start in order.
 			foreach ( $this->rows as $tracked ) {
 				$row = $post_id === $tracked->ID ? $tracked : $row;
 			}

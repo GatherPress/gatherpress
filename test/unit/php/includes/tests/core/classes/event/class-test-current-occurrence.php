@@ -13,6 +13,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Query;
 use GatherPress\Tests\Base;
 use WP_Post;
 use WP_Query;
@@ -386,5 +388,86 @@ class Test_Current_Occurrence extends Base {
 
 		$this->assertNotEmpty( $rules, 'The saved date became a rule.' );
 		$this->assertFalse( $rules[0]->is_all_day, 'A timed rule, as saved.' );
+	}
+
+	/**
+	 * On a series' own page, an Event Date block after a nested loop in a later row shows that row's date.
+	 *
+	 * The nested loop's `wp_reset_postdata()` puts back the page's post, the
+	 * same event without a date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get
+	 *
+	 * @return void
+	 */
+	public function test_event_date_after_a_nested_loop_on_the_series_page(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id  = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$other    = $this->factory()->post->create();
+		$timezone = new DateTimeZone( 'America/New_York' );
+		$first    = new DateTimeImmutable( 'tomorrow', $timezone );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->go_to( get_permalink( $post_id ) );
+
+		$format = (string) get_option( 'date_format' );
+		$dates  = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => true,
+				'orderby'                => 'datetime',
+				'order'                  => 'ASC',
+				'posts_per_page'         => 2,
+			)
+		);
+
+		$dates->the_post();
+		$dates->the_post();
+
+		$nested = new WP_Query( array( 'p' => $other ) );
+
+		while ( $nested->have_posts() ) {
+			$nested->the_post();
+		}
+
+		wp_reset_postdata();
+
+		$this->assertSame( $post_id, get_the_ID(), 'The page puts back the same event, without a date.' );
+
+		$render = do_blocks( '<!-- wp:gatherpress/event-date /-->' );
+
+		$second = $first->modify( '+7 days' )->format( $format );
+
+		$this->assertStringContainsString( $second, $render, 'The second date.' );
+		$this->assertStringNotContainsString( $first->format( $format ), $render, 'Not the first.' );
+
+		$this->assertFalse( $dates->have_posts() );
 	}
 }
