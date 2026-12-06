@@ -69,6 +69,21 @@ const DateTimeStart = () => {
 	const { setDateTimeStart, setDateTimeEnd } = useDispatch(
 		'gatherpress/datetime',
 	);
+
+	/**
+	 * Set the start from a pick, unless the series has started since the picker opened.
+	 *
+	 * @since TBD
+	 *
+	 * @param {string} date The picked date.
+	 *
+	 * @return {void}
+	 */
+	const pickStart = ( date ) => {
+		if ( ! frozen ) {
+			updateDateTimeStart( date, setDateTimeStart, setDateTimeEnd );
+		}
+	};
 	const settings = getSettings();
 	const is12HourTime = /a(?!\\)/i.test(
 		settings.formats.time
@@ -134,25 +149,13 @@ const DateTimeStart = () => {
 							isAllDay ? (
 								<DatePicker
 									currentDate={ dateTimeStart }
-									onChange={ ( date ) => {
-										updateDateTimeStart(
-											toDayStart( date ),
-											setDateTimeStart,
-											setDateTimeEnd,
-										);
-									} }
+									onChange={ ( date ) => pickStart( toDayStart( date ) ) }
 									startOfWeek={ getStartOfWeek() }
 								/>
 							) : (
 								<DateTimePicker
 									currentDate={ dateTimeStart }
-									onChange={ ( date ) => {
-										updateDateTimeStart(
-											date,
-											setDateTimeStart,
-											setDateTimeEnd,
-										);
-									} }
+									onChange={ pickStart }
 									is12Hour={ is12HourTime }
 									startOfWeek={ getStartOfWeek() }
 								/>

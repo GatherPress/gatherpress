@@ -41,6 +41,8 @@ const Duration = () => {
 			__next40pxDefaultSize
 			label={ __( 'Duration', 'gatherpress' ) }
 			disabled={ frozen }
+			// SelectControl ties its own help to the field, so the reason goes there.
+			help={ frozen ? __( 'The first date has passed, so this can\'t change.', 'gatherpress' ) : undefined }
 			value={
 				durationOptions().some( ( option ) => option.value === duration )
 					? duration

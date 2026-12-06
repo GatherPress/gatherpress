@@ -11,6 +11,7 @@ import 'moment-timezone';
  * WordPress dependencies
  */
 import { useDispatch, useSelect } from '@wordpress/data';
+import { speak } from '@wordpress/a11y';
 
 /**
  * Internal dependencies
@@ -31,6 +32,8 @@ jest.mock( '@wordpress/data', () => {
 	} );
 } );
 
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
+
 jest.mock( '@wordpress/components', () => {
 	const mockReact = jest.requireActual( 'react' );
 
@@ -41,8 +44,22 @@ jest.mock( '@wordpress/components', () => {
 				{ help }
 			</div>
 		),
-		Button: ( { children, icon, label, onClick, isPressed, 'aria-label': ariaLabel } ) => (
-			<button type="button" aria-label={ label ?? ariaLabel } aria-pressed={ isPressed } onClick={ onClick }>
+		Button: ( {
+			children,
+			icon,
+			label,
+			onClick,
+			isPressed,
+			'aria-label': ariaLabel,
+			'aria-describedby': describedBy,
+		} ) => (
+			<button
+				type="button"
+				aria-label={ label ?? ariaLabel }
+				aria-describedby={ describedBy }
+				aria-pressed={ isPressed }
+				onClick={ onClick }
+			>
 				{ icon }
 				{ children }
 			</button>
@@ -51,6 +68,8 @@ jest.mock( '@wordpress/components', () => {
 			<input
 				type="date"
 				aria-label="Pick a date"
+				// The predicate itself, so a test can ask about any date.
+				ref={ ( el ) => el && Object.assign( el, { isInvalidDate } ) }
 				data-past-invalid={ String( isInvalidDate( new Date( '2000-01-01T12:00:00' ) ) ) }
 				value={ currentDate }
 				onChange={ ( e ) => onChange( `${ e.target.value }T00:00:00` ) }
@@ -78,15 +97,15 @@ jest.mock( '@wordpress/components', () => {
 				) ) }
 			</fieldset>
 		),
-		SelectControl: ( { label, value, options, onChange } ) => (
-			<select aria-label={ label } value={ value } onChange={ ( e ) => onChange( e.target.value ) }>
+		SelectControl: mockReact.forwardRef( ( { label, value, options, onChange }, ref ) => (
+			<select ref={ ref } aria-label={ label } value={ value } onChange={ ( e ) => onChange( e.target.value ) }>
 				{ options.map( ( option ) => (
 					<option key={ option.value } value={ option.value }>
 						{ option.label }
 					</option>
 				) ) }
 			</select>
-		),
+		) ),
 		TextControl: ( { label, value, type, onChange } ) => (
 			<input aria-label={ label } type={ type } value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
 		),
@@ -96,7 +115,7 @@ jest.mock( '@wordpress/components', () => {
 			</div>
 		),
 		__experimentalVStack: ( { children } ) => <div>{ children }</div>,
-		__experimentalText: ( { children } ) => <p>{ children }</p>,
+		__experimentalText: ( { children, id } ) => <p id={ id }>{ children }</p>,
 		__experimentalInputControlSuffixWrapper: ( { children } ) => <span>{ children }</span>,
 		__experimentalNumberControl: ( { label, value, suffix, onChange } ) => (
 			<span>
@@ -180,11 +199,17 @@ const mockEditor = ( state ) => {
 
 describe( 'RepeatSchedule component', () => {
 	const mockEditPost = jest.fn();
+	const mockLock = jest.fn();
+	const mockUnlock = jest.fn();
 	const lastSaved = () => mockEditPost.mock.calls.at( -1 )[ 0 ].gatherpress_repeat;
 
 	beforeEach( () => {
 		jest.clearAllMocks();
-		useDispatch.mockReturnValue( { editPost: mockEditPost } );
+		useDispatch.mockReturnValue( {
+			editPost: mockEditPost,
+			lockPostSaving: mockLock,
+			unlockPostSaving: mockUnlock,
+		} );
 	} );
 
 	it( 'leaves a schedule it can\'t show alone, with a note', () => {
@@ -207,6 +232,8 @@ describe( 'RepeatSchedule component', () => {
 		expect( lastSaved() ).toEqual( {
 			pattern: expect.objectContaining( { frequency: 'WEEKLY', weekdays: [ 'MO' ] } ),
 		} );
+		expect( lastSaved().pattern ).not.toHaveProperty( 'times' );
+		expect( lastSaved().pattern ).not.toHaveProperty( 'duration' );
 	} );
 
 	it( 'edits a draft\'s interval, weekdays and end date, without sending a time or length', () => {
@@ -219,9 +246,11 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByText( 'Choose at least one day.' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'week' ) ).toBeInTheDocument();
 
-		// The last day chosen stays chosen.
+		// The last day chosen stays chosen, and says why.
+		expect( screen.getByRole( 'button', { name: 'Monday' } ) ).toHaveAttribute( 'aria-describedby' );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Monday' } ) );
 		expect( mockEditPost ).not.toHaveBeenCalled();
+		expect( speak ).toHaveBeenCalledWith( 'Choose at least one day.' );
 
 		fireEvent.change( screen.getByLabelText( 'Every how many weeks' ), { target: { value: '0' } } );
 		expect( lastSaved().pattern.interval ).toBe( 1 );
@@ -231,6 +260,7 @@ describe( 'RepeatSchedule component', () => {
 		fireEvent.change( screen.getByLabelText( 'Every how many weeks' ), { target: { value: '2' } } );
 		expect( lastSaved().pattern.interval ).toBe( 2 );
 
+		expect( screen.getByRole( 'button', { name: 'Friday' } ) ).not.toHaveAttribute( 'aria-describedby' );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Friday' } ) );
 		expect( lastSaved().pattern.weekdays ).toEqual( [ 'MO', 'FR' ] );
 
@@ -241,23 +271,38 @@ describe( 'RepeatSchedule component', () => {
 		expect( lastSaved() ).toEqual( { pattern: null } );
 	} );
 
-	it( 'saves a repeating draft\'s pattern again when its dates change', () => {
+	it( 'leaves a draft\'s pattern to the server when its dates change', () => {
 		mockEditor( { saved: { pattern: weekly, showable: true } } );
 		const { rerender } = render( <RepeatSchedule /> );
-
-		expect( mockEditPost ).not.toHaveBeenCalled();
 
 		mockEditor( { saved: { pattern: weekly, showable: true }, start: '2099-01-12 18:00:00' } );
 		rerender( <RepeatSchedule /> );
 
-		expect( lastSaved() ).toEqual( { pattern: expect.objectContaining( { frequency: 'WEEKLY' } ) } );
-		expect( lastSaved().pattern ).not.toHaveProperty( 'times' );
+		// The server moves a draft's rules with its dates, wherever the dates were edited.
+		expect( mockEditPost ).not.toHaveBeenCalled();
+	} );
 
-		mockEditPost.mockClear();
-		mockEditor( { saved: { pattern: null, showable: true }, start: '2099-01-19 18:00:00' } );
+	it( 'refuses an end date before the first date, saying so under the field', () => {
+		const edited = { pattern: { ...weekly, ends_on: '2099-01-01' } };
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited } );
+		const { rerender, unmount } = render( <RepeatSchedule /> );
+
+		const error = screen.getByText( /The end date is before the first date/ );
+		const endDate = within( screen.getByRole( 'group', { name: 'End date' } ) );
+
+		expect( endDate.getByRole( 'button' ) ).toHaveAttribute( 'aria-describedby', error.id );
+		expect( mockLock ).toHaveBeenCalledWith( 'gatherpress-repeat-end' );
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited: { pattern: { ...weekly, ends_on: '2099-02-01' } } } );
 		rerender( <RepeatSchedule /> );
 
-		expect( mockEditPost ).not.toHaveBeenCalled();
+		expect( screen.queryByText( /The end date is before the first date/ ) ).not.toBeInTheDocument();
+		expect( mockUnlock ).toHaveBeenCalledWith( 'gatherpress-repeat-end' );
+
+		mockUnlock.mockClear();
+		unmount();
+		expect( mockUnlock ).toHaveBeenCalledWith( 'gatherpress-repeat-end' );
 	} );
 
 	it( 'reads back an unsaved edit, and changes or clears its end date', () => {
@@ -275,6 +320,12 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( endDate.getByRole( 'button' ) ).toHaveTextContent( '2099' );
 		expect( endDate.getByLabelText( 'Pick a date' ) ).toHaveAttribute( 'data-past-invalid', 'true' );
+
+		// The first date and later stay selectable.
+		const endInvalid = endDate.getByLabelText( 'Pick a date' ).isInvalidDate;
+
+		expect( endInvalid( new Date( '2099-01-05T12:00:00' ) ) ).toBe( false );
+		expect( endInvalid( new Date( '2099-01-06T12:00:00' ) ) ).toBe( false );
 
 		fireEvent.change( endDate.getByLabelText( 'Pick a date' ), { target: { value: '2099-04-01' } } );
 		expect( lastSaved().pattern.ends_on ).toBe( '2099-04-01' );
@@ -298,7 +349,7 @@ describe( 'RepeatSchedule component', () => {
 		);
 	} );
 
-	it( 'keeps a started monthly pattern\'s own day as a choice beside the change date\'s', () => {
+	it( 'keeps a started monthly pattern\'s own day as a choice beside the event\'s own day', () => {
 		const monthly = { ...weekly, frequency: 'MONTHLY', weekdays: [], month_day: 30 };
 		const edited = { pattern: monthly, from: '2099-01-05' };
 
@@ -324,17 +375,27 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByText( /Changes apply from a later date/ ) ).toBeInTheDocument();
 		expect( applyFrom.getByLabelText( 'Pick a date' ) ).toHaveValue( tomorrow );
 
+		// Tomorrow and later stay selectable.
+		const fromInvalid = applyFrom.getByLabelText( 'Pick a date' ).isInvalidDate;
+		const dayAfter = moment.utc( tomorrow ).add( 1, 'day' ).format( 'YYYY-MM-DD' );
+
+		expect( fromInvalid( new Date( `${ tomorrow }T12:00:00` ) ) ).toBe( false );
+		expect( fromInvalid( new Date( `${ dayAfter }T12:00:00` ) ) ).toBe( false );
+
 		fireEvent.change( screen.getByLabelText( 'Time from then on' ), { target: { value: '20:00' } } );
 		expect( lastSaved() ).toEqual( { pattern: expect.objectContaining( { times: [ '20:00' ] } ), from: tomorrow } );
 
 		fireEvent.change( screen.getByLabelText( 'Time from then on' ), { target: { value: '' } } );
 		expect( lastSaved().pattern.times ).toEqual( [ '19:00' ] );
 
-		fireEvent.change( screen.getByLabelText( 'Length' ), { target: { value: '60' } } );
+		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '60' } } );
 		expect( lastSaved().pattern.duration ).toBe( 60 );
 
-		fireEvent.change( screen.getByLabelText( 'Length' ), { target: { value: '' } } );
+		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '' } } );
 		expect( lastSaved().pattern.duration ).toBe( 0 );
+
+		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '600000' } } );
+		expect( lastSaved().pattern.duration ).toBe( 527040 );
 
 		fireEvent.change( applyFrom.getByLabelText( 'Pick a date' ), { target: { value: '2099-06-01' } } );
 		expect( lastSaved().from ).toBe( '2099-06-01' );
@@ -356,10 +417,11 @@ describe( 'RepeatSchedule component', () => {
 	} );
 
 	it( 'keeps a started all-day series\' change date, without a time', () => {
-		const edited = { pattern: { ...weekly, times: undefined, duration: undefined }, from: '2099-06-01' };
+		const allDay = { ...weekly, is_all_day: true, times: [] };
+		const edited = { pattern: { ...allDay, times: undefined, duration: undefined }, from: '2099-06-01' };
 
 		mockEditor( {
-			saved: { pattern: weekly, showable: true },
+			saved: { pattern: allDay, showable: true },
 			edited,
 			status: 'publish',
 			json: past,
@@ -386,7 +448,7 @@ describe( 'RepeatSchedule component', () => {
 		render( <RepeatSchedule /> );
 
 		expect( screen.getByLabelText( 'Time from then on' ) ).toHaveValue( '' );
-		expect( screen.getByLabelText( 'Length' ) ).toHaveValue( null );
+		expect( screen.getByLabelText( 'Length in minutes' ) ).toHaveValue( null );
 	} );
 
 	it( 'says when a series ended', () => {
@@ -419,6 +481,9 @@ describe( 'RepeatSchedule component', () => {
 			from: tomorrow,
 			scheduled: null,
 		} );
+		// The button goes with the change, so focus moves to a control that stays, and the result is said.
+		expect( screen.getByLabelText( 'Repeats' ) ).toHaveFocus();
+		expect( speak ).toHaveBeenCalledWith( 'Scheduled change canceled. Save the event to apply it.' );
 		unmount();
 
 		// Once cancelled, it isn't shown, and a series set not to repeat cancels with its saved pattern.
@@ -508,5 +573,80 @@ describe( 'RepeatSchedule component', () => {
 			expect( screen.getByText( unit ) ).toBeInTheDocument();
 			unmount();
 		} );
+	} );
+
+	it( 'shows and keeps the series\' own end while a change is scheduled', () => {
+		const scheduled = { ...weekly, weekdays: [ 'TH' ], starts_on: '2099-02-05', ends_on: null };
+		const current = { ...weekly, ends_on: '2099-02-04' };
+
+		mockEditor( { saved: { pattern: current, scheduled, showable: true }, status: 'publish', json: past } );
+		const { unmount } = render( <RepeatSchedule /> );
+
+		// The current rule's end is only where the change starts, so the series never ends.
+		expect( screen.getByText( 'Never' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+
+		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
+		expect( lastSaved().pattern.ends_on ).toBeNull();
+		unmount();
+
+		// A scheduled change that ends gives its end back, and an end of the current rule's own stays.
+		mockEditor( {
+			saved: { pattern: current, scheduled: { ...scheduled, ends_on: '2099-06-01' }, showable: true },
+			status: 'publish',
+			json: past,
+		} );
+		const { unmount: unmountEnding } = render( <RepeatSchedule /> );
+
+		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
+		expect( lastSaved().pattern.ends_on ).toBe( '2099-06-01' );
+		unmountEnding();
+
+		mockEditor( {
+			saved: { pattern: { ...weekly, ends_on: '2099-01-20' }, scheduled, showable: true },
+			status: 'publish',
+			json: past,
+		} );
+		render( <RepeatSchedule /> );
+
+		expect( screen.getByText( 'On a date' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+	} );
+
+	it( 'gives a started event\'s new pattern the event\'s own weekday', () => {
+		// January 7, 2020 is a Tuesday.
+		mockEditor( {
+			saved: { pattern: null, showable: true },
+			status: 'publish',
+			json: past,
+			start: '2020-01-07 19:00:00',
+		} );
+		render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'WEEKLY' } } );
+		expect( lastSaved().pattern.weekdays ).toEqual( [ 'TU' ] );
+		expect( lastSaved().from ).toBe( tomorrow );
+	} );
+
+	it( 'keeps a started change\'s time and length through a new frequency', () => {
+		const edited = { pattern: { ...weekly, times: [ '20:00' ], duration: 60 }, from: tomorrow };
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
+		render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
+		expect( lastSaved().pattern ).toEqual(
+			expect.objectContaining( { frequency: 'DAILY', times: [ '20:00' ], duration: 60 } ),
+		);
+	} );
+
+	it( 'leaves a started series alone when its current dates and first date differ on all day', () => {
+		mockEditor( {
+			saved: { pattern: { ...weekly, is_all_day: true, times: [] }, showable: true },
+			status: 'publish',
+			json: past,
+		} );
+		render( <RepeatSchedule /> );
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'differ on all day' );
+		expect( screen.queryByLabelText( 'Repeats' ) ).not.toBeInTheDocument();
 	} );
 } );

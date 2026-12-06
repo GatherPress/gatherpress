@@ -71,7 +71,7 @@ final class Repeat_Planner {
 
 		if ( is_array( $pattern ) ) {
 			$pattern          = array_merge( $pattern, array( 'week_start' => $this->week_start( $post_id ) ) );
-			$value['pattern'] = $pattern;
+			$value['pattern'] = $this->restored_end( $post_id, $pattern, $value );
 		}
 
 		$dates ??= array();
@@ -88,6 +88,33 @@ final class Repeat_Planner {
 		$rules = $post_id ? ( new Event( $post_id ) )->rules()->all() : array();
 
 		return is_wp_error( $plan ) ? $plan : $plan + array( 'rules' => $this->rows_of( $rules ) );
+	}
+
+	/**
+	 * A pattern whose end only marked where a scheduled change the request removes began, given that change's end.
+	 *
+	 * While a change is scheduled, the current rule ends the day before it.
+	 * Cancelling the change gives the series back the end it had, not that
+	 * day, so a series without an end keeps going.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event's post ID, or 0.
+	 * @param array<string, mixed> $pattern The pattern.
+	 * @param array<string, mixed> $value   The field's value.
+	 *
+	 * @return array<string, mixed> The pattern.
+	 */
+	protected function restored_end( int $post_id, array $pattern, array $value ): array {
+		$dropping = array_key_exists( 'scheduled', $value ) && null === $value['scheduled'];
+		$pending  = $dropping && $post_id ? ( $this->grouped( new Event( $post_id ) )['live'][1] ?? null ) : null;
+		$day      = $pending?->starts_on->modify( '-1 day' )->format( Rule::DATE_FORMAT );
+
+		if ( null !== $day && ( $pattern['ends_on'] ?? null ) === $day ) {
+			$pattern['ends_on'] = $pending->ends_on?->format( Rule::DATE_FORMAT );
+		}
+
+		return $pattern;
 	}
 
 	/**
@@ -215,7 +242,15 @@ final class Repeat_Planner {
 		if ( null !== $pattern ) {
 			// The event's own dates give the time and length; those in the pattern are only for a change.
 			$pattern = array_diff_key( $pattern, array_flip( array( 'times', 'duration' ) ) );
-			$row     = $this->valid_row( $this->row( $pattern, $dates, $dates['start']->format( Rule::DATE_FORMAT ) ) );
+			$saved   = $post_id ? ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] : '';
+
+			// A day the pattern took from the first date moves with it.
+			if ( '' !== $saved ) {
+				$before  = new DateTimeImmutable( $saved, $dates['start']->getTimezone() );
+				$pattern = Repeat_Pattern::follow_start( $pattern, $before, $dates['start'] );
+			}
+
+			$row = $this->valid_row( $this->row( $pattern, $dates, $dates['start']->format( Rule::DATE_FORMAT ) ) );
 
 			if ( is_wp_error( $row ) ) {
 				return $row;
@@ -648,10 +683,15 @@ final class Repeat_Planner {
 	 * @return array<string, mixed>|WP_Error The canonical row, without a change ID, or the error.
 	 */
 	protected function valid_row( array $row ): array|WP_Error {
-		$rule = Rule::from_meta( $row );
+		$rule  = Rule::from_meta( $row );
+		$early = null !== ( $row['ends_on'] ?? null ) && (string) $row['ends_on'] < (string) $row['starts_on'];
 
 		if ( null === $rule ) {
-			return $this->error( __( 'The repeating schedule is not valid.', 'gatherpress' ) );
+			return $this->error(
+				$early
+					? __( 'The end date is before the first date. Choose a later end date.', 'gatherpress' )
+					: __( 'The repeating schedule is not valid.', 'gatherpress' )
+			);
 		}
 
 		return $this->without_change_id( $rule->to_meta() );

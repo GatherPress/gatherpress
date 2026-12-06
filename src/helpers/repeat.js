@@ -298,7 +298,33 @@ export function intervalLabel( frequency ) {
  * @return {string} The formatted date.
  */
 export function formatDate( date ) {
-	return dateI18n( getSettings().formats.date, date );
+	// A rule date is a calendar day: read and format it in UTC, so no timezone moves it.
+	return dateI18n( getSettings().formats.date, `${ date }T00:00:00Z`, true );
+}
+
+/**
+ * A pattern with the series' own end while a scheduled change follows it.
+ *
+ * A scheduled change ends the current rule the day before it starts. That
+ * end belongs to the change, not the series, so the editor shows and saves
+ * the scheduled change's end instead, and canceling the change keeps the
+ * series going as it did before.
+ *
+ * @since TBD
+ *
+ * @param {Object|null} pattern   The current pattern.
+ * @param {Object|null} scheduled The scheduled change, if any.
+ *
+ * @return {Object|null} The pattern.
+ */
+export function withSeriesEnd( pattern, scheduled ) {
+	const dayBefore = scheduled
+		? moment.utc( scheduled.starts_on ).subtract( 1, 'day' ).format( 'YYYY-MM-DD' )
+		: null;
+
+	return pattern && dayBefore && pattern.ends_on === dayBefore
+		? { ...pattern, ends_on: scheduled.ends_on ?? null }
+		: pattern;
 }
 
 /**

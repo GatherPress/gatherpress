@@ -63,6 +63,7 @@ describe( 'Duration', () => {
 		const select = screen.getByLabelText( 'Duration' );
 
 		expect( select ).toBeEnabled();
+		expect( select ).not.toHaveAccessibleDescription();
 
 		fireEvent.change( select, { target: { value: '2' } } );
 
@@ -87,5 +88,6 @@ describe( 'Duration', () => {
 		const select = screen.getByLabelText( 'Duration' );
 
 		expect( select ).toBeDisabled();
+		expect( select ).toHaveAccessibleDescription( /The first date has passed/ );
 	} );
 } );

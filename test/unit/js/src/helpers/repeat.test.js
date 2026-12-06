@@ -32,6 +32,7 @@ import {
 	useIsStartedSeries,
 	weekdayName,
 	weekdayOf,
+	withSeriesEnd,
 } from '@src/helpers/repeat';
 
 // A Proxy replaces only useSelect, since the datetime helpers need the real store.
@@ -183,6 +184,20 @@ describe( 'repeat helpers', () => {
 		cases.forEach( ( [ pattern, sentence ] ) => expect( summarize( pattern ) ).toBe( sentence ) );
 		expect( summarize( { frequency: 'YEARLY', ends_on: '2030-12-11' } ) ).toMatch( /^Every year, until .+\.$/ );
 		expect( formatDate( '2030-12-11' ) ).toContain( '2030' );
+	} );
+
+	it( 'formats a rule date as its calendar day, whatever the browser\'s timezone', () => {
+		expect( formatDate( '2027-03-01' ) ).toBe( 'March 1, 2027' );
+	} );
+
+	it( 'gives a pattern the series\' own end while a change follows it', () => {
+		const scheduled = { starts_on: '2099-02-05', ends_on: '2099-06-01' };
+
+		expect( withSeriesEnd( { ends_on: '2099-02-04' }, scheduled ) ).toEqual( { ends_on: '2099-06-01' } );
+		expect( withSeriesEnd( { ends_on: '2099-02-04' }, { starts_on: '2099-02-05' } ) ).toEqual( { ends_on: null } );
+		expect( withSeriesEnd( { ends_on: '2099-01-20' }, scheduled ) ).toEqual( { ends_on: '2099-01-20' } );
+		expect( withSeriesEnd( { ends_on: '2099-02-04' }, null ) ).toEqual( { ends_on: '2099-02-04' } );
+		expect( withSeriesEnd( null, scheduled ) ).toBeNull();
 	} );
 
 	it( 'joins a list for a sentence', () => {

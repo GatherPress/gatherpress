@@ -11,6 +11,8 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+
 /**
  * Class Repeat_Pattern.
  *
@@ -71,5 +73,76 @@ final class Repeat_Pattern {
 			'MONTHLY' => ! empty( $pattern['month_day'] ) || ! empty( $pattern['ordinal_weekday'] ),
 			default   => true,
 		};
+	}
+
+	/**
+	 * A pattern whose day is still the one its first date gives, moved to a new first date.
+	 *
+	 * A weekly pattern on its first date's weekday, or a monthly one on its
+	 * first date's day or nth weekday, follows a moved first date. A day the
+	 * author picked apart from the first date's stays.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $pattern The pattern.
+	 * @param DateTimeImmutable    $before  The first date it was given for.
+	 * @param DateTimeImmutable    $after   The new first date.
+	 *
+	 * @return array<string, mixed> The pattern, its day moved where it was the first date's.
+	 */
+	public static function follow_start( array $pattern, DateTimeImmutable $before, DateTimeImmutable $after ): array {
+		$ordinal = $pattern['ordinal_weekday'] ?? null;
+
+		if ( array( self::weekday( $before ) ) === ( $pattern['weekdays'] ?? null ) ) {
+			$pattern['weekdays'] = array( self::weekday( $after ) );
+		}
+
+		if ( (int) $before->format( 'j' ) === (int) ( $pattern['month_day'] ?? 0 ) ) {
+			$pattern['month_day'] = (int) $after->format( 'j' );
+		}
+
+		if ( is_array( $ordinal ) && in_array( $ordinal, self::ordinals( $before ), true ) ) {
+			// The same way of counting: the last weekday stays the last where the new date is the last.
+			$counts                     = self::ordinals( $after );
+			$pattern['ordinal_weekday'] = -1 === $ordinal[0] && isset( $counts[1] ) ? $counts[1] : $counts[0];
+		}
+
+		return $pattern;
+	}
+
+	/**
+	 * A date's weekday code.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $date The date.
+	 *
+	 * @return string `MO` to `SU`.
+	 */
+	protected static function weekday( DateTimeImmutable $date ): string {
+		return strtoupper( substr( $date->format( 'D' ), 0, 2 ) );
+	}
+
+	/**
+	 * The `ordinal_weekday` values a date is: its nth weekday of the month, and the last one if it is.
+	 *
+	 * A fifth weekday is only ever the last, so it counts as `-1`.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $date The date.
+	 *
+	 * @return array<int, array{0: int, 1: string}> The values.
+	 */
+	protected static function ordinals( DateTimeImmutable $date ): array {
+		$weekday = self::weekday( $date );
+		$nth     = intdiv( (int) $date->format( 'j' ) - 1, 7 ) + 1;
+		$values  = 5 === $nth ? array() : array( array( $nth, $weekday ) );
+
+		if ( (int) $date->format( 'j' ) + 7 > (int) $date->format( 't' ) ) {
+			$values[] = array( -1, $weekday );
+		}
+
+		return $values;
 	}
 }
