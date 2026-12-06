@@ -2124,6 +2124,47 @@ class Test_Repeat_Field extends Base {
 		$result = Utility::invoke_hidden_method( Repeat_Field::get_instance(), 'apply', array( $cached, $plan ) );
 
 		$this->assertSame( 'gatherpress_repeat_changed', $result->get_error_code(), 'Read past the meta cache.' );
+
+		// Called directly too, since the lock runs it from a closure that coverage doesn't trace.
+		$direct = Utility::invoke_hidden_method(
+			Repeat_Field::get_instance(),
+			'write_plan',
+			array( ( new Event( $cached ) )->rules(), $plan )
+		);
+
+		$this->assertSame( 'gatherpress_repeat_changed', $direct->get_error_code() );
+	}
+
+	/**
+	 * A plan that writes nothing needs no write checks, and rows the writer would refuse are refused before saving.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::writable
+	 * @covers \GatherPress\Core\Event\Rules::refusal_for
+	 *
+	 * @return void
+	 */
+	public function test_writable_edges(): void {
+		$post_id = $this->started_series( 14 );
+		$none    = array( 'action' => 'none' );
+
+		$this->assertSame(
+			$none,
+			Utility::invoke_hidden_method(
+				Repeat_Field::get_instance(),
+				'writable',
+				array( new Event( $post_id ), $none )
+			)
+		);
+		$this->assertInstanceOf(
+			WP_Error::class,
+			( new Event( $post_id ) )->rules()->refusal_for(
+				array( array( 'rrule' => 'NOT A RULE' ) ),
+				$this->day( 5 )
+			),
+			'Rows that aren\'t rules.'
+		);
 	}
 
 	/**

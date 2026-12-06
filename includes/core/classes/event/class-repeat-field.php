@@ -541,9 +541,8 @@ final class Repeat_Field {
 		}
 
 		// A yearly change keeps the series' anniversary, its saved first date, whatever start the request sends.
-		$dates['anchor'] = '' === $saved
-			? $dates['start']
-			: new DateTimeImmutable( $saved, $this->event_timezone( $event ) );
+		$zone            = $this->event_timezone( $event );
+		$dates['anchor'] = '' === $saved ? $dates['start'] : new DateTimeImmutable( $saved, $zone );
 
 		$plan = null === $value['pattern']
 			? array(
