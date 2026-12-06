@@ -20,6 +20,7 @@ use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Utility;
 use GatherPress\Core\Venue\Setup;
 use GatherPress\Core\Venue;
 use WP_Post;
@@ -73,10 +74,10 @@ final class Query {
 	/**
 	 * Query var that turns the date index on or off for one query.
 	 *
-	 * True lists a repeating event once per date, false once per event. Left
-	 * unset, front-end lists use the index, and the admin, REST, feeds and
-	 * single pages don't. A query for IDs never does, since duplicate IDs
-	 * carry no dates.
+	 * True lists a repeating event once per date, false once per event, and
+	 * `1`, `'1'`, `0` or `'0'` do the same. Left unset, front-end lists use
+	 * the index, and the admin, REST, feeds and single pages don't. A query
+	 * for IDs never does, since duplicate IDs carry no dates.
 	 *
 	 * @since TBD
 	 * @var string
@@ -656,12 +657,7 @@ final class Query {
 
 		$table = Event::table();
 
-		/**
-		 * Escaped events table name.
-		 *
-		 * @var string $events_table esc_sql() only returns an array when it is handed one.
-		 */
-		$events_table = esc_sql( $table );
+		$events_table = self::events_table();
 
 		/**
 		 * Escaped posts table name.
@@ -747,26 +743,20 @@ final class Query {
 	 * @return array<string, string> The clauses, joined on the index when the query uses it.
 	 */
 	public function join_occurrence_index( array $pieces, WP_Query $query ): array {
-		/**
-		 * Escaped events table name.
-		 *
-		 * @var string $events esc_sql() only returns an array when it is handed one.
-		 */
-		$events = esc_sql( Event::table() );
-
+		$events = self::events_table();
 		$joined = str_contains( (string) ( $pieces['join'] ?? '' ), $events );
 
 		// Asking for each date lists them even without a date filter, which is what joins the events table.
-		$asked = true === $query->get( self::OCCURRENCES_PARAM );
+		$asked = ! $joined
+			&& true === $this->requested_occurrences( $query )
+			&& $this->queries_event_post_types_only( $query );
+		$uses  = ( $joined || $asked ) && $this->uses_occurrence_index( $query );
 
-		if ( ! $joined && $asked && $this->queries_event_post_types_only( $query ) ) {
-			$pieces = $this->ensure_events_join( $pieces );
-			$joined = true;
-		}
-
-		if ( ! $joined || ! $this->uses_occurrence_index( $query ) ) {
+		if ( ! $uses ) {
 			return $pieces;
 		}
+
+		$pieces = $this->ensure_events_join( $pieces );
 
 		$join = preg_replace(
 			'/JOIN\s+`?' . preg_quote( $events, '/' ) . '`?\s+ON/',
@@ -857,32 +847,25 @@ final class Query {
 	): array {
 		global $wpdb;
 
-		$compare   = 'upcoming' === $type ? '>=' : '<';
+		$alias     = Occurrence_Index::ALIAS;
 		$aggregate = 'upcoming' === $type ? 'MIN' : 'MAX';
-		$format    = 'FROM %i AS gatherpress_dates WHERE gatherpress_dates.post_id = %i.ID'
-			. ' AND gatherpress_dates.%i ' . $compare . ' %s';
 		$matching  = $wpdb->prepare(
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $compare is one of two literals.
-			$format,
+			'FROM %i AS %i WHERE %i.post_id = %i.ID',
 			Occurrence_Index::table(),
-			$wpdb->posts,
-			$column,
-			$current
-		);
+			$alias,
+			$alias,
+			$wpdb->posts
+		) . ( 'upcoming' === $type
+			? $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current )
+			: $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ) );
 
 		$pieces['where'] .= ' AND EXISTS ( SELECT 1 ' . $matching . ' )';
 
-		/**
-		 * Escaped events table name.
-		 *
-		 * @var string $events esc_sql() only returns an array when it is handed one.
-		 */
-		$events = esc_sql( Event::table() );
-
-		if ( str_starts_with( $pieces['orderby'], $events . '.datetime_start_gmt' ) ) {
+		if ( str_starts_with( $pieces['orderby'], self::events_table() . '.datetime_start_gmt' ) ) {
 			$pieces['orderby'] = sprintf(
-				'( SELECT %1$s( gatherpress_dates.datetime_start_gmt ) %2$s ) %3$s',
+				'( SELECT %1$s( %2$s.datetime_start_gmt ) %3$s ) %4$s',
 				$aggregate,
+				$alias,
 				$matching,
 				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC'
 			);
@@ -901,23 +884,54 @@ final class Query {
 	 * @return bool True to join the date index.
 	 */
 	protected function uses_occurrence_index( WP_Query $query ): bool {
-		$requested = $query->get( self::OCCURRENCES_PARAM );
+		$requested = $this->requested_occurrences( $query );
 		$possible  = ! in_array( $query->get( 'fields' ), array( 'ids', 'id=>parent' ), true )
 			&& Occurrence_Index::get_instance()->is_ready();
 
-		if ( ! $possible || false === $requested || true === $requested ) {
-			return $possible && false !== $requested;
+		if ( ! $possible || null !== $requested ) {
+			return $possible && true === $requested;
 		}
 
 		// Every event at once, a row per date, could hold every date of every series in memory.
 		$unpaged = $query->get( 'nopaging' ) || -1 === (int) $query->get( 'posts_per_page' );
 
 		// Lists people browse use the index; editing, the API, feeds and an event's own page don't.
-		return ! $unpaged
-			&& ! is_admin()
-			&& ! ( defined( 'REST_REQUEST' ) && REST_REQUEST )
-			&& ! $query->is_feed()
-			&& ! $query->is_singular();
+		return ! $unpaged && Utility::is_page_request() && ! $query->is_singular();
+	}
+
+	/**
+	 * Whether a query asks for each date, each event, or leaves it to the request.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query.
+	 *
+	 * @return bool|null True for each date, false for each event, null when it doesn't say.
+	 */
+	private function requested_occurrences( WP_Query $query ): ?bool {
+		$requested = $query->get( self::OCCURRENCES_PARAM );
+
+		return is_scalar( $requested ) && '' !== $requested
+			? filter_var( $requested, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE )
+			: null;
+	}
+
+	/**
+	 * The events table's name, escaped.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The name.
+	 */
+	private static function events_table(): string {
+		/**
+		 * Escaped events table name.
+		 *
+		 * @var string $events esc_sql() only returns an array when it is handed one.
+		 */
+		$events = esc_sql( Event::table() );
+
+		return $events;
 	}
 
 	/**
@@ -936,12 +950,7 @@ final class Query {
 	private function ensure_events_join( array $pieces ): array {
 		global $wpdb;
 
-		/**
-		 * Escaped events table name.
-		 *
-		 * @var string $events_table esc_sql() only returns an array when it is handed one.
-		 */
-		$events_table = esc_sql( Event::table() );
+		$events_table = self::events_table();
 
 		/**
 		 * Escaped posts table name.

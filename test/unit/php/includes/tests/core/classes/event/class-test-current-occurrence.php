@@ -8,9 +8,9 @@
 
 namespace GatherPress\Tests\Core\Event;
 
-use GatherPress\Core\Event\Current_Occurrence;
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence_Index;
@@ -124,6 +124,7 @@ class Test_Current_Occurrence extends Base {
 
 		$row = $this->row( $post_id, $this->occurrence() );
 
+		// A loop row carrying its date, which `go_to()` can't produce.
 		$GLOBALS['post'] = $row; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		$this->assertSame( $this->occurrence(), $current->get( $post_id ), 'The loop row is that event.' );
@@ -411,8 +412,6 @@ class Test_Current_Occurrence extends Base {
 	 * @return void
 	 */
 	public function test_event_date_after_a_nested_loop_on_the_series_page( callable $nested ): void {
-		global $wp_query;
-
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
 
@@ -444,9 +443,7 @@ class Test_Current_Occurrence extends Base {
 		);
 
 		// As on the series' own page, where the main query's post is the series.
-		$main_post       = $wp_query->post;
-		$wp_query->post  = get_post( $post_id );
-		$GLOBALS['post'] = $wp_query->post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->go_to( get_permalink( $post_id ) );
 
 		$format = (string) get_option( 'date_format' );
 		$dates  = new WP_Query(
@@ -476,8 +473,6 @@ class Test_Current_Occurrence extends Base {
 		$this->assertStringNotContainsString( $first->format( $format ), $render, 'Not the first.' );
 
 		$this->assertFalse( $dates->have_posts() );
-
-		$wp_query->post = $main_post;
 	}
 
 	/**

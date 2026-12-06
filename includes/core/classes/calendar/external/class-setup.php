@@ -21,6 +21,7 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -782,7 +783,7 @@ final class Setup {
 			$post_id = (int) get_the_ID();
 
 			// A series is upcoming by its next date, so that is the date the feed gives, not its first.
-			$output[] = Event\Current_Occurrence::get_instance()->with(
+			$output[] = Current_Occurrence::get_instance()->with(
 				$post_id,
 				( new Event( $post_id ) )->occurrences()->primary(),
 				array( new External( $post_id ), 'get_ical_event_string' )

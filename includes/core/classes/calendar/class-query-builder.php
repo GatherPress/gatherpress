@@ -12,11 +12,12 @@ namespace GatherPress\Core\Calendar;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Utility;
 use WP_Block;
 use WP_Post;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Occurrence_Index;
 use WP_Query;
 
 /**
@@ -187,7 +188,7 @@ final class Query_Builder {
 		$query_args = build_query_vars_from_query_block( $this->block, $page );
 
 		// Set calendar query markers and range parameters.
-		$query_args[ Event\Query::EVENT_QUERY_PARAM ]  = 'all';
+		$query_args[ Query::EVENT_QUERY_PARAM ]        = 'all';
 		$query_args[ self::CALENDAR_QUERY_PARAM ]      = true;
 		$query_args[ self::CALENDAR_QUERY_VIEW_TYPE ]  = $this->date_range->view_type;
 		$query_args[ self::CALENDAR_QUERY_START_DATE ] = $this->date_range->start_date;
@@ -218,6 +219,18 @@ final class Query_Builder {
 	}
 
 	/**
+	 * Queries the IDs of the posts of the calendar.
+	 *
+	 * @since 0.37.0
+	 * @since TBD    Reads them from the entries, so a repeating event's ID appears once.
+	 *
+	 * @return list<int> Post IDs.
+	 */
+	public function get_post_ids(): array {
+		return array_values( array_unique( array_column( $this->get_entries(), 'post_id' ) ) );
+	}
+
+	/**
 	 * Queries the entries of the calendar: each post, and each date of a repeating event.
 	 *
 	 * The query joins the date index, so a repeating event comes back once
@@ -232,16 +245,18 @@ final class Query_Builder {
 		$query_args = $this->get_args();
 
 		// The calendar pages by date range, so it needs no post count.
-		$query_args['no_found_rows']                  = true;
-		$query_args[ Event\Query::OCCURRENCES_PARAM ] = true;
+		$query_args['no_found_rows']            = true;
+		$query_args[ Query::OCCURRENCES_PARAM ] = true;
 
-		// A row holds only an ID and a date, so it must not be cached as the post.
+		// The query cache keeps only each row's ID, which would drop its date.
 		$query_args['cache_results'] = false;
 
+		// After the date index is joined at 11, so its columns are there to order by.
 		add_filter( 'posts_clauses', array( $this, 'select_entries' ), 12, 2 );
-		$query   = new WP_Query( $query_args );
-		$entries = array();
+		$query = new WP_Query( $query_args );
 		remove_filter( 'posts_clauses', array( $this, 'select_entries' ), 12 );
+
+		$entries = array();
 
 		foreach ( $query->posts as $post ) {
 			if ( $post instanceof WP_Post ) {

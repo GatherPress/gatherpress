@@ -257,6 +257,7 @@ final class Calendar_Entries {
 	 * Render a single entry with its innerBlocks content.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keys the entry's directives by its date of a repeating event.
 	 *
 	 * @param int                  $post_id   Post ID.
 	 * @param WP_Block             $block     The Calendar Entries block instance.
@@ -425,7 +426,7 @@ final class Calendar_Entries {
 	 *
 	 * @return string Directives string.
 	 */
-	private function build_entry_iapi_directives( int $post_id, array $span_data = array() ): string {
+	private function build_entry_iapi_directives( int $post_id, array $span_data ): string {
 		// One date of a repeating event highlights alone, not every date of its series.
 		$key      = $span_data['occurrence']['recurrence_id'] ?? '';
 		$event_id = is_string( $key ) && '' !== $key ? $post_id . ':' . $key : $post_id;

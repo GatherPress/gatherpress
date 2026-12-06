@@ -888,7 +888,7 @@ class Test_Calendar_Entries extends Base {
 		$this->assertStringContainsString( esc_attr( '"eventId":"7:20261218T190000"' ), $keyed );
 		$this->assertStringContainsString(
 			esc_attr( '"eventId":7' ),
-			Utility::invoke_hidden_method( $instance, 'build_entry_iapi_directives', array( 7 ) ),
+			Utility::invoke_hidden_method( $instance, 'build_entry_iapi_directives', array( 7, array() ) ),
 			'A one-off event keeps its ID.'
 		);
 	}

@@ -1197,7 +1197,8 @@ class Event {
 	 * and ensures consistency in the format of datetime values.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Stores the normalized timezone and fires `gatherpress_event_datetimes_saved`.
+	 * @since TBD Stores the normalized timezone, fires `gatherpress_event_datetimes_saved`, and reads the saved
+	 *            all-day flag rather than a loop row's.
 	 *
 	 * @param array{post_id?: int, datetime_start?: string, datetime_end?: string, timezone?: string} $params {
 	 *     An array of arguments used to save event data to the custom event table.

@@ -50,6 +50,14 @@ final class Occurrence_Index {
 	const TABLE_FORMAT = '%sgatherpress_occurrence_index';
 
 	/**
+	 * Alias of the table in a subquery that asks for an event's dates.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const ALIAS = 'gatherpress_dates';
+
+	/**
 	 * Option holding the schema version a site's index was built with.
 	 *
 	 * @since TBD
@@ -901,7 +909,7 @@ final class Occurrence_Index {
 		}
 
 		$event = new Event( $post_id );
-		$end   = $this->rows_end( $event->get_datetime() );
+		$end   = $this->rows_end( $event->get_saved_datetime() );
 		$next  = $last->modify( '+1 second' );
 
 		// One read finds whether any date follows, so a series that ended isn't read a month at a time every day.

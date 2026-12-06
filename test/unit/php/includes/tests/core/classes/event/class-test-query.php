@@ -4285,6 +4285,14 @@ class Test_Query extends Base {
 		$query->set( Query::OCCURRENCES_PARAM, false );
 
 		$this->assertSame( $joined, $instance->join_occurrence_index( $joined, $query ), 'Turned off.' );
+
+		$ids = new WP_Query();
+
+		$ids->set( 'post_type', Event::POST_TYPE );
+		$ids->set( 'fields', 'ids' );
+		$ids->set( Query::OCCURRENCES_PARAM, true );
+
+		$this->assertSame( $pieces, $instance->join_occurrence_index( $pieces, $ids ), 'IDs asking for each date.' );
 	}
 
 	/**
@@ -4324,11 +4332,23 @@ class Test_Query extends Base {
 			),
 			'Unless each date is asked for.'
 		);
+		$this->assertTrue(
+			$uses(
+				array(
+					'posts_per_page'         => -1,
+					Query::OCCURRENCES_PARAM => '1',
+				)
+			),
+			"Or '1'."
+		);
+		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => '0' ) ), "'0' turns it off." );
+		$this->assertTrue( $uses( array( Query::OCCURRENCES_PARAM => 'maybe' ) ), 'Anything else leaves it on.' );
 
-		$feed = new WP_Query();
-
-		$feed->is_feed = true;
-		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'uses_occurrence_index', array( $feed ) ) );
+		// Every query while a feed is served, not just the feed's own.
+		$this->go_to( get_feed_link() );
+		$this->assertTrue( is_feed() );
+		$this->assertFalse( $uses( array() ), 'A query during a feed request lists each event once.' );
+		$this->go_to( home_url( '/' ) );
 
 		$single = new WP_Query();
 

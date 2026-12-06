@@ -12,6 +12,7 @@ namespace GatherPress\Core\Calendar;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use WP_Post;
 
 /**
@@ -102,11 +103,10 @@ final class Post_Dates {
 		$start     = $datetimes['datetime_start'] ?? '';
 		$end       = $datetimes['datetime_end'] ?? '';
 
-		$this->is_event = '' !== $start;
-		// A date's key has no time when it is all day.
+		$this->is_event   = '' !== $start;
 		$this->is_all_day = null === $occurrence
 			? $event && $event->is_all_day()
-			: 8 === strlen( $occurrence['recurrence_id'] ?? '' );
+			: Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ?? '' );
 
 		if ( ! $this->is_event ) {
 			$post  = get_post( $post_id );

@@ -233,6 +233,10 @@ final class Current_Occurrence {
 	 * @return array<string, string>|null The date, keyed by `FIELDS`, or null to read the saved dates.
 	 */
 	public function get( int $post_id ): ?array {
+		if ( isset( $this->current[ $post_id ] ) ) {
+			return $this->current[ $post_id ];
+		}
+
 		$post = $GLOBALS['post'] ?? null;
 		$row  = null;
 
@@ -246,7 +250,7 @@ final class Current_Occurrence {
 			}
 		}
 
-		return $this->current[ $post_id ] ?? ( $row ? self::from_post( $row ) : null );
+		return $row ? self::from_post( $row ) : null;
 	}
 
 	/**
@@ -297,6 +301,19 @@ final class Current_Occurrence {
 	}
 
 	/**
+	 * Whether a date key is all day, which it is when it has no time.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $key The date key, `Ymd` or `Ymd\THis`.
+	 *
+	 * @return bool True for `Ymd`.
+	 */
+	public static function is_all_day_key( string $key ): bool {
+		return 8 === strlen( $key );
+	}
+
+	/**
 	 * An event's current date in the shape `Event::get_datetime()` returns.
 	 *
 	 * @since TBD
@@ -335,6 +352,6 @@ final class Current_Occurrence {
 	public function is_all_day( ?WP_Post $post ): ?bool {
 		$occurrence = $post ? $this->get( $post->ID ) : null;
 
-		return null === $occurrence ? null : 8 === strlen( $occurrence['recurrence_id'] );
+		return null === $occurrence ? null : self::is_all_day_key( $occurrence['recurrence_id'] );
 	}
 }

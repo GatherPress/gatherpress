@@ -342,7 +342,7 @@ final class Date_Query {
 	public static function overlap_sql( string $start_column, string $opens, string $closes, bool $any_date ): string {
 		global $wpdb;
 
-		$table      = $any_date ? 'gatherpress_dates' : Event::table();
+		$table      = $any_date ? Occurrence_Index::ALIAS : Event::table();
 		$end_column = str_replace( 'datetime_start', 'datetime_end', $start_column );
 		$condition  = '';
 
@@ -359,8 +359,10 @@ final class Date_Query {
 		}
 
 		$dates = $wpdb->prepare(
-			'SELECT 1 FROM %i AS gatherpress_dates WHERE gatherpress_dates.post_id = %i.ID',
+			'SELECT 1 FROM %i AS %i WHERE %i.post_id = %i.ID',
 			Occurrence_Index::table(),
+			Occurrence_Index::ALIAS,
+			Occurrence_Index::ALIAS,
 			$wpdb->posts
 		);
 

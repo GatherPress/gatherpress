@@ -341,11 +341,12 @@ class Test_Query_Builder extends Base {
 	}
 
 	/**
-	 * A repeating event comes back once per date in the calendar's range.
+	 * A repeating event comes back once per date in the calendar's range, and its ID once.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::get_entries
+	 * @covers ::get_post_ids
 	 *
 	 * @return void
 	 */
@@ -393,6 +394,10 @@ class Test_Query_Builder extends Base {
 		}
 
 		$this->assertSame( $expect, $days, 'A daily event fills the range, one row per day, earliest first.' );
+
+		$ids = ( new Query_Builder( $block, $range ) )->get_post_ids();
+
+		$this->assertCount( 1, array_keys( $ids, $post_id, true ), 'Its ID once.' );
 	}
 
 	/**
