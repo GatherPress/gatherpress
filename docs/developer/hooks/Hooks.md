@@ -100,6 +100,10 @@
 
 - [`gatherpress_pseudo_post_metas`](gatherpress_pseudo_post_metas.md) Filters the list of data-names and their respective export- and import-callbacks.
 
+## class-occurrence-index.php
+
+- [`gatherpress_event_occurrence_index_horizon`](gatherpress_event_occurrence_index_horizon.md) Filters how many months ahead repeating events are indexed for queries.
+
 ## class-occurrences.php
 
 - [`gatherpress_event_occurrence_by_key`](gatherpress_event_occurrence_by_key.md) Lets repeat rules supply the occurrence for a key.
