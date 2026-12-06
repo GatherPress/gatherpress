@@ -2136,6 +2136,68 @@ class Test_Repeat_Field extends Base {
 	}
 
 	/**
+	 * Each action of a plan is written, called directly since the rules lock runs it from a closure.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write_plan
+	 *
+	 * @return void
+	 */
+	public function test_write_plan_actions(): void {
+		$instance = Repeat_Field::get_instance();
+		$started  = $this->started_series( 14 );
+		$rules    = ( new Event( $started ) )->rules();
+
+		$this->assertTrue(
+			Utility::invoke_hidden_method(
+				$instance,
+				'write_plan',
+				array(
+					$rules,
+					array(
+						'action' => 'change',
+						'from'   => $this->day( 10 ),
+						'rows'   => array( $this->rule_row( $this->day( 10 ), array( 'rrule' => 'FREQ=DAILY' ) ) ),
+					),
+				)
+			)
+		);
+		$this->assertContains( $this->day( 10 ) . ' open FREQ=DAILY 19:00', $this->rules( $started ) );
+		$this->assertTrue(
+			Utility::invoke_hidden_method(
+				$instance,
+				'write_plan',
+				array(
+					( new Event( $started ) )->rules(),
+					array(
+						'action' => 'stop',
+						'from'   => $this->day( 5 ),
+					),
+				)
+			)
+		);
+		$this->assertCount( 1, $this->rules( $started ), 'Stopped before the change, only the history is left.' );
+
+		$draft = $this->event();
+
+		$this->assertTrue(
+			Utility::invoke_hidden_method(
+				$instance,
+				'write_plan',
+				array(
+					( new Event( $draft ) )->rules(),
+					array(
+						'action' => 'replace',
+						'rows'   => array( $this->rule_row( $this->day( 7 ) ) ),
+					),
+				)
+			)
+		);
+		$this->assertCount( 1, $this->rules( $draft ) );
+	}
+
+	/**
 	 * A plan that writes nothing needs no write checks, and rows the writer would refuse are refused before saving.
 	 *
 	 * @since TBD
