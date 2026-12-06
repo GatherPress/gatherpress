@@ -212,7 +212,7 @@ class Test_Event_Query extends Base {
 		// Create mock WP_REST_Request.
 		$request = $this->createMock( \WP_REST_Request::class );
 
-		// Event post type reads six event-only params plus the two
+		// Event post type reads seven event-only params plus the two
 		// shadow-source context params, which the REST branch forwards for
 		// event post types too (the editor preview needs them there).
 		$param_map = array(
@@ -220,13 +220,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'past' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 0 ), // Integer 0 - the critical test case.
+			array( 'gatherpress_occurrences', null ),
 			array( 'orderby', 'datetime' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -296,6 +297,7 @@ class Test_Event_Query extends Base {
 		$this->assertArrayHasKey( 'include_unfinished', $result );
 		$this->assertSame( 'integer', $result['include_unfinished']['type'] );
 		$this->assertSame( array( 0, 1 ), $result['include_unfinished']['enum'] );
+		$this->assertSame( array( 0, 1 ), $result['gatherpress_occurrences']['enum'] );
 
 		// Verify gatherpress_event_query parameter is registered.
 		$this->assertArrayHasKey( 'gatherpress_event_query', $result );
@@ -713,6 +715,14 @@ class Test_Event_Query extends Base {
 		$this->assertSame( 1, $result['include_unfinished'] );
 		$this->assertSame( array( 'datetime' ), $result['orderby'] );
 		$this->assertSame( 'ASC', $result['order'] );
+		$this->assertFalse( $result['gatherpress_occurrences'], 'Each event once, as blocks saved before the option.' );
+
+		$block->context['query']['gatherpress_occurrences'] = 1;
+
+		$this->assertTrue(
+			$instance->query_loop_block_query_vars( $query, $block )['gatherpress_occurrences'],
+			'Each date, when the block asks.'
+		);
 	}
 
 	/**
@@ -911,13 +921,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', 456 ),
 			array( 'include_unfinished', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'orderby', 'datetime' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -959,13 +970,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'past' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 1 ),
+			array( 'gatherpress_occurrences', 1 ),
 			array( 'orderby', 'date' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -991,6 +1003,7 @@ class Test_Event_Query extends Base {
 			'Should not have post__not_in when exclude_current is null.'
 		);
 		$this->assertSame( 1, $result['include_unfinished'] );
+		$this->assertTrue( $result['gatherpress_occurrences'], 'The preview lists each date when the block asks.' );
 	}
 
 	/**
@@ -1011,13 +1024,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', null ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1035,6 +1049,7 @@ class Test_Event_Query extends Base {
 		$this->assertSame( Event::POST_TYPE, $result['post_type'] );
 		$this->assertArrayNotHasKey( 'gatherpress_event_query', $result );
 		$this->assertArrayNotHasKey( 'include_unfinished', $result );
+		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result, 'Unset, the REST default of once each.' );
 		$this->assertArrayNotHasKey( 'orderby', $result );
 	}
 
@@ -1100,6 +1115,7 @@ class Test_Event_Query extends Base {
 
 		$this->assertSame( 'upcoming', $result['gatherpress_event_query'], 'Should pass through event query type.' );
 		$this->assertSame( 1, $result['include_unfinished'], 'Should pass through include_unfinished.' );
+		$this->assertFalse( $result['gatherpress_occurrences'], 'Each event once, unless the block asks.' );
 		$this->assertSame( array( 'datetime' ), $result['orderby'], 'Should pass through orderBy as array.' );
 		$this->assertSame( 'ASC', $result['order'], 'Should uppercase the order direction.' );
 		$this->assertSame( 10, $result['posts_per_page'], 'Should preserve original query args.' );
@@ -1121,11 +1137,14 @@ class Test_Event_Query extends Base {
 			'postType'                => 'gatherpress_event',
 			'gatherpress_event_query' => 'past',
 			'include_unfinished'      => 0,
+			'gatherpress_occurrences' => 1,
 			'orderBy'                 => 'datetime',
 			'order'                   => 'desc',
 		);
 
 		$result = $instance->aql_query_vars( $query_args, $block_query, false );
+
+		$this->assertTrue( $result['gatherpress_occurrences'], 'Should pass through the each-date choice.' );
 
 		$this->assertSame( 'past', $result['gatherpress_event_query'], 'Should pass through past event query type.' );
 		$this->assertSame( 0, $result['include_unfinished'], 'Should preserve integer 0 value.' );
@@ -1197,13 +1216,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', '' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'orderby', '' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1267,13 +1287,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1318,13 +1339,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),
 			array( 'gatherpress_shadow_source_post_type', 'production' ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1683,13 +1705,14 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', null ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),
 			array( 'gatherpress_shadow_source_post_type', 'production' ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 

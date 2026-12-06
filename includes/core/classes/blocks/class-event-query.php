@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
@@ -493,6 +494,9 @@ final class Event_Query {
 			$query_args['include_unfinished'] = $block_query['include_unfinished'];
 		}
 
+		// One row per event unless the block asks for each date, as blocks saved before the option did.
+		$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+
 		// The date range filters on the event date, which this method only
 		// handles for event-supporting loops.
 		$date_query = $this->get_date_query( $block_query );
@@ -617,6 +621,12 @@ final class Event_Query {
 			$custom_args['include_unfinished'] = $include_unfinished;
 		}
 
+		// The editor preview lists each date only when the block asks, as the front end does.
+		$occurrences = $request->get_param( Query::OCCURRENCES_PARAM );
+		if ( null !== $occurrences ) {
+			$custom_args[ Query::OCCURRENCES_PARAM ] = (bool) $occurrences;
+		}
+
 		$custom_args['orderby'] = $request->get_param( 'orderby' );
 
 		$shadow_filter = $request->get_param( 'shadow_filter' );
@@ -691,6 +701,12 @@ final class Event_Query {
 
 		$query_params['include_unfinished'] = array(
 			'description' => __( 'Whether to include events that have started but not finished', 'gatherpress' ),
+			'type'        => 'integer',
+			'enum'        => array( 0, 1 ),
+		);
+
+		$query_params[ Query::OCCURRENCES_PARAM ] = array(
+			'description' => __( 'Whether to list a repeating event once per date', 'gatherpress' ),
 			'type'        => 'integer',
 			'enum'        => array( 0, 1 ),
 		);
@@ -786,6 +802,9 @@ final class Event_Query {
 			if ( isset( $block_query['include_unfinished'] ) ) {
 				$query_args['include_unfinished'] = $block_query['include_unfinished'];
 			}
+
+			// One row per event unless the block asks for each date, as on an Event Query block.
+			$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
 
 			// Pass through GatherPress-specific ordering.
 			if ( ! empty( $block_query['orderBy'] ) ) {

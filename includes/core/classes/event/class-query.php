@@ -771,14 +771,8 @@ final class Query {
 			return $pieces;
 		}
 
-		$pieces['join'] = (string) $join;
-		$columns        = array();
-
-		foreach ( Current_Occurrence::FIELDS as $field ) {
-			$columns[] = sprintf( '%1$s.%2$s AS %3$s%2$s', $events, $field, Current_Occurrence::PROPERTY_PREFIX );
-		}
-
-		$pieces['fields'] = (string) ( $pieces['fields'] ?? '' ) . ', ' . implode( ', ', $columns );
+		$pieces['join']   = (string) $join;
+		$pieces['fields'] = (string) ( $pieces['fields'] ?? '' ) . ', ' . self::occurrence_columns( $events );
 		$groupby          = (string) ( $pieces['groupby'] ?? '' );
 
 		if ( '' !== trim( $groupby ) ) {
@@ -825,8 +819,10 @@ final class Query {
 	 * Filter a one-row-per-event query to events with an upcoming or past date, ordered by that date.
 	 *
 	 * An event is upcoming while any of its dates is, and past once any of
-	 * them is, so a running series is in both lists. Upcoming orders by each
-	 * event's next date and past by its latest one.
+	 * them is, so a running series is in both lists. Each row joins the date
+	 * it shows, the event's next date in an upcoming list and its latest in a
+	 * past one, and the list orders by it, so the Event Date block shows that
+	 * date rather than a series' first.
 	 *
 	 * @since TBD
 	 *
@@ -847,26 +843,45 @@ final class Query {
 	): array {
 		global $wpdb;
 
-		$alias     = Occurrence_Index::ALIAS;
-		$aggregate = 'upcoming' === $type ? 'MIN' : 'MAX';
-		$matching  = $wpdb->prepare(
-			'FROM %i AS %i WHERE %i.post_id = %i.ID',
+		$alias = Occurrence_Index::ALIAS;
+		$shown = Occurrence_Index::SHOWN_ALIAS;
+
+		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past.
+		$lists = array(
+			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), 'ASC' ),
+			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), 'DESC' ),
+		);
+
+		list( $condition, $first ) = $lists[ $type ];
+
+		// The key of the event's date in the list. An event with none has no row to join.
+		$key = $wpdb->prepare(
+			'SELECT %i.recurrence_id FROM %i AS %i WHERE %i.post_id = %i.ID',
+			$alias,
 			Occurrence_Index::table(),
 			$alias,
 			$alias,
 			$wpdb->posts
-		) . ( 'upcoming' === $type
-			? $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current )
-			: $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ) );
+		) . $condition
+			. sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s LIMIT 1', $alias, $first );
 
-		$pieces['where'] .= ' AND EXISTS ( SELECT 1 ' . $matching . ' )';
+		$pieces['join']  .= $wpdb->prepare(
+			' JOIN %i AS %i ON %i.post_id = %i.ID AND %i.recurrence_id = ',
+			Occurrence_Index::table(),
+			$shown,
+			$shown,
+			$wpdb->posts,
+			$shown
+		) . '( ' . $key . ' )';
+		$pieces['fields'] = implode(
+			', ',
+			array_filter( array( $pieces['fields'], self::occurrence_columns( $shown ) ) )
+		);
 
 		if ( str_starts_with( $pieces['orderby'], self::events_table() . '.datetime_start_gmt' ) ) {
 			$pieces['orderby'] = sprintf(
-				'( SELECT %1$s( %2$s.datetime_start_gmt ) %3$s ) %4$s',
-				$aggregate,
-				$alias,
-				$matching,
+				'%1$s.datetime_start_gmt %2$s',
+				$shown,
 				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC'
 			);
 		}
@@ -914,6 +929,30 @@ final class Query {
 		return is_scalar( $requested ) && '' !== $requested
 			? filter_var( $requested, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE )
 			: null;
+	}
+
+	/**
+	 * The select list of a date's fields from a table of dates, named as `Current_Occurrence` reads them.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $table The table or alias holding the date.
+	 *
+	 * @return string The columns.
+	 */
+	private static function occurrence_columns( string $table ): string {
+		return implode(
+			', ',
+			array_map(
+				static fn( string $field ): string => sprintf(
+					'%1$s.%2$s AS %3$s%2$s',
+					$table,
+					$field,
+					Current_Occurrence::PROPERTY_PREFIX
+				),
+				Current_Occurrence::FIELDS
+			)
+		);
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+The Event Query block has a List Each Date option to show a repeating event once for each date. Left off, as for blocks made before it, a repeating event shows once, on its next date in an upcoming list or its latest in a past one, and the editor preview matches the page.

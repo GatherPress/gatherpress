@@ -369,6 +369,21 @@ describe( 'EventQueryControlsPanel query cleanup (#1756)', () => {
 		},
 	);
 
+	it( 'strips the each-date choice on its own when switching to a non-event post type', () => {
+		usePostTypeSupports.mockReturnValue( false );
+
+		render(
+			<EventQueryControlsPanel
+				clientId="abc"
+				attributes={ {
+					query: { postType: 'post', gatherpress_occurrences: 1 },
+				} }
+			/>,
+		);
+
+		expect( lastQueryUpdate() ).toEqual( { postType: 'post' } );
+	} );
+
 	it( 'does not touch the query when no event-only vars are present', () => {
 		usePostTypeSupports.mockReturnValue( false );
 
