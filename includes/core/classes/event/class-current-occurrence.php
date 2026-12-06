@@ -160,12 +160,14 @@ final class Current_Occurrence {
 	 *
 	 * For something that renders an event inside something else that may
 	 * have set its date, such as a calendar inside an entry template: put the
-	 * returned date back afterwards with another call.
+	 * returned date back afterwards with another call. An empty array sets
+	 * the saved dates, even while a loop over the event's dates is running.
 	 *
 	 * @since TBD
 	 *
 	 * @param int                        $post_id    The event's post ID.
-	 * @param array<string, string>|null $occurrence The date, keyed by `FIELDS`, or null to clear it.
+	 * @param array<string, string>|null $occurrence The date, keyed by `FIELDS`, an empty array for the saved
+	 *                                               dates, or null to clear it.
 	 *
 	 * @return array<string, string>|null The date set before, or null if none was.
 	 */
@@ -233,8 +235,9 @@ final class Current_Occurrence {
 	 * @return array<string, string>|null The date, keyed by `FIELDS`, or null to read the saved dates.
 	 */
 	public function get( int $post_id ): ?array {
-		if ( isset( $this->current[ $post_id ] ) ) {
-			return $this->current[ $post_id ];
+		// An empty date set directly is the saved dates, so no loop row shows through.
+		if ( array_key_exists( $post_id, $this->current ) ) {
+			return array() === $this->current[ $post_id ] ? null : $this->current[ $post_id ];
 		}
 
 		$post = $GLOBALS['post'] ?? null;

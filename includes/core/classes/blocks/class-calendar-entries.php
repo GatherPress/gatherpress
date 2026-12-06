@@ -317,8 +317,8 @@ final class Calendar_Entries {
 		setup_postdata( $post );
 
 		// The entry's blocks show its date of a repeating event, or else the saved dates, even inside
-		// an entry of the same event with a date of its own.
-		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : null;
+		// an entry or a loop row of the same event with a date of its own.
+		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : array();
 		$occurrences = Current_Occurrence::get_instance();
 		$previous    = $occurrences->replace( $post->ID, $occurrence );
 

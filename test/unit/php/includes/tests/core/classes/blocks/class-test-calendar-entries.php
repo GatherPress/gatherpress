@@ -873,6 +873,17 @@ class Test_Calendar_Entries extends Base {
 				$inside = $occurrence->get( $id );
 			};
 
+			// A loop over the event's dates is running too, on another date.
+			$loop = new \WP_Query();
+			$row  = get_post( $post_id );
+
+			foreach ( $inner as $field => $value ) {
+				$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			$loop->post = $row;
+			$occurrence->track_row( $row, $loop );
+
 			add_action( 'gatherpress_calendar_entry_render', $saved );
 			$this->render_entries(
 				'<!-- wp:post-title /-->',
@@ -885,7 +896,9 @@ class Test_Calendar_Entries extends Base {
 			);
 			remove_action( 'gatherpress_calendar_entry_render', $saved );
 
-			$this->assertNull( $inside, 'An entry without a date shows the saved dates, not the outer date.' );
+			$occurrence->untrack( $loop );
+
+			$this->assertNull( $inside, 'An entry without a date shows the saved dates, not the outer date or row.' );
 			$this->assertSame( $outer, $occurrence->get( $post_id ), 'Then the outer date is back.' );
 			$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date before.' );
 			$this->assertNull( $occurrence->replace( $post_id, null ) );

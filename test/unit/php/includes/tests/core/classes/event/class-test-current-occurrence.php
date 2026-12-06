@@ -256,6 +256,8 @@ class Test_Current_Occurrence extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::track_row
+	 * @covers ::replace
+	 * @covers ::get
 	 * @covers ::untrack
 	 * @covers ::get
 	 *
@@ -318,6 +320,12 @@ class Test_Current_Occurrence extends Base {
 		$current->track_row( $row, $query );
 
 		$this->assertSame( $this->occurrence(), $current->get( $post_id ) );
+
+		$previous = $current->replace( $post_id, array() );
+
+		$this->assertNull( $current->get( $post_id ), 'The saved dates, set directly, hide the running row.' );
+		$this->assertSame( array(), $current->replace( $post_id, $previous ), 'Replacing returns the saved state.' );
+		$this->assertSame( $this->occurrence(), $current->get( $post_id ), 'Then the row is back.' );
 
 		$current->track_row( get_post( $this->factory()->post->create() ), $query );
 
@@ -384,6 +392,23 @@ class Test_Current_Occurrence extends Base {
 		$current->with( $post_id, $occurrence, static fn() => null );
 
 		$this->assertNull( $current->get( $post_id ), 'With none set before, none is left.' );
+
+		$thrown = null;
+
+		try {
+			$current->with(
+				$post_id,
+				$occurrence,
+				static function (): void {
+					throw new RuntimeException( 'Failed.' );
+				}
+			);
+		} catch ( RuntimeException $exception ) {
+			$thrown = $exception;
+		}
+
+		$this->assertInstanceOf( RuntimeException::class, $thrown );
+		$this->assertNull( $current->get( $post_id ), 'Nor after a callback that throws.' );
 	}
 
 	/**
