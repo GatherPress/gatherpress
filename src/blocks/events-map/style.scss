@@ -1,0 +1,15 @@
+.gatherpress-events-map {
+	// Contain Leaflet's z-index values.
+	isolation: isolate;
+
+	&__map {
+		position: relative;
+		width: 100%;
+		max-width: 100%;
+		overflow: hidden;
+	}
+
+	&__list {
+		margin-top: 1rem;
+	}
+}
