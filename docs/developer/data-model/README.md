@@ -162,9 +162,11 @@ Its state lives in four options: `gatherpress_occurrence_index_schema` (the sche
 
 ### Queries list each date
 
-Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, Query Loops of upcoming or past events, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
+Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
 
 A query joins the events table when it lists upcoming or past events or filters by event dates. An event query without either, such as a Query Loop listing every event, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
+
+An Event Query block lists each event once unless its **List Each Date** option is on, which saves `gatherpress_occurrences` as `1` in the block's `query` attribute. A block without the setting, including one saved before the option existed, sets `gatherpress_occurrences` to false. The editor preview sends the same value through REST, so it lists what the page does.
 
 The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date and loads each post once. An event calendar that reads the date index lists its entries earliest first, so a view past the limit loses its last dates. Any other calendar, including an event calendar before the index is built, keeps its Query block's order.
 
@@ -175,7 +177,7 @@ These stay one row per event:
 - Queries for every event at once (`posts_per_page => -1` or `nopaging`), since a row per date of every series can run out of memory.
 - Any query that sets `gatherpress_occurrences` to false (or `0`). Setting it to true (or `1`) turns the index on where it would otherwise be off, including for a query of every event.
 
-A one-row-per-event list still reads its upcoming or past filter, its month filter and its date window from the index, since the events table holds only a series' first date: an event is upcoming while any of its dates is, and past once any of them is, so a running series appears in both, and it is in a month or window when any of its dates overlaps it. Upcoming orders by each event's next date and past by its latest. The admin's Upcoming and Past counts match.
+A one-row-per-event list still reads its upcoming or past filter, its month filter and its date window from the index, since the events table holds only a series' first date: an event is upcoming while any of its dates is, and past once any of them is, so a running series appears in both, and it is in a month or window when any of its dates overlaps it. Upcoming orders by each event's next date and past by its latest, and each row carries that date as its `gatherpress_occurrence_*` properties, so the Event Date block shows the date the list is about rather than a series' first. The admin's Upcoming and Past counts match.
 
 Until a site's index is built, queries keep using `gatherpress_events`.
 

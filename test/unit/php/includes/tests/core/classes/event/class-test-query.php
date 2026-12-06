@@ -4414,6 +4414,29 @@ class Test_Query extends Base {
 	}
 
 	/**
+	 * A date's columns are selected under the names `Current_Occurrence` reads.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrence_columns
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_columns(): void {
+		$columns = Utility::invoke_hidden_method(
+			Query::get_instance(),
+			'occurrence_columns',
+			array( 'gatherpress_shown' )
+		);
+
+		$this->assertStringStartsWith(
+			'gatherpress_shown.recurrence_id AS gatherpress_occurrence_recurrence_id, ',
+			$columns
+		);
+		$this->assertCount( count( Current_Occurrence::FIELDS ), explode( ', ', $columns ) );
+	}
+
+	/**
 	 * A published weekly event that started some days ago, indexed.
 	 *
 	 * @since TBD
@@ -4458,7 +4481,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A one-row list finds a running series through the index and orders by its next or latest date.
+	 * A one-row list finds a running series through the index, orders by its next or latest date, and shows it.
 	 *
 	 * @since TBD
 	 *
@@ -4488,6 +4511,24 @@ class Test_Query extends Base {
 		$this->assertSame( array( $older, $newer ), $list( 'upcoming' ), 'Both upcoming, soonest next first.' );
 		// The newer series' latest past date is 3 days ago; the older one's, 6 days ago.
 		$this->assertSame( array( $newer, $older ), $list( 'past' ), 'Both are past too, latest past date first.' );
+
+		// Listed once, each row carries the date it shows: the next one, or the latest past one.
+		$shown = static function ( string $type ) use ( $newer ): string {
+			$rows = ( new WP_Query(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM => $type,
+					Query::OCCURRENCES_PARAM => false,
+					'post__in'               => array( $newer ),
+				)
+			) )->posts;
+
+			return Current_Occurrence::from_post( $rows[0] )['datetime_start'] ?? '';
+		};
+		$first = new \DateTimeImmutable( 'today -3 days', new \DateTimeZone( 'America/New_York' ) );
+
+		$this->assertSame( $first->modify( '+7 days' )->format( 'Y-m-d 19:00:00' ), $shown( 'upcoming' ) );
+		$this->assertSame( $first->format( 'Y-m-d 19:00:00' ), $shown( 'past' ) );
 	}
 
 	/**

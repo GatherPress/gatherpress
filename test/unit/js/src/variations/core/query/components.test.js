@@ -150,6 +150,7 @@ import { isInFSETemplate, usePostTypeLabel } from '@src/helpers/editor';
  * Internal dependencies
  */
 import {
+	EventEachDateControls,
 	EventQueryControlsSlotFill,
 	EventInheritedQueryControlsSlotFill,
 	HasEventsFilterControls,
@@ -937,6 +938,7 @@ describe( 'gatherpress.eventQueryControls', () => {
 		expect( seen ).toEqual( [
 			'listType',
 			'includeUnfinished',
+			'eachDate',
 			'dateRange',
 			'exclude',
 			'count',
@@ -1230,5 +1232,68 @@ describe( 'shadow-source sync', () => {
 		);
 
 		expect( backfillCalls() ).toHaveLength( 1 );
+	} );
+} );
+
+describe( 'EventEachDateControls', () => {
+	it( 'lists each event once until the block asks for each date', () => {
+		const setAttributes = jest.fn();
+
+		render(
+			<EventEachDateControls
+				attributes={ { query: { postType: 'gatherpress_event' } } }
+				setAttributes={ setAttributes }
+			/>,
+		);
+
+		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
+			'aria-pressed',
+			'false',
+		);
+		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
+			'Lists repeating Events once each.',
+		);
+
+		fireEvent.click( screen.getByLabelText( 'List Each Date' ) );
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			query: { postType: 'gatherpress_event', gatherpress_occurrences: 1 },
+		} );
+	} );
+
+	it( 'turns each date off again', () => {
+		const setAttributes = jest.fn();
+
+		render(
+			<EventEachDateControls
+				attributes={ { query: { gatherpress_occurrences: 1 } } }
+				setAttributes={ setAttributes }
+			/>,
+		);
+
+		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
+			'Lists repeating Events once for each date.',
+		);
+
+		fireEvent.click( screen.getByLabelText( 'List Each Date' ) );
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			query: { gatherpress_occurrences: 0 },
+		} );
+	} );
+
+	it( 'reads a block without a query as each event once', () => {
+		render(
+			<EventEachDateControls attributes={ {} } setAttributes={ jest.fn() } />,
+		);
+
+		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
+			'aria-pressed',
+			'false',
+		);
 	} );
 } );

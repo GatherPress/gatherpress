@@ -212,6 +212,62 @@ export const EventIncludeUnfinishedControls = ( {
 };
 
 /**
+ * EventEachDateControls component
+ *
+ * Shows a ToggleControl to list a repeating event once for each date
+ * rather than once. Updates the `gatherpress_occurrences` query param in
+ * block attributes; left unset, the list shows each event once, as blocks
+ * saved before the option did.
+ *
+ * @since TBD
+ *
+ * @param {Object}   props
+ * @param {Object}   props.attributes    Block attributes.
+ * @param {Function} props.setAttributes Function to update block attributes.
+ *
+ * @return {Element} ToggleControl for listing each date.
+ */
+export const EventEachDateControls = ( { attributes, setAttributes } ) => {
+	const {
+		query: { postType, gatherpress_occurrences: occurrences } = {},
+	} = attributes;
+	const checked = 1 === occurrences;
+	const pluralLabel = usePostTypeLabel(
+		'name',
+		postType,
+		__( 'Events', 'gatherpress' ),
+	);
+
+	const help = checked
+		? sprintf(
+			/* translators: %s: Plural post type label, e.g. "Events". */
+			__( 'Lists repeating %s once for each date.', 'gatherpress' ),
+			pluralLabel,
+		)
+		: sprintf(
+			/* translators: %s: Plural post type label, e.g. "Events". */
+			__( 'Lists repeating %s once each.', 'gatherpress' ),
+			pluralLabel,
+		);
+
+	return (
+		<ToggleControl
+			label={ __( 'List Each Date', 'gatherpress' ) }
+			help={ help }
+			checked={ checked }
+			onChange={ ( value ) => {
+				setAttributes( {
+					query: {
+						...attributes.query,
+						gatherpress_occurrences: value ? 1 : 0,
+					},
+				} );
+			} }
+		/>
+	);
+};
+
+/**
  * EventListTypeControls component
  *
  * Lets the editor choose whether the query returns "upcoming" or "past" events.
@@ -993,6 +1049,7 @@ const QueryControlsContent = ( { blockProps, inTemplateContext } ) => {
 					name: 'includeUnfinished',
 					Component: EventIncludeUnfinishedControls,
 				},
+				{ name: 'eachDate', Component: EventEachDateControls },
 				{ name: 'dateRange', Component: EventDateRangeControls },
 			]
 			: [] ),
