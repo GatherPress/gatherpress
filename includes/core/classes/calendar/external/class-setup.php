@@ -757,7 +757,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Filters by any event-bearing taxonomy and shadow-source post type,
-	 *               not only topics and venues.
+	 *               not only topics and venues, and gives a series its next date.
 	 *
 	 * @return string Concatenated VEVENT blocks for the queried events.
 	 */
@@ -779,8 +779,14 @@ final class Setup {
 		);
 		while ( $query->have_posts() ) {
 			$query->the_post();
-			$calendar = new External( (int) get_the_ID() );
-			$output[] = $calendar->get_ical_event_string();
+			$post_id = (int) get_the_ID();
+
+			// A series is upcoming by its next date, so that is the date the feed gives, not its first.
+			$output[] = Event\Current_Occurrence::get_instance()->with(
+				$post_id,
+				( new Event( $post_id ) )->occurrences()->primary(),
+				array( new External( $post_id ), 'get_ical_event_string' )
+			);
 		}
 
 		// Restore original Post Data.

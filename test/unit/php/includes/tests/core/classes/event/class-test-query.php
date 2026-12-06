@@ -4250,8 +4250,13 @@ class Test_Query extends Base {
 			)
 		);
 
+		$keys = array_map(
+			static fn( \WP_Post $post ): string => (string) $post->gatherpress_occurrence_recurrence_id,
+			$query->posts
+		);
+
 		$this->assertStringContainsString( 'GROUP BY', $query->request );
-		$this->assertCount( 5, $query->posts, 'Each date is a row, though the query groups.' );
+		$this->assertCount( 5, array_unique( $keys ), 'Each date is a row of its own, though the query groups.' );
 	}
 
 	/**
@@ -4514,7 +4519,8 @@ class Test_Query extends Base {
 
 		$this->assertSame( " LEFT JOIN {$index} AS {$events} ON 1=1", $pieces['join'], 'The index takes the name.' );
 		$this->assertSame(
-			"{$events}.datetime_start_gmt ASC, {$events}.post_id ASC, {$events}.recurrence_id ASC",
+			"{$events}.datetime_start_gmt ASC, {$events}.post_id ASC, {$events}.recurrence_id ASC,"
+				. " {$events}.datetime_start_gmt ASC",
 			$pieces['orderby']
 		);
 		$this->assertSame(
@@ -4526,7 +4532,8 @@ class Test_Query extends Base {
 		$pieces            = Query::get_instance()->join_occurrence_index( $clause, new WP_Query() );
 
 		$this->assertSame(
-			"{$events}.datetime_start_gmt DESC, wp_posts.ID ASC, {$events}.post_id DESC, {$events}.recurrence_id DESC",
+			"{$events}.datetime_start_gmt DESC, wp_posts.ID ASC, {$events}.post_id DESC, {$events}.recurrence_id DESC,"
+				. " {$events}.datetime_start_gmt DESC",
 			$pieces['orderby'],
 			'The tiebreak follows the first order.'
 		);

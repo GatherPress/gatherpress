@@ -162,9 +162,11 @@ Its state lives in four options: `gatherpress_occurrence_index_schema` (the sche
 
 ### Queries list each date
 
-Front-end event queries join the index instead of `gatherpress_events`, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, ordering by date, Query Loops, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
+Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, ordering by date, Query Loops, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
 
-The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date, earliest first, and loads each post once.
+A query joins the events table when it filters or orders by event dates: an upcoming or past list, a date filter, or ordering by date. An event query without any of these, such as a Query Loop listing every event by publish date, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
+
+The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date and loads each post once. An event calendar lists its entries earliest first, so a view past the limit loses its last dates. A calendar of other posts keeps its Query block's order.
 
 These stay one row per event:
 

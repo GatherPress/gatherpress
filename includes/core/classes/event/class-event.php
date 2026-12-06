@@ -1261,7 +1261,8 @@ class Event {
 		$fields['datetime_start'] = $this->normalize_datetime( (string) $fields['datetime_start'], $timezone );
 		$fields['datetime_end']   = $this->normalize_datetime( (string) $fields['datetime_end'], $timezone );
 
-		if ( $this->is_all_day() ) {
+		// The saved flag, not the date a loop or the calendar shows, since this writes the saved dates.
+		if ( get_post_meta( $this->post->ID, 'gatherpress_is_all_day', true ) ) {
 			$fields['datetime_start'] = self::to_day_boundary( $fields['datetime_start'], 'start' );
 			$fields['datetime_end']   = self::to_day_boundary( $fields['datetime_end'], 'end' );
 		}

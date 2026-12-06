@@ -9,9 +9,13 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event\Current_Occurrence;
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Tests\Base;
 use WP_Post;
+use WP_Query;
 
 /**
  * Class Test_Current_Occurrence.
@@ -229,5 +233,158 @@ class Test_Current_Occurrence extends Base {
 		$this->assertFalse( $event->is_all_day() );
 		$this->assertFalse( ( new Event( 0 ) )->is_all_day(), 'Not an event, not all day.' );
 		$this->assertSame( '', ( new Event( 0 ) )->get_saved_datetime()['datetime_start'], 'Not an event, no dates.' );
+	}
+
+	/**
+	 * A loop's row stays current for its event after a nested loop resets the global post, until the loop ends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 * @covers ::track_row
+	 * @covers ::untrack
+	 * @covers ::get
+	 *
+	 * @return void
+	 */
+	public function test_nested_loop_keeps_the_outer_row(): void {
+		$current = Current_Occurrence::get_instance();
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$other   = $this->factory()->post->create();
+		$date    = $this->occurrence( '20261225T190000' );
+		$outer   = new WP_Query();
+
+		$this->assertSame( 10, has_action( 'the_post', array( $current, 'track_row' ) ) );
+		$this->assertSame( 10, has_action( 'loop_end', array( $current, 'untrack' ) ) );
+
+		$outer->posts      = array( $this->row( $post_id, $date ) );
+		$outer->post_count = 1;
+		$outer->the_post();
+
+		$inner = new WP_Query( array( 'p' => $other ) );
+
+		while ( $inner->have_posts() ) {
+			$inner->the_post();
+		}
+
+		wp_reset_postdata();
+
+		$this->assertNotSame( $post_id, get_the_ID(), 'The nested loop moved the global post away.' );
+		$this->assertSame( $date, $current->get( $post_id ), 'The outer row is still current.' );
+		$this->assertSame(
+			$date['datetime_start'],
+			( new Event( $post_id ) )->get_datetime()['datetime_start'],
+			'A block after the nested loop shows the row.'
+		);
+
+		$this->assertFalse( $outer->have_posts() );
+		$this->assertNull( $current->get( $post_id ), 'Once the loop ends, the saved dates.' );
+	}
+
+	/**
+	 * Only a query's own current post with a date is followed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::track_row
+	 *
+	 * @return void
+	 */
+	public function test_track_row(): void {
+		$current = Current_Occurrence::get_instance();
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$query   = new WP_Query();
+		$row     = $this->row( $post_id, $this->occurrence() );
+
+		$query->post = $row;
+		$current->track_row( $row, $query );
+
+		$this->assertSame( $this->occurrence(), $current->get( $post_id ) );
+
+		$current->track_row( get_post( $this->factory()->post->create() ), $query );
+
+		$this->assertNull( $current->get( $post_id ), 'Another post set up through the query.' );
+
+		$current->track_row( $row, $query );
+		$query->post = get_post( $post_id );
+		$current->track_row( $query->post, $query );
+
+		$this->assertNull( $current->get( $post_id ), 'A row without a date.' );
+	}
+
+	/**
+	 * An occurrence gives its date, and a callback runs with it as the event's current date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::from_occurrence
+	 * @covers ::with
+	 *
+	 * @return void
+	 */
+	public function test_with_an_occurrence(): void {
+		$current    = Current_Occurrence::get_instance();
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$timezone   = new DateTimeZone( 'America/New_York' );
+		$occurrence = new Occurrence(
+			$post_id,
+			'20261218T190000',
+			new DateTimeImmutable( '2026-12-18 19:00:00', $timezone ),
+			new DateTimeImmutable( '2026-12-18 20:30:00', $timezone )
+		);
+		$set        = $this->occurrence( '20261225T190000' );
+
+		$this->assertSame( $this->occurrence(), Current_Occurrence::from_occurrence( $occurrence ) );
+
+		$current->set( $post_id, $set );
+
+		$this->assertSame(
+			$this->occurrence(),
+			$current->with( $post_id, $occurrence, static fn() => $current->get( $post_id ) )
+		);
+		$this->assertSame( $set, $current->get( $post_id ), 'The date set before is put back.' );
+		$this->assertSame( 'as is', $current->with( $post_id, null, static fn(): string => 'as is' ) );
+
+		$current->clear( $post_id );
+	}
+
+	/**
+	 * Writing an event's dates reads its saved all-day flag, not the current date's.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_writes_read_the_saved_all_day_flag(): void {
+		$current = Current_Occurrence::get_instance();
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$event   = new Event( $post_id );
+
+		// An all-day date is current, as while a calendar entry renders.
+		$current->set( $post_id, $this->occurrence( '20261218' ) );
+		$this->assertTrue( $event->is_all_day() );
+
+		$event->save_datetimes(
+			array(
+				'datetime_start' => '2026-12-11 19:00:00',
+				'datetime_end'   => '2026-12-11 20:30:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		$current->clear( $post_id );
+
+		$this->assertSame( '2026-12-11 19:00:00', ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] );
+
+		$current->set( $post_id, $this->occurrence( '20261218' ) );
+		$event->rules()->change_from( '2027-01-01', array() );
+		$current->clear( $post_id );
+
+		$rules = ( new Event( $post_id ) )->rules()->all();
+
+		$this->assertNotEmpty( $rules, 'The saved date became a rule.' );
+		$this->assertFalse( $rules[0]->is_all_day, 'A timed rule, as saved.' );
 	}
 }

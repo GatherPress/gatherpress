@@ -409,10 +409,12 @@ final class Rules {
 			return array();
 		}
 
-		$timezone   = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
-		$start      = new DateTimeImmutable( $data['datetime_start'], $timezone );
-		$end        = new DateTimeImmutable( $data['datetime_end'], $timezone );
-		$is_all_day = $this->event->is_all_day();
+		$timezone = new DateTimeZone( Utility::normalize_timezone_string( $this->event->get_timezone() ) );
+		$start    = new DateTimeImmutable( $data['datetime_start'], $timezone );
+		$end      = new DateTimeImmutable( $data['datetime_end'], $timezone );
+
+		// The saved flag, as the saved dates, not the date a loop or the calendar shows.
+		$is_all_day = (bool) get_post_meta( $this->event->post->ID ?? 0, 'gatherpress_is_all_day', true );
 		$rule       = Rule::from_meta(
 			array(
 				'change_id'  => $change_id,

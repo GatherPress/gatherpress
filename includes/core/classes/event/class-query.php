@@ -798,12 +798,16 @@ final class Query {
 
 		$orderby = (string) ( $pieces['orderby'] ?? '' );
 
-		// Showtimes and series often share a start, so a tiebreak keeps pages from repeating or skipping rows.
-		// It follows the first order's direction, so the start key's order can serve the whole ORDER BY.
+		// Showtimes and series often share a start, and every date of a series shares its publish date, so the
+		// tiebreak is a row's whole key, which keeps pages from repeating or skipping rows. It follows the first
+		// order's direction, so the start key's order can serve the whole ORDER BY.
 		if ( '' !== trim( $orderby ) ) {
 			$direction         = 1 === preg_match( '/\sDESC\b/i', explode( ',', $orderby )[0] ) ? 'DESC' : 'ASC';
-			$pieces['orderby'] = $orderby
-				. sprintf( ', %1$s.post_id %2$s, %1$s.recurrence_id %2$s', $events, $direction );
+			$pieces['orderby'] = $orderby . sprintf(
+				', %1$s.post_id %2$s, %1$s.recurrence_id %2$s, %1$s.datetime_start_gmt %2$s',
+				$events,
+				$direction
+			);
 		}
 
 		return $pieces;
