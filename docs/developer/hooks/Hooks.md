@@ -34,6 +34,10 @@
 - [`gatherpress_venue_map_cleanup_in_use_files`](gatherpress_venue_map_cleanup_in_use_files.md) Filters the list of in-use static-map image filenames before garbage collection.
 - [`gatherpress_venue_map_cleanup_scan_batch_size`](gatherpress_venue_map_cleanup_scan_batch_size.md) Filters how many venues have their map data read per batch when finding the static maps in use.
 
+## class-current-occurrence.php
+
+- [`gatherpress_timezone`](gatherpress_timezone.md) This filter is documented in includes/core/classes/event/class-event.php
+
 ## class-email.php
 
 - [`gatherpress_email_subject`](gatherpress_email_subject.md) Filters the subject of an event email.
@@ -48,7 +52,6 @@
 - [`gatherpress_event_datetimes_saved`](gatherpress_event_datetimes_saved.md) Fires after an event's datetimes are saved.
 - [`gatherpress_force_online_event_link`](gatherpress_force_online_event_link.md) Filters whether to force the display of the online event link.
 - [`gatherpress_time_format`](gatherpress_time_format.md)
-- [`gatherpress_timezone`](gatherpress_timezone.md)
 
 ## class-external.php
 
@@ -128,7 +131,7 @@
 
 ## class-query-builder.php
 
-- [`gatherpress_calendar_posts_per_page`](gatherpress_calendar_posts_per_page.md) Filters how many posts one calendar view can show, to fit a site with more posts in one view.
+- [`gatherpress_calendar_posts_per_page`](gatherpress_calendar_posts_per_page.md) Filters how many entries one calendar view can show, to fit a site with more in one view.
 
 ## class-query.php
 
