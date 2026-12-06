@@ -410,6 +410,8 @@ class Test_Current_Occurrence extends Base {
 	 * @return void
 	 */
 	public function test_event_date_after_a_nested_loop_on_the_series_page(): void {
+		global $wp_query;
+
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 		$this->factory()->post->create(
 			array(
@@ -445,7 +447,10 @@ class Test_Current_Occurrence extends Base {
 			)
 		);
 
-		$this->go_to( get_permalink( $post_id ) );
+		// As on the series' own page, where the main query's post is the series.
+		$main_post       = $wp_query->post;
+		$wp_query->post  = get_post( $post_id );
+		$GLOBALS['post'] = $wp_query->post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		$format = (string) get_option( 'date_format' );
 		$dates  = new WP_Query(
@@ -480,5 +485,7 @@ class Test_Current_Occurrence extends Base {
 		$this->assertStringNotContainsString( $first->format( $format ), $render, 'Not the first.' );
 
 		$this->assertFalse( $dates->have_posts() );
+
+		$wp_query->post = $main_post;
 	}
 }
