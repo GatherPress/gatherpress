@@ -129,6 +129,11 @@ class Test_Repeat_Pattern extends Base {
 			'Mondays from a Monday follow it to Tuesdays.'
 		);
 		$this->assertSame(
+			array( 'TU' ),
+			Repeat_Pattern::follow_start( array( 'weekdays' => array( 'mo' ) ), $monday, $moved )['weekdays'],
+			'Lowercase, as Rule accepts it.'
+		);
+		$this->assertSame(
 			array( 'WE' ),
 			Repeat_Pattern::follow_start( array( 'weekdays' => array( 'WE' ) ), $monday, $moved )['weekdays'],
 			'A day picked apart from the first date stays.'

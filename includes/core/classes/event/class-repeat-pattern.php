@@ -93,7 +93,10 @@ final class Repeat_Pattern {
 	public static function follow_start( array $pattern, DateTimeImmutable $before, DateTimeImmutable $after ): array {
 		$ordinal = $pattern['ordinal_weekday'] ?? null;
 
-		if ( array( self::weekday( $before ) ) === ( $pattern['weekdays'] ?? null ) ) {
+		// Days may come in lowercase, which `Rule` accepts.
+		$weekdays = array_map( 'strtoupper', array_map( 'strval', (array) ( $pattern['weekdays'] ?? array() ) ) );
+
+		if ( array( self::weekday( $before ) ) === $weekdays ) {
 			$pattern['weekdays'] = array( self::weekday( $after ) );
 		}
 

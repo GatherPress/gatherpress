@@ -18,12 +18,12 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: ( callback ) => callback( () => ( { getTimezone: () => 'UTC' } ) ),
 } ) );
 jest.mock( '@wordpress/components', () => ( {
-	SelectControl: ( { label, value, disabled, help, onChange, children } ) => (
+	SelectControl: ( { label, value, help, onChange, children, 'aria-disabled': ariaDisabled } ) => (
 		<>
 			<select
+				aria-disabled={ ariaDisabled }
 				aria-label={ label }
 				value={ value }
-				disabled={ disabled }
 				aria-describedby={ help ? 'mock-help' : undefined }
 				onChange={ ( e ) => onChange( e.target.value ) }
 			>
@@ -63,11 +63,17 @@ describe( 'Timezone', () => {
 		expect( mockSetTimezone ).toHaveBeenCalledWith( 'Europe/Berlin' );
 	} );
 
-	it( 'is locked, saying why, once the series has started', () => {
+	it( 'is locked, saying why, once the series has started, and keyboard users still reach it', () => {
 		mockFrozen = true;
 		render( <Timezone /> );
 
-		expect( screen.getByLabelText( 'Time Zone' ) ).toBeDisabled();
-		expect( screen.getByLabelText( 'Time Zone' ) ).toHaveAccessibleDescription( /The first date has passed/ );
+		const select = screen.getByLabelText( 'Time Zone' );
+
+		expect( select ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( select ).toBeEnabled();
+		expect( select ).toHaveAccessibleDescription( /The first date has passed/ );
+
+		fireEvent.change( select, { target: { value: 'Europe/Berlin' } } );
+		expect( mockSetTimezone ).not.toHaveBeenCalled();
 	} );
 } );

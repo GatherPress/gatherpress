@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import moment from 'moment';
 import 'moment-timezone';
 
 /**
@@ -32,7 +31,6 @@ import {
 	useIsStartedSeries,
 	weekdayName,
 	weekdayOf,
-	withSeriesEnd,
 } from '@src/helpers/repeat';
 
 // A Proxy replaces only useSelect, since the datetime helpers need the real store.
@@ -190,29 +188,23 @@ describe( 'repeat helpers', () => {
 		expect( formatDate( '2027-03-01' ) ).toBe( 'March 1, 2027' );
 	} );
 
-	it( 'gives a pattern the series\' own end while a change follows it', () => {
-		const scheduled = { starts_on: '2099-02-05', ends_on: '2099-06-01' };
-
-		expect( withSeriesEnd( { ends_on: '2099-02-04' }, scheduled ) ).toEqual( { ends_on: '2099-06-01' } );
-		expect( withSeriesEnd( { ends_on: '2099-02-04' }, { starts_on: '2099-02-05' } ) ).toEqual( { ends_on: null } );
-		expect( withSeriesEnd( { ends_on: '2099-01-20' }, scheduled ) ).toEqual( { ends_on: '2099-01-20' } );
-		expect( withSeriesEnd( { ends_on: '2099-02-04' }, null ) ).toEqual( { ends_on: '2099-02-04' } );
-		expect( withSeriesEnd( null, scheduled ) ).toBeNull();
-	} );
-
 	it( 'joins a list for a sentence', () => {
 		expect( listOf( [] ) ).toBe( '' );
 		expect( listOf( [ 'Monday' ] ) ).toBe( 'Monday' );
 		expect( listOf( [ 'Monday', 'Friday' ] ) ).toBe( 'Monday and Friday' );
+		expect( listOf( [ 'Monday', 'Wednesday', 'Friday' ] ) ).toBe( 'Monday, Wednesday and Friday' );
 	} );
 
 	it( 'finds tomorrow in a named zone or a manual offset', () => {
-		expect( tomorrowIn( 'America/New_York' ) ).toBe(
-			moment().tz( 'America/New_York' ).add( 1, 'day' ).format( 'YYYY-MM-DD' ),
-		);
-		expect( tomorrowIn( '+10:00' ) ).toBe(
-			moment().utcOffset( '+10:00' ).add( 1, 'day' ).format( 'YYYY-MM-DD' ),
-		);
+		// 03:00 UTC on December 7 is still December 6 in New York, and noon on December 7 at +10:00.
+		jest.useFakeTimers( { now: new Date( '2026-12-07T03:00:00Z' ), doNotFake: [ 'nextTick', 'setTimeout' ] } );
+
+		try {
+			expect( tomorrowIn( 'America/New_York' ) ).toBe( '2026-12-07' );
+			expect( tomorrowIn( '+10:00' ) ).toBe( '2026-12-08' );
+		} finally {
+			jest.useRealTimers();
+		}
 	} );
 
 	it( 'tells whether a saved event has started', () => {

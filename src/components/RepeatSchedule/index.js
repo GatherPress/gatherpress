@@ -1,7 +1,7 @@
 /**
  * WordPress dependencies
  */
-import { __, _n, _x, sprintf } from '@wordpress/i18n';
+import { __, _nx, _x, sprintf } from '@wordpress/i18n';
 import {
 	BaseControl,
 	Button,
@@ -56,7 +56,6 @@ import {
 	toRequest,
 	tomorrowIn,
 	weekdayName,
-	withSeriesEnd,
 } from '../../helpers/repeat';
 
 /**
@@ -109,13 +108,13 @@ const WeekdayInitial = ( { code } ) => <span aria-hidden="true">{ weekdayInitial
 const intervalSuffix = ( frequency, count ) => {
 	switch ( frequency ) {
 		case 'DAILY':
-			return _n( 'day', 'days', count, 'gatherpress' );
+			return _nx( 'day', 'days', count, 'unit after an interval number', 'gatherpress' );
 		case 'WEEKLY':
-			return _n( 'week', 'weeks', count, 'gatherpress' );
+			return _nx( 'week', 'weeks', count, 'unit after an interval number', 'gatherpress' );
 		case 'MONTHLY':
-			return _n( 'month', 'months', count, 'gatherpress' );
+			return _nx( 'month', 'months', count, 'unit after an interval number', 'gatherpress' );
 		default:
-			return _n( 'year', 'years', count, 'gatherpress' );
+			return _nx( 'year', 'years', count, 'unit after an interval number', 'gatherpress' );
 	}
 };
 
@@ -137,7 +136,7 @@ const DateField = ( { label, value, min, onChange, describedBy } ) => {
 	const id = useInstanceId( DateField, 'gatherpress-repeat-schedule-date' );
 
 	return (
-		<BaseControl id={ id } label={ label } __nextHasNoMarginBottom>
+		<BaseControl id={ id } label={ label }>
 			<Dropdown
 				popoverProps={ { placement: 'bottom-end' } }
 				renderToggle={ ( { isOpen, onToggle } ) => (
@@ -214,19 +213,34 @@ const RepeatSchedule = () => {
 	// A change date left from before midnight moves to tomorrow.
 	const editedFrom = isEdited && edited?.from;
 	const from = editedFrom && editedFrom >= tomorrow ? editedFrom : tomorrow;
-	const pattern = isEdited
-		? edited?.pattern ?? null
-		: withSeriesEnd( editablePattern( saved?.ended ? null : saved?.pattern ), saved?.scheduled );
-	// A scheduled change cancelled in this edit stays cancelled through later edits.
-	const cancelled = isEdited && null === edited?.scheduled;
+	const pattern = isEdited ? edited?.pattern ?? null : editablePattern( saved?.ended ? null : saved?.pattern );
+	// A scheduled change canceled in this edit stays canceled through later edits.
+	const canceled = isEdited && null === edited?.scheduled;
 	// A change to a started series begins on its change date, so its end comes after that.
 	const baseDate = started ? from : dateTimeStart;
 	const firstDate = baseDate.slice( 0, 10 );
-	// An end before the first date would be refused, so it can't be saved.
-	const endTooEarly = Boolean( pattern?.ends_on && pattern.ends_on < firstDate );
+	// A started series whose current rule is all day while its first date isn't, or the other way
+	// round, would be saved with the first date's flag, which the server refuses for that rule.
+	const mixedAllDay = Boolean( started && saved?.pattern && Boolean( saved.pattern.is_all_day ) !== isAllDay );
+	const readOnly = mixedAllDay || false === saved?.showable;
+	// An end before the first date would be refused, so it can't be saved while the controls show.
+	const endTooEarly = ! readOnly && Boolean( pattern?.ends_on && pattern.ends_on < firstDate );
+	const endError = started
+		? sprintf(
+			/* translators: %s: A date. */
+			__( 'The end date is before the date changes apply from, %s. Choose a later end date.', 'gatherpress' ),
+			formatDate( firstDate ),
+		)
+		: sprintf(
+			/* translators: %s: A date. */
+			__( 'The end date is before the first date, %s. Choose a later end date.', 'gatherpress' ),
+			formatDate( firstDate ),
+		);
 
 	/**
 	 * Save an edited pattern, with the change date for a started series.
+	 *
+	 * @since TBD
 	 *
 	 * @param {Object|null} next           The pattern, or null to stop repeating.
 	 * @param {Object}      options        Options.
@@ -235,7 +249,7 @@ const RepeatSchedule = () => {
 	 *
 	 * @return {void}
 	 */
-	const update = ( next, { from: nextFrom = from, cancel = cancelled } = {} ) => {
+	const update = ( next, { from: nextFrom = from, cancel = canceled } = {} ) => {
 		editPost( {
 			[ REPEAT_FIELD ]: toRequest( next, { from: started ? nextFrom : null, cancel } ),
 		} );
@@ -244,10 +258,12 @@ const RepeatSchedule = () => {
 	useEffect( () => {
 		if ( endTooEarly ) {
 			lockPostSaving( 'gatherpress-repeat-end' );
+			// The error appears beside a field the author may not be on, so it's announced.
+			speak( endError, 'assertive' );
 		} else {
 			unlockPostSaving( 'gatherpress-repeat-end' );
 		}
-	}, [ endTooEarly, lockPostSaving, unlockPostSaving ] );
+	}, [ endTooEarly, endError, lockPostSaving, unlockPostSaving ] );
 
 	// Closing the panel lets the save through, and the server says what's wrong.
 	useEffect( () => () => unlockPostSaving( 'gatherpress-repeat-end' ), [ unlockPostSaving ] );
@@ -256,14 +272,10 @@ const RepeatSchedule = () => {
 	useEffect( () => {
 		if ( started && editedFrom && editedFrom < tomorrow ) {
 			editPost( {
-				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: cancelled } ),
+				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: canceled } ),
 			} );
 		}
-	}, [ started, editedFrom, tomorrow, edited, cancelled, editPost ] );
-
-	// A started series whose current rule is all day while its first date isn't, or the other way
-	// round, would be saved with the first date's flag, which the server refuses for that rule.
-	const mixedAllDay = started && saved?.pattern && Boolean( saved.pattern.is_all_day ) !== isAllDay;
+	}, [ started, editedFrom, tomorrow, edited, canceled, editPost ] );
 
 	if ( mixedAllDay ) {
 		return (
@@ -289,6 +301,8 @@ const RepeatSchedule = () => {
 
 	/**
 	 * Change some of the pattern's parts.
+	 *
+	 * @since TBD
 	 *
 	 * @param {Object} changes The parts to change.
 	 *
@@ -347,7 +361,6 @@ const RepeatSchedule = () => {
 					)
 				}
 				__next40pxDefaultSize
-				__nextHasNoMarginBottom
 			/>
 			{ pattern && (
 				<>
@@ -369,19 +382,15 @@ const RepeatSchedule = () => {
 						__next40pxDefaultSize
 					/>
 					{ 'WEEKLY' === pattern.frequency && (
-						<BaseControl
-							id={ weekdaysId }
-							label={ __( 'Repeats on', 'gatherpress' ) }
-							help={ __( 'Choose at least one day.', 'gatherpress' ) }
-							__nextHasNoMarginBottom
+						// A named group, so assistive technology announces "Repeats on" and its help with the days.
+						<fieldset
+							aria-describedby={ `${ weekdaysId }__help` }
+							style={ { border: 0, margin: 0, padding: 0 } }
 						>
-							<HStack
-								id={ weekdaysId }
-								role="group"
-								aria-label={ __( 'Repeats on', 'gatherpress' ) }
-								spacing={ 1 }
-								justify="flex-start"
-							>
+							<BaseControl.VisualLabel as="legend">
+								{ __( 'Repeats on', 'gatherpress' ) }
+							</BaseControl.VisualLabel>
+							<HStack spacing={ 1 } justify="flex-start">
 								{ WEEKDAYS.map( ( code ) => {
 									const isOn = pattern.weekdays.includes( code );
 
@@ -415,7 +424,10 @@ const RepeatSchedule = () => {
 									);
 								} ) }
 							</HStack>
-						</BaseControl>
+							<Text id={ `${ weekdaysId }__help` } variant="muted">
+								{ __( 'Choose at least one day.', 'gatherpress' ) }
+							</Text>
+						</fieldset>
 					) }
 					{ 'MONTHLY' === pattern.frequency && (
 						<RadioControl
@@ -439,7 +451,6 @@ const RepeatSchedule = () => {
 						}
 						isBlock
 						__next40pxDefaultSize
-						__nextHasNoMarginBottom
 					>
 						<ToggleGroupControlOption value="never" label={ __( 'Never', 'gatherpress' ) } />
 						<ToggleGroupControlOption value="on" label={ __( 'On a date', 'gatherpress' ) } />
@@ -455,11 +466,7 @@ const RepeatSchedule = () => {
 					) }
 					{ endTooEarly && (
 						<Text id={ endErrorId } isDestructive>
-							{ sprintf(
-								/* translators: %s: A date. */
-								__( 'The end date is before the first date, %s. Choose a later end date.', 'gatherpress' ),
-								formatDate( firstDate ),
-							) }
+							{ endError }
 						</Text>
 					) }
 					{ started && (
@@ -480,7 +487,6 @@ const RepeatSchedule = () => {
 										value={ pattern.times?.[ 0 ] ?? '' }
 										onChange={ ( value ) => change( value ? { times: [ value ] } : {} ) }
 										__next40pxDefaultSize
-										__nextHasNoMarginBottom
 									/>
 									<NumberControl
 										label={ __( 'Length in minutes', 'gatherpress' ) }
@@ -517,9 +523,7 @@ const RepeatSchedule = () => {
 						variant="link"
 						isDestructive
 						onClick={ () => {
-							update( pattern ?? withSeriesEnd( editablePattern( saved.pattern ), saved.scheduled ), {
-								cancel: true,
-							} );
+							update( pattern ?? editablePattern( saved.pattern ), { cancel: true } );
 							// This button goes with the change, so focus moves to a control that stays.
 							repeatsRef.current?.focus();
 							speak( __( 'Scheduled change canceled. Save the event to apply it.', 'gatherpress' ) );

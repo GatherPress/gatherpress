@@ -43,11 +43,16 @@ const Timezone = () => {
 		<SelectControl
 			__next40pxDefaultSize
 			label={ __( 'Time Zone', 'gatherpress' ) }
-			disabled={ frozen }
+			// Not `disabled`, which takes it out of the tab order, so keyboard users still reach the reason.
+			aria-disabled={ frozen || undefined }
 			// SelectControl ties its own help to the field, so the reason goes there.
 			help={ frozen ? __( 'The first date has passed, so this can\'t change.', 'gatherpress' ) : undefined }
 			value={ maybeConvertUtcOffsetForSelect( timezone ) }
 			onChange={ ( value ) => {
+				if ( frozen ) {
+					return;
+				}
+
 				value = maybeConvertUtcOffsetForDatabase( value );
 				setTimezone( value );
 				enableSave();

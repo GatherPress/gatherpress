@@ -61,17 +61,10 @@ const PUBLISHED_STATUSES = [ 'publish', 'private' ];
  * @return {string} The translated name.
  */
 export function weekdayName( code ) {
-	const names = {
-		MO: __( 'Monday', 'gatherpress' ),
-		TU: __( 'Tuesday', 'gatherpress' ),
-		WE: __( 'Wednesday', 'gatherpress' ),
-		TH: __( 'Thursday', 'gatherpress' ),
-		FR: __( 'Friday', 'gatherpress' ),
-		SA: __( 'Saturday', 'gatherpress' ),
-		SU: __( 'Sunday', 'gatherpress' ),
-	};
+	const index = WEEKDAYS.indexOf( code );
 
-	return names[ code ] ?? code;
+	// WordPress lists the translated names from Sunday; the codes run from Monday.
+	return -1 === index ? code : getSettings().l10n.weekdays[ ( index + 1 ) % 7 ];
 }
 
 /**
@@ -303,31 +296,6 @@ export function formatDate( date ) {
 }
 
 /**
- * A pattern with the series' own end while a scheduled change follows it.
- *
- * A scheduled change ends the current rule the day before it starts. That
- * end belongs to the change, not the series, so the editor shows and saves
- * the scheduled change's end instead, and canceling the change keeps the
- * series going as it did before.
- *
- * @since TBD
- *
- * @param {Object|null} pattern   The current pattern.
- * @param {Object|null} scheduled The scheduled change, if any.
- *
- * @return {Object|null} The pattern.
- */
-export function withSeriesEnd( pattern, scheduled ) {
-	const dayBefore = scheduled
-		? moment.utc( scheduled.starts_on ).subtract( 1, 'day' ).format( 'YYYY-MM-DD' )
-		: null;
-
-	return pattern && dayBefore && pattern.ends_on === dayBefore
-		? { ...pattern, ends_on: scheduled.ends_on ?? null }
-		: pattern;
-}
-
-/**
  * How often a pattern repeats, as a sentence's start, such as "Every 2 weeks on Monday and Friday".
  *
  * Each frequency and form has a whole string with its plural forms, so a
@@ -496,9 +464,15 @@ export function listOf( names ) {
 	return sprintf(
 		/* translators: 1: A comma-separated list. 2: The last item. */
 		__( '%1$s and %2$s', 'gatherpress' ),
-		// A list separator; translators can change it, such as to "、".
-		names.slice( 0, -1 ).join( _x( ',', 'list separator', 'gatherpress' ) + ' ' ),
-		names[ names.length - 1 ],
+		names.slice( 0, -1 ).reduce( ( list, name ) =>
+			sprintf(
+				/* translators: 1: The items so far. 2: The next item. A pattern, so a language can join with "、" and no space. */
+				_x( '%1$s, %2$s', 'list of items', 'gatherpress' ),
+				list,
+				name,
+			),
+		),
+		names.at( -1 ),
 	);
 }
 

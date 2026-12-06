@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { describe, expect, it, jest, beforeEach } from '@jest/globals';
+import { afterAll, describe, expect, it, jest, beforeEach } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import moment from 'moment';
@@ -37,13 +37,17 @@ jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '@wordpress/components', () => {
 	const mockReact = jest.requireActual( 'react' );
 
+	const BaseControl = ( { label, help, children } ) => (
+		<div role="group" aria-label={ label }>
+			{ children }
+			{ help }
+		</div>
+	);
+
+	BaseControl.VisualLabel = ( { as: Tag = 'span', children } ) => <Tag>{ children }</Tag>;
+
 	return {
-		BaseControl: ( { label, help, children } ) => (
-			<div role="group" aria-label={ label }>
-				{ children }
-				{ help }
-			</div>
-		),
+		BaseControl,
 		Button: ( {
 			children,
 			icon,
@@ -142,6 +146,29 @@ jest.mock( '@wordpress/components', () => {
 
 const past = JSON.stringify( { dateTimeStart: '2020-01-06 19:00:00', timezone: 'UTC' } );
 const future = JSON.stringify( { dateTimeStart: '2099-01-05 19:00:00', timezone: 'UTC' } );
+// Only the date is faked, at a fixed moment, so a run across midnight can't move tomorrow.
+const FAKED_DATE_ONLY = {
+	now: new Date( '2026-12-06T12:00:00Z' ),
+	doNotFake: [
+		'hrtime',
+		'nextTick',
+		'performance',
+		'queueMicrotask',
+		'requestAnimationFrame',
+		'cancelAnimationFrame',
+		'requestIdleCallback',
+		'cancelIdleCallback',
+		'setImmediate',
+		'clearImmediate',
+		'setInterval',
+		'clearInterval',
+		'setTimeout',
+		'clearTimeout',
+	],
+};
+
+jest.useFakeTimers( FAKED_DATE_ONLY );
+
 const tomorrow = moment().tz( 'UTC' ).add( 1, 'day' ).format( 'YYYY-MM-DD' );
 const weekly = {
 	frequency: 'WEEKLY',
@@ -196,6 +223,10 @@ const mockEditor = ( state ) => {
 		),
 	);
 };
+
+afterAll( () => {
+	jest.useRealTimers();
+} );
 
 describe( 'RepeatSchedule component', () => {
 	const mockEditPost = jest.fn();
@@ -293,6 +324,7 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( endDate.getByRole( 'button' ) ).toHaveAttribute( 'aria-describedby', error.id );
 		expect( mockLock ).toHaveBeenCalledWith( 'gatherpress-repeat-end' );
+		expect( speak ).toHaveBeenCalledWith( error.textContent, 'assertive' );
 
 		mockEditor( { saved: { pattern: weekly, showable: true }, edited: { pattern: { ...weekly, ends_on: '2099-02-01' } } } );
 		rerender( <RepeatSchedule /> );
@@ -303,6 +335,39 @@ describe( 'RepeatSchedule component', () => {
 		mockUnlock.mockClear();
 		unmount();
 		expect( mockUnlock ).toHaveBeenCalledWith( 'gatherpress-repeat-end' );
+	} );
+
+	it( 'says a started change\'s end is before the date changes apply from', () => {
+		const edited = { pattern: { ...weekly, ends_on: '2000-01-01' }, from: tomorrow };
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
+		render( <RepeatSchedule /> );
+
+		expect( screen.getByText( /The end date is before the date changes apply from/ ) ).toBeInTheDocument();
+	} );
+
+	it( 'locks saving over an early end only while the controls show', () => {
+		const early = { pattern: { ...weekly, ends_on: '2099-01-01' } };
+
+		// The editor can't show this schedule, so nothing here can fix the end, and the server decides.
+		mockEditor( { saved: { pattern: weekly, showable: false }, edited: early } );
+		const { unmount } = render( <RepeatSchedule /> );
+
+		expect( mockLock ).not.toHaveBeenCalled();
+		expect( mockUnlock ).toHaveBeenCalledWith( 'gatherpress-repeat-end' );
+		expect( speak ).not.toHaveBeenCalled();
+		unmount();
+
+		// A started series whose current dates differ on all day is read-only too.
+		mockEditor( {
+			saved: { pattern: { ...weekly, is_all_day: true, times: [] }, showable: true },
+			edited: { ...early, from: tomorrow },
+			status: 'publish',
+			json: past,
+		} );
+		render( <RepeatSchedule /> );
+
+		expect( mockLock ).not.toHaveBeenCalled();
 	} );
 
 	it( 'reads back an unsaved edit, and changes or clears its end date', () => {
@@ -463,7 +528,7 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByLabelText( 'Repeats' ) ).toHaveValue( '' );
 	} );
 
-	it( 'shows a scheduled change, which can be cancelled', () => {
+	it( 'shows a scheduled change, which can be canceled', () => {
 		const scheduled = { ...weekly, weekdays: [ 'TH' ], starts_on: '2099-02-05' };
 
 		mockEditor( {
@@ -486,17 +551,17 @@ describe( 'RepeatSchedule component', () => {
 		expect( speak ).toHaveBeenCalledWith( 'Scheduled change canceled. Save the event to apply it.' );
 		unmount();
 
-		// Once cancelled, it isn't shown, and a series set not to repeat cancels with its saved pattern.
+		// Once canceled, it isn't shown, and a series set not to repeat cancels with its saved pattern.
 		mockEditor( {
 			saved: { pattern: weekly, scheduled, showable: true },
 			edited: { pattern: null, scheduled: null },
 			status: 'publish',
 			json: past,
 		} );
-		const { unmount: unmountCancelled } = render( <RepeatSchedule /> );
+		const { unmount: unmountCanceled } = render( <RepeatSchedule /> );
 
 		expect( screen.queryByText( 'Cancel this scheduled change' ) ).not.toBeInTheDocument();
-		unmountCancelled();
+		unmountCanceled();
 
 		mockEditor( {
 			saved: { pattern: weekly, scheduled, showable: true },
@@ -509,7 +574,7 @@ describe( 'RepeatSchedule component', () => {
 		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
 		expect( lastSaved().pattern ).toEqual( expect.objectContaining( { weekdays: [ 'MO' ] } ) );
 	} );
-	it( 'keeps a cancelled scheduled change cancelled through later edits', () => {
+	it( 'keeps a canceled scheduled change canceled through later edits', () => {
 		const scheduled = { ...weekly, weekdays: [ 'TH' ], starts_on: '2099-02-05' };
 		const editable = { ...weekly };
 		const editor = {
@@ -523,7 +588,7 @@ describe( 'RepeatSchedule component', () => {
 		mockEditor( editor );
 		const { rerender, unmount } = render( <RepeatSchedule /> );
 
-		// Cancel, then edit, in one session: the editor store holds what was cancelled.
+		// Cancel, then edit, in one session: the editor store holds what was canceled.
 		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
 		mockEditor( { ...editor, edited: lastSaved() } );
 		rerender( <RepeatSchedule /> );
@@ -536,7 +601,7 @@ describe( 'RepeatSchedule component', () => {
 		} );
 		unmount();
 
-		// A change date left from before midnight moves to tomorrow, still cancelled.
+		// A change date left from before midnight moves to tomorrow, still canceled.
 		mockEditPost.mockClear();
 		mockEditor( {
 			saved: { pattern: weekly, scheduled, showable: true },
@@ -575,40 +640,35 @@ describe( 'RepeatSchedule component', () => {
 		} );
 	} );
 
-	it( 'shows and keeps the series\' own end while a change is scheduled', () => {
+	it( 'shows and keeps the series\' own end, as the server reads it, while a change is scheduled', () => {
 		const scheduled = { ...weekly, weekdays: [ 'TH' ], starts_on: '2099-02-05', ends_on: null };
-		const current = { ...weekly, ends_on: '2099-02-04' };
 
-		mockEditor( { saved: { pattern: current, scheduled, showable: true }, status: 'publish', json: past } );
+		// The server reports the series' end, not the day before the change, so the series never ends.
+		mockEditor( {
+			saved: { pattern: { ...weekly, ends_on: null }, scheduled, showable: true },
+			status: 'publish',
+			json: past,
+		} );
 		const { unmount } = render( <RepeatSchedule /> );
 
-		// The current rule's end is only where the change starts, so the series never ends.
 		expect( screen.getByText( 'Never' ) ).toHaveAttribute( 'aria-pressed', 'true' );
 
 		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
 		expect( lastSaved().pattern.ends_on ).toBeNull();
 		unmount();
 
-		// A scheduled change that ends gives its end back, and an end of the current rule's own stays.
+		// A series that ends keeps that end through a cancel.
 		mockEditor( {
-			saved: { pattern: current, scheduled: { ...scheduled, ends_on: '2099-06-01' }, showable: true },
-			status: 'publish',
-			json: past,
-		} );
-		const { unmount: unmountEnding } = render( <RepeatSchedule /> );
-
-		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
-		expect( lastSaved().pattern.ends_on ).toBe( '2099-06-01' );
-		unmountEnding();
-
-		mockEditor( {
-			saved: { pattern: { ...weekly, ends_on: '2099-01-20' }, scheduled, showable: true },
+			saved: { pattern: { ...weekly, ends_on: '2099-06-01' }, scheduled, showable: true },
 			status: 'publish',
 			json: past,
 		} );
 		render( <RepeatSchedule /> );
 
 		expect( screen.getByText( 'On a date' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+
+		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
+		expect( lastSaved().pattern.ends_on ).toBe( '2099-06-01' );
 	} );
 
 	it( 'gives a started event\'s new pattern the event\'s own weekday', () => {
