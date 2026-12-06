@@ -7,6 +7,7 @@ import { store, getContext, getElement } from '@wordpress/interactivity';
  * Internal dependencies
  */
 import { loadGoogleMapsApi } from '../../helpers/google-maps-api';
+import { loadLeaflet } from '../../helpers/leaflet';
 import {
 	getGoogleMapEmbedSrc,
 	parseCoordinates,
@@ -30,55 +31,6 @@ import {
  * server-rendered inside the block's `data-wp-context` payload, and the maps
  * mount with vanilla DOM + Leaflet / Google APIs rather than React.
  */
-
-/**
- * Memoized Leaflet loader.
- *
- * The library and the gesture-handling plugin load once per page no matter
- * how many maps mount — repeated `data-wp-init` runs (several maps in one
- * loop, successive client-side navigations) share the same promise.
- * `addInitHook` mutates Leaflet globally, so running the loader once also
- * keeps the gesture handler from being registered repeatedly.
- *
- * Only JavaScript loads here. Webpack's async CSS chunk loading does not
- * work under ESM module output, so the Leaflet styles and marker images
- * ship as the `leaflet_style` build entry, enqueued server-side by
- * render.php alongside interactive Leaflet maps.
- *
- * @type {Promise<Object>|null}
- */
-let leafletPromise = null;
-
-/**
- * Load Leaflet and the gesture-handling plugin.
- *
- * @return {Promise<Object>} Resolves with the Leaflet namespace.
- */
-function loadLeaflet() {
-	if ( ! leafletPromise ) {
-		leafletPromise = ( async () => {
-			const { default: L } = await import( 'leaflet' );
-
-			const gesture = await import( 'leaflet-gesture-handling' );
-
-			// Add gesture handling to Leaflet. Under ESM module output the
-			// plugin's UMD wrapper does not attach itself to the imported
-			// Leaflet instance, so read the handler from the module's own
-			// exports rather than from `L`.
-			L.Map.addInitHook(
-				'addHandler',
-				'gestureHandling',
-				gesture.GestureHandling ||
-					gesture.default ||
-					L.GestureHandling,
-			);
-
-			return L;
-		} )();
-	}
-
-	return leafletPromise;
-}
 
 /**
  * Create the fill-parent container the map (or iframe) mounts into,
@@ -199,121 +151,123 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 	const zoom = context.mapZoomLevel || 10;
 	const i18n = context.i18n || {};
 
-	loadLeaflet().then( ( L ) => {
-		if ( ! wrapper.isConnected ) {
-			return;
-		}
-
-		const container = replaceBaseline( wrapper );
-		const doc = wrapper.ownerDocument;
-
-		const mapEl = doc.createElement( 'div' );
-		mapEl.style.width = '100%';
-		mapEl.style.height = '100%';
-		mapEl.style.borderRadius = 'inherit';
-
-		// Leaflet makes the container focusable (tabindex="0") but gives it
-		// no role or accessible name, so keyboard/screen-reader users land on
-		// an unnamed region (WCAG 4.1.2). Name it like the static variant's
-		// alt text; the translated string travels via the server-built
-		// context because script modules cannot import @wordpress/i18n.
-		if ( i18n.mapLabel ) {
-			mapEl.setAttribute( 'role', 'region' );
-			mapEl.setAttribute( 'aria-label', i18n.mapLabel );
-		}
-
-		container.appendChild( mapEl );
-
-		const map = L.map( mapEl, {
-			gestureHandling: true,
-			gestureHandlingOptions: {
-				duration: 1500,
-				text: {
-					touch: i18n.gestureTouch || '',
-					scroll: i18n.gestureScroll || '',
-					scrollMac: i18n.gestureScrollMac || '',
-				},
-			},
-		} ).setView( [ lat, lng ], zoom );
-
-		L.Icon.Default.imagePath =
-			( context.pluginUrl || '' ) + 'build/images/';
-
-		// Surface a clear "unavailable" state instead of a blank gray map
-		// when the tile provider fails. Only flag failure when no tile has
-		// loaded — a few stray edge-tile errors on an otherwise-working
-		// basemap shouldn't trip the message (#1731).
-		const errorEl = doc.createElement( 'output' );
-		errorEl.className = 'gatherpress-venue-map__tile-error';
-		errorEl.textContent = i18n.tileError || '';
-		errorEl.style.cssText =
-			'position:absolute;inset:0;display:none;align-items:flex-start;' +
-			'justify-content:center;padding:1rem;text-align:center;' +
-			'background-color:#e0e0e0;color:#757575;border-radius:inherit;';
-		container.appendChild( errorEl );
-
-		let tilesLoaded = 0;
-		const tileLayer = L.tileLayer( context.mapTileUrl || '', {
-			attribution: context.mapTileAttribution || '',
-		} );
-		tileLayer.on( 'tileload', () => {
-			tilesLoaded += 1;
-			errorEl.style.display = 'none';
-		} );
-		tileLayer.on( 'tileerror', () => {
-			if ( 0 === tilesLoaded ) {
-				// Pin the message to the top so it clears the centered map
-				// marker, which Leaflet paints above the overlay.
-				errorEl.style.display = 'flex';
+	loadLeaflet()
+		.then( ( L ) => {
+			if ( ! wrapper.isConnected ) {
+				return;
 			}
-		} );
-		tileLayer.addTo( map );
 
-		// Center the marker icon on the coord (both axes) so the pin's
-		// visual center matches the map center — mirrors the static map's
-		// centered dot. Leaflet's default anchor is the pin tip, which
-		// leaves the body floating above center.
-		const centeredIcon = new L.Icon.Default( {
-			iconAnchor: [ 12, 20 ],
-			popupAnchor: [ 0, -20 ],
-			shadowAnchor: [ 12, 20 ],
-		} );
-		// Leaflet renders the marker as a focusable `<img role="button">` and
-		// names it from `alt`, which defaults to "Marker". The server sends
-		// the venue name (or the address when the venue has no title).
-		L.marker( [ lat, lng ], {
-			icon: centeredIcon,
-			alt: context.markerLabel || context.address,
-		} )
-			.addTo( map )
-			.bindPopup( context.address || '' );
+			const container = replaceBaseline( wrapper );
+			const doc = wrapper.ownerDocument;
 
-		// Leaflet reads the container's size at init time. When the wrapper
-		// relies on CSS aspect-ratio (height derived from container width)
-		// that size can be stale by the time the map mounts, so the computed
-		// center drifts. invalidateSize() tells Leaflet to re-read the
-		// container and re-center — once after the next frame for the
-		// initial layout, and again whenever the wrapper's box changes.
-		requestAnimationFrame( () => {
-			map.invalidateSize();
-			map.setView( [ lat, lng ], zoom );
-		} );
+			const mapEl = doc.createElement( 'div' );
+			mapEl.style.width = '100%';
+			mapEl.style.height = '100%';
+			mapEl.style.borderRadius = 'inherit';
 
-		if ( 'undefined' !== typeof ResizeObserver ) {
-			const resizeObserver = new ResizeObserver( () => {
-				if ( ! mapEl.isConnected ) {
-					resizeObserver.disconnect();
-					return;
+			// Leaflet makes the container focusable (tabindex="0") but gives it
+			// no role or accessible name, so keyboard/screen-reader users land on
+			// an unnamed region (WCAG 4.1.2). Name it like the static variant's
+			// alt text; the translated string travels via the server-built
+			// context because script modules cannot import @wordpress/i18n.
+			if ( i18n.mapLabel ) {
+				mapEl.setAttribute( 'role', 'region' );
+				mapEl.setAttribute( 'aria-label', i18n.mapLabel );
+			}
+
+			container.appendChild( mapEl );
+
+			const map = L.map( mapEl, {
+				gestureHandling: true,
+				gestureHandlingOptions: {
+					duration: 1500,
+					text: {
+						touch: i18n.gestureTouch || '',
+						scroll: i18n.gestureScroll || '',
+						scrollMac: i18n.gestureScrollMac || '',
+					},
+				},
+			} ).setView( [ lat, lng ], zoom );
+
+			L.Icon.Default.imagePath =
+				( context.pluginUrl || '' ) + 'build/images/';
+
+			// Surface a clear "unavailable" state instead of a blank gray map
+			// when the tile provider fails. Only flag failure when no tile has
+			// loaded — a few stray edge-tile errors on an otherwise-working
+			// basemap shouldn't trip the message (#1731).
+			const errorEl = doc.createElement( 'output' );
+			errorEl.className = 'gatherpress-venue-map__tile-error';
+			errorEl.textContent = i18n.tileError || '';
+			errorEl.style.cssText =
+				'position:absolute;inset:0;display:none;align-items:flex-start;' +
+				'justify-content:center;padding:1rem;text-align:center;' +
+				'background-color:#e0e0e0;color:#757575;border-radius:inherit;';
+			container.appendChild( errorEl );
+
+			let tilesLoaded = 0;
+			const tileLayer = L.tileLayer( context.mapTileUrl || '', {
+				attribution: context.mapTileAttribution || '',
+			} );
+			tileLayer.on( 'tileload', () => {
+				tilesLoaded += 1;
+				errorEl.style.display = 'none';
+			} );
+			tileLayer.on( 'tileerror', () => {
+				if ( 0 === tilesLoaded ) {
+					// Pin the message to the top so it clears the centered map
+					// marker, which Leaflet paints above the overlay.
+					errorEl.style.display = 'flex';
 				}
+			} );
+			tileLayer.addTo( map );
+
+			// Center the marker icon on the coord (both axes) so the pin's
+			// visual center matches the map center — mirrors the static map's
+			// centered dot. Leaflet's default anchor is the pin tip, which
+			// leaves the body floating above center.
+			const centeredIcon = new L.Icon.Default( {
+				iconAnchor: [ 12, 20 ],
+				popupAnchor: [ 0, -20 ],
+				shadowAnchor: [ 12, 20 ],
+			} );
+			// Leaflet renders the marker as a focusable `<img role="button">` and
+			// names it from `alt`, which defaults to "Marker". The server sends
+			// the venue name (or the address when the venue has no title).
+			L.marker( [ lat, lng ], {
+				icon: centeredIcon,
+				alt: context.markerLabel || context.address,
+			} )
+				.addTo( map )
+				.bindPopup( context.address || '' );
+
+			// Leaflet reads the container's size at init time. When the wrapper
+			// relies on CSS aspect-ratio (height derived from container width)
+			// that size can be stale by the time the map mounts, so the computed
+			// center drifts. invalidateSize() tells Leaflet to re-read the
+			// container and re-center — once after the next frame for the
+			// initial layout, and again whenever the wrapper's box changes.
+			requestAnimationFrame( () => {
 				map.invalidateSize();
 				map.setView( [ lat, lng ], zoom );
 			} );
-			resizeObserver.observe( mapEl );
-		}
-	} ).catch( () => {
-		// Leaflet failed to load — the server-rendered static baseline is
-		// still in place, so the block degrades to the static map image.
-	} );
+
+			if ( 'undefined' !== typeof ResizeObserver ) {
+				const resizeObserver = new ResizeObserver( () => {
+					if ( ! mapEl.isConnected ) {
+						resizeObserver.disconnect();
+						return;
+					}
+					map.invalidateSize();
+					map.setView( [ lat, lng ], zoom );
+				} );
+				resizeObserver.observe( mapEl );
+			}
+		} )
+		.catch( () => {
+			// Leaflet failed to load — the server-rendered static baseline is
+			// still in place, so the block degrades to the static map image.
+		} );
 }
 
 store( 'gatherpress/venue-map', {
