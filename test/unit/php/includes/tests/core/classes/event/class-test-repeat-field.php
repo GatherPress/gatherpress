@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Repeat_Field;
+use GatherPress\Core\Event\Repeat_Planner;
 use GatherPress\Core\Event\Rule;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Tests\Base;
@@ -300,17 +301,17 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @covers ::update_value
 	 * @covers ::get_value
-	 * @covers ::plan
-	 * @covers ::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
 	 * @covers ::apply
-	 * @covers ::row
-	 * @covers ::valid_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::valid_row
 	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
-	 * @covers ::request_dates
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::request_dates
 	 * @covers \GatherPress\Core\Event\Rules::is_under_way
 	 * @covers ::describe_schedule
 	 * @covers ::describe
-	 * @covers ::datetime_payload
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::datetime_payload
 	 *
 	 * @return void
 	 */
@@ -353,8 +354,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_replace
-	 * @covers ::request_dates
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::request_dates
 	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
 	 *
 	 * @return void
@@ -395,9 +396,9 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
 	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
-	 * @covers ::week_start
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::week_start
 	 *
 	 * @return void
 	 */
@@ -428,7 +429,7 @@ class Test_Repeat_Field extends Base {
 		$after = ( new Event( $post_id ) )->rules()->all()[0];
 
 		$this->assertSame( $rule->change_id, $after->change_id, 'Unchanged.' );
-		$this->assertSame( 'MO', Utility::invoke_hidden_method( $field, 'week_start', array( 0 ) ) );
+		$this->assertSame( 'MO', Utility::invoke_hidden_method( new Repeat_Planner(), 'week_start', array( 0 ) ) );
 
 		update_option( 'start_of_week', 0 );
 		$monthly = $this->event();
@@ -438,13 +439,16 @@ class Test_Repeat_Field extends Base {
 			array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'MONTHLY' ) ) )
 		);
 
-		$this->assertSame( 'SU', Utility::invoke_hidden_method( $field, 'week_start', array( $monthly ) ) );
+		$this->assertSame(
+			'SU',
+			Utility::invoke_hidden_method( new Repeat_Planner(), 'week_start', array( $monthly ) )
+		);
 		$this->assertStringNotContainsString( 'WKST', ( new Event( $monthly ) )->rules()->all()[0]->rrule() );
 
 		$not_a_day = static fn(): string => 'not a day';
 
 		add_filter( 'pre_option_start_of_week', $not_a_day );
-		$this->assertSame( 'MO', Utility::invoke_hidden_method( $field, 'week_start', array( 0 ) ) );
+		$this->assertSame( 'MO', Utility::invoke_hidden_method( new Repeat_Planner(), 'week_start', array( 0 ) ) );
 		remove_filter( 'pre_option_start_of_week', $not_a_day );
 	}
 
@@ -454,9 +458,9 @@ class Test_Repeat_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::apply
-	 * @covers ::rows_of
-	 * @covers ::without_change_id
-	 * @covers ::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::rows_of
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::without_change_id
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
 	 *
 	 * @return void
 	 */
@@ -484,14 +488,14 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_change
-	 * @covers ::change_date
-	 * @covers ::first_date
-	 * @covers ::today
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_date
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::first_date
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::today
 	 * @covers ::describe_schedule
-	 * @covers ::grouped
-	 * @covers ::change_or_less
-	 * @covers ::change_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::grouped
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_or_less
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_row
 	 *
 	 * @return void
 	 */
@@ -534,7 +538,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::first_date
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::first_date
 	 *
 	 * @return void
 	 */
@@ -568,10 +572,10 @@ class Test_Repeat_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::apply
-	 * @covers ::same_pattern
-	 * @covers ::change_or_less
-	 * @covers ::change_row
-	 * @covers ::day_after
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::same_pattern
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_or_less
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::day_after
 	 *
 	 * @return void
 	 */
@@ -605,7 +609,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_change
 	 * @covers ::describe_schedule
 	 *
 	 * @return void
@@ -640,7 +644,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @covers ::describe_schedule
 	 * @covers ::is_showable
-	 * @covers ::event_timezone
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::event_timezone
 	 *
 	 * @return void
 	 */
@@ -681,9 +685,9 @@ class Test_Repeat_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::validate
-	 * @covers ::plan
-	 * @covers ::valid_row
-	 * @covers ::error
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::valid_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::error
 	 *
 	 * @return void
 	 */
@@ -716,11 +720,11 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan
-	 * @covers ::plan_change
-	 * @covers ::change_date
-	 * @covers ::first_date
-	 * @covers ::change_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_date
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::first_date
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_row
 	 *
 	 * @return void
 	 */
@@ -732,7 +736,7 @@ class Test_Repeat_Field extends Base {
 
 			$request->set_param( Repeat_Field::FIELD, $value );
 
-			return Utility::invoke_hidden_method( $instance, 'plan', array( $post_id, $request ) );
+			return Utility::invoke_hidden_method( new Repeat_Planner(), 'plan', array( $post_id, $request ) );
 		};
 		$code     = static function ( mixed $result ): string {
 			return $result instanceof WP_Error ? $result->get_error_code() : 'none';
@@ -870,10 +874,10 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::grouped
-	 * @covers ::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::grouped
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
 	 * @covers \GatherPress\Core\Event\Repeat_Pattern::rrule
-	 * @covers ::request_dates
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::request_dates
 	 *
 	 * @return void
 	 */
@@ -889,12 +893,16 @@ class Test_Repeat_Field extends Base {
 		$this->assertInstanceOf(
 			WP_Error::class,
 			Utility::invoke_hidden_method(
-				$instance,
+				new Repeat_Planner(),
 				'plan_replace',
 				array( 0, array( 'pattern' => array( 'frequency' => 'X' ) ), $dates )
 			)
 		);
-		$no_dates = Utility::invoke_hidden_method( $instance, 'request_dates', array( 0, new WP_REST_Request() ) );
+		$no_dates = Utility::invoke_hidden_method(
+			new Repeat_Planner(),
+			'request_dates',
+			array( 0, new WP_REST_Request() )
+		);
 
 		$this->assertNull( $no_dates );
 	}
@@ -904,8 +912,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::change_or_less
-	 * @covers ::change_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_or_less
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_row
 	 *
 	 * @return void
 	 */
@@ -1002,9 +1010,9 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::first_date
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::first_date
 	 * @covers \GatherPress\Core\Event\Repeat_Pattern::names_its_days
-	 * @covers ::change_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_row
 	 *
 	 * @return void
 	 */
@@ -1047,8 +1055,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::request_dates
-	 * @covers ::datetime_payload
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::request_dates
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::datetime_payload
 	 *
 	 * @return void
 	 */
@@ -1154,7 +1162,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::request_dates
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::request_dates
 	 *
 	 * @return void
 	 */
@@ -1184,10 +1192,10 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_change
-	 * @covers ::with_scheduled
-	 * @covers ::change_or_less
-	 * @covers ::change_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::with_scheduled
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_or_less
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_row
 	 *
 	 * @return void
 	 */
@@ -1264,7 +1272,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::change_or_less
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_or_less
 	 *
 	 * @return void
 	 */
@@ -1333,14 +1341,18 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::with_scheduled
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::with_scheduled
 	 *
 	 * @return void
 	 */
 	public function test_with_scheduled_edges(): void {
 		$instance  = Repeat_Field::get_instance();
 		$scheduled = Rule::from_meta( $this->rule_row( $this->day( 10 ), array( 'change_id' => 'kept' ) ) );
-		$row       = Utility::invoke_hidden_method( $instance, 'without_change_id', array( $scheduled->to_meta() ) );
+		$row       = Utility::invoke_hidden_method(
+			new Repeat_Planner(),
+			'without_change_id',
+			array( $scheduled->to_meta() )
+		);
 		$later     = array_merge( $row, array( 'starts_on' => $this->day( 12 ) ) );
 		$utc       = new \DateTimeZone( 'UTC' );
 		$before    = new \DateTimeImmutable( $this->day( 8 ), $utc );
@@ -1352,7 +1364,7 @@ class Test_Repeat_Field extends Base {
 		$this->assertSame(
 			array( $row ),
 			Utility::invoke_hidden_method(
-				$instance,
+				new Repeat_Planner(),
 				'with_scheduled',
 				array( $later, $current, $scheduled, $before )
 			),
@@ -1360,18 +1372,26 @@ class Test_Repeat_Field extends Base {
 		);
 		$this->assertSame(
 			array( $later ),
-			Utility::invoke_hidden_method( $instance, 'with_scheduled', array( $later, null, $scheduled, $after ) ),
+			Utility::invoke_hidden_method(
+				new Repeat_Planner(),
+				'with_scheduled',
+				array( $later, null, $scheduled, $after )
+			),
 			'Changing from after the scheduled rule starts supersedes it.'
 		);
 		$this->assertSame(
 			array( $later ),
-			Utility::invoke_hidden_method( $instance, 'with_scheduled', array( $later, null, null, $after ) ),
+			Utility::invoke_hidden_method(
+				new Repeat_Planner(),
+				'with_scheduled',
+				array( $later, null, null, $after )
+			),
 			'Without a scheduled rule, the new one alone.'
 		);
 		$this->assertSame(
 			array( array_merge( $earlier, array( 'ends_on' => $this->day( 6 ) ) ), $row ),
 			Utility::invoke_hidden_method(
-				$instance,
+				new Repeat_Planner(),
 				'with_scheduled',
 				array( $earlier, $current, $scheduled, $tomorrow )
 			),
@@ -1384,7 +1404,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
 	 *
 	 * @return void
 	 */
@@ -1448,7 +1468,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
 	 *
 	 * @return void
 	 */
@@ -1467,7 +1487,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::grouped
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::grouped
 	 *
 	 * @return void
 	 */
@@ -1492,8 +1512,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_change
-	 * @covers ::writable
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::writable
 	 *
 	 * @return void
 	 */
@@ -1537,7 +1557,11 @@ class Test_Repeat_Field extends Base {
 		);
 		$this->assertInstanceOf(
 			WP_Error::class,
-			Utility::invoke_hidden_method( $instance, 'writable', array( new Event( $post_id ), $plan( $today ) ) ),
+			Utility::invoke_hidden_method(
+				new Repeat_Planner(),
+				'writable',
+				array( new Event( $post_id ), $plan( $today ) )
+			),
 			"Today, as Kiritimati has it, hasn't fully passed there."
 		);
 
@@ -1545,7 +1569,11 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame(
 			$plan( $later ) + array( 'seed' => array() ),
-			Utility::invoke_hidden_method( $instance, 'writable', array( new Event( $post_id ), $plan( $later ) ) )
+			Utility::invoke_hidden_method(
+				new Repeat_Planner(),
+				'writable',
+				array( new Event( $post_id ), $plan( $later ) )
+			)
 		);
 
 		// A started one-off whose saved start has seconds can't become a rule.
@@ -1582,9 +1610,9 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_pattern_change
-	 * @covers ::change_or_less
-	 * @covers ::with_scheduled
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_pattern_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_or_less
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::with_scheduled
 	 *
 	 * @return void
 	 */
@@ -1672,7 +1700,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::shortened
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::shortened
 	 *
 	 * @return void
 	 */
@@ -1755,7 +1783,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
 	 * @covers ::apply
 	 * @covers \GatherPress\Core\Event\Rules::replace
 	 *
@@ -1780,8 +1808,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::shortened
-	 * @covers ::plan_pattern_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::shortened
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_pattern_change
 	 * @covers \GatherPress\Core\Event\Rules::has_past_rules
 	 *
 	 * @return void
@@ -1793,14 +1821,18 @@ class Test_Repeat_Field extends Base {
 		$current  = $event->rules()->all()[0];
 		$from     = new DateTimeImmutable( $this->day( 1 ), new DateTimeZone( 'UTC' ) );
 		$request  = new WP_REST_Request();
-		$dates    = Utility::invoke_hidden_method( $instance, 'request_dates', array( $post_id, $request ) );
+		$dates    = Utility::invoke_hidden_method( new Repeat_Planner(), 'request_dates', array( $post_id, $request ) );
 		$weekly   = array(
 			'frequency' => 'WEEKLY',
 			'weekdays'  => array( $this->weekday( $this->day( -14 ) ) ),
 		);
 
 		$this->assertNull(
-			Utility::invoke_hidden_method( $instance, 'shortened', array( $current, $weekly, $dates, $from ) ),
+			Utility::invoke_hidden_method(
+				new Repeat_Planner(),
+				'shortened',
+				array( $current, $weekly, $dates, $from )
+			),
 			'No end, no shortening.'
 		);
 		$this->assertSame(
@@ -1809,7 +1841,7 @@ class Test_Repeat_Field extends Base {
 				'from'   => $this->day( 4 ),
 			),
 			Utility::invoke_hidden_method(
-				$instance,
+				new Repeat_Planner(),
 				'plan_pattern_change',
 				array( $event, array( 'pattern' => $weekly + array( 'ends_on' => $this->day( 3 ) ) ), $dates, $from )
 			)
@@ -1830,8 +1862,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_pattern_change
-	 * @covers ::shortened
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_pattern_change
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::shortened
 	 *
 	 * @return void
 	 */
@@ -1940,8 +1972,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_replace
-	 * @covers ::with_pending
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::with_pending
 	 *
 	 * @return void
 	 */
@@ -1967,7 +1999,7 @@ class Test_Repeat_Field extends Base {
 
 		// A new first date on the scheduled change's own date leaves no room before it, so it isn't kept.
 		$row = Utility::invoke_hidden_method(
-			Repeat_Field::get_instance(),
+			new Repeat_Planner(),
 			'valid_row',
 			array( $this->rule_row( $this->day( 21 ) ) )
 		);
@@ -1975,7 +2007,7 @@ class Test_Repeat_Field extends Base {
 		$this->assertSame(
 			array( $row ),
 			Utility::invoke_hidden_method(
-				Repeat_Field::get_instance(),
+				new Repeat_Planner(),
 				'with_pending',
 				array( $post_id, $row, array( 'pattern' => array() ) )
 			)
@@ -1991,7 +2023,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
 	 *
 	 * @return void
 	 */
@@ -2006,12 +2038,12 @@ class Test_Repeat_Field extends Base {
 		$value    = array( 'pattern' => array( 'frequency' => 'DAILY' ) );
 
 		$published = Utility::invoke_hidden_method(
-			$instance,
+			new Repeat_Planner(),
 			'plan_replace',
 			array( $this->event( 'publish', 7 ), $value, $dates )
 		);
 		$draft     = Utility::invoke_hidden_method(
-			$instance,
+			new Repeat_Planner(),
 			'plan_replace',
 			array( $this->event(), $value, $dates )
 		);
@@ -2025,7 +2057,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
 	 * @covers ::apply
 	 * @covers ::write_plan
 	 * @covers \GatherPress\Core\Event\Rules::locked
@@ -2057,7 +2089,7 @@ class Test_Repeat_Field extends Base {
 			'action' => 'stop',
 			'from'   => $this->day( 5 ),
 			'rules'  => Utility::invoke_hidden_method(
-				Repeat_Field::get_instance(),
+				new Repeat_Planner(),
 				'rows_of',
 				array( ( new Event( $post_id ) )->rules()->all() )
 			),
@@ -2096,7 +2128,7 @@ class Test_Repeat_Field extends Base {
 			'action' => 'stop',
 			'from'   => $this->day( 5 ),
 			'rules'  => Utility::invoke_hidden_method(
-				Repeat_Field::get_instance(),
+				new Repeat_Planner(),
 				'rows_of',
 				array( ( new Event( $cached ) )->rules()->all() )
 			),
@@ -2202,7 +2234,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::writable
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::writable
 	 * @covers \GatherPress\Core\Event\Rules::refusal_for
 	 *
 	 * @return void
@@ -2214,7 +2246,7 @@ class Test_Repeat_Field extends Base {
 		$this->assertSame(
 			$none,
 			Utility::invoke_hidden_method(
-				Repeat_Field::get_instance(),
+				new Repeat_Planner(),
 				'writable',
 				array( new Event( $post_id ), $none )
 			)
@@ -2234,8 +2266,8 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::shortened
-	 * @covers ::day_after
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::shortened
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::day_after
 	 *
 	 * @return void
 	 */
@@ -2260,7 +2292,7 @@ class Test_Repeat_Field extends Base {
 		);
 
 		$plan = Utility::invoke_hidden_method(
-			$instance,
+			new Repeat_Planner(),
 			'shortened',
 			array( $current, $pattern + array( 'ends_on' => $tomorrow ), $dates, $from )
 		);
@@ -2268,7 +2300,7 @@ class Test_Repeat_Field extends Base {
 		$this->assertSame( 'stop', $plan['action'], 'Lowercase days are the same pattern.' );
 
 		$invalid = Utility::invoke_hidden_method(
-			$instance,
+			new Repeat_Planner(),
 			'shortened',
 			array( $current, $pattern + array( 'ends_on' => '2028-02-30' ), $dates, $from )
 		);
@@ -2281,7 +2313,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::writable
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::writable
 	 * @covers ::apply
 	 * @covers \GatherPress\Core\Event\Rules::seed_rows
 	 * @covers \GatherPress\Core\Event\Rules::end_before
@@ -2309,7 +2341,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::writable
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::writable
 	 * @covers \GatherPress\Core\Event\Rules::refusal_for
 	 *
 	 * @return void
@@ -2346,7 +2378,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::first_date
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::first_date
 	 *
 	 * @return void
 	 */
@@ -2360,7 +2392,7 @@ class Test_Repeat_Field extends Base {
 			'duration'   => 60,
 		);
 		$first = Utility::invoke_hidden_method(
-			Repeat_Field::get_instance(),
+			new Repeat_Planner(),
 			'first_date',
 			array(
 				array( 'frequency' => 'YEARLY' ),
@@ -2377,7 +2409,7 @@ class Test_Repeat_Field extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::week_start
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::week_start
 	 *
 	 * @return void
 	 */
@@ -2399,7 +2431,7 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame(
 			'MO',
-			Utility::invoke_hidden_method( Repeat_Field::get_instance(), 'week_start', array( $post_id ) )
+			Utility::invoke_hidden_method( new Repeat_Planner(), 'week_start', array( $post_id ) )
 		);
 	}
 
