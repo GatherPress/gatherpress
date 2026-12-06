@@ -77,6 +77,13 @@ jest.mock( '@src/helpers/editor', () => ( {
 	getStartOfWeek: jest.fn( () => 0 ),
 } ) );
 
+let mockFrozen = false;
+
+jest.mock( '@src/helpers/repeat', () => ( {
+	FROZEN_NOTE_ID: 'gatherpress-repeat-schedule-frozen',
+	useIsStartedSeries: () => mockFrozen,
+} ) );
+
 /**
  * Coverage for the DateTimeEnd toggle button. The heading label alone
  * replaced the date as the button's accessible name, so screen readers did
@@ -85,6 +92,28 @@ jest.mock( '@src/helpers/editor', () => ( {
 describe( 'DateTimeEnd', () => {
 	beforeEach( () => {
 		mockIsAllDay = false;
+		mockFrozen = false;
+	} );
+
+	it( 'can be changed while the series has not started', () => {
+		render( <DateTimeEnd /> );
+
+		const button = document.getElementById( 'gatherpress-datetime-end' );
+
+		expect( button ).not.toHaveAttribute( 'aria-disabled' );
+		expect( button ).not.toHaveAttribute( 'aria-describedby' );
+	} );
+
+	it( 'is disabled, and points to the frozen note, once the series has started', () => {
+		mockFrozen = true;
+
+		render( <DateTimeEnd /> );
+
+		const button = document.getElementById( 'gatherpress-datetime-end' );
+
+		// Still focusable, so the note is read.
+		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( button ).toHaveAttribute( 'aria-describedby', 'gatherpress-repeat-schedule-frozen' );
 	} );
 
 	it( 'names the toggle button with the end date and time', () => {
