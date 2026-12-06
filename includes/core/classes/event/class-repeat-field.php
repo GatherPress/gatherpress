@@ -15,6 +15,7 @@ use GatherPress\Core\Traits\Singleton;
 use stdClass;
 use WP_Error;
 use WP_Post;
+use WeakMap;
 use WP_REST_Request;
 
 /**
@@ -41,7 +42,10 @@ use WP_REST_Request;
  * - A change already scheduled for a later date is kept unless the request
  *   sets `scheduled` to null.
  *
- * Two saves at once write in turn, and the later one wins.
+ * A schedule the editor can't show as one pattern, such as three live
+ * rules, is refused, since a save could only drop the rules it can't
+ * show. Two saves at once write in turn, and one planned on rules another
+ * save has since changed is refused.
  *
  * @since TBD
  */
@@ -61,12 +65,12 @@ final class Repeat_Field {
 	const FIELD = 'gatherpress_repeat';
 
 	/**
-	 * Plans made before a request saved anything, by request.
+	 * Plans made before a request saved anything, by request, so a request that fails before its write leaves none.
 	 *
 	 * @since TBD
-	 * @var array<int, array<string, mixed>>
+	 * @var WeakMap<WP_REST_Request<array<string, mixed>>, array<string, mixed>>
 	 */
-	protected array $plans = array();
+	protected WeakMap $plans;
 
 	/**
 	 * Works out what a save does with the schedule.
@@ -82,6 +86,7 @@ final class Repeat_Field {
 	 * @since TBD
 	 */
 	protected function __construct() {
+		$this->plans   = new WeakMap();
 		$this->planner = new Repeat_Planner();
 		$this->setup_hooks();
 	}
@@ -152,15 +157,19 @@ final class Repeat_Field {
 	 *
 	 * @since TBD
 	 *
-	 * @param stdClass        $prepared_post The post about to be saved.
-	 * @param WP_REST_Request $request       The request.
+	 * @param stdClass|WP_Error $prepared_post The post about to be saved, or an error an earlier filter returned.
+	 * @param WP_REST_Request   $request       The request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return stdClass|WP_Error The post unchanged, or why the schedule was refused.
 	 */
-	public function validate( stdClass $prepared_post, WP_REST_Request $request ): stdClass|WP_Error {
+	public function validate( stdClass|WP_Error $prepared_post, WP_REST_Request $request ): stdClass|WP_Error {
 		// An autosave doesn't save the field, and its controller doesn't check this filter's errors.
-		if ( ! $request->has_param( self::FIELD ) || str_contains( $request->get_route(), '/autosaves' ) ) {
+		$skip = is_wp_error( $prepared_post )
+			|| ! $request->has_param( self::FIELD )
+			|| str_contains( $request->get_route(), '/autosaves' );
+
+		if ( $skip ) {
 			return $prepared_post;
 		}
 
@@ -170,7 +179,7 @@ final class Repeat_Field {
 			return $plan;
 		}
 
-		$this->plans[ spl_object_id( $request ) ] = $plan;
+		$this->plans[ $request ] = $plan;
 
 		return $prepared_post;
 	}
@@ -196,10 +205,9 @@ final class Repeat_Field {
 		string $field,
 		WP_REST_Request $request
 	): bool|WP_Error {
-		$key  = spl_object_id( $request );
-		$plan = $this->plans[ $key ] ?? $this->planner->plan( $post->ID, $request );
+		$plan = $this->plans[ $request ] ?? $this->planner->plan( $post->ID, $request );
 
-		unset( $this->plans[ $key ] );
+		unset( $this->plans[ $request ] );
 
 		return is_wp_error( $plan ) ? $plan : $this->apply( $post->ID, $plan );
 	}
@@ -322,35 +330,13 @@ final class Repeat_Field {
 		$current   = $groups['live'][0] ?? null;
 		$scheduled = $groups['live'][1] ?? null;
 		$last      = $groups['ended'] ? end( $groups['ended'] ) : null;
-		// A scheduled change follows the current rule; two rules running at once can't show as one pattern.
-		$follows  = null === $scheduled || ( null !== $current?->ends_on && $current->ends_on < $scheduled->starts_on );
-		$showable = count( $groups['live'] ) <= 2 && $follows;
-
-		foreach ( $groups['live'] as $rule ) {
-			$showable = $showable && $this->is_showable( $rule, $event );
-		}
 
 		return array(
 			'pattern'   => $this->describe( $current ?? $last ),
 			'scheduled' => $this->describe( $scheduled ),
 			'ended'     => null === $current && null !== $last,
-			'showable'  => $showable,
+			'showable'  => $this->planner->is_showable( $event ),
 		);
-	}
-
-	/**
-	 * Whether the editor can show a rule: one time of day, in the event's timezone.
-	 *
-	 * @since TBD
-	 *
-	 * @param Rule  $rule  The rule.
-	 * @param Event $event The event.
-	 *
-	 * @return bool True if the editor can show it.
-	 */
-	protected function is_showable( Rule $rule, Event $event ): bool {
-		return count( $rule->times ) <= 1
-			&& $rule->timezone->getName() === $this->planner->event_timezone( $event )->getName();
 	}
 
 	/**
@@ -395,13 +381,41 @@ final class Repeat_Field {
 	protected function apply( int $post_id, array $plan ): bool|WP_Error {
 		$rules = ( new Event( $post_id ) )->rules();
 
-		// A save that changes no rules writes nothing another save could undo.
-		if ( 'none' === $plan['action'] ) {
-			return $rules->keep_saved_dates();
+		// A save that changes no rules writes nothing another save could undo. Any other is checked and
+		// written under the rules lock, so no other save changes the rules in between.
+		$result = 'none' === $plan['action']
+			? $rules->keep_saved_dates()
+			: $rules->locked( fn(): bool|WP_Error => $this->write_plan( $rules, $plan ) );
+
+		return is_wp_error( $result ) ? $this->with_status( $result ) : $result;
+	}
+
+	/**
+	 * An error from writing the rules, with the HTTP status REST should send.
+	 *
+	 * The post is already saved by then. A busy lock or a refusal over past
+	 * dates is a conflict the client can resolve by reloading, a failed or
+	 * lost write is the server's, and any other refusal is the request's.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Error $error The error.
+	 *
+	 * @return WP_Error The error, with a status if it had none.
+	 */
+	protected function with_status( WP_Error $error ): WP_Error {
+		$code      = $error->get_error_code();
+		$conflicts = array( 'gatherpress_rules_busy', 'gatherpress_rules_past_dates', 'gatherpress_rules_past_change' );
+		$failures  = array( 'gatherpress_rules_not_saved', 'gatherpress_rules_lost' );
+		$data      = $error->get_error_data();
+
+		if ( ! isset( $data['status'] ) ) {
+			$status = in_array( $code, $failures, true ) ? 500 : 400;
+
+			$error->add_data( array( 'status' => in_array( $code, $conflicts, true ) ? 409 : $status ) );
 		}
 
-		// Under the rules lock, so no other save changes the rules between the check and the write.
-		return $rules->locked( fn(): bool|WP_Error => $this->write_plan( $rules, $plan ) );
+		return $error;
 	}
 
 	/**

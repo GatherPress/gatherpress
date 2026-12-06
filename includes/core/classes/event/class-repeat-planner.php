@@ -52,9 +52,20 @@ final class Repeat_Planner {
 			return $this->error( __( 'The repeating schedule is not in the expected form.', 'gatherpress' ) );
 		}
 
-		if ( null === $dates ) {
+		// A pattern needs the event's dates; stopping doesn't.
+		if ( null === $dates && null !== $pattern ) {
 			return $this->error(
 				__( 'The event needs a valid date and timezone before it can repeat.', 'gatherpress' )
+			);
+		}
+
+		// A save could only drop the rules a schedule the editor can't show has beyond its pattern.
+		if ( $post_id && ! $this->is_showable( new Event( $post_id ) ) ) {
+			return $this->error(
+				__(
+					"This event's schedule has more rules than this form can show, so it can't be changed here.",
+					'gatherpress'
+				)
 			);
 		}
 
@@ -62,6 +73,8 @@ final class Repeat_Planner {
 			$pattern          = array_merge( $pattern, array( 'week_start' => $this->week_start( $post_id ) ) );
 			$value['pattern'] = $pattern;
 		}
+
+		$dates ??= array();
 
 		// The state before the request decides, so an event's first publish, which nobody has seen yet,
 		// replaces its rules with the dates entered.
@@ -71,9 +84,10 @@ final class Repeat_Planner {
 			: $this->plan_replace( $post_id, $value, $dates );
 
 		// The rules the plan was built on, so a save that changed them in between isn't undone.
-		return is_wp_error( $plan )
-			? $plan
-			: $plan + array( 'rules' => $this->rows_of( ( new Event( $post_id ) )->rules()->all() ) );
+		// Without a post, `Event` would read the global one.
+		$rules = $post_id ? ( new Event( $post_id ) )->rules()->all() : array();
+
+		return is_wp_error( $plan ) ? $plan : $plan + array( 'rules' => $this->rows_of( $rules ) );
 	}
 
 	/**
@@ -108,6 +122,49 @@ final class Repeat_Planner {
 			'live'  => $live,
 			'ended' => $ended,
 		);
+	}
+
+	/**
+	 * Whether the editor can show the event's schedule as one pattern.
+	 *
+	 * At most two live rules, the second following the first, each with
+	 * one time of day in the event's timezone.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 *
+	 * @return bool True if it can.
+	 */
+	public function is_showable( Event $event ): bool {
+		$live      = $this->grouped( $event )['live'];
+		$current   = $live[0] ?? null;
+		$scheduled = $live[1] ?? null;
+
+		// A scheduled change follows the current rule; two rules running at once can't show as one pattern.
+		$showable = count( $live ) <= 2
+			&& ( null === $scheduled || ( null !== $current?->ends_on && $current->ends_on < $scheduled->starts_on ) );
+
+		foreach ( $live as $rule ) {
+			$showable = $showable && $this->shows_rule( $rule, $event );
+		}
+
+		return $showable;
+	}
+
+	/**
+	 * Whether the editor can show a rule: one time of day, in the event's timezone.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule  $rule  The rule.
+	 * @param Event $event The event.
+	 *
+	 * @return bool True if the editor can show it.
+	 */
+	protected function shows_rule( Rule $rule, Event $event ): bool {
+		return count( $rule->times ) <= 1
+			&& $rule->timezone->getName() === $this->event_timezone( $event )->getName();
 	}
 
 	/**
@@ -167,14 +224,22 @@ final class Repeat_Planner {
 			$rows = $this->with_pending( $post_id, $row, $value );
 		}
 
-		$unchanged = $post_id && $this->rows_of( ( new Event( $post_id ) )->rules()->all() ) === $rows;
+		$rules     = $post_id ? ( new Event( $post_id ) )->rules() : null;
+		$unchanged = $rules && $this->rows_of( $rules->all() ) === $rows;
+		$refusal   = $rules && ! $unchanged ? $rules->refusal_for( $rows ) : null;
+
+		// The writer's own check, so a refusal comes before the post is saved.
+		if ( $refusal ) {
+			return $this->error( $refusal->get_error_message() );
+		}
 
 		// An event this save publishes was decided before the save. One already published is checked again
 		// when its rules are written, in case it starts in between.
 		return array(
 			'action'         => $unchanged ? 'none' : 'replace',
 			'rows'           => $rows,
-			'before_publish' => ! in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true ),
+			'before_publish' => ! $post_id
+				|| ! in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true ),
 		);
 	}
 
@@ -212,16 +277,13 @@ final class Repeat_Planner {
 	 * @return array<string, mixed>|WP_Error The plan, or why the change can't be made.
 	 */
 	protected function plan_change( Event $event, array $value, array $dates ): array|WP_Error {
-		$from  = $this->change_date( $value['from'] ?? null, $dates['timezone'] );
-		$saved = $event->get_saved_datetime()['datetime_start'];
+		// A stop can come without the event's dates, so it takes the event's own timezone.
+		$timezone = $dates['timezone'] ?? $this->event_timezone( $event )->getName();
+		$from     = $this->change_date( $value['from'] ?? null, $timezone );
 
 		if ( is_wp_error( $from ) ) {
 			return $from;
 		}
-
-		// A yearly change keeps the series' anniversary, its saved first date, whatever start the request sends.
-		$zone            = $this->event_timezone( $event );
-		$dates['anchor'] = '' === $saved ? $dates['start'] : new DateTimeImmutable( $saved, $zone );
 
 		$plan = null === $value['pattern']
 			? array(
@@ -251,6 +313,12 @@ final class Repeat_Planner {
 		array $dates,
 		DateTimeImmutable $from
 	): array|WP_Error {
+		$saved = $event->get_saved_datetime()['datetime_start'];
+
+		// A yearly change keeps the series' anniversary, its saved first date, whatever start the request sends.
+		$zone            = $this->event_timezone( $event );
+		$dates['anchor'] = '' === $saved ? $dates['start'] : new DateTimeImmutable( $saved, $zone );
+
 		$groups    = $this->grouped( $event );
 		$current   = $groups['live'][0] ?? null;
 		$pending   = $groups['live'][1] ?? null;
@@ -715,13 +783,14 @@ final class Repeat_Planner {
 			);
 		}
 
-		$event = new Event( $post_id );
-		$dates = $event->get_saved_datetime();
+		// Without a post, `Event` would read the global one.
+		$event = $post_id ? new Event( $post_id ) : null;
+		$dates = $event?->get_saved_datetime();
 
 		return array(
-			'start'    => $dates['datetime_start'],
-			'end'      => $dates['datetime_end'],
-			'timezone' => $event->get_timezone(),
+			'start'    => $dates['datetime_start'] ?? '',
+			'end'      => $dates['datetime_end'] ?? '',
+			'timezone' => $event?->get_timezone() ?? '',
 		);
 	}
 

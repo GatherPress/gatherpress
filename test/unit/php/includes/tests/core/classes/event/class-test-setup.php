@@ -40,6 +40,19 @@ use WP_REST_Request;
 class Test_Setup extends Base {
 
 	/**
+	 * Resolve dates a test queued for shutdown, so the shared instance is left clean even when an assertion fails.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Setup::get_instance()->resolve_pending_datetimes();
+
+		parent::tear_down();
+	}
+
+	/**
 	 * Wires the venue taxonomy back onto the event post types.
 	 *
 	 * Unregistering the event post type drops it from every taxonomy, and
@@ -772,9 +785,6 @@ class Test_Setup extends Base {
 		$json = (string) get_post_meta( $post_id, 'gatherpress_datetime', true );
 
 		$this->assertStringContainsString( '2020-01-06 19:00:00', $json );
-
-		// The draft insert queued its dates for shutdown; resolve them so the shared instance is left clean.
-		Setup::get_instance()->resolve_pending_datetimes();
 	}
 
 	/**

@@ -744,7 +744,12 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame( 'gatherpress_invalid_repeat', $code( $plan( $started, 'weekly' ) ), 'Not an object.' );
 		$this->assertSame( 'gatherpress_invalid_repeat', $code( $plan( $started, array( 'pattern' => 'weekly' ) ) ) );
-		$this->assertSame( 'gatherpress_invalid_repeat', $code( $plan( 0, array( 'pattern' => null ) ) ), 'No dates.' );
+		$this->assertSame(
+			'gatherpress_invalid_repeat',
+			$code( $plan( 0, array( 'pattern' => array( 'frequency' => 'DAILY' ) ) ) ),
+			'A pattern needs dates.'
+		);
+		$this->assertSame( 'none', $code( $plan( 0, array( 'pattern' => null ) ) ), 'Not repeating needs none.' );
 		$this->assertSame(
 			'gatherpress_invalid_repeat',
 			$code(
@@ -1459,7 +1464,7 @@ class Test_Repeat_Field extends Base {
 
 		$plans = Utility::get_hidden_property( Repeat_Field::get_instance(), 'plans' );
 
-		$this->assertArrayNotHasKey( spl_object_id( $request ), $plans, 'Nothing is planned for the save.' );
+		$this->assertFalse( isset( $plans[ $request ] ), 'Nothing is planned for the save.' );
 		$this->assertSame( $before, $this->rules( $post_id ), 'The schedule stays.' );
 	}
 
@@ -1846,13 +1851,13 @@ class Test_Repeat_Field extends Base {
 				array( $event, array( 'pattern' => $weekly + array( 'ends_on' => $this->day( 3 ) ) ), $dates, $from )
 			)
 		);
-		$this->assertTrue( $event->rules()->has_past_rules() );
+		$this->assertTrue( Utility::invoke_hidden_method( $event->rules(), 'has_past_rules' ) );
 
 		$draft = $this->event( 'draft', 30 );
 
 		( new Event( $draft ) )->rules()->replace( array( $this->rule_row( $this->day( 30 ) ) ) );
 
-		$started = ( new Event( $draft ) )->rules()->has_past_rules();
+		$started = Utility::invoke_hidden_method( ( new Event( $draft ) )->rules(), 'has_past_rules' );
 
 		$this->assertFalse( $started, 'A draft whose rules start ahead.' );
 	}
@@ -2515,5 +2520,185 @@ class Test_Repeat_Field extends Base {
 			( new Event( $post_id ) )->get_saved_datetime()['datetime_start'],
 			'Free, the dates move back to the first date.'
 		);
+	}
+
+	/**
+	 * A save to a schedule the field can't show is refused, so it can't drop the rules beyond its pattern.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::is_showable
+	 *
+	 * @return void
+	 */
+	public function test_unshowable_schedule_is_refused(): void {
+		$post_id = $this->event( 'draft', 7 );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row( $this->day( 7 ), array( 'ends_on' => $this->day( 13 ) ) ),
+				$this->rule_row( $this->day( 14 ), array( 'ends_on' => $this->day( 20 ) ) ),
+				$this->rule_row( $this->day( 21 ), array( 'rrule' => 'FREQ=DAILY' ) ),
+			)
+		);
+
+		$before   = $this->rules( $post_id );
+		$response = $this->save(
+			$post_id,
+			array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'DAILY' ) ) )
+		);
+
+		$this->assertFalse( $this->schedule( $post_id )['showable'] );
+		$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] ?? null );
+		$this->assertSame( $before, $this->rules( $post_id ), 'All three rules stay.' );
+	}
+
+	/**
+	 * A replacement the writer would refuse is refused before the post is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
+	 *
+	 * @return void
+	 */
+	public function test_replacement_is_checked_before_saving(): void {
+		$post_id = $this->event( 'draft', 7 );
+		$one     = static fn(): int => 1;
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row( $this->day( 7 ), array( 'ends_on' => $this->day( 20 ) ) ),
+				$this->rule_row( $this->day( 21 ), array( 'rrule' => 'FREQ=DAILY' ) ),
+			)
+		);
+
+		$title = get_the_title( $post_id );
+
+		add_filter( 'gatherpress_event_rule_max_count', $one );
+
+		$response = $this->save(
+			$post_id,
+			array(
+				'title'             => 'After',
+				Repeat_Field::FIELD => array(
+					'pattern' => array(
+						'frequency' => 'WEEKLY',
+						'weekdays'  => array( 'MO', 'TU' ),
+						'ends_on'   => $this->day( 20 ),
+					),
+				),
+			)
+		);
+
+		remove_filter( 'gatherpress_event_rule_max_count', $one );
+
+		$this->assertSame( 400, $response->get_status(), 'The new rule and the kept scheduled change are two.' );
+		$this->assertSame( $title, get_the_title( $post_id ), 'The title is not saved.' );
+	}
+
+	/**
+	 * An error an earlier filter returned passes through, and write errors get the status REST sends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::validate
+	 * @covers ::with_status
+	 *
+	 * @return void
+	 */
+	public function test_errors_and_statuses(): void {
+		$instance = Repeat_Field::get_instance();
+		$earlier  = new WP_Error( 'earlier', 'From an earlier filter.' );
+		$request  = new WP_REST_Request( 'POST', '/wp/v2/gatherpress_events/1' );
+
+		$request->set_param( Repeat_Field::FIELD, array( 'pattern' => null ) );
+
+		$this->assertSame( $earlier, $instance->validate( $earlier, $request ) );
+
+		$status = static fn( string $code, array $data = array() ): int => Utility::invoke_hidden_method(
+			$instance,
+			'with_status',
+			array( new WP_Error( $code, 'Message.', $data ) )
+		)->get_error_data()['status'];
+
+		$this->assertSame( 409, $status( 'gatherpress_rules_busy' ) );
+		$this->assertSame( 409, $status( 'gatherpress_rules_past_dates' ) );
+		$this->assertSame( 500, $status( 'gatherpress_rules_lost' ) );
+		$this->assertSame( 400, $status( 'gatherpress_rules_too_many' ) );
+		$this->assertSame( 418, $status( 'gatherpress_rules_busy', array( 'status' => 418 ) ), 'A status set stays.' );
+	}
+
+	/**
+	 * A post not created yet reads no other post's dates, status or rules, even with a global post set.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::datetime_payload
+	 *
+	 * @return void
+	 */
+	public function test_new_post_ignores_the_global_post(): void {
+		$planner = new Repeat_Planner();
+		$request = new WP_REST_Request();
+		$global  = $this->started_series( 14 );
+
+		$request->set_param( Repeat_Field::FIELD, array( 'pattern' => null ) );
+
+		// The global post a template or another loop left behind.
+		$GLOBALS['post'] = get_post( $global ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			$plan    = Utility::invoke_hidden_method( $planner, 'plan', array( 0, $request ) );
+			$payload = Utility::invoke_hidden_method( $planner, 'datetime_payload', array( 0, array() ) );
+		} finally {
+			unset( $GLOBALS['post'] );
+		}
+
+		$this->assertSame( array(), $plan['rules'], "Not the global post's rules." );
+		$this->assertTrue( $plan['before_publish'], 'Not its status.' );
+		$this->assertSame(
+			array(
+				'start'    => '',
+				'end'      => '',
+				'timezone' => '',
+			),
+			$payload,
+			'Not its dates.'
+		);
+	}
+
+	/**
+	 * Rules read an event's saved dates again, and without a post, the event's own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rules::saved_datetime
+	 *
+	 * @return void
+	 */
+	public function test_rules_read_saved_dates_again(): void {
+		$post_id = $this->event( 'draft', 7 );
+		$event   = new Event( $post_id );
+		$read    = $event->get_saved_datetime();
+
+		// Another request moves the dates, which this event's own copy doesn't see.
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $this->day( 9 ) . ' 19:00:00',
+				'datetime_end'   => $this->day( 9 ) . ' 20:30:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$this->assertSame( $read, $event->get_saved_datetime() );
+		$this->assertSame(
+			$this->day( 9 ) . ' 19:00:00',
+			Utility::invoke_hidden_method( $event->rules(), 'saved_datetime' )['datetime_start']
+		);
+		$this->assertIsArray( Utility::invoke_hidden_method( ( new Event( 0 ) )->rules(), 'saved_datetime' ) );
 	}
 }

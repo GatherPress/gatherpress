@@ -1135,7 +1135,7 @@ class Test_Rules extends Base {
 	 * @covers ::locked
 	 * @covers ::replace_rows
 	 * @covers ::keep_saved_dates
-	 * @covers ::seed_error
+	 * @covers ::seed_rows
 	 *
 	 * @return void
 	 */
@@ -1146,7 +1146,7 @@ class Test_Rules extends Base {
 
 		$this->save_dates( $post_id, '2020-01-10 20:00:00', '2020-01-10 22:00:00' );
 
-		$this->assertNull( $rules->seed_error(), 'A whole-minute saved date can be a rule.' );
+		$this->assertIsArray( $rules->seed_rows(), 'A whole-minute saved date can be a rule.' );
 		$this->assertInstanceOf(
 			WP_Error::class,
 			Utility::invoke_hidden_method( $rules, 'replace_rows', array( array( $past ), false ) ),
@@ -1164,7 +1164,7 @@ class Test_Rules extends Base {
 		$rules->keep_saved_dates();
 
 		$this->assertSame( '2020-01-10 20:00:00', $this->saved( $post_id )[0], 'Back on the series start.' );
-		$this->assertNull( $rules->seed_error(), 'An event with rules needs no seed.' );
+		$this->assertIsArray( $rules->seed_rows(), 'An event with rules needs no seed.' );
 
 		$one_off = $this->event( 'publish' );
 
@@ -1172,7 +1172,7 @@ class Test_Rules extends Base {
 		( new Event( $one_off ) )->rules()->keep_saved_dates();
 
 		$this->assertSame( '2020-01-10 20:00:30', $this->saved( $one_off )[0], 'Without rules, the saved dates stay.' );
-		$this->assertInstanceOf( WP_Error::class, ( new Event( $one_off ) )->rules()->seed_error(), 'Seconds.' );
+		$this->assertInstanceOf( WP_Error::class, ( new Event( $one_off ) )->rules()->seed_rows(), 'Seconds.' );
 	}
 
 	/**
@@ -1198,7 +1198,7 @@ class Test_Rules extends Base {
 		$rules  = ( new Event( $post_id ) )->rules();
 		$result = $rules->replace( array( $this->row( array( 'starts_on' => '2030-01-10' ) ) ) );
 
-		$this->assertTrue( $rules->has_past_rules() );
+		$this->assertTrue( Utility::invoke_hidden_method( $rules, 'has_past_rules' ) );
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( '2020-01-10', $rules->all()[0]->starts_on->format( 'Y-m-d' ), 'The rules stay.' );
 	}
