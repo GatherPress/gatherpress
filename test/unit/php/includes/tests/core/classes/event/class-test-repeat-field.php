@@ -2828,4 +2828,54 @@ class Test_Repeat_Field extends Base {
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertStringContainsString( 'end date is before the first date', $response->get_data()['message'] );
 	}
+
+	/**
+	 * Removing a scheduled change gives back its end only where the pattern's end was the day before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::restored_end
+	 *
+	 * @return void
+	 */
+	public function test_restored_end(): void {
+		$post_id = $this->event( 'draft', 7 );
+		$planner = new Repeat_Planner();
+		$drop    = array( 'scheduled' => null );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row( $this->day( 7 ), array( 'ends_on' => $this->day( 20 ) ) ),
+				$this->rule_row(
+					$this->day( 21 ),
+					array(
+						'rrule'   => 'FREQ=DAILY',
+						'ends_on' => $this->day( 40 ),
+					)
+				),
+			)
+		);
+
+		$restored = static fn( array $pattern, array $value ): array => Utility::invoke_hidden_method(
+			$planner,
+			'restored_end',
+			array( $post_id, $pattern, $value )
+		);
+
+		$this->assertSame(
+			$this->day( 40 ),
+			$restored( array( 'ends_on' => $this->day( 20 ) ), $drop )['ends_on'],
+			"The day before the change gives way to the change's own end."
+		);
+		$this->assertSame(
+			$this->day( 15 ),
+			$restored( array( 'ends_on' => $this->day( 15 ) ), $drop )['ends_on'],
+			'An end of its own stays.'
+		);
+		$this->assertSame(
+			$this->day( 20 ),
+			$restored( array( 'ends_on' => $this->day( 20 ) ), array() )['ends_on'],
+			'Kept, the change keeps the end before it.'
+		);
+	}
 }
