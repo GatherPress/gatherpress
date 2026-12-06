@@ -4366,6 +4366,33 @@ class Test_Query extends Base {
 	}
 
 	/**
+	 * What a query's occurrences var asks for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::requested_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_requested_occurrences(): void {
+		$instance  = Query::get_instance();
+		$requested = static function ( $value ) use ( $instance ): ?bool {
+			$query = new WP_Query();
+
+			$query->set( Query::OCCURRENCES_PARAM, $value );
+
+			return Utility::invoke_hidden_method( $instance, 'requested_occurrences', array( $query ) );
+		};
+
+		$this->assertTrue( $requested( true ) );
+		$this->assertTrue( $requested( '1' ) );
+		$this->assertFalse( $requested( 0 ) );
+		$this->assertNull( $requested( '' ), 'Unset.' );
+		$this->assertNull( $requested( 'maybe' ), 'Not a boolean.' );
+		$this->assertNull( $requested( array( true ) ), 'Not a scalar.' );
+	}
+
+	/**
 	 * A published weekly event that started some days ago, indexed.
 	 *
 	 * @since TBD

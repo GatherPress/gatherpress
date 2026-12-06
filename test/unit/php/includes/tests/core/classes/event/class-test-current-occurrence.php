@@ -517,6 +517,20 @@ class Test_Current_Occurrence extends Base {
 	}
 
 	/**
+	 * A date key without a time is all day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_all_day_key
+	 *
+	 * @return void
+	 */
+	public function test_is_all_day_key(): void {
+		$this->assertTrue( Current_Occurrence::is_all_day_key( '20261218' ) );
+		$this->assertFalse( Current_Occurrence::is_all_day_key( '20261218T190000' ) );
+	}
+
+	/**
 	 * Building the class hooks it to each loop's posts and end.
 	 *
 	 * @since TBD
