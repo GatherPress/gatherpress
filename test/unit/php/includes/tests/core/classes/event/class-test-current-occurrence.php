@@ -394,19 +394,23 @@ class Test_Current_Occurrence extends Base {
 	}
 
 	/**
-	 * On a series' own page, an Event Date block after a nested Query Loop in a later row shows that row's date.
+	 * On a series' own page, an Event Date block after a nested loop in a later row shows that row's date.
 	 *
-	 * The nested loop runs as Post Template runs one: it loops its query,
-	 * then `wp_reset_postdata()` puts back the page's post, the same event
-	 * without a date.
+	 * The nested loop's `wp_reset_postdata()` puts back the page's post, the
+	 * same event without a date. A Query Loop block's render puts the row
+	 * back after it, and a loop run outside a block leaves the page's post.
 	 *
 	 * @since TBD
 	 *
+	 * @dataProvider data_nested_loops
+	 *
 	 * @covers ::get
+	 *
+	 * @param callable $nested Renders the nested loop, given the page it lists.
 	 *
 	 * @return void
 	 */
-	public function test_event_date_after_a_nested_loop_on_the_series_page(): void {
+	public function test_event_date_after_a_nested_loop_on_the_series_page( callable $nested ): void {
 		global $wp_query;
 
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
@@ -460,24 +464,11 @@ class Test_Current_Occurrence extends Base {
 		$dates->the_post();
 		$dates->the_post();
 
-		// The second row runs a nested loop, as `render_block_core_post_template()` does, then shows its date.
-		$nested = new WP_Query(
-			array(
-				'post_type' => 'page',
-				'p'         => $page,
-			)
-		);
+		// The second row renders a nested loop, then the event's date.
+		$render = $nested( $page ) . do_blocks( '<!-- wp:gatherpress/event-date /-->' );
 
-		while ( $nested->have_posts() ) {
-			$nested->the_post();
-		}
-
-		wp_reset_postdata();
-
-		$render = do_blocks( '<!-- wp:gatherpress/event-date /-->' );
-
-		$this->assertSame( 1, $nested->post_count, 'The nested loop ran.' );
-		$this->assertSame( $post_id, get_the_ID(), 'It put back the page, the same event without a date.' );
+		$this->assertStringContainsString( get_the_title( $page ), $render, 'The nested loop ran.' );
+		$this->assertSame( $post_id, get_the_ID(), 'The global post is the event again.' );
 
 		$second = $first->modify( '+7 days' )->format( $format );
 
@@ -487,6 +478,47 @@ class Test_Current_Occurrence extends Base {
 		$this->assertFalse( $dates->have_posts() );
 
 		$wp_query->post = $main_post;
+	}
+
+	/**
+	 * Data provider for the nested loop test.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, callable>>
+	 */
+	public function data_nested_loops(): array {
+		return array(
+			'a Query Loop block'     => array(
+				static function (): string {
+					return do_blocks(
+						'<!-- wp:query {"query":{"postType":"page","perPage":1,"inherit":false}} -->'
+						. '<div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /-->'
+						. '<!-- /wp:post-template --></div><!-- /wp:query -->'
+					);
+				},
+			),
+			'a loop outside a block' => array(
+				static function ( int $page ): string {
+					$titles = '';
+					$query  = new WP_Query(
+						array(
+							'post_type' => 'page',
+							'p'         => $page,
+						)
+					);
+
+					while ( $query->have_posts() ) {
+						$query->the_post();
+						$titles .= get_the_title();
+					}
+
+					wp_reset_postdata();
+
+					return $titles;
+				},
+			),
+		);
 	}
 
 	/**
