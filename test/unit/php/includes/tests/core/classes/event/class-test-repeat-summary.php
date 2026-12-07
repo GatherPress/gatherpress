@@ -208,5 +208,31 @@ class Test_Repeat_Summary extends Base {
 		);
 
 		$this->assertSame( '', Repeat_Summary::for_event( $event ), 'A single date.' );
+		// A one-off date, then a weekly rule from a later date.
+		$event->rules()->replace(
+			array(
+				$base + array(
+					'starts_on' => '2020-01-02',
+					'rrule'     => null,
+				),
+				$base + array(
+					'starts_on' => '2020-04-02',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+				),
+			)
+		);
+		Current_Occurrence::get_instance()->set(
+			$post_id,
+			array(
+				'recurrence_id'      => '20200102T190000',
+				'datetime_start'     => '2020-01-02 19:00:00',
+				'datetime_start_gmt' => '2020-01-02 19:00:00',
+				'datetime_end'       => '2020-01-02 20:00:00',
+				'datetime_end_gmt'   => '2020-01-02 20:00:00',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		$this->assertSame( '', Repeat_Summary::for_event( $event ), 'The one-off date that came first.' );
 	}
 }

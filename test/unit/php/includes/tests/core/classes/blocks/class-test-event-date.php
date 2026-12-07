@@ -415,6 +415,14 @@ class Test_Event_Date extends Base {
 			'gatherpress-event-date__repeat',
 			do_blocks( '<!-- wp:gatherpress/event-date {"showRepeat":false} /-->' )
 		);
+		\GatherPress\Core\Event\Setup::get_instance()->register_status_taxonomy();
+		( new Status( $post_id ) )->set( 'canceled' );
+
+		$this->assertMatchesRegularExpression(
+			'#\(Canceled\)</span>\s*<span class="gatherpress-event-date__repeat">#',
+			do_blocks( '<!-- wp:gatherpress/event-date /-->' ),
+			'The status follows the date, before the repeat sentence.'
+		);
 	}
 
 	/**

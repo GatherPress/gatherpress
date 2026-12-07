@@ -43,8 +43,8 @@ final class Repeat_Summary {
 	/**
 	 * The rule to describe for an event.
 	 *
-	 * On a date's page or row, the rule that produces that date. Otherwise the
-	 * first rule with dates from today on, or the last to end.
+	 * On a date's page or row, the rule that produces that date, or none. Otherwise
+	 * the first rule with dates from today on, or the last to end.
 	 *
 	 * @since TBD
 	 *
@@ -73,7 +73,8 @@ final class Repeat_Summary {
 			}
 		}
 
-		return $rules ? end( $rules ) : null;
+		// A shown date that no repeating rule makes, such as a one-off first date, doesn't repeat.
+		return ( $rules && ! $shown ) ? end( $rules ) : null;
 	}
 
 	/**
