@@ -36,6 +36,18 @@ class Test_Date_Pages extends Base {
 	protected ?array $redirected = null;
 
 	/**
+	 * The `Current_Occurrence` dates and `Date_Pages` notice state each test found, put back after it.
+	 *
+	 * @since TBD
+	 *
+	 * @var array{current: mixed, noticed: mixed}
+	 */
+	protected array $found = array(
+		'current' => array(),
+		'noticed' => false,
+	);
+
+	/**
 	 * Capture redirects instead of sending them, and reset the notice and current dates.
 	 *
 	 * @since TBD
@@ -47,8 +59,26 @@ class Test_Date_Pages extends Base {
 
 		$this->redirected = null;
 		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ), 10, 2 );
+		$this->found = array(
+			'current' => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
+			'noticed' => Utility::get_hidden_property( Date_Pages::get_instance(), 'noticed' ),
+		);
 		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'noticed', false );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * Put back the singleton state the test found.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', $this->found['current'] );
+		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'noticed', $this->found['noticed'] );
+
+		parent::tear_down();
 	}
 
 	/**
@@ -394,6 +424,7 @@ class Test_Date_Pages extends Base {
 	 *
 	 * @covers ::link
 	 * @covers ::resolve
+	 * @covers ::add_notice
 	 *
 	 * @return void
 	 */
@@ -412,6 +443,13 @@ class Test_Date_Pages extends Base {
 
 		$this->assertNull( $this->redirected, 'No redirect reveals the time.' );
 		$this->assertEmpty( Current_Occurrence::get_instance()->get( $post_id ), 'No date is shown.' );
+
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261208' ) );
+		setup_postdata( get_post( $post_id ) );
+
+		$this->assertSame( '<p>Form</p>', $instance->add_notice( '<p>Form</p>' ), 'No notice tells days apart.' );
+
+		wp_reset_postdata();
 
 		Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => '20261214T190000' ) );
 
@@ -854,6 +892,22 @@ class Test_Date_Pages extends Base {
 		);
 
 		$this->assertSame( '20261214T010000', $next( $east, '2026-12-08' ) );
+
+		// Dhaka skipped 23:00 to 00:00 on June 19, 2009, so that Friday's 23:45 started June 20 at 00:45.
+		$dhaka = $this->event_with(
+			array(
+				$this->rule(
+					'2009-06-12',
+					'FREQ=WEEKLY;BYDAY=FR',
+					array(
+						'times'    => array( '23:45' ),
+						'timezone' => 'Asia/Dhaka',
+					)
+				),
+			)
+		);
+
+		$this->assertSame( '20090620T004500', $next( $dhaka, '2009-06-18' ), 'Moved past midnight.' );
 
 		// Many long dates overlapping a day don't crowd out the one that starts on it.
 		$crowded = $this->event_with(

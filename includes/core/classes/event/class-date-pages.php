@@ -292,7 +292,7 @@ final class Date_Pages {
 		// A day that still has a date gets no notice, so a crafted link can't claim it was removed.
 		if (
 			$this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id
-			|| $this->first_on( new Event( $post_id ), $day )
+			|| post_password_required( $post_id ) || $this->first_on( new Event( $post_id ), $day )
 		) {
 			return $content;
 		}
@@ -421,9 +421,10 @@ final class Date_Pages {
 			return null;
 		}
 
-		// The local day in the rule's timezone, by start, so a long date before it isn't picked.
+		// By start from the local day, so a long date before it isn't picked. Two days, as a clock change can
+		// move the day's date past midnight.
 		$from        = new DateTimeImmutable( $date->format( 'Y-m-d' ), $rule->timezone );
-		$occurrences = $rule->starting( $from, $from->modify( '+1 day' ), $post_id, Status::STATUS_SCHEDULED, 1 );
+		$occurrences = $rule->starting( $from, $from->modify( '+2 days' ), $post_id, Status::STATUS_SCHEDULED, 1 );
 
 		return $occurrences[0] ?? null;
 	}
