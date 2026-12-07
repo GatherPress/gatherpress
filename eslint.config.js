@@ -25,9 +25,13 @@ const wpPlugin = requireFromScripts( '@wordpress/eslint-plugin' );
 const globals = requireFromScripts( 'globals' );
 
 // Without an initial value, reduce() throws on an empty array and starts from the first item's type.
+// A spread may supply no argument at all, so it doesn't count as one.
 const reduceInitialValue = {
-	selector:
-		'CallExpression[callee.property.name=/^reduce(Right)?$/][arguments.length<2]',
+	selector: [
+		'CallExpression',
+		":matches([callee.computed=false][callee.property.name=/^reduce(Right)?$/], [callee.property.type='Literal'][callee.property.value=/^reduce(Right)?$/])",
+		":matches([arguments.length<2], [arguments.0.type='SpreadElement'], [arguments.1.type='SpreadElement'])",
+	].join( '' ),
 	message: 'Pass reduce() an initial value.',
 };
 
