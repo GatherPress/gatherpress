@@ -165,15 +165,18 @@ final class Repeat_Field {
 	 */
 	public function validate( stdClass|WP_Error $prepared_post, WP_REST_Request $request ): stdClass|WP_Error {
 		// An autosave doesn't save the field, and its controller doesn't check this filter's errors.
-		$skip = is_wp_error( $prepared_post )
-			|| ! $request->has_param( self::FIELD )
-			|| str_contains( $request->get_route(), '/autosaves' );
+		$skip    = is_wp_error( $prepared_post ) || str_contains( $request->get_route(), '/autosaves' );
+		$post_id = $skip ? 0 : (int) ( $prepared_post->ID ?? 0 );
 
-		if ( $skip ) {
+		if ( ! $skip ) {
+			$this->follow_moved_dates( $post_id, $request );
+		}
+
+		if ( $skip || ! $request->has_param( self::FIELD ) ) {
 			return $prepared_post;
 		}
 
-		$plan = $this->planner->plan( (int) ( $prepared_post->ID ?? 0 ), $request );
+		$plan = $this->planner->plan( $post_id, $request );
 
 		if ( is_wp_error( $plan ) ) {
 			return $plan;
@@ -210,6 +213,36 @@ final class Repeat_Field {
 		unset( $this->plans[ $request ] );
 
 		return is_wp_error( $plan ) ? $plan : $this->apply( $post->ID, $plan );
+	}
+
+	/**
+	 * Send an unstarted event's saved pattern with a save that changes its dates or all-day flag without the field.
+	 *
+	 * The rules start on the event's first date, at its time, so a save that
+	 * moves the dates or turns all day on or off, from the Event Date block
+	 * or any other client, replans them from the saved pattern. A started
+	 * series' first date is fixed, and a schedule the field can't show is
+	 * left for its own client. So is one whose rules have all ended, since
+	 * its end would come before a later date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int             $post_id The event's post ID, or 0.
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return void
+	 */
+	protected function follow_moved_dates( int $post_id, WP_REST_Request $request ): void {
+		$meta    = $request->get_param( 'meta' );
+		$changed = is_array( $meta )
+			&& ( isset( $meta['gatherpress_datetime'] ) || isset( $meta['gatherpress_is_all_day'] ) );
+		$event   = $changed && $post_id && ! $request->has_param( self::FIELD ) ? new Event( $post_id ) : null;
+		$current = $event ? ( $this->planner->grouped( $event )['live'][0] ?? null ) : null;
+
+		if ( $event && $current && ! $event->rules()->is_under_way() && $this->planner->is_showable( $event ) ) {
+			$request->set_param( self::FIELD, array( 'pattern' => $this->describe( $current ) ) );
+		}
 	}
 
 	/**
@@ -330,9 +363,15 @@ final class Repeat_Field {
 		$current   = $groups['live'][0] ?? null;
 		$scheduled = $groups['live'][1] ?? null;
 		$last      = $groups['ended'] ? end( $groups['ended'] ) : null;
+		$pattern   = $this->describe( $current ?? $last );
+
+		// The series' end, not the day before a scheduled change, which the current rule's end can only mark.
+		if ( $current && $pattern ) {
+			$pattern['ends_on'] = $this->planner->series_end( $current, $scheduled );
+		}
 
 		return array(
-			'pattern'   => $this->describe( $current ?? $last ),
+			'pattern'   => $pattern,
 			'scheduled' => $this->describe( $scheduled ),
 			'ended'     => null === $current && null !== $last,
 			'showable'  => $this->planner->is_showable( $event ),

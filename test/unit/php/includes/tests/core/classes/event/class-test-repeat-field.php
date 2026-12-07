@@ -1240,7 +1240,13 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame( array( '18:00' ), $after['pattern']['times'] ?? null, 'Changed from tomorrow.' );
 		$this->assertSame( $scheduled['starts_on'], $after['scheduled']['starts_on'] ?? null, 'Kept.' );
-		$this->assertSame( $this->day( 19 ), $after['pattern']['ends_on'] ?? null, 'The removed date stays removed.' );
+		$ends = array_map(
+			static fn( Rule $rule ): ?string => $rule->ends_on?->format( 'Y-m-d' ),
+			( new Event( $post_id ) )->rules()->all()
+		);
+
+		$this->assertContains( $this->day( 19 ), $ends, 'The removed date stays removed.' );
+		$this->assertNull( $after['pattern']['ends_on'], 'The read gives the series end.' );
 
 		// Send back what was read, with a new time.
 		$this->save(
@@ -1662,7 +1668,10 @@ class Test_Repeat_Field extends Base {
 
 		unset( $current['starts_on'], $after['starts_on'] );
 
-		$this->assertSame( $current, $after, 'The current pattern, times and length stay.' );
+		// The end only marked where the scheduled change began, so the series gets back its own: none.
+		$current['ends_on'] = null;
+
+		$this->assertSame( $current, $after, 'The current pattern, times and length stay, and the series goes on.' );
 
 		// A daily change from day 10, then another from day 12, after the first has started.
 		$this->save(
@@ -2700,5 +2709,318 @@ class Test_Repeat_Field extends Base {
 			Utility::invoke_hidden_method( $event->rules(), 'saved_datetime' )['datetime_start']
 		);
 		$this->assertIsArray( Utility::invoke_hidden_method( ( new Event( 0 ) )->rules(), 'saved_datetime' ) );
+	}
+
+	/**
+	 * A save that moves an unstarted event's dates without the field moves its rules, and its default day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::validate
+	 * @covers ::follow_moved_dates
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
+	 *
+	 * @return void
+	 */
+	public function test_moved_dates_move_the_rules(): void {
+		$post_id = $this->event( 'draft', 7 );
+		$weekday = $this->weekday( $this->day( 7 ) );
+
+		$this->save(
+			$post_id,
+			array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'WEEKLY' ) ) )
+		);
+
+		$this->assertSame( array( $weekday ), $this->schedule( $post_id )['pattern']['weekdays'] );
+
+		// From the Event Date block, which sends the dates without the field.
+		$response = $this->save(
+			$post_id,
+			array(
+				'meta' => array(
+					'gatherpress_datetime' => $this->datetime_json( $this->day( 8 ), '20:00:00', '21:30:00' ),
+				),
+			)
+		);
+		$rule     = ( new Event( $post_id ) )->rules()->all()[0];
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $this->day( 8 ), $rule->starts_on->format( 'Y-m-d' ), 'The rule starts on the new date.' );
+		$this->assertSame( array( '20:00' ), $rule->times, 'At the new time.' );
+		$this->assertSame(
+			array( $this->weekday( $this->day( 8 ) ) ),
+			$this->schedule( $post_id )['pattern']['weekdays'],
+			'The day it took from the first date follows it.'
+		);
+
+		// A day picked apart from the first date stays.
+		$picked = $this->weekday( $this->day( 10 ) );
+
+		$this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'pattern' => array(
+						'frequency' => 'WEEKLY',
+						'weekdays'  => array( $picked ),
+					),
+				),
+			)
+		);
+		$this->save(
+			$post_id,
+			array( 'meta' => array( 'gatherpress_datetime' => $this->datetime_json( $this->day( 9 ) ) ) )
+		);
+
+		$this->assertSame( array( $picked ), $this->schedule( $post_id )['pattern']['weekdays'] );
+	}
+
+	/**
+	 * A started series, or a schedule the field can't show, isn't replanned when only its dates are sent.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::follow_moved_dates
+	 *
+	 * @return void
+	 */
+	public function test_moved_dates_leave_started_and_unshowable_schedules(): void {
+		$started = $this->started_series( 14 );
+		$before  = $this->rules( $started );
+		$json    = array( 'meta' => array( 'gatherpress_datetime' => $this->datetime_json( $this->day( 3 ) ) ) );
+
+		$this->assertSame( 200, $this->save( $started, $json )->get_status() );
+		$this->assertSame( $before, $this->rules( $started ), 'A started series keeps its rules.' );
+
+		$draft = $this->event( 'draft', 7 );
+
+		( new Event( $draft ) )->rules()->replace(
+			array(
+				$this->rule_row( $this->day( 7 ), array( 'ends_on' => $this->day( 13 ) ) ),
+				$this->rule_row( $this->day( 14 ), array( 'ends_on' => $this->day( 20 ) ) ),
+				$this->rule_row( $this->day( 21 ), array( 'rrule' => 'FREQ=DAILY' ) ),
+			)
+		);
+
+		$before = $this->rules( $draft );
+
+		$this->assertSame( 200, $this->save( $draft, $json )->get_status(), 'The save still goes through.' );
+		$this->assertSame( $before, $this->rules( $draft ), 'An unshowable schedule is left for its own client.' );
+	}
+
+	/**
+	 * An end before the first date is refused with a message that names the end date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::valid_row
+	 *
+	 * @return void
+	 */
+	public function test_end_before_the_first_date(): void {
+		$post_id  = $this->event( 'draft', 7 );
+		$response = $this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'pattern' => array(
+						'frequency' => 'DAILY',
+						'ends_on'   => $this->day( 3 ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString( 'end date is before the first date', $response->get_data()['message'] );
+	}
+
+	/**
+	 * Removing a scheduled change gives back its end only where the pattern's end was the day before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::restored_end
+	 *
+	 * @return void
+	 */
+	public function test_restored_end(): void {
+		$post_id = $this->event( 'draft', 7 );
+		$planner = new Repeat_Planner();
+		$drop    = array( 'scheduled' => null );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row( $this->day( 7 ), array( 'ends_on' => $this->day( 20 ) ) ),
+				$this->rule_row(
+					$this->day( 21 ),
+					array(
+						'rrule'   => 'FREQ=DAILY',
+						'ends_on' => $this->day( 40 ),
+					)
+				),
+			)
+		);
+
+		$restored = static fn( array $pattern, array $value ): array => Utility::invoke_hidden_method(
+			$planner,
+			'restored_end',
+			array( $post_id, $pattern, $value )
+		);
+
+		$this->assertSame(
+			$this->day( 40 ),
+			$restored( array( 'ends_on' => $this->day( 20 ) ), $drop )['ends_on'],
+			"The day before the change gives way to the change's own end."
+		);
+		$this->assertSame(
+			$this->day( 15 ),
+			$restored( array( 'ends_on' => $this->day( 15 ) ), $drop )['ends_on'],
+			'An end of its own stays.'
+		);
+		$this->assertSame(
+			$this->day( 20 ),
+			$restored( array( 'ends_on' => $this->day( 20 ) ), array() )['ends_on'],
+			'Kept, the change keeps the end before it.'
+		);
+	}
+
+	/**
+	 * The series' end is the scheduled change's when the current pattern has no date between its end and the change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::series_end
+	 * @covers ::describe_schedule
+	 *
+	 * @return void
+	 */
+	public function test_series_end(): void {
+		$planner = new Repeat_Planner();
+		$monday  = new DateTimeImmutable( 'next monday +7 days', new DateTimeZone( 'UTC' ) );
+		$weekly  = static function ( string $starts, ?string $ends, string $rrule = 'FREQ=WEEKLY;BYDAY=MO' ): ?Rule {
+			return Rule::from_meta(
+				array(
+					'starts_on' => $starts,
+					'ends_on'   => $ends,
+					'rrule'     => $rrule,
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				)
+			);
+		};
+		$day     = static fn( int $days ): string => $monday->modify( "{$days} days" )->format( 'Y-m-d' );
+
+		// Mondays, changed from the Saturday after a Monday: the change's first date is the next Monday.
+		$current   = $weekly( $day( -21 ), $day( 4 ) );
+		$scheduled = $weekly( $day( 7 ), null, 'FREQ=WEEKLY;BYDAY=MO' );
+
+		$this->assertNull( $planner->series_end( $current, $scheduled ), 'No Monday before the change: its end.' );
+		$this->assertSame(
+			$day( 70 ),
+			$planner->series_end( $current, $weekly( $day( 7 ), $day( 70 ) ) ),
+			"The scheduled change's own end."
+		);
+		$this->assertSame(
+			$day( -7 ),
+			$planner->series_end( $weekly( $day( -21 ), $day( -7 ) ), $scheduled ),
+			'Mondays still before the change: the end the author set.'
+		);
+		$this->assertSame( $day( 4 ), $planner->series_end( $current, null ), 'Without a change, its own end.' );
+		$this->assertNull( $planner->series_end( $weekly( $day( -21 ), null ), $scheduled ) );
+
+		// A started series changed from a date that isn't a pattern date reads as going on.
+		$post_id = $this->started_series( 14 );
+
+		$this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'from'    => $this->day( 12 ),
+					'pattern' => array(
+						'frequency' => 'WEEKLY',
+						'weekdays'  => array( $this->weekday( $this->day( 15 ) ) ),
+						'times'     => array( '20:00' ),
+					),
+				),
+			)
+		);
+
+		$schedule = $this->schedule( $post_id );
+
+		$this->assertNotNull( $schedule['scheduled'] );
+		$this->assertNull( $schedule['pattern']['ends_on'], 'The current pattern reads as going on.' );
+	}
+
+	/**
+	 * Turning all day on or off without the field replans an unstarted event; a draft with only ended rules is left.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::follow_moved_dates
+	 *
+	 * @return void
+	 */
+	public function test_follow_all_day_and_ended_rules(): void {
+		$post_id = $this->event( 'draft', 7 );
+
+		$this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'DAILY' ) ) ) );
+		$this->save( $post_id, array( 'meta' => array( 'gatherpress_is_all_day' => true ) ) );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->all()[0]->is_all_day, 'The rule is all day now.' );
+
+		// A draft whose only rule has ended, moved to a later date.
+		$draft = $this->event( 'draft', -20 );
+
+		( new Event( $draft ) )->rules()->replace(
+			array(
+				$this->rule_row(
+					$this->day( -20 ),
+					array(
+						'rrule'   => 'FREQ=DAILY',
+						'ends_on' => $this->day( -15 ),
+					)
+				),
+			)
+		);
+		$before   = $this->rules( $draft );
+		$response = $this->save(
+			$draft,
+			array( 'meta' => array( 'gatherpress_datetime' => $this->datetime_json( $this->day( 5 ) ) ) )
+		);
+
+		$this->assertSame( 200, $response->get_status(), 'The save goes through.' );
+		$this->assertSame( $before, $this->rules( $draft ), 'Its end would come before the new date, so it stays.' );
+	}
+
+	/**
+	 * A started change whose end comes before its own first date names the changed schedule, not the series.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::change_row
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::valid_row
+	 *
+	 * @return void
+	 */
+	public function test_started_change_end_before_its_first_date(): void {
+		$post_id  = $this->started_series( 14 );
+		$response = $this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'from'    => $this->day( 10 ),
+					'pattern' => array(
+						'frequency' => 'DAILY',
+						'times'     => array( '20:00' ),
+						'ends_on'   => $this->day( 5 ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString( "changed schedule's first date", $response->get_data()['message'] );
 	}
 }

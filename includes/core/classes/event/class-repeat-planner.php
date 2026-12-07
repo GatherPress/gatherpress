@@ -71,7 +71,7 @@ final class Repeat_Planner {
 
 		if ( is_array( $pattern ) ) {
 			$pattern          = array_merge( $pattern, array( 'week_start' => $this->week_start( $post_id ) ) );
-			$value['pattern'] = $pattern;
+			$value['pattern'] = $this->restored_end( $post_id, $pattern, $value );
 		}
 
 		$dates ??= array();
@@ -153,21 +153,6 @@ final class Repeat_Planner {
 	}
 
 	/**
-	 * Whether the editor can show a rule: one time of day, in the event's timezone.
-	 *
-	 * @since TBD
-	 *
-	 * @param Rule  $rule  The rule.
-	 * @param Event $event The event.
-	 *
-	 * @return bool True if the editor can show it.
-	 */
-	protected function shows_rule( Rule $rule, Event $event ): bool {
-		return count( $rule->times ) <= 1
-			&& $rule->timezone->getName() === $this->event_timezone( $event )->getName();
-	}
-
-	/**
 	 * Rules as rows without change IDs, for comparison.
 	 *
 	 * @since TBD
@@ -194,6 +179,95 @@ final class Repeat_Planner {
 	}
 
 	/**
+	 * The series' end, for a current rule followed by a scheduled change.
+	 *
+	 * A change from a date ends the current rule the day before it, and the
+	 * new rule starts on its pattern's first date from then on. When the
+	 * scheduled change's pattern, counted from the day after the current
+	 * rule ends, first falls where it starts, that end only marks the change,
+	 * so the series ends where the scheduled change does. An end the author
+	 * set earlier, leaving dates of the change's pattern before it starts, is
+	 * the current rule's own.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule      $current   The rule that applies now.
+	 * @param Rule|null $scheduled The scheduled change, if any.
+	 *
+	 * @return string|null The end, as `Y-m-d`, or null for none.
+	 */
+	public function series_end( Rule $current, ?Rule $scheduled ): ?string {
+		$ends = $current->ends_on;
+
+		if ( null === $ends || null === $scheduled ) {
+			return $ends?->format( Rule::DATE_FORMAT );
+		}
+
+		// Counted every period, as a change counts its first date, from a start the day before.
+		$meta  = $scheduled->to_meta();
+		$probe = Rule::from_meta(
+			array_merge(
+				$meta,
+				array(
+					'starts_on' => $ends->format( Rule::DATE_FORMAT ),
+					'ends_on'   => null,
+					'rrule'     => preg_replace( '/;INTERVAL=\d+/', '', (string) $meta['rrule'] ),
+				)
+			)
+		);
+		$first = $probe?->next_date( $ends->modify( '+1 day' ) )?->format( Rule::DATE_FORMAT );
+		$marks = $scheduled->starts_on->format( Rule::DATE_FORMAT ) === $first;
+
+		return $marks ? $scheduled->ends_on?->format( Rule::DATE_FORMAT ) : $ends->format( Rule::DATE_FORMAT );
+	}
+
+	/**
+	 * A pattern whose end only marked where a scheduled change the request removes began, given the series' end.
+	 *
+	 * While a change is scheduled, the current rule ends the day before the
+	 * change date. Canceling the change gives the series back the end it had,
+	 * not that day, so a series without an end keeps going.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event's post ID, or 0.
+	 * @param array<string, mixed> $pattern The pattern.
+	 * @param array<string, mixed> $value   The field's value.
+	 *
+	 * @return array<string, mixed> The pattern.
+	 */
+	protected function restored_end( int $post_id, array $pattern, array $value ): array {
+		$dropping = array_key_exists( 'scheduled', $value ) && null === $value['scheduled'];
+		$live     = $dropping && $post_id ? $this->grouped( new Event( $post_id ) )['live'] : array();
+		$current  = $live[0] ?? null;
+		$pending  = $live[1] ?? null;
+
+		// The current rule's own end, as a read from before the series end was reported gives it.
+		$own_end = $current?->ends_on?->format( Rule::DATE_FORMAT );
+
+		if ( $current && $pending && ( $pattern['ends_on'] ?? null ) === $own_end ) {
+			$pattern['ends_on'] = $this->series_end( $current, $pending );
+		}
+
+		return $pattern;
+	}
+
+	/**
+	 * Whether the editor can show a rule: one time of day, in the event's timezone.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule  $rule  The rule.
+	 * @param Event $event The event.
+	 *
+	 * @return bool True if the editor can show it.
+	 */
+	protected function shows_rule( Rule $rule, Event $event ): bool {
+		return count( $rule->times ) <= 1
+			&& $rule->timezone->getName() === $this->event_timezone( $event )->getName();
+	}
+
+	/**
 	 * Plan replacing the rules of an event that hasn't started.
 	 *
 	 * The rule takes its time and length from the event's dates in the
@@ -215,7 +289,15 @@ final class Repeat_Planner {
 		if ( null !== $pattern ) {
 			// The event's own dates give the time and length; those in the pattern are only for a change.
 			$pattern = array_diff_key( $pattern, array_flip( array( 'times', 'duration' ) ) );
-			$row     = $this->valid_row( $this->row( $pattern, $dates, $dates['start']->format( Rule::DATE_FORMAT ) ) );
+			$saved   = $post_id ? ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] : '';
+
+			// A day the pattern took from the first date moves with it.
+			if ( '' !== $saved ) {
+				$before  = new DateTimeImmutable( $saved, $dates['start']->getTimezone() );
+				$pattern = Repeat_Pattern::follow_start( $pattern, $before, $dates['start'] );
+			}
+
+			$row = $this->valid_row( $this->row( $pattern, $dates, $dates['start']->format( Rule::DATE_FORMAT ) ) );
 
 			if ( is_wp_error( $row ) ) {
 				return $row;
@@ -530,7 +612,12 @@ final class Repeat_Planner {
 		DateTimeImmutable $from,
 		?Rule $current
 	): array|WP_Error {
-		$candidate = $this->valid_row( $this->row( $pattern, $dates, $from->format( Rule::DATE_FORMAT ) ) );
+		// A changed schedule's first date is the change date's, not the series' first date.
+		$too_early = __(
+			"The end date is before the changed schedule's first date. Choose a later end date.",
+			'gatherpress'
+		);
+		$candidate = $this->valid_row( $this->row( $pattern, $dates, $from->format( Rule::DATE_FORMAT ) ), $too_early );
 
 		if ( is_wp_error( $candidate ) ) {
 			return $candidate;
@@ -547,7 +634,7 @@ final class Repeat_Planner {
 
 		return null === $first
 			? $this->error( __( 'The repeating schedule has no dates on or after the change date.', 'gatherpress' ) )
-			: $this->valid_row( $this->row( $pattern, $dates, $first->format( Rule::DATE_FORMAT ) ) );
+			: $this->valid_row( $this->row( $pattern, $dates, $first->format( Rule::DATE_FORMAT ) ), $too_early );
 	}
 
 	/**
@@ -643,15 +730,18 @@ final class Repeat_Planner {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $row The row.
+	 * @param array<string, mixed> $row       The row.
+	 * @param string|null          $too_early What to say when the row ends before it starts, if not the default.
 	 *
 	 * @return array<string, mixed>|WP_Error The canonical row, without a change ID, or the error.
 	 */
-	protected function valid_row( array $row ): array|WP_Error {
-		$rule = Rule::from_meta( $row );
+	protected function valid_row( array $row, ?string $too_early = null ): array|WP_Error {
+		$rule        = Rule::from_meta( $row );
+		$early       = null !== ( $row['ends_on'] ?? null ) && (string) $row['ends_on'] < (string) $row['starts_on'];
+		$too_early ??= __( 'The end date is before the first date. Choose a later end date.', 'gatherpress' );
 
 		if ( null === $rule ) {
-			return $this->error( __( 'The repeating schedule is not valid.', 'gatherpress' ) );
+			return $this->error( $early ? $too_early : __( 'The repeating schedule is not valid.', 'gatherpress' ) );
 		}
 
 		return $this->without_change_id( $rule->to_meta() );
