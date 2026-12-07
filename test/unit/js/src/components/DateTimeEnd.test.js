@@ -9,6 +9,7 @@ import '@testing-library/jest-dom';
  * Internal dependencies
  */
 import DateTimeEnd from '@src/components/DateTimeEnd';
+import { updateDateTimeEnd } from '@src/helpers/datetime';
 
 let mockIsAllDay = false;
 
@@ -43,9 +44,25 @@ jest.mock( '@wordpress/data', () => {
 // open, outside act().
 jest.mock( '@wordpress/components', () => {
 	const mockActual = jest.requireActual( '@wordpress/components' );
+	const mockReact = jest.requireActual( 'react' );
 	const mockPickers = {
-		DateTimePicker: () => <div>date and time picker</div>,
-		DatePicker: () => <div>date picker</div>,
+		DateTimePicker: ( { onChange } ) => (
+			<button type="button" onClick={ () => onChange( '2099-01-05T19:00:00' ) }>date and time picker</button>
+		),
+		DatePicker: ( { onChange } ) => (
+			<button type="button" onClick={ () => onChange( '2099-01-05T00:00:00' ) }>date picker</button>
+		),
+		// Without the popover, which updates itself after it opens.
+		Dropdown: ( { renderToggle, renderContent } ) => {
+			const [ isOpen, setOpen ] = mockReact.useState( false );
+
+			return (
+				<div>
+					{ renderToggle( { isOpen, onToggle: () => setOpen( ! isOpen ) } ) }
+					{ isOpen && renderContent() }
+				</div>
+			);
+		},
 	};
 
 	return new Proxy( mockActual, {
@@ -147,5 +164,29 @@ describe( 'DateTimeEnd', () => {
 
 		expect( button ).toHaveAttribute( 'aria-expanded', 'true' );
 		expect( screen.getByText( 'date and time picker' ) ).toBeInTheDocument();
+	} );
+
+	it( 'sets the date from a pick, but not once the series has started with the picker open', () => {
+		const { rerender } = render( <DateTimeEnd /> );
+
+		updateDateTimeEnd.mockClear();
+		fireEvent.click( document.getElementById( 'gatherpress-datetime-end' ) );
+		fireEvent.click( screen.getByText( 'date and time picker' ) );
+		expect( updateDateTimeEnd ).toHaveBeenCalledTimes( 1 );
+
+		mockFrozen = true;
+		rerender( <DateTimeEnd /> );
+		fireEvent.click( screen.getByText( 'date and time picker' ) );
+		expect( updateDateTimeEnd ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'sets an all-day date from a pick', () => {
+		mockIsAllDay = true;
+		render( <DateTimeEnd /> );
+
+		updateDateTimeEnd.mockClear();
+		fireEvent.click( document.getElementById( 'gatherpress-datetime-end' ) );
+		fireEvent.click( screen.getByText( 'date picker' ) );
+		expect( updateDateTimeEnd ).toHaveBeenCalledTimes( 1 );
 	} );
 } );

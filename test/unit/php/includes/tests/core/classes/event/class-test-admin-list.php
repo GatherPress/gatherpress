@@ -2423,4 +2423,68 @@ class Test_Admin_List extends Base {
 
 		unregister_post_type( $post_type );
 	}
+
+	/**
+	 * A published weekly series that started two weeks ago, with the date index ready.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function running_series(): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => 'gatherpress_event',
+				'post_status' => 'draft',
+			)
+		);
+		$start   = new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Once the date index is built, the month filter offers every month a series has a date in.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_date_months
+	 *
+	 * @return void
+	 */
+	public function test_event_date_months_include_later_dates_of_a_series(): void {
+		$this->running_series();
+
+		$later  = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+		$months = array_map(
+			static fn( stdClass $row ): string => sprintf( '%04d%02d', $row->year, $row->month ),
+			Utility::invoke_hidden_method(
+				Admin_List::get_instance(),
+				'get_event_date_months',
+				array( Event::POST_TYPE )
+			)
+		);
+
+		$this->assertContains( $later->format( 'Ym' ), $months );
+	}
 }

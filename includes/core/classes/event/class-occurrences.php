@@ -445,7 +445,7 @@ final class Occurrences {
 		}
 
 		$this->single = null;
-		$datetime     = $this->event->get_datetime();
+		$datetime     = $this->event->get_saved_datetime();
 
 		if ( ! $this->event->post || empty( $datetime['datetime_start_gmt'] ) ) {
 			return null;
@@ -457,7 +457,7 @@ final class Occurrences {
 		$end        = empty( $datetime['datetime_end_gmt'] )
 			? $start
 			: ( new DateTimeImmutable( $datetime['datetime_end_gmt'], $utc ) )->setTimezone( $timezone );
-		$is_all_day = $this->event->is_all_day();
+		$is_all_day = (bool) get_post_meta( $this->post_id(), 'gatherpress_is_all_day', true );
 
 		$key          = self::recurrence_id( $start, $is_all_day );
 		$status       = $this->status();

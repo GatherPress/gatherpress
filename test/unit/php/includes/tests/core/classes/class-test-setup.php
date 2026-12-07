@@ -584,9 +584,16 @@ class Test_Setup extends Base {
 		$table = Event::table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', Occurrence_Index::table() ) );
 
 		// Activate plugin in single site mode.
 		$instance->activate_gatherpress_plugin( false );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$index_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', Occurrence_Index::table() ) );
+
+		$this->assertSame( Occurrence_Index::table(), $index_exists, 'The date index is created on activation.' );
 
 		// Verify table was created.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.

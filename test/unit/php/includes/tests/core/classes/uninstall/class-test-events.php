@@ -314,9 +314,12 @@ class Test_Events extends Base {
 	 */
 	public function test_drops_the_event_date_table(): void {
 		$this->arm_uninstall( Preferences::TASK_EVENTS );
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
 		$queries = $this->capture_run();
 		$drops   = $this->drop_statements( $queries );
+
+		$this->assertFalse( get_option( Occurrence_Index::SCHEMA_OPTION ), 'The dropped index is marked unbuilt.' );
 
 		$this->assertCount( 1, $drops, 'Exactly one drop is issued for the event table.' );
 		$this->assertStringContainsString(

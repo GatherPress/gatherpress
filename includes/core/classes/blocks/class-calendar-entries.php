@@ -257,6 +257,7 @@ final class Calendar_Entries {
 	 * Render a single entry with its innerBlocks content.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keys the entry's directives by its date of a repeating event.
 	 *
 	 * @param int                  $post_id   Post ID.
 	 * @param WP_Block             $block     The Calendar Entries block instance.
@@ -297,7 +298,8 @@ final class Calendar_Entries {
 	 * Render entry inner template while managing global post state.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the entry's date of a repeating event, and restores the date set before.
+	 * @since TBD    Shows the entry's date of a repeating event, or its saved dates, and restores the date set
+	 *               before.
 	 *
 	 * @param WP_Post              $post      Post object.
 	 * @param WP_Block             $block     Calendar Entries block instance.
@@ -314,10 +316,11 @@ final class Calendar_Entries {
 
 		setup_postdata( $post );
 
-		// The entry is one date of a repeating event, so its blocks show that date.
-		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : null;
+		// The entry's blocks show its date of a repeating event, or else the saved dates, even inside
+		// an entry or a loop row of the same event with a date of its own.
+		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : array();
 		$occurrences = Current_Occurrence::get_instance();
-		$previous    = $occurrence ? $occurrences->replace( $post->ID, $occurrence ) : null;
+		$previous    = $occurrences->replace( $post->ID, $occurrence );
 
 		/**
 		 * Parsed inner blocks of the entry template.
@@ -333,9 +336,7 @@ final class Calendar_Entries {
 		try {
 			$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
 		} finally {
-			if ( $occurrence ) {
-				$occurrences->replace( $post->ID, $previous );
-			}
+			$occurrences->replace( $post->ID, $previous );
 
 			wp_reset_postdata();
 
@@ -425,7 +426,7 @@ final class Calendar_Entries {
 	 *
 	 * @return string Directives string.
 	 */
-	private function build_entry_iapi_directives( int $post_id, array $span_data = array() ): string {
+	private function build_entry_iapi_directives( int $post_id, array $span_data ): string {
 		// One date of a repeating event highlights alone, not every date of its series.
 		$key      = $span_data['occurrence']['recurrence_id'] ?? '';
 		$event_id = is_string( $key ) && '' !== $key ? $post_id . ':' . $key : $post_id;

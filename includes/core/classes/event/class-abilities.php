@@ -180,6 +180,7 @@ final class Abilities {
 	 * List upcoming events.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Lists a repeating event with its next date.
 	 *
 	 * @param mixed $input Input passed to the ability.
 	 *
@@ -205,7 +206,14 @@ final class Abilities {
 		)->posts;
 
 		foreach ( $post_ids as $post_id ) {
-			$datetime = ( new Event( $post_id ) )->get_datetime();
+			$event = new Event( $post_id );
+
+			// A series is upcoming by its next date, so that is the date it lists, not its first.
+			$datetime = Current_Occurrence::get_instance()->with(
+				$post_id,
+				$event->occurrences()->primary(),
+				array( $event, 'get_datetime' )
+			);
 
 			$events[] = array(
 				'id'       => $post_id,

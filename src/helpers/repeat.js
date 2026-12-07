@@ -61,17 +61,10 @@ const PUBLISHED_STATUSES = [ 'publish', 'private' ];
  * @return {string} The translated name.
  */
 export function weekdayName( code ) {
-	const names = {
-		MO: __( 'Monday', 'gatherpress' ),
-		TU: __( 'Tuesday', 'gatherpress' ),
-		WE: __( 'Wednesday', 'gatherpress' ),
-		TH: __( 'Thursday', 'gatherpress' ),
-		FR: __( 'Friday', 'gatherpress' ),
-		SA: __( 'Saturday', 'gatherpress' ),
-		SU: __( 'Sunday', 'gatherpress' ),
-	};
+	const index = WEEKDAYS.indexOf( code );
 
-	return names[ code ] ?? code;
+	// WordPress lists the translated names from Sunday; the codes run from Monday.
+	return -1 === index ? code : getSettings().l10n.weekdays[ ( index + 1 ) % 7 ];
 }
 
 /**
@@ -298,7 +291,8 @@ export function intervalLabel( frequency ) {
  * @return {string} The formatted date.
  */
 export function formatDate( date ) {
-	return dateI18n( getSettings().formats.date, date );
+	// A rule date is a calendar day: read and format it in UTC, so no timezone moves it.
+	return dateI18n( getSettings().formats.date, `${ date }T00:00:00Z`, true );
 }
 
 /**
@@ -470,9 +464,15 @@ export function listOf( names ) {
 	return sprintf(
 		/* translators: 1: A comma-separated list. 2: The last item. */
 		__( '%1$s and %2$s', 'gatherpress' ),
-		// A list separator; translators can change it, such as to "、".
-		names.slice( 0, -1 ).join( _x( ',', 'list separator', 'gatherpress' ) + ' ' ),
-		names[ names.length - 1 ],
+		names.slice( 0, -1 ).reduce( ( list, name ) =>
+			sprintf(
+				/* translators: 1: The items so far. 2: The next item. A pattern, so a language can join with "、" and no space. */
+				_x( '%1$s, %2$s', 'list of items', 'gatherpress' ),
+				list,
+				name,
+			),
+		),
+		names.at( -1 ),
 	);
 }
 

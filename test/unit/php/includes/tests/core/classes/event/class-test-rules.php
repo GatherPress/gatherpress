@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event;
 
 use DateTimeZone;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rule;
 use GatherPress\Core\Event\Rules;
@@ -278,6 +279,29 @@ class Test_Rules extends Base {
 			'gatherpress_rules_past_dates',
 			( new Event( $published ) )->rules()->replace( array( $this->row() ) )->get_error_code()
 		);
+
+		// A later, upcoming date of the event is current, as in a loop row; the saved start still decides.
+		$previous = Current_Occurrence::get_instance()->replace(
+			$published,
+			array(
+				'recurrence_id'      => '20990109T200000',
+				'datetime_start'     => '2099-01-09 20:00:00',
+				'datetime_start_gmt' => '2099-01-09 20:00:00',
+				'datetime_end'       => '2099-01-09 22:00:00',
+				'datetime_end_gmt'   => '2099-01-09 22:00:00',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		try {
+			$this->assertSame(
+				'gatherpress_rules_past_dates',
+				( new Event( $published ) )->rules()->replace( array() )->get_error_code(),
+				'A row of a later date does not lift the guard.'
+			);
+		} finally {
+			Current_Occurrence::get_instance()->replace( $published, $previous );
+		}
 
 		$upcoming = $this->event( 'publish' );
 
@@ -1111,7 +1135,7 @@ class Test_Rules extends Base {
 	 * @covers ::locked
 	 * @covers ::replace_rows
 	 * @covers ::keep_saved_dates
-	 * @covers ::seed_error
+	 * @covers ::seed_rows
 	 *
 	 * @return void
 	 */
@@ -1122,7 +1146,7 @@ class Test_Rules extends Base {
 
 		$this->save_dates( $post_id, '2020-01-10 20:00:00', '2020-01-10 22:00:00' );
 
-		$this->assertNull( $rules->seed_error(), 'A whole-minute saved date can be a rule.' );
+		$this->assertIsArray( $rules->seed_rows(), 'A whole-minute saved date can be a rule.' );
 		$this->assertInstanceOf(
 			WP_Error::class,
 			Utility::invoke_hidden_method( $rules, 'replace_rows', array( array( $past ), false ) ),
@@ -1140,7 +1164,7 @@ class Test_Rules extends Base {
 		$rules->keep_saved_dates();
 
 		$this->assertSame( '2020-01-10 20:00:00', $this->saved( $post_id )[0], 'Back on the series start.' );
-		$this->assertNull( $rules->seed_error(), 'An event with rules needs no seed.' );
+		$this->assertIsArray( $rules->seed_rows(), 'An event with rules needs no seed.' );
 
 		$one_off = $this->event( 'publish' );
 
@@ -1148,7 +1172,7 @@ class Test_Rules extends Base {
 		( new Event( $one_off ) )->rules()->keep_saved_dates();
 
 		$this->assertSame( '2020-01-10 20:00:30', $this->saved( $one_off )[0], 'Without rules, the saved dates stay.' );
-		$this->assertInstanceOf( WP_Error::class, ( new Event( $one_off ) )->rules()->seed_error(), 'Seconds.' );
+		$this->assertInstanceOf( WP_Error::class, ( new Event( $one_off ) )->rules()->seed_rows(), 'Seconds.' );
 	}
 
 	/**
@@ -1174,7 +1198,7 @@ class Test_Rules extends Base {
 		$rules  = ( new Event( $post_id ) )->rules();
 		$result = $rules->replace( array( $this->row( array( 'starts_on' => '2030-01-10' ) ) ) );
 
-		$this->assertTrue( $rules->has_past_rules() );
+		$this->assertTrue( Utility::invoke_hidden_method( $rules, 'has_past_rules' ) );
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( '2020-01-10', $rules->all()[0]->starts_on->format( 'Y-m-d' ), 'The rules stay.' );
 	}

@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import moment from 'moment';
 import 'moment-timezone';
 
 /**
@@ -185,19 +184,27 @@ describe( 'repeat helpers', () => {
 		expect( formatDate( '2030-12-11' ) ).toContain( '2030' );
 	} );
 
+	it( 'formats a rule date as its calendar day, whatever the browser\'s timezone', () => {
+		expect( formatDate( '2027-03-01' ) ).toBe( 'March 1, 2027' );
+	} );
+
 	it( 'joins a list for a sentence', () => {
 		expect( listOf( [] ) ).toBe( '' );
 		expect( listOf( [ 'Monday' ] ) ).toBe( 'Monday' );
 		expect( listOf( [ 'Monday', 'Friday' ] ) ).toBe( 'Monday and Friday' );
+		expect( listOf( [ 'Monday', 'Wednesday', 'Friday' ] ) ).toBe( 'Monday, Wednesday and Friday' );
 	} );
 
 	it( 'finds tomorrow in a named zone or a manual offset', () => {
-		expect( tomorrowIn( 'America/New_York' ) ).toBe(
-			moment().tz( 'America/New_York' ).add( 1, 'day' ).format( 'YYYY-MM-DD' ),
-		);
-		expect( tomorrowIn( '+10:00' ) ).toBe(
-			moment().utcOffset( '+10:00' ).add( 1, 'day' ).format( 'YYYY-MM-DD' ),
-		);
+		// 03:00 UTC on December 7 is still December 6 in New York, and noon on December 7 at +10:00.
+		jest.useFakeTimers( { now: new Date( '2026-12-07T03:00:00Z' ), doNotFake: [ 'nextTick', 'setTimeout' ] } );
+
+		try {
+			expect( tomorrowIn( 'America/New_York' ) ).toBe( '2026-12-07' );
+			expect( tomorrowIn( '+10:00' ) ).toBe( '2026-12-08' );
+		} finally {
+			jest.useRealTimers();
+		}
 	} );
 
 	it( 'tells whether a saved event has started', () => {

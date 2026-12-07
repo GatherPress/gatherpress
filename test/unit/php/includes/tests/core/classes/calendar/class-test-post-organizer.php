@@ -469,6 +469,7 @@ class Test_Post_Organizer extends Base {
 	 * @covers ::organize
 	 * @covers ::get_spans
 	 * @covers ::allocate_ribbon_entry
+	 * @covers ::allocate_timed_entry
 	 *
 	 * @return void
 	 */
@@ -511,5 +512,20 @@ class Test_Post_Organizer extends Base {
 		$this->assertSame( $occurrence, $entries['2026-10-23'][0]['occurrence'] );
 		$this->assertSame( $post_id, $entries['2026-10-30'][0]['id'] );
 		$this->assertSame( $later, $entries['2026-10-30'][0]['occurrence'] );
+
+		$timed = $this->get_organizer( '2026-10-19', '2026-10-25', new Time_Grid( true, 8, 20 ) )->organize(
+			array(
+				array(
+					'post_id'    => $post_id,
+					'occurrence' => $occurrence,
+				),
+			)
+		);
+		$entry = $timed['2026-10-23'][0];
+
+		$this->assertTrue( $entry['is_timed'], 'In the time grid, the date is timed.' );
+		$this->assertSame( 9, $entry['time_row_start'] );
+		$this->assertSame( 13, $entry['time_row_end'] );
+		$this->assertSame( $occurrence, $entry['occurrence'], 'A timed entry carries its date too.' );
 	}
 }

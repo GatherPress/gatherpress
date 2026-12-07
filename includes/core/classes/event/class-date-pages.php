@@ -223,8 +223,11 @@ final class Date_Pages {
 		$valid      = null !== $this->day_of( $key );
 		$occurrence = $valid ? $event->occurrences()->find( $key ) : null;
 
+		// The page's post carries the date as a joined row does, so a loop's own rows still show theirs.
 		if ( $occurrence ) {
-			Current_Occurrence::get_instance()->set( $post->ID, self::fields( $occurrence ) );
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
 
 			return;
 		}
@@ -305,28 +308,6 @@ final class Date_Pages {
 			'<p class="gatherpress-date-notice" role="status">%s</p>',
 			esc_html( sprintf( $message, $date ) )
 		) . $content;
-	}
-
-	/**
-	 * An occurrence's date, in the shape `Current_Occurrence` holds.
-	 *
-	 * @since TBD
-	 *
-	 * @param Occurrence $occurrence The occurrence.
-	 *
-	 * @return array<string, string> The date, keyed by `Current_Occurrence::FIELDS`.
-	 */
-	public static function fields( Occurrence $occurrence ): array {
-		$utc = new DateTimeZone( 'UTC' );
-
-		return array(
-			'recurrence_id'      => $occurrence->recurrence_id,
-			'datetime_start'     => $occurrence->start->format( Event::DATETIME_FORMAT ),
-			'datetime_start_gmt' => $occurrence->start->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
-			'datetime_end'       => $occurrence->end->format( Event::DATETIME_FORMAT ),
-			'datetime_end_gmt'   => $occurrence->end->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
-			'timezone'           => $occurrence->start->getTimezone()->getName(),
-		);
 	}
 
 	/**

@@ -14,9 +14,11 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP;
+use WP_Query;
 
 /**
  * Class Test_Date_Pages.
@@ -433,7 +435,6 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::resolve
-	 * @covers ::fields
 	 *
 	 * @return void
 	 */
@@ -448,6 +449,44 @@ class Test_Date_Pages extends Base {
 			Current_Occurrence::get_instance()->get( $post_id )['datetime_start'] ?? null
 		);
 		$this->assertSame( '2026-12-18 19:00:00', ( new Event( $post_id ) )->get_datetime()['datetime_start'] );
+	}
+
+	/**
+	 * A loop of the same series on a date page shows each row's date, then the page's again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 *
+	 * @return void
+	 */
+	public function test_loop_on_a_date_page(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->series();
+		$current = Current_Occurrence::get_instance();
+
+		$this->visit( $post_id, '20261218T190000' );
+
+		$loop = new WP_Query(
+			array(
+				'post_type'               => Event::POST_TYPE,
+				'post__in'                => array( $post_id ),
+				'gatherpress_event_query' => 'upcoming',
+				'posts_per_page'          => 3,
+			)
+		);
+		$seen = array();
+
+		while ( $loop->have_posts() ) {
+			$loop->the_post();
+			$seen[] = $current->get( $post_id )['recurrence_id'] ?? null;
+		}
+
+		wp_reset_postdata();
+
+		$this->assertCount( 3, array_unique( array_filter( $seen ) ), 'Each row shows its own date.' );
+		$this->assertSame( '20261218T190000', $current->get( $post_id )['recurrence_id'] ?? null, 'Then the page\'s.' );
 	}
 
 	/**
@@ -647,37 +686,6 @@ class Test_Date_Pages extends Base {
 		$this->assertSame( '<p>Page</p>', $instance->add_notice( '<p>Page</p>' ) );
 
 		wp_reset_postdata();
-	}
-
-	/**
-	 * An occurrence's fields, local and in UTC.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::fields
-	 *
-	 * @return void
-	 */
-	public function test_fields(): void {
-		$zone       = new DateTimeZone( 'America/New_York' );
-		$occurrence = new Occurrence(
-			7,
-			'20261214T190000',
-			new DateTimeImmutable( '2026-12-14 19:00:00', $zone ),
-			new DateTimeImmutable( '2026-12-14 20:30:00', $zone )
-		);
-
-		$this->assertSame(
-			array(
-				'recurrence_id'      => '20261214T190000',
-				'datetime_start'     => '2026-12-14 19:00:00',
-				'datetime_start_gmt' => '2026-12-15 00:00:00',
-				'datetime_end'       => '2026-12-14 20:30:00',
-				'datetime_end_gmt'   => '2026-12-15 01:30:00',
-				'timezone'           => 'America/New_York',
-			),
-			Date_Pages::fields( $occurrence )
-		);
 	}
 
 	/**
