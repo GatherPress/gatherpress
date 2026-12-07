@@ -464,13 +464,15 @@ export function listOf( names ) {
 	return sprintf(
 		/* translators: 1: A comma-separated list. 2: The last item. */
 		__( '%1$s and %2$s', 'gatherpress' ),
-		names.slice( 0, -1 ).reduce( ( list, name ) =>
-			sprintf(
-				/* translators: 1: The items so far. 2: The next item. A pattern, so a language can join with "、" and no space. */
-				_x( '%1$s, %2$s', 'list of items', 'gatherpress' ),
-				list,
-				name,
-			),
+		names.slice( 1, -1 ).reduce(
+			( list, name ) =>
+				sprintf(
+					/* translators: 1: The items so far. 2: The next item. A pattern, so a language can join with "、" and no space. */
+					_x( '%1$s, %2$s', 'list of items', 'gatherpress' ),
+					list,
+					name,
+				),
+			names[ 0 ],
 		),
 		names.at( -1 ),
 	);

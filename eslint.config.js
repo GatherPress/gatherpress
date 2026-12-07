@@ -24,6 +24,13 @@ const requireFromScripts = ( name ) =>
 const wpPlugin = requireFromScripts( '@wordpress/eslint-plugin' );
 const globals = requireFromScripts( 'globals' );
 
+// Without an initial value, reduce() throws on an empty array and starts from the first item's type.
+const reduceInitialValue = {
+	selector:
+		'CallExpression[callee.property.name=/^reduce(Right)?$/][arguments.length<2]',
+	message: 'Pass reduce() an initial value.',
+};
+
 module.exports = [
 	{
 		ignores: [
@@ -54,6 +61,7 @@ module.exports = [
 				'error',
 				{ definedTypes: [ 'JSX', 'Component' ] },
 			],
+			'no-restricted-syntax': [ 'error', reduceInitialValue ],
 			yoda: [ 'error', 'always', { exceptRange: true } ],
 		},
 	},
@@ -65,6 +73,7 @@ module.exports = [
 		rules: {
 			'no-restricted-syntax': [
 				'error',
+				reduceInitialValue,
 				{
 					selector:
 						'AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]',
