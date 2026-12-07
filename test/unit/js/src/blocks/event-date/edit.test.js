@@ -30,7 +30,9 @@ jest.mock( '@wordpress/i18n', () => ( {
 		args.reduce( ( carry, arg ) => carry.replace( '%s', arg ), text ),
 } ) );
 
+// The real getSettings(), for the weekday names the repeat summary reads.
 jest.mock( '@wordpress/date', () => ( {
+	...jest.requireActual( '@wordpress/date' ),
 	dateI18n: jest.fn( ( dateFormat ) => `rendered(${ dateFormat })` ),
 } ) );
 
