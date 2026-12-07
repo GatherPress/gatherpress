@@ -30,6 +30,7 @@ use WP_Post;
  *   day's date when only the time moved, or to the next date, with a notice
  *   saying the bookmarked date is no longer on the schedule.
  * - A malformed key, or one outside the series' dates, is a 404.
+ * - A date that has ended is `noindex`, so search shows the dates still to come.
  *
  * Nothing is stored for this. Recording why a date was removed, and when,
  * comes with the exceptions table.
@@ -98,6 +99,7 @@ final class Date_Pages {
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
+		add_filter( 'wp_robots', array( $this, 'robots' ) );
 	}
 
 	/**
@@ -308,6 +310,28 @@ final class Date_Pages {
 			'<p class="gatherpress-date-notice" role="status">%s</p>',
 			esc_html( sprintf( $message, $date ) )
 		) . $content;
+	}
+
+	/**
+	 * Keep a date page out of search once its date has ended.
+	 *
+	 * Hooked to `wp_robots`. The page still loads, and its links are still followed.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, bool|string> $robots The robots directives.
+	 *
+	 * @return array<string, bool|string> The directives, with `noindex` for a date that has ended.
+	 */
+	public function robots( array $robots ): array {
+		$post = is_singular() ? get_queried_object() : null;
+		$date = $post instanceof WP_Post ? Current_Occurrence::from_post( $post ) : null;
+
+		if ( $date && $date['datetime_end_gmt'] < current_time( 'mysql', true ) ) {
+			$robots['noindex'] = true;
+		}
+
+		return $robots;
 	}
 
 	/**

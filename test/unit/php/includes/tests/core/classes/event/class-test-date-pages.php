@@ -169,6 +169,12 @@ class Test_Date_Pages extends Base {
 					'priority' => 10,
 					'callback' => array( $instance, 'add_notice' ),
 				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'wp_robots',
+					'priority' => 10,
+					'callback' => array( $instance, 'robots' ),
+				),
 			),
 			$instance
 		);
@@ -686,6 +692,54 @@ class Test_Date_Pages extends Base {
 		$this->assertSame( '<p>Page</p>', $instance->add_notice( '<p>Page</p>' ) );
 
 		wp_reset_postdata();
+	}
+
+	/**
+	 * A date that has ended is noindex; one still to come, and the series page, are not.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::robots
+	 *
+	 * @return void
+	 */
+	public function test_robots(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$given    = array( 'max-image-preview' => 'large' );
+
+		$this->visit( $post_id, '20261130T190000' );
+
+		$this->assertSame( $given + array( 'noindex' => true ), $instance->robots( $given ), 'An ended date.' );
+
+		$this->visit( $post_id, '20350101T190000' );
+
+		$this->assertSame( $given, $instance->robots( $given ), 'A date to come.' );
+
+		$this->go_to( get_permalink( $post_id ) );
+
+		$this->assertSame( $given, $instance->robots( $given ), 'The series page.' );
+	}
+
+	/**
+	 * The sitemap lists a repeating event once, at its series page.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_sitemap_lists_the_series(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->series();
+		$urls    = wp_list_pluck(
+			wp_sitemaps_get_server()->registry->get_provider( 'posts' )->get_url_list( 1, Event::POST_TYPE ),
+			'loc'
+		);
+
+		$this->assertSame( array( get_permalink( $post_id ) ), $urls );
 	}
 
 	/**
