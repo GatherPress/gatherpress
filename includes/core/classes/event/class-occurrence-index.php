@@ -50,6 +50,14 @@ final class Occurrence_Index {
 	const TABLE_FORMAT = '%sgatherpress_occurrence_index';
 
 	/**
+	 * Alias of the table in a subquery that asks for an event's dates.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const ALIAS = 'gatherpress_dates';
+
+	/**
 	 * Option holding the schema version a site's index was built with.
 	 *
 	 * @since TBD
@@ -709,7 +717,7 @@ final class Occurrence_Index {
 		}
 
 		$event = new Event( $post_id );
-		$data  = $event->post ? $event->get_datetime() : array();
+		$data  = $event->post ? $event->get_saved_datetime() : array();
 		$first = empty( $data['datetime_start_gmt'] ) ? null : $this->utc( $data['datetime_start_gmt'] );
 		$from  = $this->rebuild_from( $event );
 
@@ -876,6 +884,9 @@ final class Occurrence_Index {
 			return;
 		}
 
+		// New dates change what a cached date-window query finds, and WordPress keys that cache on posts changing.
+		wp_cache_set_posts_last_changed();
+
 		if ( self::BATCH_SIZE === count( $batch ) ) {
 			wp_schedule_single_event( time(), self::CRON_ACTION, array( end( $batch ) ) );
 		}
@@ -901,7 +912,7 @@ final class Occurrence_Index {
 		}
 
 		$event = new Event( $post_id );
-		$end   = $this->rows_end( $event->get_datetime() );
+		$end   = $this->rows_end( $event->get_saved_datetime() );
 		$next  = $last->modify( '+1 second' );
 
 		// One read finds whether any date follows, so a series that ended isn't read a month at a time every day.

@@ -94,11 +94,13 @@ final class Setup {
 	protected function instantiate_classes(): void {
 		Abilities::get_instance();
 		Admin_List::get_instance();
+		Current_Occurrence::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();
 		Query::get_instance();
 		Reminder::get_instance();
+		Repeat_Field::get_instance();
 		Rest_Api::get_instance();
 		Scheduler::get_instance();
 	}
@@ -921,6 +923,7 @@ final class Setup {
 	 * timezone information. It then saves the event's date and time details.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Keeps a started series' dates on its first date.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -928,6 +931,15 @@ final class Setup {
 	 */
 	public function set_datetimes( int $post_id ): void {
 		if ( ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT ) ) {
+			return;
+		}
+
+		$rules = ( new Event( $post_id ) )->rules();
+
+		// A started series' first date is fixed, so a request can't move it.
+		if ( $rules->has_started() ) {
+			$rules->keep_saved_dates();
+
 			return;
 		}
 

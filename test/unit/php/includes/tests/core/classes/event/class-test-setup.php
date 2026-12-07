@@ -11,10 +11,12 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Event\Admin_List;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Event\Repeat_Field;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -36,6 +38,19 @@ use WP_REST_Request;
  * @coversDefaultClass \GatherPress\Core\Event\Setup
  */
 class Test_Setup extends Base {
+
+	/**
+	 * Resolve dates a test queued for shutdown, so the shared instance is left clean even when an assertion fails.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Setup::get_instance()->resolve_pending_datetimes();
+
+		parent::tear_down();
+	}
 
 	/**
 	 * Wires the venue taxonomy back onto the event post types.
@@ -67,13 +82,15 @@ class Test_Setup extends Base {
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
 		$siblings  = array(
-			Admin_List::class       => array( 'query_vars', 'query_vars' ),
-			Meta::class             => array( 'registered_post_type', 'register' ),
-			Occurrence_Index::class => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
-			Query::class            => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
-			Reminder::class         => array( Reminder::SWEEP_ACTION, 'sweep' ),
-			Rest_Api::class         => array( 'rest_api_init', 'register_endpoints' ),
-			Scheduler::class        => array( 'transition_post_status', 'handle_transition_post_status' ),
+			Admin_List::class         => array( 'query_vars', 'query_vars' ),
+			Current_Occurrence::class => array( 'the_post', 'track_row' ),
+			Meta::class               => array( 'registered_post_type', 'register' ),
+			Occurrence_Index::class   => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
+			Reminder::class           => array( Reminder::SWEEP_ACTION, 'sweep' ),
+			Repeat_Field::class       => array( 'rest_api_init', 'register' ),
+			Rest_Api::class           => array( 'rest_api_init', 'register_endpoints' ),
+			Scheduler::class          => array( 'transition_post_status', 'handle_transition_post_status' ),
 		);
 		$originals = array();
 
@@ -716,6 +733,59 @@ class Test_Setup extends Base {
 		remove_filter( 'gettext_with_context_gatherpress', $filter );
 	}
 
+
+	/**
+	 * A started series keeps its saved dates on its first date, whatever a request sends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set_datetimes
+	 * @covers \GatherPress\Core\Event\Rules::has_started
+	 *
+	 * @return void
+	 */
+	public function test_set_datetimes_keeps_a_started_series(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array(
+				array(
+					'starts_on' => '2020-01-06',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertFalse( $rules->has_started(), 'A draft has not started.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta(
+			$post_id,
+			'gatherpress_datetime',
+			'{"dateTimeStart":"2099-01-05 19:00:00","dateTimeEnd":"2099-01-05 20:00:00","timezone":"UTC"}'
+		);
+		Setup::get_instance()->set_datetimes( $post_id );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->has_started() );
+		$this->assertSame( '2020-01-06 19:00:00', get_post_meta( $post_id, 'gatherpress_datetime_start', true ) );
+		$json = (string) get_post_meta( $post_id, 'gatherpress_datetime', true );
+
+		$this->assertStringContainsString( '2020-01-06 19:00:00', $json );
+	}
 
 	/**
 	 * Coverage for set_datetimes method.

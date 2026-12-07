@@ -142,7 +142,7 @@ A Query block becomes a calendar query when it contains a `gatherpress/calendar`
 
 - The calendar makes one query for its date range. It uses the settings of the Query block, for example the post type and the taxonomy filters. It sets `gatherpress_event_query` to `all`, so the range shows past and upcoming events.
 - For a post type with `gatherpress-event-date` support, the date range applies to the event dates. Events that start before the range and end in it are also included. Other posts show on their publish date. See [Post type supports](../post-type-supports/README.md).
-- The query gets at most 500 posts. Use the `gatherpress_calendar_posts_per_page` filter to change this number.
+- The query gets at most 500 entries. An entry is a post, or one date of a repeating event. Use the `gatherpress_calendar_posts_per_page` filter to change this number. An event calendar that reads the date index lists its entries earliest first, so a view past the limit loses its last dates.
 - The calendar ignores the offset of the Query block. Its Page Numbers block renders nothing.
 - The Previous and Next links use the page parameter of the Query block, for example `query-3-page=2`. Page 1 is the first range, from the date settings of the calendar. Page 2 is the range after it, so a calendar of 3 months moves by 3 months. No page comes before page 1, so the first range has no Previous link.
 - In the editor, the preview gets its posts from the REST API with the `gatherpress_calendar_query` parameter. REST requests without this parameter do not change.
@@ -204,7 +204,7 @@ The calendar hooks use the `gatherpress_calendar_` prefix. The [hook reference](
 | Filter | Default | What it changes |
 | --- | --- | --- |
 | `gatherpress_calendar_weekend_days` | `array( 0, 6 )` | The weekend days, 0 (Sunday) to 6 (Saturday). Values that are not 0 to 6, and repeated days, are dropped. |
-| `gatherpress_calendar_posts_per_page` | `500` | The maximum number of posts in one calendar view. Values below 1 become 1. |
+| `gatherpress_calendar_posts_per_page` | `500` | The maximum number of entries, each a post or one date of a repeating event, in one calendar view. Values below 1 become 1. |
 | `gatherpress_calendar_time_slot_duration` | `1` | The hours in each labeled row of the time grid. Values below 1 become 1. |
 
 This example makes Friday and Saturday the weekend days:

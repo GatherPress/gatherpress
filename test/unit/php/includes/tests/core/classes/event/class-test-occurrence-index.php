@@ -625,9 +625,11 @@ class Test_Occurrence_Index extends Base {
 			)
 		);
 
+		wp_cache_set( 'last_changed', 'before', 'posts' );
 		$index->extend();
 
 		$this->assertSame( $full, $this->keys( $series ), 'Every date up to the horizon is back.' );
+		$this->assertNotSame( 'before', wp_cache_get( 'last_changed', 'posts' ), 'Cached queries see the new dates.' );
 		$this->assertSame( 'Marked', $this->rows( $series )[0]['timezone'], 'Earlier rows are left as they were.' );
 		$this->assertSame( $draft_keys, $this->keys( $draft ), 'A draft is skipped.' );
 

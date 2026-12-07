@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Calendar\Style_Processor;
 use GatherPress\Core\Calendar\Time_Grid;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
 use WP_Post;
@@ -256,6 +257,7 @@ final class Calendar_Entries {
 	 * Render a single entry with its innerBlocks content.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keys the entry's directives by its date of a repeating event.
 	 *
 	 * @param int                  $post_id   Post ID.
 	 * @param WP_Block             $block     The Calendar Entries block instance.
@@ -287,7 +289,7 @@ final class Calendar_Entries {
 			esc_attr( implode( ' ', get_post_class( $classnames, $post_id ) ) ),
 			$this->build_entry_style_attribute( $entry_styles['inline_styles'], $span_data, $row_span, $timed_style ),
 			$this->build_entry_data_attributes( $span_data, $row_span ),
-			$this->build_entry_iapi_directives( $post_id ),
+			$this->build_entry_iapi_directives( $post_id, $span_data ),
 			$inner_content
 		);
 	}
@@ -296,6 +298,8 @@ final class Calendar_Entries {
 	 * Render entry inner template while managing global post state.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Shows the entry's date of a repeating event, or its saved dates, and restores the date set
+	 *               before.
 	 *
 	 * @param WP_Post              $post      Post object.
 	 * @param WP_Block             $block     Calendar Entries block instance.
@@ -312,20 +316,33 @@ final class Calendar_Entries {
 
 		setup_postdata( $post );
 
+		// The entry's blocks show its date of a repeating event, or else the saved dates, even inside
+		// an entry or a loop row of the same event with a date of its own.
+		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : array();
+		$occurrences = Current_Occurrence::get_instance();
+		$previous    = $occurrences->replace( $post->ID, $occurrence );
+
 		/**
 		 * Parsed inner blocks of the entry template.
 		 *
 		 * @var array<int, array<string, mixed>> $inner_blocks
 		 */
-		$inner_blocks  = is_array( $block->parsed_block['innerBlocks'] ?? null )
+		$inner_blocks = is_array( $block->parsed_block['innerBlocks'] ?? null )
 			? $block->parsed_block['innerBlocks']
 			: array();
-		$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
 
-		wp_reset_postdata();
+		// Finally: an entry rendered inside another entry of the same event, or one that throws,
+		// puts back the date and post that were there before.
+		try {
+			$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
+		} finally {
+			$occurrences->replace( $post->ID, $previous );
 
-		if ( isset( $GLOBALS['post'] ) ) {
-			$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			wp_reset_postdata();
+
+			if ( isset( $GLOBALS['post'] ) ) {
+				$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			}
 		}
 
 		return $inner_content;
@@ -402,14 +419,20 @@ final class Calendar_Entries {
 	 * Build Interactivity API directives for synchronized hover/focus.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keys a date of a repeating event by its date as well.
 	 *
-	 * @param int $post_id Post ID.
+	 * @param int                  $post_id   Post ID.
+	 * @param array<string, mixed> $span_data The entry, whose date of a repeating event, if any, joins the key.
 	 *
 	 * @return string Directives string.
 	 */
-	private function build_entry_iapi_directives( int $post_id ): string {
+	private function build_entry_iapi_directives( int $post_id, array $span_data ): string {
+		// One date of a repeating event highlights alone, not every date of its series.
+		$key      = $span_data['occurrence']['recurrence_id'] ?? '';
+		$event_id = is_string( $key ) && '' !== $key ? $post_id . ':' . $key : $post_id;
+
 		return ' data-wp-interactive="gatherpress/calendar"'
-			. sprintf( ' data-wp-context="%s"', esc_attr( (string) wp_json_encode( array( 'eventId' => $post_id ) ) ) )
+			. sprintf( ' data-wp-context="%s"', esc_attr( (string) wp_json_encode( array( 'eventId' => $event_id ) ) ) )
 			. ' data-wp-on--mouseenter="actions.hoverEvent"'
 			. ' data-wp-on--mouseleave="actions.unhoverEvent"'
 			. ' data-wp-on--focusin="actions.focusEvent"'
