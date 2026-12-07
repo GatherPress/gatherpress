@@ -571,7 +571,8 @@ final class Prewarm {
 		$combos = array();
 
 		foreach ( $blocks as $block ) {
-			if ( ( $block['blockName'] ?? null ) === self::BLOCK_NAME ) {
+			// A map of Query Loop events has no static image to warm.
+			if ( ( $block['blockName'] ?? null ) === self::BLOCK_NAME && empty( $block['attrs']['showQueryEvents'] ) ) {
 				$combos[] = $this->extract_block_combo( (array) ( $block['attrs'] ?? array() ) );
 			}
 

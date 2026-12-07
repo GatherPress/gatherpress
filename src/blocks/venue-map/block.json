@@ -7,9 +7,13 @@
 	"category": "gatherpress",
 	"icon": "location-alt",
 	"description": "Display a map for the venue location.",
-	"parent": ["gatherpress/venue"],
-	"usesContext": ["postId", "postType", "queryId"],
+	"parent": ["gatherpress/venue", "core/query"],
+	"usesContext": ["postId", "postType", "queryId", "query"],
 	"attributes": {
+		"showQueryEvents": {
+			"type": "boolean",
+			"default": false
+		},
 		"zoom": {
 			"type": "number",
 			"default": 16

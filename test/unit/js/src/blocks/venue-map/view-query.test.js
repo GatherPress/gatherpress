@@ -1,0 +1,179 @@
+/**
+ * External dependencies
+ */
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+jest.mock(
+	'@wordpress/interactivity',
+	() => {
+		const stores = {};
+
+		return {
+			store: ( name, config = {} ) => {
+				stores[ name ] = config;
+				return config;
+			},
+			getElement: jest.fn(),
+			getContext: jest.fn(),
+			__stores: stores,
+		};
+	},
+	{ virtual: true },
+);
+
+const mockMap = {
+	setView: jest.fn(),
+	fitBounds: jest.fn(),
+	invalidateSize: jest.fn(),
+};
+const mockPopups = [];
+
+jest.mock( 'leaflet', () => {
+	function DefaultIcon() {}
+
+	return {
+		__esModule: true,
+		default: {
+			Map: { addInitHook: jest.fn() },
+			Icon: { Default: DefaultIcon },
+			map: () => mockMap,
+			tileLayer: () => ( { on: jest.fn(), addTo: jest.fn() } ),
+			marker: () => ( {
+				addTo: () => ( {
+					bindPopup: ( popup ) => mockPopups.push( popup ),
+				} ),
+			} ),
+		},
+	};
+} );
+
+jest.mock( 'leaflet-gesture-handling', () => ( {
+	__esModule: true,
+	GestureHandling: function GestureHandling() {},
+} ) );
+
+jest.mock( '@src/helpers/google-maps-api', () => ( {
+	loadGoogleMapsApi: jest.fn(),
+} ) );
+
+/**
+ * WordPress dependencies
+ */
+import {
+	__stores as stores,
+	getElement,
+	getContext,
+} from '@wordpress/interactivity';
+
+/**
+ * Internal dependencies
+ */
+import { loadGoogleMapsApi } from '@src/helpers/google-maps-api';
+import '@src/blocks/venue-map/view';
+
+const markers = [
+	{
+		latitude: 52.5,
+		longitude: 13.4,
+		label: 'One',
+		events: [
+			{ title: 'One', url: 'https://example.test/one' },
+			{ title: '<b>Two</b>', url: 'https://example.test/two' },
+		],
+	},
+	{
+		latitude: 48.8,
+		longitude: 2.3,
+		label: 'Three',
+		events: [ { title: 'Three', url: 'https://example.test/three' } ],
+	},
+];
+
+async function init( context ) {
+	document.body.innerHTML = '<div id="map" hidden></div>';
+	const ref = document.getElementById( 'map' );
+
+	getElement.mockReturnValue( { ref } );
+	getContext.mockReturnValue( { markers, mapZoomLevel: 16, ...context } );
+	stores[ 'gatherpress/venue-map' ].callbacks.init();
+
+	for ( let i = 0; 10 > i; i++ ) {
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+	}
+
+	return ref;
+}
+
+describe( 'venue-map with Query Loop events', () => {
+	beforeEach( () => {
+		jest.clearAllMocks();
+		mockPopups.length = 0;
+	} );
+
+	it( 'shows the map, fits every marker and links each event', async () => {
+		const ref = await init( { mapPlatform: 'osm' } );
+
+		expect( ref.hidden ).toBe( false );
+		expect( mockMap.fitBounds ).toHaveBeenCalledWith(
+			[
+				[ 52.5, 13.4 ],
+				[ 48.8, 2.3 ],
+			],
+			{ padding: [ 30, 30 ], maxZoom: 16 },
+		);
+		expect( mockPopups[ 0 ].querySelectorAll( 'a' ) ).toHaveLength( 2 );
+		expect( mockPopups[ 0 ].querySelector( 'b' ) ).toBeNull();
+	} );
+
+	it( 'centers a single marker', async () => {
+		await init( { mapPlatform: 'osm', markers: [ markers[ 1 ] ] } );
+
+		expect( mockMap.setView ).toHaveBeenCalledWith( [ 48.8, 2.3 ], 16 );
+	} );
+
+	it( 'uses Leaflet when Google has no API key', async () => {
+		await init( { mapPlatform: 'google', googleMapsApiKey: '' } );
+
+		expect( mockPopups ).toHaveLength( 2 );
+		expect( document.querySelector( 'iframe' ) ).toBeNull();
+	} );
+
+	it( 'hides the box again when Leaflet fails', async () => {
+		mockMap.fitBounds.mockImplementationOnce( () => {
+			throw new Error( 'Leaflet failed.' );
+		} );
+
+		const ref = await init( { mapPlatform: 'osm' } );
+
+		expect( ref.hidden ).toBe( true );
+	} );
+
+	it( 'puts every marker on a Google map', async () => {
+		const maps = {
+			event: { addListenerOnce: ( map, name, cap ) => cap() },
+			Map: jest.fn( function Map() {
+				this.fitBounds = jest.fn();
+				this.getZoom = () => 20;
+				this.setZoom = jest.fn();
+			} ),
+			Marker: jest.fn( function Marker() {
+				this.setMap = jest.fn();
+				this.addListener = jest.fn( ( name, open ) => open() );
+			} ),
+			LatLngBounds: jest.fn( function LatLngBounds() {
+				this.extend = jest.fn();
+			} ),
+			InfoWindow: jest.fn( function InfoWindow() {
+				this.open = jest.fn();
+			} ),
+		};
+		loadGoogleMapsApi.mockResolvedValue( maps );
+
+		await init( { mapPlatform: 'google', googleMapsApiKey: 'test-key' } );
+
+		expect( maps.Marker ).toHaveBeenCalledTimes( 2 );
+		expect( maps.InfoWindow ).toHaveBeenCalledTimes( 2 );
+		expect( maps.Map.mock.instances[ 0 ].fitBounds ).toHaveBeenCalled();
+		expect( maps.Map.mock.instances[ 0 ].setZoom ).toHaveBeenCalledWith( 16 );
+	} );
+} );

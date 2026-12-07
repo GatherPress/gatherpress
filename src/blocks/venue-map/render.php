@@ -12,6 +12,10 @@
  * short placeholder surfaces the "map coming soon" state in place of the
  * image.
  *
+ * With `showQueryEvents`, set when the block sits directly in a Query Loop,
+ * the map plots the loop's events instead. That mode is interactive only: the
+ * post template below it is the list for people without JavaScript.
+ *
  * The wrapper sizing model: width always comes from the container (and
  * the block's alignment) — never from a stored value.
  *
@@ -35,6 +39,7 @@
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Assets;
+use GatherPress\Core\Blocks\Venue_Map;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map;
 use GatherPress\Core\Venue\Map\Dimensions;
@@ -44,6 +49,9 @@ if ( ! isset( $attributes ) || ! is_array( $attributes ) ) {
 	return;
 }
 
+$gatherpress_is_query = ! empty( $attributes['showQueryEvents'] ) && isset( $block->context['query'] );
+$gatherpress_markers  = $gatherpress_is_query ? Venue_Map::get_markers( $block ) : array();
+
 $gatherpress_post_id     = (int) get_the_ID();
 $gatherpress_post_type   = (string) get_post_type();
 $gatherpress_venue_setup = Setup::get_instance();
@@ -51,11 +59,12 @@ $gatherpress_venue_meta  = $gatherpress_venue_setup->get_venue_meta( $gatherpres
 
 $gatherpress_address = (string) ( $gatherpress_venue_meta['address'] ?? '' );
 
-if ( '' === $gatherpress_address ) {
+if ( $gatherpress_is_query ? ! $gatherpress_markers : '' === $gatherpress_address ) {
 	return;
 }
 
-$gatherpress_render_mode = 'static' === ( $attributes['renderMode'] ?? Map::DEFAULT_RENDER_MODE )
+$gatherpress_render_mode = ! $gatherpress_is_query
+	&& 'static' === ( $attributes['renderMode'] ?? Map::DEFAULT_RENDER_MODE )
 	? 'static'
 	: 'interactive';
 $gatherpress_zoom        = (int) ( $attributes['zoom'] ?? Map::DEFAULT_ZOOM );
@@ -84,7 +93,7 @@ $gatherpress_scale           = in_array( $gatherpress_scale_candidate, Map::SCAL
 
 $gatherpress_map_type = (string) ( $attributes['type'] ?? Map::DEFAULT_MAP_TYPE );
 
-$gatherpress_static_map_descriptor = Map::get_instance()->get_descriptor_for_post(
+$gatherpress_static_map_descriptor = $gatherpress_is_query ? null : Map::get_instance()->get_descriptor_for_post(
 	$gatherpress_post_id,
 	$gatherpress_post_type,
 	$gatherpress_zoom,
@@ -173,7 +182,9 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 	// mounts Leaflet), so the stylesheet ships exactly when the Leaflet path
 	// runs. Checking for 'osm' would desync the two on an unset or unexpected
 	// platform value -- Leaflet would still mount, just unstyled.
-	if ( 'google' !== $gatherpress_map_platform ) {
+	// Query events fall back to Leaflet when Google has no working API key,
+	// because the keyless embed can only show one pin.
+	if ( $gatherpress_is_query || 'google' !== $gatherpress_map_platform ) {
 		$gatherpress_leaflet_asset = Assets::get_instance()->get_asset_data( 'leaflet_style' );
 
 		wp_enqueue_style(
@@ -225,6 +236,16 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 			'mapLabel'         => sprintf( __( 'Map of %s', 'gatherpress' ), $gatherpress_address ),
 		),
 	);
+
+	if ( $gatherpress_is_query ) {
+		$gatherpress_block_context['markers']          = $gatherpress_markers;
+		$gatherpress_block_context['i18n']['mapLabel'] = __( 'Map of events', 'gatherpress' );
+
+		// Hidden until the script runs, so there is no empty box without it. The key
+		// remounts the map when pagination changes which events it shows.
+		$gatherpress_wrapper_attr_args['hidden']      = 'hidden';
+		$gatherpress_wrapper_attr_args['data-wp-key'] = md5( (string) wp_json_encode( $gatherpress_markers ) );
+	}
 
 	$gatherpress_wrapper_attr_args['data-wp-interactive'] = 'gatherpress/venue-map';
 	$gatherpress_wrapper_attr_args['data-wp-init']        = 'callbacks.init';
@@ -305,7 +326,7 @@ if ( '' !== $gatherpress_static_map_url ) {
 			)
 		)
 	);
-} else {
+} elseif ( ! $gatherpress_is_query ) {
 	printf(
 		'<div class="gatherpress-venue-map__placeholder">%s</div>',
 		esc_html__( 'Map is being prepared, check back in a moment.', 'gatherpress' )

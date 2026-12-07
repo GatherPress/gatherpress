@@ -8,6 +8,7 @@ GatherPress includes a block-variation of the `core/query` block, called _Event 
 
 1. Allows endless customization in terms of layout & style, incl. the use of interactive blocks.
 2. Allows editors to drop in the **Event Card with RSVP** starter pattern (featured image, date, title, venue, online event link, RSVP responses, and RSVP button) via the block's **Choose** button or the **Replace** button in the top toolbar.
+   The **Event Map** starter pattern shows the events on one map, with a list of date and title below it. The map is the **Venue Map** block placed directly in the Query Loop. It follows the loop's settings and pagination, and shows the events whose venue is public and has an address. The list is what people without JavaScript see.
 3. Allows editors to start with a minimal event scaffold via the **Start blank** button and the underlying [Block Variation Picker](https://github.com/WordPress/gutenberg/tree/trunk/packages/block-editor/src/components/block-variation-picker). Whichever scaffold the editor picks, the post template is seeded with `Event Date` + a linked post title rather than WordPress's generic post-date layout.
 4. Allows to query either **past or upcoming events**.
 5. Allows to select for the inclusion or exclusion of **started, but not yet finished, events**.

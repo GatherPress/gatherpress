@@ -23,6 +23,9 @@ import {
  * markup. That is the property the previous `domReady` viewScript lacked:
  * maps on page 2+ of a client-side-navigated loop never mounted (#2009).
  *
+ * A map of Query Loop events carries `markers` in its context and plots them
+ * all. Every other map plots the one venue.
+ *
  * Static-mode wrappers carry no directives and stay zero-JS; every wrapper
  * keeps its server-rendered static `<img>` as the no-JS baseline.
  *
@@ -58,6 +61,33 @@ function replaceBaseline( wrapper ) {
 }
 
 /**
+ * Build the popup of a marker that holds Query Loop events.
+ *
+ * @since TBD
+ *
+ * @param {Document} doc    The wrapper's document.
+ * @param {Object[]} events Events at this location, each with `title` and `url`.
+ *
+ * @return {HTMLElement} A link per event.
+ */
+function createPopup( doc, events ) {
+	const popup = doc.createElement( 'div' );
+
+	events.forEach( ( { title, url } ) => {
+		const line = doc.createElement( 'div' );
+		const link = doc.createElement( 'a' );
+
+		// Text and href are set as properties, never as HTML.
+		link.href = url;
+		link.textContent = title;
+		line.appendChild( link );
+		popup.appendChild( line );
+	} );
+
+	return popup;
+}
+
+/**
  * Mount a Google map.
  *
  * With an API key, boots the Maps JavaScript API and falls back to the keyed
@@ -67,12 +97,12 @@ function replaceBaseline( wrapper ) {
  *
  * @param {HTMLElement} wrapper The venue-map block wrapper.
  * @param {Object}      context The block's Interactivity API context.
- * @param {number}      lat     Parsed latitude.
- * @param {number}      lng     Parsed longitude.
+ * @param {Object[]}    points  Places to mark, each with `lat` and `lng`.
  *
  * @return {void}
  */
-function mountGoogleMap( wrapper, context, lat, lng ) {
+function mountGoogleMap( wrapper, context, points ) {
+	const [ { lat, lng } ] = points;
 	const zoom = context.mapZoomLevel || 10;
 	const type = toGoogleMapType( context.mapType );
 	const apiKey = ( context.googleMapsApiKey || '' ).trim();
@@ -93,8 +123,13 @@ function mountGoogleMap( wrapper, context, lat, lng ) {
 		wrapper.replaceChildren( iframe );
 	};
 
+	// The embed iframe shows one pin, so Query Loop events fall back to Leaflet.
+	const fallback = context.markers
+		? () => mountLeafletMap( wrapper, context, points )
+		: embedFallback;
+
 	if ( ! apiKey ) {
-		embedFallback();
+		fallback();
 		return;
 	}
 
@@ -115,19 +150,43 @@ function mountGoogleMap( wrapper, context, lat, lng ) {
 				mapTypeId: type,
 			} );
 
-			const marker = new maps.Marker( {
-				position: center,
-				title: context.address || '',
+			const bounds = 1 < points.length ? new maps.LatLngBounds() : null;
+
+			points.forEach( ( point ) => {
+				const position = { lat: point.lat, lng: point.lng };
+				const marker = new maps.Marker( {
+					position,
+					title: point.label || context.address || '',
+				} );
+
+				// setMap() rather than passing `map` in the options above: both
+				// attach the marker, but this one consumes the instance instead
+				// of constructing it purely for its side effect.
+				marker.setMap( map );
+				bounds?.extend( position );
+
+				if ( point.events ) {
+					const popup = new maps.InfoWindow( {
+						content: createPopup( wrapper.ownerDocument, point.events ),
+					} );
+					marker.addListener( 'click', () => popup.open( map, marker ) );
+				}
 			} );
 
-			// setMap() rather than passing `map` in the options above: both
-			// attach the marker, but this one consumes the instance instead
-			// of constructing it purely for its side effect.
-			marker.setMap( map );
+			if ( bounds ) {
+				map.fitBounds( bounds );
+
+				// fitBounds() takes no zoom limit, so cap it once it settles.
+				maps.event.addListenerOnce( map, 'idle', () => {
+					if ( map.getZoom() > zoom ) {
+						map.setZoom( zoom );
+					}
+				} );
+			}
 		} )
 		.catch( () => {
 			if ( wrapper.isConnected ) {
-				embedFallback();
+				fallback();
 			}
 		} );
 }
@@ -137,17 +196,16 @@ function mountGoogleMap( wrapper, context, lat, lng ) {
  *
  * Ports the frontend behavior of the OpenStreetMap component: gesture
  * handling, the configurable tile layer with a tiles-unavailable overlay,
- * a marker centered on the coordinate, and size revalidation after layout
+ * a marker centered on each coordinate, and size revalidation after layout
  * settles and whenever the wrapper's box changes.
  *
  * @param {HTMLElement} wrapper The venue-map block wrapper.
  * @param {Object}      context The block's Interactivity API context.
- * @param {number}      lat     Parsed latitude.
- * @param {number}      lng     Parsed longitude.
+ * @param {Object[]}    points  Places to mark, each with `lat` and `lng`.
  *
  * @return {void}
  */
-function mountLeafletMap( wrapper, context, lat, lng ) {
+function mountLeafletMap( wrapper, context, points ) {
 	const zoom = context.mapZoomLevel || 10;
 	const i18n = context.i18n || {};
 
@@ -187,7 +245,23 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 						scrollMac: i18n.gestureScrollMac || '',
 					},
 				},
-			} ).setView( [ lat, lng ], zoom );
+			} );
+
+			// One place is centered at the block's zoom. Several are all fitted
+			// in view, never closer than that zoom.
+			const center = () => {
+				if ( 1 === points.length ) {
+					map.setView( [ points[ 0 ].lat, points[ 0 ].lng ], zoom );
+					return;
+				}
+
+				map.fitBounds(
+					points.map( ( { lat, lng } ) => [ lat, lng ] ),
+					{ padding: [ 30, 30 ], maxZoom: zoom },
+				);
+			};
+
+			center();
 
 			L.Icon.Default.imagePath =
 				( context.pluginUrl || '' ) + 'build/images/';
@@ -234,12 +308,18 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 			// Leaflet renders the marker as a focusable `<img role="button">` and
 			// names it from `alt`, which defaults to "Marker". The server sends
 			// the venue name (or the address when the venue has no title).
-			L.marker( [ lat, lng ], {
-				icon: centeredIcon,
-				alt: context.markerLabel || context.address,
-			} )
-				.addTo( map )
-				.bindPopup( context.address || '' );
+			points.forEach( ( point ) => {
+				L.marker( [ point.lat, point.lng ], {
+					icon: centeredIcon,
+					alt: point.label || context.markerLabel || context.address,
+				} )
+					.addTo( map )
+					.bindPopup(
+						point.events
+							? createPopup( doc, point.events )
+							: context.address || '',
+					);
+			} );
 
 			// Leaflet reads the container's size at init time. When the wrapper
 			// relies on CSS aspect-ratio (height derived from container width)
@@ -249,7 +329,7 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 			// initial layout, and again whenever the wrapper's box changes.
 			requestAnimationFrame( () => {
 				map.invalidateSize();
-				map.setView( [ lat, lng ], zoom );
+				center();
 			} );
 
 			if ( 'undefined' !== typeof ResizeObserver ) {
@@ -259,7 +339,7 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 						return;
 					}
 					map.invalidateSize();
-					map.setView( [ lat, lng ], zoom );
+					center();
 				} );
 				resizeObserver.observe( mapEl );
 			}
@@ -267,7 +347,36 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 		.catch( () => {
 			// Leaflet failed to load — the server-rendered static baseline is
 			// still in place, so the block degrades to the static map image.
+			// Query Loop events have no image, so hide the empty box again.
+			wrapper.hidden = Boolean( context.markers );
 		} );
+}
+
+/**
+ * Get the places to mark: every Query Loop marker, or the one venue.
+ *
+ * @since TBD
+ *
+ * @param {Object} context The block's Interactivity API context.
+ *
+ * @return {Object[]} Places with `lat` and `lng`; empty when there is none to map.
+ */
+function getPoints( context ) {
+	if ( context.markers ) {
+		return context.markers.map( ( marker ) => ( {
+			lat: marker.latitude,
+			lng: marker.longitude,
+			label: marker.label,
+			events: marker.events,
+		} ) );
+	}
+
+	const { valid, lat, lng } = parseCoordinates(
+		context.latitude,
+		context.longitude,
+	);
+
+	return valid ? [ { lat, lng } ] : [];
 }
 
 store( 'gatherpress/venue-map', {
@@ -282,26 +391,23 @@ store( 'gatherpress/venue-map', {
 			}
 
 			const context = getContext();
-
-			const { valid, lat, lng } = parseCoordinates(
-				context.latitude,
-				context.longitude,
-			);
+			const points = getPoints( context );
 
 			// No mappable coordinates — leave the server-rendered static
 			// baseline in place.
-			if ( ! valid ) {
+			if ( ! points.length ) {
 				return;
 			}
 
 			ref.dataset.gatherpressMapMounted = 'true';
+			ref.hidden = false;
 
 			if ( 'google' === context.mapPlatform ) {
-				mountGoogleMap( ref, context, lat, lng );
+				mountGoogleMap( ref, context, points );
 				return;
 			}
 
-			mountLeafletMap( ref, context, lat, lng );
+			mountLeafletMap( ref, context, points );
 		},
 	},
 } );

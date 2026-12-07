@@ -1,4 +1,4 @@
 Significance: minor
 Type: added
 
-New Events Map block. It shows upcoming events with a public location on a map, with a list of the same events below it for visitors without JavaScript. Set a default location and the nearest events come first, otherwise the soonest ones do.
+Venue Map can now show all events of a Query Loop on one map. Pick the new "Event Map" design of the Event Query Loop to get the map with the event list below it.
