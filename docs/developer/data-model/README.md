@@ -282,6 +282,17 @@ The save is checked on `rest_pre_insert_{post_type}`, before anything is saved, 
 
 Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta()` and `delete_post_meta()` are refused. Writes to a revision, `delete_post_meta_by_key()`, and imports that set `WP_IMPORTING`, such as the WordPress Importer, are let through, and the `gatherpress_event_rule_meta_write_allowed` filter can allow others. The meta is read-only through REST. So a copy made by a duplicate-post plugin, which writes meta with `add_post_meta()`, gets no rules: it's a single event on the original's first date.
 
+### A page for each date
+
+Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, or `/event/<slug>/<Ymd>/` for an all-day date, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date: its post carries the date as a joined row does, so `Event\Current_Occurrence` reads it, and its canonical is the date's URL. A loop's own rows still show their dates, so a Query Loop of the same series on a date page shows each row's date. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link. A date page whose date has ended is `noindex`, as Meetup does for past events, so search shows the dates still to come; the page still loads for links and bookmarks.
+
+- An ID the series has loads that date, an all-day `<Ymd>` one included.
+- An ID the series doesn't have, whose day still has a date, goes to that day's first date with a 302, without a notice. That covers a `<Ymd>` URL for a date with a time, and a full ID whose time moved on the same day. Not a 301, since browsers keep those and a time change can be undone.
+- Any other ID the series no longer has, within its dates, goes to the next date with a 302, or to the series page when no date follows. The `gatherpress_removed` arg makes the page say the bookmarked date is no longer on the schedule.
+- A malformed ID, or one outside the series' dates, is a 404.
+
+Nothing is stored for this, so the notice can't say when or why a date was removed. Recorded aliases, the per-date calendar endpoints, and listing a day's several showtimes are still to come.
+
 ## REST endpoints
 
 Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST_NAMESPACE`.
