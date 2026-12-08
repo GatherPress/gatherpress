@@ -178,24 +178,46 @@ final class Date_Aliases {
 	/**
 	 * Pair the dates only the old schedule has with those only the new one has, in order.
 	 *
+	 * A removed date carries over only to an added date before the next
+	 * removed one, and pairing stops at the first that isn't, so a schedule
+	 * with fewer dates doesn't move RSVPs weeks later.
+	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence[] $before The old schedule's dates.
-	 * @param Occurrence[] $after  The new schedule's dates.
+	 * @param Occurrence[] $before The old schedule's dates, in start order.
+	 * @param Occurrence[] $after  The new schedule's dates, in start order.
 	 *
 	 * @return array<string, string> Old IDs to new ones.
 	 */
 	protected static function pair( array $before, array $after ): array {
-		$ids      = static fn( array $dates ): array => array_values(
-			array_unique( array_map( static fn( Occurrence $date ): string => $date->recurrence_id, $dates ) )
-		);
-		$old_ids  = $ids( $before );
-		$new_ids  = $ids( $after );
-		$old_only = array_values( array_diff( $old_ids, $new_ids ) );
-		$new_only = array_values( array_diff( $new_ids, $old_ids ) );
-		$count    = min( count( $old_only ), count( $new_only ) );
+		$by_id    = static function ( array $dates ): array {
+			$ids = array();
 
-		return array_combine( array_slice( $old_only, 0, $count ), array_slice( $new_only, 0, $count ) );
+			// Each ID once, at its first date, in start order.
+			foreach ( $dates as $date ) {
+				$ids[ $date->recurrence_id ] ??= $date;
+			}
+
+			return $ids;
+		};
+		$old      = $by_id( $before );
+		$new      = $by_id( $after );
+		$old_only = array_values( array_diff_key( $old, $new ) );
+		$new_only = array_values( array_diff_key( $new, $old ) );
+		$map      = array();
+
+		foreach ( $old_only as $index => $removed ) {
+			$added = $new_only[ $index ] ?? null;
+			$next  = $old_only[ $index + 1 ] ?? null;
+
+			if ( ! $added || ( $next && $added->start >= $next->start ) ) {
+				break;
+			}
+
+			$map[ $removed->recurrence_id ] = $added->recurrence_id;
+		}
+
+		return $map;
 	}
 
 	/**

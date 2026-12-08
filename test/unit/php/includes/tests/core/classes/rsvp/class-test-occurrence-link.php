@@ -15,6 +15,7 @@ use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Comment_Query;
+use WP_Error;
 
 /**
  * Class Test_Occurrence_Link.
@@ -162,6 +163,12 @@ class Test_Occurrence_Link extends Base {
 					'name'     => 'gatherpress_event_dates_carried',
 					'priority' => 10,
 					'callback' => array( $instance, 'carry' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'gatherpress_event_rules_refusal',
+					'priority' => 10,
+					'callback' => array( $instance, 'refuse_merging_dates' ),
 				),
 			),
 			$instance
@@ -337,6 +344,42 @@ class Test_Occurrence_Link extends Base {
 		$instance->maybe_install();
 
 		$this->assertSame( '20990119T190000', $instance->date_of( $legacy ), 'Not unlinked without a table.' );
+	}
+
+	/**
+	 * A series can't stop repeating while a date after its first has RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refuse_merging_dates
+	 *
+	 * @return void
+	 */
+	public function test_refuse_merging_dates(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$first    = $this->rsvp( $series );
+		$later    = $this->rsvp( $series );
+		$other    = new WP_Error( 'other' );
+
+		$instance->link( $first, $series, '20990105T190000' );
+
+		$this->assertNull( $instance->refuse_merging_dates( null, $series, array() ), 'Only the first date.' );
+
+		$instance->link( $later, $series, '20990112T190000' );
+
+		$this->assertSame( $other, $instance->refuse_merging_dates( $other, $series, array() ), 'Another refusal.' );
+		$this->assertNull( $instance->refuse_merging_dates( null, $series, array( array() ) ), 'Rules are kept.' );
+
+		$refusal = ( new Event( $series ) )->rules()->replace( array() );
+
+		$this->assertInstanceOf( WP_Error::class, $refusal );
+		$this->assertSame( 'gatherpress_rules_dated_rsvps', $refusal->get_error_code() );
+		$this->assertNotEmpty( ( new Event( $series ) )->rules()->all(), 'The rules stay.' );
+
+		wp_delete_comment( $later, true );
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( array() ), 'Once the later RSVP is gone.' );
 	}
 
 	/**

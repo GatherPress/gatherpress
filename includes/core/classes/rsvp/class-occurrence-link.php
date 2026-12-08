@@ -24,6 +24,7 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Comment;
 use WP_Comment_Query;
+use WP_Error;
 
 /**
  * Class Occurrence_Link.
@@ -103,6 +104,7 @@ final class Occurrence_Link {
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key' ) );
 		add_action( 'deleted_comment', array( $this, 'unlink' ) );
 		add_action( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
+		add_filter( 'gatherpress_event_rules_refusal', array( $this, 'refuse_merging_dates' ), 10, 3 );
 	}
 
 	/**
@@ -341,6 +343,34 @@ final class Occurrence_Link {
 
 		Cache::delete( $post_id );
 		wp_cache_set_last_changed( 'comment' );
+	}
+
+	/**
+	 * Refuse to stop a series repeating while a date after its first has RSVPs.
+	 *
+	 * Hooked to `gatherpress_event_rules_refusal`. Without rules, every RSVP
+	 * would count for the one date left, so one person could hold several and
+	 * the count could pass the event's capacity.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                            $refusal Why the rules can't be saved, or null when they can.
+	 * @param int                              $post_id The event post ID.
+	 * @param array<int, array<string, mixed>> $rows    The rules to save, as meta rows.
+	 *
+	 * @return mixed The refusal, or why the event can't stop repeating.
+	 */
+	public function refuse_merging_dates( mixed $refusal, int $post_id, array $rows ): mixed {
+		if ( null !== $refusal || array() !== $rows ) {
+			return $refusal;
+		}
+
+		$later = array_diff( $this->dates_with_rsvps( $post_id ), array( $this->first_date( $post_id ) ) );
+
+		return array() === $later ? null : new WP_Error(
+			'gatherpress_rules_dated_rsvps',
+			__( "People have RSVPed to this event's later dates, so it can't stop repeating.", 'gatherpress' )
+		);
 	}
 
 	/**

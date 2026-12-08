@@ -835,7 +835,7 @@ final class Rules {
 			);
 		}
 
-		return $this->has_shared_keys( $rows )
+		$refusal = $this->has_shared_keys( $rows )
 			? new WP_Error(
 				'gatherpress_rules_shared_keys',
 				__(
@@ -844,6 +844,22 @@ final class Rules {
 				)
 			)
 			: null;
+
+		/**
+		 * Filters why an event's repeat rules can't be saved, so what's bound to its dates can refuse to lose them.
+		 *
+		 * @since TBD
+		 *
+		 * @param WP_Error|null                    $refusal Why the rules can't be saved, or null when they can.
+		 * @param int                              $post_id The event post ID.
+		 * @param array<int, array<string, mixed>> $rows    The rules to save, as meta rows.
+		 *
+		 * @return WP_Error|null Why the rules can't be saved, or null when they can.
+		 */
+		$post_id = (int) ( $this->event->post->ID ?? 0 );
+		$refusal = apply_filters( 'gatherpress_event_rules_refusal', $refusal, $post_id, $rows );
+
+		return $refusal instanceof WP_Error ? $refusal : null;
 	}
 
 	/**

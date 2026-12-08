@@ -112,6 +112,35 @@ class Test_Date_Aliases extends Base {
 	}
 
 	/**
+	 * A schedule with fewer dates carries a removed date only to an added one before the next removed date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_fewer_dates_are_not_carried_further(): void {
+		$post_id = $this->series();
+
+		// Weekly Mondays to every two weeks on Thursday from January 22.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
+			)
+		);
+
+		$aliases = Date_Aliases::get_instance();
+
+		$this->assertSame( '20990122T190000', $aliases->follow( $post_id, '20990119T190000' ), 'Next Thursday.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990126T190000' ), 'Not to February 5.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990216T190000' ), 'Not carried to March 19.' );
+	}
+
+	/**
 	 * Dates both schedules have keep their IDs, and dropped ones carry over only to added ones.
 	 *
 	 * @since TBD
