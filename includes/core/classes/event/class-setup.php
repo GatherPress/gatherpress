@@ -19,7 +19,6 @@ use Exception;
 use GatherPress\Core\Event;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
-use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Starter_Pattern_Loader;
 use GatherPress\Core\Traits\Singleton;
@@ -223,7 +222,6 @@ final class Setup {
 	 * hardcoding a post type slug.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Adds a repeating event's dates with RSVPs, for the email modal.
 	 *
 	 * @param array<string, mixed> $settings The block editor settings array.
 	 *
@@ -251,11 +249,6 @@ final class Setup {
 		// email route would refuse it to.
 		$settings['gatherpress']['config']['canEmailAllUsers'] = Rest_Api::can_email_all_users(
 			(string) get_post_type()
-		);
-
-		// The email modal sends to one date of a repeating event, so it offers the dates with RSVPs.
-		$settings['gatherpress']['config']['rsvpDates'] = Occurrence_Link::get_instance()->date_options(
-			(int) get_the_ID()
 		);
 
 		return $settings;

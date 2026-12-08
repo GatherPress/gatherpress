@@ -20,8 +20,6 @@ use GatherPress\Core\Event\Repeat_Field;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
-use GatherPress\Core\Rsvp;
-use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Tests\Base;
@@ -548,56 +546,6 @@ class Test_Setup extends Base {
 		$this->assertTrue(
 			$settings['gatherpress']['config']['canEmailAllUsers'],
 			'Failed to assert an editor can email every user.'
-		);
-	}
-
-	/**
-	 * Tests the editor gets a repeating event's dates with RSVPs, for the email modal, and none for a one-off.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::add_editor_settings
-	 *
-	 * @return void
-	 */
-	public function test_add_editor_settings_exposes_rsvp_dates(): void {
-		Occurrence_Link::get_instance()->maybe_install();
-
-		$instance = Setup::get_instance();
-		$one_off  = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$series   = $this->factory->post->create(
-			array(
-				'post_type'   => Event::POST_TYPE,
-				'post_status' => 'draft',
-			)
-		);
-
-		( new Event( $series ) )->rules()->replace(
-			array(
-				array(
-					'starts_on' => '2099-01-05',
-					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
-					'times'     => array( '19:00' ),
-					'timezone'  => 'UTC',
-					'duration'  => 60,
-				),
-			)
-		);
-		wp_update_post(
-			array(
-				'ID'          => $series,
-				'post_status' => 'publish',
-			)
-		);
-		( new Rsvp( $series, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
-
-		$this->go_to( get_permalink( $one_off ) );
-		$this->assertSame( array(), $instance->add_editor_settings( array() )['gatherpress']['config']['rsvpDates'] );
-
-		$this->go_to( get_permalink( $series ) );
-		$this->assertSame(
-			array( '20990105T190000', '20990112T190000' ),
-			array_column( $instance->add_editor_settings( array() )['gatherpress']['config']['rsvpDates'], 'value' )
 		);
 	}
 

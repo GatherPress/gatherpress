@@ -574,7 +574,12 @@ final class Occurrence_Link {
 			)
 		);
 
-		return array_values( array_unique( array_filter( array( $this->first_date( $post_id ), ...$linked ) ) ) );
+		$dates = array_values( array_unique( array_filter( array( $this->first_date( $post_id ), ...$linked ) ) ) );
+
+		// In date order, since an ID starts with its day.
+		sort( $dates, SORT_STRING );
+
+		return $dates;
 	}
 
 	/**
@@ -593,17 +598,19 @@ final class Occurrence_Link {
 	 * @return string The date, or the ID for one that isn't a date.
 	 */
 	public function date_label( int $post_id, string $recurrence_id ): string {
-		$occurrence = $this->occurrence_for( $post_id, $recurrence_id );
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
 
-		if ( null === $occurrence ) {
-			return $recurrence_id;
+		if ( null !== $occurrence ) {
+			return $occurrence->label();
 		}
 
+		$removed = $this->occurrence_for( $post_id, $recurrence_id );
+
 		// A date the event no longer has says so.
-		return null === ( new Event( $post_id ) )->occurrences()->find( $recurrence_id )
+		return null === $removed
+			? $recurrence_id
 			/* translators: %s: A date the event no longer has, with RSVPs still kept for it. */
-			? sprintf( __( '%s (removed)', 'gatherpress' ), $occurrence->label() )
-			: $occurrence->label();
+			: sprintf( __( '%s (removed)', 'gatherpress' ), $removed->label() );
 	}
 
 	/**

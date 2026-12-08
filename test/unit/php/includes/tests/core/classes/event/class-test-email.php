@@ -12,7 +12,9 @@ use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Email;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Scheduler;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -1895,6 +1897,10 @@ class Test_Email extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Rest_Api::email
+	 * @covers \GatherPress\Core\Event\Rest_Api::email_recurrence_id_arg
+	 * @covers \GatherPress\Core\Event\Rest_Api::email_dates_route
+	 * @covers \GatherPress\Core\Event\Rest_Api::email_dates
+	 * @covers ::compose_event_email
 	 *
 	 * @return void
 	 */
@@ -1941,6 +1947,44 @@ class Test_Email extends Base {
 
 		$this->assertSame( array( 'second@example.test' ), array_column( $this->sent, 0 ), "That date's attendee." );
 		$this->assertStringContainsString( 'January 12, 2099', $this->sent[0][2] );
+		$this->assertStringContainsString( 'RSVP Now', $this->sent[0][2] );
+
+		// A date the schedule no longer has, with RSVPs: offered, sendable, and with no RSVP button.
+		$gone = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'gone@example.test', 'attending', 0, 0 );
+
+		Occurrence_Link::get_instance()->link( $gone['comment_id'], $post_id, '20990113T190000' );
+
+		$dates = new WP_REST_Request( 'GET', '/gatherpress/v1/event/email-dates' );
+
+		$dates->set_query_params( array( 'post_id' => $post_id ) );
+		$this->assertSame(
+			array( '20990105T190000', '20990112T190000', '20990113T190000' ),
+			array_column( rest_do_request( $dates )->get_data(), 'value' ),
+			'The dates with RSVPs, in order.'
+		);
+
+		$this->sent = array();
+		$this->assertTrue( $email( array( 'attending' => true ), '20990113T190000' )->get_data()['success'] );
+		$this->run_mail_jobs();
+
+		$this->assertSame( array( 'gone@example.test' ), array_column( $this->sent, 0 ) );
+		$this->assertStringContainsString( 'January 13, 2099', $this->sent[0][2] );
+		$this->assertStringNotContainsString( 'RSVP Now', $this->sent[0][2], 'It takes no RSVPs.' );
+
+		$this->assertSame(
+			400,
+			$email( array( 'attending' => true ), '20990120T190000' )->get_status(),
+			'A date with no RSVPs.'
+		);
+
+		// Someone who can't edit the event learns nothing about its dates.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, rest_do_request( $dates )->get_status() );
+		$this->assertSame(
+			403,
+			$email( array( 'attending' => true ), '20990120T190000' )->get_status(),
+			'Refused for permission, whatever the date.'
+		);
 	}
 
 	/**
@@ -2125,6 +2169,7 @@ class Test_Email extends Base {
 	 *
 	 * @covers ::queue_promotion_email
 	 * @covers ::get_promoted_attendee
+	 * @covers ::promoted_date
 	 * @covers ::get_reminder_attendees
 	 * @covers ::date_start
 	 *
@@ -2159,6 +2204,22 @@ class Test_Email extends Base {
 		$this->assertSame( array( 'second@example.test' ), $reached );
 		$this->assertSame( array(), $attendees( '2099-01-12 20:00:00', '20990112T190000' ), 'A moved date: nobody.' );
 		$this->assertSame( array(), $attendees( '2099-01-13 19:00:00', '20990113T190000' ), 'Not its date: nobody.' );
+
+		// A date canceled after its reminder was queued.
+		$canceled = static fn( mixed $occurrence, int $id, string $key ): mixed => '20990112T190000' === $key
+			? new Occurrence(
+				$id,
+				$key,
+				$occurrence->start,
+				$occurrence->end,
+				false,
+				Event_Status::STATUS_CANCELED
+			)
+			: $occurrence;
+
+		add_filter( 'gatherpress_event_occurrence_by_key', $canceled, 20, 3 );
+		$this->assertSame( array(), $attendees( '2099-01-12 19:00:00', '20990112T190000' ), 'Canceled: nobody.' );
+		remove_filter( 'gatherpress_event_occurrence_by_key', $canceled, 20 );
 		$this->assertSame( (int) $saved['comment_id'], (int) $state->comment->comment_ID );
 	}
 

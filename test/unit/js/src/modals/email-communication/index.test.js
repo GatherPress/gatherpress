@@ -67,12 +67,34 @@ async function renderModal() {
 }
 
 /**
+ * Answer the modal's requests: the event's dates as it opens, and a send.
+ *
+ * @param {Array}           dates The dates with RSVPs the route returns.
+ * @param {Promise<Object>} send  The send's result.
+ */
+function respond( dates = [], send = Promise.resolve( { success: true } ) ) {
+	apiFetch.mockImplementation( ( { path } ) =>
+		path.includes( '/email-dates' ) ? Promise.resolve( dates ) : send,
+	);
+}
+
+/**
+ * The send requests made, leaving out the dates read as the modal opens.
+ *
+ * @return {Array} The calls.
+ */
+function sends() {
+	return apiFetch.mock.calls.filter( ( [ request ] ) => 'POST' === request.method );
+}
+
+/**
  * Coverage for the event communication modal.
  */
 describe( 'EventCommunicationModal', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 		mockIsOpen = true;
+		respond();
 	} );
 
 	it( 'renders nothing and moves no focus while closed', async () => {
@@ -183,7 +205,7 @@ describe( 'EventCommunicationModal', () => {
 
 		fireEvent.click( send );
 		expect( confirm ).toHaveBeenCalledTimes( 1 );
-		expect( apiFetch ).not.toHaveBeenCalled();
+		expect( sends() ).toEqual( [] );
 
 		confirm.mockRestore();
 	} );
@@ -192,8 +214,6 @@ describe( 'EventCommunicationModal', () => {
 		getFromConfig.mockReturnValue( true );
 		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
 		// The request is mocked, so nothing leaves the test.
-		apiFetch.mockResolvedValue( { success: true } );
-
 		await renderModal();
 
 		fireEvent.change( screen.getByRole( 'textbox', { name: 'Subject' } ), {
@@ -235,13 +255,15 @@ describe( 'EventCommunicationModal', () => {
 			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
 		];
 
-		getFromConfig.mockImplementation( ( key ) =>
-			'rsvpDates' === key ? dates : true,
-		);
+		getFromConfig.mockReturnValue( true );
+		respond( dates );
 		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
-		apiFetch.mockResolvedValue( { success: true } );
 
 		await renderModal();
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/gatherpress/v1/event/email-dates?post_id=1',
+		} );
 
 		const date = screen.getByRole( 'combobox', { name: 'Date' } );
 
@@ -291,11 +313,66 @@ describe( 'EventCommunicationModal', () => {
 		confirm.mockRestore();
 	} );
 
-	it( 'offers no date for an event without dates', async () => {
-		getFromConfig.mockImplementation( ( key ) => ( 'rsvpDates' === key ? [] : true ) );
+	it( 'offers no date for an event without dates, or when they can\'t be read', async () => {
+		getFromConfig.mockReturnValue( true );
 
 		await renderModal();
 
 		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+
+		respond( { not: 'a list' } );
+		await renderModal();
+
+		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+
+		apiFetch.mockImplementation( () => Promise.reject( new Error( 'offline' ) ) );
+		await renderModal();
+
+		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'says why a send failed, and clears it once one succeeds', async () => {
+		getFromConfig.mockReturnValue( true );
+		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+
+		respond( [], Promise.reject( { message: 'Choose a date to email its RSVPs.' } ) );
+		await renderModal();
+
+		fireEvent.click( screen.getByLabelText( 'Attending' ) );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
+		} );
+
+		expect( screen.getByText( 'Choose a date to email its RSVPs.' ) ).toBeVisible();
+
+		respond( [], Promise.reject( {} ) );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
+		} );
+
+		expect( screen.getByText( 'The email couldn\'t be sent. Try again.' ) ).toBeVisible();
+
+		respond();
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
+		} );
+
+		expect( screen.queryByText( 'The email couldn\'t be sent. Try again.' ) ).not.toBeInTheDocument();
+
+		confirm.mockRestore();
+	} );
+
+	it( 'keeps the date chosen from those the event offers', async () => {
+		getFromConfig.mockReturnValue( true );
+		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
+
+		await renderModal();
+		await act( async () => {
+			fireEvent.change( screen.getByRole( 'combobox', { name: 'Date' } ), {
+				target: { value: '20990105T190000' },
+			} );
+		} );
+
+		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '20990105T190000' );
 	} );
 } );

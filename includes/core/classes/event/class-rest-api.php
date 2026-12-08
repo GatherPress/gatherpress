@@ -237,6 +237,7 @@ final class Rest_Api {
 	 * Retrieves an array of REST API routes for GatherPress events.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Adds the route the email modal reads a repeating event's dates from.
 	 *
 	 * @return array<int, RouteDefinition> An array of route definitions for GatherPress events.
 	 */
@@ -248,6 +249,7 @@ final class Rest_Api {
 			$this->rsvp_status_html_route(),
 			$this->rsvp_responses_route(),
 			$this->nonce_route(),
+			$this->email_dates_route(),
 		);
 	}
 
@@ -300,7 +302,7 @@ final class Rest_Api {
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'send' ),
 					),
-					'recurrence_id' => self::recurrence_id_arg(),
+					'recurrence_id' => self::email_recurrence_id_arg(),
 				),
 			),
 		);
@@ -552,6 +554,79 @@ final class Rest_Api {
 					'recurrence_id' => self::recurrence_id_arg(),
 				),
 			),
+		);
+	}
+
+	/**
+	 * Define the REST route the email modal reads a repeating event's dates with RSVPs from.
+	 *
+	 * Read when the modal opens, so a date that got RSVPs, or rules that
+	 * changed, since the editor loaded are offered as they are now.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function email_dates_route(): array {
+		return array(
+			'route' => 'email-dates',
+			'args'  => array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'email_dates' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
+					Event::edit_capability(),
+					(int) $request['post_id']
+				),
+				'args'                => array(
+					'post_id' => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * A repeating event's dates with RSVPs, as the email modal offers them.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The request, with the event's `post_id`.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The dates as `value` and `label` options, or none for an event not kept per date.
+	 */
+	public function email_dates( WP_REST_Request $request ): WP_REST_Response {
+		return new WP_REST_Response( Occurrence_Link::get_instance()->date_options( (int) $request['post_id'] ) );
+	}
+
+	/**
+	 * The `recurrence_id` arg the email route takes: a date of a repeating event with RSVPs.
+	 *
+	 * Unlike the RSVP routes, a date the schedule no longer has is accepted
+	 * while it has RSVPs, so its attendees can be told. A date a schedule
+	 * change moved is named by its old ID too. Only a requester who may edit
+	 * the event has the date checked, so no one else learns its dates.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, mixed> The arg's definition.
+	 */
+	protected static function email_recurrence_id_arg(): array {
+		return array(
+			'required'          => false,
+			'type'              => 'string',
+			'validate_callback' => static function ( $value, WP_REST_Request $request ): bool {
+				$post_id = (int) $request->get_param( 'post_id' );
+				$link    = Occurrence_Link::get_instance();
+
+				if ( ! is_string( $value ) || ! current_user_can( Event::edit_capability(), $post_id ) ) {
+					return is_string( $value );
+				}
+
+				return in_array( $link->current_id( $post_id, $value ), $link->dates_with_rsvps( $post_id ), true );
+			},
 		);
 	}
 

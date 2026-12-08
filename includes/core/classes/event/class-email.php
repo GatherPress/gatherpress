@@ -352,7 +352,7 @@ final class Email {
 	 * Build a queued event update email for one recipient.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the payload's date.
+	 * @since TBD    Shows the payload's date, without an RSVP button for one the schedule no longer has.
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
@@ -364,12 +364,20 @@ final class Email {
 	 * @return array{subject: string, body: string, headers: array<int, string>} The email.
 	 */
 	private function compose_event_email( array $recipient, array $payload ): array {
+		$post_id = (int) ( $payload['post_id'] ?? 0 );
+		$date    = self::date_of( $payload );
+		$link    = Occurrence_Link::get_instance();
+
+		// A date the schedule no longer has takes no RSVPs, so its email offers none.
+		$removed = null !== $date
+			&& null === ( new Event( $post_id ) )->occurrences()->find( $link->current_id( $post_id, $date ) );
+
 		return $this->build_event_email(
-			(int) ( $payload['post_id'] ?? 0 ),
+			$post_id,
 			(string) ( $payload['message'] ?? '' ),
 			(string) ( $payload['subject'] ?? '' ),
-			true,
-			array( 'recurrence_id' => self::date_of( $payload ) )
+			! $removed,
+			array( 'recurrence_id' => $date )
 		);
 	}
 
@@ -698,12 +706,13 @@ final class Email {
 	 * @param int    $post_id       The event post ID.
 	 * @param string $recurrence_id The date.
 	 *
-	 * @return string The start, or an empty string if the event doesn't have the date.
+	 * @return string The start, or an empty string if the event doesn't have the date or it's canceled.
 	 */
 	private function date_start( int $post_id, string $recurrence_id ): string {
 		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
 
-		return null === $occurrence
+		// A date canceled since its reminder was queued isn't reminded.
+		return null === $occurrence || $occurrence->is_canceled()
 			? ''
 			: $occurrence->start->setTimezone( new DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
 	}

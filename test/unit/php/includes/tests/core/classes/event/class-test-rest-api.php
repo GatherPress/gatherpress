@@ -393,6 +393,8 @@ class Test_Rest_Api extends Base {
 			$routes[4]['args']['methods'],
 			'Failed to assert methods is GET.'
 		);
+		$this->assertSame( 'email-dates', $routes[6]['route'], 'Failed to assert route is email-dates.' );
+		$this->assertSame( WP_REST_Server::READABLE, $routes[6]['args']['methods'] );
 	}
 
 	/**

@@ -11,6 +11,7 @@ import {
 	Flex,
 	FlexItem,
 	Modal,
+	Notice,
 	SelectControl,
 	TextControl,
 	TextareaControl,
@@ -43,9 +44,9 @@ const EventCommunicationModal = () => {
 	const { closeModal } = useDispatch( 'gatherpress/email-modal' );
 	const canEmailAllUsers = getFromConfig( 'canEmailAllUsers' );
 
-	// A repeating event's dates with RSVPs. Each has its own, so an email to them is about one date.
-	const rsvpDates = getFromConfig( 'rsvpDates' );
-	const dates = Array.isArray( rsvpDates ) ? rsvpDates : [];
+	// A repeating event's dates with RSVPs, read as the modal opens. Each has its own, so an email to them is about one date.
+	const [ dates, setDates ] = useState( [] );
+	const [ error, setError ] = useState( '' );
 
 	// Shown as a placeholder only. Leaving the field empty lets the server
 	// compose the default subject once per recipient, inside that recipient's
@@ -91,6 +92,7 @@ const EventCommunicationModal = () => {
 				},
 			} ).then( ( res ) => {
 				if ( res.success ) {
+					setError( '' );
 					closeModal();
 					setSubject( '' );
 					setMessage( '' );
@@ -100,6 +102,11 @@ const EventCommunicationModal = () => {
 					setNotAttendingChecked( false );
 					setRecurrenceId( '' );
 				}
+			} ).catch( ( failure ) => {
+				setError(
+					failure?.message ||
+						__( 'The email couldn\'t be sent. Try again.', 'gatherpress' ),
+				);
 			} );
 		}
 	};
@@ -117,6 +124,27 @@ const EventCommunicationModal = () => {
 		if ( isOpen && subjectRef.current ) {
 			subjectRef.current.focus();
 		}
+	}, [ isOpen ] );
+
+	useEffect( () => {
+		if ( ! isOpen ) {
+			return;
+		}
+
+		setError( '' );
+		apiFetch( {
+			path: `${ EVENT_REST_API }/email-dates?post_id=${ select( 'core/editor' ).getCurrentPostId() }`,
+		} )
+			.then( ( options ) => {
+				const list = Array.isArray( options ) ? options : [];
+
+				setDates( list );
+				// A date chosen before that the event no longer offers isn't sent.
+				setRecurrenceId( ( chosen ) =>
+					list.some( ( option ) => option.value === chosen ) ? chosen : '',
+				);
+			} )
+			.catch( () => setDates( [] ) );
 	}, [ isOpen ] );
 
 	return (
@@ -142,6 +170,11 @@ const EventCommunicationModal = () => {
 						value={ message }
 						onChange={ ( value ) => setMessage( value ) }
 					/>
+					{ error && (
+						<Notice status="error" isDismissible={ false }>
+							{ error }
+						</Notice>
+					) }
 					{ 0 < dates.length && (
 						<SelectControl
 							__next40pxDefaultSize

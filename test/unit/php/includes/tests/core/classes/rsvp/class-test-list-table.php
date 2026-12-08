@@ -3631,6 +3631,7 @@ class Test_List_Table extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Setup::render_rsvp_admin_page
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_label
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_options
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
 	 *
 	 * @return void
 	 */
@@ -3755,6 +3756,17 @@ class Test_List_Table extends Base {
 		);
 
 		$this->assertSame( '20990112T180000', $table->get_filtered_recurrence_id(), 'Moved.' );
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$this->set_url_params( array( 'post_id' => (string) $post_id ) );
+		$this->assertSame( '', $table->get_filtered_recurrence_id(), 'No date asked for.' );
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990112T190000',
+			)
+		);
 		$this->assertSame(
 			array( $second['comment_id'] ),
 			array_map( 'intval', array_column( Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'comment_ID' ) )

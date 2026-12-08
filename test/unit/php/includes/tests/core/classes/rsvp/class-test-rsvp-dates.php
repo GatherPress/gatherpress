@@ -1276,6 +1276,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Event\Email::get_promoted_attendee
 	 * @covers \GatherPress\Core\Event\Email::compose_promotion_email
 	 *
+	 * @covers \GatherPress\Core\Event\Email::promoted_date
+	 *
 	 * @return void
 	 */
 	public function test_emails_are_for_the_rsvps_date(): void {
