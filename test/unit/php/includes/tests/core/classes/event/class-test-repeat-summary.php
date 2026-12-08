@@ -68,8 +68,8 @@ class Test_Repeat_Summary extends Base {
 	 * @covers ::repeat_phrase
 	 * @covers ::weekly_phrase
 	 * @covers ::monthly_phrase
-	 * @covers ::ordinal_weekday
-	 * @covers ::weekday_name
+	 * @covers ::on_ordinal_weekday
+	 * @covers ::on_weekday
 	 * @covers ::list_of
 	 *
 	 * @return void
@@ -88,6 +88,13 @@ class Test_Repeat_Summary extends Base {
 			'FREQ=MONTHLY;BYDAY=3FR'               => 'Every month on the third Friday.',
 			'FREQ=MONTHLY;BYDAY=4FR'               => 'Every month on the fourth Friday.',
 			'FREQ=MONTHLY;INTERVAL=3;BYDAY=-1TH'   => 'Every 3 months on the last Thursday.',
+			'FREQ=WEEKLY;BYDAY=TU,TH,SA,SU'        => 'Every week on Tuesday, Thursday, Saturday and Sunday.',
+			'FREQ=MONTHLY;BYDAY=2MO'               => 'Every month on the second Monday.',
+			'FREQ=MONTHLY;BYDAY=2TU'               => 'Every month on the second Tuesday.',
+			'FREQ=MONTHLY;BYDAY=2WE'               => 'Every month on the second Wednesday.',
+			'FREQ=MONTHLY;BYDAY=2TH'               => 'Every month on the second Thursday.',
+			'FREQ=MONTHLY;BYDAY=2SA'               => 'Every month on the second Saturday.',
+			'FREQ=MONTHLY;BYDAY=2SU'               => 'Every month on the second Sunday.',
 			'FREQ=YEARLY'                          => 'Every year.',
 			'FREQ=YEARLY;INTERVAL=2'               => 'Every 2 years.',
 		);
@@ -107,15 +114,15 @@ class Test_Repeat_Summary extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::ordinal_weekday
-	 * @covers ::weekday_name
+	 * @covers ::on_ordinal_weekday
+	 * @covers ::on_weekday
 	 * @covers ::list_of
 	 *
 	 * @return void
 	 */
 	public function test_fallbacks(): void {
-		$this->assertSame( '', Repeat_Summary::ordinal_weekday( 5, 'MO' ) );
-		$this->assertSame( 'XX', Repeat_Summary::weekday_name( 'XX' ) );
+		$this->assertSame( '', Repeat_Summary::on_ordinal_weekday( 5, 'MO' ) );
+		$this->assertSame( 'XX', Repeat_Summary::on_weekday( 'XX' ) );
 		$this->assertSame( '', Repeat_Summary::list_of( array() ) );
 		$this->assertSame( 'Sunday', Repeat_Summary::list_of( array( 'Sunday' ) ) );
 	}

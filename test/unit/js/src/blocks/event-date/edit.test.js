@@ -26,6 +26,7 @@ jest.mock( '@wordpress/data', () => ( {
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( text ) => text,
+	_x: ( text ) => text,
 	sprintf: ( text, ...args ) =>
 		args.reduce( ( carry, arg ) => carry.replace( '%s', arg ), text ),
 } ) );

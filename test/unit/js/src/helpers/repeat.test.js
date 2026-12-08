@@ -24,7 +24,8 @@ import {
 	matchingChoice,
 	monthlyChoices,
 	monthlyLabel,
-	ordinalWeekday,
+	onOrdinalWeekday,
+	onWeekday,
 	summarize,
 	toRequest,
 	tomorrowIn,
@@ -52,15 +53,36 @@ describe( 'repeat helpers', () => {
 		expect( weekdayOf( '2026-12-13 19:00:00' ) ).toBe( 'SU' );
 	} );
 
-	it( 'names a weekday\'s place in its month', () => {
-		expect( [ 1, 2, 3, 4, -1 ].map( ( place ) => ordinalWeekday( place, 'FR' ) ) ).toEqual( [
-			'first Friday',
-			'second Friday',
-			'third Friday',
-			'fourth Friday',
-			'last Friday',
+	it( 'names a weekday as it follows "on"', () => {
+		expect( [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ].map( onWeekday ) ).toEqual( [
+			'Monday',
+			'Tuesday',
+			'Wednesday',
+			'Thursday',
+			'Friday',
+			'Saturday',
+			'Sunday',
 		] );
-		expect( ordinalWeekday( 5, 'FR' ) ).toBe( '' );
+		expect( onWeekday( 'XX' ) ).toBe( 'XX' );
+	} );
+
+	it( 'names a weekday\'s place in its month as it follows "on"', () => {
+		expect( [ 1, 2, 3, 4, -1 ].map( ( place ) => onOrdinalWeekday( place, 'FR' ) ) ).toEqual( [
+			'the first Friday',
+			'the second Friday',
+			'the third Friday',
+			'the fourth Friday',
+			'the last Friday',
+		] );
+		expect( [ 'MO', 'TU', 'WE', 'TH', 'SA', 'SU' ].map( ( code ) => onOrdinalWeekday( 2, code ) ) ).toEqual( [
+			'the second Monday',
+			'the second Tuesday',
+			'the second Wednesday',
+			'the second Thursday',
+			'the second Saturday',
+			'the second Sunday',
+		] );
+		expect( onOrdinalWeekday( 5, 'FR' ) ).toBe( '' );
 	} );
 
 	it( 'labels a monthly choice from its own day', () => {

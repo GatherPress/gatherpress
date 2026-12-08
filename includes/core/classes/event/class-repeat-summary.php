@@ -140,15 +140,15 @@ final class Repeat_Summary {
 	 */
 	public static function weekly_phrase( Rule $rule, int $count ): string {
 		// A rule always has its days, taken from its start date when its RRULE names none.
-		$days = self::list_of( array_map( array( self::class, 'weekday_name' ), $rule->weekdays ) );
+		$days = self::list_of( array_map( array( self::class, 'on_weekday' ), $rule->weekdays ) );
 
 		if ( 1 === $count ) {
-			/* translators: %s: A list of weekday names. */
+			/* translators: %s: Weekdays, each in its form after "on", with any preposition it needs. */
 			return sprintf( __( 'Every week on %s', 'gatherpress' ), $days );
 		}
 
 		return sprintf(
-			/* translators: 1: A number of weeks. 2: A list of weekday names. */
+			/* translators: 1: A number of weeks. 2: Weekdays, each in its form after "on". */
 			_n( 'Every %1$d week on %2$s', 'Every %1$d weeks on %2$s', $count, 'gatherpress' ),
 			$count,
 			$days
@@ -167,15 +167,15 @@ final class Repeat_Summary {
 	 */
 	public static function monthly_phrase( Rule $rule, int $count ): string {
 		$ordinal = $rule->ordinal_weekday;
-		$place   = $ordinal ? self::ordinal_weekday( (int) $ordinal[0], (string) $ordinal[1] ) : '';
+		$place   = $ordinal ? self::on_ordinal_weekday( (int) $ordinal[0], (string) $ordinal[1] ) : '';
 
 		if ( '' !== $place ) {
 			return 1 === $count
-				/* translators: %s: A weekday's place in the month, such as "second Friday". */
-				? sprintf( __( 'Every month on the %s', 'gatherpress' ), $place )
+				/* translators: %s: A weekday in the month, such as "the second Friday", in its form after "on". */
+				? sprintf( __( 'Every month on %s', 'gatherpress' ), $place )
 				: sprintf(
-					/* translators: 1: A number of months. 2: A weekday's place in the month, e.g. "second Friday". */
-					_n( 'Every %1$d month on the %2$s', 'Every %1$d months on the %2$s', $count, 'gatherpress' ),
+					/* translators: 1: A number of months. 2: A weekday in the month, in its form after "on". */
+					_n( 'Every %1$d month on %2$s', 'Every %1$d months on %2$s', $count, 'gatherpress' ),
 					$count,
 					$place
 				);
@@ -194,30 +194,36 @@ final class Repeat_Summary {
 	}
 
 	/**
-	 * A weekday's full name.
+	 * A weekday as it follows "on" in a repeat schedule, such as "Monday" in "Every week on Monday".
+	 *
+	 * Each has its own string, apart from the weekday's name, so a translator
+	 * can give it the form the sentence needs, and a preposition of its own.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $code A weekday code, such as `MO`.
 	 *
-	 * @return string The translated name, or the code when unknown.
+	 * @return string The weekday, or the code when unknown.
 	 */
-	public static function weekday_name( string $code ): string {
-		$names = array(
-			'MO' => __( 'Monday', 'gatherpress' ),
-			'TU' => __( 'Tuesday', 'gatherpress' ),
-			'WE' => __( 'Wednesday', 'gatherpress' ),
-			'TH' => __( 'Thursday', 'gatherpress' ),
-			'FR' => __( 'Friday', 'gatherpress' ),
-			'SA' => __( 'Saturday', 'gatherpress' ),
-			'SU' => __( 'Sunday', 'gatherpress' ),
+	public static function on_weekday( string $code ): string {
+		$weekdays = array(
+			'MO' => _x( 'Monday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+			'TU' => _x( 'Tuesday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+			'WE' => _x( 'Wednesday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+			'TH' => _x( 'Thursday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+			'FR' => _x( 'Friday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+			'SA' => _x( 'Saturday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+			'SU' => _x( 'Sunday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
 		);
 
-		return $names[ $code ] ?? $code;
+		return $weekdays[ $code ] ?? $code;
 	}
 
 	/**
-	 * A weekday's place in its month, such as "second Friday".
+	 * A weekday's place in its month as it follows "on", such as "the second Friday".
+	 *
+	 * Each place and weekday has its own string, so a translator can make the
+	 * ordinal agree with the weekday and give it a preposition of its own.
 	 *
 	 * @since TBD
 	 *
@@ -226,23 +232,47 @@ final class Repeat_Summary {
 	 *
 	 * @return string The phrase, or an empty string for an unknown place.
 	 */
-	public static function ordinal_weekday( int $place, string $code ): string {
-		$name = self::weekday_name( $code );
+	public static function on_ordinal_weekday( int $place, string $code ): string {
+		// Places beyond these aren't rule values.
+		$phrases = array(
+			'1MO'  => _x( 'the first Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'1TU'  => _x( 'the first Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'1WE'  => _x( 'the first Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'1TH'  => _x( 'the first Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'1FR'  => _x( 'the first Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'1SA'  => _x( 'the first Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'1SU'  => _x( 'the first Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'2MO'  => _x( 'the second Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'2TU'  => _x( 'the second Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'2WE'  => _x( 'the second Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'2TH'  => _x( 'the second Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'2FR'  => _x( 'the second Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'2SA'  => _x( 'the second Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'2SU'  => _x( 'the second Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'3MO'  => _x( 'the third Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'3TU'  => _x( 'the third Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'3WE'  => _x( 'the third Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'3TH'  => _x( 'the third Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'3FR'  => _x( 'the third Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'3SA'  => _x( 'the third Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'3SU'  => _x( 'the third Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'4MO'  => _x( 'the fourth Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'4TU'  => _x( 'the fourth Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'4WE'  => _x( 'the fourth Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'4TH'  => _x( 'the fourth Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'4FR'  => _x( 'the fourth Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'4SA'  => _x( 'the fourth Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'4SU'  => _x( 'the fourth Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'-1MO' => _x( 'the last Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'-1TU' => _x( 'the last Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'-1WE' => _x( 'the last Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'-1TH' => _x( 'the last Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'-1FR' => _x( 'the last Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'-1SA' => _x( 'the last Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+			'-1SU' => _x( 'the last Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		);
 
-		return match ( $place ) {
-			/* translators: %s: A weekday name. */
-			1       => sprintf( _x( 'first %s', 'weekday in a month', 'gatherpress' ), $name ),
-			/* translators: %s: A weekday name. */
-			2       => sprintf( _x( 'second %s', 'weekday in a month', 'gatherpress' ), $name ),
-			/* translators: %s: A weekday name. */
-			3       => sprintf( _x( 'third %s', 'weekday in a month', 'gatherpress' ), $name ),
-			/* translators: %s: A weekday name. */
-			4       => sprintf( _x( 'fourth %s', 'weekday in a month', 'gatherpress' ), $name ),
-			/* translators: %s: A weekday name. */
-			-1      => sprintf( _x( 'last %s', 'weekday in a month', 'gatherpress' ), $name ),
-			// Places beyond these aren't rule values.
-			default => '',
-		};
+		return $phrases[ $place . $code ] ?? '';
 	}
 
 	/**
@@ -260,14 +290,15 @@ final class Repeat_Summary {
 		}
 
 		$last = array_pop( $names );
+		$list = array_shift( $names );
 
-		return sprintf(
+		foreach ( $names as $name ) {
+			/* translators: 1: The items so far. 2: The next item. A language can join them with "、". */
+			$list = sprintf( _x( '%1$s, %2$s', 'list of items', 'gatherpress' ), $list, $name );
+		}
+
 		/* translators: 1: A comma-separated list. 2: The last item. */
-			__( '%1$s and %2$s', 'gatherpress' ),
-			// A list separator; translators can change it, such as to "、".
-			implode( _x( ',', 'list separator', 'gatherpress' ) . ' ', $names ),
-			$last
-		);
+		return sprintf( __( '%1$s and %2$s', 'gatherpress' ), $list, $last );
 	}
 
 	/**
