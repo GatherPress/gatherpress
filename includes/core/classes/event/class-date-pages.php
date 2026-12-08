@@ -77,13 +77,13 @@ final class Date_Pages {
 	protected bool $noticed = false;
 
 	/**
-	 * The link of a repeating event whose plain URL is showing its next date, and its post ID.
+	 * The repeating event whose plain URL is showing its next date, as the page's queried post.
 	 *
 	 * @since TBD
 	 *
-	 * @var array{post_id: int, link: string}|null
+	 * @var WP_Post|null
 	 */
-	protected ?array $base = null;
+	protected ?WP_Post $base = null;
 
 	/**
 	 * Class constructor.
@@ -109,7 +109,6 @@ final class Date_Pages {
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
-		add_filter( 'get_canonical_url', array( $this, 'canonical' ), 10, 2 );
 	}
 
 	/**
@@ -203,6 +202,7 @@ final class Date_Pages {
 	public function link( string $link, WP_Post $post ): string {
 		$occurrence = Current_Occurrence::get_instance()->get( $post->ID );
 		$repeats    = $occurrence
+			&& ! $this->is_plain_page( $post->ID )
 			&& ! post_password_required( $post )
 			&& get_post_meta( $post->ID, Rules::META_KEY, false );
 
@@ -213,9 +213,9 @@ final class Date_Pages {
 	 * Show a repeating event's next date on its plain URL.
 	 *
 	 * The plain URL is the one the sitemap lists and people share, so it stays
-	 * a page of its own rather than redirecting. It shows the series' next
-	 * date, or its last once all have ended, instead of its first, which for
-	 * a running series has passed.
+	 * a page of its own rather than redirecting, with its own links. It shows
+	 * the series' next date, or its last once all have ended, instead of its
+	 * first, which for a running series has passed.
 	 *
 	 * @since TBD
 	 *
@@ -232,11 +232,7 @@ final class Date_Pages {
 			return;
 		}
 
-		// Read before the date is set, which gives the event's link the date's key.
-		$this->base = array(
-			'post_id' => $post->ID,
-			'link'    => (string) get_permalink( $post ),
-		);
+		$this->base = $post;
 
 		foreach ( Current_Occurrence::from_occurrence( $next ) as $field => $value ) {
 			$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
@@ -244,20 +240,22 @@ final class Date_Pages {
 	}
 
 	/**
-	 * Keep a repeating event's plain URL as its own canonical while it shows the next date.
+	 * Whether a repeating event's plain URL is the page being shown, outside a loop of other rows.
 	 *
-	 * Hooked to `get_canonical_url`. The next date changes each week, and its
-	 * page has its own URL, so the plain URL names itself.
+	 * The plain URL shows the next date, but its links stay its own, so its
+	 * feeds, calendar links, pages and canonical are the plain URL's. A list
+	 * of the event's dates on the page still links each date to its page.
 	 *
 	 * @since TBD
 	 *
-	 * @param string  $url  The canonical URL.
-	 * @param WP_Post $post The post.
+	 * @param int $post_id The event post ID.
 	 *
-	 * @return string The canonical URL.
+	 * @return bool True on the plain URL, with the page's own post current.
 	 */
-	public function canonical( string $url, WP_Post $post ): string {
-		return null !== $this->base && $this->base['post_id'] === $post->ID ? $this->base['link'] : $url;
+	protected function is_plain_page( int $post_id ): bool {
+		return null !== $this->base
+			&& $this->base->ID === $post_id
+			&& ( $GLOBALS['post'] ?? null ) === $this->base;
 	}
 
 	/**
@@ -372,7 +370,8 @@ final class Date_Pages {
 		$this->noticed = true;
 		$format        = (string) get_option( 'date_format' );
 		$date          = wp_date( $format, $day->getTimestamp(), new DateTimeZone( 'UTC' ) );
-		$message       = Current_Occurrence::get_instance()->get( $post_id )
+		// The plain URL shows the next date, which may come before the removed one.
+		$message = Current_Occurrence::get_instance()->get( $post_id ) && ! $this->is_plain_page( $post_id )
 			/* translators: %s: A date. */
 			? __( '%s is no longer on the schedule. This is the next date.', 'gatherpress' )
 			/* translators: %s: A date. */
@@ -397,7 +396,7 @@ final class Date_Pages {
 	 */
 	public function robots( array $robots ): array {
 		$post = is_singular() ? get_queried_object() : null;
-		$base = $post instanceof WP_Post && null !== $this->base && $this->base['post_id'] === $post->ID;
+		$base = $post instanceof WP_Post && $post === $this->base;
 		// The plain URL stays indexed, even showing a series' last date, since it names the series.
 		$date = $post instanceof WP_Post && ! $base ? Current_Occurrence::from_post( $post ) : null;
 

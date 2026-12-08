@@ -125,13 +125,15 @@ final class Occurrence_Index {
 	 * Seconds a scheduled build batch can wait before a page view runs it instead.
 	 *
 	 * Where WP-Cron doesn't fire, as in WordPress Playground, the build would
-	 * otherwise never finish, and lists would show each series once.
+	 * otherwise never finish, and lists would show each series once. Longer
+	 * than a system cron's usual interval, so such a site's visitors don't
+	 * run its batches.
 	 *
 	 * @since TBD
 	 *
 	 * @var int
 	 */
-	const BUILD_OVERDUE = MINUTE_IN_SECONDS;
+	const BUILD_OVERDUE = 10 * MINUTE_IN_SECONDS;
 
 	/**
 	 * Cron action that moves repeating events' rows forward with the horizon.
@@ -193,10 +195,10 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
-		// Priority 11: the event post types register on init at 10, and building the index reads them.
-		add_action( 'init', array( $this, 'maybe_install' ), 11 );
-		// Priority 11: as above, and scheduling is skipped until the index exists.
-		add_action( 'init', array( $this, 'schedule_extend' ), 11 );
+		// Once every plugin has loaded, so a build batch run in the request sees their filters on the occurrences.
+		add_action( 'wp_loaded', array( $this, 'maybe_install' ) );
+		// Priority 11: after the install above, since scheduling is skipped until the index exists.
+		add_action( 'wp_loaded', array( $this, 'schedule_extend' ), 11 );
 		add_action( 'gatherpress_event_datetimes_saved', array( $this, 'rebuild' ) );
 		add_action( 'deleted_post', array( $this, 'delete' ), 10, 2 );
 		add_action( 'added_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
@@ -240,13 +242,16 @@ final class Occurrence_Index {
 	 * Start building the current site's index if it hasn't been built yet.
 	 *
 	 * Runs on every request rather than only on an admin visit, and each site
-	 * of a network builds its own. The request empties the index and copies
-	 * every event in with one statement, then cron expands the events with
-	 * rules a batch at a time, so no viewer waits for that.
+	 * of a network builds its own. The request empties the index, copies
+	 * every event in with one statement, and expands the first batch of
+	 * events with rules, so a site with few is ready at once, even where
+	 * WP-Cron doesn't fire. Cron expands any more a batch at a time.
 	 *
 	 * The index is ready only once every event is in it, so queries never use
 	 * a partial one. A build that fails or stops keeps its lock, so the next
 	 * attempt waits out `LOCK_TIMEOUT` rather than running on every request.
+	 *
+	 * Hooked to `wp_loaded`, so every plugin's filters on the occurrences are in place.
 	 *
 	 * @since TBD
 	 *
@@ -281,7 +286,7 @@ final class Occurrence_Index {
 				update_option( self::BUILD_OPTION, '0', false );
 				$this->unlock();
 
-				// The first batch runs now, so a site with few series is ready at once. It schedules the next.
+				// The first batch runs in this request, so a site with few series is ready at once.
 				$this->build_batch();
 			}
 		} finally {

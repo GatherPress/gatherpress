@@ -205,12 +205,6 @@ class Test_Date_Pages extends Base {
 					'priority' => 10,
 					'callback' => array( $instance, 'robots' ),
 				),
-				array(
-					'type'     => 'filter',
-					'name'     => 'get_canonical_url',
-					'priority' => 10,
-					'callback' => array( $instance, 'canonical' ),
-				),
 			),
 			$instance
 		);
@@ -766,14 +760,16 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
-	 * A repeating event's plain URL shows its next date, names itself as canonical, and stays indexed.
+	 * A repeating event's plain URL shows its next date, keeps its own links, and stays indexed.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::resolve
 	 * @covers ::show_next
-	 * @covers ::canonical
+	 * @covers ::is_plain_page
+	 * @covers ::link
 	 * @covers ::robots
+	 * @covers ::add_notice
 	 *
 	 * @return void
 	 */
@@ -786,18 +782,43 @@ class Test_Date_Pages extends Base {
 		$this->go_to( $plain );
 		$instance->resolve();
 
+		// The main loop's post is the queried one.
 		$post = get_queried_object();
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As the_post() sets it.
+		$GLOBALS['post'] = $post;
 
 		$this->assertNotSame( '20261130T190000', $next->recurrence_id, 'The series has started.' );
 		$this->assertSame( $next->recurrence_id, Current_Occurrence::from_post( $post )['recurrence_id'] );
-		$this->assertSame( $plain, $instance->canonical( (string) get_permalink( $post ), $post ), 'Its own.' );
 
-		// A date page keeps its own canonical.
-		$this->visit( $post_id, '20261214T190000' );
+		// Its feeds, calendar links, pages and canonical are built from its own link.
+		$this->assertSame( $plain, get_permalink( $post_id ), 'Its links stay its own.' );
+		$this->assertSame( $plain, wp_get_canonical_url( $post ) );
 
-		$dated = get_queried_object();
+		// A list of the event's dates on the page still links each to its page.
+		$row  = clone $post;
+		$date = ( new Event( $post_id ) )->occurrences()->find( '20261218T190000' );
 
-		$this->assertSame( 'https://example.org/x/', $instance->canonical( 'https://example.org/x/', $dated ) );
+		foreach ( Current_Occurrence::from_occurrence( $date ) as $field => $value ) {
+			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- A secondary loop's row.
+		$GLOBALS['post'] = $row;
+		$this->assertStringContainsString( '20261218T190000', get_permalink( $row ), 'A row of a list.' );
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Back to the page's.
+		$GLOBALS['post'] = $post;
+
+		// A redirect from a removed date lands here, so the notice doesn't call the date shown the next one.
+		update_option( 'date_format', 'F j, Y' );
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261208T190000' ) );
+		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
+
+		$this->assertStringContainsString(
+			'December 8, 2026 is no longer on the schedule.</p>',
+			$instance->add_notice( '' )
+		);
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
 
 		// A series whose dates have all ended shows its last, and its plain URL stays indexed.
 		$ended = $this->series( '2026-12-04' );

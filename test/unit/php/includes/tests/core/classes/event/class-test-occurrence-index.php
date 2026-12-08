@@ -214,13 +214,13 @@ class Test_Occurrence_Index extends Base {
 		$hooks    = array(
 			array(
 				'type'     => 'action',
-				'name'     => 'init',
-				'priority' => 11,
+				'name'     => 'wp_loaded',
+				'priority' => 10,
 				'callback' => array( $instance, 'maybe_install' ),
 			),
 			array(
 				'type'     => 'action',
-				'name'     => 'init',
+				'name'     => 'wp_loaded',
 				'priority' => 11,
 				'callback' => array( $instance, 'schedule_extend' ),
 			),
