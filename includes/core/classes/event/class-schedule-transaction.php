@@ -111,7 +111,9 @@ final class Schedule_Transaction {
 	 * fails with "does not exist", which wpdb records though output hides
 	 * it. That holds whether the caller turned autocommit off or ran START
 	 * TRANSACTION, and on SQLite, whose WordPress driver follows MySQL here.
-	 * Any other failure tells nothing.
+	 * Any other failure tells nothing. That driver's 3.0.2 release rolls back
+	 * an open transaction on any failed statement, which nothing here can
+	 * prevent; a write is then refused rather than run outside one.
 	 *
 	 * @since TBD
 	 *
@@ -127,7 +129,7 @@ final class Schedule_Transaction {
 
 		if ( false !== $wpdb->query( 'SAVEPOINT gatherpress_probe' ) ) {
 			if ( false !== $wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_probe' ) ) {
-				// A failed release may have ended the transaction, as some SQLite drivers do on an error.
+				// A failed release may have ended the transaction, as the SQLite driver's 3.0.2 release does.
 				$open = false !== $wpdb->query( 'RELEASE SAVEPOINT gatherpress_probe' ) ? true : null;
 			} elseif ( str_contains( strtolower( (string) $wpdb->last_error ), 'does not exist' ) ) {
 				$open = false;
