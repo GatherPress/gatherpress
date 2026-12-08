@@ -295,7 +295,7 @@ Nothing is stored for this, so the notice can't say when or why a date was remov
 
 ### Showing how an event repeats
 
-`Event\Repeat_Summary::for_event()` describes a repeating event as a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027." It describes the rule of the date being shown, on a date's page or a list's row, and says nothing when no repeating rule makes that date, such as a one-off first date. Otherwise it describes the rule running today, otherwise the last one. Its strings match the editor's `summarize()` in `src/helpers/repeat.js`, so they share translations.
+`Event\Repeat_Summary` describes a repeating event's rule as a sentence: `Repeat_Summary::for_event( $event )?->sentence()` gives one such as "Every 2 weeks on Monday and Friday, until March 1, 2027." It describes the rule of the date being shown, on a date's page or a list's row, and says nothing when no repeating rule makes that date, such as a one-off first date. Otherwise it describes the rule running today, otherwise the last one. Its strings match the editor's `summarize()` in `src/helpers/repeat.js`, so they share translations.
 
 - The Event Date block shows it under the date by default. Setting its `showRepeat` attribute to `false` hides it. In a calendar's day cells, where every cell would repeat it, it's hidden unless the block sets `showRepeat` to `true`; the entry's modal shows it.
 - The admin event list marks a repeating event "Repeating" after its title, shows the sentence under its date, and has a Repeating view beside Upcoming and Past. The view is the `gatherpress_repeating` query var, kept when the list is searched or filtered, and lists events with a repeating rule, including a series that has stopped repeating.

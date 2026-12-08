@@ -246,9 +246,9 @@ final class Repeat_Admin {
 	 * @return void
 	 */
 	public function add_summary( string $column, int $post_id ): void {
-		$summary = 'datetime' === $column ? Repeat_Summary::for_event( new Event( $post_id ) ) : '';
+		$summary = 'datetime' === $column ? Repeat_Summary::for_event( new Event( $post_id ) )?->sentence() : null;
 
-		if ( '' !== $summary ) {
+		if ( null !== $summary ) {
 			printf( '<br><span class="gatherpress-repeat-summary">%s</span>', esc_html( $summary ) );
 		}
 	}

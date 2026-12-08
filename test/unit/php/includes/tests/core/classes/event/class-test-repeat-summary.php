@@ -73,12 +73,26 @@ class Test_Repeat_Summary extends Base {
 	}
 
 	/**
+	 * An event's sentence, or an empty string when it has no summary.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 *
+	 * @return string The sentence.
+	 */
+	protected function sentence( Event $event ): string {
+		return Repeat_Summary::for_event( $event )?->sentence() ?? '';
+	}
+
+	/**
 	 * Each frequency and form reads as a sentence.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::of_rule
-	 * @covers ::repeat_phrase
+	 * @covers ::__construct
+	 * @covers ::sentence
+	 * @covers ::phrase
 	 * @covers ::weekly_phrase
 	 * @covers ::monthly_phrase
 	 * @covers ::on_ordinal_weekday
@@ -113,12 +127,12 @@ class Test_Repeat_Summary extends Base {
 		);
 
 		foreach ( $cases as $rrule => $sentence ) {
-			$this->assertSame( $sentence, Repeat_Summary::of_rule( $this->rule( $rrule ) ), $rrule );
+			$this->assertSame( $sentence, ( new Repeat_Summary( $this->rule( $rrule ) ) )->sentence(), $rrule );
 		}
 
 		$this->assertSame(
 			'Every week on Monday, until March 1, 2027.',
-			Repeat_Summary::of_rule( $this->rule( 'FREQ=WEEKLY;BYDAY=MO', '2027-03-01' ) )
+			( new Repeat_Summary( $this->rule( 'FREQ=WEEKLY;BYDAY=MO', '2027-03-01' ) ) )->sentence()
 		);
 	}
 
@@ -165,7 +179,7 @@ class Test_Repeat_Summary extends Base {
 			'duration' => 60,
 		);
 
-		$this->assertSame( '', Repeat_Summary::for_event( $event ), 'No rules.' );
+		$this->assertSame( '', $this->sentence( $event ), 'No rules.' );
 
 		$event->rules()->replace(
 			array(
@@ -181,7 +195,7 @@ class Test_Repeat_Summary extends Base {
 			)
 		);
 
-		$this->assertSame( 'Every week on Thursday.', Repeat_Summary::for_event( $event ), 'The rule running today.' );
+		$this->assertSame( 'Every week on Thursday.', $this->sentence( $event ), 'The rule running today.' );
 
 		Current_Occurrence::get_instance()->set(
 			$post_id,
@@ -197,7 +211,7 @@ class Test_Repeat_Summary extends Base {
 
 		$this->assertSame(
 			'Every week on Monday, until March 30, 2020.',
-			Repeat_Summary::for_event( $event ),
+			$this->sentence( $event ),
 			"The shown date's rule."
 		);
 
@@ -214,7 +228,7 @@ class Test_Repeat_Summary extends Base {
 
 		$this->assertSame(
 			'Every week on Monday, until March 30, 2020.',
-			Repeat_Summary::for_event( $event ),
+			$this->sentence( $event ),
 			'The last rule, once every rule has ended.'
 		);
 
@@ -227,7 +241,7 @@ class Test_Repeat_Summary extends Base {
 			)
 		);
 
-		$this->assertSame( '', Repeat_Summary::for_event( $event ), 'A single date.' );
+		$this->assertSame( '', $this->sentence( $event ), 'A single date.' );
 		// A one-off date, then a weekly rule from a later date.
 		$event->rules()->replace(
 			array(
@@ -253,7 +267,7 @@ class Test_Repeat_Summary extends Base {
 			)
 		);
 
-		$this->assertSame( '', Repeat_Summary::for_event( $event ), 'The one-off date that came first.' );
+		$this->assertSame( '', $this->sentence( $event ), 'The one-off date that came first.' );
 
 		// A shown date after an earlier rule ends is the later rule's.
 		$event->rules()->replace(
@@ -281,7 +295,7 @@ class Test_Repeat_Summary extends Base {
 			)
 		);
 
-		$this->assertSame( 'Every week on Monday.', Repeat_Summary::for_event( $event ), 'After the earlier rule.' );
+		$this->assertSame( 'Every week on Monday.', $this->sentence( $event ), 'After the earlier rule.' );
 
 		// Ended rules saved out of order: the last to end, not the last saved.
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
@@ -302,7 +316,7 @@ class Test_Repeat_Summary extends Base {
 
 		$this->assertSame(
 			'Every week on Thursday, until June 25, 2020.',
-			Repeat_Summary::for_event( $event ),
+			$this->sentence( $event ),
 			'Out of order.'
 		);
 
@@ -334,7 +348,7 @@ class Test_Repeat_Summary extends Base {
 		foreach ( $by_key as $key => $sentence ) {
 			Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => $key ) );
 
-			$this->assertSame( $sentence, Repeat_Summary::for_event( $event ), $key );
+			$this->assertSame( $sentence, $this->sentence( $event ), $key );
 		}
 	}
 }
