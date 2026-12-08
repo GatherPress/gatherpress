@@ -108,18 +108,10 @@ final class Date_Aliases {
 			$keep   = static fn( Occurrence $date ): bool => $date->start->format( Rule::DATE_FORMAT ) >= $from;
 		}
 
-		$rules = ( new Event( $post_id ) )->rules()->all();
-
-		list( $before, $before_until ) = self::upcoming( $previous, $post_id, $start, $keep );
-		list( $after, $after_until )   = self::upcoming( $rules, $post_id, $start, $keep );
-
-		// Each list is complete only up to its own end, so both are compared up to the earlier one.
-		$ends   = array_filter( array( $before_until, $after_until ) );
-		$until  = $ends ? min( $ends ) : null;
-		$within = static fn( array $dates ): array => array_values(
-			array_filter( $dates, static fn( Occurrence $date ): bool => null === $until || $date->start <= $until )
-		);
-		$map    = self::pair( $within( $before ), $within( $after ) );
+		$before = self::upcoming( $previous, $post_id, $start, $keep );
+		$after  = self::upcoming( ( new Event( $post_id ) )->rules()->all(), $post_id, $start, $keep );
+		$last   = end( $before );
+		$map    = self::pair( $before, $after, $last ? self::first_after( $previous, $post_id, $last->start ) : null );
 
 		if ( in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true ) ) {
 			$this->remember( $post_id, $map );
@@ -186,18 +178,21 @@ final class Date_Aliases {
 	/**
 	 * Pair the dates only the old schedule has with those only the new one has, in order.
 	 *
-	 * A removed date carries over only to an added date between the removed
-	 * dates before and after it, and pairing stops at the first that isn't,
-	 * so a schedule with fewer or more dates doesn't move RSVPs weeks away.
+	 * A removed date carries over only to an added date between the old
+	 * schedule's dates on either side of it, and pairing stops at the first
+	 * that isn't. So a schedule with fewer or more dates doesn't move RSVPs
+	 * weeks away, and no date is carried onto one the old schedule had, even
+	 * past the end of a list cut short.
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence[] $before The old schedule's dates, in start order.
-	 * @param Occurrence[] $after  The new schedule's dates, in start order.
+	 * @param Occurrence[]    $before The old schedule's dates, in start order.
+	 * @param Occurrence[]    $after  The new schedule's dates, in start order.
+	 * @param Occurrence|null $beyond The old schedule's first date after `$before`, if it has one.
 	 *
 	 * @return array<string, string> Old IDs to new ones.
 	 */
-	protected static function pair( array $before, array $after ): array {
+	protected static function pair( array $before, array $after, ?Occurrence $beyond = null ): array {
 		$by_id    = static function ( array $dates ): array {
 			$ids = array();
 
@@ -210,20 +205,22 @@ final class Date_Aliases {
 		};
 		$old      = $by_id( $before );
 		$new      = $by_id( $after );
+		$dates    = array_values( $old );
+		$position = array_flip( array_keys( $old ) );
 		$old_only = array_values( array_diff_key( $old, $new ) );
 		$new_only = array_values( array_diff_key( $new, $old ) );
 		$map      = array();
 
 		foreach ( $old_only as $index => $removed ) {
 			$added = $new_only[ $index ] ?? null;
-			$prior = $old_only[ $index - 1 ] ?? null;
-			$next  = $old_only[ $index + 1 ] ?? null;
+			$at    = $position[ $removed->recurrence_id ];
+			$prior = $dates[ $at - 1 ] ?? null;
+			$next  = $dates[ $at + 1 ] ?? $beyond;
 
-			$before_prior = $prior && $added && $added->start <= $prior->start;
-			$after_next   = $next && $added && $added->start >= $next->start;
+			$too_early = $prior && $added && $added->start <= $prior->start;
+			$too_late  = $next && $added && $added->start >= $next->start;
 
-			// Between the removed dates on either side, so a date only moves to the one that took its place.
-			if ( ! $added || $before_prior || $after_next ) {
+			if ( ! $added || $too_early || $too_late ) {
 				break;
 			}
 
@@ -234,10 +231,7 @@ final class Date_Aliases {
 	}
 
 	/**
-	 * A schedule's dates from a moment, in start order, and how far the list is complete.
-	 *
-	 * The list stops at `LIMIT` dates and at `WINDOW` from each rule's start,
-	 * so it holds every date of the schedule only up to the earliest of those ends.
+	 * A schedule's dates from a moment, in start order.
 	 *
 	 * @since TBD
 	 *
@@ -246,32 +240,47 @@ final class Date_Aliases {
 	 * @param DateTimeImmutable $start   The earliest start to read from.
 	 * @param callable          $keep    Which dates count, given each.
 	 *
-	 * @return array{0: Occurrence[], 1: DateTimeImmutable|null} The dates, and the start they're complete up to,
-	 *                                                           or null without rules.
+	 * @return Occurrence[] The dates.
 	 */
 	protected static function upcoming( array $rules, int $post_id, DateTimeImmutable $start, callable $keep ): array {
-		$dates    = array();
-		$complete = null;
-		$offset   = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
+		$dates  = array();
+		$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
 
 		foreach ( $rules as $rule ) {
 			// From the rule's own start when that's later, so a schedule years ahead is still compared.
-			$from     = max( $start, $rule->starts_on->modify( $offset ) );
-			$until    = $from->modify( self::WINDOW );
-			$found    = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, self::LIMIT );
-			$covered  = self::LIMIT <= count( $found ) ? end( $found )->start : $until;
-			$complete = null === $complete ? $covered : min( $complete, $covered );
-			$dates    = array_merge( $dates, array_filter( $found, $keep ) );
+			$from  = max( $start, $rule->starts_on->modify( $offset ) );
+			$until = $from->modify( self::WINDOW );
+			$found = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, self::LIMIT );
+			$dates = array_merge( $dates, array_filter( $found, $keep ) );
 		}
 
 		usort( $dates, array( Occurrences::class, 'compare_start' ) );
 
-		if ( self::LIMIT < count( $dates ) ) {
-			$dates    = array_slice( $dates, 0, self::LIMIT );
-			$complete = min( $complete, end( $dates )->start );
+		return array_slice( $dates, 0, self::LIMIT );
+	}
+
+	/**
+	 * A schedule's first date after a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule[]            $rules   The schedule.
+	 * @param int               $post_id The event post ID.
+	 * @param DateTimeImmutable $after   The moment.
+	 *
+	 * @return Occurrence|null The date, or null when the schedule has none later.
+	 */
+	protected static function first_after( array $rules, int $post_id, DateTimeImmutable $after ): ?Occurrence {
+		$first = null;
+		$from  = $after->modify( '+1 second' );
+
+		foreach ( $rules as $rule ) {
+			$until = $from->modify( self::WINDOW );
+			$found = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, 1 )[0] ?? null;
+			$first = $found && ( ! $first || $found->start < $first->start ) ? $found : $first;
 		}
 
-		return array( $dates, $complete );
+		return $first;
 	}
 
 	/**

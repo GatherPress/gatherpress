@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use DateTimeImmutable;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Event;
 use GatherPress\Tests\Base;
@@ -117,7 +118,7 @@ class Test_Date_Aliases extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::carry
-	 * @covers ::upcoming
+	 * @covers ::pair
 	 *
 	 * @return void
 	 */
@@ -145,6 +146,47 @@ class Test_Date_Aliases extends Base {
 		);
 
 		$this->assertEmpty( get_post_meta( $post_id, Date_Aliases::META_KEY, true ), 'Each 19:00 date stays.' );
+	}
+
+	/**
+	 * The last date compared carries over too, to its new time just past the end of the list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::pair
+	 * @covers ::first_after
+	 *
+	 * @return void
+	 */
+	public function test_last_date_compared_carries(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+				)
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => array( '20:00' ),
+					)
+				),
+			)
+		);
+
+		$last = ( new DateTimeImmutable( '2099-01-01' ) )->modify( sprintf( '+%d days', Date_Aliases::LIMIT - 1 ) );
+
+		$this->assertSame(
+			$last->format( 'Ymd' ) . 'T200000',
+			Date_Aliases::get_instance()->follow( $post_id, $last->format( 'Ymd' ) . 'T190000' )
+		);
 	}
 
 	/**
