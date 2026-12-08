@@ -97,6 +97,7 @@ final class Setup {
 		Change::get_instance();
 		Current_Occurrence::get_instance();
 		Date_Pages::get_instance();
+		Repeat_Admin::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();

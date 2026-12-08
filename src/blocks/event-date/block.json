@@ -44,6 +44,9 @@
 			"type": "string",
 			"default": ""
 		},
+		"showRepeat": {
+			"type": "boolean"
+		},
 		"showViewerTime": {
 			"type": "boolean",
 			"default": false
