@@ -122,6 +122,18 @@ final class Occurrence_Index {
 	const BATCH_SIZE = 50;
 
 	/**
+	 * Seconds a scheduled build batch can wait before a page view runs it instead.
+	 *
+	 * Where WP-Cron doesn't fire, as in WordPress Playground, the build would
+	 * otherwise never finish, and lists would show each series once.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const BUILD_OVERDUE = MINUTE_IN_SECONDS;
+
+	/**
 	 * Cron action that moves repeating events' rows forward with the horizon.
 	 *
 	 * Scheduled daily with no arguments, which starts at the first event, and
@@ -268,7 +280,9 @@ final class Occurrence_Index {
 			if ( $this->clear() && $this->copy_events() ) {
 				update_option( self::BUILD_OPTION, '0', false );
 				$this->unlock();
-				wp_schedule_single_event( time(), self::BUILD_ACTION );
+
+				// The first batch runs now, so a site with few series is ready at once. It schedules the next.
+				$this->build_batch();
 			}
 		} finally {
 			$this->building = false;
@@ -336,9 +350,12 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Schedule the next batch of a build whose batch was lost, such as to a run that PHP stopped.
+	 * Run the next batch of a build whose batch was lost, or that WP-Cron hasn't run.
 	 *
-	 * Nothing is scheduled while a batch is scheduled or another request holds the lock.
+	 * A batch can be lost to a run that PHP stopped, and WP-Cron doesn't fire
+	 * everywhere, as in WordPress Playground. Nothing runs while another
+	 * request holds the lock, or while a scheduled batch isn't yet
+	 * `BUILD_OVERDUE`.
 	 *
 	 * @since TBD
 	 *
@@ -347,12 +364,17 @@ final class Occurrence_Index {
 	protected function resume_build(): void {
 		$held = $this->stored( self::LOCK_OPTION );
 		$busy = null !== $held && time() - (int) $held < self::LOCK_TIMEOUT;
+		$due  = wp_next_scheduled( self::BUILD_ACTION );
 
-		if ( $busy || wp_next_scheduled( self::BUILD_ACTION ) ) {
+		if ( $busy || ( false !== $due && time() - $due < self::BUILD_OVERDUE ) ) {
 			return;
 		}
 
-		wp_schedule_single_event( time(), self::BUILD_ACTION );
+		if ( false !== $due ) {
+			wp_unschedule_event( $due, self::BUILD_ACTION );
+		}
+
+		$this->build_batch();
 	}
 
 	/**

@@ -3556,12 +3556,24 @@ class Test_Query extends Base {
 		$wp_query->set( 'post_type', Event::POST_TYPE );
 		$wp_query->set( 'gatherpress_event_date', '202609' );
 
+		// Before the date index is built, the events table's saved dates.
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		$pieces = $instance->adjust_admin_event_sorting( array( 'where' => '' ), $wp_query );
 
 		$this->assertStringContainsString(
 			sprintf( "`%s`.`datetime_start` <= '2026-09-30 23:59:59'", $table ),
 			$pieces['where'],
 			'The event month filter should reach the admin list query.'
+		);
+
+		// Once it is, any date of a repeating event in the month.
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		$pieces = $instance->adjust_admin_event_sorting( array( 'where' => '' ), $wp_query );
+
+		$this->assertStringContainsString(
+			sprintf( "`%s`.`datetime_start` <= '2026-09-30 23:59:59'", Occurrence_Index::ALIAS ),
+			$pieces['where'],
+			'The date index, once built.'
 		);
 	}
 

@@ -385,23 +385,16 @@ class Test_Occurrence_Index extends Base {
 			return $occurrences;
 		};
 
-		$index->maybe_install();
-
-		$this->assertFalse( $index->is_ready(), 'The request only copies.' );
-		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'The build starts at the first series.' );
-		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Cron expands the series.' );
-		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'The lock is released between batches.' );
-		$this->assertCount( 1, $this->rows( $running ), 'A series has only its saved date until cron runs.' );
-		$this->assertCount( 1, $this->rows( $timed ), 'An event without rules is copied in the request.' );
-
+		// The first batch runs in the request, so a site with few series doesn't wait on WP-Cron.
 		add_filter( 'gatherpress_event_occurrences', $watch );
-		$index->build_batch();
+		$index->maybe_install();
 		remove_filter( 'gatherpress_event_occurrences', $watch );
 
 		$this->assertNotEmpty( $ready_while_expanding );
 		$this->assertNotContains( true, $ready_while_expanding, 'Not ready until every series is expanded.' );
 
-		$this->assertTrue( $index->is_ready() );
+		$this->assertTrue( $index->is_ready(), 'Ready in the request.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Nothing left for cron.' );
 		$this->assertSame(
 			array(
 				'post_id'            => (string) $timed,
@@ -688,10 +681,9 @@ class Test_Occurrence_Index extends Base {
 		);
 		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION, array( $last ) );
 
+		// The request runs the first batch, and a full one leaves the rest to cron.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		$index->maybe_install();
-		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
-		$index->build_batch();
 
 		$this->assertSame(
 			(string) $last,
@@ -708,7 +700,7 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * A build whose next batch was lost is scheduled again, unless a batch is scheduled or running.
+	 * A build's next batch runs on a page view when it was lost or WP-Cron hasn't run it, unless one is running.
 	 *
 	 * @since TBD
 	 *
@@ -730,23 +722,36 @@ class Test_Occurrence_Index extends Base {
 		add_option( Occurrence_Index::LOCK_OPTION, (string) time(), '', false );
 		$index->maybe_install();
 
-		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Not while a batch holds the lock.' );
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'Not while one holds the lock.' );
 
 		$index->build_batch();
 
 		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'A batch waits for the lock.' );
 
-		update_option( Occurrence_Index::LOCK_OPTION, (string) ( time() - Occurrence_Index::LOCK_TIMEOUT - 1 ), false );
+		// A batch cron hasn't reached yet is left to it.
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		wp_schedule_single_event( time(), Occurrence_Index::BUILD_ACTION );
 		$index->maybe_install();
-		$scheduled = wp_next_scheduled( Occurrence_Index::BUILD_ACTION );
+
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'Left to cron.' );
+
+		// One cron hasn't run, as where it never fires, runs on a page view.
+		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
+		wp_schedule_single_event( time() - Occurrence_Index::BUILD_OVERDUE - 1, Occurrence_Index::BUILD_ACTION );
 		$index->maybe_install();
 
-		$this->assertIsInt( $scheduled, 'A lost batch is scheduled again.' );
-		$this->assertSame( $scheduled, wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Once.' );
+		$this->assertTrue( $index->is_ready(), 'Overdue.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Not run again by cron.' );
 
-		$index->build_batch();
+		// A lost batch, behind a lock left by a run that stopped, runs too.
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		$stopped = time() - Occurrence_Index::LOCK_TIMEOUT - 1;
 
-		$this->assertTrue( $index->is_ready() );
+		add_option( Occurrence_Index::LOCK_OPTION, (string) $stopped, '', false );
+		$index->maybe_install();
+
+		$this->assertTrue( $index->is_ready(), 'Lost.' );
 	}
 
 	/**

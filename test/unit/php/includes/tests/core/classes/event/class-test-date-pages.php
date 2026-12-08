@@ -205,6 +205,12 @@ class Test_Date_Pages extends Base {
 					'priority' => 10,
 					'callback' => array( $instance, 'robots' ),
 				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'get_canonical_url',
+					'priority' => 10,
+					'callback' => array( $instance, 'canonical' ),
+				),
 			),
 			$instance
 		);
@@ -757,6 +763,64 @@ class Test_Date_Pages extends Base {
 		$this->go_to( get_permalink( $post_id ) );
 
 		$this->assertSame( $given, $instance->robots( $given ), 'The series page.' );
+	}
+
+	/**
+	 * A repeating event's plain URL shows its next date, names itself as canonical, and stays indexed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers ::show_next
+	 * @covers ::canonical
+	 * @covers ::robots
+	 *
+	 * @return void
+	 */
+	public function test_plain_url_shows_the_next_date(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$plain    = get_permalink( $post_id );
+		$next     = ( new Event( $post_id ) )->occurrences()->primary();
+
+		$this->go_to( $plain );
+		$instance->resolve();
+
+		$post = get_queried_object();
+
+		$this->assertNotSame( '20261130T190000', $next->recurrence_id, 'The series has started.' );
+		$this->assertSame( $next->recurrence_id, Current_Occurrence::from_post( $post )['recurrence_id'] );
+		$this->assertSame( $plain, $instance->canonical( (string) get_permalink( $post ), $post ), 'Its own.' );
+
+		// A date page keeps its own canonical.
+		$this->visit( $post_id, '20261214T190000' );
+
+		$dated = get_queried_object();
+
+		$this->assertSame( 'https://example.org/x/', $instance->canonical( 'https://example.org/x/', $dated ) );
+
+		// A series whose dates have all ended shows its last, and its plain URL stays indexed.
+		$ended = $this->series( '2026-12-04' );
+		$given = array( 'max-image-preview' => 'large' );
+
+		$this->go_to( get_permalink( $ended ) );
+		$instance->resolve();
+
+		$this->assertSame( '20261204T190000', Current_Occurrence::from_post( get_queried_object() )['recurrence_id'] );
+		$this->assertSame( $given, $instance->robots( $given ) );
+
+		// An event without rules shows its own date, as before.
+		$one_off = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->go_to( get_permalink( $one_off ) );
+		$instance->resolve();
+
+		$this->assertNull( Current_Occurrence::from_post( get_queried_object() ) );
 	}
 
 	/**
