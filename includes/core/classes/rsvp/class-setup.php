@@ -14,6 +14,8 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
@@ -79,6 +81,7 @@ final class Setup {
 	 * Setup. Each subclass is a singleton, so repeat calls are safe.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Instantiates Occurrence_Link.
 	 *
 	 * @return void
 	 */
@@ -339,7 +342,7 @@ final class Setup {
 	 *
 	 * Checks if the saved post is an event and not an autosave,
 	 * then processes any waiting list entries if applicable, on each date
-	 * with RSVPs for a repeating event.
+	 * with RSVPs that hasn't ended for a repeating event.
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Processes each date of a repeating event.
@@ -355,8 +358,22 @@ final class Setup {
 
 		$dates = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
 
-		foreach ( $dates ? $dates : array( null ) as $date ) {
-			( new Rsvp( $post_id, $date ) )->check_waiting_list();
+		if ( ! $dates ) {
+			( new Rsvp( $post_id ) )->check_waiting_list();
+
+			return;
+		}
+
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+
+		foreach ( $dates as $date ) {
+			$occurrence = $occurrences->find( $date );
+
+			// A date that has ended, or that the schedule no longer has, keeps its waiting list.
+			if ( $occurrence && $occurrence->end > $now ) {
+				( new Rsvp( $post_id, $date ) )->check_waiting_list();
+			}
 		}
 	}
 

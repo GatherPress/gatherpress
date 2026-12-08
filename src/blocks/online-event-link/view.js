@@ -149,9 +149,9 @@ const { state } = store( 'gatherpress', {
 				return;
 			}
 
-			const key = postKey( context );
+			const stateKey = postKey( context );
 
-			initPostContext( state, key );
+			initPostContext( state, stateKey );
 
 			const element = getElement();
 			const currentElement = element.ref.querySelector( '.gatherpress-online-event__text' );
@@ -163,14 +163,14 @@ const { state } = store( 'gatherpress', {
 			const isLink = 'A' === currentElement.tagName;
 
 			// Initialize state from DOM on first run.
-			if ( undefined === state.posts[ key ].onlineEventLink ) {
-				state.posts[ key ].onlineEventLink = isLink ? currentElement.href : '';
+			if ( undefined === state.posts[ stateKey ].onlineEventLink ) {
+				state.posts[ stateKey ].onlineEventLink = isLink ? currentElement.href : '';
 				// Don't manipulate DOM on first run - PHP already rendered it correctly.
 				return;
 			}
 
-			// Access the event's onlineEventLink for reactivity.
-			const onlineEventLink = state.posts[ key ]?.onlineEventLink || '';
+			// Access state.posts[postId].onlineEventLink for reactivity.
+			const onlineEventLink = state.posts[ stateKey ]?.onlineEventLink || '';
 			const hasLink = '' !== onlineEventLink;
 
 			// Start from the full link text in the context (tooltip markup

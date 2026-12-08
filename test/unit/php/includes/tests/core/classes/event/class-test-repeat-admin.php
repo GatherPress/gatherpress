@@ -13,6 +13,7 @@ use GatherPress\Core\Event\Repeat_Admin;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Query;
 
 /**
  * Class Test_Repeat_Admin.
@@ -87,6 +88,42 @@ class Test_Repeat_Admin extends Base {
 	}
 
 	/**
+	 * An event whose only rule is a single date, as one left when a change to repeat is stopped before it starts.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function single_date(): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => null,
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
 	 * The class's hooks.
 	 *
 	 * @since TBD
@@ -112,6 +149,12 @@ class Test_Repeat_Admin extends Base {
 					'name'     => 'pre_get_posts',
 					'priority' => 10,
 					'callback' => array( $instance, 'filter_list' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'restrict_manage_posts',
+					'priority' => 10,
+					'callback' => array( $instance, 'keep_view' ),
 				),
 				array(
 					'type'     => 'filter',
@@ -176,21 +219,99 @@ class Test_Repeat_Admin extends Base {
 		set_current_screen( 'edit-' . Event::POST_TYPE );
 		$instance->filter_list( $query );
 
-		$this->assertSame(
-			array(
-				array(
-					'key'     => Rules::META_KEY,
-					'compare' => 'EXISTS',
-				),
-			),
-			$query->get( 'meta_query' )
+		$repeating = array(
+			'key'     => Rules::META_KEY,
+			'value'   => Repeat_Admin::REPEATING_ROW,
+			'compare' => 'LIKE',
 		);
+
+		$this->assertSame( array( $repeating ), $query->get( 'meta_query' ) );
+
+		// An existing meta query is kept.
+		$kept = array(
+			'key'   => 'other',
+			'value' => 'x',
+		);
+		$query->set( 'meta_query', array( $kept ) );
+		$instance->filter_list( $query );
+
+		$this->assertSame( array( $kept, $repeating ), $query->get( 'meta_query' ), 'Alongside a meta query.' );
+
+		// Only the main query of an event list.
+		$other = new WP_Query();
+		$other->set( Repeat_Admin::QUERY_VAR, '1' );
+		$other->set( 'post_type', Event::POST_TYPE );
+		$instance->filter_list( $other );
+
+		$this->assertSame( '', $other->get( 'meta_query' ), 'Not another query.' );
+
+		foreach ( array( array( Event::POST_TYPE, 'post' ), 'post' ) as $post_type ) {
+			$query->set( 'meta_query', '' );
+			$query->set( 'post_type', $post_type );
+			$instance->filter_list( $query );
+
+			$this->assertSame( '', $query->get( 'meta_query' ), 'Not another list.' );
+		}
 
 		$this->go_to( get_post_type_archive_link( Event::POST_TYPE ) );
 		set_current_screen( 'edit-' . Event::POST_TYPE );
 		$instance->filter_list( $GLOBALS['wp_the_query'] );
 
 		$this->assertSame( '', $GLOBALS['wp_the_query']->get( 'meta_query' ), 'Not without the view.' );
+	}
+
+	/**
+	 * The Repeating view's clause matches a repeating rule's stored row, not a single date's.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_view_lists_repeating_events(): void {
+		$repeating = $this->repeating( 'publish' );
+
+		$this->single_date();
+		$this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$query = new WP_Query(
+			array(
+				'post_type'  => Event::POST_TYPE,
+				'fields'     => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The view's own clause.
+				'meta_query' => array(
+					array(
+						'key'     => Rules::META_KEY,
+						'value'   => Repeat_Admin::REPEATING_ROW,
+						'compare' => 'LIKE',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( array( $repeating ), $query->posts );
+	}
+
+	/**
+	 * The filter form keeps the Repeating view, on event lists only.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_view
+	 *
+	 * @return void
+	 */
+	public function test_keep_view(): void {
+		$instance = Repeat_Admin::get_instance();
+
+		$this->expectOutputString( '<input type="hidden" name="gatherpress_repeating" value="1" />' );
+
+		$instance->keep_view( Event::POST_TYPE );
+
+		$this->set_url_params( array( Repeat_Admin::QUERY_VAR => '1' ) );
+		$instance->keep_view( 'post' );
+		$instance->keep_view( Event::POST_TYPE );
 	}
 
 	/**
@@ -218,6 +339,7 @@ class Test_Repeat_Admin extends Base {
 		$this->repeating( 'publish' );
 		$this->repeating( 'trash' );
 		$this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$this->single_date();
 		set_current_screen( 'edit-' . Event::POST_TYPE );
 
 		$result = $instance->add_view( $views );
@@ -233,6 +355,12 @@ class Test_Repeat_Admin extends Base {
 		$this->assertSame( array( 'all', 'repeating' ), array_keys( $result ), 'Last without Past.' );
 		$this->assertStringNotContainsString( 'current', $result['all'] );
 		$this->assertStringContainsString( 'class="current" aria-current="page"', $result['repeating'] );
+
+		$this->set_url_params( array( Repeat_Admin::QUERY_VAR => '0' ) );
+		$result = $instance->add_view( array( 'all' => $views['all'] ) );
+
+		$this->assertStringContainsString( 'current', $result['all'], 'Not current when the list is not filtered.' );
+		$this->assertStringNotContainsString( 'current', $result['repeating'] );
 	}
 
 	/**
@@ -254,6 +382,7 @@ class Test_Repeat_Admin extends Base {
 		$this->assertStringContainsString( 'dashicons-controls-repeat', $states['gatherpress_repeating'] );
 		$this->assertStringEndsWith( 'Repeating', $states['gatherpress_repeating'] );
 		$this->assertSame( array(), $instance->add_state( array(), get_post( $one_off ) ) );
+		$this->assertSame( array(), $instance->add_state( array(), get_post( $this->single_date() ) ), 'One date.' );
 		$this->assertSame( array(), $instance->add_state( array(), get_post( $page ) ) );
 	}
 

@@ -596,6 +596,7 @@ final class Admin_List {
 	 * table have no event date and appear under no month.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads every date of a repeating event from the date index once it's built.
 	 *
 	 * @param string $post_type The event post type to collect months for.
 	 *
@@ -604,7 +605,8 @@ final class Admin_List {
 	protected function get_event_date_months( string $post_type ): array {
 		global $wpdb;
 
-		$table = Event::table();
+		// Once built, the date index has every date of a series, so a later month of a series is offered too.
+		$table = Occurrence_Index::get_instance()->is_ready() ? Occurrence_Index::table() : Event::table();
 
 		// The appended status clause is one of two fixed strings, but the
 		// sniff cannot see through the call that picks between them.

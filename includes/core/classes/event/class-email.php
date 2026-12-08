@@ -175,7 +175,6 @@ final class Email {
 	 * waiting list emails are turned off under Notifications.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Carries the promoted RSVP's date.
 	 *
 	 * @param int   $post_id Event post ID.
 	 * @param State $state   The promoted RSVP.
@@ -187,14 +186,12 @@ final class Email {
 			return;
 		}
 
-		$comment_id = (int) $state->comment->comment_ID;
-
 		Mailer::get_instance()->queue(
 			self::PROMOTION_TYPE,
 			array(
 				'post_id'    => $post_id,
-				'comment_id' => $comment_id,
-			) + self::date_payload( Occurrence_Link::get_instance()->date_of( $comment_id ) )
+				'comment_id' => (int) $state->comment->comment_ID,
+			)
 		);
 	}
 
@@ -287,7 +284,7 @@ final class Email {
 				$this->get_rsvp_recipients(
 					array( 'attending' => true ),
 					(int) ( $payload['post_id'] ?? 0 ),
-					self::date_of( $payload )
+					self::promoted_date( $payload )
 				),
 				static fn( array $recipient ): bool => $comment_id === $recipient['comment_id']
 			)
@@ -413,7 +410,7 @@ final class Email {
 				$title
 			),
 			false,
-			array( 'recurrence_id' => self::date_of( $payload ) )
+			array( 'recurrence_id' => self::promoted_date( $payload ) )
 		);
 	}
 
@@ -759,6 +756,22 @@ final class Email {
 	 */
 	private static function date_payload( ?string $recurrence_id ): array {
 		return null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
+	}
+
+	/**
+	 * The date a queued promotion email is for.
+	 *
+	 * The promoted RSVP's date when the email is sent, so a date a schedule
+	 * change moved since the email was queued is followed.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $payload The payload.
+	 *
+	 * @return string|null The recurrence ID, or null for an event not kept per date.
+	 */
+	private static function promoted_date( array $payload ): ?string {
+		return Occurrence_Link::get_instance()->date_of( (int) ( $payload['comment_id'] ?? 0 ) );
 	}
 
 	/**

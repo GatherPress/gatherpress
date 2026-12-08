@@ -55,6 +55,9 @@ function notifyRsvpFailure( error = null ) {
  * the placeholder replace tolerates positional forms (`%1$d`) that
  * translations may use.
  *
+ * For a repeating event the response names the date saved, and the status
+ * message names it too, since two dates of one event can share a page.
+ *
  * The online-link sentence is only spoken when the link actually becomes
  * available with this update: the online-event-link block initializes
  * `onlineEventLink` in state to an empty string when it renders without a
@@ -65,6 +68,7 @@ function notifyRsvpFailure( error = null ) {
  * should re-announce it.
  *
  * @since 0.35.0
+ * @since TBD    Names the date of a repeating event.
  *
  * @param {Object}           res                The successful RSVP API response.
  * @param {string|undefined} previousOnlineLink The `onlineEventLink` state value
@@ -80,7 +84,17 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
 		waiting_list: i18n.rsvpWaitingList,
 		not_attending: i18n.rsvpNotAttending,
 	};
-	const parts = [ statusMessages[ res.status ] ];
+	const datedMessages = {
+		attending: i18n.rsvpAttendingOn,
+		waiting_list: i18n.rsvpWaitingListOn,
+		not_attending: i18n.rsvpNotAttendingOn,
+	};
+	const dated = res.date_label && datedMessages[ res.status ];
+	const parts = [
+		dated
+			? dated.replace( /%(?:\d+\$)?s/, () => res.date_label )
+			: statusMessages[ res.status ],
+	];
 
 	const count = res.responses?.attending?.count ?? 0;
 	const countTemplate =
@@ -103,26 +117,6 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
 	if ( message ) {
 		speak( message, 'polite' );
 	}
-}
-
-/**
- * The key an event's RSVP state is kept under in `state.posts`.
- *
- * Each date of a repeating event has its own RSVPs, so its key includes
- * the date: two dates of one event on a page don't share state.
- *
- * @since TBD
- *
- * @param {Object} context                A block's interactivity context.
- * @param {number} context.postId         The event's post ID.
- * @param {string} [context.recurrenceId] The date, for an event whose RSVPs are kept per date.
- *
- * @return {number|string} The post ID, or `postId:recurrenceId` for a date.
- */
-export function postKey( context ) {
-	const postId = context?.postId || 0;
-
-	return context?.recurrenceId ? `${ postId }:${ context.recurrenceId }` : postId;
 }
 
 /**
@@ -180,6 +174,26 @@ export function initPostContext( state, postId ) {
 			rsvpSelection: 'attending',
 		};
 	}
+}
+
+/**
+ * The key an event's RSVP state is kept under: its post ID, with the date for a repeating event.
+ *
+ * Several dates of one series can be on a page, such as in a Query Loop,
+ * and each has its own RSVPs, counts and selection.
+ *
+ * @since TBD
+ *
+ * @param {Object|null}   [context]              The block's context.
+ * @param {number|string} context.postId         The event's post ID.
+ * @param {string}        [context.recurrenceId] The date of a repeating event.
+ *
+ * @return {number|string} The key, or 0 without a post.
+ */
+export function postKey( context ) {
+	const { postId = 0, recurrenceId } = context ?? {};
+
+	return postId && recurrenceId ? `${ postId }:${ recurrenceId }` : postId || 0;
 }
 
 /**
@@ -315,9 +329,6 @@ export async function sendRsvpApiRequest(
 		return;
 	}
 
-	// The response is the date's for a repeating event, so it goes under the date's key.
-	const key = postKey( { postId, recurrenceId: args.recurrenceId } );
-
 	// Numbered when sent, so a guest count, status or anonymity change sent
 	// later always wins on the server, whichever arrives first.
 	rsvpSaveOrder += 1;
@@ -380,12 +391,13 @@ export async function sendRsvpApiRequest(
 			// Captured before the state merge below overwrites it: the
 			// announcement only mentions the online link when it transitions
 			// from initialized-but-empty to present (see announceRsvpSuccess).
+			const stateKey = postKey( { postId, recurrenceId: args.recurrenceId } );
 			const previousOnlineLink =
-				state?.posts?.[ key ]?.onlineEventLink;
+				state?.posts?.[ stateKey ]?.onlineEventLink;
 
 			if ( state ) {
-				state.posts[ key ] = {
-					...state.posts[ key ],
+				state.posts[ stateKey ] = {
+					...state.posts[ stateKey ],
 					eventResponses: {
 						attending: res.responses?.attending?.count ?? 0,
 						waitingList: res.responses?.waiting_list?.count ?? 0,

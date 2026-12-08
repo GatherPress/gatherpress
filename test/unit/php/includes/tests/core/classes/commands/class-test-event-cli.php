@@ -146,5 +146,51 @@ class Test_Event_Cli extends Base {
 			sprintf( 'Error: Event ID "%d" has no date "20990113T190000".', $post_id ),
 			trim( $output )
 		);
+		$output = Utility::buffer_and_return( array( $cli_event, 'rsvp' ), $rsvp( '0' ) );
+
+		$this->assertSame( sprintf( 'Error: Event ID "%d" has no date "0".', $post_id ), trim( $output ) );
+
+		// A date on an event that doesn't repeat is refused, and nothing is saved.
+		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$output  = Utility::buffer_and_return(
+			array( $cli_event, 'rsvp' ),
+			array(
+				array(),
+				array(
+					'event_id' => $one_off,
+					'user_id'  => $user->ID,
+					'date'     => '20990112T190000',
+				),
+			)
+		);
+
+		$this->assertSame(
+			sprintf( 'Error: Event ID "%d" has no date "20990112T190000".', $one_off ),
+			trim( $output )
+		);
+		$this->assertNull( ( new Rsvp( $one_off ) )->get( $user->ID ) );
+
+		// A save that fails, here as the date link can't be written, is reported.
+		$break  = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO' ) ? 'NOT SQL' : $query;
+		$output = Utility::buffer_and_return(
+			static function () use ( $cli_event, $rsvp, $break ): void {
+				global $wpdb;
+
+				$suppressed = $wpdb->suppress_errors( true );
+				add_filter( 'query', $break );
+
+				try {
+					$cli_event->rsvp( ...$rsvp( '20990119T190000' ) );
+				} finally {
+					remove_filter( 'query', $break );
+					$wpdb->suppress_errors( $suppressed );
+				}
+			}
+		);
+
+		$this->assertSame(
+			sprintf( 'Error: The RSVP for Event ID "%d" could not be saved for User ID "%d".', $post_id, $user->ID ),
+			trim( $output )
+		);
 	}
 }

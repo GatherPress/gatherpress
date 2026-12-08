@@ -1,4 +1,4 @@
 Significance: patch
-Type: fixed
+Type: changed
 
-Two dates of one repeating event on a page, such as in a Query Loop, keep their RSVP status, counts and guest counts apart.
+On a repeating event, the message screen readers hear after an RSVP names the date, as in "Your RSVP for December 11, 2026 7:00 pm was updated."

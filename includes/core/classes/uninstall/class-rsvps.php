@@ -193,6 +193,7 @@ final class Rsvps extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Dropping a plugin-owned table on uninstall.
 		if ( false !== $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table ) ) ) {
 			delete_option( Occurrence_Link::SCHEMA_OPTION );
+			delete_transient( Occurrence_Link::INSTALL_FAILED_TRANSIENT );
 		}
 	}
 

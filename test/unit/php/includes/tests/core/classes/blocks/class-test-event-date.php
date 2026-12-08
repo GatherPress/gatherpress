@@ -12,6 +12,7 @@ use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Event_Date;
 use GatherPress\Core\Blocks\Event_Date\Html_Renderer;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
@@ -414,6 +415,14 @@ class Test_Event_Date extends Base {
 		$this->assertStringNotContainsString(
 			'gatherpress-event-date__repeat',
 			do_blocks( '<!-- wp:gatherpress/event-date {"showRepeat":false} /-->' )
+		);
+		Event_Setup::get_instance()->register_status_taxonomy();
+		( new Status( $post_id ) )->set( 'canceled' );
+
+		$this->assertMatchesRegularExpression(
+			'#\(Canceled\)</span>\s*<span class="gatherpress-event-date__repeat">#',
+			do_blocks( '<!-- wp:gatherpress/event-date /-->' ),
+			'The status follows the date, before the repeat sentence.'
 		);
 	}
 

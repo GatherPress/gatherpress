@@ -121,7 +121,6 @@ final class Email {
 	 * recipient it is about to send to, so counting recipients creates none.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the RSVP's date of a repeating event.
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
@@ -134,30 +133,27 @@ final class Email {
 	 */
 	private function compose_confirmation_email( array $recipient, array $payload ): array {
 		$comment_id = (int) ( $payload['comment_id'] ?? 0 );
-		$token      = ( new Token( $comment_id ) )->generate_token();
-		$post       = $token->get_post();
-		$post_id    = $post ? $post->ID : 0;
 
-		// For a repeating event, the RSVP's date: shown in the email, and where its link goes.
-		return Occurrence_Link::get_instance()->with_date(
-			$post_id,
-			Occurrence_Link::get_instance()->date_of( $comment_id ),
-			fn(): array => $this->confirmation_email( $token, $post_id )
+		// With the RSVP's own date, for a repeating event.
+		return Occurrence_Link::get_instance()->with_date_of(
+			$comment_id,
+			fn(): array => $this->confirmation_email( $comment_id )
 		);
 	}
 
 	/**
-	 * Build the confirmation email.
+	 * A confirmation email for an RSVP.
 	 *
 	 * @since TBD
 	 *
-	 * @param Token $token   The RSVP's token, generated.
-	 * @param int   $post_id The event post ID, or 0 if it's gone.
+	 * @param int $comment_id The RSVP's comment ID.
 	 *
 	 * @return array{subject: string, body: string, headers: array<int, string>} The email.
 	 */
-	private function confirmation_email( Token $token, int $post_id ): array {
-		$title = $post_id ? get_the_title( $post_id ) : __( 'this event', 'gatherpress' );
+	private function confirmation_email( int $comment_id ): array {
+		$token = ( new Token( $comment_id ) )->generate_token();
+		$post  = $token->get_post();
+		$title = $post ? get_the_title( $post ) : __( 'this event', 'gatherpress' );
 
 		return array(
 			'subject' => sprintf(
@@ -168,7 +164,7 @@ final class Email {
 			'body'    => Utility::render_template(
 				sprintf( '%s/includes/templates/admin/emails/rsvp-token-confirmation.php', GATHERPRESS_CORE_PATH ),
 				array(
-					'event_id'  => $post_id,
+					'event_id'  => $post ? $post->ID : 0,
 					'token_url' => $token->generate_url(),
 				)
 			),

@@ -15,6 +15,7 @@ use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Comment_Query;
+use WP_Error;
 
 /**
  * Class Test_Occurrence_Link.
@@ -158,10 +159,16 @@ class Test_Occurrence_Link extends Base {
 					'callback' => array( $instance, 'unlink' ),
 				),
 				array(
-					'type'     => 'action',
+					'type'     => 'filter',
 					'name'     => 'gatherpress_event_dates_carried',
 					'priority' => 10,
 					'callback' => array( $instance, 'carry' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'gatherpress_event_rules_refusal',
+					'priority' => 10,
+					'callback' => array( $instance, 'refuse_merging_dates' ),
 				),
 			),
 			$instance
@@ -199,11 +206,18 @@ class Test_Occurrence_Link extends Base {
 		$suppressed = $wpdb->suppress_errors( true );
 
 		add_filter( 'query', $break );
-		$instance->create_table();
+		$instance->maybe_install();
 		remove_filter( 'query', $break );
 		$wpdb->suppress_errors( $suppressed );
 
 		$this->assertFalse( $instance->is_ready() );
+		$this->assertNotFalse( get_transient( Occurrence_Link::INSTALL_FAILED_TRANSIENT ) );
+
+		// A failed attempt waits before the next.
+		$instance->maybe_install();
+		$this->assertFalse( $instance->is_ready(), 'Not tried again yet.' );
+
+		delete_transient( Occurrence_Link::INSTALL_FAILED_TRANSIENT );
 		$instance->maybe_install();
 		$this->assertTrue( $instance->is_ready() );
 	}
@@ -267,14 +281,28 @@ class Test_Occurrence_Link extends Base {
 		$series   = $this->series();
 		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		$this->assertNull( $instance->resolve( $one_off, '20990112T190000' ) );
+		$this->assertSame(
+			'20990112T190000',
+			$instance->resolve( $one_off, '20990112T190000' ),
+			'Kept as asked, so storage refuses it.'
+		);
+		$this->assertFalse( $instance->has_date( $one_off, '20990112T190000' ) );
+		$this->assertNull( $instance->resolve( $one_off ) );
+		$this->assertNull(
+			$instance->resolve( $this->factory()->post->create( array( 'post_type' => 'page' ) ), '20990112T190000' ),
+			'Without RSVPs.'
+		);
 		$this->assertSame( array( 'postId' => $one_off ), $instance->context( $one_off ) );
 		$this->assertSame( '20990105T190000', $instance->first_date( $series ) );
 		$this->assertSame( '', $instance->first_date( $one_off ), 'No saved date.' );
 
 		$this->assertSame( '20990112T190000', $instance->resolve( $series, '20990112T190000' ) );
-		$this->assertSame( '20990105T190000', $instance->resolve( $series, '20990113T190000' ), 'Not its date.' );
-		$this->assertSame( '20990105T190000', $instance->resolve( $series, 'soon' ), 'Malformed.' );
+		$this->assertSame(
+			'20990113T190000',
+			$instance->resolve( $series, '20990113T190000' ),
+			'Not its date: kept as asked, so storage refuses it.'
+		);
+		$this->assertSame( 'soon', $instance->resolve( $series, 'soon' ), 'Malformed: kept as asked.' );
 		$this->assertSame( '20990105T190000', $instance->resolve( $series ) );
 		$this->assertFalse( $instance->has_date( $series, '20990113T190000' ) );
 
@@ -337,6 +365,78 @@ class Test_Occurrence_Link extends Base {
 		$instance->maybe_install();
 
 		$this->assertSame( '20990119T190000', $instance->date_of( $legacy ), 'Not unlinked without a table.' );
+	}
+
+	/**
+	 * A series can't stop repeating while a date after its first has RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refuse_merging_dates
+	 *
+	 * @return void
+	 */
+	public function test_refuse_merging_dates(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$first    = $this->rsvp( $series );
+		$later    = $this->rsvp( $series );
+		$other    = new WP_Error( 'other' );
+
+		$instance->link( $first, $series, '20990105T190000' );
+
+		$this->assertNull( $instance->refuse_merging_dates( null, $series, array() ), 'Only the first date.' );
+
+		$instance->link( $later, $series, '20990112T190000' );
+
+		$this->assertSame( $other, $instance->refuse_merging_dates( $other, $series, array() ), 'Another refusal.' );
+		$this->assertNull( $instance->refuse_merging_dates( null, $series, array( array() ) ), 'Rules are kept.' );
+
+		$refusal = ( new Event( $series ) )->rules()->replace( array() );
+
+		$this->assertInstanceOf( WP_Error::class, $refusal );
+		$this->assertSame( 'gatherpress_rules_dated_rsvps', $refusal->get_error_code() );
+		$this->assertNotEmpty( ( new Event( $series ) )->rules()->all(), 'The rules stay.' );
+
+		wp_delete_comment( $later, true );
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( array() ), 'Once the later RSVP is gone.' );
+	}
+
+	/**
+	 * Carrying dates leaves the rows alone without the table, or for a post type without event dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_carry_skips(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$rsvp     = $this->rsvp( $series );
+		$map      = array( '20990112T190000' => '20990112T200000' );
+
+		$instance->link( $rsvp, $series, '20990112T190000' );
+
+		// Without the table.
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
+		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
+
+		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without the table.' );
+
+		// For a post type without event dates.
+		remove_post_type_support( Event::POST_TYPE, Event::SUPPORT );
+		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
+		add_post_type_support( Event::POST_TYPE, Event::SUPPORT );
+
+		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without event dates.' );
+
+		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
+
+		$this->assertSame( '20990112T200000', $instance->date_of( $rsvp ), 'Moved otherwise.' );
 	}
 
 	/**
@@ -427,7 +527,7 @@ class Test_Occurrence_Link extends Base {
 		$instance->prepare_form_submission( $one_off );
 		$this->assertFalse( has_filter( 'duplicate_comment_id', '__return_zero' ) );
 
-		$this->set_post_params( array( 'recurrence_id' => '20990112T190000' ) );
+		$this->set_post_params( array( Occurrence_Link::FORM_FIELD => '20990112T190000' ) );
 		$instance->prepare_form_submission( $series );
 
 		$this->assertSame( 10, has_filter( 'duplicate_comment_id', '__return_zero' ) );

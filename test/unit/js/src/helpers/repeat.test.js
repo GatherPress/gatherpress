@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { describe, expect, it, jest } from '@jest/globals';
-import moment from 'moment';
 import 'moment-timezone';
 
 /**
@@ -25,7 +24,8 @@ import {
 	matchingChoice,
 	monthlyChoices,
 	monthlyLabel,
-	ordinalWeekday,
+	onOrdinalWeekday,
+	onWeekday,
 	summarize,
 	toRequest,
 	tomorrowIn,
@@ -53,15 +53,36 @@ describe( 'repeat helpers', () => {
 		expect( weekdayOf( '2026-12-13 19:00:00' ) ).toBe( 'SU' );
 	} );
 
-	it( 'names a weekday\'s place in its month', () => {
-		expect( [ 1, 2, 3, 4, -1 ].map( ( place ) => ordinalWeekday( place, 'FR' ) ) ).toEqual( [
-			'first Friday',
-			'second Friday',
-			'third Friday',
-			'fourth Friday',
-			'last Friday',
+	it( 'names a weekday as it follows "on"', () => {
+		expect( [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ].map( onWeekday ) ).toEqual( [
+			'Monday',
+			'Tuesday',
+			'Wednesday',
+			'Thursday',
+			'Friday',
+			'Saturday',
+			'Sunday',
 		] );
-		expect( ordinalWeekday( 5, 'FR' ) ).toBe( '' );
+		expect( onWeekday( 'XX' ) ).toBe( 'XX' );
+	} );
+
+	it( 'names a weekday\'s place in its month as it follows "on"', () => {
+		expect( [ 1, 2, 3, 4, -1 ].map( ( place ) => onOrdinalWeekday( place, 'FR' ) ) ).toEqual( [
+			'the first Friday',
+			'the second Friday',
+			'the third Friday',
+			'the fourth Friday',
+			'the last Friday',
+		] );
+		expect( [ 'MO', 'TU', 'WE', 'TH', 'SA', 'SU' ].map( ( code ) => onOrdinalWeekday( 2, code ) ) ).toEqual( [
+			'the second Monday',
+			'the second Tuesday',
+			'the second Wednesday',
+			'the second Thursday',
+			'the second Saturday',
+			'the second Sunday',
+		] );
+		expect( onOrdinalWeekday( 5, 'FR' ) ).toBe( '' );
 	} );
 
 	it( 'labels a monthly choice from its own day', () => {
@@ -185,19 +206,27 @@ describe( 'repeat helpers', () => {
 		expect( formatDate( '2030-12-11' ) ).toContain( '2030' );
 	} );
 
+	it( 'formats a rule date as its calendar day, whatever the browser\'s timezone', () => {
+		expect( formatDate( '2027-03-01' ) ).toBe( 'March 1, 2027' );
+	} );
+
 	it( 'joins a list for a sentence', () => {
 		expect( listOf( [] ) ).toBe( '' );
 		expect( listOf( [ 'Monday' ] ) ).toBe( 'Monday' );
 		expect( listOf( [ 'Monday', 'Friday' ] ) ).toBe( 'Monday and Friday' );
+		expect( listOf( [ 'Monday', 'Wednesday', 'Friday' ] ) ).toBe( 'Monday, Wednesday and Friday' );
 	} );
 
 	it( 'finds tomorrow in a named zone or a manual offset', () => {
-		expect( tomorrowIn( 'America/New_York' ) ).toBe(
-			moment().tz( 'America/New_York' ).add( 1, 'day' ).format( 'YYYY-MM-DD' ),
-		);
-		expect( tomorrowIn( '+10:00' ) ).toBe(
-			moment().utcOffset( '+10:00' ).add( 1, 'day' ).format( 'YYYY-MM-DD' ),
-		);
+		// 03:00 UTC on December 7 is still December 6 in New York, and noon on December 7 at +10:00.
+		jest.useFakeTimers( { now: new Date( '2026-12-07T03:00:00Z' ), doNotFake: [ 'nextTick', 'setTimeout' ] } );
+
+		try {
+			expect( tomorrowIn( 'America/New_York' ) ).toBe( '2026-12-07' );
+			expect( tomorrowIn( '+10:00' ) ).toBe( '2026-12-08' );
+		} finally {
+			jest.useRealTimers();
+		}
 	} );
 
 	it( 'tells whether a saved event has started', () => {

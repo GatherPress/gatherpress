@@ -120,7 +120,11 @@ final class Html_Renderer {
 	 * @return string The sentence, or an empty string for an event that doesn't repeat or a block that hides it.
 	 */
 	private function get_repeat(): string {
-		return false === ( $this->attributes['showRepeat'] ?? true ) ? '' : Repeat_Summary::for_event( $this->event );
+		if ( false === ( $this->attributes['showRepeat'] ?? true ) ) {
+			return '';
+		}
+
+		return Repeat_Summary::for_event( $this->event )?->sentence() ?? '';
 	}
 
 	/**

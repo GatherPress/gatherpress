@@ -1377,6 +1377,10 @@ final class Rsvp_Form {
 
 		return null === $date
 			? ''
-			: sprintf( '<input type="hidden" name="recurrence_id" value="%s">', esc_attr( $date ) );
+			: sprintf(
+				'<input type="hidden" name="%s" value="%s">',
+				esc_attr( Occurrence_Link::FORM_FIELD ),
+				esc_attr( $date )
+			);
 	}
 }

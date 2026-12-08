@@ -41,6 +41,14 @@ final class Repeat_Admin {
 	const QUERY_VAR = 'gatherpress_repeating';
 
 	/**
+	 * What a stored rule row that repeats contains: its `rrule` serialized as a string, not null.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const REPEATING_ROW = '"rrule";s:';
+
+	/**
 	 * Counts of repeating events, by post type.
 	 *
 	 * @since TBD
@@ -67,6 +75,7 @@ final class Repeat_Admin {
 	protected function setup_hooks(): void {
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_action( 'pre_get_posts', array( $this, 'filter_list' ) );
+		add_action( 'restrict_manage_posts', array( $this, 'keep_view' ) );
 		add_filter( 'display_post_states', array( $this, 'add_state' ), 10, 2 );
 		add_action( 'registered_post_type', array( $this, 'register_post_type_hooks' ) );
 	}
@@ -130,7 +139,8 @@ final class Repeat_Admin {
 		$meta_query   = is_array( $meta_query ) ? $meta_query : array();
 		$meta_query[] = array(
 			'key'     => Rules::META_KEY,
-			'compare' => 'EXISTS',
+			'value'   => self::REPEATING_ROW,
+			'compare' => 'LIKE',
 		);
 
 		$query->set( 'meta_query', $meta_query );
@@ -152,7 +162,8 @@ final class Repeat_Admin {
 			return $views;
 		}
 
-		$current = '' !== Utility::get_http_input( INPUT_GET, self::QUERY_VAR );
+		// The same test as filter_list(), so the view is current only when the list is filtered.
+		$current = (bool) Utility::get_http_input( INPUT_GET, self::QUERY_VAR );
 		$link    = sprintf(
 			'<a href="%s"%s>%s <span class="count">(%s)</span></a>',
 			esc_url(
@@ -181,6 +192,26 @@ final class Repeat_Admin {
 		return array_slice( $views, 0, $at, true )
 			+ array( 'repeating' => $link )
 			+ array_slice( $views, $at, null, true );
+	}
+
+	/**
+	 * Keep the Repeating view when the list is searched or filtered.
+	 *
+	 * Hooked to `restrict_manage_posts`. Core's filter form carries only its
+	 * own fields, so it would otherwise drop the view and list every event.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_type The listed post type.
+	 *
+	 * @return void
+	 */
+	public function keep_view( string $post_type ): void {
+		$viewing = (bool) Utility::get_http_input( INPUT_GET, self::QUERY_VAR );
+
+		if ( $viewing && post_type_supports( $post_type, Event::SUPPORT ) ) {
+			printf( '<input type="hidden" name="%s" value="1" />', esc_attr( self::QUERY_VAR ) );
+		}
 	}
 
 	/**
@@ -215,27 +246,29 @@ final class Repeat_Admin {
 	 * @return void
 	 */
 	public function add_summary( string $column, int $post_id ): void {
-		$summary = 'datetime' === $column ? Repeat_Summary::for_event( new Event( $post_id ) ) : '';
+		$summary = 'datetime' === $column ? Repeat_Summary::for_event( new Event( $post_id ) )?->sentence() : null;
 
-		if ( '' !== $summary ) {
+		if ( null !== $summary ) {
 			printf( '<br><span class="gatherpress-repeat-summary">%s</span>', esc_html( $summary ) );
 		}
 	}
 
 	/**
-	 * Whether an event has repeat rules.
+	 * Whether an event has a repeating rule.
 	 *
 	 * A series that stopped repeating keeps its rules, since its past dates
-	 * still repeat, and an event that never repeated has none.
+	 * still repeat. An event whose only rules are single dates doesn't repeat.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return bool True if the event has rules.
+	 * @return bool True if a rule repeats.
 	 */
 	public static function repeats( int $post_id ): bool {
-		return (bool) get_post_meta( $post_id, Rules::META_KEY, false );
+		$rules = ( new Event( $post_id ) )->rules()->all();
+
+		return array() !== array_filter( $rules, static fn( Rule $rule ): bool => null !== $rule->frequency );
 	}
 
 	/**
@@ -254,11 +287,13 @@ final class Repeat_Admin {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$this->counts[ $post_type ] = (int) $wpdb->get_var(
 				$wpdb->prepare(
-					'SELECT COUNT(DISTINCT p.ID) FROM %i p INNER JOIN %i m ON m.post_id = p.ID AND m.meta_key = %s'
+					'SELECT COUNT(DISTINCT p.ID) FROM %i p'
+					. ' INNER JOIN %i m ON m.post_id = p.ID AND m.meta_key = %s AND m.meta_value LIKE %s'
 					. " WHERE p.post_type = %s AND p.post_status NOT IN ('trash', 'auto-draft')",
 					$wpdb->posts,
 					$wpdb->postmeta,
 					Rules::META_KEY,
+					'%' . $wpdb->esc_like( self::REPEATING_ROW ) . '%',
 					$post_type
 				)
 			);

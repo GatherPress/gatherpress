@@ -22,6 +22,7 @@ import {
 	isTimezoneAppended,
 	resolveEventDateData,
 	selectRepeatPattern,
+	showsRepeatByDefault,
 } from '@src/blocks/event-date/helpers';
 
 /**
@@ -641,5 +642,32 @@ describe( 'selectRepeatPattern', () => {
 		findEventPostById.mockReturnValue( null );
 
 		expect( selectRepeatPattern( lookup, 'page', undefined, 9, true ) ).toBeNull();
+	} );
+} );
+
+describe( 'showsRepeatByDefault', () => {
+	// Parents nearest first, as getBlockParents( clientId, true ) returns them.
+	const select = ( names ) => () => ( {
+		getBlockParents: ( clientId, ascending ) => ( ascending ? Object.keys( names ) : [] ),
+		getBlockName: ( id ) => names[ id ],
+	} );
+
+	it( 'is on outside a calendar', () => {
+		expect( showsRepeatByDefault( select( { a: 'core/group' } ), 'x' ) ).toBe( true );
+	} );
+
+	it( 'is off in a calendar day cell', () => {
+		expect(
+			showsRepeatByDefault( select( { a: 'core/group', b: 'gatherpress/calendar-entries' } ), 'x' ),
+		).toBe( false );
+	} );
+
+	it( 'is on in the entry\'s modal', () => {
+		const names = { a: 'gatherpress/modal-content', b: 'gatherpress/modal', c: 'gatherpress/calendar-entries' };
+
+		expect( showsRepeatByDefault( select( names ), 'x' ) ).toBe( true );
+		expect( showsRepeatByDefault( select( { a: 'gatherpress/modal', b: 'gatherpress/calendar-entries' } ), 'x' ) ).toBe(
+			true,
+		);
 	} );
 } );

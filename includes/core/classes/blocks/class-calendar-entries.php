@@ -257,6 +257,7 @@ final class Calendar_Entries {
 	 * Render a single entry with its innerBlocks content.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keys the entry's directives by its date of a repeating event.
 	 *
 	 * @param int                  $post_id   Post ID.
 	 * @param WP_Block             $block     The Calendar Entries block instance.
@@ -297,7 +298,8 @@ final class Calendar_Entries {
 	 * Render entry inner template while managing global post state.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the entry's date of a repeating event, and restores the date set before.
+	 * @since TBD    Shows the entry's date of a repeating event, or its saved dates, and restores the date set
+	 *               before.
 	 *
 	 * @param WP_Post              $post      Post object.
 	 * @param WP_Block             $block     Calendar Entries block instance.
@@ -314,10 +316,11 @@ final class Calendar_Entries {
 
 		setup_postdata( $post );
 
-		// The entry is one date of a repeating event, so its blocks show that date.
-		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : null;
+		// The entry's blocks show its date of a repeating event, or else the saved dates, even inside
+		// an entry or a loop row of the same event with a date of its own.
+		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : array();
 		$occurrences = Current_Occurrence::get_instance();
-		$previous    = $occurrence ? $occurrences->replace( $post->ID, $occurrence ) : null;
+		$previous    = $occurrences->replace( $post->ID, $occurrence );
 
 		/**
 		 * Parsed inner blocks of the entry template.
@@ -333,9 +336,7 @@ final class Calendar_Entries {
 		try {
 			$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
 		} finally {
-			if ( $occurrence ) {
-				$occurrences->replace( $post->ID, $previous );
-			}
+			$occurrences->replace( $post->ID, $previous );
 
 			wp_reset_postdata();
 
@@ -425,7 +426,7 @@ final class Calendar_Entries {
 	 *
 	 * @return string Directives string.
 	 */
-	private function build_entry_iapi_directives( int $post_id, array $span_data = array() ): string {
+	private function build_entry_iapi_directives( int $post_id, array $span_data ): string {
 		// One date of a repeating event highlights alone, not every date of its series.
 		$key      = $span_data['occurrence']['recurrence_id'] ?? '';
 		$event_id = is_string( $key ) && '' !== $key ? $post_id . ':' . $key : $post_id;
@@ -523,6 +524,32 @@ final class Calendar_Entries {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Hide the repeat sentence of an Event Date in a day cell, where every cell would repeat it.
+	 *
+	 * Hooked to render_block_data only while an entry renders. An Event Date in the modal, or one
+	 * that sets `showRepeat`, keeps its own setting.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $parsed_block Parsed block.
+	 *
+	 * @return array<string, mixed> The block, with `showRepeat` off for an Event Date in a cell.
+	 */
+	public function hide_entry_repeat( array $parsed_block ): array {
+		$attributes = is_array( $parsed_block['attrs'] ?? null ) ? $parsed_block['attrs'] : array();
+
+		if (
+			'gatherpress/event-date' === ( $parsed_block['blockName'] ?? '' )
+			&& 0 === $this->modal_depth
+			&& ! array_key_exists( 'showRepeat', $attributes )
+		) {
+			$parsed_block['attrs'] = array_merge( $attributes, array( 'showRepeat' => false ) );
+		}
+
+		return $parsed_block;
 	}
 
 	/**
@@ -630,6 +657,7 @@ final class Calendar_Entries {
 		add_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10, 2 );
+		add_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
 	}
 
 	/**
@@ -640,6 +668,7 @@ final class Calendar_Entries {
 	 * @return void
 	 */
 	private function remove_entry_filters(): void {
+		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ), 10 );
 		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ), 10 );
