@@ -123,6 +123,26 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
+	 * An occurrence's day reads back from its key in the site's date format.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::day_label
+	 *
+	 * @return void
+	 */
+	public function test_day_label(): void {
+		update_option( 'date_format', 'F j, Y' );
+
+		$this->assertSame( 'December 11, 2026', Occurrences::day_label( '20261211T200000' ) );
+		$this->assertSame( 'December 11, 2026', Occurrences::day_label( '20261211T233000' ), 'Late, same day.' );
+		$this->assertSame( 'December 11, 2026', Occurrences::day_label( '20261211' ), 'All day.' );
+		$this->assertNull( Occurrences::day_label( 'soon' ) );
+		$this->assertNull( Occurrences::day_label( '20261211T20' ) );
+		$this->assertNull( Occurrences::day_label( '20261341' ), 'Not a day.' );
+	}
+
+	/**
 	 * An event without repeat rules is a series of one, in its own timezone.
 	 *
 	 * @since TBD

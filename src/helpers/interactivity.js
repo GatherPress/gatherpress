@@ -55,6 +55,9 @@ function notifyRsvpFailure( error = null ) {
  * the placeholder replace tolerates positional forms (`%1$d`) that
  * translations may use.
  *
+ * For a repeating event the response names the date saved, and the status
+ * message names it too, since two dates of one event can share a page.
+ *
  * The online-link sentence is only spoken when the link actually becomes
  * available with this update: the online-event-link block initializes
  * `onlineEventLink` in state to an empty string when it renders without a
@@ -65,6 +68,7 @@ function notifyRsvpFailure( error = null ) {
  * should re-announce it.
  *
  * @since 0.35.0
+ * @since TBD    Names the date of a repeating event.
  *
  * @param {Object}           res                The successful RSVP API response.
  * @param {string|undefined} previousOnlineLink The `onlineEventLink` state value
@@ -80,7 +84,17 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
 		waiting_list: i18n.rsvpWaitingList,
 		not_attending: i18n.rsvpNotAttending,
 	};
-	const parts = [ statusMessages[ res.status ] ];
+	const datedMessages = {
+		attending: i18n.rsvpAttendingOn,
+		waiting_list: i18n.rsvpWaitingListOn,
+		not_attending: i18n.rsvpNotAttendingOn,
+	};
+	const dated = res.date_label && datedMessages[ res.status ];
+	const parts = [
+		dated
+			? dated.replace( /%(?:\d+\$)?s/, () => res.date_label )
+			: statusMessages[ res.status ],
+	];
 
 	const count = res.responses?.attending?.count ?? 0;
 	const countTemplate =

@@ -381,6 +381,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
 	 * @covers \GatherPress\Core\Event\Rest_Api::rsvp_responses
 	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Event\Rest_Api::with_date_label
+	 * @covers \GatherPress\Core\Event\Occurrences::day_label
 	 *
 	 * @return void
 	 */
@@ -429,6 +431,11 @@ class Test_Rsvp_Dates extends Base {
 
 		$this->assertTrue( $saved[1]['success'] );
 		$this->assertSame( 'attending', $saved[1]['status'] );
+		$this->assertSame(
+			wp_date( (string) get_option( 'date_format' ), strtotime( substr( $next, 0, 8 ) . ' UTC' ), $utc ),
+			$saved[1]['date_label'],
+			'Names the date saved.'
+		);
 
 		$this->forget_shown_dates();
 		$responses = $request(

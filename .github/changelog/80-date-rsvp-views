@@ -1,4 +1,4 @@
 Significance: patch
 Type: changed
-Comment: Tests for per-date RSVP state on the front end. The code shipped with RSVPs per date (#2722), whose entry covers it.
 
+On a repeating event, the message screen readers hear after an RSVP names the date, as in "Your RSVP for December 11, 2026 was updated."

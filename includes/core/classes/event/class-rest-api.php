@@ -20,6 +20,7 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -744,7 +745,7 @@ final class Rest_Api {
 	 * it returns relevant information, including the updated status, guest count, and responses.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Saves the RSVP for the requested date of a repeating event.
+	 * @since TBD    Saves the RSVP for the requested date of a repeating event, and names that date in the response.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -865,7 +866,31 @@ final class Rest_Api {
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
 		);
 
-		return new WP_REST_Response( $response );
+		return new WP_REST_Response( $this->with_date_label( $response, $post_id, $date ) );
+	}
+
+	/**
+	 * Name the date an RSVP was saved for, so the announcement can say it.
+	 *
+	 * Two dates of one repeating event can share a page. The date is the one
+	 * saved, which a schedule change during the request may have moved.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $response The RSVP response.
+	 * @param int                  $post_id  The event post ID.
+	 * @param string|null          $date     The date asked for, or null for an event whose RSVPs aren't kept per date.
+	 *
+	 * @return array<string, mixed> The response, with `date_label` for a date.
+	 */
+	protected function with_date_label( array $response, int $post_id, ?string $date ): array {
+		if ( null !== $date ) {
+			$response['date_label'] = Occurrences::day_label(
+				Occurrence_Link::get_instance()->current_id( $post_id, $date )
+			);
+		}
+
+		return $response;
 	}
 
 	/**
