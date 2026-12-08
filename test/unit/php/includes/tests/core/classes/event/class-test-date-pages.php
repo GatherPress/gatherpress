@@ -760,6 +760,92 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
+	 * A repeating event's plain URL shows its next date, keeps its own links, and stays indexed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers ::show_next
+	 * @covers ::is_plain_page
+	 * @covers ::link
+	 * @covers ::robots
+	 * @covers ::add_notice
+	 *
+	 * @return void
+	 */
+	public function test_plain_url_shows_the_next_date(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$plain    = get_permalink( $post_id );
+		$next     = ( new Event( $post_id ) )->occurrences()->primary();
+
+		$this->go_to( $plain );
+		$instance->resolve();
+
+		// The main loop's post is the queried one.
+		$post = get_queried_object();
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As the_post() sets it.
+		$GLOBALS['post'] = $post;
+
+		$this->assertNotSame( '20261130T190000', $next->recurrence_id, 'The series has started.' );
+		$this->assertSame( $next->recurrence_id, Current_Occurrence::from_post( $post )['recurrence_id'] );
+
+		// Its feeds, calendar links, pages and canonical are built from its own link.
+		$this->assertSame( $plain, get_permalink( $post_id ), 'Its links stay its own.' );
+		$this->assertSame( $plain, wp_get_canonical_url( $post ) );
+
+		// A list of the event's dates on the page still links each to its page.
+		$row  = clone $post;
+		$date = ( new Event( $post_id ) )->occurrences()->find( '20261218T190000' );
+
+		foreach ( Current_Occurrence::from_occurrence( $date ) as $field => $value ) {
+			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- A secondary loop's row.
+		$GLOBALS['post'] = $row;
+		$this->assertStringContainsString( '20261218T190000', get_permalink( $row ), 'A row of a list.' );
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Back to the page's.
+		$GLOBALS['post'] = $post;
+
+		// A series whose dates have all ended shows its last, and its plain URL stays indexed.
+		$ended = $this->series( '2026-12-04' );
+		$given = array( 'max-image-preview' => 'large' );
+
+		$this->go_to( get_permalink( $ended ) );
+		$instance->resolve();
+
+		$this->assertSame( '20261204T190000', Current_Occurrence::from_post( get_queried_object() )['recurrence_id'] );
+		$this->assertSame( $given, $instance->robots( $given ) );
+
+		// A removed date after its last redirects here, and the notice doesn't call the earlier date the next.
+		update_option( 'date_format', 'F j, Y' );
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261207T190000' ) );
+		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
+		setup_postdata( get_queried_object() );
+
+		$this->assertStringContainsString(
+			'December 7, 2026 is no longer on the schedule.</p>',
+			$instance->add_notice( '' )
+		);
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+
+		// An event without rules shows its own date, as before.
+		$one_off = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->go_to( get_permalink( $one_off ) );
+		$instance->resolve();
+
+		$this->assertNull( Current_Occurrence::from_post( get_queried_object() ) );
+	}
+
+	/**
 	 * The sitemap lists a repeating event once, at its series page.
 	 *
 	 * @since TBD

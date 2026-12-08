@@ -122,6 +122,20 @@ final class Occurrence_Index {
 	const BATCH_SIZE = 50;
 
 	/**
+	 * Seconds a scheduled build batch can wait before a page view runs it instead.
+	 *
+	 * Where WP-Cron doesn't fire, as in WordPress Playground, the build would
+	 * otherwise never finish, and lists would show each series once. Longer
+	 * than a system cron's usual interval, so such a site's visitors don't
+	 * run its batches.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const BUILD_OVERDUE = 10 * MINUTE_IN_SECONDS;
+
+	/**
 	 * Cron action that moves repeating events' rows forward with the horizon.
 	 *
 	 * Scheduled daily with no arguments, which starts at the first event, and
@@ -181,10 +195,10 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
-		// Priority 11: the event post types register on init at 10, and building the index reads them.
-		add_action( 'init', array( $this, 'maybe_install' ), 11 );
-		// Priority 11: as above, and scheduling is skipped until the index exists.
-		add_action( 'init', array( $this, 'schedule_extend' ), 11 );
+		// Once every plugin has loaded, so a build batch run in the request sees their filters on the occurrences.
+		add_action( 'wp_loaded', array( $this, 'maybe_install' ) );
+		// Priority 11: after the install above, since scheduling is skipped until the index exists.
+		add_action( 'wp_loaded', array( $this, 'schedule_extend' ), 11 );
 		add_action( 'gatherpress_event_datetimes_saved', array( $this, 'rebuild' ) );
 		add_action( 'deleted_post', array( $this, 'delete' ), 10, 2 );
 		add_action( 'added_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
@@ -228,13 +242,16 @@ final class Occurrence_Index {
 	 * Start building the current site's index if it hasn't been built yet.
 	 *
 	 * Runs on every request rather than only on an admin visit, and each site
-	 * of a network builds its own. The request empties the index and copies
-	 * every event in with one statement, then cron expands the events with
-	 * rules a batch at a time, so no viewer waits for that.
+	 * of a network builds its own. The request empties the index, copies
+	 * every event in with one statement, and expands the first batch of
+	 * events with rules, so a site with few is ready at once, even where
+	 * WP-Cron doesn't fire. Cron expands any more a batch at a time.
 	 *
 	 * The index is ready only once every event is in it, so queries never use
 	 * a partial one. A build that fails or stops keeps its lock, so the next
 	 * attempt waits out `LOCK_TIMEOUT` rather than running on every request.
+	 *
+	 * Hooked to `wp_loaded`, so every plugin's filters on the occurrences are in place.
 	 *
 	 * @since TBD
 	 *
@@ -268,7 +285,9 @@ final class Occurrence_Index {
 			if ( $this->clear() && $this->copy_events() ) {
 				update_option( self::BUILD_OPTION, '0', false );
 				$this->unlock();
-				wp_schedule_single_event( time(), self::BUILD_ACTION );
+
+				// The first batch runs in this request, so a site with few series is ready at once.
+				$this->build_batch();
 			}
 		} finally {
 			$this->building = false;
@@ -278,7 +297,8 @@ final class Occurrence_Index {
 	/**
 	 * Expand the next batch of events with rules, and publish the index after the last.
 	 *
-	 * Hooked to `BUILD_ACTION`. Each batch schedules the next. A batch whose
+	 * Hooked to `BUILD_ACTION`, and run in the request that starts a build.
+	 * Each batch schedules the next while more remain. A batch whose
 	 * writes fail, or that finds the index went stale, ends the build and
 	 * keeps the lock, so the next build waits out `LOCK_TIMEOUT`.
 	 *
@@ -301,7 +321,9 @@ final class Occurrence_Index {
 		$this->building = true;
 
 		try {
-			$batch   = $this->repeating( (int) $after, false );
+			// One past the batch, so a full last batch publishes the index rather than leaving an empty one to cron.
+			$found   = $this->repeating( (int) $after, false, self::BATCH_SIZE + 1 );
+			$batch   = null === $found ? null : array_slice( $found, 0, self::BATCH_SIZE );
 			$written = null !== $batch && $this->rebuild_all( $batch ) && ! $this->went_stale();
 
 			// A batch that ran past the timeout leaves the build to the request that took its lock over.
@@ -316,7 +338,7 @@ final class Occurrence_Index {
 				return;
 			}
 
-			$more = self::BATCH_SIZE === count( $batch );
+			$more = count( $found ) > self::BATCH_SIZE;
 
 			if ( $more ) {
 				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
@@ -336,9 +358,12 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Schedule the next batch of a build whose batch was lost, such as to a run that PHP stopped.
+	 * Run the next batch of a build whose batch was lost, or that WP-Cron hasn't run.
 	 *
-	 * Nothing is scheduled while a batch is scheduled or another request holds the lock.
+	 * A batch can be lost to a run that PHP stopped, and WP-Cron doesn't fire
+	 * everywhere, as in WordPress Playground. Nothing runs while another
+	 * request holds the lock, or while a scheduled batch isn't yet
+	 * `BUILD_OVERDUE`.
 	 *
 	 * @since TBD
 	 *
@@ -347,12 +372,17 @@ final class Occurrence_Index {
 	protected function resume_build(): void {
 		$held = $this->stored( self::LOCK_OPTION );
 		$busy = null !== $held && time() - (int) $held < self::LOCK_TIMEOUT;
+		$due  = wp_next_scheduled( self::BUILD_ACTION );
 
-		if ( $busy || wp_next_scheduled( self::BUILD_ACTION ) ) {
+		if ( $busy || ( false !== $due && time() - $due < self::BUILD_OVERDUE ) ) {
 			return;
 		}
 
-		wp_schedule_single_event( time(), self::BUILD_ACTION );
+		if ( false !== $due ) {
+			wp_unschedule_event( $due, self::BUILD_ACTION );
+		}
+
+		$this->build_batch();
 	}
 
 	/**
@@ -605,10 +635,11 @@ final class Occurrence_Index {
 	 *
 	 * @param int  $after          List events after this post ID.
 	 * @param bool $published_only Whether to list only published and private events.
+	 * @param int  $limit          How many to list.
 	 *
-	 * @return int[]|null Up to `BATCH_SIZE` post IDs, in order, or null if the query failed.
+	 * @return int[]|null Up to `$limit` post IDs, in order, or null if the query failed.
 	 */
-	protected function repeating( int $after, bool $published_only ): ?array {
+	protected function repeating( int $after, bool $published_only, int $limit = self::BATCH_SIZE ): ?array {
 		global $wpdb;
 
 		$statuses = '';
@@ -634,7 +665,7 @@ final class Occurrence_Index {
 				$after,
 				$wpdb->postmeta,
 				Rules::META_KEY,
-				self::BATCH_SIZE
+				$limit
 			)
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
