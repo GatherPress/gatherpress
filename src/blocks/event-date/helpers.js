@@ -8,6 +8,7 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import { createMomentWithTimezone } from '../../helpers/datetime';
 import { findEventPostById } from '../../helpers/event';
+import { REPEAT_FIELD } from '../../helpers/repeat';
 import { getViewerTimeLabel } from './viewer-time';
 
 /**
@@ -21,6 +22,75 @@ import { getViewerTimeLabel } from './viewer-time';
  */
 function toStatus( value ) {
 	return 'string' === typeof value ? value : '';
+}
+
+/**
+ * The repeat pattern of the event an Event Date block shows.
+ *
+ * The edited value for the event being edited, so the preview follows the
+ * Repeat schedule panel before a save, and the saved value for any other.
+ *
+ * @since TBD
+ *
+ * @param {Function}         select              WordPress data select function.
+ * @param {string|null}      contextPostType     Block context postType value.
+ * @param {number|undefined} contextQueryId      Block context queryId value (set by core/query).
+ * @param {number|null}      postId              Resolved post ID.
+ * @param {boolean}          hasExplicitOverride Whether postId comes from block attributes.
+ *
+ * @return {Object|null} The pattern, or null for an event that doesn't repeat.
+ */
+export function selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride = false ) {
+	if ( ! postId ) {
+		return null;
+	}
+
+	const editor = select( 'core/editor' );
+
+	if ( undefined === contextQueryId && postId === editor?.getCurrentPostId() ) {
+		return editor.getEditedPostAttribute( REPEAT_FIELD )?.pattern ?? null;
+	}
+
+	const postType = contextPostType ?? editor?.getCurrentPostType();
+	const supportsEventDate = !! select( 'core' ).getPostType( postType )?.supports?.[ 'gatherpress-event-date' ];
+	// An override on a host that isn't an event, such as a page, finds its event as the date does.
+	const record = hasExplicitOverride && ! supportsEventDate
+		? findEventPostById( select, postId )
+		: select( 'core' ).getEntityRecord( 'postType', postType, postId );
+
+	return record?.[ REPEAT_FIELD ]?.pattern ?? null;
+}
+
+/**
+ * Whether an Event Date shows how its event repeats when its block doesn't say.
+ *
+ * Off in a calendar's day cell, where every cell would repeat it, and on in
+ * the entry's modal and everywhere else, as the server renders it.
+ *
+ * @since TBD
+ *
+ * @param {Function} select   WordPress data select function.
+ * @param {string}   clientId The block's client ID.
+ *
+ * @return {boolean} The default.
+ */
+export function showsRepeatByDefault( select, clientId ) {
+	const { getBlockParents, getBlockName } = select( 'core/block-editor' );
+
+	// Nearest first: the closest modal or calendar entries decides.
+	for ( const parentId of getBlockParents( clientId, true ) ) {
+		const name = getBlockName( parentId );
+
+		if ( 'gatherpress/modal' === name || 'gatherpress/modal-content' === name ) {
+			return true;
+		}
+
+		if ( 'gatherpress/calendar-entries' === name ) {
+			return false;
+		}
+	}
+
+	return true;
 }
 
 /**

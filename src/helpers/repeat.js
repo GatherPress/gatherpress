@@ -82,10 +82,36 @@ export function weekdayOf( date ) {
 }
 
 /**
- * A weekday's place in its month, such as "second Friday".
+ * A weekday as it follows "on" in a repeat schedule, such as "Monday" in "Every week on Monday".
  *
- * Each place has its own string, so a translator can make the ordinal
- * agree with the weekday.
+ * Each has its own string, apart from the weekday's name, so a translator
+ * can give it the form the sentence needs, and a preposition of its own.
+ *
+ * @since TBD
+ *
+ * @param {string} code A weekday code, such as `MO`.
+ *
+ * @return {string} The weekday, or the code when unknown.
+ */
+export function onWeekday( code ) {
+	const weekdays = {
+		MO: _x( 'Monday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+		TU: _x( 'Tuesday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+		WE: _x( 'Wednesday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+		TH: _x( 'Thursday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+		FR: _x( 'Friday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+		SA: _x( 'Saturday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+		SU: _x( 'Sunday', 'weekday after "on" in a repeat schedule', 'gatherpress' ),
+	};
+
+	return weekdays[ code ] ?? code;
+}
+
+/**
+ * A weekday's place in its month as it follows "on", such as "the second Friday".
+ *
+ * Each place and weekday has its own string, so a translator can make the
+ * ordinal agree with the weekday and give it a preposition of its own.
  *
  * @since TBD
  *
@@ -94,29 +120,47 @@ export function weekdayOf( date ) {
  *
  * @return {string} The phrase, or empty for an unknown place.
  */
-export function ordinalWeekday( place, code ) {
-	const name = weekdayName( code );
+export function onOrdinalWeekday( place, code ) {
+	// Places beyond these aren't rule values.
+	const phrases = {
+		'1MO': _x( 'the first Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'1TU': _x( 'the first Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'1WE': _x( 'the first Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'1TH': _x( 'the first Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'1FR': _x( 'the first Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'1SA': _x( 'the first Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'1SU': _x( 'the first Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'2MO': _x( 'the second Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'2TU': _x( 'the second Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'2WE': _x( 'the second Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'2TH': _x( 'the second Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'2FR': _x( 'the second Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'2SA': _x( 'the second Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'2SU': _x( 'the second Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'3MO': _x( 'the third Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'3TU': _x( 'the third Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'3WE': _x( 'the third Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'3TH': _x( 'the third Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'3FR': _x( 'the third Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'3SA': _x( 'the third Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'3SU': _x( 'the third Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'4MO': _x( 'the fourth Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'4TU': _x( 'the fourth Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'4WE': _x( 'the fourth Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'4TH': _x( 'the fourth Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'4FR': _x( 'the fourth Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'4SA': _x( 'the fourth Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'4SU': _x( 'the fourth Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'-1MO': _x( 'the last Monday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'-1TU': _x( 'the last Tuesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'-1WE': _x( 'the last Wednesday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'-1TH': _x( 'the last Thursday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'-1FR': _x( 'the last Friday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'-1SA': _x( 'the last Saturday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+		'-1SU': _x( 'the last Sunday', 'weekday in a month after "on" in a repeat schedule', 'gatherpress' ),
+	};
 
-	switch ( place ) {
-		case 1:
-			/* translators: %s: A weekday name. */
-			return sprintf( _x( 'first %s', 'weekday in a month', 'gatherpress' ), name );
-		case 2:
-			/* translators: %s: A weekday name. */
-			return sprintf( _x( 'second %s', 'weekday in a month', 'gatherpress' ), name );
-		case 3:
-			/* translators: %s: A weekday name. */
-			return sprintf( _x( 'third %s', 'weekday in a month', 'gatherpress' ), name );
-		case 4:
-			/* translators: %s: A weekday name. */
-			return sprintf( _x( 'fourth %s', 'weekday in a month', 'gatherpress' ), name );
-		case -1:
-			/* translators: %s: A weekday name. */
-			return sprintf( _x( 'last %s', 'weekday in a month', 'gatherpress' ), name );
-		default:
-			// Places beyond these aren't rule values.
-			return '';
-	}
+	return phrases[ `${ place }${ code }` ] ?? '';
 }
 
 /**
@@ -132,8 +176,11 @@ export function monthlyLabel( part ) {
 	const ordinal = part?.ordinal_weekday;
 
 	if ( Array.isArray( ordinal ) ) {
-		/* translators: %s: A weekday's place in the month, such as "second Friday". */
-		return sprintf( __( 'On the %s', 'gatherpress' ), ordinalWeekday( ordinal[ 0 ], ordinal[ 1 ] ) );
+		return sprintf(
+			/* translators: %s: A weekday in the month, such as "the second Friday", in its form after "on". */
+			__( 'On %s', 'gatherpress' ),
+			onOrdinalWeekday( ordinal[ 0 ], ordinal[ 1 ] ),
+		);
 	}
 
 	/* translators: %d: Day of the month. */
@@ -346,7 +393,7 @@ export function repeatPhrase( pattern ) {
  * @return {string} The phrase.
  */
 export function weeklyPhrase( pattern, count ) {
-	const days = listOf( ( pattern.weekdays ?? [] ).map( weekdayName ) );
+	const days = listOf( ( pattern.weekdays ?? [] ).map( onWeekday ) );
 
 	if ( ! days && 1 === count ) {
 		return __( 'Every week', 'gatherpress' );
@@ -358,12 +405,12 @@ export function weeklyPhrase( pattern, count ) {
 	}
 
 	if ( 1 === count ) {
-		/* translators: %s: A list of weekday names. */
+		/* translators: %s: Weekdays, each in its form after "on", with any preposition it needs. */
 		return sprintf( __( 'Every week on %s', 'gatherpress' ), days );
 	}
 
 	return sprintf(
-		/* translators: 1: A number of weeks. 2: A list of weekday names. */
+		/* translators: 1: A number of weeks. 2: Weekdays, each in its form after "on". */
 		_n( 'Every %1$d week on %2$s', 'Every %1$d weeks on %2$s', count, 'gatherpress' ),
 		count,
 		days,
@@ -382,17 +429,17 @@ export function weeklyPhrase( pattern, count ) {
  */
 export function monthlyPhrase( pattern, count ) {
 	const ordinal = pattern.ordinal_weekday;
-	const place = Array.isArray( ordinal ) ? ordinalWeekday( ordinal[ 0 ], ordinal[ 1 ] ) : '';
+	const place = Array.isArray( ordinal ) ? onOrdinalWeekday( ordinal[ 0 ], ordinal[ 1 ] ) : '';
 
 	if ( place && 1 === count ) {
-		/* translators: %s: A weekday's place in the month, such as "second Friday". */
-		return sprintf( __( 'Every month on the %s', 'gatherpress' ), place );
+		/* translators: %s: A weekday in the month, such as "the second Friday", in its form after "on". */
+		return sprintf( __( 'Every month on %s', 'gatherpress' ), place );
 	}
 
 	if ( place ) {
 		return sprintf(
-			/* translators: 1: A number of months. 2: A weekday's place in the month, such as "second Friday". */
-			_n( 'Every %1$d month on the %2$s', 'Every %1$d months on the %2$s', count, 'gatherpress' ),
+			/* translators: 1: A number of months. 2: A weekday in the month, in its form after "on". */
+			_n( 'Every %1$d month on %2$s', 'Every %1$d months on %2$s', count, 'gatherpress' ),
 			count,
 			place,
 		);
@@ -467,7 +514,7 @@ export function listOf( names ) {
 		names.slice( 1, -1 ).reduce(
 			( list, name ) =>
 				sprintf(
-					/* translators: 1: The items so far. 2: The next item. A pattern, so a language can join with "、" and no space. */
+					/* translators: 1: The items so far. 2: The next item. A language can join them with "、". */
 					_x( '%1$s, %2$s', 'list of items', 'gatherpress' ),
 					list,
 					name,
