@@ -1102,10 +1102,9 @@ class Test_Rsvp extends Base {
 
 		( new Rsvp( $post_id ) )->initialize_enabled();
 
-		// Disabled mode writes no meta.
-		$this->assertSame(
-			'',
-			get_post_meta( $post_id, 'gatherpress_enable_rsvp', true ),
+		// Disabled mode writes no meta. Its registered default would hide that from get_post_meta().
+		$this->assertFalse(
+			metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ),
 			'Meta should not be written when mode is disabled.'
 		);
 
