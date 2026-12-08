@@ -3,8 +3,9 @@
  * Geodata standard (`geo_*`) logic for venues and events. Venues derive
  * geo_* from their own fields on save; events refresh lazily from their
  * venue on view, since a venue can have ~1,000 linked events, and only
- * recheck whether their location is public on save. The venue and event
- * `Meta` classes own the hookups.
+ * recheck whether their location is public on save. A past event takes its
+ * venue's location only once. The venue and event `Meta` classes own the
+ * hookups.
  *
  * @package GatherPress\Core
  * @since 0.36.0
@@ -201,7 +202,7 @@ final class Geo_Sync {
 		self::write( $post_id, self::build_values( $information, $is_public ) );
 
 		// A venue that isn't public takes back the location its events copied,
-		// past ones included, since maybe_refresh() never reaches those, and
+		// past ones included, since maybe_refresh() never clears those, and
 		// gives it back once it is public again.
 		if ( $is_public ) {
 			$this->restore_event_copies( $post );
@@ -308,8 +309,8 @@ final class Geo_Sync {
 	/**
 	 * Marks a saved event's location public or not, past events included.
 	 *
-	 * An event that already happened is never refreshed by maybe_refresh(),
-	 * so this is what catches one that gets a password or is unpublished.
+	 * The sync on view leaves alone a past event that has a location, so this
+	 * is what catches one that gets a password or is unpublished.
 	 * Only `geo_public` changes, so a past event keeps the location it copied.
 	 *
 	 * @since 0.36.1
@@ -376,10 +377,13 @@ final class Geo_Sync {
 	}
 
 	/**
-	 * Refreshes one event's geo_* meta from its venue if stale. Skipped
-	 * for events that already happened.
+	 * Refreshes one event's geo_* meta from its venue if stale.
+	 *
+	 * A past event is only filled when it has no location yet, such as an
+	 * imported one, and its venue is public and has coordinates.
 	 *
 	 * @since 0.36.0
+	 * @since TBD A past event without a location gets its venue's once.
 	 *
 	 * @param int $event_id The event post ID.
 	 *
@@ -388,7 +392,15 @@ final class Geo_Sync {
 	 *                                        skipped or already current.
 	 */
 	public function maybe_refresh( int $event_id ): ?array {
-		if ( ( new Event( $event_id ) )->has_event_past() ) {
+		$has_passed = ( new Event( $event_id ) )->has_event_past();
+
+		// A location stored on a past event records where it happened.
+		if (
+			$has_passed
+			&& '' !== get_post_meta( $event_id, 'geo_latitude', true )
+				. get_post_meta( $event_id, 'geo_longitude', true )
+				. get_post_meta( $event_id, 'geo_address', true )
+		) {
 			return null;
 		}
 
@@ -399,6 +411,15 @@ final class Geo_Sync {
 		$information = self::is_public( $venue_post )
 			? ( new Venue( $venue_post->ID ) )->get_information()
 			: array();
+
+		// A past event is filled only once, so wait for coordinates, which
+		// geocoding adds after the venue is saved.
+		if (
+			$has_passed
+			&& ( empty( $information ) || '' === $information['latitude'] || '' === $information['longitude'] )
+		) {
+			return null;
+		}
 
 		$desired = self::build_values( $information, self::is_event_public( get_post( $event_id ), $venue_post ) );
 

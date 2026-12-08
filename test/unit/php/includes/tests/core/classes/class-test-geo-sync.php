@@ -448,15 +448,16 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
-	 * `maybe_refresh()` returns null and writes nothing for an event that
-	 * has already happened — a past event's recorded location isn't
-	 * retroactively updated.
+	 * `maybe_refresh()` gives a past event without a location its venue's
+	 * once, and never updates it after that.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::maybe_refresh
 	 *
 	 * @return void
 	 */
-	public function test_maybe_refresh_skips_past_event(): void {
+	public function test_maybe_refresh_fills_a_past_event_once(): void {
 		$venue = $this->create_linked_venue(
 			'test-past-event-venue',
 			array(
@@ -467,14 +468,100 @@ class Test_Geo_Sync extends Base {
 		);
 		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
 
-		$result = Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+		// Saving the event stores geo_public alone, which is not a location.
+		Geo_Sync::get_instance()->on_event_saved( $event->ID, get_post( $event->ID ) );
+		Geo_Sync::get_instance()->maybe_refresh( $event->ID );
 
-		$this->assertNull( $result, 'Failed to assert a past event is skipped.' );
 		$this->assertSame(
-			'',
+			'40.7128',
 			get_post_meta( $event->ID, 'geo_latitude', true ),
-			'Failed to assert no meta was written for a past event.'
+			'Failed to assert a past event without a location got one.'
 		);
+		$this->assertSame( '-74.006', get_post_meta( $event->ID, 'geo_longitude', true ) );
+
+		update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );
+
+		$this->assertNull(
+			Geo_Sync::get_instance()->maybe_refresh( $event->ID ),
+			'Failed to assert a past event with a location is skipped.'
+		);
+		$this->assertSame( '40.7128', get_post_meta( $event->ID, 'geo_latitude', true ) );
+	}
+
+	/**
+	 * `maybe_refresh()` never rewrites a location a past event already has,
+	 * even a partial one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_keeps_a_past_events_partial_location(): void {
+		$venue = $this->create_linked_venue(
+			'test-past-partial-venue',
+			array(
+				'latitude'  => '40.7128',
+				'longitude' => '-74.006',
+				'address'   => '123 Main St, New York, NY',
+			)
+		);
+		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
+
+		update_post_meta( $event->ID, 'geo_address', 'Old Hall' );
+
+		$this->assertNull( Geo_Sync::get_instance()->maybe_refresh( $event->ID ) );
+		$this->assertSame( 'Old Hall', get_post_meta( $event->ID, 'geo_address', true ) );
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_latitude', true ) );
+	}
+
+	/**
+	 * `maybe_refresh()` writes nothing to a past event until its venue is
+	 * public and has coordinates, so it can still be filled later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_waits_for_a_past_events_venue(): void {
+		$information = array(
+			'latitude'  => '40.7128',
+			'longitude' => '-74.006',
+			'address'   => '123 Main St, New York, NY',
+		);
+		$cases       = array(
+			'draft'              => array( $information, 'draft', '' ),
+			'private'            => array( $information, 'private', '' ),
+			'password protected' => array( $information, 'publish', 'secret' ),
+			'no latitude'        => array( array_merge( $information, array( 'latitude' => '' ) ), 'publish', '' ),
+			'no longitude'       => array( array_merge( $information, array( 'longitude' => '' ) ), 'publish', '' ),
+		);
+
+		foreach ( $cases as $label => list( $meta, $status, $password ) ) {
+			$venue = $this->create_linked_venue( sanitize_title( 'past-wait-' . $label ), $meta, $status );
+
+			// Set before the event exists, so saving the venue has no copies to clear.
+			if ( '' !== $password ) {
+				wp_update_post(
+					array(
+						'ID'            => $venue['post']->ID,
+						'post_password' => $password,
+					)
+				);
+			}
+
+			$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
+
+			$this->assertNull(
+				Geo_Sync::get_instance()->maybe_refresh( $event->ID ),
+				sprintf( 'Failed to assert nothing is written: %s venue.', $label )
+			);
+			$this->assertFalse( metadata_exists( 'post', $event->ID, 'geo_latitude' ), $label );
+			$this->assertFalse( metadata_exists( 'post', $event->ID, 'geo_address' ), $label );
+		}
 	}
 
 	/**
