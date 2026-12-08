@@ -822,12 +822,18 @@ class Test_Reminder extends Base {
 			$date->recurrence_id,
 			(array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true )
 		);
+		$queued   = static fn(): bool => array() !== array_filter(
+			(array) _get_cron_array(),
+			static fn( mixed $hooks ): bool => is_array( $hooks ) && ! empty( $hooks[ Mailer::JOB_HOOK ] )
+		);
 
 		( new Rsvp( $post_id, $date->recurrence_id ) )->save( 'guest@example.test', 'attending', 0, 0 );
 
 		Settings::get_instance()->set( 'rsvp_mode', 'disabled' );
 		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+
+		$this->assertFalse( $queued(), 'RSVPs off: no job.' );
 		$this->run_mail_jobs();
 
 		$this->assertFalse( $recorded(), 'RSVPs off.' );
@@ -843,12 +849,16 @@ class Test_Reminder extends Base {
 		);
 
 		Reminder::get_instance()->queue_date_reminder( $post_id, $canceled );
+
+		$this->assertFalse( $queued(), 'The date canceled: no job.' );
 		$this->run_mail_jobs();
 
 		$this->assertFalse( $recorded(), 'The date canceled.' );
 
 		( new Status( $post_id ) )->set( 'canceled' );
 		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertFalse( $queued(), 'The event canceled: no job.' );
 		$this->run_mail_jobs();
 
 		$this->assertFalse( $recorded(), 'The event canceled.' );
