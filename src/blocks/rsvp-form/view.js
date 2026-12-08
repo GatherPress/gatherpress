@@ -227,9 +227,10 @@ const { state } = store( 'gatherpress', {
 			const element = getElement();
 			const form = element.ref;
 			const context = getContext();
+			const stateKey = postKey( context );
 
 			// Initialize post context.
-			initPostContext( state, postKey( context ) );
+			initPostContext( state, stateKey );
 
 			// Reset submission state.
 			state.rsvpForm.isSubmitting = false;

@@ -100,7 +100,9 @@ final class Event_Cli extends WP_CLI {
 		$guests    = ! empty( $assoc_args['guests'] ) ? (int) $assoc_args['guests'] : 0;
 		$anonymous = ! empty( $assoc_args['anonymous'] ) ? (int) $assoc_args['anonymous'] : 0;
 		$status    = ! empty( $assoc_args['status'] ) ? (string) $assoc_args['status'] : 'attending';
-		$date      = ! empty( $assoc_args['date'] ) ? (string) $assoc_args['date'] : null;
+
+		// Any value given is checked, even one PHP reads as empty, such as "0".
+		$date = isset( $assoc_args['date'] ) ? (string) $assoc_args['date'] : null;
 
 		// The error message names this support, so gate on it rather than on event dates.
 		if ( ! post_type_supports( (string) get_post_type( $event_id ), Rsvp::SUPPORT ) ) {
@@ -131,6 +133,20 @@ final class Event_Cli extends WP_CLI {
 		}
 
 		$response = ( new Rsvp( $event_id, $date ) )->save( $user_id, $status, $anonymous, $guests );
+
+		// A save that didn't happen, such as a date link that couldn't be written, comes back without its event.
+		if ( empty( $response['post_id'] ) ) {
+			self::error(
+				sprintf(
+					/* translators: %1$d: event ID, %2$d: user ID. */
+					__( 'The RSVP for Event ID "%1$d" could not be saved for User ID "%2$d".', 'gatherpress' ),
+					$event_id,
+					$user_id
+				)
+			);
+
+			return; // @phpstan-ignore deadCode.unreachable
+		}
 
 		self::success(
 			sprintf(

@@ -70,6 +70,7 @@ final class Options extends Base {
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		delete_option( Occurrence_Index::LOCK_OPTION );
 		delete_option( Occurrence_Index::STALE_OPTION );
+		delete_option( Occurrence_Index::BUILD_OPTION );
 	}
 
 	/**

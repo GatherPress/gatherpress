@@ -400,20 +400,45 @@ final class Rsvp {
 	 * the `gatherpress_enable_anonymous_rsvp` meta and reject the request
 	 * before calling this.
 	 *
+	 * An RSVP to a date of a repeating event first waits out any schedule
+	 * change, taking the schedule's lock before the RSVP lock, the order of
+	 * every path that takes both, and then takes its date as the change left
+	 * it. So a change can't move the date between the RSVP's check and its save.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Waits out a schedule change for a date of a repeating event, and follows its date.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
 	 * @return State|null
 	 */
 	public function process( Intent $intent ): State|null {
+		$post_id = $this->post->ID ?? 0;
+
 		// If no valid event or RSVP is disabled for this event return empty default response.
-		if ( 1 > ( $this->post->ID ?? 0 ) || ! $this->is_enabled() ) {
+		if ( 1 > $post_id || ! $this->is_enabled() ) {
 			return null;
 		}
 
 		// The count the business rules read must not change before the save.
-		return $this->lock->run( fn(): ?State => $this->process_locked( $intent ) );
+		if ( null === $this->recurrence_id ) {
+			return $this->lock->run( fn(): ?State => $this->process_locked( $intent ) );
+		}
+
+		$state = ( new Lock( $post_id, 'rules' ) )->run(
+			function () use ( $intent, $post_id ): ?State {
+				// Read from the database, not this request's meta cache, which can predate a change.
+				wp_cache_delete( $post_id, 'post_meta' );
+
+				// A fresh one, since this one's date check may predate the lock.
+				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
+				$rsvp = new self( $post_id, $date );
+
+				return $rsvp->lock->run( fn(): ?State => $rsvp->process_locked( $intent ) );
+			}
+		);
+
+		return $state instanceof State ? $state : null;
 	}
 
 	/**
@@ -813,6 +838,9 @@ final class Rsvp {
 		// An unresolved event has no cache key of its own, so it computes fresh too.
 		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_date();
 
+		// Read before the RSVPs, so a value built while they change isn't kept.
+		$generation = $can_use_cache ? Cache::generation( $post_id ) : '';
+
 		if ( $can_use_cache ) {
 			$cached = Cache::get( $post_id, (string) $this->recurrence_id );
 
@@ -871,7 +899,7 @@ final class Rsvp {
 		}
 
 		if ( $can_use_cache ) {
-			Cache::set( $post_id, $retval, (string) $this->recurrence_id );
+			Cache::set( $post_id, $retval, (string) $this->recurrence_id, $generation );
 		}
 
 		return $retval;

@@ -132,7 +132,26 @@ final class Email {
 	 * @return array{subject: string, body: string, headers: array<int, string>} The email.
 	 */
 	private function compose_confirmation_email( array $recipient, array $payload ): array {
-		$token = ( new Token( (int) ( $payload['comment_id'] ?? 0 ) ) )->generate_token();
+		$comment_id = (int) ( $payload['comment_id'] ?? 0 );
+
+		// With the RSVP's own date, for a repeating event.
+		return Occurrence_Link::get_instance()->with_date_of(
+			$comment_id,
+			fn(): array => $this->confirmation_email( $comment_id )
+		);
+	}
+
+	/**
+	 * A confirmation email for an RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return array{subject: string, body: string, headers: array<int, string>} The email.
+	 */
+	private function confirmation_email( int $comment_id ): array {
+		$token = ( new Token( $comment_id ) )->generate_token();
 		$post  = $token->get_post();
 		$title = $post ? get_the_title( $post ) : __( 'this event', 'gatherpress' );
 

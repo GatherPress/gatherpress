@@ -12,6 +12,7 @@ namespace GatherPress\Core\Calendar;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use WP_Post;
 
 /**
@@ -98,15 +99,14 @@ final class Post_Dates {
 	 */
 	public function __construct( public readonly int $post_id, public readonly ?array $occurrence = null ) {
 		$event     = $post_id > 0 ? new Event( $post_id ) : null;
-		$datetimes = $occurrence ?? ( $event ? $event->get_datetime() : array() );
+		$datetimes = $occurrence ?? ( $event ? $event->get_saved_datetime() : array() );
 		$start     = $datetimes['datetime_start'] ?? '';
 		$end       = $datetimes['datetime_end'] ?? '';
 
-		$this->is_event = '' !== $start;
-		// A date's key has no time when it is all day.
+		$this->is_event   = '' !== $start;
 		$this->is_all_day = null === $occurrence
-			? $event && $event->is_all_day()
-			: 8 === strlen( $occurrence['recurrence_id'] ?? '' );
+			? $event && get_post_meta( $post_id, 'gatherpress_is_all_day', true )
+			: Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ?? '' );
 
 		if ( ! $this->is_event ) {
 			$post  = get_post( $post_id );
@@ -114,7 +114,7 @@ final class Post_Dates {
 			$end   = '';
 		}
 
-		// Event::get_datetime() and post_date hold only valid datetimes.
+		// Event::get_saved_datetime() and post_date hold only valid datetimes.
 		$start_ts = (int) strtotime( $start );
 		$end_ts   = '' !== $end ? (int) strtotime( $end ) : 0;
 		$end_ts   = $end_ts > $start_ts ? $end_ts : $start_ts + HOUR_IN_SECONDS;

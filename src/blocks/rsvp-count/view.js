@@ -28,9 +28,9 @@ const { state } = store( 'gatherpress', {
 				return;
 			}
 
-			const key = postKey( context );
+			const stateKey = postKey( context );
 
-			initPostContext( state, key );
+			initPostContext( state, stateKey );
 
 			const counts = element.ref.dataset.counts
 				? JSON.parse( element.ref.dataset.counts )
@@ -40,8 +40,8 @@ const { state } = store( 'gatherpress', {
 			delete element.ref.dataset.counts;
 
 			if ( counts ) {
-				state.posts[ key ] = {
-					...state.posts[ key ],
+				state.posts[ stateKey ] = {
+					...state.posts[ stateKey ],
 					eventResponses: {
 						attending: counts?.attending || 0,
 						waitingList: counts?.waiting_list || 0,
@@ -65,10 +65,10 @@ const { state } = store( 'gatherpress', {
 				return;
 			}
 
-			const key = postKey( context );
+			const stateKey = postKey( context );
 
 			// Access eventResponses to set up reactive dependency.
-			const eventResponses = state.posts?.[ key ]?.eventResponses;
+			const eventResponses = state.posts?.[ stateKey ]?.eventResponses;
 
 			if ( ! eventResponses ) {
 				return;

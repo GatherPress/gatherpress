@@ -323,6 +323,53 @@ final class Date_Query {
 	}
 
 	/**
+	 * A condition that an event, or any of its dates, overlaps a window.
+	 *
+	 * The joined events table holds an event's dates, or, in a list of each
+	 * date, the date index under the events table's name. A list of each
+	 * event once, such as the admin's, has only a series' first date there,
+	 * so it asks the date index whether any of the event's dates overlaps.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $start_column `datetime_start` or `datetime_start_gmt`.
+	 * @param string $opens        Where the window opens, or '' for no bound.
+	 * @param string $closes       Where the window closes, or '' for no bound.
+	 * @param bool   $any_date     Whether to match an event by any of its dates in the index.
+	 *
+	 * @return string The condition, starting with ` AND`, or '' with no bound.
+	 */
+	public static function overlap_sql( string $start_column, string $opens, string $closes, bool $any_date ): string {
+		global $wpdb;
+
+		$table      = $any_date ? Occurrence_Index::ALIAS : Event::table();
+		$end_column = str_replace( 'datetime_start', 'datetime_end', $start_column );
+		$condition  = '';
+
+		if ( '' !== $closes ) {
+			$condition .= $wpdb->prepare( ' AND %i.%i <= %s', $table, $start_column, $closes );
+		}
+
+		if ( '' !== $opens ) {
+			$condition .= $wpdb->prepare( ' AND %i.%i >= %s', $table, $end_column, $opens );
+		}
+
+		if ( ! $any_date || '' === $condition ) {
+			return $condition;
+		}
+
+		$dates = $wpdb->prepare(
+			'SELECT 1 FROM %i AS %i WHERE %i.post_id = %i.ID',
+			Occurrence_Index::table(),
+			Occurrence_Index::ALIAS,
+			Occurrence_Index::ALIAS,
+			$wpdb->posts
+		);
+
+		return ' AND EXISTS ( ' . $dates . $condition . ' )';
+	}
+
+	/**
 	 * Render a datetime as a string the events table can be compared against.
 	 *
 	 * The local columns hold each event's own wall clock with no zone attached,

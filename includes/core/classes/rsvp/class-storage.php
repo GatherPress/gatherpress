@@ -94,6 +94,7 @@ final class Storage {
 	 * Get a single RSVP response.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Reads the RSVP for this date of a repeating event.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
 	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
@@ -128,6 +129,7 @@ final class Storage {
 	 * A `no_status` intent deletes the stored comment instead of saving it.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Links the RSVP to this date of a repeating event.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.
 	 * @param int|null $comment_id ID of an existing RSVP comment to update.
@@ -233,6 +235,7 @@ final class Storage {
 	 * Get all RSVP responses for the post, or for its date.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Reads only this date's RSVPs of a repeating event.
 	 *
 	 * @return State[] The hydrated RSVP states.
 	 */

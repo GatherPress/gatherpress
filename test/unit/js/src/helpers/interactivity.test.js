@@ -112,6 +112,33 @@ describe( 'sendRsvpApiRequest', () => {
 		delete global.fetch;
 	} );
 
+	it( 'keeps each date of a series apart', async () => {
+		rsvpPayload = {
+			success: true,
+			status: 'attending',
+			guests: 0,
+			anonymous: false,
+			online_link: '',
+			responses: {
+				attending: { count: 4 },
+				waiting_list: { count: 0 },
+				not_attending: { count: 0 },
+			},
+		};
+		state.posts[ '123:20990112T190000' ] = { eventResponses: { attending: 9 } };
+
+		await sendRsvpApiRequest(
+			123,
+			{ status: 'attending', recurrenceId: '20990105T190000' },
+			state,
+		);
+
+		expect( state.posts[ '123:20990105T190000' ].eventResponses.attending ).toBe( 4 );
+		expect( state.posts[ '123:20990105T190000' ].currentUser.status ).toBe( 'attending' );
+		expect( state.posts[ '123:20990112T190000' ].eventResponses.attending ).toBe( 9 );
+		expect( state.posts[ 123 ] ).toEqual( {} );
+	} );
+
 	it( 'reads counts from a well-formed responses object', async () => {
 		rsvpPayload = {
 			success: true,
@@ -162,19 +189,6 @@ describe( 'sendRsvpApiRequest', () => {
 		expect( first.save_page ).not.toBe( '' );
 		expect( second.save_page ).toBe( first.save_page );
 		expect( second.save_order ).toBe( first.save_order + 1 );
-	} );
-
-	it( 'keeps a repeating event\'s response under its date\'s key', async () => {
-		rsvpPayload = { success: true, status: 'attending', guests: 0, anonymous: false };
-
-		await sendRsvpApiRequest(
-			123,
-			{ status: 'attending', guests: 0, anonymous: false, recurrenceId: '20990112T190000' },
-			state,
-		);
-
-		expect( state.posts[ '123:20990112T190000' ].currentUser.status ).toBe( 'attending' );
-		expect( state.posts[ 123 ] ).toEqual( {} );
 	} );
 
 	it( 'sends the date of a repeating event, and leaves it out otherwise', async () => {
@@ -735,9 +749,10 @@ describe( 'manageFocusTrap', () => {
 
 describe( 'postKey', () => {
 	it( 'is the post ID, with the date for a repeating event', () => {
-		expect( postKey( { postId: 7 } ) ).toBe( 7 );
-		expect( postKey( { postId: 7, recurrenceId: '20990112T190000' } ) ).toBe( '7:20990112T190000' );
-		expect( postKey( {} ) ).toBe( 0 );
-		expect( postKey( undefined ) ).toBe( 0 );
+		expect( postKey( { postId: 123 } ) ).toBe( 123 );
+		expect( postKey( { postId: 123, recurrenceId: '20990105T190000' } ) ).toBe( '123:20990105T190000' );
+		expect( postKey( { recurrenceId: '20990105T190000' } ) ).toBe( 0 );
+		expect( postKey() ).toBe( 0 );
+		expect( postKey( null ) ).toBe( 0 );
 	} );
 } );

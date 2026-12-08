@@ -1,6 +1,6 @@
 name: PR Coverage Comment
 
-# Privileged companion to the `PR Coverage Check` workflow.
+# Privileged companion to the coverage check in the `Tests` workflow.
 #
 # Triggered when the upstream coverage run finishes (success or failure),
 # downloads its artifact, and posts the coverage PR comment. Because this runs
@@ -10,7 +10,7 @@ name: PR Coverage Comment
 
 on:
   workflow_run:
-    workflows: ['PR Coverage Check']
+    workflows: ['Tests']
     types: [completed]
 
 permissions:
@@ -25,7 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
 
+      # A run without the coverage check, such as one for a PR into main, has no artifact and posts nothing.
       - name: Download coverage artifact from upstream workflow
+        id: download
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: pr-coverage-results
@@ -39,6 +42,7 @@ jobs:
 
       - name: Read PR metadata from artifact
         id: meta
+        if: steps.download.outcome == 'success'
         run: |
           echo "pr_number=$(cat "$RUNNER_TEMP/artifact/pr-number.txt")" >> "$GITHUB_OUTPUT"
           echo "php_status=$(cat "$RUNNER_TEMP/artifact/php-status.txt")" >> "$GITHUB_OUTPUT"
@@ -48,11 +52,13 @@ jobs:
       # github-script step below can require .github/scripts/pr-coverage-comment
       # from the merged base, never from the PR.
       - name: Checkout base repo
+        if: steps.download.outcome == 'success'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Post coverage comment
+        if: steps.download.outcome == 'success'
         uses: actions/github-script@v7
         env:
           PR_NUMBER: ${{ steps.meta.outputs.pr_number }}
