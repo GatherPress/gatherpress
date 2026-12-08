@@ -1,4 +1,4 @@
 Significance: patch
-Type: fixed
+Type: changed
+Comment: Tests for per-date RSVP state on the front end. The code shipped with RSVPs per date (#2722), whose entry covers it.
 
-Two dates of one repeating event on a page, such as in a Query Loop, keep their RSVP status, counts and guest counts apart.
