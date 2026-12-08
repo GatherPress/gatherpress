@@ -394,6 +394,42 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
+	 * Carrying dates leaves the rows alone without the table, or for a post type without event dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_carry_skips(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$rsvp     = $this->rsvp( $series );
+		$map      = array( '20990112T190000' => '20990112T200000' );
+
+		$instance->link( $rsvp, $series, '20990112T190000' );
+
+		// Without the table.
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$instance->carry( $series, $map, null );
+		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
+
+		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without the table.' );
+
+		// For a post type without event dates.
+		remove_post_type_support( Event::POST_TYPE, Event::SUPPORT );
+		$instance->carry( $series, $map, null );
+		add_post_type_support( Event::POST_TYPE, Event::SUPPORT );
+
+		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without event dates.' );
+
+		$instance->carry( $series, $map, null );
+
+		$this->assertSame( '20990112T200000', $instance->date_of( $rsvp ), 'Moved otherwise.' );
+	}
+
+	/**
 	 * A query on one date finds its RSVPs, and the first date also the unlinked ones.
 	 *
 	 * @since TBD
