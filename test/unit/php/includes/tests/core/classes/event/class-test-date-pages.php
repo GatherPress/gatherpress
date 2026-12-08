@@ -809,17 +809,6 @@ class Test_Date_Pages extends Base {
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Back to the page's.
 		$GLOBALS['post'] = $post;
 
-		// A redirect from a removed date lands here, so the notice doesn't call the date shown the next one.
-		update_option( 'date_format', 'F j, Y' );
-		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261208T190000' ) );
-		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
-
-		$this->assertStringContainsString(
-			'December 8, 2026 is no longer on the schedule.</p>',
-			$instance->add_notice( '' )
-		);
-		remove_all_filters( 'gatherpress_pre_get_http_input' );
-
 		// A series whose dates have all ended shows its last, and its plain URL stays indexed.
 		$ended = $this->series( '2026-12-04' );
 		$given = array( 'max-image-preview' => 'large' );
@@ -829,6 +818,18 @@ class Test_Date_Pages extends Base {
 
 		$this->assertSame( '20261204T190000', Current_Occurrence::from_post( get_queried_object() )['recurrence_id'] );
 		$this->assertSame( $given, $instance->robots( $given ) );
+
+		// A removed date after its last redirects here, and the notice doesn't call the earlier date the next.
+		update_option( 'date_format', 'F j, Y' );
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261207T190000' ) );
+		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
+		setup_postdata( get_queried_object() );
+
+		$this->assertStringContainsString(
+			'December 7, 2026 is no longer on the schedule.</p>',
+			$instance->add_notice( '' )
+		);
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
 
 		// An event without rules shows its own date, as before.
 		$one_off = $this->factory()->post->create(

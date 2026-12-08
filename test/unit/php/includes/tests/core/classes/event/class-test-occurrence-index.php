@@ -697,6 +697,16 @@ class Test_Occurrence_Index extends Base {
 
 		$this->assertTrue( $index->is_ready(), 'The last batch publishes the index.' );
 		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ) );
+
+		// Exactly a batch of series is ready in the request, with no empty batch left to cron.
+		$index->delete( end( $post_ids ) );
+		wp_delete_post( end( $post_ids ), true );
+		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->maybe_install();
+
+		$this->assertTrue( $index->is_ready(), 'A full last batch.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ) );
 	}
 
 	/**

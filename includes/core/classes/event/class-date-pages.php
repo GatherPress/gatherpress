@@ -370,8 +370,9 @@ final class Date_Pages {
 		$this->noticed = true;
 		$format        = (string) get_option( 'date_format' );
 		$date          = wp_date( $format, $day->getTimestamp(), new DateTimeZone( 'UTC' ) );
-		// The plain URL shows the next date, which may come before the removed one.
-		$message = Current_Occurrence::get_instance()->get( $post_id ) && ! $this->is_plain_page( $post_id )
+		$shown         = Current_Occurrence::get_instance()->get( $post_id );
+		// Only a date after the removed one is its next. The plain URL can show an earlier one, a series' last.
+		$message = $shown && substr( $shown['datetime_start'], 0, 10 ) > $day->format( 'Y-m-d' )
 			/* translators: %s: A date. */
 			? __( '%s is no longer on the schedule. This is the next date.', 'gatherpress' )
 			/* translators: %s: A date. */

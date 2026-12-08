@@ -297,7 +297,8 @@ final class Occurrence_Index {
 	/**
 	 * Expand the next batch of events with rules, and publish the index after the last.
 	 *
-	 * Hooked to `BUILD_ACTION`. Each batch schedules the next. A batch whose
+	 * Hooked to `BUILD_ACTION`, and run in the request that starts a build.
+	 * Each batch schedules the next while more remain. A batch whose
 	 * writes fail, or that finds the index went stale, ends the build and
 	 * keeps the lock, so the next build waits out `LOCK_TIMEOUT`.
 	 *
@@ -320,7 +321,9 @@ final class Occurrence_Index {
 		$this->building = true;
 
 		try {
-			$batch   = $this->repeating( (int) $after, false );
+			// One past the batch, so a full last batch publishes the index rather than leaving an empty one to cron.
+			$found   = $this->repeating( (int) $after, false, self::BATCH_SIZE + 1 );
+			$batch   = null === $found ? null : array_slice( $found, 0, self::BATCH_SIZE );
 			$written = null !== $batch && $this->rebuild_all( $batch ) && ! $this->went_stale();
 
 			// A batch that ran past the timeout leaves the build to the request that took its lock over.
@@ -335,7 +338,7 @@ final class Occurrence_Index {
 				return;
 			}
 
-			$more = self::BATCH_SIZE === count( $batch );
+			$more = null !== $found && count( $found ) > self::BATCH_SIZE;
 
 			if ( $more ) {
 				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
@@ -632,10 +635,11 @@ final class Occurrence_Index {
 	 *
 	 * @param int  $after          List events after this post ID.
 	 * @param bool $published_only Whether to list only published and private events.
+	 * @param int  $limit          How many to list.
 	 *
-	 * @return int[]|null Up to `BATCH_SIZE` post IDs, in order, or null if the query failed.
+	 * @return int[]|null Up to `$limit` post IDs, in order, or null if the query failed.
 	 */
-	protected function repeating( int $after, bool $published_only ): ?array {
+	protected function repeating( int $after, bool $published_only, int $limit = self::BATCH_SIZE ): ?array {
 		global $wpdb;
 
 		$statuses = '';
@@ -661,7 +665,7 @@ final class Occurrence_Index {
 				$after,
 				$wpdb->postmeta,
 				Rules::META_KEY,
-				self::BATCH_SIZE
+				$limit
 			)
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
