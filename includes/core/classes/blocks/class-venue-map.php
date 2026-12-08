@@ -74,6 +74,20 @@ final class Venue_Map {
 			);
 		}
 
+		// The label names the pin for screen readers, so it says when the pin holds more events.
+		foreach ( $markers as $key => $marker ) {
+			$more = count( $marker['events'] ) - 1;
+
+			if ( $more ) {
+				$markers[ $key ]['label'] = sprintf(
+					/* translators: 1: title of an event, 2: number of other events at the same location. */
+					_n( '%1$s and %2$s more event', '%1$s and %2$s more events', $more, 'gatherpress' ),
+					$marker['label'],
+					number_format_i18n( $more )
+				);
+			}
+		}
+
 		return array_values( $markers );
 	}
 

@@ -120,6 +120,7 @@ class Test_Venue_Map extends Base {
 		$this->assertCount( 1, $markers );
 		$this->assertSame( 52.5, $markers[0]['latitude'] );
 		$this->assertEqualsCanonicalizing( array( 'One', 'Two' ), wp_list_pluck( $markers[0]['events'], 'title' ) );
+		$this->assertSame( $markers[0]['events'][0]['title'] . ' and 1 more event', $markers[0]['label'] );
 	}
 
 	/**
