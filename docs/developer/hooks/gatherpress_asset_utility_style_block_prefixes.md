@@ -27,7 +27,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-assets.php:342](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-assets.php#L342)
+- [includes/core/classes/class-assets.php:358](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-assets.php#L358)
 ```php
 apply_filters( 'gatherpress_asset_utility_style_block_prefixes', array() )
 ```
