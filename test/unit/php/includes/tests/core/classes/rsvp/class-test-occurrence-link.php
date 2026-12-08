@@ -159,7 +159,7 @@ class Test_Occurrence_Link extends Base {
 					'callback' => array( $instance, 'unlink' ),
 				),
 				array(
-					'type'     => 'action',
+					'type'     => 'filter',
 					'name'     => 'gatherpress_event_dates_carried',
 					'priority' => 10,
 					'callback' => array( $instance, 'carry' ),
@@ -412,19 +412,19 @@ class Test_Occurrence_Link extends Base {
 
 		// Without the table.
 		delete_option( Occurrence_Link::SCHEMA_OPTION );
-		$instance->carry( $series, $map, null );
+		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
 		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
 
 		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without the table.' );
 
 		// For a post type without event dates.
 		remove_post_type_support( Event::POST_TYPE, Event::SUPPORT );
-		$instance->carry( $series, $map, null );
+		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
 		add_post_type_support( Event::POST_TYPE, Event::SUPPORT );
 
 		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without event dates.' );
 
-		$instance->carry( $series, $map, null );
+		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
 
 		$this->assertSame( '20990112T200000', $instance->date_of( $rsvp ), 'Moved otherwise.' );
 	}

@@ -428,7 +428,13 @@ final class Rules {
 			);
 		}
 
-		return is_wp_error( $rows ) ? $rows : $this->written( $previous, null, $this->write( $rows ) );
+		if ( is_wp_error( $rows ) ) {
+			return $rows;
+		}
+
+		return $this->in_transaction(
+			fn(): bool|WP_Error => $this->written( $previous, null, $this->write( $rows ) )
+		);
 	}
 
 	/**
@@ -480,13 +486,19 @@ final class Rules {
 			);
 		}
 
-		$merged = is_wp_error( $kept ) ? $kept : array_merge( $kept, $rows );
+		if ( is_wp_error( $kept ) ) {
+			return $kept;
+		}
 
-		return is_wp_error( $merged ) ? $merged : $this->written( $previous, $from, $this->write( $merged ) );
+		$merged = array_merge( $kept, $rows );
+
+		return $this->in_transaction(
+			fn(): bool|WP_Error => $this->written( $previous, $from, $this->write( $merged ) )
+		);
 	}
 
 	/**
-	 * Announce a schedule that was written, so what's bound to its dates can follow them.
+	 * Let what's bound to a written schedule's dates follow them, as part of the write.
 	 *
 	 * @since TBD
 	 *
@@ -494,27 +506,99 @@ final class Rules {
 	 * @param DateTimeImmutable|null $from     The first date the change applies to, or null for a whole schedule.
 	 * @param bool|WP_Error          $result   The write's result.
 	 *
-	 * @return bool|WP_Error The write's result, unchanged.
+	 * @return bool|WP_Error The write's result, or why what's bound to the dates couldn't follow them.
 	 */
 	protected function written( array $previous, ?DateTimeImmutable $from, bool|WP_Error $result ): bool|WP_Error {
-		if ( true === $result ) {
-			/**
-			 * Fires after an event's repeat rules are written.
-			 *
-			 * @since TBD
-			 *
-			 * @param int         $post_id  The event post ID.
-			 * @param Rule[]      $previous The rules before the write.
-			 * @param string|null $from     The first local date the change applies to, as `Y-m-d`, or null when
-			 *                              the whole schedule was replaced.
-			 */
-			do_action(
-				'gatherpress_event_rules_written',
-				(int) ( $this->event->post->ID ?? 0 ),
-				$previous,
-				$from?->format( Rule::DATE_FORMAT )
-			);
+		if ( true !== $result ) {
+			return $result;
 		}
+
+		/**
+		 * Filters whether what's bound to an event's dates followed a write of its repeat rules.
+		 *
+		 * Runs inside the write's transaction, so anything but true undoes the
+		 * write, the rules and whatever followed them together.
+		 *
+		 * @since TBD
+		 *
+		 * @param true|WP_Error|false $carried  True so far, or why something couldn't follow.
+		 * @param int                 $post_id  The event post ID.
+		 * @param Rule[]              $previous The rules before the write.
+		 * @param string|null         $from     The first local date the change applies to, as `Y-m-d`, or null when
+		 *                                      the whole schedule was replaced.
+		 *
+		 * @return true|WP_Error|false True once everything followed.
+		 */
+		$carried = apply_filters(
+			'gatherpress_event_rules_written',
+			true,
+			(int) ( $this->event->post->ID ?? 0 ),
+			$previous,
+			$from?->format( Rule::DATE_FORMAT )
+		);
+
+		if ( true === $carried || $carried instanceof WP_Error ) {
+			return $carried;
+		}
+
+		return new WP_Error(
+			'gatherpress_rules_not_carried',
+			__(
+				"The schedule couldn't be saved, because its RSVPs couldn't follow their dates. Try again.",
+				'gatherpress'
+			)
+		);
+	}
+
+	/**
+	 * Run a write and what follows it together: kept only if all of it succeeds.
+	 *
+	 * A savepoint undoes the write's rows and everything its listeners wrote.
+	 * A request in autocommit mode gets its own transaction around it; one
+	 * already in a transaction, which turns autocommit off, keeps its own.
+	 * SQLite treats a savepoint outside a transaction as one.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $write The write, returning true once saved.
+	 *
+	 * @return bool|WP_Error The write's result.
+	 */
+	protected function in_transaction( callable $write ): bool|WP_Error {
+		global $wpdb;
+
+		$post_id = (int) ( $this->event->post->ID ?? 0 );
+		$result  = false;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A transaction, not data.
+		$own = '1' === (string) $wpdb->get_var( 'SELECT @@autocommit' );
+
+		if ( $own ) {
+			$wpdb->query( 'START TRANSACTION' );
+		}
+
+		$wpdb->query( 'SAVEPOINT gatherpress_rules' );
+
+		try {
+			$result = $write();
+		} finally {
+			if ( true === $result ) {
+				$wpdb->query( 'RELEASE SAVEPOINT gatherpress_rules' );
+			} else {
+				$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_rules' );
+			}
+
+			if ( $own ) {
+				$wpdb->query( 'COMMIT' );
+			}
+
+			// Caches can hold what was undone.
+			if ( true !== $result ) {
+				clean_post_cache( $post_id );
+				$this->rules = null;
+			}
+		}
+		// phpcs:enable
 
 		return $result;
 	}

@@ -78,7 +78,7 @@ final class Date_Aliases {
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
-		add_action( 'gatherpress_event_rules_written', array( $this, 'carry' ), 10, 3 );
+		add_filter( 'gatherpress_event_rules_written', array( $this, 'carry' ), 10, 4 );
 	}
 
 	/**
@@ -90,13 +90,21 @@ final class Date_Aliases {
 	 *
 	 * @since TBD
 	 *
+	 * Part of the write: anything but true undoes it, so dates and what's
+	 * bound to them never come apart.
+	 *
+	 * @param mixed       $carried  True so far, or why something couldn't follow.
 	 * @param int         $post_id  The event post ID.
 	 * @param Rule[]      $previous The rules before the change.
 	 * @param string|null $from     The first local date the change applies to, or null for a whole schedule.
 	 *
-	 * @return void
+	 * @return mixed True once the dates and what's bound to them followed, or why they couldn't.
 	 */
-	public function carry( int $post_id, array $previous, ?string $from ): void {
+	public function carry( mixed $carried, int $post_id, array $previous, ?string $from ): mixed {
+		if ( true !== $carried ) {
+			return $carried;
+		}
+
 		$utc   = new DateTimeZone( 'UTC' );
 		$start = new DateTimeImmutable( 'now', $utc );
 		$keep  = static fn( Occurrence $occurrence ): bool => $occurrence->start >= $start;
@@ -119,20 +127,33 @@ final class Date_Aliases {
 		$gone  = static fn( Occurrence $date ): bool => null === $dates->find( $date->recurrence_id );
 		$map   = self::pair( $before, $after, $beyond, $gone );
 
-		if ( in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true ) ) {
-			$this->remember( $post_id, $map );
+		$published = in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true );
+
+		if ( $published && ! $this->remember( $post_id, $map ) ) {
+			return false;
 		}
 
 		/**
-		 * Fires after a repeating event's dates are carried over a schedule change.
+		 * Filters whether what's bound to a repeating event's dates followed them over a schedule change.
+		 *
+		 * Part of the schedule's write, so anything but true undoes it.
 		 *
 		 * @since TBD
 		 *
+		 * @param true|WP_Error|false   $carried  True so far, or why something couldn't follow.
 		 * @param int                   $post_id  The event post ID.
 		 * @param array<string, string> $map      Each carried date's old ID to its new one. Empty when none moved.
 		 * @param string|null           $previous The first date's ID before the change.
+		 *
+		 * @return true|WP_Error|false True once everything followed.
 		 */
-		do_action( 'gatherpress_event_dates_carried', $post_id, $map, self::first_id( $previous, $post_id ) );
+		return apply_filters(
+			'gatherpress_event_dates_carried',
+			true,
+			$post_id,
+			$map,
+			self::first_id( $previous, $post_id )
+		);
 	}
 
 	/**
@@ -159,11 +180,11 @@ final class Date_Aliases {
 	 * @param int                   $post_id The event post ID.
 	 * @param array<string, string> $map     Old IDs to new ones.
 	 *
-	 * @return void
+	 * @return bool True once saved, or with nothing to save.
 	 */
-	protected function remember( int $post_id, array $map ): void {
+	protected function remember( int $post_id, array $map ): bool {
 		if ( ! $map ) {
-			return;
+			return true;
 		}
 
 		$aliases = get_post_meta( $post_id, self::META_KEY, true );
@@ -178,7 +199,9 @@ final class Date_Aliases {
 			ARRAY_FILTER_USE_BOTH
 		);
 
-		update_post_meta( $post_id, self::META_KEY, $aliases );
+		// False also when nothing changed, so only a value that didn't stick is a failure.
+		return false !== update_post_meta( $post_id, self::META_KEY, $aliases )
+			|| get_post_meta( $post_id, self::META_KEY, true ) === $aliases;
 	}
 
 	/**

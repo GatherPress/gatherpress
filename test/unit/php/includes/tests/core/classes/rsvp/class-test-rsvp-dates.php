@@ -22,6 +22,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Form;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Setup;
@@ -29,6 +30,7 @@ use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Error;
 use WP_REST_Request;
 use WPDieException;
 
@@ -1308,6 +1310,130 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * A schedule change whose RSVPs can't follow their dates is undone, rules, aliases and links together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rules::in_transaction
+	 * @covers \GatherPress\Core\Event\Rules::written
+	 * @covers \GatherPress\Core\Event\Date_Aliases::carry
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::relink
+	 *
+	 * @return void
+	 */
+	public function test_failed_carry_undoes_the_change(): void {
+		global $wpdb;
+
+		$series = $this->series();
+		$user   = $this->user();
+		$rules  = ( new Event( $series ) )->rules();
+		$before = get_post_meta( $series, Rules::META_KEY, false );
+		$change = static fn(): mixed => ( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$undone = function () use ( $series, $before, $user ): void {
+			wp_cache_delete( $series, 'post_meta' );
+			$this->forget_shown_dates();
+
+			$this->assertSame( $before, get_post_meta( $series, Rules::META_KEY, false ), 'The rules are back.' );
+			$this->assertNull( Date_Aliases::get_instance()->follow( $series, '20990112T190000' ), 'No alias.' );
+			$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T190000' ) )->get( $user )['status'] );
+		};
+
+		( new Rsvp( $series, '20990112T190000' ) )->save( $user, 'attending' );
+
+		// A listener that can't follow.
+		$fail = static fn(): bool => false;
+
+		add_filter( 'gatherpress_event_dates_carried', $fail, 20 );
+		$refused = $change();
+		remove_filter( 'gatherpress_event_dates_carried', $fail, 20 );
+
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+		$undone();
+
+		// A move of the links that fails in the database, in a request with its own transaction.
+		$own        = static fn( string $query ): string => match ( $query ) {
+			'SELECT @@autocommit', 'START TRANSACTION', 'COMMIT' => 'SELECT 1',
+			default => str_contains( $query, 'SET recurrence_id = CASE' ) ? 'NOT SQL' : $query,
+		};
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $own );
+		$failed = $change();
+		remove_filter( 'query', $own );
+		$wpdb->suppress_errors( $suppressed );
+
+		$this->assertSame( 'gatherpress_rules_not_carried', $failed->get_error_code() );
+		$undone();
+
+		// A reason a listener gives is passed on, and a change that follows is kept.
+		$reason = static fn(): WP_Error => new WP_Error( 'busy', 'Busy.' );
+
+		add_filter( 'gatherpress_event_dates_carried', $reason, 20 );
+		$this->assertSame( 'busy', $change()->get_error_code() );
+		remove_filter( 'gatherpress_event_dates_carried', $reason, 20 );
+
+		$this->assertTrue( $change() );
+		$this->forget_shown_dates();
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
+		$this->assertNotSame( $before, $rules->all() );
+	}
+
+	/**
+	 * A dated RSVP waits out a schedule change, then saves to its date as the change left it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::process
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_waits_for_the_schedule(): void {
+		$series = $this->series();
+		$user   = $this->user();
+		$rsvp   = new Rsvp( $series, '20990112T190000' );
+		$held   = null;
+		$watch  = static function () use ( &$held, $series ): void {
+			$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+			$held  = isset( $locks[ ( new Lock( $series, 'rules' ) )->name ] );
+		};
+
+		// The schedule moves the date to 20:00 after the RSVP was started for 19:00.
+		( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		add_action( 'wp_insert_comment', $watch );
+		$saved = $rsvp->save( $user, 'attending' );
+		remove_action( 'wp_insert_comment', $watch );
+		$this->forget_shown_dates();
+
+		$this->assertSame( 'attending', $saved['status'] );
+		$this->assertTrue( $held, "Saved while holding the schedule's lock." );
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
+	}
+
+	/**
 	 * A series that stops repeating drops its rows, so its RSVPs stay the one date's when it repeats again.
 	 *
 	 * @since TBD
@@ -1456,7 +1582,7 @@ class Test_Rsvp_Dates extends Base {
 		// Nothing to do for an event not kept per date.
 		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		$link->carry( $one_off, array( '20990105T190000' => '20990106T190000' ), '20990105T190000' );
+		$link->carry( true, $one_off, array( '20990105T190000' => '20990106T190000' ), '20990105T190000' );
 		$this->assertSame( 0, $this->link_count( $one_off ) );
 	}
 

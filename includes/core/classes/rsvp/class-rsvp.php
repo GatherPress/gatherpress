@@ -400,20 +400,41 @@ final class Rsvp {
 	 * the `gatherpress_enable_anonymous_rsvp` meta and reject the request
 	 * before calling this.
 	 *
+	 * An RSVP to a date of a repeating event first waits out any schedule
+	 * change, taking the schedule's lock before the RSVP lock, as every path
+	 * does, and then takes its date as the change left it. So a change can't
+	 * move the date between the RSVP's check and its save.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Waits out a schedule change for a date of a repeating event, and follows its date.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
 	 * @return State|null
 	 */
 	public function process( Intent $intent ): State|null {
+		$post_id = $this->post->ID ?? 0;
+
 		// If no valid event or RSVP is disabled for this event return empty default response.
-		if ( 1 > ( $this->post->ID ?? 0 ) || ! $this->is_enabled() ) {
+		if ( 1 > $post_id || ! $this->is_enabled() ) {
 			return null;
 		}
 
 		// The count the business rules read must not change before the save.
-		return $this->lock->run( fn(): ?State => $this->process_locked( $intent ) );
+		if ( null === $this->recurrence_id ) {
+			return $this->lock->run( fn(): ?State => $this->process_locked( $intent ) );
+		}
+
+		$state = ( new Lock( $post_id, 'rules' ) )->run(
+			function () use ( $intent, $post_id ): ?State {
+				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
+				$rsvp = $date === $this->recurrence_id ? $this : new self( $post_id, $date );
+
+				return $rsvp->lock->run( fn(): ?State => $rsvp->process_locked( $intent ) );
+			}
+		);
+
+		return $state instanceof State ? $state : null;
 	}
 
 	/**

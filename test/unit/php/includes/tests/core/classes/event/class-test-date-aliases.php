@@ -37,7 +37,7 @@ class Test_Date_Aliases extends Base {
 		$this->assert_hooks(
 			array(
 				array(
-					'type'     => 'action',
+					'type'     => 'filter',
 					'name'     => 'gatherpress_event_rules_written',
 					'priority' => 10,
 					'callback' => array( $instance, 'carry' ),
@@ -64,13 +64,15 @@ class Test_Date_Aliases extends Base {
 	public function test_time_change(): void {
 		$post_id = $this->series();
 		$carried = array();
-		$listen  = static function ( int $id, array $map, ?string $first ) use ( &$carried ): void {
+		$listen  = static function ( mixed $done, int $id, array $map, ?string $first ) use ( &$carried ): mixed {
 			$carried = array( $id, $map, $first );
+
+			return $done;
 		};
 
-		add_action( 'gatherpress_event_dates_carried', $listen, 10, 3 );
+		add_filter( 'gatherpress_event_dates_carried', $listen, 10, 4 );
 		$this->change( $post_id, '2099-01-19', array( 'times' => array( '18:00' ) ) );
-		remove_action( 'gatherpress_event_dates_carried', $listen );
+		remove_filter( 'gatherpress_event_dates_carried', $listen );
 
 		$aliases = Date_Aliases::get_instance();
 

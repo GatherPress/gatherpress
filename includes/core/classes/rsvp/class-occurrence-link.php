@@ -121,7 +121,7 @@ final class Occurrence_Link {
 		add_filter( 'comments_clauses', array( $this, 'scope_clauses' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key' ) );
 		add_action( 'deleted_comment', array( $this, 'unlink' ) );
-		add_action( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
+		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 4 );
 		add_filter( 'gatherpress_event_rules_refusal', array( $this, 'refuse_merging_dates' ), 10, 3 );
 	}
 
@@ -340,43 +340,41 @@ final class Occurrence_Link {
 	 * occurrence, whatever its date and time become. RSVPs without a row are
 	 * the first date's, so when the first date changes they're bound to the
 	 * old one first, and move with it. An event that stopped repeating drops
-	 * its rows, since `refuse_merging_dates()` kept any for a later date.
+	 * its rows, since `refuse_merging_dates()` kept any for a later date. Part
+	 * of the schedule's write, so a failed write here undoes it.
 	 *
 	 * @since TBD
 	 *
+	 * @param mixed                 $carried  True so far, or why something couldn't follow.
 	 * @param int                   $post_id  The event post ID.
 	 * @param array<string, string> $map      Each carried date's old ID to its new one.
 	 * @param string|null           $previous The first date's ID before the change.
 	 *
-	 * @return void
+	 * @return mixed True once the RSVPs followed their dates, false if a write failed, or the earlier failure.
 	 */
-	public function carry( int $post_id, array $map, ?string $previous ): void {
-		if ( ! $this->is_ready() ) {
-			return;
+	public function carry( mixed $carried, int $post_id, array $map, ?string $previous ): mixed {
+		if ( true !== $carried || ! $this->is_ready() ) {
+			return $carried;
 		}
 
 		// Without rules, every RSVP is the one date's, so rows would only name dates it no longer has.
 		if ( ! get_post_meta( $post_id, Rules::META_KEY, false ) ) {
-			$this->unlink_event( $post_id );
-
-			return;
+			return $this->unlink_event( $post_id );
 		}
 
 		// Kept up while RSVPs are turned off, so the links still name the right dates when they're back on.
 		if ( ! $this->repeats( $post_id ) ) {
-			return;
+			return true;
 		}
 
-		if ( null !== $previous && $previous !== $this->first_date( $post_id ) ) {
-			$this->pin_unlinked( $post_id, $previous );
-		}
-
-		if ( $map ) {
-			$this->relink( $post_id, $map );
-		}
+		$moved_first = null !== $previous && $previous !== $this->first_date( $post_id );
+		$pinned      = ! $moved_first || $this->pin_unlinked( $post_id, $previous );
+		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
 		Cache::delete( $post_id );
 		wp_cache_set_last_changed( 'comment' );
+
+		return $relinked;
 	}
 
 	/**
@@ -737,13 +735,13 @@ final class Occurrence_Link {
 	 * @param int    $post_id       The event post ID.
 	 * @param string $recurrence_id The date.
 	 *
-	 * @return void
+	 * @return bool True once written.
 	 */
-	protected function pin_unlinked( int $post_id, string $recurrence_id ): void {
+	protected function pin_unlinked( int $post_id, string $recurrence_id ): bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writing a plugin-owned table.
-		$wpdb->query(
+		return false !== $wpdb->query(
 			$wpdb->prepare(
 				'INSERT INTO %i (comment_id, series_post_id, recurrence_id)
 				SELECT c.comment_ID, %d, %s FROM %i AS c
@@ -767,16 +765,20 @@ final class Occurrence_Link {
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return void
+	 * @return bool True once removed.
 	 */
-	protected function unlink_event( int $post_id ): void {
+	protected function unlink_event( int $post_id ): bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writing a plugin-owned table.
-		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE series_post_id = %d', self::table(), $post_id ) );
+		$deleted = $wpdb->query(
+			$wpdb->prepare( 'DELETE FROM %i WHERE series_post_id = %d', self::table(), $post_id )
+		);
 
 		Cache::delete( $post_id );
 		wp_cache_set_last_changed( 'comment' );
+
+		return false !== $deleted;
 	}
 
 	/**
@@ -790,9 +792,9 @@ final class Occurrence_Link {
 	 * @param int                   $post_id The event post ID.
 	 * @param array<string, string> $map     Old IDs to new ones.
 	 *
-	 * @return void
+	 * @return bool True once moved.
 	 */
-	protected function relink( int $post_id, array $map ): void {
+	protected function relink( int $post_id, array $map ): bool {
 		global $wpdb;
 
 		$cases = implode( ' ', array_fill( 0, count( $map ), 'WHEN %s THEN %s' ) );
@@ -804,7 +806,7 @@ final class Occurrence_Link {
 		}
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders built to the map's size.
-		$wpdb->query(
+		$moved = $wpdb->query(
 			$wpdb->prepare(
 				"UPDATE %i SET recurrence_id = CASE recurrence_id {$cases} ELSE recurrence_id END
 				WHERE series_post_id = %d AND recurrence_id IN ({$ids})",
@@ -815,6 +817,8 @@ final class Occurrence_Link {
 			)
 		);
 		// phpcs:enable
+
+		return false !== $moved;
 	}
 
 	/**
