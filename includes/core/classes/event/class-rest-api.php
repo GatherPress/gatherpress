@@ -865,7 +865,7 @@ final class Rest_Api {
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
 		);
 
-		return new WP_REST_Response( $this->with_date_label( $response, $post_id, $date ) );
+		return new WP_REST_Response( $this->with_date_label( $response, $event, $post_id, $date ) );
 	}
 
 	/**
@@ -879,21 +879,22 @@ final class Rest_Api {
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $response The RSVP response.
+	 * @param Event                $event    The event.
 	 * @param int                  $post_id  The event post ID.
 	 * @param string|null          $date     The date asked for, or null for an event whose RSVPs aren't kept per date.
 	 *
 	 * @return array<string, mixed> The response, with `date_label` after a save for a date: the start, or null when
-	 *                              no occurrence has the key.
+	 *                              no occurrence has the key or the label is empty.
 	 */
-	protected function with_date_label( array $response, int $post_id, ?string $date ): array {
+	protected function with_date_label( array $response, Event $event, int $post_id, ?string $date ): array {
 		if ( null === $date || true !== $response['success'] ) {
 			return $response;
 		}
 
-		$key        = Occurrence_Link::get_instance()->current_id( $post_id, $date );
-		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $key );
+		$key   = Occurrence_Link::get_instance()->current_id( $post_id, $date );
+		$label = (string) $event->occurrences()->find( $key )?->label();
 
-		$response['date_label'] = $occurrence?->label();
+		$response['date_label'] = '' === $label ? null : $label;
 
 		return $response;
 	}

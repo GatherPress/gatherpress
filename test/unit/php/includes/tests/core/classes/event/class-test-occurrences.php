@@ -150,6 +150,35 @@ class Test_Occurrences extends Base {
 		$this->assertSame( 'December 11, 2026 11:30 pm', $at( '2026-12-11 23:30' )->label(), 'Its own day, not UTC.' );
 		$this->assertSame( 'December 11, 2026', $at( '2026-12-11', true )->label(), 'All day.' );
 
+		// A viewer's own timezone and time format, as the date blocks use them.
+		$viewer = static fn(): string => 'America/Los_Angeles';
+		$hours  = static fn( string $format ): string => str_replace( 'g:i a', 'H:i', $format );
+
+		add_filter( 'gatherpress_timezone', $viewer );
+		add_filter( 'gatherpress_datetime_format', $hours );
+
+		$this->assertSame( 'December 11, 2026 20:30', $at( '2026-12-11 23:30' )->label(), "The viewer's." );
+		$this->assertSame( 'December 11, 2026', $at( '2026-12-11', true )->label(), "All day keeps the event's day." );
+
+		remove_filter( 'gatherpress_timezone', $viewer );
+
+		// A timezone that isn't one keeps the event's.
+		$bogus = static fn(): string => 'Mars/Olympus';
+
+		add_filter( 'gatherpress_timezone', $bogus );
+		$this->assertSame( 'December 11, 2026 23:30', $at( '2026-12-11 23:30' )->label() );
+		remove_filter( 'gatherpress_timezone', $bogus );
+		remove_filter( 'gatherpress_datetime_format', $hours );
+
+		// Formats filtered to nothing leave no label.
+		$none = static fn(): string => '';
+
+		add_filter( 'gatherpress_date_format', $none, 20 );
+		add_filter( 'gatherpress_time_format', $none, 20 );
+		$this->assertSame( '', $at( '2026-12-11 19:00' )->label() );
+		remove_filter( 'gatherpress_date_format', $none, 20 );
+		remove_filter( 'gatherpress_time_format', $none, 20 );
+
 		remove_filter( 'gatherpress_date_format', $date );
 		remove_filter( 'gatherpress_time_format', $time );
 	}

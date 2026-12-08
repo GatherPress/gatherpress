@@ -393,6 +393,9 @@ class Test_Rsvp_Dates extends Base {
 		$series  = $this->series( $started );
 		$next    = ( new DateTimeImmutable( 'today +7 days', $utc ) )->format( 'Ymd' ) . 'T190000';
 		$user    = $this->user();
+
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
 		$request = static function ( string $method, string $route, array $params ): array {
 			$request = new WP_REST_Request( $method, '/gatherpress/v1/event/' . $route );
 
@@ -433,7 +436,7 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertTrue( $saved[1]['success'] );
 		$this->assertSame( 'attending', $saved[1]['status'] );
 		$this->assertSame(
-			( new Event( $series ) )->occurrences()->find( $next )->label(),
+			( new DateTimeImmutable( substr( $next, 0, 8 ), $utc ) )->format( 'F j, Y' ) . ' 7:00 pm',
 			$saved[1]['date_label'],
 			'Names the date saved.'
 		);
@@ -872,7 +875,7 @@ class Test_Rsvp_Dates extends Base {
 		$label  = static fn( array $response, ?string $date ): array => Utility::invoke_hidden_method(
 			$api,
 			'with_date_label',
-			array( $response, $series, $date )
+			array( $response, new Event( $series ), $series, $date )
 		);
 		$moved  = static fn( mixed $occurrence, int $post_id, string $key ): mixed => '20990112T190000' === $key
 			? new Occurrence(
@@ -896,6 +899,14 @@ class Test_Rsvp_Dates extends Base {
 		remove_filter( 'gatherpress_event_occurrence_by_key', $moved, 10 );
 
 		$this->assertNull( $label( $saved, '20990113T190000' )['date_label'], 'No occurrence has the key.' );
+
+		$none = static fn(): string => '';
+
+		add_filter( 'gatherpress_date_format', $none, 20 );
+		add_filter( 'gatherpress_time_format', $none, 20 );
+		$this->assertNull( $label( $saved, '20990112T190000' )['date_label'], 'An empty label.' );
+		remove_filter( 'gatherpress_date_format', $none, 20 );
+		remove_filter( 'gatherpress_time_format', $none, 20 );
 		$this->assertArrayNotHasKey( 'date_label', $label( $saved, null ), 'Not kept per date.' );
 		$this->assertArrayNotHasKey(
 			'date_label',

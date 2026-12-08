@@ -12,7 +12,9 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Settings;
+use GatherPress\Core\Utility;
 
 /**
  * Class Occurrence.
@@ -60,20 +62,33 @@ final class Occurrence {
 	 * The occurrence's start, as the event's date blocks show it.
 	 *
 	 * GatherPress's date format, then its time format unless the occurrence
-	 * lasts all day, so two dates on one day read differently.
+	 * lasts all day, so two dates on one day read differently. Like the date
+	 * blocks, a timed start is shown in the viewer's timezone and time format
+	 * when they set one, and an all-day date in the event's own.
 	 *
 	 * @since TBD
 	 *
-	 * @return string The start, such as "December 11, 2026 7:00 pm".
+	 * @return string The start, such as "December 11, 2026 7:00 pm", or empty when the formats are.
 	 */
 	public function label(): string {
 		$settings = Settings::get_instance();
 		$format   = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
+		$zone     = $this->start->getTimezone();
 
 		if ( ! $this->is_all_day ) {
 			$format .= ' ' . (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
+
+			/** This filter is documented in includes/core/classes/event/class-event.php */
+			$viewer = (string) apply_filters( 'gatherpress_timezone', $zone->getName() );
+			$viewer = Utility::maybe_convert_utc_offset( $viewer );
+			$zone   = in_array( $viewer, Utility::list_timezone_and_utc_offsets(), true )
+				? new DateTimeZone( Utility::normalize_timezone_string( $viewer ) )
+				: $zone;
 		}
 
-		return (string) wp_date( $format, $this->start->getTimestamp(), $this->start->getTimezone() );
+		/** This filter is documented in includes/core/classes/event/class-event.php */
+		$format = (string) apply_filters( 'gatherpress_datetime_format', $format, 'start', true );
+
+		return trim( (string) wp_date( $format, $this->start->getTimestamp(), $zone ) );
 	}
 }
