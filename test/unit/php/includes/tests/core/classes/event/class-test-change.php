@@ -1183,6 +1183,44 @@ class Test_Change extends Base {
 	}
 
 	/**
+	 * A newer change that differs from the sent one only in letter case is kept.
+	 *
+	 * `meta_value` uses the table collation, which ignores case on a default
+	 * MySQL install, so the delete must compare the bytes.
+	 *
+	 * @covers ::send
+	 * @covers ::delete_sent_change
+	 *
+	 * @return void
+	 */
+	public function test_send_keeps_a_newer_change_that_differs_only_in_case(): void {
+		$post_id = $this->create_event();
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+
+		$newer         = get_post_meta( $post_id, Change::META_KEY, true );
+		$newer['keys'] = array_map( 'strtoupper', $newer['keys'] );
+
+		// Another request stores a newer change after this one read the change.
+		$store_newer = static function ( array $send ) use ( $post_id, $newer ): array {
+			update_post_meta( $post_id, Change::META_KEY, $newer );
+
+			return $send;
+		};
+
+		add_filter( 'gatherpress_event_change_recipients', $store_newer );
+		$this->assertTrue( Change::get_instance()->send( $post_id, false, 'Hello', '' ) );
+		remove_filter( 'gatherpress_event_change_recipients', $store_newer );
+
+		$this->assertSame(
+			$newer,
+			get_post_meta( $post_id, Change::META_KEY, true ),
+			'Failed to assert a newer change that differs only in case is kept.'
+		);
+	}
+
+	/**
 	 * The send filter sends the default message at the end of the request.
 	 *
 	 * @covers ::finish

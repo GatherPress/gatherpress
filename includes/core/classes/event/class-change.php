@@ -481,7 +481,9 @@ final class Change {
 	 * attendees still need that one. `delete_post_meta()` with a value is not
 	 * enough: it selects the row IDs that hold the value, then deletes by ID,
 	 * so a save between the two queries is deleted too. One DELETE that
-	 * matches the value checks and deletes in the same statement.
+	 * matches the value checks and deletes in the same statement. It compares
+	 * the bytes, because `meta_value` uses the table collation, which ignores
+	 * case on a default MySQL install.
 	 *
 	 * @since TBD
 	 *
@@ -494,16 +496,16 @@ final class Change {
 		global $wpdb;
 
 		// One row per post at most, found by the post ID index.
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		$wpdb->delete(
-			$wpdb->postmeta,
-			array(
-				'post_id'    => $post_id,
-				'meta_key'   => self::META_KEY,
-				'meta_value' => maybe_serialize( $meta ),
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_value = CAST( %s AS BINARY )",
+				$post_id,
+				self::META_KEY,
+				maybe_serialize( $meta )
 			)
 		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
 		wp_cache_delete( $post_id, 'post_meta' );
 	}
