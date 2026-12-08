@@ -557,8 +557,9 @@ final class Rest_Api {
 	 * The `recurrence_id` arg the RSVP routes take: the date of a repeating event.
 	 *
 	 * A date the event doesn't have fails validation, so the request is
-	 * refused rather than saved for another date. An event whose RSVPs
-	 * aren't kept per date ignores it.
+	 * refused rather than saved for another date. So does any date for an
+	 * event whose RSVPs aren't kept per date, as one that stopped repeating
+	 * since the page was loaded, since only a repeating event's page sends one.
 	 *
 	 * WordPress validates args before it checks permission, so the date is
 	 * only checked for a requester who may use the event's RSVPs: one who
@@ -586,8 +587,8 @@ final class Rest_Api {
 				}
 
 				// An occurrence's old ID, from a page left open across a schedule change, still names it.
-				$known = ! $link->applies_to( $post_id )
-					|| $link->has_date( $post_id, $link->current_id( $post_id, (string) $value ) );
+				$known = $link->applies_to( $post_id )
+					&& $link->has_date( $post_id, $link->current_id( $post_id, (string) $value ) );
 
 				return is_string( $value ) && $known;
 			},

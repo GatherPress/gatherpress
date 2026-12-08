@@ -602,15 +602,17 @@ final class Occurrence_Link {
 	public function prepare_form_submission( int $post_id ): void {
 		$date = Utility::get_http_input( INPUT_POST, self::FORM_FIELD );
 
-		if ( ! $this->applies_to( $post_id ) ) {
+		// Sent but not a date the event has, such as from a form left open across a schedule change, or not a
+		// string at all. Only a repeating event's form sends one, so one that stopped repeating refuses it too.
+		// Without the field, the event's usual date.
+		$sent    = '' !== $date || filter_has_var( INPUT_POST, self::FORM_FIELD );
+		$repeats = $this->applies_to( $post_id );
+
+		if ( ! $sent && ! $repeats ) {
 			return;
 		}
 
-		// Sent but not a date the event has, such as from a form left open across a schedule change, or not a
-		// string at all. Without the field, the event's usual date.
-		$sent = '' !== $date || filter_has_var( INPUT_POST, self::FORM_FIELD );
-
-		if ( $sent && ! $this->show( $post_id, $date ) ) {
+		if ( $sent && ! ( $repeats && $this->show( $post_id, $date ) ) ) {
 			wp_die(
 				esc_html__( 'That date is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
 				esc_html__( 'Date not available', 'gatherpress' ),

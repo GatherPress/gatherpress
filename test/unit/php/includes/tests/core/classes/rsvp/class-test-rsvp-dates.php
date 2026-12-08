@@ -756,6 +756,56 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * A date sent for an event that has stopped repeating since the page loaded is refused, not saved to its one date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::prepare_form_submission
+	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 *
+	 * @return void
+	 */
+	public function test_stopped_series_refuses_its_dates(): void {
+		$series = $this->series();
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( array() ) );
+
+		wp_set_current_user( $this->user() );
+
+		list( $status ) = $this->dispatch(
+			'POST',
+			'rsvp',
+			array(
+				'post_id'       => $series,
+				'status'        => 'attending',
+				'recurrence_id' => '20990112T190000',
+			)
+		);
+
+		$this->assertSame( 400, $status, 'The RSVP route.' );
+
+		list( $status ) = $this->dispatch(
+			'POST',
+			'rsvp-form',
+			array(
+				'comment_post_ID'           => $series,
+				'author'                    => 'Sam',
+				'email'                     => 'sam@example.org',
+				Occurrence_Link::FORM_FIELD => '20990112T190000',
+			)
+		);
+
+		$this->assertSame( 400, $status, 'The form route.' );
+
+		// The comment form, posted without JavaScript.
+		$this->set_post_params( array( Occurrence_Link::FORM_FIELD => '20990112T190000' ) );
+		$this->expectException( WPDieException::class );
+		$this->expectExceptionMessage( 'no longer on the schedule' );
+
+		Occurrence_Link::get_instance()->prepare_form_submission( $series );
+	}
+
+	/**
 	 * A REST request's date doesn't outlive the request.
 	 *
 	 * @since TBD
