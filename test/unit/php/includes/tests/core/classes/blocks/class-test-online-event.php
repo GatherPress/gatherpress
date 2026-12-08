@@ -999,6 +999,34 @@ class Test_Online_Event extends Base {
 	}
 
 	/**
+	 * The first tag of some markup, with its attributes in name order, and its text.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $html The markup.
+	 *
+	 * @return array{tag: string|null, attributes: array<string, mixed>, text: string} The tag, attributes and text.
+	 */
+	private function tag_and_attributes( string $html ): array {
+		$tag        = new WP_HTML_Tag_Processor( $html );
+		$attributes = array();
+
+		$tag->next_tag();
+
+		foreach ( (array) $tag->get_attribute_names_with_prefix( '' ) as $name ) {
+			$attributes[ $name ] = $tag->get_attribute( $name );
+		}
+
+		ksort( $attributes );
+
+		return array(
+			'tag'        => $tag->get_tag(),
+			'attributes' => $attributes,
+			'text'       => wp_strip_all_tags( $html ),
+		);
+	}
+
+	/**
 	 * Tests limit_link_text keeps only the text, line breaks and tooltips.
 	 *
 	 * @since 0.37.1
@@ -1012,7 +1040,12 @@ class Test_Online_Event extends Base {
 			. 'data-gatherpress-tooltip-text-color="#fff" data-gatherpress-tooltip-bg-color="#000" '
 			. 'tabindex="0">here</span>';
 
-		$this->assertSame( $tooltip, $instance->limit_link_text( $tooltip ), 'The tooltip format should stay.' );
+		// WordPress 7.2 orders the kept attributes differently, which reads the same.
+		$this->assertSame(
+			$this->tag_and_attributes( $tooltip ),
+			$this->tag_and_attributes( $instance->limit_link_text( $tooltip ) ),
+			'The tooltip format should stay.'
+		);
 		$this->assertSame(
 			'Join online<br>now',
 			$instance->limit_link_text( '<strong>Join</strong> <a href="https://example.test/">online</a><br>now' ),
