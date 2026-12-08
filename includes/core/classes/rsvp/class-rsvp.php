@@ -427,6 +427,9 @@ final class Rsvp {
 
 		$state = ( new Lock( $post_id, 'rules' ) )->run(
 			function () use ( $intent, $post_id ): ?State {
+				// Read from the database, not this request's meta cache, which can predate a change.
+				wp_cache_delete( $post_id, 'post_meta' );
+
 				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
 				$rsvp = $date === $this->recurrence_id ? $this : new self( $post_id, $date );
 

@@ -561,8 +561,21 @@ final class Occurrence_Link {
 		$post_id = (int) get_comment( $comment_id )?->comment_post_ID;
 		$date    = $this->resolve( $post_id );
 
-		// A date two moments share can't hold the RSVP apart from the other's.
-		return null === $date || ( $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date ) );
+		if ( null === $date ) {
+			return true;
+		}
+
+		// Under the schedule's lock and read fresh, so a change made meanwhile is followed, or moves this link.
+		return (bool) ( new Lock( $post_id, 'rules' ) )->run(
+			function () use ( $comment_id, $post_id, $date ): bool {
+				wp_cache_delete( $post_id, 'post_meta' );
+
+				$current = $this->current_id( $post_id, $date );
+
+				// A date two moments share can't hold the RSVP apart from the other's.
+				return $this->has_date( $post_id, $current ) && $this->link( $comment_id, $post_id, $current );
+			}
+		);
 	}
 
 	/**

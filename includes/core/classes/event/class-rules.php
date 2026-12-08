@@ -553,56 +553,123 @@ final class Rules {
 	/**
 	 * Run a write and what follows it together: kept only if all of it succeeds.
 	 *
-	 * A savepoint undoes the write's rows and everything its listeners wrote.
-	 * A request in autocommit mode gets its own transaction around it; one
-	 * already in a transaction, which turns autocommit off, keeps its own.
-	 * SQLite treats a savepoint outside a transaction as one.
+	 * Inside a transaction the request already has, the write gets a
+	 * savepoint, so the caller's transaction is left to it. Otherwise it gets
+	 * a transaction of its own. A write that can't be made atomic, or whose
+	 * end can't be confirmed, is refused or undone.
 	 *
 	 * @since TBD
 	 *
 	 * @param callable $write The write, returning true once saved.
 	 *
-	 * @return bool|WP_Error The write's result.
+	 * @return bool|WP_Error The write's result, or why it couldn't be kept.
 	 */
 	protected function in_transaction( callable $write ): bool|WP_Error {
 		global $wpdb;
 
-		$post_id = (int) ( $this->event->post->ID ?? 0 );
-		$result  = false;
+		$not_saved = new WP_Error(
+			'gatherpress_rules_not_saved',
+			__( "The schedule couldn't be saved. Try again.", 'gatherpress' )
+		);
+		$nested    = $this->in_open_transaction();
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A transaction, not data.
-		$own = '1' === (string) $wpdb->get_var( 'SELECT @@autocommit' );
+		$begun = $nested
+			? false !== $wpdb->query( 'SAVEPOINT gatherpress_rules' )
+			: false !== $wpdb->query( 'START TRANSACTION' );
 
-		if ( $own ) {
-			$wpdb->query( 'START TRANSACTION' );
+		if ( ! $begun ) {
+			return $not_saved;
 		}
 
-		$wpdb->query( 'SAVEPOINT gatherpress_rules' );
+		$result = false;
 
 		try {
 			$result = $write();
 		} finally {
-			if ( true === $result ) {
-				$wpdb->query( 'RELEASE SAVEPOINT gatherpress_rules' );
-			} else {
-				$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_rules' );
-			}
-
-			if ( $own ) {
-				$wpdb->query( 'COMMIT' );
-			}
-
-			// Caches can hold what was undone.
-			if ( true !== $result ) {
-				clean_post_cache( $post_id );
-				$this->rules = null;
-			}
+			$result = $this->end_transaction( $nested, true === $result, $result, $not_saved );
 		}
 		// phpcs:enable
 
 		return $result;
 	}
 
+	/**
+	 * Whether the request is already in a transaction.
+	 *
+	 * A savepoint lasts only inside a transaction: outside one, the statement
+	 * that sets it commits and ends it, so rolling back to it fails. That
+	 * holds whether the caller turned autocommit off or ran START TRANSACTION.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when a transaction is open.
+	 */
+	protected function in_open_transaction(): bool {
+		global $wpdb;
+
+		$suppressed = $wpdb->suppress_errors( true );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A transaction, not data.
+		$open = false !== $wpdb->query( 'SAVEPOINT gatherpress_probe' )
+			&& false !== $wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_probe' );
+
+		if ( $open ) {
+			$wpdb->query( 'RELEASE SAVEPOINT gatherpress_probe' );
+		}
+		// phpcs:enable
+
+		$wpdb->suppress_errors( $suppressed );
+
+		return $open;
+	}
+
+	/**
+	 * Keep or undo a write's transaction, and say whether the write was kept.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool     $nested    Whether the write had a savepoint in the caller's transaction.
+	 * @param bool     $keep      Whether the write succeeded.
+	 * @param mixed    $result    The write's result.
+	 * @param WP_Error $not_saved The error for a write whose end couldn't be confirmed.
+	 *
+	 * @return bool|WP_Error The write's result, or why it wasn't kept.
+	 */
+	protected function end_transaction( bool $nested, bool $keep, mixed $result, WP_Error $not_saved ): bool|WP_Error {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A transaction, not data.
+		if ( $keep ) {
+			$kept = $nested
+				? false !== $wpdb->query( 'RELEASE SAVEPOINT gatherpress_rules' )
+				: false !== $wpdb->query( 'COMMIT' );
+
+			if ( $kept ) {
+				return true;
+			}
+
+			$result = $not_saved;
+		}
+
+		if ( $nested ) {
+			$undone = false !== $wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_rules' );
+			$wpdb->query( 'RELEASE SAVEPOINT gatherpress_rules' );
+		} else {
+			$undone = false !== $wpdb->query( 'ROLLBACK' );
+		}
+		// phpcs:enable
+
+		// Caches can hold what was undone.
+		clean_post_cache( (int) ( $this->event->post->ID ?? 0 ) );
+		$this->rules = null;
+
+		if ( ! $undone ) {
+			return $not_saved;
+		}
+
+		return $result instanceof WP_Error ? $result : $not_saved;
+	}
 	/**
 	 * Whether a rule starts before today in the event's timezone, whatever the saved dates say.
 	 *

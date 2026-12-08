@@ -1315,6 +1315,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Rules::in_transaction
+	 * @covers \GatherPress\Core\Event\Rules::in_open_transaction
+	 * @covers \GatherPress\Core\Event\Rules::end_transaction
 	 * @covers \GatherPress\Core\Event\Rules::written
 	 * @covers \GatherPress\Core\Event\Date_Aliases::carry
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
@@ -1362,9 +1364,13 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
 		$undone();
 
-		// A move of the links that fails in the database, in a request with its own transaction.
+		// A move of the links that fails in the database, in a request with a transaction of its own. Outside
+		// a transaction the probe's rollback fails; its own transaction is a savepoint here, inside the test's.
 		$own        = static fn( string $query ): string => match ( $query ) {
-			'SELECT @@autocommit', 'START TRANSACTION', 'COMMIT' => 'SELECT 1',
+			'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'NOT SQL',
+			'START TRANSACTION' => 'SAVEPOINT gatherpress_own',
+			'COMMIT' => 'RELEASE SAVEPOINT gatherpress_own',
+			'ROLLBACK' => 'ROLLBACK TO SAVEPOINT gatherpress_own',
 			default => str_contains( $query, 'SET recurrence_id = CASE' ) ? 'NOT SQL' : $query,
 		};
 		$suppressed = $wpdb->suppress_errors( true );
@@ -1376,6 +1382,72 @@ class Test_Rsvp_Dates extends Base {
 
 		$this->assertSame( 'gatherpress_rules_not_carried', $failed->get_error_code() );
 		$undone();
+
+		// A transaction that can't begin, or whose end can't be confirmed, keeps nothing.
+		foreach (
+			array(
+				'SAVEPOINT gatherpress_rules'         => 'NOT SQL',
+				'RELEASE SAVEPOINT gatherpress_rules' => 'NOT SQL',
+			) as $statement => $replacement
+		) {
+			$break      = static fn( string $query ): string => $statement === $query ? $replacement : $query;
+			$suppressed = $wpdb->suppress_errors( true );
+
+			add_filter( 'query', $break );
+			$broken = $change();
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppressed );
+
+			$this->assertSame( 'gatherpress_rules_not_saved', $broken->get_error_code(), $statement );
+			$undone();
+		}
+
+		// Its own transaction, when it can't begin or commit, and a write that can't be undone.
+		$own_broken = static fn( string $query ): string => match ( $query ) {
+			'ROLLBACK TO SAVEPOINT gatherpress_probe', 'START TRANSACTION' => 'NOT SQL',
+			default => $query,
+		};
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $own_broken );
+		$this->assertSame( 'gatherpress_rules_not_saved', $change()->get_error_code(), 'No transaction.' );
+		remove_filter( 'query', $own_broken );
+
+		$no_commit = static fn( string $query ): string => match ( $query ) {
+			'ROLLBACK TO SAVEPOINT gatherpress_probe', 'COMMIT' => 'NOT SQL',
+			'START TRANSACTION' => 'SAVEPOINT gatherpress_own',
+			'ROLLBACK' => 'ROLLBACK TO SAVEPOINT gatherpress_own',
+			default => $query,
+		};
+
+		add_filter( 'query', $no_commit );
+		$this->assertSame( 'gatherpress_rules_not_saved', $change()->get_error_code(), 'No commit.' );
+		remove_filter( 'query', $no_commit );
+		$wpdb->suppress_errors( $suppressed );
+		$undone();
+
+		// Inside a caller's transaction, a savepoint of its own: the caller's isn't committed, and can still undo it.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery -- The caller's own transaction.
+		$wpdb->query( 'SAVEPOINT gatherpress_caller' );
+		$this->assertTrue( $change() );
+		$this->assertNotFalse( $wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' ), 'Still open.' );
+		$undone();
+
+		// A failed write whose undo fails too is refused, not reported as its own failure.
+		$fail       = static fn(): bool => false;
+		$no_undo    = static fn( string $query ): string => 'ROLLBACK TO SAVEPOINT gatherpress_rules' === $query
+			? 'NOT SQL'
+			: $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'gatherpress_event_dates_carried', $fail, 20 );
+		add_filter( 'query', $no_undo );
+		$this->assertSame( 'gatherpress_rules_not_saved', $change()->get_error_code(), 'No undo.' );
+		remove_filter( 'query', $no_undo );
+		remove_filter( 'gatherpress_event_dates_carried', $fail, 20 );
+		$wpdb->suppress_errors( $suppressed );
+		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
+		// phpcs:enable
 
 		// A reason a listener gives is passed on, and a change that follows is kept.
 		$reason = static fn(): WP_Error => new WP_Error( 'busy', 'Busy.' );
@@ -1431,6 +1503,87 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 'attending', $saved['status'] );
 		$this->assertTrue( $held, "Saved while holding the schedule's lock." );
 		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
+	}
+
+	/**
+	 * An RSVP saved in a request whose cache predates a schedule change, and a form's RSVP, follow the change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::process
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::link_to_shown_date
+	 *
+	 * @return void
+	 */
+	public function test_rsvps_read_the_schedule_fresh(): void {
+		$series = $this->series();
+		$link   = Occurrence_Link::get_instance();
+		$move   = static fn(): mixed => ( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		// This request read the schedule before another changed it.
+		get_post_meta( $series );
+		$stale = wp_cache_get( $series, 'post_meta' );
+		$user  = $this->user();
+		$rsvp  = new Rsvp( $series, '20990112T190000' );
+
+		$this->assertTrue( $move() );
+		wp_cache_set( $series, $stale, 'post_meta' );
+
+		$rsvp->save( $user, 'attending' );
+		$this->forget_shown_dates();
+
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
+
+		// A form shows a date, the schedule moves it, then the form's RSVP links: to the date as moved.
+		$this->assertTrue( $link->show( $series, '20990119T200000' ) );
+		( new Event( $series ) )->rules()->change_from(
+			'2099-01-19',
+			array(
+				array(
+					'starts_on' => '2099-01-19',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '21:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$held    = null;
+		$comment = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $series,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+		$watch   = static function ( string $query ) use ( &$held, $series ): string {
+			if ( str_starts_with( $query, 'REPLACE INTO' ) ) {
+				$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+				$held  = isset( $locks[ ( new Lock( $series, 'rules' ) )->name ] );
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $watch );
+		$linked = $link->link_to_shown_date( $comment );
+		remove_filter( 'query', $watch );
+		$this->forget_shown_dates();
+
+		$this->assertTrue( $linked );
+		$this->assertTrue( $held, "Linked while holding the schedule's lock." );
+		$this->assertSame( '20990119T210000', $link->date_of( $comment ) );
 	}
 
 	/**
