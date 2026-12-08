@@ -16,7 +16,7 @@ add_filter(
    'gatherpress_datetime_format',
     function(
         string $format,
-        string,
+        string $start,
         bool $local
     ) {
         // Your code here.
@@ -30,10 +30,15 @@ add_filter(
 ## Parameters
 
 - *`string`* `$format` The PHP date format.
-- `string` $which  Which datetime is being formatted, 'start' or 'end'. Other variable names: `$which`
+- *`string`* `$start` Other variable names: `string $which  Which datetime is being formatted, 'start' or 'end'.`, `$which`
 - *`bool`* `$local` Whether the datetime is rendered in local time rather than GMT.
 
 ## Files
+
+- [includes/core/classes/event/class-occurrence.php:90](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L90)
+```php
+apply_filters( 'gatherpress_datetime_format', $format, 'start', true )
+```
 
 - [includes/core/classes/event/class-event.php:652](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L652)
 ```php
