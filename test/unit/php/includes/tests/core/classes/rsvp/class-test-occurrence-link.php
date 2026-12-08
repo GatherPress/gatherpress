@@ -288,6 +288,10 @@ class Test_Occurrence_Link extends Base {
 		);
 		$this->assertFalse( $instance->has_date( $one_off, '20990112T190000' ) );
 		$this->assertNull( $instance->resolve( $one_off ) );
+		$this->assertNull(
+			$instance->resolve( $this->factory()->post->create( array( 'post_type' => 'page' ) ), '20990112T190000' ),
+			'Without RSVPs.'
+		);
 		$this->assertSame( array( 'postId' => $one_off ), $instance->context( $one_off ) );
 		$this->assertSame( '20990105T190000', $instance->first_date( $series ) );
 		$this->assertSame( '', $instance->first_date( $one_off ), 'No saved date.' );

@@ -233,7 +233,8 @@ final class Occurrence_Link {
 	 * @param int         $post_id       The event post ID.
 	 * @param string|null $recurrence_id The date asked for, if any.
 	 *
-	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per date.
+	 * @return string|null The recurrence ID, or null without RSVPs, or without a date asked for on an event whose
+	 *                     RSVPs aren't kept per date.
 	 */
 	public function resolve( int $post_id, ?string $recurrence_id = null ): ?string {
 		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
