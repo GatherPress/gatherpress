@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Settings;
@@ -260,11 +261,17 @@ final class Email {
 	private function get_promoted_attendee( array $payload ): array {
 		$comment_id = (int) ( $payload['comment_id'] ?? 0 );
 
-		return array_values(
-			array_filter(
-				$this->get_rsvp_recipients( array( 'attending' => true ), (int) ( $payload['post_id'] ?? 0 ) ),
-				static fn( array $recipient ): bool => $comment_id === $recipient['comment_id']
+		// Among the attendees of the RSVP's own date, for a repeating event.
+		$attendees = Occurrence_Link::get_instance()->with_date_of(
+			$comment_id,
+			fn(): array => $this->get_rsvp_recipients(
+				array( 'attending' => true ),
+				(int) ( $payload['post_id'] ?? 0 )
 			)
+		);
+
+		return array_values(
+			array_filter( $attendees, static fn( array $recipient ): bool => $comment_id === $recipient['comment_id'] )
 		);
 	}
 
@@ -343,20 +350,23 @@ final class Email {
 		$title   = get_the_title( $post_id );
 
 		// The attendee already holds a spot, so the RSVP button would read as
-		// asking them to respond again.
-		return $this->build_event_email(
-			$post_id,
-			sprintf(
-				/* translators: %s: Event title. */
-				__( 'A spot has opened up and your RSVP for %s is now confirmed.', 'gatherpress' ),
-				$title
-			),
-			sprintf(
-				/* translators: %s: Event title. */
-				_x( 'Your RSVP for %s is confirmed', 'Waiting list promotion email subject', 'gatherpress' ),
-				$title
-			),
-			false
+		// asking them to respond again. The date and link are the RSVP's own date's.
+		return Occurrence_Link::get_instance()->with_date_of(
+			(int) ( $payload['comment_id'] ?? 0 ),
+			fn(): array => $this->build_event_email(
+				$post_id,
+				sprintf(
+					/* translators: %s: Event title. */
+					__( 'A spot has opened up and your RSVP for %s is now confirmed.', 'gatherpress' ),
+					$title
+				),
+				sprintf(
+					/* translators: %s: Event title. */
+					_x( 'Your RSVP for %s is confirmed', 'Waiting list promotion email subject', 'gatherpress' ),
+					$title
+				),
+				false
+			)
 		);
 	}
 

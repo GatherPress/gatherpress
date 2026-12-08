@@ -21,16 +21,20 @@ jest.mock( '@wordpress/data', () => ( {
 		timezone: 'UTC',
 		isLoading: false,
 		isValidEvent: true,
+		repeatByDefault: true,
 	} ) ),
 } ) );
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( text ) => text,
+	_x: ( text ) => text,
 	sprintf: ( text, ...args ) =>
 		args.reduce( ( carry, arg ) => carry.replace( '%s', arg ), text ),
 } ) );
 
+// The real getSettings(), for the weekday names the repeat summary reads.
 jest.mock( '@wordpress/date', () => ( {
+	...jest.requireActual( '@wordpress/date' ),
 	dateI18n: jest.fn( ( dateFormat ) => `rendered(${ dateFormat })` ),
 } ) );
 
@@ -135,6 +139,7 @@ jest.mock( '@src/blocks/event-date/helpers', () => ( {
  * Internal dependencies
  */
 import Edit from '@src/blocks/event-date/edit';
+import { resolveEventDateData } from '@src/blocks/event-date/helpers';
 
 const baseAttributes = {
 	displayType: 'both',
@@ -432,5 +437,110 @@ describe( 'Event Date Edit status', () => {
 		expect( useBlockProps ).toHaveBeenLastCalledWith(
 			expect.objectContaining( { className: undefined } ),
 		);
+	} );
+} );
+
+describe( 'Event Date Edit showRepeat', () => {
+	const repeating = {
+		dateTimeStart: '2026-08-03 18:00:00',
+		dateTimeEnd: '2026-08-03 20:00:00',
+		timezone: 'UTC',
+		isLoading: false,
+		isValidEvent: true,
+		repeatPattern: { frequency: 'WEEKLY', interval: 1, weekdays: [ 'MO' ], ends_on: null },
+		repeatByDefault: true,
+	};
+
+	it( 'shows how a repeating event repeats under its date', () => {
+		useSelect.mockReturnValueOnce( repeating );
+
+		const { getByText } = renderEdit();
+
+		expect( getByText( 'Every week on Monday.' ) ).toHaveClass( 'gatherpress-event-date__repeat' );
+	} );
+
+	it( 'hides it when the block turns it off', () => {
+		useSelect.mockReturnValueOnce( repeating );
+
+		const { queryByText } = renderEdit( { showRepeat: false } );
+
+		expect( queryByText( 'Every week on Monday.' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'follows a calendar cell\'s default when unset, and saves true when turned on', () => {
+		const setAttributes = jest.fn();
+
+		useSelect.mockReturnValueOnce( { ...repeating, repeatByDefault: false } );
+
+		const { queryByText, getByText } = renderEdit( {}, setAttributes );
+		const toggle = getByText( 'Show repeat schedule' );
+
+		expect( queryByText( 'Every week on Monday.' ) ).not.toBeInTheDocument();
+		expect( toggle ).toHaveAttribute( 'aria-pressed', 'false' );
+
+		fireEvent.click( toggle );
+
+		expect( setAttributes ).toHaveBeenCalledWith( { showRepeat: true } );
+	} );
+
+	it( 'shows it in a calendar cell that turns it on', () => {
+		useSelect.mockReturnValueOnce( { ...repeating, repeatByDefault: false } );
+
+		const { getByText } = renderEdit( { showRepeat: true } );
+
+		expect( getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'shows nothing for an event that doesn\'t repeat', () => {
+		const { container } = renderEdit();
+
+		expect( container.querySelector( '.gatherpress-event-date__repeat' ) ).toBeNull();
+	} );
+
+	it( 'selects the dates and the repeat pattern together', () => {
+		const blockEditor = { getBlockParents: () => [], getBlockName: () => null };
+
+		resolveEventDateData.mockReturnValueOnce( { ...repeating, repeatPattern: undefined } );
+		useSelect.mockImplementationOnce(
+			( selector ) => selector( ( store ) => ( 'core/block-editor' === store ? blockEditor : {} ) ),
+		);
+
+		const { container } = renderEdit();
+
+		expect( resolveEventDateData ).toHaveBeenCalled();
+		expect( container.querySelector( '.gatherpress-event-date__repeat' ) ).toBeNull();
+	} );
+
+	it( 'shows the pattern the store holds for a Query Loop row', () => {
+		const record = { gatherpress_repeat: { pattern: repeating.repeatPattern } };
+		const stores = {
+			'core/block-editor': { getBlockParents: () => [], getBlockName: () => null },
+			'core/editor': { getCurrentPostId: () => 1, getCurrentPostType: () => 'page' },
+			core: {
+				getEntityRecord: () => record,
+				getPostType: () => ( { supports: { 'gatherpress-event-date': true } } ),
+			},
+		};
+
+		resolveEventDateData.mockReturnValueOnce( { ...repeating, repeatPattern: undefined } );
+		useSelect.mockImplementationOnce( ( selector ) => selector( ( store ) => stores[ store ] ) );
+
+		const { getByText } = render(
+			<Edit
+				attributes={ baseAttributes }
+				setAttributes={ jest.fn() }
+				context={ { postId: 7, postType: 'gatherpress_event', queryId: 1 } }
+			/>,
+		);
+
+		expect( getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'toggles the showRepeat attribute', () => {
+		const setAttributes = jest.fn();
+		const { getByText } = renderEdit( {}, setAttributes );
+
+		fireEvent.click( getByText( 'Show repeat schedule' ) );
+		expect( setAttributes ).toHaveBeenCalledWith( { showRepeat: false } );
 	} );
 } );

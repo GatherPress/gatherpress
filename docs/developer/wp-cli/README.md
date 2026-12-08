@@ -20,7 +20,7 @@ Run `wp help gatherpress event rsvp` for the same reference from your terminal. 
 Records an RSVP, or changes one that already exists. This is the same path the front-end RSVP block takes, so the same rules apply: the waiting list fills when the event is at capacity, and promotions happen automatically when somebody drops out.
 
 ```bash
-wp gatherpress event rsvp --event_id=<id> --user_id=<id> [--status=<status>] [--guests=<n>] [--anonymous=<0|1>]
+wp gatherpress event rsvp --event_id=<id> --user_id=<id> [--status=<status>] [--guests=<n>] [--date=<recurrence_id>] [--anonymous=<0|1>]
 ```
 
 | Option | Default | Notes |
@@ -29,6 +29,7 @@ wp gatherpress event rsvp --event_id=<id> --user_id=<id> [--status=<status>] [--
 | `--user_id` | none | The person RSVPing |
 | `--status` | `attending` | One of `attending`, `not_attending`, `waiting_list` |
 | `--guests` | `0` | How many people they are bringing |
+| `--date` | the first date | For a repeating event, the date to RSVP to, as its recurrence ID, such as `20261207T190000` |
 | `--anonymous` | `0` | `1` hides them from the public response list |
 
 ```bash
@@ -38,6 +39,9 @@ wp gatherpress event rsvp --event_id=525 --user_id=1
 # Cancel.
 wp gatherpress event rsvp --event_id=525 --user_id=1 --status=not_attending
 
+# RSVP to one date of a repeating event.
+wp gatherpress event rsvp --event_id=525 --user_id=1 --date=20261207T190000
+
 # Bring two guests, without appearing in the public list.
 wp gatherpress event rsvp --event_id=525 --user_id=1 --guests=2 --anonymous=1
 ```
@@ -46,6 +50,12 @@ The command targets any post type that declares the `gatherpress-rsvp` support, 
 
 ```text
 Error: Event ID "525" does not exist or does not support RSVPs.
+```
+
+A `--date` the event doesn't have, or a `--date` on an event that doesn't repeat, is refused:
+
+```text
+Error: Event ID "525" has no date "20261208T190000".
 ```
 
 > [!IMPORTANT]

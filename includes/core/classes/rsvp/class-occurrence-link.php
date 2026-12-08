@@ -1,0 +1,873 @@
+<?php
+/**
+ * Links RSVPs to the date of a repeating event they're for.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Core\Rsvp;
+
+// Exit if accessed directly.
+defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Aliases;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrences;
+use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Utility;
+use WP_Comment;
+use WP_Comment_Query;
+use WP_Error;
+
+/**
+ * Class Occurrence_Link.
+ *
+ * An RSVP stays a comment on the event. For an event that repeats, a row in
+ * `{prefix}gatherpress_occurrence_comments` says which date it's for, keyed
+ * by the comment and the date's recurrence ID, so someone can attend one
+ * date and not another.
+ *
+ * - Only events whose post type supports both RSVPs and event dates, and
+ *   that have repeat rules, get rows. Other events work as before.
+ * - An RSVP without a row belongs to the event's first date, so RSVPs made
+ *   before an event started repeating need no migration.
+ * - The table has the same name and schema as the one the Recurring Events
+ *   plugin on events.wordpress.org already uses, so its rows carry over.
+ *
+ * @since TBD
+ */
+final class Occurrence_Link {
+
+	/**
+	 * Enforces a single instance of this class.
+	 */
+	use Singleton;
+
+	/**
+	 * Table name format, filled with the site's table prefix.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const TABLE_FORMAT = '%sgatherpress_occurrence_comments';
+
+	/**
+	 * Option holding the schema version the current site's table was created with.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const SCHEMA_OPTION = 'gatherpress_occurrence_comments_schema';
+
+	/**
+	 * The table's schema version.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const SCHEMA_VERSION = '1';
+
+	/**
+	 * Transient set when creating the table fails, so it isn't tried again on every request.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const INSTALL_FAILED_TRANSIENT = 'gatherpress_occurrence_comments_install_failed';
+
+	/**
+	 * Comment query var narrowing RSVPs to one date.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const QUERY_VAR = 'gatherpress_recurrence_id';
+
+	/**
+	 * Form field naming the date of a repeating event an RSVP form is for.
+	 *
+	 * Prefixed, so it can't share a name with a custom field of the form.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const FORM_FIELD = 'gatherpress_recurrence_id';
+
+	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 */
+	protected function __construct() {
+		$this->setup_hooks();
+	}
+
+	/**
+	 * Register the install, query and cleanup hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function setup_hooks(): void {
+		add_action( 'init', array( $this, 'maybe_install' ) );
+		add_filter( 'comments_clauses', array( $this, 'scope_clauses' ), 10, 2 );
+		add_action( 'pre_get_comments', array( $this, 'vary_cache_key' ) );
+		add_action( 'deleted_comment', array( $this, 'unlink' ) );
+		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 4 );
+		add_filter( 'gatherpress_event_rules_refusal', array( $this, 'refuse_merging_dates' ), 10, 3 );
+	}
+
+	/**
+	 * The current site's table.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The table name.
+	 */
+	public static function table(): string {
+		global $wpdb;
+
+		return sprintf( self::TABLE_FORMAT, $wpdb->prefix );
+	}
+
+	/**
+	 * Whether the current site's table exists with the current schema.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True once created.
+	 */
+	public function is_ready(): bool {
+		return self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION );
+	}
+
+	/**
+	 * Create the current site's table if it hasn't been created yet.
+	 *
+	 * Runs on every request, so a site has the table before its first RSVP
+	 * to a repeating event, without waiting for activation or an admin visit.
+	 * A failed attempt waits an hour, so a database that refuses doesn't
+	 * load the upgrade code on every request.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function maybe_install(): void {
+		if ( $this->is_ready() || get_transient( self::INSTALL_FAILED_TRANSIENT ) ) {
+			return;
+		}
+
+		$this->create_table();
+
+		if ( ! $this->is_ready() ) {
+			set_transient( self::INSTALL_FAILED_TRANSIENT, 1, HOUR_IN_SECONDS );
+		}
+	}
+
+	/**
+	 * Create or update the current site's table.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function create_table(): void {
+		global $wpdb;
+
+		$table           = self::table();
+		$charset_collate = $wpdb->get_charset_collate();
+		$sql             = "CREATE TABLE {$table} (
+					comment_id bigint(20) unsigned NOT NULL,
+					series_post_id bigint(20) unsigned NOT NULL,
+					recurrence_id varchar(16) NOT NULL,
+					PRIMARY KEY  (comment_id),
+					KEY occurrence_comments (series_post_id,recurrence_id,comment_id)
+				) {$charset_collate};";
+
+		// Loading WordPress core file for dbDelta function, not importing a class.
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php'; // NOSONAR.
+
+		dbDelta( $sql );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Checking the table now exists.
+		if ( self::table() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
+			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
+		}
+	}
+
+	/**
+	 * Whether an event's RSVPs are kept per date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True for a repeating event whose post type supports RSVPs and event dates.
+	 */
+	public function applies_to( int $post_id ): bool {
+		return $this->is_ready()
+			&& post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
+			&& $this->repeats( $post_id );
+	}
+
+	/**
+	 * The date an event's RSVPs are read and written for.
+	 *
+	 * The date asked for, as the event has it now. Otherwise the date being
+	 * shown: a date page's or a list row's, or the event's first date. A
+	 * date asked for that the event doesn't have, or that two moments share,
+	 * is returned as asked, and `Storage` then refuses it rather than another
+	 * date standing in. So does every date while the table isn't there.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event post ID.
+	 * @param string|null $recurrence_id The date asked for, if any.
+	 *
+	 * @return string|null The recurrence ID, or null without RSVPs, or without a date asked for on an event whose
+	 *                     RSVPs aren't kept per date.
+	 */
+	public function resolve( int $post_id, ?string $recurrence_id = null ): ?string {
+		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+			return null;
+		}
+
+		// Kept as asked even once the event stops repeating, so storage refuses it rather than the event's one date.
+		if ( null !== $recurrence_id ) {
+			return $this->current_id( $post_id, $recurrence_id );
+		}
+
+		if ( ! $this->repeats( $post_id ) ) {
+			return null;
+		}
+
+		$shown = Current_Occurrence::get_instance()->get( $post_id );
+
+		return $shown['recurrence_id'] ?? $this->first_date( $post_id );
+	}
+
+	/**
+	 * The interactivity context an RSVP block gives its event: its post ID, and the date for a repeating event.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<string, int|string> The context.
+	 */
+	public function context( int $post_id ): array {
+		$date = $this->resolve( $post_id );
+
+		return null === $date ? array( 'postId' => $post_id ) : array(
+			'postId'       => $post_id,
+			'recurrenceId' => $date,
+		);
+	}
+
+	/**
+	 * Make a date the one the event shows for the rest of the request.
+	 *
+	 * Used where a request names the date, such as an RSVP request or form,
+	 * so the event's dates, whether it has passed, and every RSVP read in the
+	 * request are that date's.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return bool True if the event has the date.
+	 */
+	public function show( int $post_id, string $recurrence_id ): bool {
+		$recurrence_id = $this->current_id( $post_id, $recurrence_id );
+		$occurrence    = $this->is_ambiguous( $post_id, $recurrence_id )
+			? null
+			: ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		if ( null !== $occurrence ) {
+			Current_Occurrence::get_instance()->set( $post_id, Current_Occurrence::from_occurrence( $occurrence ) );
+		}
+
+		return null !== $occurrence;
+	}
+
+	/**
+	 * Whether an event has a date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return bool True if the event produces it.
+	 */
+	public function has_date( int $post_id, string $recurrence_id ): bool {
+		return $this->is_ready()
+			&& $this->repeats( $post_id )
+			&& 1 === preg_match( '/^\d{8}(T\d{6})?$/', $recurrence_id )
+			&& null !== ( new Event( $post_id ) )->occurrences()->find( $recurrence_id )
+			&& ! $this->is_ambiguous( $post_id, $recurrence_id );
+	}
+
+	/**
+	 * A date ID as the event has it now: the ID a schedule change carried it to, or itself.
+	 *
+	 * A page or form left open across a change still names the occurrence's old ID.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date ID.
+	 *
+	 * @return string The current ID.
+	 */
+	public function current_id( int $post_id, string $recurrence_id ): string {
+		if ( $this->has_date( $post_id, $recurrence_id ) ) {
+			return $recurrence_id;
+		}
+
+		return Date_Aliases::get_instance()->follow( $post_id, $recurrence_id ) ?? $recurrence_id;
+	}
+
+	/**
+	 * Move RSVPs with the dates a schedule change carried over.
+	 *
+	 * Hooked to `gatherpress_event_dates_carried`. An RSVP belongs to its
+	 * occurrence, whatever its date and time become. RSVPs without a row are
+	 * the first date's, so when the first date changes they're bound to the
+	 * old one first, and move with it. An event that stopped repeating drops
+	 * its rows, since `refuse_merging_dates()` kept any for a later date. Part
+	 * of the schedule's write, so a failed write here undoes it.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                 $carried  True so far, or why something couldn't follow.
+	 * @param int                   $post_id  The event post ID.
+	 * @param array<string, string> $map      Each carried date's old ID to its new one.
+	 * @param string|null           $previous The first date's ID before the change.
+	 *
+	 * @return mixed True once the RSVPs followed their dates, false if a write failed, or the earlier failure.
+	 */
+	public function carry( mixed $carried, int $post_id, array $map, ?string $previous ): mixed {
+		if ( false === $carried || is_wp_error( $carried ) || ! $this->is_ready() ) {
+			return $carried;
+		}
+
+		// Without rules, every RSVP is the one date's, so rows would only name dates it no longer has.
+		if ( ! get_post_meta( $post_id, Rules::META_KEY, false ) ) {
+			return $this->unlink_event( $post_id );
+		}
+
+		// Kept up while RSVPs are turned off, so the links still name the right dates when they're back on.
+		if ( ! $this->repeats( $post_id ) ) {
+			return true;
+		}
+
+		$moved_first = null !== $previous && $previous !== $this->first_date( $post_id );
+		$pinned      = ! $moved_first || $this->pin_unlinked( $post_id, $previous );
+		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
+
+		Cache::delete( $post_id );
+		wp_cache_set_last_changed( 'comment' );
+
+		return $relinked;
+	}
+
+	/**
+	 * Refuse to stop a series repeating while a date after its first has RSVPs.
+	 *
+	 * Hooked to `gatherpress_event_rules_refusal`. Without rules, every RSVP
+	 * would count for the one date left, so one person could hold several and
+	 * the count could pass the event's capacity.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                            $refusal Why the rules can't be saved, or null when they can.
+	 * @param int                              $post_id The event post ID.
+	 * @param array<int, array<string, mixed>> $rows    The rules to save, as meta rows.
+	 *
+	 * @return mixed The refusal, or why the event can't stop repeating.
+	 */
+	public function refuse_merging_dates( mixed $refusal, int $post_id, array $rows ): mixed {
+		if ( null !== $refusal || array() !== $rows ) {
+			return $refusal;
+		}
+
+		$later = array_diff( $this->dates_with_rsvps( $post_id ), array( $this->first_date( $post_id ) ) );
+
+		return array() === $later ? null : new WP_Error(
+			'gatherpress_rules_dated_rsvps',
+			__( "People have RSVPed to this event's later dates, so it can't stop repeating.", 'gatherpress' )
+		);
+	}
+
+	/**
+	 * The recurrence ID of an event's first date, which RSVPs without a row belong to.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string The recurrence ID, or an empty string for an event without a saved date.
+	 */
+	public function first_date( int $post_id ): string {
+		$event = new Event( $post_id );
+		$saved = $event->get_saved_datetime();
+
+		if ( empty( $saved['datetime_start'] ) ) {
+			return '';
+		}
+
+		$timezone = new DateTimeZone( Utility::normalize_timezone_string( $event->get_timezone() ) );
+
+		return Occurrences::recurrence_id(
+			new DateTimeImmutable( $saved['datetime_start'], $timezone ),
+			$event->is_all_day()
+		);
+	}
+
+	/**
+	 * The date an RSVP is for.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return string|null The recurrence ID, or null for an RSVP whose event isn't kept per date.
+	 */
+	public function date_of( int $comment_id ): ?string {
+		global $wpdb;
+
+		$comment = get_comment( $comment_id );
+		$post_id = $comment instanceof WP_Comment ? (int) $comment->comment_post_ID : 0;
+
+		if ( ! $this->applies_to( $post_id ) ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One row by primary key.
+		$linked = $wpdb->get_var(
+			$wpdb->prepare( 'SELECT recurrence_id FROM %i WHERE comment_id = %d', self::table(), $comment_id )
+		);
+
+		return is_string( $linked ) ? $linked : $this->first_date( $post_id );
+	}
+
+	/**
+	 * Run a callback while an RSVP's event shows the RSVP's date, then put back what it showed before.
+	 *
+	 * For what describes an RSVP outside a request for its date, such as an
+	 * email, so its event's dates, link and RSVPs are that date's.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $comment_id The RSVP's comment ID.
+	 * @param callable $callback   The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	public function with_date_of( int $comment_id, callable $callback ): mixed {
+		$date       = $this->date_of( $comment_id );
+		$post_id    = (int) ( get_comment( $comment_id )->comment_post_ID ?? 0 );
+		$occurrence = null === $date ? null : ( new Event( $post_id ) )->occurrences()->find( $date );
+
+		return Current_Occurrence::get_instance()->with( $post_id, $occurrence, $callback );
+	}
+
+	/**
+	 * The dates of an event that have RSVPs: its first date, and every date an RSVP is linked to.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string[] The recurrence IDs, or none for an event whose RSVPs aren't kept per date.
+	 */
+	public function dates_with_rsvps( int $post_id ): array {
+		global $wpdb;
+
+		// By the rows stored, so it holds while RSVPs are turned off.
+		if ( ! $this->is_ready() || ! $this->repeats( $post_id ) ) {
+			return array();
+		}
+
+		// RSVPs only, since the table can also link other comments to their dates.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
+		$linked = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT DISTINCT l.recurrence_id FROM %i AS l
+				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_type = %s
+				WHERE l.series_post_id = %d',
+				self::table(),
+				$wpdb->comments,
+				Rsvp::COMMENT_TYPE,
+				$post_id
+			)
+		);
+
+		return array_values( array_unique( array_filter( array( $this->first_date( $post_id ), ...$linked ) ) ) );
+	}
+
+	/**
+	 * Record which date an RSVP is for.
+	 *
+	 * Clears the comment caches, so a query made between the comment's insert
+	 * and this row, such as by a `wp_insert_comment` callback, isn't reused.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id    The RSVP's comment ID.
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return bool True if recorded.
+	 */
+	public function link( int $comment_id, int $post_id, string $recurrence_id ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writing a plugin-owned table.
+		$linked = $wpdb->query(
+			$wpdb->prepare(
+				'REPLACE INTO %i (comment_id, series_post_id, recurrence_id) VALUES (%d, %d, %s)',
+				self::table(),
+				$comment_id,
+				$post_id,
+				$recurrence_id
+			)
+		);
+
+		clean_comment_cache( $comment_id );
+
+		return false !== $linked;
+	}
+
+	/**
+	 * Link a new RSVP to the date its event shows.
+	 *
+	 * For RSVPs created outside `Storage`, such as by the RSVP form. Call it
+	 * before the RSVP's status term is written.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return bool False if the date couldn't be linked, true otherwise, including for an event not kept per date.
+	 */
+	public function link_to_shown_date( int $comment_id ): bool {
+		$post_id = (int) get_comment( $comment_id )?->comment_post_ID;
+		$shown   = Current_Occurrence::get_instance()->get( $post_id )['recurrence_id'] ?? null;
+
+		if ( null === $shown && null === $this->resolve( $post_id ) ) {
+			return true;
+		}
+
+		// Under the schedule's lock and read fresh, so a change made meanwhile is followed, or moves this link.
+		return (bool) ( new Lock( $post_id, 'rules' ) )->run(
+			function () use ( $comment_id, $post_id, $shown ): bool {
+				wp_cache_delete( $post_id, 'post_meta' );
+
+				$date = $this->resolve( $post_id, $shown );
+
+				// An event that stopped repeating without a date chosen has nothing to link. A chosen date it no
+				// longer has, or that two moments share, can't hold the RSVP apart from another's.
+				return null === $date
+					|| ( $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date ) );
+			}
+		);
+	}
+
+	/**
+	 * Prepare a request posting the RSVP form through the comments system.
+	 *
+	 * Shows the posted date, so the RSVP is checked and saved for it, and
+	 * stops core's duplicate check, which can't tell dates apart, from
+	 * refusing someone's RSVP to a second date. The form's own duplicate
+	 * check runs per date instead.
+	 *
+	 * Hooked to `pre_comment_on_post`, which runs once every post type is registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The post the comment is for.
+	 *
+	 * @return void
+	 */
+	public function prepare_form_submission( int $post_id ): void {
+		$date = Utility::get_http_input( INPUT_POST, self::FORM_FIELD );
+
+		// Sent but not a date the event has, such as from a form left open across a schedule change, or not a
+		// string at all. Only a repeating event's form sends one, so one that stopped repeating refuses it too.
+		// Without the field, the event's usual date.
+		$sent    = '' !== $date || filter_has_var( INPUT_POST, self::FORM_FIELD );
+		$repeats = $this->applies_to( $post_id );
+
+		if ( ! $sent && ! $repeats ) {
+			return;
+		}
+
+		if ( $sent && ! ( $repeats && $this->show( $post_id, $date ) ) ) {
+			wp_die(
+				esc_html__( 'That date is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
+				esc_html__( 'Date not available', 'gatherpress' ),
+				array(
+					'response'  => 409,
+					'back_link' => true,
+				)
+			);
+		}
+
+		add_filter( 'duplicate_comment_id', '__return_zero' );
+	}
+
+	/**
+	 * Remove a deleted comment's row.
+	 *
+	 * Hooked to `deleted_comment`.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|string $comment_id The comment ID.
+	 *
+	 * @return void
+	 */
+	public function unlink( int|string $comment_id ): void {
+		global $wpdb;
+
+		if ( ! $this->is_ready() ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writing a plugin-owned table.
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE comment_id = %d', self::table(), (int) $comment_id ) );
+	}
+
+	/**
+	 * Narrow an RSVP query on one event to one date.
+	 *
+	 * Hooked to `comments_clauses`. Applies when the query sets `post_id` and
+	 * `gatherpress_recurrence_id`. The first date also takes RSVPs without a row.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $clauses The query's clauses.
+	 * @param WP_Comment_Query      $query   The query.
+	 *
+	 * @return array<string, string> The clauses, narrowed to the date.
+	 */
+	public function scope_clauses( array $clauses, WP_Comment_Query $query ): array {
+		$recurrence_id = $query->query_vars[ self::QUERY_VAR ] ?? '';
+		$post_id       = (int) ( $query->query_vars['post_id'] ?? 0 );
+
+		if ( ! is_string( $recurrence_id ) || '' === $recurrence_id || ! $post_id || ! $this->is_ready() ) {
+			return $clauses;
+		}
+
+		$scope             = $this->scope_sql( $post_id, $recurrence_id );
+		$clauses['join']  .= $scope['join'];
+		$clauses['where'] .= $scope['where'];
+
+		return $clauses;
+	}
+
+	/**
+	 * SQL narrowing a query on the comments table to one date's RSVPs.
+	 *
+	 * The first date also takes RSVPs without a row.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return array{join: string, where: string} A join to add, and a condition starting with ` AND`.
+	 */
+	public function scope_sql( int $post_id, string $recurrence_id ): array {
+		global $wpdb;
+
+		$on = $wpdb->prepare(
+			' %i.comment_id = %i.comment_ID AND %i.series_post_id = %d',
+			'gatherpress_oc',
+			$wpdb->comments,
+			'gatherpress_oc',
+			$post_id
+		);
+
+		$on_date  = $wpdb->prepare( '%i.recurrence_id = %s', 'gatherpress_oc', $recurrence_id );
+		$unlinked = $wpdb->prepare( '%i.comment_id IS NULL', 'gatherpress_oc' );
+
+		return array(
+			'join'  => $wpdb->prepare( ' LEFT JOIN %i AS %i ON', self::table(), 'gatherpress_oc' ) . $on,
+			'where' => $this->first_date( $post_id ) === $recurrence_id
+				? " AND ( {$on_date} OR {$unlinked} )"
+				: " AND {$on_date}",
+		);
+	}
+
+	/**
+	 * Give each date's RSVP query its own cache key.
+	 *
+	 * Hooked to `pre_get_comments`. Core builds the key from its own query
+	 * vars only, so without this two dates of one event share a cached result.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment_Query $query The query.
+	 *
+	 * @return void
+	 */
+	public function vary_cache_key( WP_Comment_Query $query ): void {
+		$recurrence_id = $query->query_vars[ self::QUERY_VAR ] ?? '';
+
+		if ( is_string( $recurrence_id ) && '' !== $recurrence_id ) {
+			// The first date takes unlinked RSVPs, so a schedule change that moves it changes the key too.
+			$first = $this->first_date( (int) ( $query->query_vars['post_id'] ?? 0 ) );
+
+			$query->query_vars['cache_domain'] = ( $query->query_vars['cache_domain'] ?? 'core' )
+				. ':gatherpress_date_' . $recurrence_id . ':' . $first;
+		}
+	}
+
+	/**
+	 * Whether an event repeats, with a post type that has event dates, so RSVPs to it belong to dates.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True for a repeating event.
+	 */
+	protected function repeats( int $post_id ): bool {
+		return post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
+			&& (bool) get_post_meta( $post_id, Rules::META_KEY, false );
+	}
+
+	/**
+	 * Give an event's RSVPs without a row a row for a date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date.
+	 *
+	 * @return bool True once written.
+	 */
+	protected function pin_unlinked( int $post_id, string $recurrence_id ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writing a plugin-owned table.
+		return false !== $wpdb->query(
+			$wpdb->prepare(
+				'INSERT INTO %i (comment_id, series_post_id, recurrence_id)
+				SELECT c.comment_ID, %d, %s FROM %i AS c
+				LEFT JOIN %i AS l ON l.comment_id = c.comment_ID
+				WHERE c.comment_post_ID = %d AND c.comment_type = %s AND l.comment_id IS NULL',
+				self::table(),
+				$post_id,
+				$recurrence_id,
+				$wpdb->comments,
+				self::table(),
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+	}
+
+	/**
+	 * Remove every RSVP row of an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True once removed.
+	 */
+	protected function unlink_event( int $post_id ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writing a plugin-owned table.
+		$deleted = $wpdb->query(
+			$wpdb->prepare( 'DELETE FROM %i WHERE series_post_id = %d', self::table(), $post_id )
+		);
+
+		Cache::delete( $post_id );
+		wp_cache_set_last_changed( 'comment' );
+
+		return false !== $deleted;
+	}
+
+	/**
+	 * Move an event's RSVP rows from old date IDs to new ones, all at once.
+	 *
+	 * One statement, so a date that is both moved from and moved to, as when
+	 * every date shifts along, moves each row once.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                   $post_id The event post ID.
+	 * @param array<string, string> $map     Old IDs to new ones.
+	 *
+	 * @return bool True once moved.
+	 */
+	protected function relink( int $post_id, array $map ): bool {
+		global $wpdb;
+
+		$cases = implode( ' ', array_fill( 0, count( $map ), 'WHEN %s THEN %s' ) );
+		$ids   = implode( ', ', array_fill( 0, count( $map ), '%s' ) );
+		$pairs = array();
+
+		foreach ( $map as $old => $new ) {
+			array_push( $pairs, (string) $old, $new );
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders built to the map's size.
+		$moved = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET recurrence_id = CASE recurrence_id {$cases} ELSE recurrence_id END
+				WHERE series_post_id = %d AND recurrence_id IN ({$ids})",
+				self::table(),
+				...$pairs,
+				...array( $post_id ),
+				...array_map( 'strval', array_keys( $map ) )
+			)
+		);
+		// phpcs:enable
+
+		return false !== $moved;
+	}
+
+	/**
+	 * Whether a date ID names more than one moment, so RSVPs to it can't be told apart.
+	 *
+	 * Rules in different timezones in effect together can give two dates one
+	 * ID. Saving refuses such rules, but imported meta can still hold them.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's ID.
+	 *
+	 * @return bool True if two of the event's rules have a date with that ID at different times.
+	 */
+	protected function is_ambiguous( int $post_id, string $recurrence_id ): bool {
+		$starts = array();
+
+		foreach ( ( new Event( $post_id ) )->rules()->all() as $rule ) {
+			$found = $rule->find( $recurrence_id, $post_id, Event_Status::STATUS_SCHEDULED );
+
+			if ( $found ) {
+				$starts[ $found->start->getTimestamp() ] = true;
+			}
+		}
+
+		return 1 < count( $starts );
+	}
+}

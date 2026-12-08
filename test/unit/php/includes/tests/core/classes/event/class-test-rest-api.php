@@ -95,6 +95,12 @@ class Test_Rest_Api extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'redirect_rsvp_form_submission' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'rest_request_after_callbacks',
+				'priority' => 10,
+				'callback' => array( $instance, 'restore_shown_dates' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -591,6 +597,7 @@ class Test_Rest_Api extends Base {
 		$response = $instance->update_rsvp( $request );
 
 		$this->assertEquals( 0, $response->data['guests'] );
+		$this->assertArrayNotHasKey( 'date_label', $response->data, 'A one-off event names no date.' );
 		$this->assertSame(
 			$user_id,
 			$response->data['responses']['attending']['records'][0]['user_id'],

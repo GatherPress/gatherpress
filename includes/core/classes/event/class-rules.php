@@ -87,6 +87,7 @@ final class Rules {
 	 */
 	protected ?array $rules = null;
 
+
 	/**
 	 * Build the rules of an event.
 	 *
@@ -418,7 +419,8 @@ final class Rules {
 	 * @return bool|WP_Error True once saved, or why the rules were refused.
 	 */
 	protected function replace_rows( array $rows, bool $before_publish ): bool|WP_Error {
-		$rows = $this->prepare( $rows, wp_generate_uuid4() );
+		$previous = $this->all();
+		$rows     = $this->prepare( $rows, wp_generate_uuid4() );
 
 		if ( ! is_wp_error( $rows ) && ! $before_publish && $this->is_under_way() ) {
 			$rows = new WP_Error(
@@ -427,7 +429,13 @@ final class Rules {
 			);
 		}
 
-		return is_wp_error( $rows ) ? $rows : $this->write( $rows );
+		if ( is_wp_error( $rows ) ) {
+			return $rows;
+		}
+
+		return $this->in_transaction(
+			fn(): bool|WP_Error => $this->written( $previous, null, $this->write( $rows ) )
+		);
 	}
 
 	/**
@@ -451,6 +459,7 @@ final class Rules {
 			);
 		}
 
+		$previous  = $this->all();
 		$change_id = wp_generate_uuid4();
 		$rows      = $this->prepare( $rows, $change_id, $from );
 
@@ -478,7 +487,93 @@ final class Rules {
 			);
 		}
 
-		return is_wp_error( $kept ) ? $kept : $this->write( array_merge( $kept, $rows ) );
+		if ( is_wp_error( $kept ) ) {
+			return $kept;
+		}
+
+		$merged = array_merge( $kept, $rows );
+
+		return $this->in_transaction(
+			fn(): bool|WP_Error => $this->written( $previous, $from, $this->write( $merged ) )
+		);
+	}
+
+	/**
+	 * Let what's bound to a written schedule's dates follow them, as part of the write.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule[]                 $previous The rules before the write.
+	 * @param DateTimeImmutable|null $from     The first date the change applies to, or null for a whole schedule.
+	 * @param bool|WP_Error          $result   The write's result.
+	 *
+	 * @return bool|WP_Error The write's result, or why what's bound to the dates couldn't follow them.
+	 */
+	protected function written( array $previous, ?DateTimeImmutable $from, bool|WP_Error $result ): bool|WP_Error {
+		if ( true !== $result ) {
+			return $result;
+		}
+
+		/**
+		 * Filters whether what's bound to an event's dates followed a write of its repeat rules.
+		 *
+		 * Runs inside the write's transaction, so false or a WP_Error undoes
+		 * the write, the rules and whatever followed them together.
+		 *
+		 * @since TBD
+		 *
+		 * @param true|WP_Error|false $carried  True so far, or why something couldn't follow.
+		 * @param int                 $post_id  The event post ID.
+		 * @param Rule[]              $previous The rules before the write.
+		 * @param string|null         $from     The first local date the change applies to, as `Y-m-d`, or null when
+		 *                                      the whole schedule was replaced.
+		 *
+		 * @return true|WP_Error|false True once everything followed, or false or a WP_Error to undo the write.
+		 */
+		$carried = apply_filters(
+			'gatherpress_event_rules_written',
+			true,
+			(int) ( $this->event->post->ID ?? 0 ),
+			$previous,
+			$from?->format( Rule::DATE_FORMAT )
+		);
+
+		if ( $carried instanceof WP_Error ) {
+			return $carried;
+		}
+
+		// Only a refusal undoes the write, so a listener that returns nothing doesn't.
+		if ( false !== $carried ) {
+			return true;
+		}
+
+		return new WP_Error(
+			'gatherpress_rules_not_carried',
+			__(
+				"The schedule couldn't be saved, because its RSVPs couldn't follow their dates. Try again.",
+				'gatherpress'
+			)
+		);
+	}
+
+	/**
+	 * Run a write and what follows it as one: kept only if all of it succeeds.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $write The write, returning true once saved.
+	 *
+	 * @return bool|WP_Error The write's result, or why it couldn't be kept.
+	 */
+	protected function in_transaction( callable $write ): bool|WP_Error {
+		$result = ( new Schedule_Transaction( (int) ( $this->event->post->ID ?? 0 ) ) )->run( $write );
+
+		// What was read may have been undone.
+		if ( true !== $result ) {
+			$this->rules = null;
+		}
+
+		return $result;
 	}
 
 	/**
@@ -797,7 +892,7 @@ final class Rules {
 			);
 		}
 
-		return $this->has_shared_keys( $rows )
+		$refusal = $this->has_shared_keys( $rows )
 			? new WP_Error(
 				'gatherpress_rules_shared_keys',
 				__(
@@ -806,6 +901,22 @@ final class Rules {
 				)
 			)
 			: null;
+
+		/**
+		 * Filters why an event's repeat rules can't be saved, so what's bound to its dates can refuse to lose them.
+		 *
+		 * @since TBD
+		 *
+		 * @param WP_Error|null                    $refusal Why the rules can't be saved, or null when they can.
+		 * @param int                              $post_id The event post ID.
+		 * @param array<int, array<string, mixed>> $rows    The rules to save, as meta rows.
+		 *
+		 * @return WP_Error|null Why the rules can't be saved, or null when they can.
+		 */
+		$post_id = (int) ( $this->event->post->ID ?? 0 );
+		$refusal = apply_filters( 'gatherpress_event_rules_refusal', $refusal, $post_id, $rows );
+
+		return $refusal instanceof WP_Error ? $refusal : null;
 	}
 
 	/**

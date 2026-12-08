@@ -527,6 +527,32 @@ final class Calendar_Entries {
 	}
 
 	/**
+	 * Hide the repeat sentence of an Event Date in a day cell, where every cell would repeat it.
+	 *
+	 * Hooked to render_block_data only while an entry renders. An Event Date in the modal, or one
+	 * that sets `showRepeat`, keeps its own setting.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $parsed_block Parsed block.
+	 *
+	 * @return array<string, mixed> The block, with `showRepeat` off for an Event Date in a cell.
+	 */
+	public function hide_entry_repeat( array $parsed_block ): array {
+		$attributes = is_array( $parsed_block['attrs'] ?? null ) ? $parsed_block['attrs'] : array();
+
+		if (
+			'gatherpress/event-date' === ( $parsed_block['blockName'] ?? '' )
+			&& 0 === $this->modal_depth
+			&& ! array_key_exists( 'showRepeat', $attributes )
+		) {
+			$parsed_block['attrs'] = array_merge( $attributes, array( 'showRepeat' => false ) );
+		}
+
+		return $parsed_block;
+	}
+
+	/**
 	 * Render the entry template for one event.
 	 *
 	 * While the template renders, the filters below give its blocks this
@@ -631,6 +657,7 @@ final class Calendar_Entries {
 		add_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10, 2 );
+		add_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
 	}
 
 	/**
@@ -641,6 +668,7 @@ final class Calendar_Entries {
 	 * @return void
 	 */
 	private function remove_entry_filters(): void {
+		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ), 10 );
 		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ), 10 );

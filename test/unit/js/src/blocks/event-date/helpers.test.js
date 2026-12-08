@@ -21,6 +21,8 @@ import {
 	getViewerTimePreview,
 	isTimezoneAppended,
 	resolveEventDateData,
+	selectRepeatPattern,
+	showsRepeatByDefault,
 } from '@src/blocks/event-date/helpers';
 
 /**
@@ -586,6 +588,86 @@ describe( 'getViewerTimePreview', () => {
 				endGmt: '',
 				rangeFormat: '%1$s until %2$s your time',
 			} ),
+		);
+	} );
+} );
+
+describe( 'selectRepeatPattern', () => {
+	const pattern = { frequency: 'WEEKLY', weekdays: [ 'MO' ] };
+	const select = ( edited, record ) => ( store ) => ( {
+		'core/editor': {
+			getCurrentPostId: () => 7,
+			getCurrentPostType: () => 'gatherpress_event',
+			getEditedPostAttribute: () => edited,
+		},
+		core: {
+			getEntityRecord: () => record,
+			getPostType: ( slug ) => ( {
+				supports: { 'gatherpress-event-date': 'gatherpress_event' === slug },
+			} ),
+		},
+	}[ store ] );
+
+	it( 'is null without a post', () => {
+		expect( selectRepeatPattern( select(), undefined, undefined, null ) ).toBeNull();
+	} );
+
+	it( 'reads the edited value for the event being edited', () => {
+		expect( selectRepeatPattern( select( { pattern } ), undefined, undefined, 7 ) ).toBe( pattern );
+		expect( selectRepeatPattern( select( undefined ), undefined, undefined, 7 ) ).toBeNull();
+	} );
+
+	it( 'reads the saved value for another event, such as a Query Loop row', () => {
+		const record = { gatherpress_repeat: { pattern } };
+
+		expect( selectRepeatPattern( select( null, record ), 'gatherpress_event', 3, 7 ) ).toBe( pattern );
+		expect( selectRepeatPattern( select( null, record ), undefined, undefined, 9 ) ).toBe( pattern );
+		expect( selectRepeatPattern( select( null, undefined ), undefined, 3, 9 ) ).toBeNull();
+	} );
+
+	it( 'finds the event an override on a page names, as the date does', () => {
+		const lookup = select( null, undefined );
+
+		findEventPostById.mockReturnValue( { gatherpress_repeat: { pattern } } );
+
+		expect( selectRepeatPattern( lookup, 'page', undefined, 9, true ) ).toBe( pattern );
+		expect( findEventPostById ).toHaveBeenCalledWith( lookup, 9 );
+
+		// An override on an event host reads the record directly.
+		findEventPostById.mockClear();
+
+		expect( selectRepeatPattern( lookup, 'gatherpress_event', undefined, 9, true ) ).toBeNull();
+		expect( findEventPostById ).not.toHaveBeenCalled();
+
+		findEventPostById.mockReturnValue( null );
+
+		expect( selectRepeatPattern( lookup, 'page', undefined, 9, true ) ).toBeNull();
+	} );
+} );
+
+describe( 'showsRepeatByDefault', () => {
+	// Parents nearest first, as getBlockParents( clientId, true ) returns them.
+	const select = ( names ) => () => ( {
+		getBlockParents: ( clientId, ascending ) => ( ascending ? Object.keys( names ) : [] ),
+		getBlockName: ( id ) => names[ id ],
+	} );
+
+	it( 'is on outside a calendar', () => {
+		expect( showsRepeatByDefault( select( { a: 'core/group' } ), 'x' ) ).toBe( true );
+	} );
+
+	it( 'is off in a calendar day cell', () => {
+		expect(
+			showsRepeatByDefault( select( { a: 'core/group', b: 'gatherpress/calendar-entries' } ), 'x' ),
+		).toBe( false );
+	} );
+
+	it( 'is on in the entry\'s modal', () => {
+		const names = { a: 'gatherpress/modal-content', b: 'gatherpress/modal', c: 'gatherpress/calendar-entries' };
+
+		expect( showsRepeatByDefault( select( names ), 'x' ) ).toBe( true );
+		expect( showsRepeatByDefault( select( { a: 'gatherpress/modal', b: 'gatherpress/calendar-entries' } ), 'x' ) ).toBe(
+			true,
 		);
 	} );
 } );

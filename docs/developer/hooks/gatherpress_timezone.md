@@ -17,7 +17,7 @@ add_filter(
 
 ## Parameters
 
-- `$timezone`
+- `$timezone` Other variable names: `$get_name`
 
 ## Files
 
@@ -29,6 +29,11 @@ apply_filters( 'gatherpress_timezone', $occurrence['timezone'] )
 - [includes/core/classes/event/class-event.php:989](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L989)
 ```php
 apply_filters( 'gatherpress_timezone', $data['timezone'] )
+```
+
+- [includes/core/classes/event/class-occurrence.php:82](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L82)
+```php
+apply_filters( 'gatherpress_timezone', $zone->getName() )
 ```
 
 
