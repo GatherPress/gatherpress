@@ -47,6 +47,7 @@ const EventCommunicationModal = () => {
 	// A repeating event's dates with RSVPs, read as the modal opens. Each has its own, so an email to them is about one date.
 	const [ dates, setDates ] = useState( [] );
 	const [ datesFailed, setDatesFailed ] = useState( false );
+	const [ datesLoading, setDatesLoading ] = useState( false );
 	const [ datesRequest, setDatesRequest ] = useState( 0 );
 	const [ error, setError ] = useState( '' );
 
@@ -117,7 +118,8 @@ const EventCommunicationModal = () => {
 		isAttendingChecked || isWaitingListChecked || isNotAttendingChecked;
 	// Without the dates, a repeating event's RSVPs can't be sent to.
 	const needsDate =
-		toRsvps && ( datesFailed || ( 0 < dates.length && ! recurrenceId ) );
+		toRsvps &&
+		( datesLoading || datesFailed || ( 0 < dates.length && ! recurrenceId ) );
 
 	useEffect( () => {
 		setButtonDisabled( ( ! isAllChecked && ! toRsvps ) || needsDate );
@@ -125,7 +127,9 @@ const EventCommunicationModal = () => {
 
 	let sendHint = __( 'Choose at least one group of recipients.', 'gatherpress' );
 
-	if ( needsDate ) {
+	if ( needsDate && datesLoading ) {
+		sendHint = __( 'Loading the event\'s dates…', 'gatherpress' );
+	} else if ( needsDate ) {
 		sendHint = datesFailed
 			? __( 'Load the event\'s dates to send to these recipients.', 'gatherpress' )
 			: __( 'Choose a date for these recipients.', 'gatherpress' );
@@ -148,6 +152,7 @@ const EventCommunicationModal = () => {
 
 		setError( '' );
 		setDatesFailed( false );
+		setDatesLoading( true );
 		apiFetch( {
 			path: `${ EVENT_REST_API }/email-dates?post_id=${ select( 'core/editor' ).getCurrentPostId() }`,
 		} )
@@ -158,6 +163,7 @@ const EventCommunicationModal = () => {
 
 				const list = Array.isArray( options ) ? options : [];
 
+				setDatesLoading( false );
 				setDates( list );
 				// A date chosen before that the event no longer offers isn't sent.
 				setRecurrenceId( ( chosen ) =>
@@ -170,6 +176,7 @@ const EventCommunicationModal = () => {
 				}
 
 				// No date is sent that the modal doesn't show.
+				setDatesLoading( false );
 				setDates( [] );
 				setRecurrenceId( '' );
 				setDatesFailed( true );

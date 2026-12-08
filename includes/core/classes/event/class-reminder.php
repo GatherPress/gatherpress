@@ -292,6 +292,9 @@ final class Reminder {
 					'no_found_rows'          => true,
 					'posts_per_page'         => self::BATCH_SIZE,
 					'paged'                  => $page,
+					// A stable order, so events saved in the same second don't move between pages.
+					'orderby'                => 'ID',
+					'order'                  => 'ASC',
 					Query::OCCURRENCES_PARAM => false,
 					'meta_query'             => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 						array(

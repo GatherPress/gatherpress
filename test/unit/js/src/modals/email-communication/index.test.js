@@ -381,12 +381,28 @@ describe( 'EventCommunicationModal', () => {
 		expect( send ).toHaveAttribute( 'aria-disabled', 'true' );
 		expect( send ).toHaveAccessibleDescription( 'Load the event\'s dates to send to these recipients.' );
 
-		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
+		// While the retry is loading, RSVPs still can't be sent without a date.
+		let loaded;
+
+		apiFetch.mockImplementationOnce(
+			() =>
+				new Promise( ( resolve ) => {
+					loaded = resolve;
+				} ),
+		);
 		await act( async () => {
 			fireEvent.click( screen.getByRole( 'button', { name: 'Try again' } ) );
 		} );
 
+		expect( send ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( send ).toHaveAccessibleDescription( 'Loading the event\'s dates…' );
+
+		await act( async () => {
+			loaded( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
+		} );
+
 		expect( screen.queryByText( 'The event\'s dates couldn\'t be loaded.' ) ).not.toBeInTheDocument();
+		expect( send ).toHaveAccessibleDescription( 'Choose a date for these recipients.' );
 		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '' );
 	} );
 
@@ -490,5 +506,12 @@ describe( 'EventCommunicationModal', () => {
 		await setOpen( true );
 
 		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '' );
+
+		// The dropped date isn't what a send would use.
+		await act( async () => {
+			fireEvent.click( screen.getByLabelText( 'Attending' ) );
+		} );
+
+		expect( screen.getByRole( 'button', { name: 'Send Email' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 } );
