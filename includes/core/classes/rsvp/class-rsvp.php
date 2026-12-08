@@ -430,8 +430,9 @@ final class Rsvp {
 				// Read from the database, not this request's meta cache, which can predate a change.
 				wp_cache_delete( $post_id, 'post_meta' );
 
+				// A fresh one, since this one's date check may predate the lock.
 				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
-				$rsvp = $date === $this->recurrence_id ? $this : new self( $post_id, $date );
+				$rsvp = new self( $post_id, $date );
 
 				return $rsvp->lock->run( fn(): ?State => $rsvp->process_locked( $intent ) );
 			}

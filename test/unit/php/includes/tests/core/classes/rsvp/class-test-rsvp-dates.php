@@ -1464,7 +1464,7 @@ class Test_Rsvp_Dates extends Base {
 		// A move of the links that fails in the database, in a request with a transaction of its own. Outside
 		// a transaction the probe's rollback fails; its own transaction is a savepoint here, inside the test's.
 		$own        = static fn( string $query ): string => match ( $query ) {
-			'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'NOT SQL',
+			'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'ROLLBACK TO SAVEPOINT gatherpress_missing',
 			'START TRANSACTION' => 'SAVEPOINT gatherpress_own',
 			'COMMIT' => 'RELEASE SAVEPOINT gatherpress_own',
 			'ROLLBACK' => 'ROLLBACK TO SAVEPOINT gatherpress_own',
@@ -1494,7 +1494,7 @@ class Test_Rsvp_Dates extends Base {
 		foreach (
 			array(
 				'SAVEPOINT gatherpress_probe'             => 'NOT SQL',
-				'RELEASE SAVEPOINT gatherpress_probe'     => 'NOT SQL',
+				'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'NOT SQL',
 				'SAVEPOINT `gatherpress_rules_0`'         => 'NOT SQL',
 				'RELEASE SAVEPOINT `gatherpress_rules_0`' => 'NOT SQL',
 			) as $statement => $replacement
@@ -1514,9 +1514,46 @@ class Test_Rsvp_Dates extends Base {
 		remove_filter( 'query', $seen );
 		$this->assertFalse( $started, 'No transaction started inside the open one.' );
 
+		// A probe that rolled back shows a transaction is open, even if its release fails.
+		$no_release = static fn( string $query ): string => 'RELEASE SAVEPOINT gatherpress_probe' === $query
+			? 'NOT SQL'
+			: $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery -- The caller's own transaction.
+		$wpdb->query( 'SAVEPOINT gatherpress_release' );
+		add_filter( 'query', $no_release );
+		$this->assertTrue( $change(), 'Probe not released.' );
+		remove_filter( 'query', $no_release );
+		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_release' );
+		$wpdb->suppress_errors( $suppressed );
+		$undone();
+
+		// On SQLite a savepoint alone is used, and nothing is probed.
+		$probed = false;
+		$watch  = static function ( string $query ) use ( &$probed ): string {
+			$probed = $probed || str_contains( $query, 'gatherpress_probe' );
+
+			return $query;
+		};
+		$mysql  = $wpdb->is_mysql;
+
+		$wpdb->is_mysql = false;
+		$wpdb->query( 'SAVEPOINT gatherpress_sqlite' );
+		add_filter( 'query', $watch );
+		$this->assertTrue( $change(), 'SQLite.' );
+		remove_filter( 'query', $watch );
+		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_sqlite' );
+		// phpcs:enable
+		$wpdb->is_mysql = $mysql;
+
+		$this->assertFalse( $probed, 'Not probed.' );
+		$undone();
+
 		// Its own transaction, when it can't begin or commit, and a write that can't be undone.
 		$own_broken = static fn( string $query ): string => match ( $query ) {
-			'ROLLBACK TO SAVEPOINT gatherpress_probe', 'START TRANSACTION' => 'NOT SQL',
+			'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'ROLLBACK TO SAVEPOINT gatherpress_missing',
+			'START TRANSACTION' => 'NOT SQL',
 			'ROLLBACK' => 'SELECT 1',
 			default => $query,
 		};
@@ -1527,7 +1564,8 @@ class Test_Rsvp_Dates extends Base {
 		remove_filter( 'query', $own_broken );
 
 		$no_commit = static fn( string $query ): string => match ( $query ) {
-			'ROLLBACK TO SAVEPOINT gatherpress_probe', 'COMMIT' => 'NOT SQL',
+			'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'ROLLBACK TO SAVEPOINT gatherpress_missing',
+			'COMMIT' => 'NOT SQL',
 			'START TRANSACTION' => 'SAVEPOINT gatherpress_own',
 			'ROLLBACK' => 'ROLLBACK TO SAVEPOINT gatherpress_own',
 			default => $query,
@@ -1682,6 +1720,13 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 'attending', $saved['status'] );
 		$this->assertTrue( $held, "Saved while holding the schedule's lock." );
 		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
+		// A date checked before the series stopped is checked again under the lock, not taken as still there.
+		$stopped = $this->series();
+		$stale   = new Rsvp( $stopped, '20990112T190000' );
+
+		$this->assertTrue( $stale->has_date() );
+		$this->assertTrue( ( new Event( $stopped ) )->rules()->replace( array() ) );
+		$this->assertSame( 0, $stale->save( $this->user(), 'attending' )['post_id'], 'Not for the one date left.' );
 	}
 
 	/**

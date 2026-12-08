@@ -106,19 +106,25 @@ final class Schedule_Transaction {
 	/**
 	 * Whether the request is already in a transaction, if that can be told.
 	 *
-	 * A savepoint lasts only inside a transaction: outside one, the statement
-	 * that sets it commits and ends it, so rolling back to it fails, and wpdb
-	 * records that expected error, hidden from output. That holds whether the
-	 * caller turned autocommit off or ran START TRANSACTION. On SQLite a
-	 * savepoint outside a transaction starts one, which releasing it ends. A
-	 * probe that can't be set or released tells nothing.
+	 * On MySQL a savepoint lasts only inside a transaction: outside one, the
+	 * statement that sets it commits and ends it, so rolling back to it
+	 * fails with "does not exist", which wpdb records though output hides
+	 * it. That holds whether the caller turned autocommit off or ran START
+	 * TRANSACTION. Any other failure tells nothing. SQLite isn't probed: a
+	 * savepoint there nests in a caller's transaction and starts and ends
+	 * one of its own otherwise, so a savepoint alone is right either way.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool|null True when a transaction is open, false when none is, or null when it can't be told.
+	 * @return bool|null True when a transaction is open or a savepoint alone is right, false when none is open,
+	 *                   or null when it can't be told.
 	 */
 	protected static function in_open_transaction(): ?bool {
 		global $wpdb;
+
+		if ( ( defined( 'DB_ENGINE' ) && 'sqlite' === constant( 'DB_ENGINE' ) ) || false === $wpdb->is_mysql ) {
+			return true;
+		}
 
 		$suppressed = $wpdb->suppress_errors( true );
 
@@ -126,10 +132,12 @@ final class Schedule_Transaction {
 		$open = null;
 
 		if ( false !== $wpdb->query( 'SAVEPOINT gatherpress_probe' ) ) {
-			if ( false === $wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_probe' ) ) {
-				$open = false;
-			} elseif ( false !== $wpdb->query( 'RELEASE SAVEPOINT gatherpress_probe' ) ) {
+			if ( false !== $wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_probe' ) ) {
+				// Inside the caller's transaction, a savepoint that can't be released ends with it.
+				$wpdb->query( 'RELEASE SAVEPOINT gatherpress_probe' );
 				$open = true;
+			} elseif ( str_contains( strtolower( (string) $wpdb->last_error ), 'does not exist' ) ) {
+				$open = false;
 			}
 		}
 		// phpcs:enable
