@@ -499,7 +499,8 @@ final class Change {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query(
 			$wpdb->prepare(
-				"DELETE FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_value = CAST( %s AS BINARY )",
+				"DELETE FROM {$wpdb->postmeta}
+				WHERE post_id = %d AND meta_key = %s AND meta_value = CAST( %s AS BINARY )",
 				$post_id,
 				self::META_KEY,
 				maybe_serialize( $meta )
