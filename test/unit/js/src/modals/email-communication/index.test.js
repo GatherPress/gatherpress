@@ -514,4 +514,41 @@ describe( 'EventCommunicationModal', () => {
 
 		expect( screen.getByRole( 'button', { name: 'Send Email' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
+
+	it( 'sends All Members alone without a date, even with one chosen', async () => {
+		getFromConfig.mockReturnValue( true );
+		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
+		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+
+		await renderModal();
+		await act( async () => {
+			fireEvent.change( screen.getByRole( 'combobox', { name: 'Date' } ), {
+				target: { value: '20990105T190000' },
+			} );
+			fireEvent.click( screen.getByLabelText( 'All Members' ) );
+		} );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
+		} );
+
+		expect( sends()[ 0 ][ 0 ].data.recurrence_id ).toBeUndefined();
+
+		confirm.mockRestore();
+	} );
+
+	it( 'says a send the server didn\'t queue failed', async () => {
+		getFromConfig.mockReturnValue( true );
+		respond( [], Promise.resolve( { success: false } ) );
+		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+
+		await renderModal();
+		fireEvent.click( screen.getByLabelText( 'Attending' ) );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
+		} );
+
+		expect( screen.getByText( 'The email couldn\'t be sent. Try again.' ) ).toBeVisible();
+
+		confirm.mockRestore();
+	} );
 } );

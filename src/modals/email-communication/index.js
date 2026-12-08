@@ -85,7 +85,8 @@ const EventCommunicationModal = () => {
 					post_id: select( 'core/editor' ).getCurrentPostId(),
 					subject,
 					message,
-					recurrence_id: recurrenceId || undefined,
+					// Only RSVPs are a date's, so All Members alone is sent without one.
+					recurrence_id: ( toRsvps && recurrenceId ) || undefined,
 					send: {
 						all: isAllChecked,
 						attending: isAttendingChecked,
@@ -94,17 +95,21 @@ const EventCommunicationModal = () => {
 					},
 				},
 			} ).then( ( res ) => {
-				if ( res.success ) {
-					setError( '' );
-					closeModal();
-					setSubject( '' );
-					setMessage( '' );
-					setAllChecked( false );
-					setAttendingChecked( false );
-					setWaitingListChecked( false );
-					setNotAttendingChecked( false );
-					setRecurrenceId( '' );
+				if ( ! res?.success ) {
+					setError( __( 'The email couldn\'t be sent. Try again.', 'gatherpress' ) );
+
+					return;
 				}
+
+				setError( '' );
+				closeModal();
+				setSubject( '' );
+				setMessage( '' );
+				setAllChecked( false );
+				setAttendingChecked( false );
+				setWaitingListChecked( false );
+				setNotAttendingChecked( false );
+				setRecurrenceId( '' );
 			} ).catch( ( failure ) => {
 				setError(
 					failure?.message ||

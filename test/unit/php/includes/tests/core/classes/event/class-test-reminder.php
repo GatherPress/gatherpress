@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Scheduler;
@@ -985,7 +986,22 @@ class Test_Reminder extends Base {
 			$post_ids[] = $this->create_daily_event( 5 );
 		}
 
+		$orders = array();
+		$order  = static function ( string $orderby, \WP_Query $query ) use ( &$orders ): string {
+			if ( false === $query->get( \GatherPress\Core\Event\Query::OCCURRENCES_PARAM, null ) ) {
+				$orders[] = $orderby;
+			}
+
+			return $orderby;
+		};
+
+		add_filter( 'posts_orderby', $order, PHP_INT_MAX, 2 );
 		Reminder::get_instance()->sweep();
+		remove_filter( 'posts_orderby', $order, PHP_INT_MAX );
+
+		// Paged in a stable order, so events saved in the same second can't move between pages.
+		$this->assertNotEmpty( $orders );
+		$this->assertStringContainsString( '.ID ASC', $orders[0] );
 
 		$reminded = array_filter(
 			$post_ids,
@@ -993,5 +1009,33 @@ class Test_Reminder extends Base {
 		);
 
 		$this->assertCount( Reminder::BATCH_SIZE + 1, $reminded );
+	}
+
+	/**
+	 * A reminder recorded under a date's old ID, before a schedule change moved it, counts for the date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 * @covers ::sent_for
+	 *
+	 * @return void
+	 */
+	public function test_reminder_recorded_under_a_moved_id_counts(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$date    = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$start   = $date->start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
+		$record  = array( '20000101T090000' => array( 'day_before' => $start ) );
+
+		update_post_meta( $post_id, Date_Aliases::META_KEY, array( '20000101T090000' => $date->recurrence_id ) );
+		update_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, $record );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertSame( $record, get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ), 'Not again.' );
 	}
 }

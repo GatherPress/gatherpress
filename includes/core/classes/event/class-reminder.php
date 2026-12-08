@@ -425,14 +425,23 @@ final class Reminder {
 		$single = get_post_meta( $post_id, self::SENT_META_KEY, true );
 		$dates  = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
 		$dates  = is_array( $dates ) ? $dates : array();
-		// An all-day date's ID is read back as an integer key.
-		$own     = static fn( int|string $key ): bool => null === $date || (string) $key === $date
-			|| $link->current_id( $post_id, (string) $key ) === $date;
-		$records = array_merge( array( $single ), array_values( array_filter( $dates, $own, ARRAY_FILTER_USE_KEY ) ) );
-		$sent    = array();
+		$sent   = array();
 
-		foreach ( array_filter( $records, 'is_array' ) as $record ) {
-			$sent += array_filter( $record, static fn( mixed $at ): bool => $at === $start );
+		// The one-off record under 0, which no date's ID is. An all-day date's ID is read back as an integer key.
+		foreach ( array( 0 => $single ) + $dates as $key => $record ) {
+			$record = is_array( $record )
+				? array_filter( $record, static fn( mixed $at ): bool => $at === $start )
+				: array();
+
+			// A date's record counts under its ID or one moved to it. The ID is only followed for a record that
+			// holds this start, since following it builds the event.
+			if (
+				$record
+				&& ( null === $date || 0 === $key || (string) $key === $date
+					|| $link->current_id( $post_id, (string) $key ) === $date )
+			) {
+				$sent += $record;
+			}
 		}
 
 		return $sent;

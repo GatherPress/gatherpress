@@ -1977,6 +1977,16 @@ class Test_Email extends Base {
 			'A date with no RSVPs.'
 		);
 
+		// A one-off event has no dates to offer, and a post that isn't an event is refused.
+		$one_off = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page    = $this->factory->post->create( array( 'post_type' => 'page' ) );
+
+		$dates->set_query_params( array( 'post_id' => $one_off ) );
+		$this->assertSame( array(), rest_do_request( $dates )->get_data(), 'A one-off event.' );
+		$dates->set_query_params( array( 'post_id' => $page ) );
+		$this->assertSame( 400, rest_do_request( $dates )->get_status(), 'Not an event.' );
+		$dates->set_query_params( array( 'post_id' => $post_id ) );
+
 		// Someone who can't edit the event learns nothing about its dates.
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
 		$this->assertSame( 403, rest_do_request( $dates )->get_status() );
