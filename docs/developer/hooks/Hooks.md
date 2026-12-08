@@ -38,6 +38,10 @@
 
 - [`gatherpress_timezone`](gatherpress_timezone.md) This filter is documented in includes/core/classes/event/class-event.php
 
+## class-date-aliases.php
+
+- [`gatherpress_event_dates_carried`](gatherpress_event_dates_carried.md) Filters whether what's bound to a repeating event's dates followed them over a schedule change.
+
 ## class-email.php
 
 - [`gatherpress_email_subject`](gatherpress_email_subject.md) Filters the subject of an event email.
@@ -163,6 +167,8 @@
 
 - [`gatherpress_event_rule_max_count`](gatherpress_event_rule_max_count.md) Filters the most repeat rules one event can have.
 - [`gatherpress_event_rule_meta_write_allowed`](gatherpress_event_rule_meta_write_allowed.md) Filters whether rule meta may be written directly, outside the `Rules` write methods.
+- [`gatherpress_event_rules_refusal`](gatherpress_event_rules_refusal.md) Filters why an event's repeat rules can't be saved, so what's bound to its dates can refuse to lose them.
+- [`gatherpress_event_rules_written`](gatherpress_event_rules_written.md) Filters whether what's bound to an event's dates followed a write of its repeat rules.
 
 ## class-saved-image.php
 

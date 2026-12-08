@@ -32,7 +32,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-setup.php:695](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L695)
+- [includes/core/classes/event/class-setup.php:696](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L696)
 ```php
 apply_filters( 'gatherpress_event_archive_mode', $mode, $post_type )
 ```
