@@ -21,6 +21,7 @@ use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Comment;
+use WP_REST_Request;
 
 /**
  * Class Test_Email.
@@ -1889,7 +1890,61 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * An email to a repeating event's attendees reaches one date's, or every date's once each, showing the date.
+	 * The email route sends a repeating event's RSVPs one date, which it needs, and passes it on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::email
+	 *
+	 * @return void
+	 */
+	public function test_email_route_sends_one_date(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$email = static function ( array $send, ?string $date ) use ( $post_id ) {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/email' );
+
+			$request->set_body_params(
+				array_filter(
+					array(
+						'post_id'       => $post_id,
+						'message'       => 'Hello',
+						'send'          => $send + array(
+							'all'           => false,
+							'attending'     => false,
+							'waiting_list'  => false,
+							'not_attending' => false,
+						),
+						'recurrence_id' => $date,
+					)
+				)
+			);
+
+			return rest_do_request( $request );
+		};
+
+		$refused = $email( array( 'attending' => true ), null );
+
+		$this->assertSame( 400, $refused->get_status(), 'RSVPs without a date.' );
+		$this->assertSame( 'gatherpress_email_needs_date', $refused->get_data()['code'] );
+
+		$this->assertTrue( $email( array( 'all' => true ), null )->get_data()['success'], 'Every member: no date.' );
+		$this->run_mail_jobs();
+
+		$this->sent = array();
+		$this->assertTrue( $email( array( 'attending' => true ), '20990112T190000' )->get_data()['success'] );
+		$this->run_mail_jobs();
+
+		$this->assertSame( array( 'second@example.test' ), array_column( $this->sent, 0 ), "That date's attendee." );
+		$this->assertStringContainsString( 'January 12, 2099', $this->sent[0][2] );
+	}
+
+	/**
+	 * An email to a repeating event's attendees reaches one date's, showing the date.
 	 *
 	 * @since TBD
 	 *
@@ -1928,14 +1983,9 @@ class Test_Email extends Base {
 		$to = array_column( $this->sent, 0 );
 		sort( $to );
 
-		$this->assertSame( array( 'both@example.test', 'second@example.test' ), $to, 'Every date, once per person.' );
-
-		// Each person sees the date of their RSVP, not the series' first date.
-		$bodies = array_column( $this->sent, 2, 0 );
-
-		$this->assertStringContainsString( 'January 12, 2099', $bodies['second@example.test'] );
-		$this->assertStringNotContainsString( 'January 5, 2099', $bodies['second@example.test'] );
-		$this->assertStringContainsString( 'January 5, 2099', $bodies['both@example.test'], 'Their first RSVP.' );
+		// The editor's dialog sends a date. Called without one, the email is for the date Rsvp reads, the first.
+		$this->assertSame( array( 'both@example.test' ), $to, "The first date's attendee only." );
+		$this->assertStringContainsString( 'January 5, 2099', $this->sent[0][2] );
 	}
 
 	/**
@@ -1992,12 +2042,14 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * An email to every date reaches RSVPs on a date the schedule no longer has, with the statuses asked for.
+	 * An email to a date the schedule no longer has reaches its RSVPs with the statuses asked for, and shows it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::rsvp_comment_ids
 	 * @covers ::linked_comment_ids
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date
 	 *
 	 * @return void
 	 */
@@ -2012,13 +2064,12 @@ class Test_Email extends Base {
 		$link->link( $moved['comment_id'], $post_id, '20990113T190000' );
 		$link->link( $away['comment_id'], $post_id, '20990113T190000' );
 
-		Email::get_instance()->send_emails( $post_id, array( 'attending' => true ), 'Hello' );
+		Email::get_instance()->send_emails( $post_id, array( 'attending' => true ), 'Hello', '', '20990113T190000' );
 		$this->run_mail_jobs();
 
-		$to = array_column( $this->sent, 0 );
-		sort( $to );
-
-		$this->assertSame( array( 'kept@example.test', 'moved@example.test' ), $to );
+		$this->assertSame( array( 'moved@example.test' ), array_column( $this->sent, 0 ), "That date's attendee." );
+		$this->assertStringContainsString( 'January 13, 2099', $this->sent[0][2], 'Showing that date.' );
+		$this->assertStringNotContainsString( 'January 5, 2099', $this->sent[0][2] );
 		$this->assertSame(
 			array(),
 			Utility::invoke_hidden_method(
@@ -2064,37 +2115,6 @@ class Test_Email extends Base {
 				'rsvp_comment_ids',
 				array( array( 'attending' => true ), $post_id, '20990112T190000' )
 			)
-		);
-	}
-
-	/**
-	 * Each person keeps their earliest RSVP, so the row doesn't move while an email pages through recipients.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::one_per_person
-	 *
-	 * @return void
-	 */
-	public function test_one_per_person(): void {
-		$row = static fn( int $comment_id, string $email ): array => array(
-			'is_user'    => false,
-			'user_id'    => 0,
-			'comment_id' => $comment_id,
-			'email'      => $email,
-			'name'       => '',
-		);
-
-		$rows = array(
-			$row( 9, 'BOTH@example.test' ),
-			$row( 3, 'both@example.test' ),
-			$row( 5, 'other@example.test' ),
-			$row( 4, 'both@example.test' ),
-		);
-
-		$this->assertSame(
-			array( $row( 3, 'both@example.test' ), $row( 5, 'other@example.test' ) ),
-			Utility::invoke_hidden_method( Email::get_instance(), 'one_per_person', array( $rows ) )
 		);
 	}
 

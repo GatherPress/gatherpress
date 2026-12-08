@@ -3733,5 +3733,32 @@ class Test_List_Table extends Base {
 		$this->assertSame( '', $table->get_filtered_recurrence_id(), 'Not one of its dates with RSVPs.' );
 		$this->assertCount( 2, Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'Every date.' );
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
+
+		// A bookmarked date a schedule change moved is followed to where it went.
+		( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990112T190000',
+			)
+		);
+
+		$this->assertSame( '20990112T180000', $table->get_filtered_recurrence_id(), 'Moved.' );
+		$this->assertSame(
+			array( $second['comment_id'] ),
+			array_map( 'intval', array_column( Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'comment_ID' ) )
+		);
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
 	}
 }

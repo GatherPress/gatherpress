@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status;
@@ -798,5 +799,99 @@ class Test_Reminder extends Base {
 		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
 
 		$this->assertArrayHasKey( $date->recurrence_id, $sent(), 'Queued on the next try.' );
+	}
+
+	/**
+	 * A date isn't reminded while RSVPs are off, the event is canceled, or the date is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 *
+	 * @return void
+	 */
+	public function test_queue_date_reminder_skips_blocked_dates(): void {
+		$this->enable_reminders();
+
+		$post_id  = $this->create_daily_event( 5 );
+		$date     = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$recorded = static fn(): bool => array_key_exists(
+			$date->recurrence_id,
+			(array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true )
+		);
+
+		( new Rsvp( $post_id, $date->recurrence_id ) )->save( 'guest@example.test', 'attending', 0, 0 );
+
+		Settings::get_instance()->set( 'rsvp_mode', 'disabled' );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		$this->run_mail_jobs();
+
+		$this->assertFalse( $recorded(), 'RSVPs off.' );
+		$this->assertSame( array(), $this->sent );
+
+		$canceled = new Occurrence(
+			$post_id,
+			$date->recurrence_id,
+			$date->start,
+			$date->end,
+			false,
+			Status::STATUS_CANCELED
+		);
+
+		Reminder::get_instance()->queue_date_reminder( $post_id, $canceled );
+		$this->run_mail_jobs();
+
+		$this->assertFalse( $recorded(), 'The date canceled.' );
+
+		( new Status( $post_id ) )->set( 'canceled' );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		$this->run_mail_jobs();
+
+		$this->assertFalse( $recorded(), 'The event canceled.' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	/**
+	 * An event that starts or stops repeating isn't reminded again for a start it was reminded of.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_reminder
+	 * @covers ::queue_date_reminder
+	 * @covers ::sent_for
+	 *
+	 * @return void
+	 */
+	public function test_reminder_survives_a_switch_to_or_from_repeating(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$date    = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$start   = $date->start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
+
+		// Reminded as a one-off for this start, before the event started repeating.
+		update_post_meta( $post_id, Reminder::SENT_META_KEY, array( 'day_before' => $start ) );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertSame( '', get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ), 'Not again per date.' );
+
+		// Reminded per date, before the event stopped repeating.
+		delete_post_meta( $post_id, Reminder::SENT_META_KEY );
+		update_post_meta(
+			$post_id,
+			Reminder::SENT_DATES_META_KEY,
+			array( $date->recurrence_id => array( 'day_before' => $start ) )
+		);
+		update_post_meta( $post_id, Scheduler::START_META_KEY, $start );
+		Reminder::get_instance()->queue_reminder( $post_id );
+
+		$this->assertSame( '', get_post_meta( $post_id, Reminder::SENT_META_KEY, true ), 'Not again as a one-off.' );
 	}
 }

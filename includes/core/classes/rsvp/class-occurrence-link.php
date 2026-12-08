@@ -318,9 +318,48 @@ final class Occurrence_Link {
 	 */
 	public function with_date( int $post_id, ?string $recurrence_id, callable $callback ): mixed {
 		$date       = null === $recurrence_id ? null : $this->current_id( $post_id, $recurrence_id );
-		$occurrence = null === $date ? null : ( new Event( $post_id ) )->occurrences()->find( $date );
+		$occurrence = null === $date ? null : $this->occurrence_for( $post_id, $date );
 
 		return Current_Occurrence::get_instance()->with( $post_id, $occurrence, $callback );
+	}
+
+	/**
+	 * The occurrence a date names, including one the event no longer has.
+	 *
+	 * A date a shortened series dropped still has RSVPs, and what describes
+	 * them, such as an email, shows that date rather than another. It is
+	 * read from its ID, which holds its local start, and lasts as long as
+	 * the event's dates do.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return Occurrence|null The occurrence, or null for an ID that isn't a date.
+	 */
+	public function occurrence_for( int $post_id, string $recurrence_id ): ?Occurrence {
+		$event      = new Event( $post_id );
+		$occurrence = $event->occurrences()->find( $recurrence_id );
+
+		if ( null !== $occurrence ) {
+			return $occurrence;
+		}
+
+		$all_day = 8 === strlen( $recurrence_id );
+		$zone    = new DateTimeZone( Utility::normalize_timezone_string( $event->get_timezone() ) );
+		$format  = $all_day ? Occurrences::ALL_DAY_KEY_FORMAT : Occurrences::KEY_FORMAT;
+		$start   = DateTimeImmutable::createFromFormat( '!' . $format, $recurrence_id, $zone );
+
+		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
+		if ( ! $start || $start->format( $format ) !== $recurrence_id ) {
+			return null;
+		}
+
+		$primary = $event->occurrences()->primary();
+		$length  = $primary ? $primary->end->getTimestamp() - $primary->start->getTimestamp() : 0;
+
+		return new Occurrence( $post_id, $recurrence_id, $start, $start->modify( "+{$length} seconds" ), $all_day );
 	}
 
 	/**
@@ -554,27 +593,17 @@ final class Occurrence_Link {
 	 * @return string The date, or the ID for one that isn't a date.
 	 */
 	public function date_label( int $post_id, string $recurrence_id ): string {
-		$event      = new Event( $post_id );
-		$occurrence = $event->occurrences()->find( $recurrence_id );
+		$occurrence = $this->occurrence_for( $post_id, $recurrence_id );
 
-		if ( null !== $occurrence ) {
-			return $occurrence->label();
-		}
-
-		$all_day = 8 === strlen( $recurrence_id );
-		$zone    = new DateTimeZone( Utility::normalize_timezone_string( $event->get_timezone() ) );
-		$format  = $all_day ? Occurrences::ALL_DAY_KEY_FORMAT : Occurrences::KEY_FORMAT;
-		$start   = DateTimeImmutable::createFromFormat( '!' . $format, $recurrence_id, $zone );
-
-		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
-		if ( ! $start || $start->format( $format ) !== $recurrence_id ) {
+		if ( null === $occurrence ) {
 			return $recurrence_id;
 		}
 
-		$removed = new Occurrence( $post_id, $recurrence_id, $start, $start, $all_day );
-
-		/* translators: %s: A date the event no longer has, with RSVPs still kept for it. */
-		return sprintf( __( '%s (removed)', 'gatherpress' ), $removed->label() );
+		// A date the event no longer has says so.
+		return null === ( new Event( $post_id ) )->occurrences()->find( $recurrence_id )
+			/* translators: %s: A date the event no longer has, with RSVPs still kept for it. */
+			? sprintf( __( '%s (removed)', 'gatherpress' ), $occurrence->label() )
+			: $occurrence->label();
 	}
 
 	/**

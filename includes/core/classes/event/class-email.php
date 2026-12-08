@@ -142,7 +142,7 @@ final class Email {
 	 * @param array       $send    Who to send the email to.
 	 * @param string      $message Optional message to include in the email.
 	 * @param string      $subject Optional subject line. Defaults to the `📅 {title}` template when empty.
-	 * @param string|null $recurrence_id The date of a repeating event, or null for every date with RSVPs.
+	 * @param string|null $recurrence_id The date of a repeating event, or null for the date `Rsvp` reads.
 	 * @phpstan-param SendOptions $send
 	 *
 	 * @return bool True when the email is queued, false otherwise.
@@ -352,9 +352,11 @@ final class Email {
 	 * Build a queued event update email for one recipient.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the payload's date, or for an email to every date, the date of the recipient's RSVP.
+	 * @since TBD    Shows the payload's date.
 	 *
-	 * @param array $recipient The recipient, with the RSVP it came from, if any.
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @param array $recipient The recipient, required by Mailer's compose signature.
 	 * @param array $payload   The queued email: its `post_id`, `message` and `subject`.
 	 * @phpstan-param Recipient $recipient
 	 * @phpstan-param Payload $payload
@@ -362,19 +364,12 @@ final class Email {
 	 * @return array{subject: string, body: string, headers: array<int, string>} The email.
 	 */
 	private function compose_event_email( array $recipient, array $payload ): array {
-		$date = self::date_of( $payload );
-
-		// An email to every date shows each person the date of their RSVP. A user from `all` has none.
-		if ( null === $date && 0 < $recipient['comment_id'] ) {
-			$date = Occurrence_Link::get_instance()->date_of( $recipient['comment_id'] );
-		}
-
 		return $this->build_event_email(
 			(int) ( $payload['post_id'] ?? 0 ),
 			(string) ( $payload['message'] ?? '' ),
 			(string) ( $payload['subject'] ?? '' ),
 			true,
-			array( 'recurrence_id' => $date )
+			array( 'recurrence_id' => self::date_of( $payload ) )
 		);
 	}
 
@@ -555,7 +550,7 @@ final class Email {
 	 *
 	 * @param array       $send    Who to send the email to.
 	 * @param int         $post_id The event post ID.
-	 * @param string|null $recurrence_id The date of a repeating event, or null for every date with RSVPs.
+	 * @param string|null $recurrence_id The date of a repeating event, or null for the date `Rsvp` reads.
 	 * @phpstan-param SendOptions $send
 	 *
 	 * @return array<int, Recipient> Recipient rows.
@@ -583,26 +578,18 @@ final class Email {
 	 * Get recipient rows for the RSVPs with the requested statuses.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Reads one date, or every date of a repeating event, and sends each person one email.
+	 * @since TBD    Reads one date of a repeating event.
 	 *
-	 * @param array       $send    Which RSVP statuses to send to.
-	 * @param int         $post_id The event post ID.
-	 * @param string|null $recurrence_id The date of a repeating event, or null for every date with RSVPs.
+	 * @param array       $send          Which RSVP statuses to send to.
+	 * @param int         $post_id       The event post ID.
+	 * @param string|null $recurrence_id The date of a repeating event, or null for the date `Rsvp` reads.
 	 * @phpstan-param array<string, mixed> $send
 	 *
 	 * @return array<int, Recipient> Recipient rows, one per RSVP with a valid email.
 	 */
 	private function get_rsvp_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
 		$recipients  = array();
-		$dates       = null === $recurrence_id
-			? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id )
-			: array( $recurrence_id );
-		$comment_ids = array();
-
-		// Without a date, a repeating event's email goes to the RSVPs of every date with them.
-		foreach ( $dates ? $dates : array( null ) as $date ) {
-			$comment_ids = array_merge( $comment_ids, $this->rsvp_comment_ids( $send, $post_id, $date ) );
-		}
+		$comment_ids = $this->rsvp_comment_ids( $send, $post_id, $recurrence_id );
 
 		if ( empty( $comment_ids ) ) {
 			return $recipients;
@@ -631,34 +618,7 @@ final class Email {
 			}
 		}
 
-		return $dates ? $this->one_per_person( $recipients ) : $recipients;
-	}
-
-	/**
-	 * Keep each person's earliest RSVP, so someone with RSVPs to several dates gets one email.
-	 *
-	 * The Mailer pages through recipients by comment ID and rebuilds the list
-	 * for each batch, so the row kept must not change when the person RSVPs
-	 * to another date while the email is sending.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<int, Recipient> $recipients Recipient rows.
-	 *
-	 * @return array<int, Recipient> One row per email address.
-	 */
-	private function one_per_person( array $recipients ): array {
-		$kept = array();
-
-		foreach ( $recipients as $recipient ) {
-			$key = strtolower( $recipient['email'] );
-
-			if ( ! isset( $kept[ $key ] ) || $recipient['comment_id'] < $kept[ $key ]['comment_id'] ) {
-				$kept[ $key ] = $recipient;
-			}
-		}
-
-		return array_values( $kept );
+		return $recipients;
 	}
 
 	/**

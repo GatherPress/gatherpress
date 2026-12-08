@@ -11,6 +11,7 @@ import {
 	Flex,
 	FlexItem,
 	Modal,
+	SelectControl,
 	TextControl,
 	TextareaControl,
 } from '@wordpress/components';
@@ -42,6 +43,10 @@ const EventCommunicationModal = () => {
 	const { closeModal } = useDispatch( 'gatherpress/email-modal' );
 	const canEmailAllUsers = getFromConfig( 'canEmailAllUsers' );
 
+	// A repeating event's dates with RSVPs. Each has its own, so an email to them is about one date.
+	const rsvpDates = getFromConfig( 'rsvpDates' );
+	const dates = Array.isArray( rsvpDates ) ? rsvpDates : [];
+
 	// Shown as a placeholder only. Leaving the field empty lets the server
 	// compose the default subject once per recipient, inside that recipient's
 	// locale, which a pre-filled value would override with the sender's.
@@ -59,6 +64,7 @@ const EventCommunicationModal = () => {
 	const [ isAttendingChecked, setAttendingChecked ] = useState( false );
 	const [ isWaitingListChecked, setWaitingListChecked ] = useState( false );
 	const [ isNotAttendingChecked, setNotAttendingChecked ] = useState( false );
+	const [ recurrenceId, setRecurrenceId ] = useState( '' );
 	const [ buttonDisabled, setButtonDisabled ] = useState( false );
 	const [ subject, setSubject ] = useState( '' );
 	const [ message, setMessage ] = useState( '' );
@@ -75,6 +81,7 @@ const EventCommunicationModal = () => {
 					post_id: select( 'core/editor' ).getCurrentPostId(),
 					subject,
 					message,
+					recurrence_id: recurrenceId || undefined,
 					send: {
 						all: isAllChecked,
 						attending: isAttendingChecked,
@@ -91,28 +98,19 @@ const EventCommunicationModal = () => {
 					setAttendingChecked( false );
 					setWaitingListChecked( false );
 					setNotAttendingChecked( false );
+					setRecurrenceId( '' );
 				}
 			} );
 		}
 	};
 
+	const toRsvps =
+		isAttendingChecked || isWaitingListChecked || isNotAttendingChecked;
+	const needsDate = toRsvps && 0 < dates.length && ! recurrenceId;
+
 	useEffect( () => {
-		if (
-			! isAllChecked &&
-			! isAttendingChecked &&
-			! isWaitingListChecked &&
-			! isNotAttendingChecked
-		) {
-			setButtonDisabled( true );
-		} else {
-			setButtonDisabled( false );
-		}
-	}, [
-		isAllChecked,
-		isAttendingChecked,
-		isWaitingListChecked,
-		isNotAttendingChecked,
-	] );
+		setButtonDisabled( ( ! isAllChecked && ! toRsvps ) || needsDate );
+	}, [ isAllChecked, toRsvps, needsDate ] );
 
 	useEffect( () => {
 		// Focus the first field, Subject, when the modal opens.
@@ -144,6 +142,22 @@ const EventCommunicationModal = () => {
 						value={ message }
 						onChange={ ( value ) => setMessage( value ) }
 					/>
+					{ 0 < dates.length && (
+						<SelectControl
+							__next40pxDefaultSize
+							label={ __( 'Date', 'gatherpress' ) }
+							help={ __(
+								'Each date has its own RSVPs. Attending, Waiting List and Not Attending are the RSVPs to this date.',
+								'gatherpress',
+							) }
+							value={ recurrenceId }
+							options={ [
+								{ label: __( 'Choose a date', 'gatherpress' ), value: '' },
+								...dates,
+							] }
+							onChange={ setRecurrenceId }
+						/>
+					) }
 					{ /* A named group, so assistive technology announces
 					"Recipients" and the help text with the checkboxes. */ }
 					<fieldset
@@ -238,10 +252,12 @@ const EventCommunicationModal = () => {
 					</Button>
 					{ buttonDisabled && (
 						<p id="gatherpress-email-send-hint" className="description">
-							{ __(
-								'Choose at least one group of recipients.',
-								'gatherpress',
-							) }
+							{ needsDate
+								? __( 'Choose a date for these recipients.', 'gatherpress' )
+								: __(
+									'Choose at least one group of recipients.',
+									'gatherpress',
+								) }
 						</p>
 					) }
 				</Modal>

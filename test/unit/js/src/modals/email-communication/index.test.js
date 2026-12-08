@@ -228,4 +228,74 @@ describe( 'EventCommunicationModal', () => {
 
 		confirm.mockRestore();
 	} );
+
+	it( 'sends RSVPs of a repeating event to the date chosen', async () => {
+		const dates = [
+			{ value: '20990105T190000', label: 'January 5, 2099 7:00 pm' },
+			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
+		];
+
+		getFromConfig.mockImplementation( ( key ) =>
+			'rsvpDates' === key ? dates : true,
+		);
+		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+		apiFetch.mockResolvedValue( { success: true } );
+
+		await renderModal();
+
+		const date = screen.getByRole( 'combobox', { name: 'Date' } );
+
+		expect( [ ...date.options ].map( ( option ) => option.textContent ) ).toEqual( [
+			'Choose a date',
+			'January 5, 2099 7:00 pm',
+			'January 12, 2099 7:00 pm',
+		] );
+
+		// All Members isn't about RSVPs, so it needs no date.
+		await act( async () => {
+			fireEvent.click( screen.getByLabelText( 'All Members' ) );
+		} );
+
+		const send = screen.getByRole( 'button', { name: 'Send Email' } );
+
+		expect( send ).not.toHaveAttribute( 'aria-disabled' );
+
+		// An RSVP group does.
+		await act( async () => {
+			fireEvent.click( screen.getByLabelText( 'Attending' ) );
+		} );
+
+		expect( send ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( send ).toHaveAccessibleDescription( 'Choose a date for these recipients.' );
+
+		fireEvent.click( send );
+		expect( confirm ).not.toHaveBeenCalled();
+
+		await act( async () => {
+			fireEvent.change( date, { target: { value: '20990112T190000' } } );
+		} );
+
+		expect( send ).not.toHaveAttribute( 'aria-disabled' );
+
+		await act( async () => {
+			fireEvent.click( send );
+		} );
+
+		expect( apiFetch ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				data: expect.objectContaining( { recurrence_id: '20990112T190000' } ),
+			} ),
+		);
+		expect( date ).toHaveValue( '' );
+
+		confirm.mockRestore();
+	} );
+
+	it( 'offers no date for an event without dates', async () => {
+		getFromConfig.mockImplementation( ( key ) => ( 'rsvpDates' === key ? [] : true ) );
+
+		await renderModal();
+
+		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+	} );
 } );

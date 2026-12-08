@@ -718,22 +718,40 @@ final class Rest_Api {
 	 * If the user doesn't have the required capability, the method returns a response with 'success' set to false.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Sends to one date of a repeating event, or every date without one.
+	 * @since TBD    Sends to one date of a repeating event, which RSVP recipients need.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response The response indicating the success of the email scheduling process.
+	 * @return WP_REST_Response|WP_Error The response indicating the success of the email scheduling process, or an
+	 *                                   error for RSVP recipients of a repeating event without a date.
 	 */
-	public function email( WP_REST_Request $request ): WP_REST_Response {
-		$params   = $request->get_params();
+	public function email( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$params  = $request->get_params();
+		$send    = (array) $params['send'];
+		$to_rsvp = array() !== array_filter(
+			array_intersect_key( $send, array_flip( array( 'attending', 'waiting_list', 'not_attending' ) ) )
+		);
+
+		// Each date of a repeating event has its own RSVPs, so an email to them is about one date.
+		if (
+			$to_rsvp
+			&& empty( $params['recurrence_id'] )
+			&& Occurrence_Link::get_instance()->applies_to( intval( $params['post_id'] ) )
+		) {
+			return new WP_Error(
+				'gatherpress_email_needs_date',
+				__( 'Choose a date to email its RSVPs.', 'gatherpress' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		$response = array(
 			'success' => Email::get_instance()->send_emails(
 				intval( $params['post_id'] ),
 				$params['send'],
 				$params['message'] ?? '',
 				$params['subject'] ?? '',
-				// Without a date, a repeating event's email goes to every date's RSVPs.
 				$params['recurrence_id'] ?? null
 			),
 		);

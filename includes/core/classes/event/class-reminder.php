@@ -332,12 +332,13 @@ final class Reminder {
 		$start = $occurrence->start->setTimezone( new DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
 		$dates = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
 		$dates = is_array( $dates ) ? $dates : array();
-		$due   = $this->get_due_timings( $start, is_array( $dates[ $date ] ?? null ) ? $dates[ $date ] : array() );
+		$due   = $this->get_due_timings( $start, $this->sent_for( $post_id, $start ) );
 
 		if (
 			empty( $due )
 			|| ! $this->is_enabled()
 			|| ! ( new Rsvp( $post_id, $date ) )->is_enabled()
+			|| $occurrence->is_canceled()
 			|| ( new Status( $post_id ) )->is_canceled()
 			|| ! Email::get_instance()->queue_reminder_email( $post_id, $start, $date )
 		) {
@@ -366,6 +367,7 @@ final class Reminder {
 	 * event that has already started, or has been canceled, gets nothing.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Counts a reminder sent while the event repeated.
 	 *
 	 * @param int $post_id Event post ID.
 	 *
@@ -375,7 +377,7 @@ final class Reminder {
 		$start = (string) get_post_meta( $post_id, Scheduler::START_META_KEY, true );
 		$sent  = get_post_meta( $post_id, self::SENT_META_KEY, true );
 		$sent  = is_array( $sent ) ? $sent : array();
-		$due   = $this->get_due_timings( $start, $sent );
+		$due   = $this->get_due_timings( $start, $this->sent_for( $post_id, $start ) );
 
 		if (
 			empty( $due )
@@ -395,6 +397,33 @@ final class Reminder {
 		}
 
 		update_post_meta( $post_id, self::SENT_META_KEY, $sent );
+	}
+
+	/**
+	 * The reminders already sent for a start, whichever record holds them.
+	 *
+	 * A one-off event's reminders and a repeating event's dates' are kept
+	 * apart, so an event that starts or stops repeating would otherwise be
+	 * reminded again for a start it was already reminded of.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id Event post ID.
+	 * @param string $start   The start, in UTC.
+	 *
+	 * @return array<string, string> The timings sent, each with the start it was sent for.
+	 */
+	private function sent_for( int $post_id, string $start ): array {
+		$single  = get_post_meta( $post_id, self::SENT_META_KEY, true );
+		$dates   = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
+		$records = array_merge( array( $single ), is_array( $dates ) ? array_values( $dates ) : array() );
+		$sent    = array();
+
+		foreach ( array_filter( $records, 'is_array' ) as $record ) {
+			$sent += array_filter( $record, static fn( mixed $at ): bool => $at === $start );
+		}
+
+		return $sent;
 	}
 
 	/**

@@ -396,18 +396,25 @@ final class List_Table extends WP_List_Table {
 	/**
 	 * The date of a repeating event the current request is filtered to, if any.
 	 *
-	 * Only one of the filtered event's dates with RSVPs counts.
+	 * Only one of the filtered event's dates with RSVPs counts. A bookmarked
+	 * date a schedule change has since moved is followed to where it went.
 	 *
 	 * @since TBD
 	 *
 	 * @return string The recurrence ID, or an empty string when unfiltered.
 	 */
 	public function get_filtered_recurrence_id(): string {
-		$date    = Utility::get_request_input( 'recurrence_id' );
+		$date    = (string) Utility::get_request_input( 'recurrence_id' );
 		$post_id = $this->get_filtered_post_id();
-		$dates   = $post_id ? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id ) : array();
+		$link    = Occurrence_Link::get_instance();
 
-		return in_array( $date, $dates, true ) ? $date : '';
+		if ( ! $post_id || '' === $date ) {
+			return '';
+		}
+
+		$date = $link->current_id( $post_id, $date );
+
+		return in_array( $date, $link->dates_with_rsvps( $post_id ), true ) ? $date : '';
 	}
 
 	/**
