@@ -15,6 +15,7 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Email as Event_Email;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Rules;
@@ -382,7 +383,7 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Event\Rest_Api::rsvp_responses
 	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
 	 * @covers \GatherPress\Core\Event\Rest_Api::with_date_label
-	 * @covers \GatherPress\Core\Event\Occurrences::day_label
+	 * @covers \GatherPress\Core\Event\Occurrence::label
 	 *
 	 * @return void
 	 */
@@ -432,7 +433,7 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertTrue( $saved[1]['success'] );
 		$this->assertSame( 'attending', $saved[1]['status'] );
 		$this->assertSame(
-			wp_date( (string) get_option( 'date_format' ), strtotime( substr( $next, 0, 8 ) . ' UTC' ), $utc ),
+			( new Event( $series ) )->occurrences()->find( $next )->label(),
 			$saved[1]['date_label'],
 			'Names the date saved.'
 		);
@@ -853,6 +854,57 @@ class Test_Rsvp_Dates extends Base {
 		$this->expectExceptionMessage( 'no longer on the schedule' );
 
 		Occurrence_Link::get_instance()->prepare_form_submission( $series );
+	}
+
+	/**
+	 * The RSVP response names the saved occurrence's start, only after a save for a date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::with_date_label
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_response_names_the_date(): void {
+		$series = $this->series();
+		$saved  = array( 'success' => true );
+		$api    = Rest_Api::get_instance();
+		$label  = static fn( array $response, ?string $date ): array => Utility::invoke_hidden_method(
+			$api,
+			'with_date_label',
+			array( $response, $series, $date )
+		);
+		$moved  = static fn( mixed $occurrence, int $post_id, string $key ): mixed => '20990112T190000' === $key
+			? new Occurrence(
+				$post_id,
+				$key,
+				new DateTimeImmutable( '2099-01-14 08:00', new DateTimeZone( 'UTC' ) ),
+				new DateTimeImmutable( '2099-01-14 09:00', new DateTimeZone( 'UTC' ) )
+			)
+			: $occurrence;
+		$date   = static fn(): string => 'F j, Y';
+		$time   = static fn(): string => 'g:i a';
+
+		add_filter( 'gatherpress_date_format', $date );
+		add_filter( 'gatherpress_time_format', $time );
+
+		$this->assertSame( 'January 12, 2099 7:00 pm', $label( $saved, '20990112T190000' )['date_label'] );
+
+		// A moved occurrence keeps its key, so the label reads its start, not the key.
+		add_filter( 'gatherpress_event_occurrence_by_key', $moved, 10, 3 );
+		$this->assertSame( 'January 14, 2099 8:00 am', $label( $saved, '20990112T190000' )['date_label'], 'Moved.' );
+		remove_filter( 'gatherpress_event_occurrence_by_key', $moved, 10 );
+
+		$this->assertNull( $label( $saved, '20990113T190000' )['date_label'], 'No occurrence has the key.' );
+		$this->assertArrayNotHasKey( 'date_label', $label( $saved, null ), 'Not kept per date.' );
+		$this->assertArrayNotHasKey(
+			'date_label',
+			$label( array( 'success' => false ), '20990112T190000' ),
+			'Not saved.'
+		);
+
+		remove_filter( 'gatherpress_date_format', $date );
+		remove_filter( 'gatherpress_time_format', $time );
 	}
 
 	/**

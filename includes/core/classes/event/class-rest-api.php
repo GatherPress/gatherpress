@@ -20,7 +20,6 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -872,8 +871,10 @@ final class Rest_Api {
 	/**
 	 * Name the date an RSVP was saved for, so the announcement can say it.
 	 *
-	 * Two dates of one repeating event can share a page. The date is the one
-	 * saved, which a schedule change during the request may have moved.
+	 * Two dates of one repeating event can share a page. The label is the
+	 * saved occurrence's start, read from the occurrence rather than its key,
+	 * since a moved occurrence can keep its key, and a schedule change during
+	 * the request can move the RSVP to another key.
 	 *
 	 * @since TBD
 	 *
@@ -881,14 +882,18 @@ final class Rest_Api {
 	 * @param int                  $post_id  The event post ID.
 	 * @param string|null          $date     The date asked for, or null for an event whose RSVPs aren't kept per date.
 	 *
-	 * @return array<string, mixed> The response, with `date_label` for a date.
+	 * @return array<string, mixed> The response, with `date_label` after a save for a date: the start, or null when
+	 *                              no occurrence has the key.
 	 */
 	protected function with_date_label( array $response, int $post_id, ?string $date ): array {
-		if ( null !== $date ) {
-			$response['date_label'] = Occurrences::day_label(
-				Occurrence_Link::get_instance()->current_id( $post_id, $date )
-			);
+		if ( null === $date || true !== $response['success'] ) {
+			return $response;
 		}
+
+		$key        = Occurrence_Link::get_instance()->current_id( $post_id, $date );
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $key );
+
+		$response['date_label'] = $occurrence?->label();
 
 		return $response;
 	}

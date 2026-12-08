@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
+use GatherPress\Core\Settings;
 
 /**
  * Class Occurrence.
@@ -53,5 +54,26 @@ final class Occurrence {
 	 */
 	public function is_canceled(): bool {
 		return Status::STATUS_CANCELED === $this->status;
+	}
+
+	/**
+	 * The occurrence's start, as the event's date blocks show it.
+	 *
+	 * GatherPress's date format, then its time format unless the occurrence
+	 * lasts all day, so two dates on one day read differently.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The start, such as "December 11, 2026 7:00 pm".
+	 */
+	public function label(): string {
+		$settings = Settings::get_instance();
+		$format   = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
+
+		if ( ! $this->is_all_day ) {
+			$format .= ' ' . (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
+		}
+
+		return (string) wp_date( $format, $this->start->getTimestamp(), $this->start->getTimezone() );
 	}
 }

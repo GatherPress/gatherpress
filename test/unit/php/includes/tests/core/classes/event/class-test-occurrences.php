@@ -123,23 +123,35 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
-	 * An occurrence's day reads back from its key in the site's date format.
+	 * An occurrence's label is its local start, as the date blocks show it.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::day_label
+	 * @covers \GatherPress\Core\Event\Occurrence::label
 	 *
 	 * @return void
 	 */
-	public function test_day_label(): void {
-		update_option( 'date_format', 'F j, Y' );
+	public function test_label(): void {
+		$date = static fn(): string => 'F j, Y';
+		$time = static fn(): string => 'g:i a';
+		$zone = new DateTimeZone( 'America/New_York' );
+		$at   = static fn( string $start, bool $all_day = false ): Occurrence => new Occurrence(
+			1,
+			'key',
+			new DateTimeImmutable( $start, $zone ),
+			new DateTimeImmutable( $start . ' +1 hour', $zone ),
+			$all_day
+		);
 
-		$this->assertSame( 'December 11, 2026', Occurrences::day_label( '20261211T200000' ) );
-		$this->assertSame( 'December 11, 2026', Occurrences::day_label( '20261211T233000' ), 'Late, same day.' );
-		$this->assertSame( 'December 11, 2026', Occurrences::day_label( '20261211' ), 'All day.' );
-		$this->assertNull( Occurrences::day_label( 'soon' ) );
-		$this->assertNull( Occurrences::day_label( '20261211T20' ) );
-		$this->assertNull( Occurrences::day_label( '20261341' ), 'Not a day.' );
+		add_filter( 'gatherpress_date_format', $date );
+		add_filter( 'gatherpress_time_format', $time );
+
+		$this->assertSame( 'December 11, 2026 7:00 pm', $at( '2026-12-11 19:00' )->label() );
+		$this->assertSame( 'December 11, 2026 11:30 pm', $at( '2026-12-11 23:30' )->label(), 'Its own day, not UTC.' );
+		$this->assertSame( 'December 11, 2026', $at( '2026-12-11', true )->label(), 'All day.' );
+
+		remove_filter( 'gatherpress_date_format', $date );
+		remove_filter( 'gatherpress_time_format', $time );
 	}
 
 	/**

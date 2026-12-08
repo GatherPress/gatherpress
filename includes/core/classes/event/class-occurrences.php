@@ -105,30 +105,6 @@ final class Occurrences {
 	}
 
 	/**
-	 * An occurrence's day, in the site's date format.
-	 *
-	 * The key is the occurrence's local start, so its day reads back as is.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $recurrence_id The occurrence's key.
-	 *
-	 * @return string|null The day, such as "December 11, 2026", or null for a key that isn't one.
-	 */
-	public static function day_label( string $recurrence_id ): ?string {
-		$utc  = new DateTimeZone( 'UTC' );
-		$ymd  = substr( $recurrence_id, 0, 8 );
-		$day  = 1 === preg_match( '/^\d{8}(T\d{6})?$/', $recurrence_id )
-			? DateTimeImmutable::createFromFormat( '!Ymd', $ymd, $utc )
-			: false;
-		$date = $day && $day->format( 'Ymd' ) === $ymd
-			? wp_date( (string) get_option( 'date_format' ), $day->getTimestamp(), $utc )
-			: false;
-
-		return false === $date ? null : $date;
-	}
-
-	/**
 	 * The event's occurrences that overlap a range, in start order.
 	 *
 	 * A range with more dates than `MAX_OCCURRENCES`, or than one rule's
