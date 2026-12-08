@@ -338,7 +338,7 @@ final class Occurrence_Index {
 				return;
 			}
 
-			$more = null !== $found && count( $found ) > self::BATCH_SIZE;
+			$more = count( $found ) > self::BATCH_SIZE;
 
 			if ( $more ) {
 				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
