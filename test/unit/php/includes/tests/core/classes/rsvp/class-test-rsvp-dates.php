@@ -1234,6 +1234,80 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * An RSVP stays on a date still on the schedule past the dates a change compares, and moves with the last.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Aliases::carry
+	 * @covers \GatherPress\Core\Event\Date_Aliases::pair
+	 * @covers \GatherPress\Core\Event\Date_Aliases::first_after
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_stays_on_a_date_past_the_compared_dates(): void {
+		$daily  = array(
+			'starts_on' => '2099-01-01',
+			'rrule'     => 'FREQ=DAILY',
+			'times'     => array( '19:00' ),
+			'timezone'  => 'UTC',
+			'duration'  => 60,
+		);
+		$series = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$rules  = ( new Event( $series ) )->rules();
+		$user   = $this->user();
+
+		$rules->replace( array( $daily ) );
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+		( new Rsvp( $series, '21010927T190000' ) )->save( $user, 'attending' );
+
+		// The daily 19:00 stays, and a daily 20:00 starts September 26, 2101, so the new list fills sooner.
+		$rules->replace(
+			array(
+				$daily,
+				array(
+					'starts_on' => '2101-09-26',
+					'times'     => array( '20:00' ),
+				) + $daily,
+			)
+		);
+		$this->forget_shown_dates();
+
+		$this->assertSame( 'attending', ( new Rsvp( $series, '21010927T190000' ) )->get( $user )['status'] );
+		$this->assertNull( Date_Aliases::get_instance()->follow( $series, '21010927T190000' ) );
+
+		// Another daily series moved to 20:00: its last date compared, September 27, 2101, takes its RSVP along.
+		$moved = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $moved ) )->rules()->replace( array( $daily ) );
+		wp_update_post(
+			array(
+				'ID'          => $moved,
+				'post_status' => 'publish',
+			)
+		);
+		( new Rsvp( $moved, '21010927T190000' ) )->save( $user, 'attending' );
+		( new Event( $moved ) )->rules()->replace( array( array( 'times' => array( '20:00' ) ) + $daily ) );
+		$this->forget_shown_dates();
+
+		$this->assertSame( 'attending', ( new Rsvp( $moved, '21010927T200000' ) )->get( $user )['status'] );
+	}
+
+	/**
 	 * A series that stops repeating drops its rows, so its RSVPs stay the one date's when it repeats again.
 	 *
 	 * @since TBD

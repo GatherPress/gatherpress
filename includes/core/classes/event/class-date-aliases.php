@@ -108,10 +108,16 @@ final class Date_Aliases {
 			$keep   = static fn( Occurrence $date ): bool => $date->start->format( Rule::DATE_FORMAT ) >= $from;
 		}
 
+		$event  = new Event( $post_id );
 		$before = self::upcoming( $previous, $post_id, $start, $keep );
-		$after  = self::upcoming( ( new Event( $post_id ) )->rules()->all(), $post_id, $start, $keep );
+		$after  = self::upcoming( $event->rules()->all(), $post_id, $start, $keep );
 		$last   = end( $before );
-		$map    = self::pair( $before, $after, $last ? self::first_after( $previous, $post_id, $last->start ) : null );
+		$beyond = $last ? self::first_after( $previous, $post_id, $last->start ) : null;
+
+		// A date past the end of the new list may still be on the schedule, so only one it doesn't have moves.
+		$dates = $event->occurrences();
+		$gone  = static fn( Occurrence $date ): bool => null === $dates->find( $date->recurrence_id );
+		$map   = self::pair( $before, $after, $beyond, $gone );
 
 		if ( in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true ) ) {
 			$this->remember( $post_id, $map );
@@ -189,10 +195,16 @@ final class Date_Aliases {
 	 * @param Occurrence[]    $before The old schedule's dates, in start order.
 	 * @param Occurrence[]    $after  The new schedule's dates, in start order.
 	 * @param Occurrence|null $beyond The old schedule's first date after `$before`, if it has one.
+	 * @param callable|null   $gone   Whether a date missing from `$after` is gone from the new schedule too.
 	 *
 	 * @return array<string, string> Old IDs to new ones.
 	 */
-	protected static function pair( array $before, array $after, ?Occurrence $beyond = null ): array {
+	protected static function pair(
+		array $before,
+		array $after,
+		?Occurrence $beyond = null,
+		?callable $gone = null
+	): array {
 		$by_id    = static function ( array $dates ): array {
 			$ids = array();
 
@@ -207,7 +219,7 @@ final class Date_Aliases {
 		$new      = $by_id( $after );
 		$dates    = array_values( $old );
 		$position = array_flip( array_keys( $old ) );
-		$old_only = array_values( array_diff_key( $old, $new ) );
+		$old_only = array_values( array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true ) );
 		$new_only = array_values( array_diff_key( $new, $old ) );
 		$map      = array();
 
