@@ -209,6 +209,19 @@ describe( 'rsvp updateRsvp post-success modal switch', () => {
 		expect( body.recurrence_id ).toBe( '20990112T190000' );
 	} );
 
+	it( 'keeps each date of a repeating event in its own state', async () => {
+		setupDom( true );
+		getContext.mockReturnValue( { postId: 123, recurrenceId: '20990112T190000' } );
+
+		actions.updateRsvp( { preventDefault: jest.fn() } );
+
+		await waitFor( () => expect( actions.closeModal ).toHaveBeenCalled() );
+
+		expect( state.posts[ '123:20990112T190000' ].currentUser.status ).toBe( 'attending' );
+		expect( state.posts[ '123:20990119T190000' ] ).toBeUndefined();
+		expect( state.posts[ 123 ] ).toBeUndefined();
+	} );
+
 	it( 'fully closes the modal instead of throwing when the attending markup is missing (#1719)', async () => {
 		const { trigger } = setupDom( false );
 
@@ -1024,5 +1037,89 @@ describe( 'rsvp guest count saves once after the last change', () => {
 			expect.anything(),
 		);
 		expect( rsvpPosts() ).toHaveLength( 0 );
+	} );
+} );
+
+describe( 'rsvp state for one date of a repeating event', () => {
+	const context = { postId: 55, recurrenceId: '20990112T190000' };
+	const key = '55:20990112T190000';
+	let state;
+	let actions;
+	let callbacks;
+
+	beforeEach( () => {
+		( { state, actions, callbacks } = store( 'gatherpress' ) );
+		state.posts = {};
+		state.eventApiUrl = 'https://example.test/wp-json/gatherpress/v1';
+		getNonce.clearCache();
+		getContext.mockReturnValue( context );
+
+		global.fetch = jest.fn( ( url ) =>
+			Promise.resolve( {
+				status: 200,
+				json: () =>
+					Promise.resolve(
+						url.endsWith( '/nonce' )
+							? { nonce: 'test-nonce' }
+							: { success: true, status: 'attending', guests: 0, anonymous: 1 },
+					),
+			} ),
+		);
+	} );
+
+	afterEach( () => {
+		delete global.fetch;
+	} );
+
+	it( 'reads and saves anonymity under the date', async () => {
+		const checkbox = document.createElement( 'input' );
+
+		checkbox.type = 'checkbox';
+		checkbox.checked = true;
+		getElement.mockReturnValue( { ref: checkbox } );
+
+		// Only an existing RSVP's anonymity is saved.
+		state.posts[ key ] = { currentUser: { status: 'attending', guests: 0, anonymous: 0 } };
+
+		actions.updateAnonymous();
+
+		expect( state.posts[ key ].currentUser.anonymous ).toBe( 1 );
+
+		await waitFor( () => expect( global.fetch ).toHaveBeenCalledTimes( 2 ) );
+
+		const body = JSON.parse( global.fetch.mock.calls.at( -1 )[ 1 ].body );
+
+		expect( body.recurrence_id ).toBe( '20990112T190000' );
+		expect( state.posts[ 55 ] ).toBeUndefined();
+	} );
+
+	it( 'renders the block from the date\'s state', () => {
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp" data-user-details='{"status":"attending","guests":2,"anonymous":0}'>
+				<div data-rsvp-status="no_status"></div>
+				<div data-rsvp-status="attending" class="gatherpress--is-hidden"></div>
+			</div>
+		`;
+
+		const block = document.querySelector( '.wp-block-gatherpress-rsvp' );
+
+		getElement.mockReturnValue( { ref: block } );
+		callbacks.renderRsvpBlock();
+
+		expect( state.posts[ key ].currentUser ).toEqual( { status: 'attending', guests: 2, anonymous: 0 } );
+		expect( block.querySelector( '[data-rsvp-status="attending"]' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+	} );
+
+	it( 'shows the date\'s guest count', () => {
+		const display = document.createElement( 'span' );
+
+		display.dataset.guestSingular = '+%d guest';
+		display.dataset.guestPlural = '+%d guests';
+		getElement.mockReturnValue( { ref: display } );
+		state.posts[ key ] = { currentUser: { guests: 3 } };
+
+		callbacks.updateGuestCountDisplay();
+
+		expect( display.textContent ).toBe( '+3 guests' );
 	} );
 } );

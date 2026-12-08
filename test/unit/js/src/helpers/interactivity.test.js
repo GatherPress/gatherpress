@@ -65,6 +65,9 @@ const I18N_FIXTURE = {
 	rsvpAttending: 'Your RSVP was updated. You are attending.',
 	rsvpWaitingList: 'Your RSVP was updated. You are on the waiting list.',
 	rsvpNotAttending: 'Your RSVP was updated. You are not attending.',
+	rsvpAttendingOn: 'Your RSVP for %s was updated. You are attending.',
+	rsvpWaitingListOn: 'Your RSVP for %s was updated. You are on the waiting list.',
+	rsvpNotAttendingOn: 'Your RSVP for %s was updated. You are not attending.',
 	attendeeCountSingular: '%d attendee.',
 	attendeeCountPlural: '%d attendees.',
 	onlineLinkReady: 'The event link is now available on this page.',
@@ -373,6 +376,57 @@ describe( 'sendRsvpApiRequest announcements', () => {
 
 		expect( speak ).toHaveBeenCalledWith(
 			'Your RSVP was updated. You are attending. 1 attendee.',
+			'polite',
+		);
+	} );
+
+	it( 'names the date of a repeating event', async () => {
+		const send = async ( status, label ) => {
+			rsvpPayload = {
+				success: true,
+				status,
+				guests: 0,
+				anonymous: false,
+				date_label: label,
+				responses: { attending: { count: 2 } },
+			};
+
+			await sendRsvpApiRequest(
+				123,
+				{ status: 'attending', guests: 0, anonymous: false, recurrenceId: '20991211T190000' },
+				state,
+			);
+		};
+
+		await send( 'attending', 'December 11, 2099' );
+		expect( speak ).toHaveBeenLastCalledWith(
+			'Your RSVP for December 11, 2099 was updated. You are attending. 2 attendees.',
+			'polite',
+		);
+
+		await send( 'waiting_list', 'December 18, 2099' );
+		expect( speak ).toHaveBeenLastCalledWith(
+			'Your RSVP for December 18, 2099 was updated. You are on the waiting list. 2 attendees.',
+			'polite',
+		);
+
+		// A date with a replacement pattern in it is kept as is.
+		await send( 'not_attending', '$& 25' );
+		expect( speak ).toHaveBeenLastCalledWith(
+			'Your RSVP for $& 25 was updated. You are not attending. 2 attendees.',
+			'polite',
+		);
+
+		// A translation that numbers its placeholder.
+		mockInteractivityState.i18n.rsvpAttendingOn = 'Le %1$s : vous participez.';
+		await send( 'attending', '11 décembre 2099' );
+		expect( speak ).toHaveBeenLastCalledWith( 'Le 11 décembre 2099 : vous participez. 2 attendees.', 'polite' );
+
+		// Without the dated strings, as from a page cached before they existed, the message leaves the date out.
+		delete mockInteractivityState.i18n.rsvpAttendingOn;
+		await send( 'attending', 'December 11, 2099' );
+		expect( speak ).toHaveBeenLastCalledWith(
+			'Your RSVP was updated. You are attending. 2 attendees.',
 			'polite',
 		);
 	} );
