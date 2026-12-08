@@ -45,8 +45,7 @@
 			"default": ""
 		},
 		"showRepeat": {
-			"type": "boolean",
-			"default": true
+			"type": "boolean"
 		},
 		"showViewerTime": {
 			"type": "boolean",

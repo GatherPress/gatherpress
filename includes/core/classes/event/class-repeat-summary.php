@@ -59,22 +59,28 @@ final class Repeat_Summary {
 
 		usort( $rules, static fn( Rule $a, Rule $b ): int => $a->starts_on <=> $b->starts_on );
 
-		$occurrence = Current_Occurrence::get_instance()->get( $event->post->ID ?? 0 );
-		$utc        = new DateTimeZone( 'UTC' );
-		$shown      = $occurrence ? new DateTimeImmutable( substr( $occurrence['recurrence_id'], 0, 8 ), $utc ) : null;
+		$post_id = $event->post->ID ?? 0;
+		$key     = Current_Occurrence::get_instance()->get( $post_id )['recurrence_id'] ?? null;
+
+		if ( null !== $key ) {
+			foreach ( $rules as $rule ) {
+				// By the whole key, since two rules can make dates on one day.
+				if ( $rule->find( $key, $post_id, Status::STATUS_SCHEDULED ) ) {
+					return $rule;
+				}
+			}
+
+			// A shown date that no repeating rule makes, such as a one-off first date, doesn't repeat.
+			return null;
+		}
 
 		foreach ( $rules as $rule ) {
-			$day = $shown ?? self::today( $rule->timezone );
-			$on  = $rule->next_date( $day );
-
-			// Shown dates compare by value, since the rule's date is a separate object.
-			if ( $on && ( ! $shown || $on->format( 'Ymd' ) === $shown->format( 'Ymd' ) ) ) {
+			if ( $rule->next_date( self::today( $rule->timezone ) ) ) {
 				return $rule;
 			}
 		}
 
-		// A shown date that no repeating rule makes, such as a one-off first date, doesn't repeat.
-		return ( $rules && ! $shown ) ? end( $rules ) : null;
+		return $rules ? end( $rules ) : null;
 	}
 
 	/**

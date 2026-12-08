@@ -37,6 +37,19 @@ class Test_Repeat_Summary extends Base {
 	}
 
 	/**
+	 * Clear the date the tests set on the singleton.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+
+		parent::tear_down();
+	}
+
+	/**
 	 * A rule from an RRULE.
 	 *
 	 * @since TBD
@@ -241,5 +254,87 @@ class Test_Repeat_Summary extends Base {
 		);
 
 		$this->assertSame( '', Repeat_Summary::for_event( $event ), 'The one-off date that came first.' );
+
+		// A shown date after an earlier rule ends is the later rule's.
+		$event->rules()->replace(
+			array(
+				$base + array(
+					'starts_on' => '2020-01-06',
+					'ends_on'   => '2020-03-30',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+				),
+				$base + array(
+					'starts_on' => '2020-04-06',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+				),
+			)
+		);
+		Current_Occurrence::get_instance()->set(
+			$post_id,
+			array(
+				'recurrence_id'      => '20200413T190000',
+				'datetime_start'     => '2020-04-13 19:00:00',
+				'datetime_start_gmt' => '2020-04-13 19:00:00',
+				'datetime_end'       => '2020-04-13 20:00:00',
+				'datetime_end_gmt'   => '2020-04-13 20:00:00',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		$this->assertSame( 'Every week on Monday.', Repeat_Summary::for_event( $event ), 'After the earlier rule.' );
+
+		// Ended rules saved out of order: the last to end, not the last saved.
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		$event->rules()->replace(
+			array(
+				$base + array(
+					'starts_on' => '2020-04-02',
+					'ends_on'   => '2020-06-25',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+				),
+				$base + array(
+					'starts_on' => '2020-01-06',
+					'ends_on'   => '2020-03-30',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+				),
+			)
+		);
+
+		$this->assertSame(
+			'Every week on Thursday, until June 25, 2020.',
+			Repeat_Summary::for_event( $event ),
+			'Out of order.'
+		);
+
+		// Two rules with dates on one day: each date is its own rule's.
+		$event->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2020-01-06',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '10:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+				array(
+					'starts_on' => '2020-01-06',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$by_key = array(
+			'20200113T100000' => 'Every week on Monday.',
+			'20200113T180000' => 'Every day.',
+		);
+
+		foreach ( $by_key as $key => $sentence ) {
+			Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => $key ) );
+
+			$this->assertSame( $sentence, Repeat_Summary::for_event( $event ), $key );
+		}
 	}
 }
