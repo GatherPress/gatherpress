@@ -1529,27 +1529,6 @@ class Test_Rsvp_Dates extends Base {
 		$wpdb->suppress_errors( $suppressed );
 		$undone();
 
-		// On SQLite a savepoint alone is used, and nothing is probed.
-		$probed = false;
-		$watch  = static function ( string $query ) use ( &$probed ): string {
-			$probed = $probed || str_contains( $query, 'gatherpress_probe' );
-
-			return $query;
-		};
-		$mysql  = $wpdb->is_mysql;
-
-		$wpdb->is_mysql = false;
-		$wpdb->query( 'SAVEPOINT gatherpress_sqlite' );
-		add_filter( 'query', $watch );
-		$this->assertTrue( $change(), 'SQLite.' );
-		remove_filter( 'query', $watch );
-		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_sqlite' );
-		// phpcs:enable
-		$wpdb->is_mysql = $mysql;
-
-		$this->assertFalse( $probed, 'Not probed.' );
-		$undone();
-
 		// Its own transaction, when it can't begin or commit, and a write that can't be undone.
 		$own_broken = static fn( string $query ): string => match ( $query ) {
 			'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'ROLLBACK TO SAVEPOINT gatherpress_missing',

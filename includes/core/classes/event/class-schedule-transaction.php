@@ -110,21 +110,15 @@ final class Schedule_Transaction {
 	 * statement that sets it commits and ends it, so rolling back to it
 	 * fails with "does not exist", which wpdb records though output hides
 	 * it. That holds whether the caller turned autocommit off or ran START
-	 * TRANSACTION. Any other failure tells nothing. SQLite isn't probed: a
-	 * savepoint there nests in a caller's transaction and starts and ends
-	 * one of its own otherwise, so a savepoint alone is right either way.
+	 * TRANSACTION, and on SQLite, whose WordPress driver follows MySQL here.
+	 * Any other failure tells nothing.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool|null True when a transaction is open or a savepoint alone is right, false when none is open,
-	 *                   or null when it can't be told.
+	 * @return bool|null True when a transaction is open, false when none is, or null when it can't be told.
 	 */
 	protected static function in_open_transaction(): ?bool {
 		global $wpdb;
-
-		if ( ( defined( 'DB_ENGINE' ) && 'sqlite' === constant( 'DB_ENGINE' ) ) || false === $wpdb->is_mysql ) {
-			return true;
-		}
 
 		$suppressed = $wpdb->suppress_errors( true );
 
