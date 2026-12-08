@@ -2164,6 +2164,50 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * A reminder queued before a timezone change, which keeps the start but changes the date's ID, still reaches it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_reminder_attendees
+	 * @covers ::date_start
+	 *
+	 * @return void
+	 */
+	public function test_reminder_follows_a_timezone_change(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
+
+		// 14:00 in New York in January is 19:00 UTC.
+		( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '14:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$reached = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_reminder_attendees',
+			array(
+				array(
+					'post_id'       => $post_id,
+					'start'         => '2099-01-12 19:00:00',
+					'recurrence_id' => '20990112T190000',
+				),
+			)
+		);
+
+		$this->assertSame( array( 'second@example.test' ), array_column( $reached, 'email' ) );
+	}
+
+	/**
 	 * Promotion and reminder emails for a date reach that date's attendee and check its start.
 	 *
 	 * @since TBD

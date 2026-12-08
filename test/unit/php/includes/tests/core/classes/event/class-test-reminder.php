@@ -904,4 +904,94 @@ class Test_Reminder extends Base {
 
 		$this->assertSame( '', get_post_meta( $post_id, Reminder::SENT_META_KEY, true ), 'Not again as a one-off.' );
 	}
+
+	/**
+	 * A date's record drops each expired timing on its own, keeping one just queued for a later start.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 *
+	 * @return void
+	 */
+	public function test_date_record_keeps_a_later_start(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$date    = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$start   = $date->start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
+
+		// An hour-before reminder sent for the date's earlier start, which has since passed.
+		update_post_meta(
+			$post_id,
+			Reminder::SENT_DATES_META_KEY,
+			array( $date->recurrence_id => array( 'hour_before' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ) )
+		);
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertSame(
+			array( $date->recurrence_id => array( 'day_before' => $start ) ),
+			get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true )
+		);
+	}
+
+	/**
+	 * Two dates with one start, such as an all-day date and a midnight one, are each reminded.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 * @covers ::sent_for
+	 *
+	 * @return void
+	 */
+	public function test_dates_sharing_a_start_are_each_reminded(): void {
+		$this->enable_reminders();
+
+		$post_id = $this->create_daily_event( 5 );
+		$timed   = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$other   = new Occurrence( $post_id, '20990101', $timed->start, $timed->end, true );
+
+		Reminder::get_instance()->queue_date_reminder( $post_id, $timed );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $other );
+
+		$this->assertEqualsCanonicalizing(
+			array( $timed->recurrence_id, '20990101' ),
+			array_map( 'strval', array_keys( get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ) ) )
+		);
+	}
+
+	/**
+	 * The repeating sweep reads every page of repeating events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 *
+	 * @return void
+	 */
+	public function test_repeating_sweep_reads_every_page(): void {
+		$this->enable_reminders();
+
+		$post_ids = array();
+
+		for ( $i = 0; $i <= Reminder::BATCH_SIZE; $i++ ) {
+			$post_ids[] = $this->create_daily_event( 5 );
+		}
+
+		Reminder::get_instance()->sweep();
+
+		$reminded = array_filter(
+			$post_ids,
+			static fn( int $post_id ): bool => ! empty( get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ) )
+		);
+
+		$this->assertCount( Reminder::BATCH_SIZE + 1, $reminded );
+	}
 }

@@ -709,7 +709,9 @@ final class Email {
 	 * @return string The start, or an empty string if the event doesn't have the date or it's canceled.
 	 */
 	private function date_start( int $post_id, string $recurrence_id ): string {
-		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+		// A date whose ID a schedule change moved, as a timezone change does, is found where it went.
+		$current    = Occurrence_Link::get_instance()->current_id( $post_id, $recurrence_id );
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $current );
 
 		// A date canceled since its reminder was queued isn't reminded.
 		return null === $occurrence || $occurrence->is_canceled()

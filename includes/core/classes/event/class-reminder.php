@@ -332,7 +332,7 @@ final class Reminder {
 		$start = $occurrence->start->setTimezone( new DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
 		$dates = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
 		$dates = is_array( $dates ) ? $dates : array();
-		$due   = $this->get_due_timings( $start, $this->sent_for( $post_id, $start ) );
+		$due   = $this->get_due_timings( $start, $this->sent_for( $post_id, $start, $date ) );
 
 		if (
 			empty( $due )
@@ -349,11 +349,12 @@ final class Reminder {
 			$dates[ $date ][ $timing ] = $start;
 		}
 
-		// A date's record can go once the date has started.
-		$upcoming = static fn( mixed $sent ): bool => is_array( $sent )
-			&& strtotime( (string) reset( $sent ) ) > time();
+		// Each timing's entry can go once the start it was sent for has passed, and a date's record with them.
+		$upcoming = static fn( mixed $sent ): array => is_array( $sent )
+			? array_filter( $sent, static fn( mixed $at ): bool => strtotime( (string) $at ) > time() )
+			: array();
 
-		update_post_meta( $post_id, self::SENT_DATES_META_KEY, array_filter( $dates, $upcoming ) );
+		update_post_meta( $post_id, self::SENT_DATES_META_KEY, array_filter( array_map( $upcoming, $dates ) ) );
 	}
 
 	/**
@@ -404,19 +405,27 @@ final class Reminder {
 	 *
 	 * A one-off event's reminders and a repeating event's dates' are kept
 	 * apart, so an event that starts or stops repeating would otherwise be
-	 * reminded again for a start it was already reminded of.
+	 * reminded again for a start it was already reminded of. For a date,
+	 * only its own record counts, under its ID or one a schedule change
+	 * moved to it, since another date can share its start.
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id Event post ID.
-	 * @param string $start   The start, in UTC.
+	 * @param int         $post_id Event post ID.
+	 * @param string      $start   The start, in UTC.
+	 * @param string|null $date    The date of a repeating event, or null for a one-off event.
 	 *
 	 * @return array<string, string> The timings sent, each with the start it was sent for.
 	 */
-	private function sent_for( int $post_id, string $start ): array {
-		$single  = get_post_meta( $post_id, self::SENT_META_KEY, true );
-		$dates   = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
-		$records = array_merge( array( $single ), is_array( $dates ) ? array_values( $dates ) : array() );
+	private function sent_for( int $post_id, string $start, ?string $date = null ): array {
+		$link   = Occurrence_Link::get_instance();
+		$single = get_post_meta( $post_id, self::SENT_META_KEY, true );
+		$dates  = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
+		$dates  = is_array( $dates ) ? $dates : array();
+		// An all-day date's ID is read back as an integer key.
+		$own     = static fn( int|string $key ): bool => null === $date || (string) $key === $date
+			|| $link->current_id( $post_id, (string) $key ) === $date;
+		$records = array_merge( array( $single ), array_values( array_filter( $dates, $own, ARRAY_FILTER_USE_KEY ) ) );
 		$sent    = array();
 
 		foreach ( array_filter( $records, 'is_array' ) as $record ) {

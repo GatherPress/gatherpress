@@ -11,7 +11,23 @@ import '@testing-library/jest-dom';
 jest.mock( '@wordpress/dom-ready', () => jest.fn() );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 let mockIsOpen = true;
+// Lets a test close and reopen the same modal, as the store would.
+const mockOpenListeners = new Set();
+
+/**
+ * Open or close the modal, re-rendering it as the store would.
+ *
+ * @param {boolean} open Whether the modal is open.
+ */
+async function setOpen( open ) {
+	await act( async () => {
+		mockIsOpen = open;
+		mockOpenListeners.forEach( ( listener ) => listener() );
+	} );
+}
+
 jest.mock( '@wordpress/data', () => {
+	const { useSyncExternalStore } = jest.requireActual( 'react' );
 	const stores = {
 		'gatherpress/email-modal': {
 			isModalOpen: () => mockIsOpen,
@@ -25,7 +41,18 @@ jest.mock( '@wordpress/data', () => {
 
 	return {
 		select: ( store ) => stores[ store ],
-		useSelect: ( callback ) => callback( ( store ) => stores[ store ] ),
+		useSelect: ( callback ) => {
+			useSyncExternalStore(
+				( listener ) => {
+					mockOpenListeners.add( listener );
+
+					return () => mockOpenListeners.delete( listener );
+				},
+				() => mockIsOpen,
+			);
+
+			return callback( ( store ) => stores[ store ] );
+		},
 		useDispatch: () => ( { closeModal: jest.fn() } ),
 	};
 } );
@@ -313,7 +340,7 @@ describe( 'EventCommunicationModal', () => {
 		confirm.mockRestore();
 	} );
 
-	it( 'offers no date for an event without dates, or when they can\'t be read', async () => {
+	it( 'offers no date for an event without dates', async () => {
 		getFromConfig.mockReturnValue( true );
 
 		await renderModal();
@@ -324,11 +351,88 @@ describe( 'EventCommunicationModal', () => {
 		await renderModal();
 
 		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+	} );
 
+	it( 'says when the dates can\'t be loaded, sends no date, and loads them on Try again', async () => {
+		getFromConfig.mockReturnValue( true );
+		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
+
+		await renderModal();
+		await act( async () => {
+			fireEvent.change( screen.getByRole( 'combobox', { name: 'Date' } ), {
+				target: { value: '20990105T190000' },
+			} );
+		} );
+
+		// Reopened, the dates fail to load.
 		apiFetch.mockImplementation( () => Promise.reject( new Error( 'offline' ) ) );
+		await setOpen( false );
+		await setOpen( true );
+
+		expect( screen.getByText( 'The event\'s dates couldn\'t be loaded.' ) ).toBeVisible();
+		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+
+		await act( async () => {
+			fireEvent.click( screen.getByLabelText( 'Attending' ) );
+		} );
+
+		const send = screen.getByRole( 'button', { name: 'Send Email' } );
+
+		expect( send ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( send ).toHaveAccessibleDescription( 'Load the event\'s dates to send to these recipients.' );
+
+		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Try again' } ) );
+		} );
+
+		expect( screen.queryByText( 'The event\'s dates couldn\'t be loaded.' ) ).not.toBeInTheDocument();
+		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '' );
+	} );
+
+	it( 'ignores the dates from an earlier opening', async () => {
+		getFromConfig.mockReturnValue( true );
+
+		let first;
+
+		apiFetch.mockImplementationOnce(
+			() =>
+				new Promise( ( resolve ) => {
+					first = resolve;
+				} ),
+		);
 		await renderModal();
 
-		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+		respond( [ { value: '20990112T190000', label: 'January 12, 2099 7:00 pm' } ] );
+		await setOpen( false );
+		await setOpen( true );
+
+		await act( async () => {
+			first( [] );
+		} );
+
+		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toBeInTheDocument();
+
+		// A failure from an earlier opening is ignored too.
+		let failFirst;
+
+		apiFetch.mockImplementationOnce(
+			() =>
+				new Promise( ( resolve, reject ) => {
+					failFirst = reject;
+				} ),
+		);
+		await setOpen( false );
+		await setOpen( true );
+		await setOpen( false );
+		await setOpen( true );
+
+		await act( async () => {
+			failFirst( new Error( 'offline' ) );
+		} );
+
+		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'The event\'s dates couldn\'t be loaded.' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'says why a send failed, and clears it once one succeeds', async () => {
@@ -362,9 +466,12 @@ describe( 'EventCommunicationModal', () => {
 		confirm.mockRestore();
 	} );
 
-	it( 'keeps the date chosen from those the event offers', async () => {
+	it( 'keeps a chosen date on reopening while the event offers it, and drops it once not', async () => {
+		const january5 = { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' };
+		const january12 = { value: '20990112T190000', label: 'January 12, 2099 7:00 pm' };
+
 		getFromConfig.mockReturnValue( true );
-		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
+		respond( [ january5, january12 ] );
 
 		await renderModal();
 		await act( async () => {
@@ -373,6 +480,15 @@ describe( 'EventCommunicationModal', () => {
 			} );
 		} );
 
+		await setOpen( false );
+		await setOpen( true );
+
 		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '20990105T190000' );
+
+		respond( [ january12 ] );
+		await setOpen( false );
+		await setOpen( true );
+
+		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '' );
 	} );
 } );

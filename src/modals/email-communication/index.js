@@ -46,6 +46,8 @@ const EventCommunicationModal = () => {
 
 	// A repeating event's dates with RSVPs, read as the modal opens. Each has its own, so an email to them is about one date.
 	const [ dates, setDates ] = useState( [] );
+	const [ datesFailed, setDatesFailed ] = useState( false );
+	const [ datesRequest, setDatesRequest ] = useState( 0 );
 	const [ error, setError ] = useState( '' );
 
 	// Shown as a placeholder only. Leaving the field empty lets the server
@@ -113,11 +115,21 @@ const EventCommunicationModal = () => {
 
 	const toRsvps =
 		isAttendingChecked || isWaitingListChecked || isNotAttendingChecked;
-	const needsDate = toRsvps && 0 < dates.length && ! recurrenceId;
+	// Without the dates, a repeating event's RSVPs can't be sent to.
+	const needsDate =
+		toRsvps && ( datesFailed || ( 0 < dates.length && ! recurrenceId ) );
 
 	useEffect( () => {
 		setButtonDisabled( ( ! isAllChecked && ! toRsvps ) || needsDate );
 	}, [ isAllChecked, toRsvps, needsDate ] );
+
+	let sendHint = __( 'Choose at least one group of recipients.', 'gatherpress' );
+
+	if ( needsDate ) {
+		sendHint = datesFailed
+			? __( 'Load the event\'s dates to send to these recipients.', 'gatherpress' )
+			: __( 'Choose a date for these recipients.', 'gatherpress' );
+	}
 
 	useEffect( () => {
 		// Focus the first field, Subject, when the modal opens.
@@ -131,11 +143,19 @@ const EventCommunicationModal = () => {
 			return;
 		}
 
+		// A response to an earlier opening, or an earlier try, is ignored.
+		let current = true;
+
 		setError( '' );
+		setDatesFailed( false );
 		apiFetch( {
 			path: `${ EVENT_REST_API }/email-dates?post_id=${ select( 'core/editor' ).getCurrentPostId() }`,
 		} )
 			.then( ( options ) => {
+				if ( ! current ) {
+					return;
+				}
+
 				const list = Array.isArray( options ) ? options : [];
 
 				setDates( list );
@@ -144,8 +164,21 @@ const EventCommunicationModal = () => {
 					list.some( ( option ) => option.value === chosen ) ? chosen : '',
 				);
 			} )
-			.catch( () => setDates( [] ) );
-	}, [ isOpen ] );
+			.catch( () => {
+				if ( ! current ) {
+					return;
+				}
+
+				// No date is sent that the modal doesn't show.
+				setDates( [] );
+				setRecurrenceId( '' );
+				setDatesFailed( true );
+			} );
+
+		return () => {
+			current = false;
+		};
+	}, [ isOpen, datesRequest ] );
 
 	return (
 		<>
@@ -173,6 +206,20 @@ const EventCommunicationModal = () => {
 					{ error && (
 						<Notice status="error" isDismissible={ false }>
 							{ error }
+						</Notice>
+					) }
+					{ datesFailed && (
+						<Notice
+							status="error"
+							isDismissible={ false }
+							actions={ [
+								{
+									label: __( 'Try again', 'gatherpress' ),
+									onClick: () => setDatesRequest( ( request ) => request + 1 ),
+								},
+							] }
+						>
+							{ __( 'The event\'s dates couldn\'t be loaded.', 'gatherpress' ) }
 						</Notice>
 					) }
 					{ 0 < dates.length && (
@@ -285,12 +332,7 @@ const EventCommunicationModal = () => {
 					</Button>
 					{ buttonDisabled && (
 						<p id="gatherpress-email-send-hint" className="description">
-							{ needsDate
-								? __( 'Choose a date for these recipients.', 'gatherpress' )
-								: __(
-									'Choose at least one group of recipients.',
-									'gatherpress',
-								) }
+							{ sendHint }
 						</p>
 					) }
 				</Modal>
