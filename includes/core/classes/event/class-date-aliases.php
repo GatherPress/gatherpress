@@ -84,8 +84,9 @@ final class Date_Aliases {
 	/**
 	 * Carry a published event's dates over the schedule change just written.
 	 *
-	 * Hooked to `gatherpress_event_rules_written`. A draft's dates were never
-	 * public, so nothing can be bound to them.
+	 * Hooked to `gatherpress_event_rules_written`. Only a published event's
+	 * old links are kept as aliases, but RSVPs follow their dates whatever
+	 * the status, since an event taken back to draft keeps the RSVPs it had.
 	 *
 	 * @since TBD
 	 *
@@ -96,10 +97,6 @@ final class Date_Aliases {
 	 * @return void
 	 */
 	public function carry( int $post_id, array $previous, ?string $from ): void {
-		if ( ! in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true ) ) {
-			return;
-		}
-
 		$utc   = new DateTimeZone( 'UTC' );
 		$start = new DateTimeImmutable( 'now', $utc );
 		$keep  = static fn( Occurrence $occurrence ): bool => $occurrence->start >= $start;
@@ -111,12 +108,22 @@ final class Date_Aliases {
 			$keep   = static fn( Occurrence $date ): bool => $date->start->format( Rule::DATE_FORMAT ) >= $from;
 		}
 
-		$map = self::pair(
-			self::upcoming( $previous, $post_id, $start, $keep ),
-			self::upcoming( ( new Event( $post_id ) )->rules()->all(), $post_id, $start, $keep )
-		);
+		$rules = ( new Event( $post_id ) )->rules()->all();
 
-		$this->remember( $post_id, $map );
+		list( $before, $before_until ) = self::upcoming( $previous, $post_id, $start, $keep );
+		list( $after, $after_until )   = self::upcoming( $rules, $post_id, $start, $keep );
+
+		// Each list is complete only up to its own end, so both are compared up to the earlier one.
+		$ends   = array_filter( array( $before_until, $after_until ) );
+		$until  = $ends ? min( $ends ) : null;
+		$within = static fn( array $dates ): array => array_values(
+			array_filter( $dates, static fn( Occurrence $date ): bool => null === $until || $date->start <= $until )
+		);
+		$map    = self::pair( $within( $before ), $within( $after ) );
+
+		if ( in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true ) ) {
+			$this->remember( $post_id, $map );
+		}
 
 		/**
 		 * Fires after a repeating event's dates are carried over a schedule change.
@@ -166,8 +173,9 @@ final class Date_Aliases {
 
 		// An earlier alias to a date this change carried over follows it, so a lookup is one step.
 		$aliases = array_map( static fn( string $to ): string => $map[ $to ] ?? $to, $aliases );
+		// Replaced, not merged, so an all-day ID, a numeric key, keeps its key.
 		$aliases = array_filter(
-			array_merge( $aliases, $map ),
+			array_replace( $aliases, $map ),
 			static fn( string $to, string $key ): bool => $to !== $key,
 			ARRAY_FILTER_USE_BOTH
 		);
@@ -178,9 +186,9 @@ final class Date_Aliases {
 	/**
 	 * Pair the dates only the old schedule has with those only the new one has, in order.
 	 *
-	 * A removed date carries over only to an added date before the next
-	 * removed one, and pairing stops at the first that isn't, so a schedule
-	 * with fewer dates doesn't move RSVPs weeks later.
+	 * A removed date carries over only to an added date between the removed
+	 * dates before and after it, and pairing stops at the first that isn't,
+	 * so a schedule with fewer or more dates doesn't move RSVPs weeks away.
 	 *
 	 * @since TBD
 	 *
@@ -208,9 +216,14 @@ final class Date_Aliases {
 
 		foreach ( $old_only as $index => $removed ) {
 			$added = $new_only[ $index ] ?? null;
+			$prior = $old_only[ $index - 1 ] ?? null;
 			$next  = $old_only[ $index + 1 ] ?? null;
 
-			if ( ! $added || ( $next && $added->start >= $next->start ) ) {
+			$before_prior = $prior && $added && $added->start <= $prior->start;
+			$after_next   = $next && $added && $added->start >= $next->start;
+
+			// Between the removed dates on either side, so a date only moves to the one that took its place.
+			if ( ! $added || $before_prior || $after_next ) {
 				break;
 			}
 
@@ -221,7 +234,10 @@ final class Date_Aliases {
 	}
 
 	/**
-	 * A schedule's dates from a moment, in start order.
+	 * A schedule's dates from a moment, in start order, and how far the list is complete.
+	 *
+	 * The list stops at `LIMIT` dates and at `WINDOW` from each rule's start,
+	 * so it holds every date of the schedule only up to the earliest of those ends.
 	 *
 	 * @since TBD
 	 *
@@ -230,24 +246,32 @@ final class Date_Aliases {
 	 * @param DateTimeImmutable $start   The earliest start to read from.
 	 * @param callable          $keep    Which dates count, given each.
 	 *
-	 * @return Occurrence[] The dates.
+	 * @return array{0: Occurrence[], 1: DateTimeImmutable|null} The dates, and the start they're complete up to,
+	 *                                                           or null without rules.
 	 */
 	protected static function upcoming( array $rules, int $post_id, DateTimeImmutable $start, callable $keep ): array {
-		$dates = array();
-
-		$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
+		$dates    = array();
+		$complete = null;
+		$offset   = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
 
 		foreach ( $rules as $rule ) {
 			// From the rule's own start when that's later, so a schedule years ahead is still compared.
-			$from  = max( $start, $rule->starts_on->modify( $offset ) );
-			$until = $from->modify( self::WINDOW );
-			$found = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, self::LIMIT );
-			$dates = array_merge( $dates, array_filter( $found, $keep ) );
+			$from     = max( $start, $rule->starts_on->modify( $offset ) );
+			$until    = $from->modify( self::WINDOW );
+			$found    = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, self::LIMIT );
+			$covered  = self::LIMIT <= count( $found ) ? end( $found )->start : $until;
+			$complete = null === $complete ? $covered : min( $complete, $covered );
+			$dates    = array_merge( $dates, array_filter( $found, $keep ) );
 		}
 
 		usort( $dates, array( Occurrences::class, 'compare_start' ) );
 
-		return array_slice( $dates, 0, self::LIMIT );
+		if ( self::LIMIT < count( $dates ) ) {
+			$dates    = array_slice( $dates, 0, self::LIMIT );
+			$complete = min( $complete, end( $dates )->start );
+		}
+
+		return array( $dates, $complete );
 	}
 
 	/**

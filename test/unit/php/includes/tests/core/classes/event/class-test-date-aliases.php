@@ -112,6 +112,115 @@ class Test_Date_Aliases extends Base {
 	}
 
 	/**
+	 * Schedules are compared only as far as both lists of dates go, so a cut-off list doesn't read as removed dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::upcoming
+	 *
+	 * @return void
+	 */
+	public function test_cut_off_dates_are_not_removed(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+				)
+			)
+		);
+
+		// Each day at 09:00 too: twice the dates, so its list ends sooner.
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => array( '09:00', '19:00' ),
+					)
+				),
+			)
+		);
+
+		$this->assertEmpty( get_post_meta( $post_id, Date_Aliases::META_KEY, true ), 'Each 19:00 date stays.' );
+	}
+
+	/**
+	 * An all-day date, whose ID is a number, keeps its alias when it moves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_all_day_aliases(): void {
+		$all_day = array(
+			'is_all_day' => true,
+			'times'      => array(),
+			'duration'   => 1440,
+		);
+		$post_id = $this->series_of( $this->row( $all_day ) );
+
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-20',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+			) + $all_day
+		);
+
+		$this->assertSame( '20990120', Date_Aliases::get_instance()->follow( $post_id, '20990119' ) );
+	}
+
+	/**
+	 * A schedule with more dates carries a removed date only to an added one after the removed date before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_more_dates_are_not_carried_earlier(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=MONTHLY;BYMONTHDAY=1',
+					)
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		// Weekly from December 15, before the first monthly date.
+		$rules->replace( array( $this->row( array( 'starts_on' => '2098-12-15' ) ) ) );
+
+		$aliases = Date_Aliases::get_instance();
+
+		$this->assertNull( $aliases->follow( $post_id, '20990201T190000' ), 'Not to December 22.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990901T190000' ), 'Not carried to February.' );
+	}
+
+	/**
 	 * A schedule with fewer dates carries a removed date only to an added one before the next removed date.
 	 *
 	 * @since TBD
@@ -285,6 +394,34 @@ class Test_Date_Aliases extends Base {
 		);
 
 		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A published series of one rule.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $row The rule.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series_of( array $row ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( array( $row ) );
 		wp_update_post(
 			array(
 				'ID'          => $post_id,

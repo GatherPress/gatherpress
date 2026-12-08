@@ -813,6 +813,9 @@ final class Rsvp {
 		// An unresolved event has no cache key of its own, so it computes fresh too.
 		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_date();
 
+		// Read before the RSVPs, so a value built while they change isn't kept.
+		$generation = $can_use_cache ? Cache::generation( $post_id ) : '';
+
 		if ( $can_use_cache ) {
 			$cached = Cache::get( $post_id, (string) $this->recurrence_id );
 
@@ -871,7 +874,7 @@ final class Rsvp {
 		}
 
 		if ( $can_use_cache ) {
-			Cache::set( $post_id, $retval, (string) $this->recurrence_id );
+			Cache::set( $post_id, $retval, (string) $this->recurrence_id, $generation );
 		}
 
 		return $retval;

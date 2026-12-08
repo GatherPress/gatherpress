@@ -14,11 +14,13 @@ use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
+use GatherPress\Core\Event\Email as Event_Email;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
+use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -54,6 +56,19 @@ class Test_Rsvp_Dates extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Link::table() ) );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * Leave no current dates behind for later tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+
+		parent::tear_down();
 	}
 
 	/**
@@ -196,7 +211,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Cache::get
 	 * @covers \GatherPress\Core\Rsvp\Cache::set
 	 * @covers \GatherPress\Core\Rsvp\Cache::delete
-	 * @covers \GatherPress\Core\Rsvp\Cache::entries
+	 * @covers \GatherPress\Core\Rsvp\Cache::generation
+	 * @covers \GatherPress\Core\Rsvp\Cache::entry_key
 	 *
 	 * @return void
 	 */
@@ -217,9 +233,22 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertNull( Cache::get( $post_id, '20990105T190000' ) );
 		$this->assertNull( Cache::get( $post_id ) );
 
-		// A value stored before entries were kept by date.
-		set_transient( sprintf( Cache::CACHE_KEY, $post_id ), 'old', MINUTE_IN_SECONDS );
+		// A value stored before entries were kept by date isn't taken for a generation.
+		set_transient( sprintf( Cache::CACHE_KEY, $post_id ), array( 'all' => 4 ), MINUTE_IN_SECONDS );
 		$this->assertNull( Cache::get( $post_id ) );
+
+		// A value built before the RSVPs changed isn't kept, and doesn't touch another date's.
+		Cache::set( $post_id, array( 'all' => 5 ), '20990105T190000' );
+
+		$generation = Cache::generation( $post_id );
+
+		Cache::delete( $post_id );
+		Cache::set( $post_id, array( 'all' => 6 ), '20990112T190000', $generation );
+		Cache::set( $post_id, array( 'all' => 7 ), '20990119T190000' );
+
+		$this->assertNull( Cache::get( $post_id, '20990105T190000' ) );
+		$this->assertNull( Cache::get( $post_id, '20990112T190000' ), 'Built before the change.' );
+		$this->assertSame( array( 'all' => 7 ), Cache::get( $post_id, '20990119T190000' ) );
 
 		Cache::delete( $post_id );
 	}
@@ -319,9 +348,9 @@ class Test_Rsvp_Dates extends Base {
 		$this->forget_shown_dates();
 		$this->set_post_params(
 			array(
-				'comment_post_ID'          => (string) $series,
-				'gatherpress_rsvp_form_id' => 'form_1',
-				'recurrence_id'            => '20990126T190000',
+				'comment_post_ID'           => (string) $series,
+				'gatherpress_rsvp_form_id'  => 'form_1',
+				Occurrence_Link::FORM_FIELD => '20990126T190000',
 			)
 		);
 		$_SERVER['REQUEST_METHOD'] = 'POST';
@@ -424,10 +453,10 @@ class Test_Rsvp_Dates extends Base {
 			'POST',
 			'rsvp-form',
 			array(
-				'comment_post_ID' => $series,
-				'author'          => 'Sam',
-				'email'           => 'sam@example.org',
-				'recurrence_id'   => $next,
+				'comment_post_ID'           => $series,
+				'author'                    => 'Sam',
+				'email'                     => 'sam@example.org',
+				Occurrence_Link::FORM_FIELD => $next,
 			)
 		);
 
@@ -606,7 +635,7 @@ class Test_Rsvp_Dates extends Base {
 		);
 
 		$this->assertSame(
-			'<input type="hidden" name="recurrence_id" value="20990112T190000">',
+			'<input type="hidden" name="gatherpress_recurrence_id" value="20990112T190000">',
 			Utility::invoke_hidden_method( Rsvp_Form::get_instance(), 'date_field', array( $series ) )
 		);
 		$this->assertSame(
@@ -717,7 +746,7 @@ class Test_Rsvp_Dates extends Base {
 	public function test_form_refuses_an_unknown_date(): void {
 		$series = $this->series();
 
-		$this->set_post_params( array( 'recurrence_id' => '20990113T190000' ) );
+		$this->set_post_params( array( Occurrence_Link::FORM_FIELD => '20990113T190000' ) );
 		$this->expectException( WPDieException::class );
 		$this->expectExceptionMessage( 'no longer on the schedule' );
 
@@ -745,13 +774,18 @@ class Test_Rsvp_Dates extends Base {
 		Utility::invoke_hidden_method( $api, 'show_requested_date', array( $series, $request ) );
 
 		$this->assertSame( '20990112T190000', $link->resolve( $series ) );
-		$this->assertSame( 'response', $api->restore_shown_dates( 'response' ) );
+
+		// Another request that ends meanwhile, such as one dispatched from a comment hook, leaves it.
+		$api->restore_shown_dates( null, null, new WP_REST_Request() );
+
+		$this->assertSame( '20990112T190000', $link->resolve( $series ), 'Only its own request puts it back.' );
+		$this->assertSame( 'response', $api->restore_shown_dates( 'response', null, $request ) );
 		$this->assertSame( '20990105T190000', $link->resolve( $series ), 'Back to the first date.' );
 
 		// A date set before the request comes back.
 		$link->show( $series, '20990119T190000' );
 		Utility::invoke_hidden_method( $api, 'show_requested_date', array( $series, $request ) );
-		$api->restore_shown_dates( null );
+		$api->restore_shown_dates( null, null, $request );
 
 		$this->assertSame( '20990119T190000', $link->resolve( $series ) );
 		$this->forget_shown_dates();
@@ -1063,6 +1097,244 @@ class Test_Rsvp_Dates extends Base {
 		$this->forget_shown_dates();
 		$this->assertSame( 'not_attending', ( new Rsvp( $series, '20990119T180000' ) )->get( $first )['status'] );
 		$this->forget_shown_dates();
+	}
+
+	/**
+	 * An RSVP's emails and magic link are for its own date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date_of
+	 * @covers \GatherPress\Core\Rsvp\Token::generate_url
+	 * @covers \GatherPress\Core\Rsvp\Email::compose_confirmation_email
+	 * @covers \GatherPress\Core\Rsvp\Email::confirmation_email
+	 * @covers \GatherPress\Core\Event\Email::get_promoted_attendee
+	 * @covers \GatherPress\Core\Event\Email::compose_promotion_email
+	 *
+	 * @return void
+	 */
+	public function test_emails_are_for_the_rsvps_date(): void {
+		$series = $this->series();
+		$later  = ( new Rsvp( $series, '20990112T190000' ) )->save( $this->user(), 'attending' );
+		$first  = ( new Rsvp( $series, '20990105T190000' ) )->save( $this->user(), 'attending' );
+
+		$this->forget_shown_dates();
+
+		$url = ( new Token( $later['comment_id'] ) )->generate_token()->generate_url();
+
+		$this->assertStringContainsString( '20990112T190000', $url, "The later date's page." );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $series ), 'Put back.' );
+
+		$confirmation = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'compose_confirmation_email',
+			array( array(), array( 'comment_id' => $later['comment_id'] ) )
+		);
+
+		$this->assertStringContainsString( 'January 12, 2099', $confirmation['body'] );
+
+		$payload  = array(
+			'post_id'    => $series,
+			'comment_id' => $later['comment_id'],
+		);
+		$email    = Event_Email::get_instance();
+		$attendee = Utility::invoke_hidden_method( $email, 'get_promoted_attendee', array( $payload ) );
+		$promoted = Utility::invoke_hidden_method(
+			Event_Email::get_instance(),
+			'compose_promotion_email',
+			array( array(), $payload )
+		);
+
+		$this->assertSame( $later['comment_id'], $attendee[0]['comment_id'] ?? null, 'Found on its own date.' );
+		$this->assertStringContainsString( 'January 12, 2099', $promoted['body'] );
+		$this->assertStringNotContainsString(
+			'20990112T190000',
+			( new Token( $first['comment_id'] ) )->generate_token()->generate_url(),
+			"The first date's RSVP keeps its own page."
+		);
+	}
+
+	/**
+	 * Date links need their table, hold while RSVPs are off, and count only RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::resolve
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::has_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::repeats
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::dates_with_rsvps
+	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_links_hold_their_dates(): void {
+		global $wpdb;
+
+		$series = $this->series();
+		$link   = Occurrence_Link::get_instance();
+		$user   = $this->user();
+
+		( new Rsvp( $series, '20990112T190000' ) )->save( $user, 'attending' );
+
+		// Without the table, a later date isn't taken for the first: every date is refused.
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		set_transient( Occurrence_Link::INSTALL_FAILED_TRANSIENT, 1, MINUTE_IN_SECONDS );
+
+		$this->assertSame( '20990112T190000', $link->resolve( $series, '20990112T190000' ) );
+		$this->assertFalse( ( new Rsvp( $series, '20990112T190000' ) )->has_date() );
+		$this->assertSame( 0, ( new Rsvp( $series ) )->save( $this->user(), 'attending' )['post_id'] );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-form' );
+
+		$request->set_body_params(
+			array(
+				'comment_post_ID' => $series,
+				'author'          => 'Sam',
+				'email'           => 'sam@example.org',
+			)
+		);
+
+		$this->assertSame( 409, rest_do_request( $request )->get_status(), 'The form is refused for its date.' );
+
+		delete_transient( Occurrence_Link::INSTALL_FAILED_TRANSIENT );
+		$link->maybe_install();
+
+		// Turned off, RSVPs still move with their dates.
+		remove_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+		( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$dates = $link->dates_with_rsvps( $series );
+
+		add_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+		$this->forget_shown_dates();
+
+		$this->assertContains( '20990112T200000', $dates );
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
+
+		// A comment that isn't an RSVP, linked to a later date, isn't one of its RSVPs.
+		$other = ( new Event( $this->series() ) )->post->ID ?? 0;
+		$note  = (int) $this->factory()->comment->create( array( 'comment_post_ID' => $other ) );
+
+		$link->link( $note, $other, '20990119T190000' );
+
+		$this->assertSame( array( '20990105T190000' ), $link->dates_with_rsvps( $other ) );
+		$this->assertTrue( ( new Event( $other ) )->rules()->replace( array() ) );
+	}
+
+	/**
+	 * A series that stops repeating drops its rows, so its RSVPs stay the one date's when it repeats again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::unlink_event
+	 *
+	 * @return void
+	 */
+	public function test_stopping_drops_the_rows(): void {
+		$series = $this->series();
+		$user   = $this->user();
+		$rules  = ( new Event( $series ) )->rules();
+
+		( new Rsvp( $series, '20990105T190000' ) )->save( $user, 'attending' );
+
+		$this->assertSame( 1, $this->link_count( $series ) );
+		$this->assertTrue( $rules->replace( array() ) );
+		$this->assertSame( 0, $this->link_count( $series ), 'No rows without rules.' );
+
+		// It repeats again, at 20:00.
+		$rules->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$this->forget_shown_dates();
+
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990105T200000' ) )->get( $user )['status'] );
+		$this->assertTrue( $rules->replace( array() ), 'Still free to stop again.' );
+	}
+
+	/**
+	 * An event taken back to draft keeps its RSVPs on their dates through a schedule change, without aliases.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Aliases::carry
+	 *
+	 * @return void
+	 */
+	public function test_draft_change_carries_rsvps(): void {
+		$series = $this->series();
+		$user   = $this->user();
+
+		( new Rsvp( $series, '20990112T190000' ) )->save( $user, 'attending' );
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'draft',
+			)
+		);
+		( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$this->forget_shown_dates();
+
+		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
+		$this->assertNull( Date_Aliases::get_instance()->follow( $series, '20990112T190000' ), 'No draft alias.' );
+	}
+
+	/**
+	 * An event save leaves the waiting list of a date that has ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_ended_dates_keep_their_waiting_list(): void {
+		$series = $this->series( '2020-01-06' );
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		( new Rsvp( $series, '20200113T190000' ) )->save( $this->user(), 'attending' );
+
+		$waiting = ( new Rsvp( $series, '20200113T190000' ) )->save( $this->user(), 'attending' );
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+
+		update_post_meta( $series, 'gatherpress_capacity', 0 );
+		$this->forget_shown_dates();
+		Setup::get_instance()->maybe_process_waiting_list( $series );
+
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
 	}
 
 	/**

@@ -990,28 +990,37 @@ class Test_Date_Pages extends Base {
 	 * @return void
 	 */
 	public function test_resolve_carried_date(): void {
-		$post_id = $this->series();
+		// Every other Monday and Friday from January 5, 2099, so the change stays in the future.
+		$post_id = (int) $this->event_with( array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR' ) ) )
+			->post->ID;
 
-		// Mondays and Fridays move to Tuesdays and Saturdays from December 14.
-		( new Event( $post_id ) )->rules()->change_from(
-			'2026-12-14',
-			array(
-				array(
-					'starts_on' => '2026-12-15',
-					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SA',
-					'times'     => array( '19:00' ),
-					'timezone'  => 'UTC',
-					'duration'  => 90,
-				),
-			)
+		// They move to Tuesdays and Saturdays from January 19.
+		$changed = ( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-19',
+			array( $this->rule( '2099-01-20', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SA' ) )
 		);
 
-		// Friday the 18th is the same occurrence as Saturday the 19th now, not a removed date.
-		$this->visit( $post_id, '20261218T190000' );
+		$this->assertTrue( $changed );
+
+		// Friday the 23rd is the same occurrence as Saturday the 24th now, not a removed date.
+		$this->visit( $post_id, '20990123T190000' );
 
 		$this->assertSame(
-			array( Date_Pages::url( get_permalink( $post_id ), '20261219T190000' ), 302 ),
+			array( Date_Pages::url( get_permalink( $post_id ), '20990124T190000' ), 302 ),
 			$this->redirected
+		);
+
+		// An alias whose date went away since falls back as any removed date does.
+		( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-19',
+			array( $this->rule( '2099-01-21', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE' ) )
+		);
+		$this->redirected = null;
+		$this->visit( $post_id, '20990123T190000' );
+
+		$this->assertNotSame(
+			Date_Pages::url( get_permalink( $post_id ), '20990124T190000' ),
+			$this->redirected[0] ?? null
 		);
 	}
 }

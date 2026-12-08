@@ -206,11 +206,18 @@ class Test_Occurrence_Link extends Base {
 		$suppressed = $wpdb->suppress_errors( true );
 
 		add_filter( 'query', $break );
-		$instance->create_table();
+		$instance->maybe_install();
 		remove_filter( 'query', $break );
 		$wpdb->suppress_errors( $suppressed );
 
 		$this->assertFalse( $instance->is_ready() );
+		$this->assertNotFalse( get_transient( Occurrence_Link::INSTALL_FAILED_TRANSIENT ) );
+
+		// A failed attempt waits before the next.
+		$instance->maybe_install();
+		$this->assertFalse( $instance->is_ready(), 'Not tried again yet.' );
+
+		delete_transient( Occurrence_Link::INSTALL_FAILED_TRANSIENT );
 		$instance->maybe_install();
 		$this->assertTrue( $instance->is_ready() );
 	}
@@ -280,8 +287,12 @@ class Test_Occurrence_Link extends Base {
 		$this->assertSame( '', $instance->first_date( $one_off ), 'No saved date.' );
 
 		$this->assertSame( '20990112T190000', $instance->resolve( $series, '20990112T190000' ) );
-		$this->assertSame( '20990105T190000', $instance->resolve( $series, '20990113T190000' ), 'Not its date.' );
-		$this->assertSame( '20990105T190000', $instance->resolve( $series, 'soon' ), 'Malformed.' );
+		$this->assertSame(
+			'20990113T190000',
+			$instance->resolve( $series, '20990113T190000' ),
+			'Not its date: kept as asked, so storage refuses it.'
+		);
+		$this->assertSame( 'soon', $instance->resolve( $series, 'soon' ), 'Malformed: kept as asked.' );
 		$this->assertSame( '20990105T190000', $instance->resolve( $series ) );
 		$this->assertFalse( $instance->has_date( $series, '20990113T190000' ) );
 
@@ -470,7 +481,7 @@ class Test_Occurrence_Link extends Base {
 		$instance->prepare_form_submission( $one_off );
 		$this->assertFalse( has_filter( 'duplicate_comment_id', '__return_zero' ) );
 
-		$this->set_post_params( array( 'recurrence_id' => '20990112T190000' ) );
+		$this->set_post_params( array( Occurrence_Link::FORM_FIELD => '20990112T190000' ) );
 		$instance->prepare_form_submission( $series );
 
 		$this->assertSame( 10, has_filter( 'duplicate_comment_id', '__return_zero' ) );
