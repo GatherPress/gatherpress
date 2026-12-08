@@ -260,8 +260,9 @@ class Test_Date_Aliases extends Base {
 
 		$aliases = Date_Aliases::get_instance();
 
-		$this->assertNull( $aliases->follow( $post_id, '20990201T190000' ), 'Not to December 22.' );
-		$this->assertNull( $aliases->follow( $post_id, '20990901T190000' ), 'Not carried to February.' );
+		// Each monthly date to the weekly one nearest it, not the next by position.
+		$this->assertSame( '20990202T190000', $aliases->follow( $post_id, '20990201T190000' ), 'Not to December 22.' );
+		$this->assertNotSame( '20990202T190000', $aliases->follow( $post_id, '20990901T190000' ) );
 	}
 
 	/**
@@ -288,9 +289,74 @@ class Test_Date_Aliases extends Base {
 
 		$aliases = Date_Aliases::get_instance();
 
+		// Each Monday to a Thursday of its own week when it has one, never weeks away.
 		$this->assertSame( '20990122T190000', $aliases->follow( $post_id, '20990119T190000' ), 'Next Thursday.' );
-		$this->assertNull( $aliases->follow( $post_id, '20990126T190000' ), 'Not to February 5.' );
-		$this->assertNull( $aliases->follow( $post_id, '20990216T190000' ), 'Not carried to March 19.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990126T190000' ), 'No Thursday that week.' );
+		$this->assertSame( '20990205T190000', $aliases->follow( $post_id, '20990202T190000' ) );
+		$this->assertSame( '20990219T190000', $aliases->follow( $post_id, '20990216T190000' ), 'Not March 19.' );
+	}
+
+	/**
+	 * Schedules with a different number of dates a week carry each date to its own new one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::nearest
+	 *
+	 * @return void
+	 */
+	public function test_dates_carry_within_their_week(): void {
+		$aliases = Date_Aliases::get_instance();
+
+		// Mondays to Mondays and Wednesdays at 20:00: each Monday to its own 20:00.
+		$both = $this->series();
+
+		$this->change(
+			$both,
+			'2099-01-19',
+			array(
+				'rrule' => 'FREQ=WEEKLY;BYDAY=MO,WE',
+				'times' => array( '20:00' ),
+			)
+		);
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $both, '20990119T190000' ) );
+		$this->assertSame( '20990126T200000', $aliases->follow( $both, '20990126T190000' ), 'Not Wednesday.' );
+		$this->assertSame( '20990202T200000', $aliases->follow( $both, '20990202T190000' ) );
+
+		// Every other Monday at 20:00: the Mondays left keep carrying.
+		$every_other = $this->series();
+
+		$this->change(
+			$every_other,
+			'2099-01-19',
+			array(
+				'rrule' => 'FREQ=WEEKLY;INTERVAL=2',
+				'times' => array( '20:00' ),
+			)
+		);
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $every_other, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $every_other, '20990126T190000' ), 'Dropped.' );
+		$this->assertSame( '20990202T200000', $aliases->follow( $every_other, '20990202T190000' ) );
+
+		// Two rules, Mondays and Wednesdays, to Mondays at 20:00: the Wednesdays are dropped.
+		$two = $this->series_of(
+			$this->row(),
+			$this->row(
+				array(
+					'starts_on' => '2099-01-07',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+				)
+			)
+		);
+
+		( new Event( $two ) )->rules()->replace( array( $this->row( array( 'times' => array( '20:00' ) ) ) ) );
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $two, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $two, '20990121T190000' ), 'A Wednesday dropped.' );
+		$this->assertSame( '20990126T200000', $aliases->follow( $two, '20990126T190000' ) );
 	}
 
 	/**
@@ -449,15 +515,15 @@ class Test_Date_Aliases extends Base {
 	}
 
 	/**
-	 * A published series of one rule.
+	 * A published series of the given rules.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $row The rule.
+	 * @param array<string, mixed> ...$rows The rules.
 	 *
 	 * @return int The post ID.
 	 */
-	protected function series_of( array $row ): int {
+	protected function series_of( array ...$rows ): int {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -465,7 +531,7 @@ class Test_Date_Aliases extends Base {
 			)
 		);
 
-		( new Event( $post_id ) )->rules()->replace( array( $row ) );
+		( new Event( $post_id ) )->rules()->replace( $rows );
 		wp_update_post(
 			array(
 				'ID'          => $post_id,

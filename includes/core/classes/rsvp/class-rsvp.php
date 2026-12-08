@@ -401,9 +401,9 @@ final class Rsvp {
 	 * before calling this.
 	 *
 	 * An RSVP to a date of a repeating event first waits out any schedule
-	 * change, taking the schedule's lock before the RSVP lock, as every path
-	 * does, and then takes its date as the change left it. So a change can't
-	 * move the date between the RSVP's check and its save.
+	 * change, taking the schedule's lock before the RSVP lock, the order of
+	 * every path that takes both, and then takes its date as the change left
+	 * it. So a change can't move the date between the RSVP's check and its save.
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Waits out a schedule change for a date of a repeating event, and follows its date.

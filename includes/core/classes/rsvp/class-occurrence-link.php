@@ -353,7 +353,7 @@ final class Occurrence_Link {
 	 * @return mixed True once the RSVPs followed their dates, false if a write failed, or the earlier failure.
 	 */
 	public function carry( mixed $carried, int $post_id, array $map, ?string $previous ): mixed {
-		if ( true !== $carried || ! $this->is_ready() ) {
+		if ( false === $carried || is_wp_error( $carried ) || ! $this->is_ready() ) {
 			return $carried;
 		}
 
@@ -559,21 +559,26 @@ final class Occurrence_Link {
 	 */
 	public function link_to_shown_date( int $comment_id ): bool {
 		$post_id = (int) get_comment( $comment_id )?->comment_post_ID;
-		$date    = $this->resolve( $post_id );
+		$shown   = Current_Occurrence::get_instance()->get( $post_id )['recurrence_id'] ?? null;
 
-		if ( null === $date ) {
+		if ( null === $shown && null === $this->resolve( $post_id ) ) {
 			return true;
 		}
 
 		// Under the schedule's lock and read fresh, so a change made meanwhile is followed, or moves this link.
 		return (bool) ( new Lock( $post_id, 'rules' ) )->run(
-			function () use ( $comment_id, $post_id, $date ): bool {
+			function () use ( $comment_id, $post_id, $shown ): bool {
 				wp_cache_delete( $post_id, 'post_meta' );
 
-				$current = $this->current_id( $post_id, $date );
+				$date = $this->resolve( $post_id, $shown );
+
+				// A date chosen on an event that has since stopped repeating can't be kept as another's RSVP.
+				if ( null === $date ) {
+					return null === $shown;
+				}
 
 				// A date two moments share can't hold the RSVP apart from the other's.
-				return $this->has_date( $post_id, $current ) && $this->link( $comment_id, $post_id, $current );
+				return $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date );
 			}
 		);
 	}
@@ -726,6 +731,7 @@ final class Occurrence_Link {
 				. ':gatherpress_date_' . $recurrence_id . ':' . $first;
 		}
 	}
+
 	/**
 	 * Whether an event repeats, with a post type that has event dates, so RSVPs to it belong to dates.
 	 *

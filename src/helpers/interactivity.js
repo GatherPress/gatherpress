@@ -170,13 +170,15 @@ export function initPostContext( state, postId ) {
  *
  * @since TBD
  *
- * @param {Object}        context                The block's context.
+ * @param {Object|null}   [context]              The block's context.
  * @param {number|string} context.postId         The event's post ID.
  * @param {string}        [context.recurrenceId] The date of a repeating event.
  *
  * @return {number|string} The key, or 0 without a post.
  */
-export function postKey( { postId = 0, recurrenceId } = {} ) {
+export function postKey( context ) {
+	const { postId = 0, recurrenceId } = context ?? {};
+
 	return postId && recurrenceId ? `${ postId }:${ recurrenceId }` : postId || 0;
 }
 

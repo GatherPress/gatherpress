@@ -826,6 +826,11 @@ final class Rest_Api {
 			$guests      = $user_record['guests'];
 			$anonymous   = (int) $user_record['anonymous'];
 
+			// The save follows a date a schedule change moved meanwhile, so the response reads that date's RSVPs.
+			if ( null !== $date ) {
+				$rsvp = new Rsvp( $post_id, Occurrence_Link::get_instance()->current_id( $post_id, $date ) );
+			}
+
 			// A failed save and a removal both return the default record, which names no event,
 			// so a removal succeeded when the person no longer has an RSVP.
 			$removed = Status::NO_STATUS->value === $requested

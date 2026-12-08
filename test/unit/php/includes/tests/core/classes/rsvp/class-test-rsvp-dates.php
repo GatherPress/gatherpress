@@ -1315,10 +1315,14 @@ class Test_Rsvp_Dates extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Rules::in_transaction
-	 * @covers \GatherPress\Core\Event\Rules::in_open_transaction
-	 * @covers \GatherPress\Core\Event\Rules::end_transaction
+	 * @covers \GatherPress\Core\Event\Schedule_Transaction::__construct
+	 * @covers \GatherPress\Core\Event\Schedule_Transaction::run
+	 * @covers \GatherPress\Core\Event\Schedule_Transaction::in_open_transaction
+	 * @covers \GatherPress\Core\Event\Schedule_Transaction::end
+	 * @covers \GatherPress\Core\Event\Schedule_Transaction::forget_undone
 	 * @covers \GatherPress\Core\Event\Rules::written
 	 * @covers \GatherPress\Core\Event\Date_Aliases::carry
+	 * @covers \GatherPress\Core\Event\Date_Aliases::remember
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::relink
 	 *
@@ -1383,11 +1387,23 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 'gatherpress_rules_not_carried', $failed->get_error_code() );
 		$undone();
 
-		// A transaction that can't begin, or whose end can't be confirmed, keeps nothing.
+		// A probe that can't tell whether a transaction is open, a transaction that can't begin, or one whose end
+		// can't be confirmed keeps nothing, and never starts a transaction that would commit the caller's.
+		$started = false;
+		$seen    = static function ( string $query ) use ( &$started ): string {
+			$started = $started || 'START TRANSACTION' === $query;
+
+			return $query;
+		};
+
+		add_filter( 'query', $seen );
+
 		foreach (
 			array(
-				'SAVEPOINT gatherpress_rules'         => 'NOT SQL',
-				'RELEASE SAVEPOINT gatherpress_rules' => 'NOT SQL',
+				'SAVEPOINT gatherpress_probe'             => 'NOT SQL',
+				'RELEASE SAVEPOINT gatherpress_probe'     => 'NOT SQL',
+				'SAVEPOINT `gatherpress_rules_0`'         => 'NOT SQL',
+				'RELEASE SAVEPOINT `gatherpress_rules_0`' => 'NOT SQL',
 			) as $statement => $replacement
 		) {
 			$break      = static fn( string $query ): string => $statement === $query ? $replacement : $query;
@@ -1402,9 +1418,13 @@ class Test_Rsvp_Dates extends Base {
 			$undone();
 		}
 
+		remove_filter( 'query', $seen );
+		$this->assertFalse( $started, 'No transaction started inside the open one.' );
+
 		// Its own transaction, when it can't begin or commit, and a write that can't be undone.
 		$own_broken = static fn( string $query ): string => match ( $query ) {
 			'ROLLBACK TO SAVEPOINT gatherpress_probe', 'START TRANSACTION' => 'NOT SQL',
+			'ROLLBACK' => 'SELECT 1',
 			default => $query,
 		};
 		$suppressed = $wpdb->suppress_errors( true );
@@ -1435,7 +1455,7 @@ class Test_Rsvp_Dates extends Base {
 
 		// A failed write whose undo fails too is refused, not reported as its own failure.
 		$fail       = static fn(): bool => false;
-		$no_undo    = static fn( string $query ): string => 'ROLLBACK TO SAVEPOINT gatherpress_rules' === $query
+		$no_undo    = static fn( string $query ): string => 'ROLLBACK TO SAVEPOINT `gatherpress_rules_0`' === $query
 			? 'NOT SQL'
 			: $query;
 		$suppressed = $wpdb->suppress_errors( true );
@@ -1448,6 +1468,72 @@ class Test_Rsvp_Dates extends Base {
 		$wpdb->suppress_errors( $suppressed );
 		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
 		// phpcs:enable
+
+		// A listener that returns nothing doesn't undo the write.
+		$nothing = static function (): void {};
+
+		add_filter( 'gatherpress_event_rules_written', $nothing, 20 );
+		$this->assertTrue( $change(), 'Nothing returned.' );
+		remove_filter( 'gatherpress_event_rules_written', $nothing, 20 );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The caller's own transaction.
+		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
+		$undone();
+
+		// A listener that writes the rules again gets a savepoint of its own, so both writes are kept.
+		$inner = null;
+		$again = static function ( mixed $done, int $id ) use ( &$inner ): mixed {
+			// Once: the inner write runs this listener too.
+			if ( null === $inner ) {
+				$inner = false;
+				$inner = ( new Event( $id ) )->rules()->change_from(
+					'2099-01-26',
+					array(
+						array(
+							'starts_on' => '2099-01-26',
+							'rrule'     => 'FREQ=WEEKLY',
+							'times'     => array( '21:00' ),
+							'timezone'  => 'UTC',
+							'duration'  => 60,
+						),
+					)
+				);
+			}
+
+			return $done;
+		};
+
+		add_filter( 'gatherpress_event_rules_written', $again, 20, 2 );
+		$this->assertTrue( $change(), 'The outer write.' );
+		remove_filter( 'gatherpress_event_rules_written', $again, 20 );
+
+		$this->assertTrue( $inner, 'The inner write.' );
+		$this->assertNotNull( ( new Event( $series ) )->occurrences()->find( '20990126T210000' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The caller's own transaction.
+		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
+		$undone();
+
+		// Aliases that can't be saved undo the write.
+		$no_alias = static fn( mixed $check, int $id, string $key ): mixed => Date_Aliases::META_KEY === $key
+			? false
+			: $check;
+
+		add_filter( 'update_post_metadata', $no_alias, 10, 3 );
+		add_filter( 'add_post_metadata', $no_alias, 10, 3 );
+		$this->assertSame( 'gatherpress_rules_not_carried', $change()->get_error_code(), 'No aliases.' );
+		remove_filter( 'add_post_metadata', $no_alias, 10 );
+		remove_filter( 'update_post_metadata', $no_alias, 10 );
+		$undone();
+
+		// An earlier listener's refusal, and a write that failed, are passed on as they are.
+		$this->assertFalse( Date_Aliases::get_instance()->carry( false, $series, array(), null ) );
+		$this->assertSame(
+			'gatherpress_rules_too_many',
+			Utility::invoke_hidden_method(
+				$rules,
+				'written',
+				array( array(), null, new WP_Error( 'gatherpress_rules_too_many' ) )
+			)->get_error_code()
+		);
 
 		// A reason a listener gives is passed on, and a change that follows is kept.
 		$reason = static fn(): WP_Error => new WP_Error( 'busy', 'Busy.' );
@@ -1584,6 +1670,19 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertTrue( $linked );
 		$this->assertTrue( $held, "Linked while holding the schedule's lock." );
 		$this->assertSame( '20990119T210000', $link->date_of( $comment ) );
+		// A form shows a later date, and the event stops repeating before the form's RSVP links: it's refused.
+		$stopped = $this->series();
+		$late    = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $stopped,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$this->assertTrue( $link->show( $stopped, '20990112T190000' ) );
+		$this->assertTrue( ( new Event( $stopped ) )->rules()->replace( array() ) );
+		$this->assertFalse( $link->link_to_shown_date( $late ), 'Not kept as the one date left.' );
+		$this->forget_shown_dates();
 	}
 
 	/**

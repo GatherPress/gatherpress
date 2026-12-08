@@ -74,34 +74,34 @@ function cancelGuestCount( key ) {
  *
  * @since 0.37.0
  *
- * @param {number|string} postId               The event's post ID.
+ * @param {number|string} key                  The event's state key, from `postKey()`.
  * @param {boolean}       [restoreFocus=false] Whether to focus the field again after the save.
  *
  * @return {void}
  */
-function flushGuestCount( postId, restoreFocus = false ) {
-	const pending = pendingGuestCounts[ postId ];
+function flushGuestCount( key, restoreFocus = false ) {
+	const pending = pendingGuestCounts[ key ];
 
 	if ( ! pending ) {
 		return;
 	}
 
-	if ( guestCountsInFlight.has( String( postId ) ) ) {
+	if ( guestCountsInFlight.has( String( key ) ) ) {
 		clearTimeout( pending.timer );
 		pending.next = { restoreFocus };
 		return;
 	}
 
-	cancelGuestCount( postId );
-	guestCountsInFlight.add( String( postId ) );
+	cancelGuestCount( key );
+	guestCountsInFlight.add( String( key ) );
 
 	pending.save( restoreFocus ).finally( () => {
-		guestCountsInFlight.delete( String( postId ) );
+		guestCountsInFlight.delete( String( key ) );
 
-		const next = pendingGuestCounts[ postId ]?.next;
+		const next = pendingGuestCounts[ key ]?.next;
 
 		if ( next ) {
-			flushGuestCount( postId, next.restoreFocus );
+			flushGuestCount( key, next.restoreFocus );
 		}
 	} );
 }
@@ -110,8 +110,8 @@ function flushGuestCount( postId, restoreFocus = false ) {
 // earlier save is on its way. It outlives the page, because the RSVP
 // request is sent with `keepalive`.
 window.addEventListener( 'pagehide', () => {
-	Object.keys( pendingGuestCounts ).forEach( ( postId ) =>
-		cancelGuestCount( postId ).save( false ),
+	Object.keys( pendingGuestCounts ).forEach( ( key ) =>
+		cancelGuestCount( key ).save( false ),
 	);
 } );
 

@@ -82,16 +82,15 @@ final class Date_Aliases {
 	}
 
 	/**
-	 * Carry a published event's dates over the schedule change just written.
+	 * Carry an event's dates over the schedule change just written.
 	 *
 	 * Hooked to `gatherpress_event_rules_written`. Only a published event's
 	 * old links are kept as aliases, but RSVPs follow their dates whatever
 	 * the status, since an event taken back to draft keeps the RSVPs it had.
+	 * Part of the write: false or a WP_Error undoes it, so dates and what's
+	 * bound to them never come apart.
 	 *
 	 * @since TBD
-	 *
-	 * Part of the write: anything but true undoes it, so dates and what's
-	 * bound to them never come apart.
 	 *
 	 * @param mixed       $carried  True so far, or why something couldn't follow.
 	 * @param int         $post_id  The event post ID.
@@ -101,7 +100,7 @@ final class Date_Aliases {
 	 * @return mixed True once the dates and what's bound to them followed, or why they couldn't.
 	 */
 	public function carry( mixed $carried, int $post_id, array $previous, ?string $from ): mixed {
-		if ( true !== $carried ) {
+		if ( false === $carried || is_wp_error( $carried ) ) {
 			return $carried;
 		}
 
@@ -136,7 +135,7 @@ final class Date_Aliases {
 		/**
 		 * Filters whether what's bound to a repeating event's dates followed them over a schedule change.
 		 *
-		 * Part of the schedule's write, so anything but true undoes it.
+		 * Part of the schedule's write, so false or a WP_Error undoes it.
 		 *
 		 * @since TBD
 		 *
@@ -145,7 +144,7 @@ final class Date_Aliases {
 		 * @param array<string, string> $map      Each carried date's old ID to its new one. Empty when none moved.
 		 * @param string|null           $previous The first date's ID before the change.
 		 *
-		 * @return true|WP_Error|false True once everything followed.
+		 * @return true|WP_Error|false True once everything followed, or false or a WP_Error to undo the write.
 		 */
 		return apply_filters(
 			'gatherpress_event_dates_carried',
@@ -205,13 +204,14 @@ final class Date_Aliases {
 	}
 
 	/**
-	 * Pair the dates only the old schedule has with those only the new one has, in order.
+	 * Pair the dates only the old schedule has with those only the new one has.
 	 *
-	 * A removed date carries over only to an added date between the old
-	 * schedule's dates on either side of it, and pairing stops at the first
-	 * that isn't. So a schedule with fewer or more dates doesn't move RSVPs
-	 * weeks away, and no date is carried onto one the old schedule had, even
-	 * past the end of a list cut short.
+	 * Each removed date carries over to the nearest added date that falls
+	 * between the old schedule's dates on either side of it and that no other
+	 * removed date took; a removed date without one keeps its RSVPs. So a
+	 * schedule with fewer or more dates doesn't move RSVPs weeks away, and no
+	 * date is carried onto one the old schedule had, even past the end of a
+	 * list cut short.
 	 *
 	 * @since TBD
 	 *
@@ -242,27 +242,65 @@ final class Date_Aliases {
 		$new      = $by_id( $after );
 		$dates    = array_values( $old );
 		$position = array_flip( array_keys( $old ) );
-		$old_only = array_values( array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true ) );
+		$old_only = array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true );
 		$new_only = array_values( array_diff_key( $new, $old ) );
 		$map      = array();
+		$taken    = array();
 
-		foreach ( $old_only as $index => $removed ) {
-			$added = $new_only[ $index ] ?? null;
+		foreach ( $old_only as $removed ) {
 			$at    = $position[ $removed->recurrence_id ];
 			$prior = $dates[ $at - 1 ] ?? null;
 			$next  = $dates[ $at + 1 ] ?? $beyond;
+			$match = self::nearest( $new_only, $taken, $removed, $prior, $next );
 
-			$too_early = $prior && $added && $added->start <= $prior->start;
-			$too_late  = $next && $added && $added->start >= $next->start;
-
-			if ( ! $added || $too_early || $too_late ) {
-				break;
+			if ( null !== $match ) {
+				$taken[ $match ]                = true;
+				$map[ $removed->recurrence_id ] = $new_only[ $match ]->recurrence_id;
 			}
-
-			$map[ $removed->recurrence_id ] = $added->recurrence_id;
 		}
 
 		return $map;
+	}
+
+	/**
+	 * The added date nearest a removed one, strictly between the removed date's old neighbors.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[]     $added   The added dates, in start order.
+	 * @param array<int, true> $taken   The added dates already carried onto, by index.
+	 * @param Occurrence       $removed The removed date.
+	 * @param Occurrence|null  $prior   The old schedule's date before it, if any.
+	 * @param Occurrence|null  $next    The old schedule's date after it, if any.
+	 * @phpstan-param list<Occurrence> $added
+	 *
+	 * @return int|null The added date's index, or null when none fits.
+	 */
+	protected static function nearest(
+		array $added,
+		array $taken,
+		Occurrence $removed,
+		?Occurrence $prior,
+		?Occurrence $next
+	): ?int {
+		$match = null;
+		$gap   = PHP_INT_MAX;
+
+		foreach ( $added as $index => $date ) {
+			// In start order, so every later date is past the next old one too.
+			if ( $next && $date->start >= $next->start ) {
+				break;
+			}
+
+			$distance = abs( $date->start->getTimestamp() - $removed->start->getTimestamp() );
+
+			if ( ! isset( $taken[ $index ] ) && ( ! $prior || $date->start > $prior->start ) && $distance < $gap ) {
+				$match = $index;
+				$gap   = $distance;
+			}
+		}
+
+		return $match;
 	}
 
 	/**

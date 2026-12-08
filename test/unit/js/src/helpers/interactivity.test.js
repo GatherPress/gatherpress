@@ -753,5 +753,6 @@ describe( 'postKey', () => {
 		expect( postKey( { postId: 123, recurrenceId: '20990105T190000' } ) ).toBe( '123:20990105T190000' );
 		expect( postKey( { recurrenceId: '20990105T190000' } ) ).toBe( 0 );
 		expect( postKey() ).toBe( 0 );
+		expect( postKey( null ) ).toBe( 0 );
 	} );
 } );
