@@ -36,7 +36,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-email.php:456](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-email.php#L456)
+- [includes/core/classes/event/class-email.php:466](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-email.php#L466)
 ```php
 apply_filters( 'gatherpress_email_subject', $subject, $post_id )
 ```
