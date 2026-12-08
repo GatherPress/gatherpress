@@ -236,14 +236,17 @@ final class Occurrence_Link {
 	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per date.
 	 */
 	public function resolve( int $post_id, ?string $recurrence_id = null ): ?string {
-		$post_type = (string) get_post_type( $post_id );
-
-		if ( ! post_type_supports( $post_type, Rsvp::SUPPORT ) || ! $this->repeats( $post_id ) ) {
+		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
 			return null;
 		}
 
+		// Kept as asked even once the event stops repeating, so storage refuses it rather than the event's one date.
 		if ( null !== $recurrence_id ) {
 			return $this->current_id( $post_id, $recurrence_id );
+		}
+
+		if ( ! $this->repeats( $post_id ) ) {
+			return null;
 		}
 
 		$shown = Current_Occurrence::get_instance()->get( $post_id );
@@ -308,6 +311,7 @@ final class Occurrence_Link {
 	 */
 	public function has_date( int $post_id, string $recurrence_id ): bool {
 		return $this->is_ready()
+			&& $this->repeats( $post_id )
 			&& 1 === preg_match( '/^\d{8}(T\d{6})?$/', $recurrence_id )
 			&& null !== ( new Event( $post_id ) )->occurrences()->find( $recurrence_id )
 			&& ! $this->is_ambiguous( $post_id, $recurrence_id );
@@ -572,13 +576,10 @@ final class Occurrence_Link {
 
 				$date = $this->resolve( $post_id, $shown );
 
-				// A date chosen on an event that has since stopped repeating can't be kept as another's RSVP.
-				if ( null === $date ) {
-					return null === $shown;
-				}
-
-				// A date two moments share can't hold the RSVP apart from the other's.
-				return $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date );
+				// An event that stopped repeating without a date chosen has nothing to link. A chosen date it no
+				// longer has, or that two moments share, can't hold the RSVP apart from another's.
+				return null === $date
+					|| ( $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date ) );
 			}
 		);
 	}

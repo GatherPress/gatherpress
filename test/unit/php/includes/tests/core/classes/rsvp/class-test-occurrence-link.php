@@ -281,7 +281,13 @@ class Test_Occurrence_Link extends Base {
 		$series   = $this->series();
 		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		$this->assertNull( $instance->resolve( $one_off, '20990112T190000' ) );
+		$this->assertSame(
+			'20990112T190000',
+			$instance->resolve( $one_off, '20990112T190000' ),
+			'Kept as asked, so storage refuses it.'
+		);
+		$this->assertFalse( $instance->has_date( $one_off, '20990112T190000' ) );
+		$this->assertNull( $instance->resolve( $one_off ) );
 		$this->assertSame( array( 'postId' => $one_off ), $instance->context( $one_off ) );
 		$this->assertSame( '20990105T190000', $instance->first_date( $series ) );
 		$this->assertSame( '', $instance->first_date( $one_off ), 'No saved date.' );

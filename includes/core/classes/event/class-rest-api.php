@@ -610,7 +610,7 @@ final class Rest_Api {
 	 * @param string          $param   The request param holding the date.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return string|null The date asked for, or null without one or when RSVPs aren't kept per date.
+	 * @return string|null The date asked for, or null without one.
 	 */
 	protected function show_requested_date(
 		int $post_id,
@@ -620,8 +620,13 @@ final class Rest_Api {
 		$date = $request->get_param( $param );
 		$link = Occurrence_Link::get_instance();
 
-		if ( ! is_string( $date ) || ! $link->applies_to( $post_id ) ) {
+		if ( ! is_string( $date ) ) {
 			return null;
+		}
+
+		// Returned even for an event that stopped repeating after validation, so storage refuses it.
+		if ( ! $link->applies_to( $post_id ) ) {
+			return $date;
 		}
 
 		$shown                         = $this->shown_dates[ $request ] ?? array();

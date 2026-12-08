@@ -761,7 +761,10 @@ class Test_Rsvp_Dates extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::prepare_form_submission
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::resolve
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::has_date
 	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
 	 *
 	 * @return void
 	 */
@@ -796,6 +799,46 @@ class Test_Rsvp_Dates extends Base {
 		);
 
 		$this->assertSame( 400, $status, 'The form route.' );
+
+		// A series that stops after a request's date passed validation, before its route runs.
+		$racing = $this->series();
+		$stop   = static function ( mixed $response ) use ( &$racing ): mixed {
+			( new Event( $racing ) )->rules()->replace( array() );
+
+			return $response;
+		};
+
+		add_filter( 'rest_request_before_callbacks', $stop );
+
+		list( , $rsvp ) = $this->dispatch(
+			'POST',
+			'rsvp',
+			array(
+				'post_id'       => $racing,
+				'status'        => 'attending',
+				'recurrence_id' => '20990112T190000',
+			)
+		);
+
+		$this->assertFalse( $rsvp['success'], 'The RSVP route, mid-request.' );
+
+		$racing = $this->series();
+
+		list( $status ) = $this->dispatch(
+			'POST',
+			'rsvp-form',
+			array(
+				'comment_post_ID'           => $racing,
+				'author'                    => 'Sam',
+				'email'                     => 'sam@example.org',
+				Occurrence_Link::FORM_FIELD => '20990112T190000',
+			)
+		);
+
+		remove_filter( 'rest_request_before_callbacks', $stop );
+
+		$this->assertSame( 409, $status, 'The form route, mid-request.' );
+		$this->assertSame( 0, $this->rsvp_count( $racing ), 'Nothing kept for its one date.' );
 
 		// The comment form, posted without JavaScript.
 		$this->set_post_params( array( Occurrence_Link::FORM_FIELD => '20990112T190000' ) );
