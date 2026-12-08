@@ -1,0 +1,586 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Date_Aliases.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use DateTimeImmutable;
+use GatherPress\Core\Event\Date_Aliases;
+use GatherPress\Core\Event\Event;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+
+/**
+ * Class Test_Date_Aliases.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Date_Aliases
+ */
+class Test_Date_Aliases extends Base {
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Date_Aliases::get_instance();
+
+		$this->assert_hooks(
+			array(
+				array(
+					'type'     => 'filter',
+					'name'     => 'gatherpress_event_rules_written',
+					'priority' => 10,
+					'callback' => array( $instance, 'carry' ),
+				),
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * A time change carries each date to the same day's new time, and remembers the old IDs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::remember
+	 * @covers ::follow
+	 * @covers ::upcoming
+	 * @covers ::first_id
+	 * @covers \GatherPress\Core\Event\Rules::written
+	 *
+	 * @return void
+	 */
+	public function test_time_change(): void {
+		$post_id = $this->series();
+		$carried = array();
+		$listen  = static function ( mixed $done, int $id, array $map, ?string $first ) use ( &$carried ): mixed {
+			$carried = array( $id, $map, $first );
+
+			return $done;
+		};
+
+		add_filter( 'gatherpress_event_dates_carried', $listen, 10, 4 );
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '18:00' ) ) );
+		remove_filter( 'gatherpress_event_dates_carried', $listen );
+
+		$aliases = Date_Aliases::get_instance();
+
+		$this->assertSame( '20990119T180000', $aliases->follow( $post_id, '20990119T190000' ) );
+		$this->assertSame( '20990126T180000', $aliases->follow( $post_id, '20990126T190000' ) );
+		$this->assertNull( $aliases->follow( $post_id, '20990112T190000' ), 'Before the change, nothing moved.' );
+		$this->assertNull( $aliases->follow( $post_id, 'soon' ) );
+		$this->assertSame( $post_id, $carried[0] );
+		$this->assertSame( '20990119T180000', $carried[1]['20990119T190000'] );
+		$this->assertSame( '20990105T190000', $carried[2], 'The first date before the change.' );
+	}
+
+	/**
+	 * A change of day carries each date, in order, to the new day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_day_change(): void {
+		$post_id = $this->series();
+
+		// A rule's start always counts as a date, so the Thursday rule starts on a Thursday.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+			)
+		);
+
+		$aliases = Date_Aliases::get_instance();
+
+		$this->assertSame( '20990122T190000', $aliases->follow( $post_id, '20990119T190000' ), 'Monday to Thursday.' );
+		$this->assertSame( '20990129T190000', $aliases->follow( $post_id, '20990126T190000' ) );
+	}
+
+	/**
+	 * Schedules are compared only as far as both lists of dates go, so a cut-off list doesn't read as removed dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_cut_off_dates_are_not_removed(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+				)
+			)
+		);
+
+		// Each day at 09:00 too: twice the dates, so its list ends sooner.
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => array( '09:00', '19:00' ),
+					)
+				),
+			)
+		);
+
+		$this->assertEmpty( get_post_meta( $post_id, Date_Aliases::META_KEY, true ), 'Each 19:00 date stays.' );
+	}
+
+	/**
+	 * The last date compared carries over too, to its new time just past the end of the list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::pair
+	 * @covers ::first_after
+	 *
+	 * @return void
+	 */
+	public function test_last_date_compared_carries(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+				)
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => array( '20:00' ),
+					)
+				),
+			)
+		);
+
+		$last = ( new DateTimeImmutable( '2099-01-01' ) )->modify( sprintf( '+%d days', Date_Aliases::LIMIT - 1 ) );
+
+		$this->assertSame(
+			$last->format( 'Ymd' ) . 'T200000',
+			Date_Aliases::get_instance()->follow( $post_id, $last->format( 'Ymd' ) . 'T190000' )
+		);
+	}
+
+	/**
+	 * An all-day date, whose ID is a number, keeps its alias when it moves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_all_day_aliases(): void {
+		$all_day = array(
+			'is_all_day' => true,
+			'times'      => array(),
+			'duration'   => 1440,
+		);
+		$post_id = $this->series_of( $this->row( $all_day ) );
+
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-20',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+			) + $all_day
+		);
+
+		$this->assertSame( '20990120', Date_Aliases::get_instance()->follow( $post_id, '20990119' ) );
+	}
+
+	/**
+	 * A schedule with more dates carries a removed date only to an added one after the removed date before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_more_dates_are_not_carried_earlier(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=MONTHLY;BYMONTHDAY=1',
+					)
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		// Weekly from December 15, before the first monthly date.
+		$rules->replace( array( $this->row( array( 'starts_on' => '2098-12-15' ) ) ) );
+
+		$aliases = Date_Aliases::get_instance();
+
+		// Each monthly date to the weekly one nearest it, not the next by position.
+		$this->assertSame( '20990202T190000', $aliases->follow( $post_id, '20990201T190000' ), 'Not to December 22.' );
+		$this->assertNotSame( '20990202T190000', $aliases->follow( $post_id, '20990901T190000' ) );
+	}
+
+	/**
+	 * A schedule with fewer dates carries a removed date only to an added one before the next removed date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_fewer_dates_are_not_carried_further(): void {
+		$post_id = $this->series();
+
+		// Weekly Mondays to every two weeks on Thursday from January 22.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
+			)
+		);
+
+		$aliases = Date_Aliases::get_instance();
+
+		// Each Monday to a Thursday of its own week when it has one, never weeks away.
+		$this->assertSame( '20990122T190000', $aliases->follow( $post_id, '20990119T190000' ), 'Next Thursday.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990126T190000' ), 'No Thursday that week.' );
+		$this->assertSame( '20990205T190000', $aliases->follow( $post_id, '20990202T190000' ) );
+		$this->assertSame( '20990219T190000', $aliases->follow( $post_id, '20990216T190000' ), 'Not March 19.' );
+	}
+
+	/**
+	 * Schedules with a different number of dates a week carry each date to its own new one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::nearest
+	 *
+	 * @return void
+	 */
+	public function test_dates_carry_within_their_week(): void {
+		$aliases = Date_Aliases::get_instance();
+
+		// Mondays to Mondays and Wednesdays at 20:00: each Monday to its own 20:00.
+		$both = $this->series();
+
+		$this->change(
+			$both,
+			'2099-01-19',
+			array(
+				'rrule' => 'FREQ=WEEKLY;BYDAY=MO,WE',
+				'times' => array( '20:00' ),
+			)
+		);
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $both, '20990119T190000' ) );
+		$this->assertSame( '20990126T200000', $aliases->follow( $both, '20990126T190000' ), 'Not Wednesday.' );
+		$this->assertSame( '20990202T200000', $aliases->follow( $both, '20990202T190000' ) );
+
+		// Every other Monday at 20:00: the Mondays left keep carrying.
+		$every_other = $this->series();
+
+		$this->change(
+			$every_other,
+			'2099-01-19',
+			array(
+				'rrule' => 'FREQ=WEEKLY;INTERVAL=2',
+				'times' => array( '20:00' ),
+			)
+		);
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $every_other, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $every_other, '20990126T190000' ), 'Dropped.' );
+		$this->assertSame( '20990202T200000', $aliases->follow( $every_other, '20990202T190000' ) );
+
+		// Two rules, Mondays and Wednesdays, to Mondays at 20:00: the Wednesdays are dropped.
+		$two = $this->series_of(
+			$this->row(),
+			$this->row(
+				array(
+					'starts_on' => '2099-01-07',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+				)
+			)
+		);
+
+		( new Event( $two ) )->rules()->replace( array( $this->row( array( 'times' => array( '20:00' ) ) ) ) );
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $two, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $two, '20990121T190000' ), 'A Wednesday dropped.' );
+		$this->assertSame( '20990126T200000', $aliases->follow( $two, '20990126T190000' ) );
+	}
+
+	/**
+	 * Dates both schedules have keep their IDs, and dropped ones carry over only to added ones.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_shared_dates_stay(): void {
+		$post_id = $this->series();
+
+		// Every two weeks from January 19: each of its dates was already a date, so none is added,
+		// and the weeks in between are dropped, not carried.
+		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=2' ) );
+
+		$aliases = Date_Aliases::get_instance();
+
+		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $post_id, '20990126T190000' ), 'Dropped.' );
+
+		// Mondays and Thursdays from January 19: Mondays stay, nothing is dropped.
+		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,TH' ) );
+
+		$this->assertNull( $aliases->follow( $post_id, '20990202T190000' ) );
+
+		// Thursdays only: each Thursday was already a date, so the Mondays are dropped rather
+		// than merged into another date's roster.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+			)
+		);
+
+		$this->assertNull( $aliases->follow( $post_id, '20990122T190000' ), 'A Thursday that stays.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ), 'A Monday dropped.' );
+	}
+
+	/**
+	 * A second change keeps every old ID one step from the current one, and drops one that's current again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_aliases_follow_later_changes(): void {
+		$post_id = $this->series();
+
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '18:00' ) ) );
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '17:00' ) ) );
+
+		$aliases = Date_Aliases::get_instance();
+
+		$this->assertSame( '20990119T170000', $aliases->follow( $post_id, '20990119T190000' ), 'Straight to now.' );
+		$this->assertSame( '20990119T170000', $aliases->follow( $post_id, '20990119T180000' ) );
+
+		$this->change( $post_id, '2099-01-19', array() );
+
+		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ), 'Back to its own ID.' );
+		$this->assertSame( '20990119T190000', $aliases->follow( $post_id, '20990119T170000' ) );
+	}
+
+	/**
+	 * A draft's dates were never public, so nothing is carried; nor is a change that moves nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_nothing_to_carry(): void {
+		$draft = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $draft ) )->rules()->replace( array( $this->row() ) );
+		( new Event( $draft ) )->rules()->replace( array( $this->row( array( 'times' => array( '18:00' ) ) ) ) );
+
+		$this->assertSame( '', get_post_meta( $draft, Date_Aliases::META_KEY, true ) );
+
+		$post_id = $this->series();
+
+		$this->change( $post_id, '2099-01-19', array() );
+
+		$this->assertSame( '', get_post_meta( $post_id, Date_Aliases::META_KEY, true ), 'The same schedule.' );
+	}
+
+	/**
+	 * When the new schedule has fewer dates, the old ones past its end carry nowhere.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_fewer_dates(): void {
+		$post_id = $this->series();
+
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'times'   => array( '18:00' ),
+				'ends_on' => '2099-01-26',
+			)
+		);
+
+		$aliases = Date_Aliases::get_instance();
+
+		$this->assertSame( '20990126T180000', $aliases->follow( $post_id, '20990126T190000' ) );
+		$this->assertNull( $aliases->follow( $post_id, '20990202T190000' ), 'Past the new end.' );
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( Date_Aliases::get_instance(), 'pair', array( array(), array() ) )
+		);
+	}
+
+	/**
+	 * A published weekly series on Mondays at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series(): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A published series of the given rules.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> ...$rows The rules.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series_of( array ...$rows ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( $rows );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Change a series' schedule from a date, starting on that date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event post ID.
+	 * @param string               $from    The change date.
+	 * @param array<string, mixed> $changes Fields of the new rule.
+	 *
+	 * @return void
+	 */
+	protected function change( int $post_id, string $from, array $changes ): void {
+		$result = ( new Event( $post_id ) )->rules()->change_from(
+			$from,
+			array( $this->row( array_merge( array( 'starts_on' => $from ), $changes ) ) )
+		);
+
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * A weekly rule row on Mondays at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $changes Fields to change.
+	 *
+	 * @return array<string, mixed> The row.
+	 */
+	protected function row( array $changes = array() ): array {
+		return array_merge(
+			array(
+				'starts_on' => '2099-01-05',
+				'rrule'     => 'FREQ=WEEKLY',
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			),
+			$changes
+		);
+	}
+}

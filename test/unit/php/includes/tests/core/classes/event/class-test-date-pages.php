@@ -979,4 +979,48 @@ class Test_Date_Pages extends Base {
 			$changes
 		);
 	}
+
+	/**
+	 * A bookmarked date that a schedule change carried over goes to the same occurrence's new page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 *
+	 * @return void
+	 */
+	public function test_resolve_carried_date(): void {
+		// Every other Monday and Friday from January 5, 2099, so the change stays in the future.
+		$post_id = (int) $this->event_with( array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR' ) ) )
+			->post->ID;
+
+		// They move to Tuesdays and Saturdays from January 19.
+		$changed = ( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-19',
+			array( $this->rule( '2099-01-20', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SA' ) )
+		);
+
+		$this->assertTrue( $changed );
+
+		// Friday the 23rd is the same occurrence as Saturday the 24th now, not a removed date.
+		$this->visit( $post_id, '20990123T190000' );
+
+		$this->assertSame(
+			array( Date_Pages::url( get_permalink( $post_id ), '20990124T190000' ), 302 ),
+			$this->redirected
+		);
+
+		// An alias whose date went away since falls back as any removed date does.
+		( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-19',
+			array( $this->rule( '2099-01-21', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE' ) )
+		);
+		$this->redirected = null;
+		$this->visit( $post_id, '20990123T190000' );
+
+		$this->assertNotSame(
+			Date_Pages::url( get_permalink( $post_id ), '20990124T190000' ),
+			$this->redirected[0] ?? null
+		);
+	}
 }

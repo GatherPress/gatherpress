@@ -96,6 +96,12 @@ class Test_Rest_Api extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'redirect_rsvp_form_submission' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'rest_request_after_callbacks',
+				'priority' => 10,
+				'callback' => array( $instance, 'restore_shown_dates' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );

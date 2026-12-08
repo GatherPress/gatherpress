@@ -195,6 +195,20 @@ describe( 'rsvp updateRsvp post-success modal switch', () => {
 		expect( window.alert ).not.toHaveBeenCalled();
 	} );
 
+	it( 'sends the date of a repeating event its context names', async () => {
+		setupDom( true );
+		getContext.mockReturnValue( { postId: 123, recurrenceId: '20990112T190000' } );
+
+		actions.updateRsvp( { preventDefault: jest.fn() } );
+
+		await waitFor( () => expect( global.fetch ).toHaveBeenCalled() );
+
+		const body = JSON.parse( global.fetch.mock.calls.at( -1 )[ 1 ].body );
+
+		expect( body.post_id ).toBe( 123 );
+		expect( body.recurrence_id ).toBe( '20990112T190000' );
+	} );
+
 	it( 'fully closes the modal instead of throwing when the attending markup is missing (#1719)', async () => {
 		const { trigger } = setupDom( false );
 

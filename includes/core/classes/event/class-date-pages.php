@@ -250,11 +250,15 @@ final class Date_Pages {
 	protected function send_elsewhere( Event $event, string $key ): void {
 		$day       = $this->day_of( $key );
 		$permalink = (string) get_permalink( $event->post->ID ?? 0 );
+		$carried   = Date_Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
+		$carried   = null !== $carried && null !== $event->occurrences()->find( $carried ) ? $carried : null;
 		$same_day  = $day ? $this->first_on( $event, $day ) : null;
+		// The same occurrence, which a schedule change gave a new date or time, or else the
+		// same day's date: only the time moved, or the URL named just the day.
+		$moved = $carried ?? $same_day?->recurrence_id;
 
-		// The same day still has a date: only the time moved, or the URL named just the day.
-		if ( $same_day ) {
-			$this->redirect( self::url( $permalink, $same_day->recurrence_id ), 302 );
+		if ( null !== $moved ) {
+			$this->redirect( self::url( $permalink, $moved ), 302 );
 
 			return;
 		}
