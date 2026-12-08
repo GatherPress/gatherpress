@@ -127,9 +127,8 @@ final class Schedule_Transaction {
 
 		if ( false !== $wpdb->query( 'SAVEPOINT gatherpress_probe' ) ) {
 			if ( false !== $wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_probe' ) ) {
-				// Inside the caller's transaction, a savepoint that can't be released ends with it.
-				$wpdb->query( 'RELEASE SAVEPOINT gatherpress_probe' );
-				$open = true;
+				// A failed release may have ended the transaction, as some SQLite drivers do on an error.
+				$open = false !== $wpdb->query( 'RELEASE SAVEPOINT gatherpress_probe' ) ? true : null;
 			} elseif ( str_contains( strtolower( (string) $wpdb->last_error ), 'does not exist' ) ) {
 				$open = false;
 			}

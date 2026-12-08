@@ -1495,6 +1495,7 @@ class Test_Rsvp_Dates extends Base {
 			array(
 				'SAVEPOINT gatherpress_probe'             => 'NOT SQL',
 				'ROLLBACK TO SAVEPOINT gatherpress_probe' => 'NOT SQL',
+				'RELEASE SAVEPOINT gatherpress_probe'     => 'NOT SQL',
 				'SAVEPOINT `gatherpress_rules_0`'         => 'NOT SQL',
 				'RELEASE SAVEPOINT `gatherpress_rules_0`' => 'NOT SQL',
 			) as $statement => $replacement
@@ -1513,21 +1514,6 @@ class Test_Rsvp_Dates extends Base {
 
 		remove_filter( 'query', $seen );
 		$this->assertFalse( $started, 'No transaction started inside the open one.' );
-
-		// A probe that rolled back shows a transaction is open, even if its release fails.
-		$no_release = static fn( string $query ): string => 'RELEASE SAVEPOINT gatherpress_probe' === $query
-			? 'NOT SQL'
-			: $query;
-		$suppressed = $wpdb->suppress_errors( true );
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery -- The caller's own transaction.
-		$wpdb->query( 'SAVEPOINT gatherpress_release' );
-		add_filter( 'query', $no_release );
-		$this->assertTrue( $change(), 'Probe not released.' );
-		remove_filter( 'query', $no_release );
-		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_release' );
-		$wpdb->suppress_errors( $suppressed );
-		$undone();
 
 		// Its own transaction, when it can't begin or commit, and a write that can't be undone.
 		$own_broken = static fn( string $query ): string => match ( $query ) {
