@@ -112,8 +112,9 @@ final class Schedule_Transaction {
 	 * it. That holds whether the caller turned autocommit off or ran START
 	 * TRANSACTION, and on SQLite, whose WordPress driver follows MySQL here.
 	 * Any other failure tells nothing. That driver's 3.0.2 release rolls back
-	 * an open transaction on any failed statement, which nothing here can
-	 * prevent; a write is then refused rather than run outside one.
+	 * an open transaction on any failed statement other than a missing
+	 * savepoint, which nothing here can prevent; a write is then refused
+	 * rather than run outside one.
 	 *
 	 * @since TBD
 	 *
