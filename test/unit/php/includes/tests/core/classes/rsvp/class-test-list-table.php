@@ -3636,8 +3636,8 @@ class Test_List_Table extends Base {
 	 */
 	public function test_dates_of_a_repeating_event(): void {
 		Occurrence_Link::get_instance()->maybe_install();
-		update_option( 'date_format', 'F j, Y' );
-		update_option( 'time_format', 'g:i a' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
 
 		$post_id = $this->factory()->post->create(
 			array(
@@ -3679,9 +3679,16 @@ class Test_List_Table extends Base {
 			)
 		);
 		$this->assertSame( '-', $table->column_occurrence( array( 'comment_ID' => $one_off ) ) );
-		$label = Occurrence_Link::get_instance()->date_label( $post_id, '20990113T190000' );
+		$link = Occurrence_Link::get_instance();
 
-		$this->assertSame( '20990113T190000', $label, 'A date the event lacks reads as its ID.' );
+		$this->assertSame(
+			'January 13, 2099 7:00 pm (removed)',
+			$link->date_label( $post_id, '20990113T190000' ),
+			'A date the event no longer has reads from its ID.'
+		);
+		$this->assertSame( 'January 13, 2099 (removed)', $link->date_label( $post_id, '20990113' ), 'All day.' );
+		$this->assertSame( '20991399T190000', $link->date_label( $post_id, '20991399T190000' ), 'Not a date.' );
+		$this->assertSame( 'soon', $link->date_label( $post_id, 'soon' ) );
 
 		$this->set_url_params(
 			array(

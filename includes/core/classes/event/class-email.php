@@ -352,11 +352,9 @@ final class Email {
 	 * Build a queued event update email for one recipient.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the payload's date.
+	 * @since TBD    Shows the payload's date, or for an email to every date, the date of the recipient's RSVP.
 	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
-	 *
-	 * @param array $recipient The recipient, required by Mailer's compose signature.
+	 * @param array $recipient The recipient, with the RSVP it came from, if any.
 	 * @param array $payload   The queued email: its `post_id`, `message` and `subject`.
 	 * @phpstan-param Recipient $recipient
 	 * @phpstan-param Payload $payload
@@ -364,12 +362,19 @@ final class Email {
 	 * @return array{subject: string, body: string, headers: array<int, string>} The email.
 	 */
 	private function compose_event_email( array $recipient, array $payload ): array {
+		$date = self::date_of( $payload );
+
+		// An email to every date shows each person the date of their RSVP. A user from `all` has none.
+		if ( null === $date && 0 < $recipient['comment_id'] ) {
+			$date = Occurrence_Link::get_instance()->date_of( $recipient['comment_id'] );
+		}
+
 		return $this->build_event_email(
 			(int) ( $payload['post_id'] ?? 0 ),
 			(string) ( $payload['message'] ?? '' ),
 			(string) ( $payload['subject'] ?? '' ),
 			true,
-			array( 'recurrence_id' => self::date_of( $payload ) )
+			array( 'recurrence_id' => $date )
 		);
 	}
 

@@ -231,11 +231,11 @@ describe( 'Filters', () => {
 			<Filters { ...defaults } initialPostId={ 11 } dates={ dates } initialRecurrenceId="20990112T190000" />,
 		);
 
-		const select = screen.getByLabelText( 'Filter by date' );
+		const select = screen.getByLabelText( 'Filter by event date' );
 
 		expect( select ).toHaveValue( '20990112T190000' );
 		expect( within( select ).getAllByRole( 'option' ).map( ( option ) => option.textContent ) ).toEqual( [
-			'All dates',
+			'All event dates',
 			'January 5, 2099 7:00 pm',
 			'January 12, 2099 7:00 pm',
 		] );
@@ -257,19 +257,19 @@ describe( 'Filters', () => {
 
 		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } dates={ dates } /> );
 
-		expect( screen.getByLabelText( 'Filter by date' ) ).toBeInTheDocument();
+		expect( screen.getByLabelText( 'Filter by event date' ) ).toBeInTheDocument();
 
 		await act( async () => {
 			fireEvent.change( screen.getByLabelText( 'Filter by event' ), { target: { value: '12' } } );
 		} );
 
-		expect( screen.queryByLabelText( 'Filter by date' ) ).not.toBeInTheDocument();
+		expect( screen.queryByLabelText( 'Filter by event date' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'offers no dates for an event that isn\'t kept per date', async () => {
 		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } /> );
 
-		expect( screen.queryByLabelText( 'Filter by date' ) ).not.toBeInTheDocument();
+		expect( screen.queryByLabelText( 'Filter by event date' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'reflects an event carried in from the request', async () => {

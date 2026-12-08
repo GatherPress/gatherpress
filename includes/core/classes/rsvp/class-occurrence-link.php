@@ -16,6 +16,7 @@ use DateTimeZone;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -540,23 +541,40 @@ final class Occurrence_Link {
 	/**
 	 * A date of an event, as people read it.
 	 *
+	 * As the event's date blocks show it, without a time for an all-day date.
+	 * A date the event no longer has, such as one a shortened series dropped,
+	 * still has RSVPs, so it reads from its ID, which holds its local start,
+	 * and says it was removed.
+	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
 	 * @param string $recurrence_id The date's recurrence ID.
 	 *
-	 * @return string The date and time in the site's formats, or the ID for a date the event no longer has.
+	 * @return string The date, or the ID for one that isn't a date.
 	 */
 	public function date_label( int $post_id, string $recurrence_id ): string {
-		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+		$event      = new Event( $post_id );
+		$occurrence = $event->occurrences()->find( $recurrence_id );
 
-		if ( null === $occurrence ) {
+		if ( null !== $occurrence ) {
+			return $occurrence->label();
+		}
+
+		$all_day = 8 === strlen( $recurrence_id );
+		$zone    = new DateTimeZone( Utility::normalize_timezone_string( $event->get_timezone() ) );
+		$format  = $all_day ? Occurrences::ALL_DAY_KEY_FORMAT : Occurrences::KEY_FORMAT;
+		$start   = DateTimeImmutable::createFromFormat( '!' . $format, $recurrence_id, $zone );
+
+		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
+		if ( ! $start || $start->format( $format ) !== $recurrence_id ) {
 			return $recurrence_id;
 		}
 
-		$format = trim( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) );
+		$removed = new Occurrence( $post_id, $recurrence_id, $start, $start, $all_day );
 
-		return (string) wp_date( $format, $occurrence->start->getTimestamp(), $occurrence->start->getTimezone() );
+		/* translators: %s: A date the event no longer has, with RSVPs still kept for it. */
+		return sprintf( __( '%s (removed)', 'gatherpress' ), $removed->label() );
 	}
 
 	/**

@@ -1929,6 +1929,13 @@ class Test_Email extends Base {
 		sort( $to );
 
 		$this->assertSame( array( 'both@example.test', 'second@example.test' ), $to, 'Every date, once per person.' );
+
+		// Each person sees the date of their RSVP, not the series' first date.
+		$bodies = array_column( $this->sent, 2, 0 );
+
+		$this->assertStringContainsString( 'January 12, 2099', $bodies['second@example.test'] );
+		$this->assertStringNotContainsString( 'January 5, 2099', $bodies['second@example.test'] );
+		$this->assertStringContainsString( 'January 5, 2099', $bodies['both@example.test'], 'Their first RSVP.' );
 	}
 
 	/**

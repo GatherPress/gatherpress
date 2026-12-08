@@ -137,14 +137,14 @@ export default function Filters( {
 			{ showDates && (
 				<div className="gatherpress-rsvp-filters__date">
 					<label className="screen-reader-text" htmlFor={ dateId }>
-						{ __( 'Filter by date', 'gatherpress' ) }
+						{ __( 'Filter by event date', 'gatherpress' ) }
 					</label>
 					<select
 						id={ dateId }
 						value={ recurrenceId }
 						onChange={ ( event ) => setRecurrenceId( event.target.value ) }
 					>
-						<option value="">{ __( 'All dates', 'gatherpress' ) }</option>
+						<option value="">{ __( 'All event dates', 'gatherpress' ) }</option>
 						{ dates.map( ( date ) => (
 							<option key={ date.value } value={ date.value }>
 								{ date.label }
