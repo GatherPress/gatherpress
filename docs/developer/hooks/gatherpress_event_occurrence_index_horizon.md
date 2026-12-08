@@ -29,7 +29,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrence-index.php:1063](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence-index.php#L1063)
+- [includes/core/classes/event/class-occurrence-index.php:1094](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence-index.php#L1094)
 ```php
 apply_filters( 'gatherpress_event_occurrence_index_horizon', self::HORIZON_MONTHS )
 ```
