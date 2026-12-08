@@ -355,6 +355,9 @@ class Test_Rest_Api extends Base {
 	 *
 	 * @covers ::get_event_routes
 	 * @covers ::email_route
+	 * @covers ::email_recurrence_id_arg
+	 * @covers ::email_dates_route
+	 * @covers ::email_route
 	 * @covers ::rsvp_route
 	 *
 	 * @return void

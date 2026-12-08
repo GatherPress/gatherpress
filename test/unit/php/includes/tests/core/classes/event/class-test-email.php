@@ -1999,6 +1999,7 @@ class Test_Email extends Base {
 	 * @covers ::compose_event_email
 	 * @covers ::build_event_email
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
 	 * @covers ::date_of
 	 *
 	 * @return void
