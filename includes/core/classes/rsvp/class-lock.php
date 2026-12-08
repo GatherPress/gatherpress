@@ -20,6 +20,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  * request ends, even if it fails. On SQLite, such as WordPress Playground,
  * the lock functions do nothing, and the code runs without a lock.
  *
+ * Code that holds both scopes takes `rules` before `rsvp`. Holding two at
+ * once needs MySQL 5.7.5 or later, or MariaDB, since older MySQL keeps one
+ * named lock per connection.
+ *
  * @since 0.37.0
  */
 final class Lock {

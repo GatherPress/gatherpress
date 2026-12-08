@@ -51,6 +51,7 @@ import { __mockState as mockInteractivityState } from '@wordpress/interactivity'
 import {
 	activateOnSpace,
 	manageFocusTrap,
+	postKey,
 	sendRsvpApiRequest,
 	getNonce,
 	setupCloseHandlers,
@@ -111,6 +112,33 @@ describe( 'sendRsvpApiRequest', () => {
 		delete global.fetch;
 	} );
 
+	it( 'keeps each date of a series apart', async () => {
+		rsvpPayload = {
+			success: true,
+			status: 'attending',
+			guests: 0,
+			anonymous: false,
+			online_link: '',
+			responses: {
+				attending: { count: 4 },
+				waiting_list: { count: 0 },
+				not_attending: { count: 0 },
+			},
+		};
+		state.posts[ '123:20990112T190000' ] = { eventResponses: { attending: 9 } };
+
+		await sendRsvpApiRequest(
+			123,
+			{ status: 'attending', recurrenceId: '20990105T190000' },
+			state,
+		);
+
+		expect( state.posts[ '123:20990105T190000' ].eventResponses.attending ).toBe( 4 );
+		expect( state.posts[ '123:20990105T190000' ].currentUser.status ).toBe( 'attending' );
+		expect( state.posts[ '123:20990112T190000' ].eventResponses.attending ).toBe( 9 );
+		expect( state.posts[ 123 ] ).toEqual( {} );
+	} );
+
 	it( 'reads counts from a well-formed responses object', async () => {
 		rsvpPayload = {
 			success: true,
@@ -161,6 +189,24 @@ describe( 'sendRsvpApiRequest', () => {
 		expect( first.save_page ).not.toBe( '' );
 		expect( second.save_page ).toBe( first.save_page );
 		expect( second.save_order ).toBe( first.save_order + 1 );
+	} );
+
+	it( 'sends the date of a repeating event, and leaves it out otherwise', async () => {
+		rsvpPayload = { success: true, status: 'attending', guests: 0, anonymous: false };
+
+		await sendRsvpApiRequest(
+			123,
+			{ status: 'attending', guests: 0, anonymous: false, recurrenceId: '20990112T190000' },
+			state,
+		);
+		await sendRsvpApiRequest( 123, { status: 'attending', guests: 0, anonymous: false }, state );
+
+		const [ dated, plain ] = global.fetch.mock.calls
+			.filter( ( [ url ] ) => url.endsWith( '/rsvp' ) )
+			.map( ( [ , options ] ) => JSON.parse( options.body ) );
+
+		expect( dated.recurrence_id ).toBe( '20990112T190000' );
+		expect( plain ).not.toHaveProperty( 'recurrence_id' );
 	} );
 
 	it( 'falls back to 0 for every count when responses is missing entirely', async () => {
@@ -698,5 +744,15 @@ describe( 'manageFocusTrap', () => {
 		expect( document.activeElement ).toBe( last );
 
 		delete HTMLElement.prototype.offsetParent;
+	} );
+} );
+
+describe( 'postKey', () => {
+	it( 'is the post ID, with the date for a repeating event', () => {
+		expect( postKey( { postId: 123 } ) ).toBe( 123 );
+		expect( postKey( { postId: 123, recurrenceId: '20990105T190000' } ) ).toBe( '123:20990105T190000' );
+		expect( postKey( { recurrenceId: '20990105T190000' } ) ).toBe( 0 );
+		expect( postKey() ).toBe( 0 );
+		expect( postKey( null ) ).toBe( 0 );
 	} );
 } );
