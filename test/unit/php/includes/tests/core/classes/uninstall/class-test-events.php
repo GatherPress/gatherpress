@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Uninstall\Events;
 use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Venue;
@@ -108,9 +109,7 @@ class Test_Events extends Base {
 	 * @return string[] The matching drop statements.
 	 */
 	protected function drop_statements( array $queries ): array {
-		global $wpdb;
-
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 
 		return array_values(
 			array_filter(
@@ -306,7 +305,7 @@ class Test_Events extends Base {
 	}
 
 	/**
-	 * The event date table is dropped with the events.
+	 * The event date table and the date index are dropped with the events.
 	 *
 	 * @covers ::uninstall_site
 	 * @covers ::drop_table
@@ -314,11 +313,13 @@ class Test_Events extends Base {
 	 * @return void
 	 */
 	public function test_drops_the_event_date_table(): void {
-		global $wpdb;
-
 		$this->arm_uninstall( Preferences::TASK_EVENTS );
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
-		$drops = $this->drop_statements( $this->capture_run() );
+		$queries = $this->capture_run();
+		$drops   = $this->drop_statements( $queries );
+
+		$this->assertFalse( get_option( Occurrence_Index::SCHEMA_OPTION ), 'The dropped index is marked unbuilt.' );
 
 		$this->assertCount( 1, $drops, 'Exactly one drop is issued for the event table.' );
 		$this->assertStringContainsString(
@@ -327,9 +328,20 @@ class Test_Events extends Base {
 			'The drop tolerates a table that was already removed.'
 		);
 		$this->assertStringContainsString(
-			sprintf( Event::TABLE_FORMAT, $wpdb->prefix ),
+			Event::table(),
 			$drops[0],
 			'The drop names the event table for this site, not another one.'
+		);
+		$index = Occurrence_Index::table();
+
+		$this->assertCount(
+			1,
+			array_filter(
+				$queries,
+				static fn( string $query ): bool => str_contains( $query, 'DROP TABLE IF EXISTS' )
+					&& str_contains( $query, $index )
+			),
+			'One drop is issued for the date index of this site.'
 		);
 	}
 

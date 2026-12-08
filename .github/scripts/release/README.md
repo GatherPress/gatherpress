@@ -40,7 +40,11 @@ hand-edited file — improve them like any other file, no regeneration step.
    roster corrections applied to the pre-release file first. Group order in
    the generated output is fixed (leads, team, contributors) regardless of
    the file's key order. A patch version can skip this step: with no file,
-   the bump starts one from the previous patch's file.
+   the bump starts one as a copy of the previous patch's file, contributors
+   included. A patch keeps everyone credited for the release it patches and
+   only adds to them. Only a new minor or major cycle starts `contributors`
+   empty, with `leads` and `noteworthy` carried over (pre-releases of the same
+   version carry their contributors into its stable file).
 2. Either run the **Version Bump** workflow (Actions → Version Bump → enter
    the version) — it bumps everything, refreshes the lockfile, and opens the
    `version-X.Y.Z` PR against develop; with the patch branch as the branch,

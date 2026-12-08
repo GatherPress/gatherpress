@@ -1,9 +1,9 @@
 <?php
 /**
- * Serializes RSVP capacity changes for an event.
+ * Serializes one kind of change to an event, such as its RSVP capacity or its repeat rules.
  *
  * @package GatherPress\Core\Rsvp
- * @since TBD
+ * @since 0.37.0
  */
 
 namespace GatherPress\Core\Rsvp;
@@ -12,41 +12,44 @@ namespace GatherPress\Core\Rsvp;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 /**
- * Runs code that reads an event's attendee count and then changes an RSVP's status one request at a time.
+ * Runs code that reads part of an event and then changes it one request at a time.
  *
+ * Each scope has its own lock: `rsvp` for reading the attendee count and
+ * then changing an RSVP's status, `rules` for writing the repeat rules.
  * Uses the database's named lock, which the database releases when the
  * request ends, even if it fails. On SQLite, such as WordPress Playground,
  * the lock functions do nothing, and the code runs without a lock.
  *
- * @since TBD
+ * @since 0.37.0
  */
 final class Lock {
 
 	/**
 	 * Seconds to wait for the lock.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @var int
 	 */
 	const TIMEOUT = 10;
 
 	/**
-	 * Event post IDs whose lock this request holds.
+	 * Names of the locks this request holds, one per event and scope.
 	 *
 	 * Shared by every instance, since one request can create several for the
-	 * same event and a nested run must not wait on its own lock.
+	 * same event and scope, and a nested run must not wait on its own lock.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
+	 * @since TBD    Keyed by the lock's name, so locks of different scopes don't share it.
 	 *
-	 * @var array<int, true>
+	 * @var array<string, true>
 	 */
 	private static array $held = array();
 
 	/**
 	 * The lock's name.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @var string
 	 */
@@ -59,23 +62,27 @@ final class Lock {
 	 * prefix keeps sites apart. MySQL allows 64 characters, so a long prefix
 	 * is cut from the front, keeping the post ID.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
+	 * @since TBD    Takes a scope, so other work on an event, such as writing its repeat rules, has its own lock.
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int    $post_id The event post ID.
+	 * @param string $scope   What the lock serializes. Defaults to RSVP capacity changes.
 	 */
-	public function __construct( private readonly int $post_id ) {
+	public function __construct( int $post_id, string $scope = 'rsvp' ) {
 		global $wpdb;
 
-		$this->name = substr( sprintf( '%sgatherpress_rsvp_%d', $wpdb->prefix, $post_id ), -64 );
+		$this->name = substr( sprintf( '%sgatherpress_%s_%d', $wpdb->prefix, $scope, $post_id ), -64 );
 	}
 
 	/**
-	 * Runs a callback while holding the event's lock.
+	 * Runs a callback while holding the event's lock for this scope.
 	 *
 	 * When the lock is not granted in time, the fallback runs instead, so the
-	 * callback never runs unlocked.
+	 * callback never runs unlocked. A run inside another run of the same lock
+	 * runs straight away.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
+	 * @since TBD    Re-entrant by the lock's name, so each scope is held separately.
 	 *
 	 * @param callable      $callback The code to run.
 	 * @param callable|null $fallback Optional. What to run when the lock is not granted.
@@ -86,7 +93,7 @@ final class Lock {
 		global $wpdb;
 
 		// Re-entrant, so code holding the lock can call code that takes it.
-		if ( isset( self::$held[ $this->post_id ] ) ) {
+		if ( isset( self::$held[ $this->name ] ) ) {
 			return $callback();
 		}
 
@@ -99,12 +106,12 @@ final class Lock {
 			return $fallback ? $fallback() : null;
 		}
 
-		self::$held[ $this->post_id ] = true;
+		self::$held[ $this->name ] = true;
 
 		try {
 			return $callback();
 		} finally {
-			unset( self::$held[ $this->post_id ] );
+			unset( self::$held[ $this->name ] );
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A lock, not data.
 			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $this->name ) );

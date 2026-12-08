@@ -252,7 +252,12 @@ final class Admin_List {
 	 * in the events table (no date set yet) are excluded from both
 	 * buckets — they only appear under the All view.
 	 *
+	 * Once the date index is built, an event counts as upcoming while any
+	 * of its dates is, and as past once any of them is, so a running
+	 * repeating event counts in both, as it lists in both.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Counts a repeating event by all of its dates.
 	 *
 	 * @param string $post_type The event post type to count.
 	 *
@@ -265,7 +270,7 @@ final class Admin_List {
 
 		global $wpdb;
 
-		$table   = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table   = Occurrence_Index::get_instance()->is_ready() ? Occurrence_Index::table() : Event::table();
 		$current = gmdate( Event::DATETIME_FORMAT, time() );
 
 		// Upcoming: events whose end time is still in the future (includes
@@ -274,9 +279,10 @@ final class Admin_List {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$upcoming = (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(1) FROM %i INNER JOIN %i ON %i.ID = %i.post_id'
+				'SELECT COUNT(DISTINCT %i.ID) FROM %i INNER JOIN %i ON %i.ID = %i.post_id'
 				. ' WHERE %i.post_type = %s AND %i.post_status NOT IN'
 				. " ('trash', 'auto-draft') AND %i.datetime_end_gmt >= %s",
+				$wpdb->posts,
 				$wpdb->posts,
 				$table,
 				$wpdb->posts,
@@ -295,9 +301,10 @@ final class Admin_List {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$past = (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(1) FROM %i INNER JOIN %i ON %i.ID = %i.post_id'
+				'SELECT COUNT(DISTINCT %i.ID) FROM %i INNER JOIN %i ON %i.ID = %i.post_id'
 				. ' WHERE %i.post_type = %s AND %i.post_status NOT IN'
 				. " ('trash', 'auto-draft') AND %i.datetime_end_gmt < %s",
+				$wpdb->posts,
 				$wpdb->posts,
 				$table,
 				$wpdb->posts,
@@ -589,6 +596,7 @@ final class Admin_List {
 	 * table have no event date and appear under no month.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads every date of a repeating event from the date index once it's built.
 	 *
 	 * @param string $post_type The event post type to collect months for.
 	 *
@@ -597,7 +605,8 @@ final class Admin_List {
 	protected function get_event_date_months( string $post_type ): array {
 		global $wpdb;
 
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		// Once built, the date index has every date of a series, so a later month of a series is offered too.
+		$table = Occurrence_Index::get_instance()->is_ready() ? Occurrence_Index::table() : Event::table();
 
 		// The appended status clause is one of two fixed strings, but the
 		// sniff cannot see through the call that picks between them.

@@ -3,13 +3,14 @@
  * Class handles unit tests for GatherPress\Core\Calendar\Post_Dates.
  *
  * @package GatherPress\Core
- * @since TBD
+ * @since 0.37.0
  */
 
 namespace GatherPress\Tests\Core\Calendar;
 
 use GatherPress\Core\Calendar\Post_Dates;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Tests\Base;
 
 /**
@@ -204,5 +205,71 @@ class Test_Post_Dates extends Base {
 			( new Post_Dates( $late ) )->end_minute,
 			'Failed to assert a default hour past midnight stops at the end of the day.'
 		);
+	}
+
+	/**
+	 * One date of a repeating event replaces the saved dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 *
+	 * @return void
+	 */
+	public function test_occurrence(): void {
+		$post_id = $this->create_event( '2026-10-16 10:00:00', '2026-10-16 11:00:00' );
+		$timed   = new Post_Dates(
+			$post_id,
+			array(
+				'recurrence_id'      => '20261023T100000',
+				'datetime_start'     => '2026-10-23 10:00:00',
+				'datetime_start_gmt' => '2026-10-23 10:00:00',
+				'datetime_end'       => '2026-10-23 11:30:00',
+				'datetime_end_gmt'   => '2026-10-23 11:30:00',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		$this->assertTrue( $timed->is_event );
+		$this->assertFalse( $timed->is_all_day );
+		$this->assertSame( '2026-10-23', $timed->start_date, 'The date, not the saved first date.' );
+		$this->assertSame( 690, $timed->end_minute );
+
+		$all_day = new Post_Dates(
+			$post_id,
+			array(
+				'recurrence_id'      => '20261024',
+				'datetime_start'     => '2026-10-24 00:00:00',
+				'datetime_start_gmt' => '2026-10-24 00:00:00',
+				'datetime_end'       => '2026-10-24 23:59:59',
+				'datetime_end_gmt'   => '2026-10-24 23:59:59',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		$this->assertTrue( $all_day->is_all_day, 'A date key without a time is all day.' );
+		$this->assertSame( '2026-10-24', $all_day->end_date );
+
+		// Without a date given, the saved dates, even while another date of the event is current.
+		$previous = Current_Occurrence::get_instance()->replace(
+			$post_id,
+			array(
+				'recurrence_id'      => '20261030',
+				'datetime_start'     => '2026-10-30 00:00:00',
+				'datetime_start_gmt' => '2026-10-30 00:00:00',
+				'datetime_end'       => '2026-10-30 23:59:59',
+				'datetime_end_gmt'   => '2026-10-30 23:59:59',
+				'timezone'           => 'UTC',
+			)
+		);
+
+		try {
+			$saved = new Post_Dates( $post_id );
+
+			$this->assertSame( '2026-10-16', $saved->start_date, 'The saved first date.' );
+			$this->assertFalse( $saved->is_all_day, 'The saved all-day flag.' );
+		} finally {
+			Current_Occurrence::get_instance()->replace( $post_id, $previous );
+		}
 	}
 }

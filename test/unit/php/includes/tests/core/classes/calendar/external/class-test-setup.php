@@ -11,6 +11,8 @@ namespace GatherPress\Tests\Core\Calendar\External;
 use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -738,7 +740,7 @@ class Test_Setup extends Base {
 	/**
 	 * The site name in PRODID is decoded, escaped and folded to 75 octets.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @covers ::get_ical_wrap
 	 *
@@ -2390,6 +2392,242 @@ class Test_Setup extends Base {
 			'Protected Meetup',
 			$list,
 			'The password-protected event should not be in the feed.'
+		);
+	}
+
+	/**
+	 * Creates two upcoming events for the feed tests.
+	 *
+	 * @param string $tagged_title   Title of the event that gets the term.
+	 * @param string $untagged_title Title of the other event.
+	 *
+	 * @return int ID of the event that gets the term.
+	 */
+	private function create_feed_events( string $tagged_title, string $untagged_title ): int {
+		$params = array(
+			'datetime_start' => gmdate( 'Y-m-d H:i:s', strtotime( '+1 week' ) ),
+			'datetime_end'   => gmdate( 'Y-m-d H:i:s', strtotime( '+1 week 2 hours' ) ),
+			'timezone'       => 'UTC',
+		);
+		$ids    = array();
+
+		foreach ( array( $tagged_title, $untagged_title ) as $title ) {
+			$post_id = $this->factory->post->create(
+				array(
+					'post_type'  => Event::POST_TYPE,
+					'post_title' => $title,
+				)
+			);
+
+			( new Event( $post_id ) )->save_datetimes( $params );
+
+			$ids[] = $post_id;
+		}
+
+		return $ids[0];
+	}
+
+	/**
+	 * A feed of a term in a taxonomy that a companion plugin registers on
+	 * events lists only the events with that term (#1642).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ical_list
+	 * @covers ::get_queried_tax_query
+	 *
+	 * @return void
+	 */
+	public function test_get_ical_list_on_companion_taxonomy(): void {
+		register_taxonomy( 'gp_test_language', Event::POST_TYPE, array( 'public' => true ) );
+
+		try {
+			$event_id = $this->create_feed_events( 'Japanese Meetup', 'English Meetup' );
+			$term_id  = $this->factory->term->create(
+				array(
+					'taxonomy' => 'gp_test_language',
+					'slug'     => 'japanese',
+				)
+			);
+
+			wp_set_object_terms( $event_id, $term_id, 'gp_test_language' );
+
+			$wp_query = $GLOBALS['wp_query'];
+			$wp_query->init();
+			$wp_query->is_tax            = true;
+			$wp_query->queried_object    = get_term( $term_id, 'gp_test_language' );
+			$wp_query->queried_object_id = $term_id;
+
+			$list = Setup::get_instance()->get_ical_list();
+
+			$this->assertStringContainsString(
+				'Japanese Meetup',
+				$list,
+				'Failed to assert the event with the term is in the feed.'
+			);
+			$this->assertStringNotContainsString(
+				'English Meetup',
+				$list,
+				'Failed to assert the event without the term is not in the feed.'
+			);
+		} finally {
+			unregister_taxonomy( 'gp_test_language' );
+		}
+	}
+
+	/**
+	 * The events archive, and a post that is not a shadow source, give no
+	 * clause, so their feeds list all events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_queried_tax_query
+	 *
+	 * @return void
+	 */
+	public function test_get_queried_tax_query_without_filter(): void {
+		$instance = Setup::get_instance();
+
+		$this->go_to( get_post_type_archive_feed_link( Event::POST_TYPE, Setup::ICAL_SLUG ) );
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( $instance, 'get_queried_tax_query' ),
+			'Failed to assert the events archive gives no clause.'
+		);
+
+		$page_id = $this->factory->post->create( array( 'post_type' => 'page' ) );
+
+		$this->go_to( get_permalink( $page_id ) );
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( $instance, 'get_queried_tax_query' ),
+			'Failed to assert a page gives no clause.'
+		);
+	}
+
+	/**
+	 * A feed of a post of a shadow-source post type that a companion plugin
+	 * registers lists only the events with the post's shadow term (#1642).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ical_list
+	 * @covers ::get_queried_tax_query
+	 *
+	 * @return void
+	 */
+	public function test_get_ical_list_on_companion_shadow_source(): void {
+		register_post_type(
+			'gp_test_production',
+			array(
+				'public'   => true,
+				'supports' => array( 'title', Shadow_Source::SUPPORT ),
+			)
+		);
+		register_taxonomy( '_gp_test_production', Event::POST_TYPE, array( 'public' => false ) );
+
+		try {
+			$event_id      = $this->create_feed_events( 'Hamlet Night', 'Macbeth Night' );
+			$production_id = $this->factory->post->create(
+				array(
+					'post_type'  => 'gp_test_production',
+					'post_title' => 'Hamlet',
+					'post_name'  => 'hamlet',
+				)
+			);
+
+			wp_set_object_terms( $event_id, '_hamlet', '_gp_test_production' );
+
+			$wp_query = $GLOBALS['wp_query'];
+			$wp_query->init();
+			$wp_query->is_single         = true;
+			$wp_query->is_singular       = true;
+			$wp_query->queried_object    = get_post( $production_id );
+			$wp_query->queried_object_id = $production_id;
+
+			$list = Setup::get_instance()->get_ical_list();
+
+			$this->assertStringContainsString(
+				'Hamlet Night',
+				$list,
+				'Failed to assert the event with the shadow term is in the feed.'
+			);
+			$this->assertStringNotContainsString(
+				'Macbeth Night',
+				$list,
+				'Failed to assert the event without the shadow term is not in the feed.'
+			);
+		} finally {
+			unregister_taxonomy( '_gp_test_production' );
+			unregister_post_type( 'gp_test_production' );
+		}
+	}
+
+	/**
+	 * A published weekly series that started two weeks ago, with the date index ready.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function running_series(): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => 'gatherpress_event',
+				'post_status' => 'draft',
+			)
+		);
+		$start   = new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A series that started already is in the feed with its next date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ical_list
+	 *
+	 * @return void
+	 */
+	public function test_get_ical_list_gives_a_series_its_next_date(): void {
+		$post_id = $this->running_series();
+		$utc     = new \DateTimeZone( 'UTC' );
+		$next    = ( new Event( $post_id ) )->occurrences()->primary()->start->setTimezone( $utc );
+		$first   = new \DateTimeImmutable( 'today -14 days 19:00', new \DateTimeZone( 'America/New_York' ) );
+
+		$this->go_to( home_url( '/' ) );
+
+		$list = Setup::get_instance()->get_ical_list();
+
+		$this->assertStringContainsString( 'DTSTART:' . $next->format( 'Ymd\\THis\\Z' ), $list );
+		$this->assertStringNotContainsString(
+			'DTSTART:' . $first->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
+			$list,
+			'Not its first date.'
 		);
 	}
 }

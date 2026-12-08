@@ -205,7 +205,7 @@ final class Online_Event {
 	 * stays in place as a plain element, so its text and any other markup
 	 * are kept. Saved content is changed only in the output.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param string $html The link text HTML.
 	 *
@@ -222,5 +222,33 @@ final class Online_Event {
 		}
 
 		return $tags->get_updated_html();
+	}
+
+	/**
+	 * Keeps only the text, line breaks and tooltips of the online event link text.
+	 *
+	 * The block's text only takes the tooltip format and line breaks, so this
+	 * keeps what it can save, the same way the view script rebuilds it.
+	 *
+	 * @since 0.37.1
+	 *
+	 * @param string $html The link text HTML.
+	 *
+	 * @return string The link text HTML with only text, line breaks and tooltips.
+	 */
+	public function limit_link_text( string $html ): string {
+		return wp_kses(
+			$html,
+			array(
+				'br'   => array(),
+				'span' => array(
+					'class'                               => true,
+					'data-gatherpress-tooltip'            => true,
+					'data-gatherpress-tooltip-text-color' => true,
+					'data-gatherpress-tooltip-bg-color'   => true,
+					'tabindex'                            => true,
+				),
+			)
+		);
 	}
 }

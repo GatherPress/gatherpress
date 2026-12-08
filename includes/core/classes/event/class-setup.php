@@ -95,10 +95,14 @@ final class Setup {
 		Abilities::get_instance();
 		Admin_List::get_instance();
 		Change::get_instance();
+		Current_Occurrence::get_instance();
+		Date_Pages::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
+		Occurrence_Index::get_instance();
 		Query::get_instance();
 		Reminder::get_instance();
+		Repeat_Field::get_instance();
 		Rest_Api::get_instance();
 		Scheduler::get_instance();
 	}
@@ -142,7 +146,7 @@ final class Setup {
 	 * Event\Rest_Api, so there is exactly one write path and no term-id round
 	 * trip in the block editor.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @return void
 	 */
@@ -185,7 +189,7 @@ final class Setup {
 	 * it here makes status classes available across query loops, archives,
 	 * and singular views.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param string[] $classes     An array of post class names.
 	 * @param string[] $css_classes An array of additional class names added to the post.
@@ -734,7 +738,7 @@ final class Setup {
 			return;
 		}
 
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->delete(
@@ -859,7 +863,7 @@ final class Setup {
 	 * the term name at retrieval and render time ensures each visitor and editor reads
 	 * the label translated in their own locale without mutating database records.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param WP_Term|mixed $term     The term object.
 	 * @param string        $taxonomy The taxonomy slug.
@@ -921,6 +925,7 @@ final class Setup {
 	 * timezone information. It then saves the event's date and time details.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Keeps a started series' dates on its first date.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -928,6 +933,15 @@ final class Setup {
 	 */
 	public function set_datetimes( int $post_id ): void {
 		if ( ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT ) ) {
+			return;
+		}
+
+		$rules = ( new Event( $post_id ) )->rules();
+
+		// A started series' first date is fixed, so a request can't move it.
+		if ( $rules->has_started() ) {
+			$rules->keep_saved_dates();
+
 			return;
 		}
 

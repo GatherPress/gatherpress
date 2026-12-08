@@ -1,55 +1,43 @@
 /**
- * Strip `<script>` elements and `on*` event-handler attributes from an
- * HTML string. **Not a general-purpose HTML sanitizer.**
+ * Builds trusted HTML as elements, leaving out `<script>` elements and
+ * `on*` event handler attributes. **Not a general-purpose HTML sanitizer.**
  *
- * What it removes:
+ * The HTML is parsed in an inert template and returned as a fragment, ready
+ * to put in place with `before()`, `append()` or `replaceWith()`, so nothing
+ * is assigned to `innerHTML` on the page.
  *
- * - Every `<script>` element.
- * - Every attribute whose name starts with `on` (e.g. `onclick`,
- *   `onload`, `onerror`).
+ * What it does not remove: `javascript:` and `data:` URLs, `<iframe>`,
+ * `<object>`, `<embed>`, `<form>` and `<style>` elements, and `srcdoc`,
+ * `formaction` and `style` attributes all come through. Use it only on HTML
+ * that is already trusted, such as the output of GatherPress's own REST
+ * endpoints. For untrusted HTML reach for DOMPurify or equivalent.
  *
- * What it does **not** remove (every one of these is a real XSS vector):
- *
- * - `javascript:` URLs in `href` / `src` / `action` / etc.
- * - `data:` URIs with executable payloads (e.g. `data:text/html,...`).
- * - `<iframe>`, `<object>`, `<embed>`, `<form>`, `<style>` elements.
- * - `srcdoc`, `formaction`, `xlink:href`, `style` attributes.
- * - CSS `expression()` / `url(javascript:...)` in inline styles.
- *
- * Use this only as defense-in-depth on HTML that is already trusted
- * (server-rendered with proper escaping, REST responses produced by
- * GatherPress's own endpoints). Never feed raw user input through it
- * and treat the result as safe — it isn't. For untrusted HTML reach
- * for DOMPurify or equivalent.
- *
- * @since 0.27.0
+ * @since 0.37.1
  *
  * @param {string} html Raw HTML string.
  *
- * @return {string} The HTML with `<script>` elements and `on*` attributes removed.
+ * @return {DocumentFragment} The HTML as elements, without scripts or event handler attributes.
  */
-export function stripScriptsAndEventHandlers( html ) {
-	const { body } = document.implementation.createHTMLDocument( '' );
-	body.innerHTML = html;
-	const elements = body.getElementsByTagName( '*' );
-	let elementIndex = elements.length;
+export function buildTrustedHtml( html ) {
+	// A template parses its HTML as content, so leading elements such as
+	// `<style>` stay with it rather than moving to a document head, and
+	// nothing in it runs or loads.
+	const template = document.createElement( 'template' );
 
-	while ( elementIndex-- ) {
-		const element = elements[ elementIndex ];
-		if ( 'SCRIPT' === element.tagName ) {
-			element.remove();
-		} else {
-			let attributeIndex = element.attributes.length;
-			while ( attributeIndex-- ) {
-				const { name: key } = element.attributes[ attributeIndex ];
-				if ( key.startsWith( 'on' ) ) {
-					element.removeAttribute( key );
-				}
+	template.innerHTML = html;
+
+	const { content } = template;
+
+	content.querySelectorAll( 'script' ).forEach( ( script ) => script.remove() );
+	content.querySelectorAll( '*' ).forEach( ( element ) => {
+		Array.from( element.attributes ).forEach( ( { name } ) => {
+			if ( name.startsWith( 'on' ) ) {
+				element.removeAttribute( name );
 			}
-		}
-	}
+		} );
+	} );
 
-	return body.innerHTML;
+	return content;
 }
 
 /**

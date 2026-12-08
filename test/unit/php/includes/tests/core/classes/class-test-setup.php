@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Shadow_Source;
@@ -32,7 +33,7 @@ class Test_Setup extends Base {
 	 * taxonomy again from scratch, and later test classes need venues to
 	 * stay attached to events.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @return void
 	 */
@@ -496,12 +497,17 @@ class Test_Setup extends Base {
 
 		$result = $instance->on_site_delete( $tables );
 
-		$expected_table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$expected_table = Event::table();
 
 		$this->assertContains(
 			$expected_table,
 			$result,
 			'Failed to assert that the GatherPress events table is included in tables to delete.'
+		);
+		$this->assertContains(
+			Occurrence_Index::table(),
+			$result,
+			'The date index table is dropped with the site.'
 		);
 		$this->assertContains(
 			$wpdb->prefix . 'posts',
@@ -575,12 +581,19 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 
 		// Drop the table if it exists from previous tests.
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', Occurrence_Index::table() ) );
 
 		// Activate plugin in single site mode.
 		$instance->activate_gatherpress_plugin( false );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$index_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', Occurrence_Index::table() ) );
+
+		$this->assertSame( Occurrence_Index::table(), $index_exists, 'The date index is created on activation.' );
 
 		// Verify table was created.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
@@ -629,7 +642,7 @@ class Test_Setup extends Base {
 		// Drop tables from both sites if they exist.
 		foreach ( array( get_current_blog_id(), $site_id_2 ) as $site_id ) {
 			switch_to_blog( $site_id );
-			$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+			$table = Event::table();
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 			$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
 			restore_current_blog();
@@ -642,7 +655,7 @@ class Test_Setup extends Base {
 		foreach ( array( get_current_blog_id(), $site_id_2 ) as $site_id ) {
 			switch_to_blog( $site_id );
 
-			$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+			$table = Event::table();
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 			$table_exists = $wpdb->get_var( "SHOW TABLES LIKE '{$table}'" );
 
@@ -685,7 +698,7 @@ class Test_Setup extends Base {
 
 		switch_to_blog( $new_site_id );
 
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table absence.
 		$table_exists = $wpdb->get_var( "SHOW TABLES LIKE '{$table}'" );
 
@@ -720,7 +733,7 @@ class Test_Setup extends Base {
 		// Switch to the new site to verify table was created.
 		switch_to_blog( $new_site_id );
 
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 		$table_exists = $wpdb->get_var( "SHOW TABLES LIKE '{$table}'" );
 
@@ -760,7 +773,7 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 
 		// Drop the table if it exists.
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
 

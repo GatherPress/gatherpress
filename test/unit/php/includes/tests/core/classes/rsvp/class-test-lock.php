@@ -3,14 +3,16 @@
  * Unit tests for GatherPress\Core\Rsvp\Lock.
  *
  * @package GatherPress\Core\Rsvp
- * @since TBD
+ * @since 0.37.0
  */
 
 namespace GatherPress\Tests\Core\Rsvp;
 
+use GatherPress\Core\Event\Event;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Tests\Base;
 use RuntimeException;
+use WP_Error;
 
 /**
  * Class Test_Lock.
@@ -22,7 +24,7 @@ class Test_Lock extends Base {
 	/**
 	 * Event post ID the tests lock.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @var int
 	 */
@@ -31,7 +33,7 @@ class Test_Lock extends Base {
 	/**
 	 * The query filter that denies the lock.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @var callable|null
 	 */
@@ -40,7 +42,7 @@ class Test_Lock extends Base {
 	/**
 	 * Coverage for run holding the lock and releasing it.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @covers ::run
 	 *
@@ -56,7 +58,7 @@ class Test_Lock extends Base {
 	/**
 	 * Coverage for run re-entering a lock this request holds.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @covers ::run
 	 *
@@ -75,7 +77,7 @@ class Test_Lock extends Base {
 	/**
 	 * Coverage for run releasing the lock when the callback throws.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @covers ::run
 	 *
@@ -101,7 +103,7 @@ class Test_Lock extends Base {
 	/**
 	 * Coverage for run when the lock is not granted.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @covers ::run
 	 *
@@ -137,7 +139,7 @@ class Test_Lock extends Base {
 	/**
 	 * Coverage for the lock name.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @covers ::__construct
 	 *
@@ -162,9 +164,61 @@ class Test_Lock extends Base {
 	}
 
 	/**
-	 * Makes GET_LOCK return the given result instead of taking the lock.
+	 * A lock's scope names it, and a run under one scope isn't taken as holding another.
 	 *
 	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::run
+	 *
+	 * @return void
+	 */
+	public function test_scope(): void {
+		global $wpdb;
+
+		$rules = new Lock( self::POST_ID, 'rules' );
+
+		$this->assertSame( $wpdb->prefix . 'gatherpress_rules_' . self::POST_ID, $rules->name );
+
+		$inner = ( new Lock( self::POST_ID ) )->run(
+			static function () use ( $rules, $wpdb ): bool {
+				// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A lock, not data.
+				$held = static fn(): bool => null !== $wpdb->get_var(
+					$wpdb->prepare( 'SELECT IS_USED_LOCK( %s )', $rules->name )
+				);
+				// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+				return (bool) $rules->run( $held );
+			}
+		);
+
+		$this->assertTrue( $inner, 'The rules lock is taken inside the RSVP lock, not skipped.' );
+	}
+
+	/**
+	 * A rules write refuses when another save holds the event's rules lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rules::locked
+	 *
+	 * @return void
+	 */
+	public function test_rules_write_waits_for_the_lock(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => 'gatherpress_event' ) );
+
+		$this->deny_lock( '0' );
+
+		$result = ( new Event( $post_id ) )->rules()->replace( array() );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gatherpress_rules_busy', $result->get_error_code() );
+	}
+
+	/**
+	 * Makes GET_LOCK return the given result instead of taking the lock.
+	 *
+	 * @since 0.37.0
 	 *
 	 * @param string $result The SQL result, such as 0 or NULL.
 	 *
@@ -185,7 +239,7 @@ class Test_Lock extends Base {
 	/**
 	 * Whether the test event's lock is held.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @return bool True when the lock is held.
 	 */

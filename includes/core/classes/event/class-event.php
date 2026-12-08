@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeZone;
 use Exception;
 use GatherPress\Core\Calendar\External;
+use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Setup as Rsvp_Setup;
 use GatherPress\Core\Setup as Core_Setup;
@@ -117,7 +118,7 @@ class Event {
 	 * public taxonomy space, and a status is read and written through
 	 * Event\Status rather than as terms.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @var string
 	 */
 	const TAXONOMY_STATUS = '_gatherpress_event_status';
@@ -152,6 +153,41 @@ class Event {
 		if ( post_type_supports( (string) get_post_type( $post_id ), self::SUPPORT ) ) {
 			$this->post = get_post( $post_id );
 		}
+	}
+
+	/**
+	 * The event date table of the current site.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The table name.
+	 */
+	public static function table(): string {
+		global $wpdb;
+
+		return sprintf( self::TABLE_FORMAT, $wpdb->prefix );
+	}
+
+	/**
+	 * The event's dates.
+	 *
+	 * @since TBD
+	 *
+	 * @return Occurrences The event's occurrences.
+	 */
+	public function occurrences(): Occurrences {
+		return new Occurrences( $this );
+	}
+
+	/**
+	 * The event's repeat rules.
+	 *
+	 * @since TBD
+	 *
+	 * @return Rules The event's rules.
+	 */
+	public function rules(): Rules {
+		return new Rules( $this );
 	}
 
 	/**
@@ -644,15 +680,14 @@ class Event {
 	 * Whether this event runs for whole days rather than at a time.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the loop row's date for a repeating event.
 	 *
 	 * @return bool True when the event is all day.
 	 */
 	public function is_all_day(): bool {
-		if ( ! $this->post ) {
-			return false;
-		}
-
-		return (bool) get_post_meta( $this->post->ID, 'gatherpress_is_all_day', true );
+		// Without a post the ID is 0, which has no meta, so the event isn't all day.
+		return Current_Occurrence::get_instance()->is_all_day( $this->post )
+			?? (bool) get_post_meta( $this->post->ID ?? 0, 'gatherpress_is_all_day', true );
 	}
 
 	/**
@@ -864,13 +899,35 @@ class Event {
 	}
 
 	/**
+	 * The event's own timezone, as saved.
+	 *
+	 * Unlike the timezone in `get_datetime()`, this is not passed through the
+	 * `gatherpress_timezone` filter, so a viewer's timezone preference never
+	 * changes it. Anything that identifies a date, such as an occurrence key,
+	 * reads it from here.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The saved timezone, or the site's when none valid is saved.
+	 */
+	public function get_timezone(): string {
+		$timezone = $this->post
+			? (string) get_post_meta( $this->post->ID, Utility::prefix_key( 'timezone' ), true )
+			: '';
+
+		return Validate::timezone( $timezone ) ? $timezone : sanitize_text_field( wp_timezone_string() );
+	}
+
+	/**
 	 * Retrieves event timing and adjusts timezone based on user preferences or site settings.
 	 *
 	 * Fetches the event's start and end dates/times (local and GMT) along with
 	 * timezone information from post meta. Datetime values are validated before
-	 * being returned.
+	 * being returned. In a loop over a query that joined the date index, a
+	 * repeating event returns the date of the current row instead.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Returns the loop row's date for a repeating event.
 	 *
 	 * @return EventDatetime An associative array detailing the event's schedule and timezone, potentially
 	 * adjusted for user-specific preferences:
@@ -881,6 +938,20 @@ class Event {
 	 *     - 'timezone'           (string) The timezone of the event, adjusted per user or site settings.
 	 */
 	public function get_datetime(): array {
+		return Current_Occurrence::get_instance()->get_datetime( $this->post ) ?? $this->get_saved_datetime();
+	}
+
+	/**
+	 * The event's saved dates, ignoring any loop row's date.
+	 *
+	 * The saved dates are the series' first date for a repeating event. Code
+	 * that writes dates, or builds from the first one, reads these.
+	 *
+	 * @since TBD
+	 *
+	 * @return EventDatetime The saved dates and timezone, with the timezone filtered as in `get_datetime()`.
+	 */
+	public function get_saved_datetime(): array {
 		$data = array(
 			'datetime_start'     => '',
 			'datetime_start_gmt' => '',
@@ -1126,6 +1197,8 @@ class Event {
 	 * and ensures consistency in the format of datetime values.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Stores the normalized timezone, fires `gatherpress_event_datetimes_saved`, and reads the saved
+	 *            all-day flag rather than a loop row's.
 	 *
 	 * @param array{post_id?: int, datetime_start?: string, datetime_end?: string, timezone?: string} $params {
 	 *     An array of arguments used to save event data to the custom event table.
@@ -1179,7 +1252,8 @@ class Event {
 		}
 
 		$fields['timezone'] = ( ! empty( $fields['timezone'] ) ) ? $fields['timezone'] : wp_timezone_string();
-		$timezone           = new DateTimeZone( Utility::normalize_timezone_string( (string) $fields['timezone'] ) );
+		$fields['timezone'] = Utility::normalize_timezone_string( (string) $fields['timezone'] );
+		$timezone           = new DateTimeZone( $fields['timezone'] );
 
 		// Everything downstream reads a datetime in one format: the day
 		// boundaries slice the date off the front, and `get_datetime()` drops
@@ -1188,7 +1262,8 @@ class Event {
 		$fields['datetime_start'] = $this->normalize_datetime( (string) $fields['datetime_start'], $timezone );
 		$fields['datetime_end']   = $this->normalize_datetime( (string) $fields['datetime_end'], $timezone );
 
-		if ( $this->is_all_day() ) {
+		// The saved flag, not the date a loop or the calendar shows, since this writes the saved dates.
+		if ( get_post_meta( $this->post->ID, 'gatherpress_is_all_day', true ) ) {
 			$fields['datetime_start'] = self::to_day_boundary( $fields['datetime_start'], 'start' );
 			$fields['datetime_end']   = self::to_day_boundary( $fields['datetime_end'], 'end' );
 		}
@@ -1196,21 +1271,23 @@ class Event {
 		$fields['datetime_start_gmt'] = $this->get_gmt_datetime( (string) $fields['datetime_start'], $timezone );
 		$fields['datetime_end_gmt']   = $this->get_gmt_datetime( (string) $fields['datetime_end'], $timezone );
 
-		$table = sprintf( self::TABLE_FORMAT, $wpdb->prefix );
+		$table = self::table();
 
 		// @todo Add caching to this and create new method to check existence.
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
-		$exists = $wpdb->get_var(
+		$previous = $wpdb->get_row(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnsupportedIdentifierPlaceholder
-				'SELECT post_id FROM %i WHERE post_id = %d',
+				'SELECT datetime_start, datetime_start_gmt, datetime_end, datetime_end_gmt, timezone
+				FROM %i WHERE post_id = %d',
 				$table,
 				$fields['post_id']
-			)
+			),
+			ARRAY_A
 		);
 
-		if ( ! empty( $exists ) ) {
+		if ( ! empty( $previous ) ) {
 			$value = $wpdb->update(
 				$table,
 				$fields,
@@ -1237,6 +1314,24 @@ class Event {
 				$meta_key,
 				// Only the string-valued fields reach here; post_id is skipped above.
 				sanitize_text_field( (string) $field )
+			);
+		}
+
+		if ( false !== $value ) {
+			/**
+			 * Fires after an event's datetimes are saved.
+			 *
+			 * @since TBD
+			 *
+			 * @param int                        $post_id  Event post ID.
+			 * @param array<string, string>      $saved    The saved datetimes, both local and GMT, and the timezone.
+			 * @param array<string, string>|null $previous The datetimes before this save, or null for the first save.
+			 */
+			do_action(
+				'gatherpress_event_datetimes_saved',
+				(int) $fields['post_id'],
+				array_map( 'strval', array_diff_key( $fields, array( 'post_id' => 0 ) ) ),
+				$previous
 			);
 		}
 

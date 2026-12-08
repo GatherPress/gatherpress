@@ -7,7 +7,89 @@ import { store, getElement, getContext } from '@wordpress/interactivity';
  * Internal dependencies
  */
 import { initPostContext } from '../../helpers/interactivity';
-import { stripScriptsAndEventHandlers } from '../../helpers/globals';
+
+/**
+ * Attributes of the tooltip format kept when link text is rebuilt.
+ *
+ * @since 0.37.1
+ *
+ * @type {string[]}
+ */
+const TOOLTIP_ATTRIBUTES = [
+	'data-gatherpress-tooltip',
+	'data-gatherpress-tooltip-text-color',
+	'data-gatherpress-tooltip-bg-color',
+	'tabindex',
+];
+
+/**
+ * Copies the text and tooltips of a node's children into an element.
+ *
+ * @since 0.37.1
+ *
+ * @param {Node} target The node to append to.
+ * @param {Node} source The node to read.
+ *
+ * @return {void}
+ */
+function appendTextAndTooltips( target, source ) {
+	source.childNodes.forEach( ( node ) => {
+		if ( node.TEXT_NODE === node.nodeType ) {
+			target.append( node.textContent );
+			return;
+		}
+
+		if (
+			node.ELEMENT_NODE !== node.nodeType ||
+			node.classList.contains( 'gatherpress-tooltip-notice' )
+		) {
+			return;
+		}
+
+		if ( 'BR' === node.tagName ) {
+			target.append( document.createElement( 'br' ) );
+			return;
+		}
+
+		if ( ! node.classList.contains( 'gatherpress-tooltip' ) ) {
+			appendTextAndTooltips( target, node );
+			return;
+		}
+
+		const tooltip = document.createElement( 'span' );
+		tooltip.className = 'gatherpress-tooltip';
+
+		Array.from( node.attributes ).forEach( ( { name, value } ) => {
+			if ( TOOLTIP_ATTRIBUTES.includes( name ) ) {
+				tooltip.setAttribute( name, value );
+			}
+		} );
+
+		appendTextAndTooltips( tooltip, node );
+		target.append( tooltip );
+	} );
+}
+
+/**
+ * Builds link text from its saved markup.
+ *
+ * The link text only takes the tooltip format and line breaks, so this keeps
+ * the text, the tooltips and the line breaks, and nothing else.
+ *
+ * @since 0.37.1
+ *
+ * @param {string} html The saved link text.
+ *
+ * @return {DocumentFragment} The link text.
+ */
+export function buildLinkText( html ) {
+	const { body } = new window.DOMParser().parseFromString( html, 'text/html' );
+	const fragment = document.createDocumentFragment();
+
+	appendTextAndTooltips( fragment, body );
+
+	return fragment;
+}
 
 /**
  * Turns every tooltip inside an element into a plain element.
@@ -17,7 +99,7 @@ import { stripScriptsAndEventHandlers } from '../../helpers/globals';
  * this removes the tooltip attributes and classes, the screen-reader copy of
  * the note, and the tab stop the tooltip script adds. The text stays.
  *
- * @since TBD
+ * @since 0.37.0
  *
  * @param {HTMLElement} element The element that holds the link text.
  *
@@ -92,14 +174,8 @@ const { state } = store( 'gatherpress', {
 			// Start from the full link text in the context (tooltip markup
 			// included), because the server removes the tooltip from a
 			// working link and the plain text must get it back. Fall back to
-			// the current inner HTML. Both come from PHP `render.php`, which
-			// escapes properly, so the strip is defense-in-depth against any
-			// third-party script that may have mutated the DOM between
-			// server render and our handler — not a substitute for proper
-			// escaping.
-			const currentHTML = stripScriptsAndEventHandlers(
-				context.linkText || currentElement.innerHTML,
-			);
+			// the current inner HTML.
+			const linkText = context.linkText || currentElement.innerHTML;
 
 			if ( hasLink && ! isLink ) {
 				const linkElement = document.createElement( 'a' );
@@ -107,13 +183,13 @@ const { state } = store( 'gatherpress', {
 				linkElement.href = onlineEventLink;
 				linkElement.target = '_blank';
 				linkElement.rel = 'noopener noreferrer';
-				linkElement.innerHTML = currentHTML;
+				linkElement.append( buildLinkText( linkText ) );
 				removeTooltips( linkElement );
 				currentElement.replaceWith( linkElement );
 			} else if ( ! hasLink && isLink ) {
 				const spanElement = document.createElement( 'span' );
 				spanElement.className = 'gatherpress-online-event__text';
-				spanElement.innerHTML = currentHTML;
+				spanElement.append( buildLinkText( linkText ) );
 				currentElement.replaceWith( spanElement );
 			} else if ( hasLink && isLink && currentElement.href !== onlineEventLink ) {
 				currentElement.href = onlineEventLink;

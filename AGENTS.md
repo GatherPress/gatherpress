@@ -279,7 +279,7 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
     - ✅ Good (in `GatherPress\Core\Event\Admin_List`): `use GatherPress\Core\Venue\Setup as Venue_Setup;` → `Venue_Setup::get_instance()`
     - ❌ Bad (silently shadows the local `Event\Setup`): `use GatherPress\Core\Venue\Setup;` → `Setup::get_instance()`
     - Within one subsystem (e.g. `Event\Admin_List` referencing `Event\Query`), no alias needed.
-- **Class body opens with a blank line**: Every `class|trait|interface Foo {` declaration is followed by an empty line before the first member, matching WordPress core's house style. Don't let the first docblock or `use` statement sit flush against the opening brace.
+- **Class body opens with a blank line**: Every `class|trait|interface Foo {` declaration is followed by an empty line before the first member, matching WordPress core's house style. Don't let the first docblock or `use` statement sit flush against the opening brace. This applies to test classes under `test/` too. PHPCS does not flag a missing blank line, so check new classes by eye.
     - ✅ Good:
 
         ```php
@@ -386,6 +386,14 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
     - ✅ Good: `$tab = Utility::get_http_input( INPUT_GET, 'tab', 'sanitize_key' );`
     - ❌ Bad: `$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';`
     - Read the superglobal directly only where the helper cannot work, and say why in a short comment: `$_SERVER` (`INPUT_SERVER` is unreliable under FastCGI, and `filter_input()` misses runtime changes), array values such as bulk-action IDs, and loops over every key.
+- **Check `Core\Utility` before writing a check or helper.** It already covers many request and data checks. For example, `Utility::is_page_request()` is false for admin, REST, AJAX and feed requests.
+    - ✅ Good: `return Utility::is_page_request() && ! $query->is_singular();`
+    - ❌ Bad: `return ! is_admin() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) && ! $query->is_feed();`. Besides repeating the helper, `$query->is_feed()` is true only for the main query, so a secondary query run while a feed is served slips through.
+- **Hook priorities stay as close to the default as the ordering needs.** Leave a callback at 10 unless its order matters. Then move only as far as needed: 9 or 11 to run just before or after the default, 12 to run after something hooked at 11, and `PHP_INT_MIN` or `PHP_INT_MAX` only for truly first or last. Every non-default priority gets a one-line comment naming what it runs before or after.
+    - ✅ Good: `// After the date index is joined at 11, so its columns are there to order by.` above `add_filter( 'posts_clauses', array( $this, 'select_entries' ), 12, 2 );`
+    - ❌ Bad: an unexplained `5` or `20`.
+- **Refactor rather than add a suppression a refactor avoids.** For example, `WordPress.DB.PreparedSQL.NotPrepared` fires on a format string built by concatenation. Pass a literal to each `$wpdb->prepare()` and concatenate the prepared pieces instead of adding a `phpcs:ignore`. The same goes for PHPMD and SonarCloud limits: never raise or suppress one, refactor the code.
+- **The global post and nested loops in blocks**: `WP_Block::render()` saves the global `$post` before each dynamic block's render callback and restores it afterward. So a nested Query Loop's `wp_reset_postdata()` does not leak past its block, and the blocks after it see the outer loop's post. A nested loop run outside a block callback, such as in a classic PHP template, or a block that runs its own loop and renders inner blocks within one callback, does leave the post changed.
 - **Method organization**: Place related methods in logically grouped classes (e.g., form-related methods in `Rsvp_Form`)
 - **Singleton pattern**: Many GatherPress classes use the Singleton trait - check if a class has `use Singleton;`
     - **Singleton classes** (Blocks, Settings, Setup classes): Use `ClassName::get_instance()`
@@ -482,6 +490,8 @@ Coverage gaps flagged by SonarCloud or the `test:unit:js` / `test:unit:php` cove
 - ❌ Bad: relying on the existing `test_render_*` tests to cover `paint_tile` transitively. They exercise the code path (the helper IS called) but xdebug records the helper body as uncovered, and the PR coverage gate fails.
 - **Apply this proactively**, not just when the gate fails: any time you extract a helper for cognitive-complexity reduction, add the direct invokes in the same PR.
 - **Two cases that genuinely need `@codeCoverageIgnore`** even after adding direct invokes: (1) WP-locale-switcher cleanup branches like `if ( $switched_locale ) { restore_previous_locale(); }`. `Switch_to_user_locale()` returns false in the test runner regardless of `get_user_locale` filters because the test env's `WP_Locale_Switcher` is stubbed; (2) classic-theme guards like `if ( ! function_exists( 'get_block_templates' ) ) { return; }`. The function always exists in the WP test bootstrap. Mark these with a short comment explaining what's untestable.
+
+**Put back any global state a test changes that WordPress doesn't reset.** Between tests, WordPress rolls back the database and restores hooks, `$wp_query` and the post globals, but not singletons or static properties, such as the block type registry or a GatherPress class's instance. A test that, for example, empties `WP_Block_Type_Registry` to check which blocks GatherPress registers must restore it, or every later test renders core blocks such as `core/query` as their raw saved HTML. The failure shows up only in the full suite, far from its cause. Restore in `tear_down()` when an assertion failure could skip the cleanup.
 
 When writing PHPUnit tests that need WordPress post context:
 
@@ -688,6 +698,10 @@ The full release runbook lives at [`docs/contributor/release-process.md`](docs/c
     - **Hand-edited, with individual lines patched in place**: `README.md` (only its version badge is rewritten), `readme.txt` (only `Stable tag:` and `Contributors:`), and `SECURITY.md` (only the supported-versions table). Improve the surrounding copy in these like any other file. That is the point of the change. `README.md` says as much in a comment at the top of the file.
     - **Version strings patched in place**: `gatherpress.php`, `package.json` (refresh the lockfile after with `npm i --package-lock-only`), and gatherpress-alpha's `Version:` header.
     - Feature-list changes go in `docs/features.md`. The short lists in `README.md` and `readme.txt` are now maintained by hand, so update them there too if they should stay in step.
+- **Credits files are per release line.** In `.github/scripts/release/credits/X.Y.Z.json`:
+    - **A new minor or major cycle** (`X.Y+1.0-alpha.0`) carries over only `leads` and `noteworthy`; its `contributors` starts empty and fills from `credits/unreleased.json` at each bump. This is the only time contributors are removed.
+    - **Pre-releases** of one version carry their contributors into that version's stable file.
+    - **A patch** (`X.Y.1`, `X.Y.2`, …) is a copy of the previous version's file, contributors included. Add anyone who contributed to the patch; never remove anyone.
 - **Distribution has two allowlists**: the GitHub release zip uses `package.json`'s `files` field; the wp.org deploy uses `.distignore`. A new dev/config/tooling file at the repo root must be added to `.distignore` or it ships to wp.org (see #1920 for the precedent).
 - **Patch fixes are born on `develop`** and cherry-picked (`git cherry-pick -x`) to the `version-X.Y.N` branch off `main`. Don't write original fixes on a patch branch unless the bug no longer exists on develop.
 - **After any release, two loop-closing steps are mandatory**: confirm the auto-opened `release/X.Y.Z` rollup PR auto-merged into develop (its commit is API-signed and auto-merge is pre-enabled; intervene only if it's stuck), and cherry-pick that rollup onto `main` for changelog parity. The release workflow refuses to run a stable tag while a `release/*` PR is still open, so an unmerged rollup blocks the next release instead of double-rolling its changelog.
@@ -700,7 +714,7 @@ The full release runbook lives at [`docs/contributor/release-process.md`](docs/c
 
 **State**: `@wordpress/env` is on `^11.13.0` with a local patch at `patches/@wordpress+env+11.13.0.patch` applied during `npm install` via the `postinstall` hook (uses [`patch-package`](https://www.npmjs.com/package/patch-package)). The patch adds two `composer global config` lines before the wp-env Docker image's `composer global require phpunit` step so Composer's audit does not block install on advisories `PKSA-5jz8-6tcw-pbk4` / `PKSA-z3gr-8qht-p93v`.
 
-**Why it's needed**: Without the patch, the wp-env Docker build fails before the test container is ready, which breaks `npm run test:unit:php` and the CI workflows that use it (`phpunit-tests.yml`, `sonarcloud.yml`, `pr-coverage.yml`, `e2e-tests.yml`).
+**Why it's needed**: Without the patch, the wp-env Docker build fails before the test container is ready, which breaks `npm run test:unit:php` and the CI workflows that use it (`tests.yml`, `sonarcloud.yml`, `e2e-tests.yml`).
 
 **Action Required**:
 

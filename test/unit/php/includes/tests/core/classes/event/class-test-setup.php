@@ -11,9 +11,12 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Event\Admin_List;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Event\Repeat_Field;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -21,6 +24,7 @@ use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionProperty;
 use stdClass;
 use WP;
 use WP_Block;
@@ -36,12 +40,25 @@ use WP_REST_Request;
 class Test_Setup extends Base {
 
 	/**
+	 * Resolve dates a test queued for shutdown, so the shared instance is left clean even when an assertion fails.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Setup::get_instance()->resolve_pending_datetimes();
+
+		parent::tear_down();
+	}
+
+	/**
 	 * Wires the venue taxonomy back onto the event post types.
 	 *
 	 * Unregistering the event post type drops it from every taxonomy, and
 	 * later test classes need venues to stay attached to events.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @return void
 	 */
@@ -64,46 +81,65 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
-		// Force the method to run inside the test's coverage window —
-		// Setup is a singleton cached during plugin bootstrap, so
-		// `get_instance()` here returns the cached instance and doesn't
-		// re-fire the constructor.
+		$siblings  = array(
+			Admin_List::class         => array( 'query_vars', 'query_vars' ),
+			Current_Occurrence::class => array( 'the_post', 'track_row' ),
+			Meta::class               => array( 'registered_post_type', 'register' ),
+			Occurrence_Index::class   => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
+			Reminder::class           => array( Reminder::SWEEP_ACTION, 'sweep' ),
+			Repeat_Field::class       => array( 'rest_api_init', 'register' ),
+			Rest_Api::class           => array( 'rest_api_init', 'register_endpoints' ),
+			Scheduler::class          => array( 'transition_post_status', 'handle_transition_post_status' ),
+		);
+		$originals = array();
+
+		// Plugin boot already built each sibling, so clear them, or the check can't fail.
+		foreach ( array_keys( $siblings ) as $class_name ) {
+			$property                 = new ReflectionProperty( $class_name, 'instance' );
+			$originals[ $class_name ] = $property->getValue();
+			$property->setValue( null, null );
+		}
+
 		Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
 
-		$expected_hooks = array(
-			Admin_List::class => array(
-				'query_vars',
-				array( Admin_List::get_instance(), 'query_vars' ),
-			),
-			Meta::class       => array(
-				'registered_post_type',
-				array( Meta::get_instance(), 'register' ),
-			),
-			Query::class      => array(
-				'pre_get_posts',
-				array( Query::get_instance(), 'prepare_event_query_before_execution' ),
-			),
-			Reminder::class   => array(
-				Reminder::SWEEP_ACTION,
-				array( Reminder::get_instance(), 'sweep' ),
-			),
-			Rest_Api::class   => array(
-				'rest_api_init',
-				array( Rest_Api::get_instance(), 'register_endpoints' ),
-			),
-			Scheduler::class  => array(
-				'transition_post_status',
-				array( Scheduler::get_instance(), 'handle_transition_post_status' ),
-			),
-		);
+		foreach ( $siblings as $class_name => $expected ) {
+			list( $hook, $method ) = $expected;
+			$property              = new ReflectionProperty( $class_name, 'instance' );
+			$built                 = $property->getValue();
 
-		foreach ( $expected_hooks as $class_name => $expected ) {
-			list( $hook, $callback ) = $expected;
+			$this->assertNotNull( $built, sprintf( '%s must be instantiated.', $class_name ) );
 			$this->assertSame(
 				10,
-				has_action( $hook, $callback ),
+				has_action( $hook, array( $built, $method ) ),
 				sprintf( '%s must be instantiated so its %s hook registers.', $class_name, $hook )
 			);
+
+			$this->remove_hooks_of( $built );
+			$property->setValue( null, $originals[ $class_name ] );
+		}
+	}
+
+	/**
+	 * Remove every hook an object registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param object $instance The object.
+	 *
+	 * @return void
+	 */
+	protected function remove_hooks_of( object $instance ): void {
+		global $wp_filter;
+
+		foreach ( $wp_filter as $hook => $filters ) {
+			foreach ( $filters->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
+						remove_filter( $hook, $callback['function'], $priority );
+					}
+				}
+			}
 		}
 	}
 
@@ -699,6 +735,59 @@ class Test_Setup extends Base {
 
 
 	/**
+	 * A started series keeps its saved dates on its first date, whatever a request sends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set_datetimes
+	 * @covers \GatherPress\Core\Event\Rules::has_started
+	 *
+	 * @return void
+	 */
+	public function test_set_datetimes_keeps_a_started_series(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array(
+				array(
+					'starts_on' => '2020-01-06',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertFalse( $rules->has_started(), 'A draft has not started.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta(
+			$post_id,
+			'gatherpress_datetime',
+			'{"dateTimeStart":"2099-01-05 19:00:00","dateTimeEnd":"2099-01-05 20:00:00","timezone":"UTC"}'
+		);
+		Setup::get_instance()->set_datetimes( $post_id );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->has_started() );
+		$this->assertSame( '2020-01-06 19:00:00', get_post_meta( $post_id, 'gatherpress_datetime_start', true ) );
+		$json = (string) get_post_meta( $post_id, 'gatherpress_datetime', true );
+
+		$this->assertStringContainsString( '2020-01-06 19:00:00', $json );
+	}
+
+	/**
 	 * Coverage for set_datetimes method.
 	 *
 	 * @covers ::set_datetimes
@@ -844,7 +933,7 @@ class Test_Setup extends Base {
 		);
 
 		// Verify record exists in custom table.
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$count = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE post_id = %d', $table, $post_id ) );
 		$this->assertGreaterThan( 0, $count, 'Event record should exist in custom table.' );
@@ -2477,7 +2566,7 @@ class Test_Setup extends Base {
 	/**
 	 * Tests filter_event_status_term translates status term names dynamically.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @covers ::filter_event_status_term
 	 *

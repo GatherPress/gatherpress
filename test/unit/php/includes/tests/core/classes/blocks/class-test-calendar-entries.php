@@ -3,11 +3,12 @@
  * Class handles unit tests for GatherPress\Core\Blocks\Calendar_Entries.
  *
  * @package GatherPress\Core
- * @since TBD
+ * @since 0.37.0
  */
 
 namespace GatherPress\Tests\Core\Blocks;
 
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Blocks\Calendar_Entries;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event;
@@ -763,6 +764,171 @@ class Test_Calendar_Entries extends Base {
 				'postId'   => PHP_INT_MAX,
 			),
 			$instance->filter_entry_context( array() )
+		);
+	}
+
+	/**
+	 * An entry for one date of a repeating event renders that date, and leaves nothing behind.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry_inner_content
+	 *
+	 * @return void
+	 */
+	public function test_entry_renders_its_date(): void {
+		$post_id    = $this->create_event();
+		$occurrence = array(
+			'recurrence_id'      => '20261021T100000',
+			'datetime_start'     => '2026-10-21 10:00:00',
+			'datetime_start_gmt' => '2026-10-21 10:00:00',
+			'datetime_end'       => '2026-10-21 12:00:00',
+			'datetime_end_gmt'   => '2026-10-21 12:00:00',
+			'timezone'           => 'UTC',
+		);
+		$seen       = '';
+		$callback   = static function ( int $id ) use ( &$seen ): void {
+			$seen = ( new Event( $id ) )->get_datetime()['datetime_start'];
+		};
+
+		add_action( 'gatherpress_calendar_entry_render', $callback );
+		$output = $this->render_entries(
+			'<!-- wp:post-title /--><!-- wp:gatherpress/event-date /-->',
+			array(
+				array(
+					'id'         => $post_id,
+					'occurrence' => $occurrence,
+				),
+			)
+		);
+		remove_action( 'gatherpress_calendar_entry_render', $callback );
+
+		$this->assertSame( '2026-10-21 10:00:00', $seen, 'The entry renders its own date.' );
+		$this->assertStringContainsString( 'datetime="2026-10-21T10:00:00', $output, 'Event Date shows it.' );
+		$this->assertStringNotContainsString( '2026-10-14', $output, 'Not the saved first date.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date is cleared after.' );
+	}
+
+	/**
+	 * An entry inside another entry of the same event puts the outer date back, even when it throws.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry_inner_content
+	 * @covers \GatherPress\Core\Event\Current_Occurrence::replace
+	 *
+	 * @return void
+	 */
+	public function test_entry_restores_the_outer_date(): void {
+		$post_id    = $this->create_event();
+		$outer      = array(
+			'recurrence_id'      => '20261014T100000',
+			'datetime_start'     => '2026-10-14 10:00:00',
+			'datetime_start_gmt' => '2026-10-14 10:00:00',
+			'datetime_end'       => '2026-10-14 12:00:00',
+			'datetime_end_gmt'   => '2026-10-14 12:00:00',
+			'timezone'           => 'UTC',
+		);
+		$inner      = array_merge(
+			$outer,
+			array(
+				'recurrence_id'  => '20261021T100000',
+				'datetime_start' => '2026-10-21 10:00:00',
+			)
+		);
+		$day_posts  = array(
+			array(
+				'id'         => $post_id,
+				'occurrence' => $inner,
+			),
+		);
+		$occurrence = Current_Occurrence::get_instance();
+
+		$previous = $occurrence->replace( $post_id, $outer );
+
+		// Finally: the shared instance keeps its state across tests, so a failed assertion mustn't leave a date.
+		try {
+			$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its date.' );
+
+			$throw = static function (): void {
+				throw new \RuntimeException( 'The entry failed.' );
+			};
+
+			add_action( 'gatherpress_calendar_entry_render', $throw );
+
+			try {
+				$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+			} catch ( \RuntimeException $failed ) {
+				unset( $failed );
+			}
+
+			remove_action( 'gatherpress_calendar_entry_render', $throw );
+
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no date behind.' );
+
+			$inside = 'unset';
+			$saved  = static function ( int $id ) use ( $occurrence, &$inside ): void {
+				$inside = $occurrence->get( $id );
+			};
+
+			// A loop over the event's dates is running too, on another date.
+			$loop = new \WP_Query();
+			$row  = get_post( $post_id );
+
+			foreach ( $inner as $field => $value ) {
+				$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			$loop->post = $row;
+			$occurrence->track_row( $row, $loop );
+
+			add_action( 'gatherpress_calendar_entry_render', $saved );
+			$this->render_entries(
+				'<!-- wp:post-title /-->',
+				array(
+					array(
+						'id'         => $post_id,
+						'occurrence' => null,
+					),
+				)
+			);
+			remove_action( 'gatherpress_calendar_entry_render', $saved );
+
+			$occurrence->untrack( $loop );
+
+			$this->assertNull( $inside, 'An entry without a date shows the saved dates, not the outer date or row.' );
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'Then the outer date is back.' );
+			$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date before.' );
+			$this->assertNull( $occurrence->replace( $post_id, null ) );
+		} finally {
+			$occurrence->replace( $post_id, $previous );
+		}
+	}
+
+	/**
+	 * A date of a repeating event is keyed by its date as well, so hovering it highlights only that date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::build_entry_iapi_directives
+	 *
+	 * @return void
+	 */
+	public function test_entry_key_includes_its_date(): void {
+		$instance = Calendar_Entries::get_instance();
+		$keyed    = Utility::invoke_hidden_method(
+			$instance,
+			'build_entry_iapi_directives',
+			array( 7, array( 'occurrence' => array( 'recurrence_id' => '20261218T190000' ) ) )
+		);
+
+		$this->assertStringContainsString( esc_attr( '"eventId":"7:20261218T190000"' ), $keyed );
+		$this->assertStringContainsString(
+			esc_attr( '"eventId":7' ),
+			Utility::invoke_hidden_method( $instance, 'build_entry_iapi_directives', array( 7, array() ) ),
+			'A one-off event keeps its ID.'
 		);
 	}
 }

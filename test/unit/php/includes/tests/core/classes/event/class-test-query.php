@@ -10,6 +10,8 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTime;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -55,6 +57,12 @@ class Test_Query extends Base {
 				'name'     => 'posts_clauses',
 				'priority' => 10,
 				'callback' => array( $instance, 'adjust_event_date_window_sql' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'posts_clauses',
+				'priority' => 11,
+				'callback' => array( $instance, 'join_occurrence_index' ),
 			),
 			array(
 				'type'     => 'filter',
@@ -362,6 +370,60 @@ class Test_Query extends Base {
 	}
 
 	/**
+	 * Coverage for tax_query clauses of other taxonomies: they join the topic
+	 * clause, and members that are not arrays are left out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_events_list
+	 *
+	 * @return void
+	 */
+	public function test_get_events_list_tax_query(): void {
+		$instance = Query::get_instance();
+		$clause   = array(
+			'taxonomy' => 'gp_test_language',
+			'field'    => 'slug',
+			'terms'    => array( 'japanese' ),
+		);
+
+		$results = $instance->get_events_list(
+			array(
+				'event_list_type' => 'upcoming',
+				'topics'          => array( 'wordcamps' ),
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'tax_query'       => array( $clause, 'not-a-clause', 3 ),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				array(
+					'taxonomy' => Topic::TAXONOMY,
+					'field'    => 'slug',
+					'terms'    => array( 'wordcamps' ),
+				),
+				$clause,
+			),
+			$results->query['tax_query'],
+			'Failed to assert the clause joins the topic clause and other members are left out.'
+		);
+
+		$results = $instance->get_events_list(
+			array(
+				'event_list_type' => 'upcoming',
+				'tax_query'       => 'not-an-array', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+			)
+		);
+
+		$this->assertSame(
+			array(),
+			$results->query['tax_query'],
+			'Failed to assert a tax_query that is not an array adds no clause.'
+		);
+	}
+
+	/**
 	 * Coverage for normalize_slug_list rejecting a non-array value.
 	 *
 	 * @covers ::normalize_slug_list
@@ -632,7 +694,7 @@ class Test_Query extends Base {
 	 * The resolved source post IDs are merged into `post__in`, so they
 	 * still compose with the query loop's post_type and tax_query.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -710,7 +772,7 @@ class Test_Query extends Base {
 	 * — only the upcoming branch of the source-ID resolver is reachable from
 	 * a non-coerced string.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -786,7 +848,7 @@ class Test_Query extends Base {
 	 * schema entry, but the `pre_get_posts` branch reads the WP_Query var
 	 * directly and must fall back the same way when no value has been set.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -833,7 +895,7 @@ class Test_Query extends Base {
 	 * Turning the "upcoming events only" toggle off keeps source posts whose
 	 * events are all past, i.e. the archive view.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -883,7 +945,7 @@ class Test_Query extends Base {
 	 * A shadow-source post with no events attached is not a match for either
 	 * activity state, so the query pins to an impossible ID and returns empty.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -920,7 +982,7 @@ class Test_Query extends Base {
 	 * onto any event post type, the filter is inapplicable: the query keeps
 	 * its own scope instead of pinning to an impossible ID.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -967,7 +1029,7 @@ class Test_Query extends Base {
 	 * The activity filter only applies to shadow-source post types; an event
 	 * query with the flag accidentally set is left untouched.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -994,7 +1056,7 @@ class Test_Query extends Base {
 	 * With the filter toggle off the query keeps whatever it already had — no
 	 * resolution work happens.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -1528,11 +1590,9 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_adjust_event_sql(): void {
-		global $wpdb;
-
 		$instance = Query::get_instance();
 
-		$table  = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table  = Event::table();
 		$retval = $instance->adjust_event_sql( array(), 'all', 'DESC' );
 
 		$this->assertStringContainsString( '.datetime_start_gmt DESC', $retval['orderby'] );
@@ -2422,7 +2482,7 @@ class Test_Query extends Base {
 	 * Resolves the shadow term slug of a source post that carries an upcoming
 	 * event.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -2450,7 +2510,7 @@ class Test_Query extends Base {
 	 * Resolves the shadow term slug of a source post whose events are past, and
 	 * keeps upcoming-only slugs out of that result.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -2490,7 +2550,7 @@ class Test_Query extends Base {
 	 * Sentinel terms carry no leading underscore, so they are kept out of the
 	 * resolved slugs.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -2510,7 +2570,7 @@ class Test_Query extends Base {
 	/**
 	 * A password-protected event does not count, so it does not reveal its venue.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -2536,7 +2596,7 @@ class Test_Query extends Base {
 	 * An event that is private resolves only for a user who can read private
 	 * posts.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -2579,7 +2639,7 @@ class Test_Query extends Base {
 	 * one so a private custom event only resolves for users who can read
 	 * private custom events.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -2670,7 +2730,7 @@ class Test_Query extends Base {
 	 * With no post type declaring event-date support there are no events to
 	 * read, so the method returns early.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -2710,7 +2770,7 @@ class Test_Query extends Base {
 	 * A post__in the query already carries is a narrower scope, so the activity
 	 * filter intersects with it rather than widening the result set.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -2786,8 +2846,6 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_appends_event_table_join_when_post_type_supported(): void {
-		global $wpdb;
-
 		$post_id = $this->factory->post->create(
 			array(
 				'post_type' => 'gatherpress_event',
@@ -2798,7 +2856,7 @@ class Test_Query extends Base {
 		// The filters only switch to the events table once a start exists.
 		update_post_meta( $post_id, 'gatherpress_datetime_start_gmt', '2024-06-15 10:00:00' );
 
-		$expected_table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$expected_table = Event::table();
 		$initial_join   = '';
 		$expected_join  = " INNER JOIN `{$expected_table}` AS gpe ON p.ID = gpe.post_id";
 
@@ -2822,8 +2880,6 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_appends_to_existing_join_string(): void {
-		global $wpdb;
-
 		$post_id = $this->factory->post->create(
 			array(
 				'post_type' => 'gatherpress_event',
@@ -2834,7 +2890,7 @@ class Test_Query extends Base {
 		// The filters only switch to the events table once a start exists.
 		update_post_meta( $post_id, 'gatherpress_datetime_start_gmt', '2024-06-15 10:00:00' );
 
-		$expected_table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$expected_table = Event::table();
 		$initial_join   = ' INNER JOIN other_table AS otta ON p.ID = otta.post_id';
 		$expected_join  = $initial_join . " INNER JOIN `{$expected_table}` AS gpe ON p.ID = gpe.post_id";
 
@@ -3166,7 +3222,7 @@ class Test_Query extends Base {
 	 * When the existing post__in shares no IDs with the resolved source posts
 	 * the query pins to an impossible ID rather than falling open.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::prepare_event_query_before_execution
 	 * @covers ::apply_event_activity_filter
 	 *
@@ -3210,7 +3266,7 @@ class Test_Query extends Base {
 	 * both branches. The past branch matches any source post with at least one
 	 * past event, not only those whose events are all past.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::get_active_shadow_term_slugs
 	 *
 	 * @return void
@@ -3243,7 +3299,7 @@ class Test_Query extends Base {
 	/**
 	 * Matches a term only when it sits on an event of the requested kind.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 * @covers ::has_event_with_term
 	 *
 	 * @return void
@@ -3346,7 +3402,7 @@ class Test_Query extends Base {
 	 * Creates an event tagged with the given venue taxonomy term slug and an
 	 * upcoming or past datetime.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param string $term_slug   Venue taxonomy term slug to tag the event with.
 	 * @param string $state       'upcoming' or 'past'.
@@ -3421,10 +3477,8 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_adjust_event_month_sql(): void {
-		global $wpdb;
-
 		$instance = Query::get_instance();
-		$table    = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table    = Event::table();
 
 		$pieces = Utility::invoke_hidden_method(
 			$instance,
@@ -3492,11 +3546,9 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_adjust_admin_event_sorting_filters_by_event_month(): void {
-		global $wpdb;
-
 		$instance = Query::get_instance();
 		$wp_query = new WP_Query();
-		$table    = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table    = Event::table();
 
 		$this->mock->user( true, 'admin' );
 		set_current_screen( 'edit-gatherpress_event' );
@@ -4084,5 +4136,587 @@ class Test_Query extends Base {
 		);
 
 		return $post_id;
+	}
+
+	/**
+	 * A published weekly event starting tomorrow, indexed.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function weekly_event(): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id  = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$tomorrow = new \DateTimeImmutable( 'tomorrow', new \DateTimeZone( 'America/New_York' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $tomorrow->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * An upcoming list returns a repeating event once per date, each row with its date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 * @covers ::uses_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_upcoming_list_has_a_row_per_date(): void {
+		$post_id = $this->weekly_event();
+		$query   = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				'orderby'                => 'datetime',
+				'order'                  => 'ASC',
+				'posts_per_page'         => 3,
+				'post__in'               => array( $post_id ),
+			)
+		);
+		$starts  = array_map(
+			static fn( \WP_Post $post ): string => Current_Occurrence::from_post( $post )['datetime_start'],
+			$query->posts
+		);
+		$first   = new \DateTimeImmutable( 'tomorrow', new \DateTimeZone( 'America/New_York' ) );
+
+		$this->assertSame( array( $post_id, $post_id, $post_id ), wp_list_pluck( $query->posts, 'ID' ) );
+		$this->assertSame(
+			array(
+				$first->format( 'Y-m-d' ) . ' 19:00:00',
+				$first->modify( '+7 days' )->format( 'Y-m-d' ) . ' 19:00:00',
+				$first->modify( '+14 days' )->format( 'Y-m-d' ) . ' 19:00:00',
+			),
+			$starts
+		);
+		$this->assertGreaterThan( 50, $query->found_posts, 'Pagination counts dates.' );
+
+		$parents = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => true,
+				'fields'                 => 'id=>parent',
+				'post__in'               => array( $post_id ),
+			)
+		);
+
+		$this->assertCount( 1, $parents->posts, 'IDs with parents list the event once, even asked for each date.' );
+	}
+
+	/**
+	 * Filtering by several terms groups by date too, so a series isn't folded into one row.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_grouped_query_keeps_dates(): void {
+		$post_id = $this->weekly_event();
+		$terms   = array(
+			$this->factory()->term->create( array( 'taxonomy' => Topic::TAXONOMY ) ),
+			$this->factory()->term->create( array( 'taxonomy' => Topic::TAXONOMY ) ),
+		);
+
+		wp_set_object_terms( $post_id, $terms, Topic::TAXONOMY );
+
+		$query = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				'posts_per_page'         => 5,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'tax_query'              => array(
+					array(
+						'taxonomy' => Topic::TAXONOMY,
+						'terms'    => $terms,
+					),
+				),
+			)
+		);
+
+		$keys = array_map(
+			static fn( \WP_Post $post ): string => (string) $post->gatherpress_occurrence_recurrence_id,
+			$query->posts
+		);
+
+		$this->assertStringContainsString( 'GROUP BY', $query->request );
+		$this->assertCount( 5, array_unique( $keys ), 'Each date is a row of its own, though the query groups.' );
+	}
+
+	/**
+	 * The join leaves a query alone when it has no events join or doesn't use the index.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_join_occurrence_index_leaves_other_queries(): void {
+		$instance = Query::get_instance();
+		$pieces   = array(
+			'join'    => '',
+			'where'   => '',
+			'fields'  => 'wp_posts.*',
+			'groupby' => '',
+		);
+
+		$this->assertSame( $pieces, $instance->join_occurrence_index( $pieces, new WP_Query() ), 'No events join.' );
+
+		$joined = array_merge( $pieces, array( 'join' => ' LEFT JOIN ' . Event::table() . ' ON 1=1' ) );
+		$query  = new WP_Query();
+
+		$query->set( Query::OCCURRENCES_PARAM, false );
+
+		$this->assertSame( $joined, $instance->join_occurrence_index( $joined, $query ), 'Turned off.' );
+
+		$ids = new WP_Query();
+
+		$ids->set( 'post_type', Event::POST_TYPE );
+		$ids->set( 'fields', 'ids' );
+		$ids->set( Query::OCCURRENCES_PARAM, true );
+
+		$this->assertSame( $pieces, $instance->join_occurrence_index( $pieces, $ids ), 'IDs asking for each date.' );
+	}
+
+	/**
+	 * Which queries list repeating events once per date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uses_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_uses_occurrence_index(): void {
+		$instance = Query::get_instance();
+		$uses     = static function ( array $vars ) use ( $instance ): bool {
+			$query = new WP_Query();
+
+			foreach ( $vars as $key => $value ) {
+				$query->set( $key, $value );
+			}
+
+			return Utility::invoke_hidden_method( $instance, 'uses_occurrence_index', array( $query ) );
+		};
+
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$this->assertTrue( $uses( array() ), 'A front-end list uses it.' );
+		$this->assertFalse( $uses( array( 'fields' => 'ids' ) ), 'Duplicate IDs carry no dates.' );
+		$this->assertFalse(
+			$uses(
+				array(
+					'fields'                 => 'id=>parent',
+					Query::OCCURRENCES_PARAM => true,
+				)
+			),
+			'Nor IDs with parents, even when each date is asked for.'
+		);
+		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => false ) ), 'Turned off.' );
+		$this->assertFalse( $uses( array( 'posts_per_page' => -1 ) ), 'Every event at once lists each event once.' );
+		$this->assertFalse( $uses( array( 'nopaging' => true ) ), 'Without paging too.' );
+		$this->assertTrue(
+			$uses(
+				array(
+					'posts_per_page'         => -1,
+					Query::OCCURRENCES_PARAM => true,
+				)
+			),
+			'Unless each date is asked for.'
+		);
+		$this->assertTrue(
+			$uses(
+				array(
+					'posts_per_page'         => -1,
+					Query::OCCURRENCES_PARAM => '1',
+				)
+			),
+			"Or '1'."
+		);
+		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => '0' ) ), "'0' turns it off." );
+		$this->assertTrue( $uses( array( Query::OCCURRENCES_PARAM => 'maybe' ) ), 'Anything else leaves it on.' );
+
+		// Every query while a feed is served, not just the feed's own.
+		$this->go_to( get_feed_link() );
+		$this->assertTrue( is_feed() );
+		$this->assertFalse( $uses( array() ), 'A query during a feed request lists each event once.' );
+		$this->go_to( home_url( '/' ) );
+
+		$single = new WP_Query();
+
+		$single->is_singular = true;
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'uses_occurrence_index', array( $single ) ) );
+
+		set_current_screen( 'edit.php' );
+		$this->assertFalse( $uses( array() ), 'The admin lists events once.' );
+		$this->assertTrue( $uses( array( Query::OCCURRENCES_PARAM => true ) ), 'Unless asked to.' );
+		set_current_screen( 'front' );
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => true ) ), 'Not before the index is built.' );
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+	}
+
+	/**
+	 * What a query's occurrences var asks for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::requested_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_requested_occurrences(): void {
+		$instance  = Query::get_instance();
+		$requested = static function ( $value ) use ( $instance ): ?bool {
+			$query = new WP_Query();
+
+			$query->set( Query::OCCURRENCES_PARAM, $value );
+
+			return Utility::invoke_hidden_method( $instance, 'requested_occurrences', array( $query ) );
+		};
+
+		$this->assertTrue( $requested( true ) );
+		$this->assertTrue( $requested( '1' ) );
+		$this->assertFalse( $requested( 0 ) );
+		$this->assertNull( $requested( '' ), 'Unset.' );
+		$this->assertNull( $requested( 'maybe' ), 'Not a boolean.' );
+		$this->assertNull( $requested( array( true ) ), 'Not a scalar.' );
+	}
+
+	/**
+	 * A published weekly event that started some days ago, indexed.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $days_ago Days since its first date.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function running_event( int $days_ago ): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$start   = new \DateTimeImmutable(
+			sprintf( 'today -%d days', $days_ago ),
+			new \DateTimeZone( 'America/New_York' )
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A one-row list finds a running series through the index and orders by its next or latest date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_sql
+	 * @covers ::lists_once_by_index
+	 * @covers ::filter_by_index
+	 *
+	 * @return void
+	 */
+	public function test_one_row_lists_read_the_index(): void {
+		$older = $this->running_event( 20 );
+		$newer = $this->running_event( 3 );
+		$list  = static function ( string $type ) use ( $older, $newer ): array {
+			return ( new WP_Query(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM => $type,
+					'fields'                 => 'ids',
+					'orderby'                => 'datetime',
+					'order'                  => 'upcoming' === $type ? 'ASC' : 'DESC',
+					'post__in'               => array( $older, $newer ),
+				)
+			) )->posts;
+		};
+
+		// The newer series' next date is 4 days out; the older one's, 1 day out.
+		$this->assertSame( array( $older, $newer ), $list( 'upcoming' ), 'Both upcoming, soonest next first.' );
+		// The newer series' latest past date is 3 days ago; the older one's, 6 days ago.
+		$this->assertSame( array( $newer, $older ), $list( 'past' ), 'Both are past too, latest past date first.' );
+	}
+
+	/**
+	 * A list type other than upcoming or past adds no date condition, with or without the index.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_sql
+	 *
+	 * @return void
+	 */
+	public function test_unsupported_list_type_adds_no_date_condition(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$pieces = array(
+			'join'    => '',
+			'where'   => ' AND 1=1',
+			'orderby' => '',
+			'fields'  => 'wp_posts.ID',
+			'groupby' => '',
+		);
+		$query  = new WP_Query();
+
+		// A query for IDs lists each event once, so the index would filter it.
+		$query->set( 'fields', 'ids' );
+
+		$result = Query::get_instance()->adjust_event_sql( $pieces, 'invalid', 'DESC', 'datetime', true, $query );
+
+		$this->assertSame( ' AND 1=1', $result['where'] );
+	}
+
+	/**
+	 * Asking for each date lists a repeating event once per date even without a date filter.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_explicit_occurrences_without_a_date_filter(): void {
+		$series = $this->running_event( 14 );
+		$list   = static fn( bool $per_date ): array => ( new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $series ),
+				'posts_per_page'         => -1,
+				Query::OCCURRENCES_PARAM => $per_date,
+			)
+		) )->posts;
+
+		$dates = array_map(
+			static fn( \WP_Post $post ): string => (string) $post->gatherpress_occurrence_recurrence_id,
+			$list( true )
+		);
+
+		$this->assertGreaterThan( 50, count( $dates ), 'A row per date, past and ahead.' );
+		$this->assertSame( count( $dates ), count( array_unique( $dates ) ), 'Each date once.' );
+		$this->assertCount( 1, $list( false ), 'Once per event when turned off.' );
+
+		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$this->assertCount(
+			1,
+			( new WP_Query(
+				array(
+					'post_type'              => 'page',
+					'post__in'               => array( $page ),
+					Query::OCCURRENCES_PARAM => true,
+				)
+			) )->posts,
+			'Other post types are left alone.'
+		);
+	}
+
+	/**
+	 * A per-date list breaks ties on the event and key, and a grouped one groups by the whole key.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_join_occurrence_index_tiebreak_and_grouping(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$index  = Occurrence_Index::table();
+		$events = Event::table();
+		$clause = array(
+			'join'    => " LEFT JOIN {$events} ON 1=1",
+			'where'   => '',
+			'fields'  => 'wp_posts.*',
+			'groupby' => 'wp_posts.ID',
+			'orderby' => "{$events}.datetime_start_gmt ASC",
+		);
+		$pieces = Query::get_instance()->join_occurrence_index( $clause, new WP_Query() );
+
+		$this->assertSame( " LEFT JOIN {$index} AS {$events} ON 1=1", $pieces['join'], 'The index takes the name.' );
+		$this->assertSame(
+			"{$events}.datetime_start_gmt ASC, {$events}.post_id ASC, {$events}.recurrence_id ASC,"
+				. " {$events}.datetime_start_gmt ASC",
+			$pieces['orderby']
+		);
+		$this->assertSame(
+			"wp_posts.ID, {$events}.post_id, {$events}.recurrence_id, {$events}.datetime_start_gmt",
+			$pieces['groupby']
+		);
+
+		$clause['orderby'] = "{$events}.datetime_start_gmt DESC, wp_posts.ID ASC";
+		$pieces            = Query::get_instance()->join_occurrence_index( $clause, new WP_Query() );
+
+		$this->assertSame(
+			"{$events}.datetime_start_gmt DESC, wp_posts.ID ASC, {$events}.post_id DESC, {$events}.recurrence_id DESC,"
+				. " {$events}.datetime_start_gmt DESC",
+			$pieces['orderby'],
+			'The tiebreak follows the first order.'
+		);
+
+		$clause['join'] = " INNER JOIN {$events} AS e ON 1=1";
+
+		$this->assertSame(
+			$clause,
+			Query::get_instance()->join_occurrence_index( $clause, new WP_Query() ),
+			'An events table joined under another name is left alone.'
+		);
+	}
+
+	/**
+	 * A condition a plugin adds on the events table after the index is joined reads each date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_late_events_table_sql_reads_each_date(): void {
+		$post_id = $this->weekly_event();
+		$events  = Event::table();
+		$late    = static function ( array $pieces ) use ( $events ): array {
+			$pieces['where'] .= " AND {$events}.recurrence_id <> ''";
+
+			return $pieces;
+		};
+
+		add_filter( 'posts_clauses', $late, 20 );
+		$query = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				'posts_per_page'         => 3,
+				'post__in'               => array( $post_id ),
+			)
+		);
+		remove_filter( 'posts_clauses', $late, 20 );
+
+		$this->assertSame( array( $post_id, $post_id, $post_id ), wp_list_pluck( $query->posts, 'ID' ) );
+	}
+
+	/**
+	 * A list of every event at once lists each event once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uses_occurrence_index
+	 *
+	 * @return void
+	 */
+	public function test_unpaged_list_lists_each_event_once(): void {
+		$post_id = $this->weekly_event();
+		$list    = static fn( array $paging ): array => ( new WP_Query(
+			array_merge(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM => 'upcoming',
+					'post__in'               => array( $post_id ),
+				),
+				$paging
+			)
+		) )->posts;
+
+		$this->assertCount( 1, $list( array( 'posts_per_page' => -1 ) ) );
+		$this->assertCount( 1, $list( array( 'nopaging' => true ) ) );
+		$this->assertCount( 2, $list( array( 'posts_per_page' => 2 ) ), 'A page of dates.' );
+	}
+
+	/**
+	 * The admin month filter and a date window find a series by any of its dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_month_sql
+	 * @covers ::adjust_event_date_window_sql
+	 *
+	 * @return void
+	 */
+	public function test_month_and_window_find_a_series_by_any_date(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+		$window  = new WP_Query(
+			array(
+				'post_type'      => Event::POST_TYPE,
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'date_query'     => array(
+					array(
+						'year'     => (int) $later->format( 'Y' ),
+						'monthnum' => (int) $later->format( 'n' ),
+					),
+				),
+			)
+		);
+
+		$this->assertContains( $post_id, $window->posts, 'A window after the first date.' );
+
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$month = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'gatherpress_event_date' => $later->format( 'Ym' ),
+				'fields'                 => 'ids',
+				'posts_per_page'         => -1,
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		$this->assertSame( array( $post_id ), $month->posts, 'A month after the first date.' );
 	}
 }

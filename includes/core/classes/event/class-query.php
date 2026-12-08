@@ -20,6 +20,7 @@ use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Utility;
 use GatherPress\Core\Venue\Setup;
 use GatherPress\Core\Venue;
 use WP_Post;
@@ -71,6 +72,19 @@ final class Query {
 	const EVENT_DATE_WINDOW_PARAM = 'gatherpress_event_date_window';
 
 	/**
+	 * Query var that turns the date index on or off for one query.
+	 *
+	 * True lists a repeating event once per date, false once per event, and
+	 * `1`, `'1'`, `0` or `'0'` do the same. Left unset, front-end lists use
+	 * the index, and the admin, REST, feeds and single pages don't. A query
+	 * for IDs never does, since duplicate IDs carry no dates.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const OCCURRENCES_PARAM = 'gatherpress_occurrences';
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -95,6 +109,8 @@ final class Query {
 		// Priority 9 to run before the upcoming/past adjustments at priority 10.
 		add_filter( 'posts_clauses', array( $this, 'adjust_admin_event_sorting' ), 9, 2 );
 		add_filter( 'posts_clauses', array( $this, 'adjust_event_date_window_sql' ), 10, 2 );
+		// Priority 11: after the event SQL at 10, so every events-table reference it added moves to the index.
+		add_filter( 'posts_clauses', array( $this, 'join_occurrence_index' ), 11, 2 );
 
 		// Filter adjacent post queries to join and sort by event datetime.
 		add_filter( 'get_previous_post_join', array( $this, 'get_adjacent_post_join' ), 10, 5 );
@@ -153,7 +169,7 @@ final class Query {
 	 * a WordPress query object.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Takes an args array instead of positional parameters.
+	 * @since 0.37.0 Takes an args array instead of positional parameters.
 	 *
 	 * @param array<string, mixed> $args {
 	 *     Event query arguments.
@@ -164,6 +180,11 @@ final class Query {
 	 *     @type string[] $venues          Venue slugs for additional filtering.
 	 *     @type bool     $has_password    Optional. False to leave out password-protected
 	 *                                     events, true to get only them. Default both.
+	 *     @type array[]  $tax_query       Optional. `WP_Query` tax_query clauses for any other
+	 *                                     taxonomy, for example one that a companion plugin
+	 *                                     registers. An event must match every clause, and the
+	 *                                     topics and venues too. Members that are not arrays
+	 *                                     are left out.
 	 * }
 	 *
 	 * @return WP_Query A WordPress query object containing the list of events.
@@ -215,6 +236,16 @@ final class Query {
 			);
 		} elseif ( ! empty( $venues ) ) {
 			$tax_query[] = $this->build_venue_tax_query( $venues );
+		}
+
+		if ( isset( $args['tax_query'] ) && is_array( $args['tax_query'] ) ) {
+			// The clauses sit next to the topic and venue clauses, and WP_Query
+			// joins top-level clauses with AND.
+			foreach ( $args['tax_query'] as $clause ) {
+				if ( is_array( $clause ) ) {
+					$tax_query[] = $clause;
+				}
+			}
 		}
 
 		$query_args['tax_query'] = $tax_query; //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
@@ -351,7 +382,7 @@ final class Query {
 			 * the list rather than replacing it. Check `$query` to act on only
 			 * some lists.
 			 *
-			 * @since TBD
+			 * @since 0.37.0
 			 *
 			 * @param array<string, mixed> $query_vars The query's vars, as `WP_Query` reads them.
 			 * @param string               $type       The list type: `upcoming` or `past`.
@@ -417,7 +448,8 @@ final class Query {
 			'upcoming',
 			$query->get( 'order' ),
 			$query->get( 'orderby' ),
-			$inclusive
+			$inclusive,
+			$query
 		);
 	}
 
@@ -445,7 +477,8 @@ final class Query {
 			'past',
 			$query->get( 'order' ),
 			$query->get( 'orderby' ),
-			$inclusive
+			$inclusive,
+			$query
 		);
 	}
 
@@ -509,14 +542,16 @@ final class Query {
 			$gatherpress_events_query,
 			$wp_query->get( 'order' ),
 			$wp_query->get( 'orderby' ),
-			$inclusive
+			$inclusive,
+			$wp_query
 		);
 
 		$gatherpress_event_month = $wp_query->get( self::EVENT_DATE_QUERY_PARAM );
 
 		return $this->adjust_event_month_sql(
 			$query_pieces,
-			is_scalar( $gatherpress_event_month ) ? (string) $gatherpress_event_month : ''
+			is_scalar( $gatherpress_event_month ) ? (string) $gatherpress_event_month : '',
+			$wp_query
 		);
 	}
 
@@ -538,20 +573,20 @@ final class Query {
 	 * table have no dates to overlap with and drop out of every month.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads a one-row-per-event list's dates from the date index.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param string                $month        Month to filter by, as `YYYYMM`.
+	 * @param WP_Query|null         $query        The query, which decides whether dates are read from the
+	 *                                            date index. Since TBD.
 	 *
 	 * @return array<string, string> The query pieces, with the month condition appended when $month is valid.
 	 */
-	protected function adjust_event_month_sql( array $query_pieces, string $month ): array {
-		global $wpdb;
-
+	protected function adjust_event_month_sql( array $query_pieces, string $month, ?WP_Query $query = null ): array {
 		if ( 1 !== preg_match( '/^(\d{4})(0[1-9]|1[0-2])$/', $month, $matches ) ) {
 			return $query_pieces;
 		}
 
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
 		$year  = (int) $matches[1];
 		$month = (int) $matches[2];
 
@@ -560,14 +595,11 @@ final class Query {
 		$opens  = sprintf( '%04d-%02d-01 00:00:00', $year, $month );
 		$closes = gmdate( 'Y-m-t 23:59:59', (int) gmmktime( 0, 0, 0, $month, 1, $year ) );
 
-		$query_pieces['where'] .= $wpdb->prepare(
-			' AND %i.%i <= %s AND %i.%i >= %s',
-			$table,
+		$query_pieces['where'] .= Date_Query::overlap_sql(
 			'datetime_start',
+			$opens,
 			$closes,
-			$table,
-			'datetime_end',
-			$opens
+			$this->lists_once_by_index( $query )
 		);
 
 		return $query_pieces;
@@ -585,6 +617,7 @@ final class Query {
 	 * @see https://developer.wordpress.org/reference/hooks/posts_where/
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Filters a list of each event once by its dates in the date index.
 	 *
 	 * @param array<string, string> $pieces    An array of query pieces, including join, where, orderby,
 	 *                                         and more.
@@ -596,6 +629,8 @@ final class Query {
 	 *                                         (Default: ['datetime']).
 	 * @param bool                  $inclusive Whether to include currently running events in the query
 	 *                                         (Default: true).
+	 * @param WP_Query|null         $query     The query, which decides whether a repeating event is read from
+	 *                                         the date index. Since TBD.
 	 *
 	 * @return array<string, string> An array containing adjusted SQL clauses for the Event query.
 	 */
@@ -604,7 +639,8 @@ final class Query {
 		string $type = 'all',
 		string $order = 'DESC',
 		$order_by = array( 'datetime' ),
-		bool $inclusive = true
+		bool $inclusive = true,
+		?WP_Query $query = null
 	): array {
 		global $wpdb;
 
@@ -619,14 +655,9 @@ final class Query {
 		);
 		$pieces   = array_merge( $defaults, $pieces );
 
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 
-		/**
-		 * Escaped events table name.
-		 *
-		 * @var string $events_table esc_sql() only returns an array when it is handed one.
-		 */
-		$events_table = esc_sql( $table );
+		$events_table = self::events_table();
 
 		/**
 		 * Escaped posts table name.
@@ -676,6 +707,11 @@ final class Query {
 		$current = gmdate( Event::DATETIME_FORMAT, time() );
 		$column  = $this->get_datetime_comparison_column( $type, $inclusive );
 
+		// Only upcoming and past have a date condition; any other type adds none, as below.
+		if ( in_array( $type, array( 'upcoming', 'past' ), true ) && $this->lists_once_by_index( $query ) ) {
+			return $this->filter_by_index( $pieces, $type, $column, $current, $order );
+		}
+
 		// Append a date-based condition to the WHERE clause, filtering as
 		// either upcoming or past. Events with no row in the events table
 		// (no date set yet) are excluded from both buckets — they only
@@ -687,6 +723,215 @@ final class Query {
 		}
 
 		return $pieces;
+	}
+
+	/**
+	 * List a repeating event once per date by joining the date index instead of the events table.
+	 *
+	 * The index is joined under the events table's name and has its
+	 * columns, so every condition and order on the events table, including
+	 * one a plugin adds later, applies to each date. Each row also selects
+	 * its date, which `Current_Occurrence` reads in the loop. A grouped
+	 * query, such as one filtering by several terms, is grouped by date too,
+	 * so the dates aren't folded back into one row.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $pieces The query's SQL clauses.
+	 * @param WP_Query              $query  The query.
+	 *
+	 * @return array<string, string> The clauses, joined on the index when the query uses it.
+	 */
+	public function join_occurrence_index( array $pieces, WP_Query $query ): array {
+		$events = self::events_table();
+		$joined = str_contains( (string) ( $pieces['join'] ?? '' ), $events );
+
+		// Asking for each date lists them even without a date filter, which is what joins the events table.
+		$asked = ! $joined
+			&& true === $this->requested_occurrences( $query )
+			&& $this->queries_event_post_types_only( $query );
+		$uses  = ( $joined || $asked ) && $this->uses_occurrence_index( $query );
+
+		if ( ! $uses ) {
+			return $pieces;
+		}
+
+		$pieces = $this->ensure_events_join( $pieces );
+
+		$join = preg_replace(
+			'/JOIN\s+`?' . preg_quote( $events, '/' ) . '`?\s+ON/',
+			'JOIN ' . Occurrence_Index::table() . ' AS ' . $events . ' ON',
+			(string) $pieces['join'],
+			1,
+			$aliased
+		);
+
+		// An events table joined some other way can't be swapped for the index.
+		if ( 1 !== $aliased ) {
+			return $pieces;
+		}
+
+		$pieces['join'] = (string) $join;
+		$columns        = array();
+
+		foreach ( Current_Occurrence::FIELDS as $field ) {
+			$columns[] = sprintf( '%1$s.%2$s AS %3$s%2$s', $events, $field, Current_Occurrence::PROPERTY_PREFIX );
+		}
+
+		$pieces['fields'] = (string) ( $pieces['fields'] ?? '' ) . ', ' . implode( ', ', $columns );
+		$groupby          = (string) ( $pieces['groupby'] ?? '' );
+
+		if ( '' !== trim( $groupby ) ) {
+			$pieces['groupby'] = $groupby
+				. sprintf( ', %1$s.post_id, %1$s.recurrence_id, %1$s.datetime_start_gmt', $events );
+		}
+
+		$orderby = (string) ( $pieces['orderby'] ?? '' );
+
+		// Showtimes and series often share a start, and every date of a series shares its publish date, so the
+		// tiebreak is a row's whole key, which keeps pages from repeating or skipping rows. It follows the first
+		// order's direction, so the start key's order can serve the whole ORDER BY.
+		if ( '' !== trim( $orderby ) ) {
+			$direction         = 1 === preg_match( '/\sDESC\b/i', explode( ',', $orderby )[0] ) ? 'DESC' : 'ASC';
+			$pieces['orderby'] = $orderby . sprintf(
+				', %1$s.post_id %2$s, %1$s.recurrence_id %2$s, %1$s.datetime_start_gmt %2$s',
+				$events,
+				$direction
+			);
+		}
+
+		return $pieces;
+	}
+
+	/**
+	 * Whether a query lists each event once while the date index can say which have upcoming or past dates.
+	 *
+	 * Such a query keeps the events table's one row per event, but the
+	 * events table holds only a series' first date, so the index decides.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query|null $query The query, if known.
+	 *
+	 * @return bool True to filter and order by the index.
+	 */
+	protected function lists_once_by_index( ?WP_Query $query ): bool {
+		return $query instanceof WP_Query
+			&& Occurrence_Index::get_instance()->is_ready()
+			&& ! $this->uses_occurrence_index( $query );
+	}
+
+	/**
+	 * Filter a one-row-per-event query to events with an upcoming or past date, ordered by that date.
+	 *
+	 * An event is upcoming while any of its dates is, and past once any of
+	 * them is, so a running series is in both lists. Upcoming orders by each
+	 * event's next date and past by its latest one.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $pieces  The query's SQL clauses.
+	 * @param string                $type    `upcoming` or `past`.
+	 * @param string                $column  The index column to compare.
+	 * @param string                $current Now, in GMT.
+	 * @param string                $order   `ASC` or `DESC`.
+	 *
+	 * @return array<string, string> The clauses.
+	 */
+	protected function filter_by_index(
+		array $pieces,
+		string $type,
+		string $column,
+		string $current,
+		string $order
+	): array {
+		global $wpdb;
+
+		$alias     = Occurrence_Index::ALIAS;
+		$aggregate = 'upcoming' === $type ? 'MIN' : 'MAX';
+		$matching  = $wpdb->prepare(
+			'FROM %i AS %i WHERE %i.post_id = %i.ID',
+			Occurrence_Index::table(),
+			$alias,
+			$alias,
+			$wpdb->posts
+		) . ( 'upcoming' === $type
+			? $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current )
+			: $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ) );
+
+		$pieces['where'] .= ' AND EXISTS ( SELECT 1 ' . $matching . ' )';
+
+		if ( str_starts_with( $pieces['orderby'], self::events_table() . '.datetime_start_gmt' ) ) {
+			$pieces['orderby'] = sprintf(
+				'( SELECT %1$s( %2$s.datetime_start_gmt ) %3$s ) %4$s',
+				$aggregate,
+				$alias,
+				$matching,
+				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC'
+			);
+		}
+
+		return $pieces;
+	}
+
+	/**
+	 * Whether a query lists repeating events once per date.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query.
+	 *
+	 * @return bool True to join the date index.
+	 */
+	protected function uses_occurrence_index( WP_Query $query ): bool {
+		$requested = $this->requested_occurrences( $query );
+		$possible  = ! in_array( $query->get( 'fields' ), array( 'ids', 'id=>parent' ), true )
+			&& Occurrence_Index::get_instance()->is_ready();
+
+		if ( ! $possible || null !== $requested ) {
+			return $possible && true === $requested;
+		}
+
+		// Every event at once, a row per date, could hold every date of every series in memory.
+		$unpaged = $query->get( 'nopaging' ) || -1 === (int) $query->get( 'posts_per_page' );
+
+		// Lists people browse use the index; editing, the API, feeds and an event's own page don't.
+		return ! $unpaged && Utility::is_page_request() && ! $query->is_singular();
+	}
+
+	/**
+	 * Whether a query asks for each date, each event, or leaves it to the request.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query.
+	 *
+	 * @return bool|null True for each date, false for each event, null when it doesn't say.
+	 */
+	private function requested_occurrences( WP_Query $query ): ?bool {
+		$requested = $query->get( self::OCCURRENCES_PARAM );
+
+		return is_scalar( $requested ) && '' !== $requested
+			? filter_var( $requested, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE )
+			: null;
+	}
+
+	/**
+	 * The events table's name, escaped.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The name.
+	 */
+	private static function events_table(): string {
+		/**
+		 * Escaped events table name.
+		 *
+		 * @var string $events esc_sql() only returns an array when it is handed one.
+		 */
+		$events = esc_sql( Event::table() );
+
+		return $events;
 	}
 
 	/**
@@ -705,12 +950,7 @@ final class Query {
 	private function ensure_events_join( array $pieces ): array {
 		global $wpdb;
 
-		/**
-		 * Escaped events table name.
-		 *
-		 * @var string $events_table esc_sql() only returns an array when it is handed one.
-		 */
-		$events_table = esc_sql( sprintf( Event::TABLE_FORMAT, $wpdb->prefix ) );
+		$events_table = self::events_table();
 
 		/**
 		 * Escaped posts table name.
@@ -736,7 +976,7 @@ final class Query {
 	 * already has is intersected rather than replaced, so the filter only
 	 * narrows it, and a filter that matches nothing returns no posts.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param WP_Query $query The query being prepared.
 	 *
@@ -847,6 +1087,7 @@ final class Query {
 	 * local pair according to the column the window was resolved for.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads a one-row-per-event list's dates from the date index.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param WP_Query              $query        The WP_Query instance (passed by reference).
@@ -854,36 +1095,19 @@ final class Query {
 	 * @return array<string, string> The query pieces, narrowed when the query carries a window.
 	 */
 	public function adjust_event_date_window_sql( array $query_pieces, WP_Query $query ): array {
-		global $wpdb;
-
 		$window = $query->get( self::EVENT_DATE_WINDOW_PARAM );
 
 		if ( empty( $window ) || ! is_array( $window ) || empty( $window['column'] ) ) {
 			return $query_pieces;
 		}
 
-		$query_pieces = $this->ensure_events_join( $query_pieces );
-		$table        = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
-		$start_column = (string) $window['column'];
-		$end_column   = str_replace( 'datetime_start', 'datetime_end', $start_column );
-
-		if ( ! empty( $window['end'] ) ) {
-			$query_pieces['where'] .= $wpdb->prepare(
-				' AND %i.%i <= %s',
-				$table,
-				$start_column,
-				$window['end']
-			);
-		}
-
-		if ( ! empty( $window['start'] ) ) {
-			$query_pieces['where'] .= $wpdb->prepare(
-				' AND %i.%i >= %s',
-				$table,
-				$end_column,
-				$window['start']
-			);
-		}
+		$query_pieces           = $this->ensure_events_join( $query_pieces );
+		$query_pieces['where'] .= Date_Query::overlap_sql(
+			(string) $window['column'],
+			(string) ( $window['start'] ?? '' ),
+			(string) ( $window['end'] ?? '' ),
+			$this->lists_once_by_index( $query )
+		);
 
 		return $query_pieces;
 	}
@@ -923,7 +1147,7 @@ final class Query {
 	 * arrive here. Non-scalar members are dropped rather than cast, because
 	 * `strval()` on an array raises a warning and on an object throws.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param mixed $slugs Candidate slug list.
 	 *
@@ -975,7 +1199,7 @@ final class Query {
 	 * event queries use the same upcoming and past rules, status checks and
 	 * filters as any other event list.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param string $taxonomy Shadow taxonomy to read term slugs from.
 	 * @param bool   $upcoming Whether to match upcoming events rather than past ones.
@@ -1011,7 +1235,7 @@ final class Query {
 	/**
 	 * Whether a shadow term sits on at least one upcoming or past event.
 	 *
-	 * @since TBD
+	 * @since 0.37.0
 	 *
 	 * @param string   $taxonomy         Shadow taxonomy.
 	 * @param string   $slug             Shadow term slug.
@@ -1085,7 +1309,7 @@ final class Query {
 		}
 
 		global $wpdb;
-		$table = sprintf( Event::TABLE_FORMAT, $wpdb->prefix );
+		$table = Event::table();
 
 		return $join . $wpdb->prepare( ' INNER JOIN %i AS gpe ON p.ID = gpe.post_id', $table );
 	}
