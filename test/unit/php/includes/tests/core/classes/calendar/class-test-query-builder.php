@@ -328,6 +328,8 @@ class Test_Query_Builder extends Base {
 		);
 		$this->assertTrue( $vars[ Event\Query::OCCURRENCES_PARAM ], 'The query joins the date index.' );
 		$this->assertTrue( $vars['no_found_rows'], 'Failed to assert the query counts no rows.' );
+		$this->assertFalse( $vars['cache_results'], 'Rows of an ID and a date are not cached as posts.' );
+		$this->assertSame( 'Zyxcalendarids', get_post( $post_id )->post_title, 'The whole post is loaded once.' );
 
 		$query['search'] = 'Zyxcalendarnothing';
 
@@ -339,11 +341,12 @@ class Test_Query_Builder extends Base {
 	}
 
 	/**
-	 * A repeating event comes back once per date in the calendar's range.
+	 * A repeating event comes back once per date in the calendar's range, and its ID once.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::get_entries
+	 * @covers ::get_post_ids
 	 *
 	 * @return void
 	 */
@@ -390,8 +393,57 @@ class Test_Query_Builder extends Base {
 			$expect[] = $day->format( 'Y-m-d' );
 		}
 
-		sort( $days );
+		$this->assertSame( $expect, $days, 'A daily event fills the range, one row per day, earliest first.' );
 
-		$this->assertSame( $expect, $days, 'A daily event fills the range, one row per day.' );
+		$ids = ( new Query_Builder( $block, $range ) )->get_post_ids();
+
+		$this->assertCount( 1, array_keys( $ids, $post_id, true ), 'Its ID once.' );
+	}
+
+	/**
+	 * Calendar entries select only an ID and a date, ordered by date when the index is joined.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::select_entries
+	 *
+	 * @return void
+	 */
+	public function test_select_entries(): void {
+		global $wpdb;
+
+		$events   = Event::table();
+		$builder  = new Query_Builder(
+			$this->get_block( array( 'postType' => Event::POST_TYPE ) ),
+			Date_Range::from_attributes( array( 'selectedDate' => '2026-10-15' ) )
+		);
+		$pieces   = array(
+			'fields'  => "{$wpdb->posts}.*, {$events}.datetime_start AS gatherpress_occurrence_datetime_start",
+			'join'    => ' LEFT JOIN ' . Occurrence_Index::table() . " AS {$events} ON 1=1",
+			'orderby' => "{$wpdb->posts}.post_date DESC",
+		);
+		$calendar = new WP_Query();
+
+		$calendar->set( Query_Builder::CALENDAR_QUERY_PARAM, true );
+
+		$result = $builder->select_entries( $pieces, $calendar );
+
+		$this->assertSame(
+			"{$wpdb->posts}.ID, {$events}.datetime_start AS gatherpress_occurrence_datetime_start",
+			$result['fields']
+		);
+		$this->assertSame(
+			"{$events}.datetime_start_gmt ASC, {$events}.post_id ASC, {$events}.recurrence_id ASC",
+			$result['orderby']
+		);
+
+		$plain = $builder->select_entries( array_merge( $pieces, array( 'join' => '' ) ), $calendar );
+
+		$this->assertSame( $pieces['orderby'], $plain['orderby'], 'Without the index, the order stays.' );
+		$this->assertSame(
+			$pieces,
+			$builder->select_entries( $pieces, new WP_Query() ),
+			'Another query is left alone.'
+		);
 	}
 }

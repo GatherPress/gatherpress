@@ -15,7 +15,6 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
-use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rules;
@@ -269,7 +268,7 @@ final class Occurrence_Link {
 			: ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
 
 		if ( null !== $occurrence ) {
-			Current_Occurrence::get_instance()->set( $post_id, Date_Pages::fields( $occurrence ) );
+			Current_Occurrence::get_instance()->set( $post_id, Current_Occurrence::from_occurrence( $occurrence ) );
 		}
 
 		return null !== $occurrence;

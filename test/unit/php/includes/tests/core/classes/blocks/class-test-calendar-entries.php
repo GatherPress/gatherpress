@@ -527,6 +527,87 @@ class Test_Calendar_Entries extends Base {
 	}
 
 	/**
+	 * A day cell hides the repeat sentence, unless the block sets it; the modal keeps it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hide_entry_repeat
+	 * @covers ::add_entry_filters
+	 * @covers ::remove_entry_filters
+	 *
+	 * @return void
+	 */
+	public function test_cell_hides_the_repeat_sentence(): void {
+		$instance = Calendar_Entries::get_instance();
+		$event_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $event_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		// The Event Date block reads its event from the global post, as on a page with a calendar.
+		$GLOBALS['post'] = get_post( $event_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$entry  = array(
+			array(
+				'id'         => $event_id,
+				'occurrence' => array(
+					'recurrence_id'      => '20990105T190000',
+					'datetime_start'     => '2099-01-05 19:00:00',
+					'datetime_start_gmt' => '2099-01-05 19:00:00',
+					'datetime_end'       => '2099-01-05 20:00:00',
+					'datetime_end_gmt'   => '2099-01-05 20:00:00',
+					'timezone'           => 'UTC',
+				),
+			),
+		);
+		$repeat = 'gatherpress-event-date__repeat';
+		$modal  = '<!-- wp:gatherpress/modal --><div class="wp-block-gatherpress-modal">'
+			. '<!-- wp:gatherpress/modal-content --><div class="wp-block-gatherpress-modal-content">'
+			. '<!-- wp:gatherpress/event-date /-->'
+			. '</div><!-- /wp:gatherpress/modal-content --></div><!-- /wp:gatherpress/modal -->';
+
+		$this->assertStringNotContainsString(
+			$repeat,
+			$this->render_entries( '<!-- wp:gatherpress/event-date /-->', $entry ),
+			'A cell.'
+		);
+		$this->assertStringContainsString(
+			$repeat,
+			$this->render_entries( '<!-- wp:gatherpress/event-date {"showRepeat":true} /-->', $entry ),
+			'A cell that sets it.'
+		);
+		$this->assertStringContainsString( $repeat, $this->render_entries( $modal, $entry ), 'The modal.' );
+		$this->assertFalse( has_filter( 'render_block_data', array( $instance, 'hide_entry_repeat' ) ) );
+
+		$other = array(
+			'blockName' => 'core/paragraph',
+			'attrs'     => array(),
+		);
+
+		$this->assertSame( $other, $instance->hide_entry_repeat( $other ), 'Other blocks.' );
+	}
+
+	/**
 	 * A callback that throws while an entry renders leaves no filters and no entry state behind.
 	 *
 	 * @covers ::render_entry_template
@@ -844,28 +925,67 @@ class Test_Calendar_Entries extends Base {
 		);
 		$occurrence = Current_Occurrence::get_instance();
 
-		$occurrence->set( $post_id, $outer );
-		$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+		$previous = $occurrence->replace( $post_id, $outer );
 
-		$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its date.' );
-
-		$throw = static function (): void {
-			throw new \RuntimeException( 'The entry failed.' );
-		};
-
-		add_action( 'gatherpress_calendar_entry_render', $throw );
-
+		// Finally: the shared instance keeps its state across tests, so a failed assertion mustn't leave a date.
 		try {
 			$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
-		} catch ( \RuntimeException $failed ) {
-			unset( $failed );
+
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its date.' );
+
+			$throw = static function (): void {
+				throw new \RuntimeException( 'The entry failed.' );
+			};
+
+			add_action( 'gatherpress_calendar_entry_render', $throw );
+
+			try {
+				$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
+			} catch ( \RuntimeException $failed ) {
+				unset( $failed );
+			}
+
+			remove_action( 'gatherpress_calendar_entry_render', $throw );
+
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no date behind.' );
+
+			$inside = 'unset';
+			$saved  = static function ( int $id ) use ( $occurrence, &$inside ): void {
+				$inside = $occurrence->get( $id );
+			};
+
+			// A loop over the event's dates is running too, on another date.
+			$loop = new \WP_Query();
+			$row  = get_post( $post_id );
+
+			foreach ( $inner as $field => $value ) {
+				$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			$loop->post = $row;
+			$occurrence->track_row( $row, $loop );
+
+			add_action( 'gatherpress_calendar_entry_render', $saved );
+			$this->render_entries(
+				'<!-- wp:post-title /-->',
+				array(
+					array(
+						'id'         => $post_id,
+						'occurrence' => null,
+					),
+				)
+			);
+			remove_action( 'gatherpress_calendar_entry_render', $saved );
+
+			$occurrence->untrack( $loop );
+
+			$this->assertNull( $inside, 'An entry without a date shows the saved dates, not the outer date or row.' );
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'Then the outer date is back.' );
+			$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date before.' );
+			$this->assertNull( $occurrence->replace( $post_id, null ) );
+		} finally {
+			$occurrence->replace( $post_id, $previous );
 		}
-
-		remove_action( 'gatherpress_calendar_entry_render', $throw );
-
-		$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no date behind.' );
-		$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date set before.' );
-		$this->assertNull( $occurrence->replace( $post_id, null ) );
 	}
 
 	/**
@@ -888,7 +1008,7 @@ class Test_Calendar_Entries extends Base {
 		$this->assertStringContainsString( esc_attr( '"eventId":"7:20261218T190000"' ), $keyed );
 		$this->assertStringContainsString(
 			esc_attr( '"eventId":7' ),
-			Utility::invoke_hidden_method( $instance, 'build_entry_iapi_directives', array( 7 ) ),
+			Utility::invoke_hidden_method( $instance, 'build_entry_iapi_directives', array( 7, array() ) ),
 			'A one-off event keeps its ID.'
 		);
 	}

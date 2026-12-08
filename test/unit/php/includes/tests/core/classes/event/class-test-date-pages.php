@@ -14,9 +14,11 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP;
+use WP_Query;
 
 /**
  * Class Test_Date_Pages.
@@ -34,6 +36,18 @@ class Test_Date_Pages extends Base {
 	protected ?array $redirected = null;
 
 	/**
+	 * The `Current_Occurrence` dates and `Date_Pages` notice state each test found, put back after it.
+	 *
+	 * @since TBD
+	 *
+	 * @var array{current: mixed, noticed: mixed}
+	 */
+	protected array $found = array(
+		'current' => array(),
+		'noticed' => false,
+	);
+
+	/**
 	 * Capture redirects instead of sending them, and reset the notice and current dates.
 	 *
 	 * @since TBD
@@ -45,8 +59,26 @@ class Test_Date_Pages extends Base {
 
 		$this->redirected = null;
 		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ), 10, 2 );
+		$this->found = array(
+			'current' => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
+			'noticed' => Utility::get_hidden_property( Date_Pages::get_instance(), 'noticed' ),
+		);
 		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'noticed', false );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * Put back the singleton state the test found.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', $this->found['current'] );
+		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'noticed', $this->found['noticed'] );
+
+		parent::tear_down();
 	}
 
 	/**
@@ -166,6 +198,12 @@ class Test_Date_Pages extends Base {
 					'name'     => 'the_content',
 					'priority' => 10,
 					'callback' => array( $instance, 'add_notice' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'wp_robots',
+					'priority' => 10,
+					'callback' => array( $instance, 'robots' ),
 				),
 			),
 			$instance
@@ -386,6 +424,7 @@ class Test_Date_Pages extends Base {
 	 *
 	 * @covers ::link
 	 * @covers ::resolve
+	 * @covers ::add_notice
 	 *
 	 * @return void
 	 */
@@ -404,6 +443,13 @@ class Test_Date_Pages extends Base {
 
 		$this->assertNull( $this->redirected, 'No redirect reveals the time.' );
 		$this->assertEmpty( Current_Occurrence::get_instance()->get( $post_id ), 'No date is shown.' );
+
+		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261208' ) );
+		setup_postdata( get_post( $post_id ) );
+
+		$this->assertSame( '<p>Form</p>', $instance->add_notice( '<p>Form</p>' ), 'No notice tells days apart.' );
+
+		wp_reset_postdata();
 
 		Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => '20261214T190000' ) );
 
@@ -433,7 +479,6 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::resolve
-	 * @covers ::fields
 	 *
 	 * @return void
 	 */
@@ -448,6 +493,44 @@ class Test_Date_Pages extends Base {
 			Current_Occurrence::get_instance()->get( $post_id )['datetime_start'] ?? null
 		);
 		$this->assertSame( '2026-12-18 19:00:00', ( new Event( $post_id ) )->get_datetime()['datetime_start'] );
+	}
+
+	/**
+	 * A loop of the same series on a date page shows each row's date, then the page's again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 *
+	 * @return void
+	 */
+	public function test_loop_on_a_date_page(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->series();
+		$current = Current_Occurrence::get_instance();
+
+		$this->visit( $post_id, '20261218T190000' );
+
+		$loop = new WP_Query(
+			array(
+				'post_type'               => Event::POST_TYPE,
+				'post__in'                => array( $post_id ),
+				'gatherpress_event_query' => 'upcoming',
+				'posts_per_page'          => 3,
+			)
+		);
+		$seen = array();
+
+		while ( $loop->have_posts() ) {
+			$loop->the_post();
+			$seen[] = $current->get( $post_id )['recurrence_id'] ?? null;
+		}
+
+		wp_reset_postdata();
+
+		$this->assertCount( 3, array_unique( array_filter( $seen ) ), 'Each row shows its own date.' );
+		$this->assertSame( '20261218T190000', $current->get( $post_id )['recurrence_id'] ?? null, 'Then the page\'s.' );
 	}
 
 	/**
@@ -650,34 +733,51 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
-	 * An occurrence's fields, local and in UTC.
+	 * A date that has ended is noindex; one still to come, and the series page, are not.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::fields
+	 * @covers ::robots
 	 *
 	 * @return void
 	 */
-	public function test_fields(): void {
-		$zone       = new DateTimeZone( 'America/New_York' );
-		$occurrence = new Occurrence(
-			7,
-			'20261214T190000',
-			new DateTimeImmutable( '2026-12-14 19:00:00', $zone ),
-			new DateTimeImmutable( '2026-12-14 20:30:00', $zone )
+	public function test_robots(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$given    = array( 'max-image-preview' => 'large' );
+
+		$this->visit( $post_id, '20261130T190000' );
+
+		$this->assertSame( $given + array( 'noindex' => true ), $instance->robots( $given ), 'An ended date.' );
+
+		$this->visit( $post_id, '20350101T190000' );
+
+		$this->assertSame( $given, $instance->robots( $given ), 'A date to come.' );
+
+		$this->go_to( get_permalink( $post_id ) );
+
+		$this->assertSame( $given, $instance->robots( $given ), 'The series page.' );
+	}
+
+	/**
+	 * The sitemap lists a repeating event once, at its series page.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_sitemap_lists_the_series(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->series();
+		$urls    = wp_list_pluck(
+			wp_sitemaps_get_server()->registry->get_provider( 'posts' )->get_url_list( 1, Event::POST_TYPE ),
+			'loc'
 		);
 
-		$this->assertSame(
-			array(
-				'recurrence_id'      => '20261214T190000',
-				'datetime_start'     => '2026-12-14 19:00:00',
-				'datetime_start_gmt' => '2026-12-15 00:00:00',
-				'datetime_end'       => '2026-12-14 20:30:00',
-				'datetime_end_gmt'   => '2026-12-15 01:30:00',
-				'timezone'           => 'America/New_York',
-			),
-			Date_Pages::fields( $occurrence )
-		);
+		$this->assertSame( array( get_permalink( $post_id ) ), $urls );
 	}
 
 	/**
@@ -792,6 +892,22 @@ class Test_Date_Pages extends Base {
 		);
 
 		$this->assertSame( '20261214T010000', $next( $east, '2026-12-08' ) );
+
+		// Dhaka skipped 23:00 to 00:00 on June 19, 2009, so that Friday's 23:45 started June 20 at 00:45.
+		$dhaka = $this->event_with(
+			array(
+				$this->rule(
+					'2009-06-12',
+					'FREQ=WEEKLY;BYDAY=FR',
+					array(
+						'times'    => array( '23:45' ),
+						'timezone' => 'Asia/Dhaka',
+					)
+				),
+			)
+		);
+
+		$this->assertSame( '20090620T004500', $next( $dhaka, '2009-06-18' ), 'Moved past midnight.' );
 
 		// Many long dates overlapping a day don't crowd out the one that starts on it.
 		$crowded = $this->event_with(

@@ -31,13 +31,22 @@ jest.mock( '@wordpress/data', () => {
 	} );
 } );
 
+let mockFrozen = false;
+
+jest.mock( '@src/helpers/repeat', () => ( {
+	FROZEN_NOTE_ID: 'frozen-note',
+	useIsStartedSeries: () => mockFrozen,
+} ) );
+
 jest.mock( '@wordpress/components', () => ( {
-	ToggleControl: ( { label, checked, onChange } ) => (
+	ToggleControl: ( { label, checked, disabled, onChange, 'aria-describedby': describedBy } ) => (
 		<div>
 			<input
 				id="mock-all-day"
 				type="checkbox"
 				checked={ checked }
+				disabled={ disabled }
+				aria-describedby={ describedBy }
 				onChange={ ( e ) => onChange( e.target.checked ) }
 			/>
 			<label htmlFor="mock-all-day">{ label }</label>
@@ -78,6 +87,7 @@ describe( 'AllDay component', () => {
 
 	beforeEach( () => {
 		jest.clearAllMocks();
+		mockFrozen = false;
 		useDispatch.mockImplementation( ( store ) =>
 			'core/editor' === store
 				? {
@@ -98,6 +108,16 @@ describe( 'AllDay component', () => {
 
 		expect( screen.getByLabelText( 'All day' ) ).not.toBeChecked();
 		expect( mockEditPost ).not.toHaveBeenCalled();
+	} );
+
+	it( 'is locked, saying why, once the series has started', () => {
+		mockFrozen = true;
+		mockEditor( undefined, '2026-12-01 18:00:00', '2026-12-01 20:00:00' );
+
+		render( <AllDay /> );
+
+		expect( screen.getByLabelText( 'All day' ) ).toBeDisabled();
+		expect( screen.getByLabelText( 'All day' ) ).toHaveAttribute( 'aria-describedby', 'frozen-note' );
 	} );
 
 	it( 'is on when the meta marks the event all-day', () => {

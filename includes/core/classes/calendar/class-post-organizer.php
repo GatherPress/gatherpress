@@ -142,6 +142,7 @@ final class Post_Organizer {
 	 * Gets the visible spans of posts.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes entries carrying one date of a repeating event, as well as post IDs.
 	 *
 	 * @param array<int, int|array{post_id: int, occurrence: array<string, string>|null}> $entries Post IDs, or
 	 *                                                                                         entries with a date.

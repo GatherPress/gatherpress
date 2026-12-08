@@ -990,7 +990,9 @@ class Test_OSM extends Base {
 			static function ( int $errno, string $errstr ): bool {
 				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Test-only handler; the exception is caught immediately by decode_tile().
 				throw new ErrorException( $errstr, 0, $errno );
-			}
+			},
+			// Only GD's warning, not a deprecation such as PHP 8.5's for `setAccessible()` in the test helper.
+			E_WARNING
 		);
 
 		try {

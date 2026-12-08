@@ -62,6 +62,38 @@ export function selectRepeatPattern( select, contextPostType, contextQueryId, po
 }
 
 /**
+ * Whether an Event Date shows how its event repeats when its block doesn't say.
+ *
+ * Off in a calendar's day cell, where every cell would repeat it, and on in
+ * the entry's modal and everywhere else, as the server renders it.
+ *
+ * @since TBD
+ *
+ * @param {Function} select   WordPress data select function.
+ * @param {string}   clientId The block's client ID.
+ *
+ * @return {boolean} The default.
+ */
+export function showsRepeatByDefault( select, clientId ) {
+	const { getBlockParents, getBlockName } = select( 'core/block-editor' );
+
+	// Nearest first: the closest modal or calendar entries decides.
+	for ( const parentId of getBlockParents( clientId, true ) ) {
+		const name = getBlockName( parentId );
+
+		if ( 'gatherpress/modal' === name || 'gatherpress/modal-content' === name ) {
+			return true;
+		}
+
+		if ( 'gatherpress/calendar-entries' === name ) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/**
  * Resolves the event datetime data for the event-date block editor.
  *
  * Extracted from the useSelect callback in edit.js so the routing logic can be

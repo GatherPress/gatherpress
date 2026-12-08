@@ -30,6 +30,7 @@ use WP_Post;
  *   day's date when only the time moved, or to the next date, with a notice
  *   saying the bookmarked date is no longer on the schedule.
  * - A malformed key, or one outside the series' dates, is a 404.
+ * - A date that has ended is `noindex`, so search shows the dates still to come.
  *
  * Nothing is stored for this. Recording why a date was removed, and when,
  * comes with the exceptions table.
@@ -98,6 +99,7 @@ final class Date_Pages {
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
+		add_filter( 'wp_robots', array( $this, 'robots' ) );
 	}
 
 	/**
@@ -223,8 +225,11 @@ final class Date_Pages {
 		$valid      = null !== $this->day_of( $key );
 		$occurrence = $valid ? $event->occurrences()->find( $key ) : null;
 
+		// The page's post carries the date as a joined row does, so a loop's own rows still show theirs.
 		if ( $occurrence ) {
-			Current_Occurrence::get_instance()->set( $post->ID, self::fields( $occurrence ) );
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
 
 			return;
 		}
@@ -291,7 +296,7 @@ final class Date_Pages {
 		// A day that still has a date gets no notice, so a crafted link can't claim it was removed.
 		if (
 			$this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id
-			|| $this->first_on( new Event( $post_id ), $day )
+			|| post_password_required( $post_id ) || $this->first_on( new Event( $post_id ), $day )
 		) {
 			return $content;
 		}
@@ -312,25 +317,25 @@ final class Date_Pages {
 	}
 
 	/**
-	 * An occurrence's date, in the shape `Current_Occurrence` holds.
+	 * Keep a date page out of search once its date has ended.
+	 *
+	 * Hooked to `wp_robots`. The page still loads, and its links are still followed.
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence $occurrence The occurrence.
+	 * @param array<string, bool|string> $robots The robots directives.
 	 *
-	 * @return array<string, string> The date, keyed by `Current_Occurrence::FIELDS`.
+	 * @return array<string, bool|string> The directives, with `noindex` for a date that has ended.
 	 */
-	public static function fields( Occurrence $occurrence ): array {
-		$utc = new DateTimeZone( 'UTC' );
+	public function robots( array $robots ): array {
+		$post = is_singular() ? get_queried_object() : null;
+		$date = $post instanceof WP_Post ? Current_Occurrence::from_post( $post ) : null;
 
-		return array(
-			'recurrence_id'      => $occurrence->recurrence_id,
-			'datetime_start'     => $occurrence->start->format( Event::DATETIME_FORMAT ),
-			'datetime_start_gmt' => $occurrence->start->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
-			'datetime_end'       => $occurrence->end->format( Event::DATETIME_FORMAT ),
-			'datetime_end_gmt'   => $occurrence->end->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
-			'timezone'           => $occurrence->start->getTimezone()->getName(),
-		);
+		if ( $date && $date['datetime_end_gmt'] < current_time( 'mysql', true ) ) {
+			$robots['noindex'] = true;
+		}
+
+		return $robots;
 	}
 
 	/**
@@ -420,9 +425,10 @@ final class Date_Pages {
 			return null;
 		}
 
-		// The local day in the rule's timezone, by start, so a long date before it isn't picked.
+		// By start from the local day, so a long date before it isn't picked. Two days, as a clock change can
+		// move the day's date past midnight.
 		$from        = new DateTimeImmutable( $date->format( 'Y-m-d' ), $rule->timezone );
-		$occurrences = $rule->starting( $from, $from->modify( '+1 day' ), $post_id, Status::STATUS_SCHEDULED, 1 );
+		$occurrences = $rule->starting( $from, $from->modify( '+2 days' ), $post_id, Status::STATUS_SCHEDULED, 1 );
 
 		return $occurrences[0] ?? null;
 	}
