@@ -54,7 +54,6 @@ import {
 	getViewerTimePreview,
 	isTimezoneAppended,
 	resolveEventDateData,
-	rowOccurrence,
 	selectRepeatPattern,
 	showsRepeatByDefault,
 	withOccurrence,
@@ -272,8 +271,15 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 
 	const contextPostType = context?.postType;
 	const contextQueryId = context?.queryId;
-	const occurrence = rowOccurrence( context, attributes );
-
+	const selected = useSelect(
+		( select ) => ( {
+			...resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+			repeatByDefault: showsRepeatByDefault( select, clientId ),
+		} ),
+		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId ],
+	);
+	// In a row for one date of this event, as a calendar entry or an Event Query row, that date, as the server shows it.
 	const {
 		dateTimeStart,
 		dateTimeEnd,
@@ -285,18 +291,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		isValidEvent,
 		repeatPattern,
 		repeatByDefault,
-	} = useSelect(
-		( select ) => ( {
-			...withOccurrence(
-				resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
-				occurrence,
-				postId,
-			),
-			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
-			repeatByDefault: showsRepeatByDefault( select, clientId ),
-		} ),
-		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId, occurrence ],
-	);
+	} = withOccurrence( selected, context?.[ 'gatherpress/occurrence' ], postId );
 
 	// Unset, it follows where the block is, as the server renders it.
 	const repeatShown = showRepeat ?? repeatByDefault;
