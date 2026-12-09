@@ -886,6 +886,33 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
+	 * An event loop's args carry the show-once setting only when the block has it.
+	 *
+	 * @since TBD
+	 * @covers ::get_event_loop_query_args
+	 *
+	 * @return void
+	 */
+	public function test_get_event_loop_query_args_show_once(): void {
+		$args = static fn( array $block_query ): array => Utility::invoke_hidden_method(
+			Event_Query::get_instance(),
+			'get_event_loop_query_args',
+			array( $block_query, '', 'upcoming' )
+		);
+
+		$this->assertArrayNotHasKey(
+			Query::OCCURRENCES_PARAM,
+			$args( array() ),
+			'Unset, so the list shows each date where it does by default.'
+		);
+		$this->assertFalse(
+			$args( array( Query::OCCURRENCES_PARAM => 0 ) )[ Query::OCCURRENCES_PARAM ],
+			'Each event once, when the block shows repeating events once.'
+		);
+		$this->assertTrue( $args( array( Query::OCCURRENCES_PARAM => 1 ) )[ Query::OCCURRENCES_PARAM ] );
+	}
+
+	/**
 	 * The block's selected `postType` is honored as the `post_type` query
 	 * arg when present. Without this, a Query Loop pinned to a specific
 	 * event-supporting post type (e.g. `production`) would leak posts
