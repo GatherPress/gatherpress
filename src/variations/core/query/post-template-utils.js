@@ -6,20 +6,68 @@ import { buildTaxQueryArgs } from '../../../blocks/calendar/utils/calendar-utils
 /**
  * Whether a Post Template belongs to an Event Query that lists its own events.
  *
- * An inherited query takes the template's query, which core's Post Template previews.
+ * An Event Query saved before `gatherpress_event_query` existed is known by its Query block's namespace and
+ * an event post type, as on the site; the namespace alone also marks venue loops. An inherited query takes
+ * the template's query, which core's Post Template previews.
  *
  * @since TBD
  *
- * @param {Object|undefined} query The Post Template's `query` context.
+ * @param {Object|undefined} query       The Post Template's `query` context.
+ * @param {string|undefined} namespace   The namespace of the Query block around it.
+ * @param {boolean}          isEventType Whether the queried post type has event dates.
  *
  * @return {boolean} True to list each date.
  */
-export function listsEventDates( query ) {
-	return Boolean( query?.gatherpress_event_query ) && ! query?.inherit;
+export function listsEventDates( query, namespace, isEventType = false ) {
+	const isEventQuery =
+		Boolean( query?.gatherpress_event_query ) || ( 'gatherpress-event-query' === namespace && isEventType );
+
+	return isEventQuery && ! query?.inherit;
 }
 
 /**
- * The REST arguments that list an Event Query's events once for each date.
+ * Whether a date is a real Y-m-d date, as `Event_Query::get_custom_date_query()` accepts.
+ *
+ * @since TBD
+ *
+ * @param {*} value The value.
+ *
+ * @return {boolean} True for a real date.
+ */
+function isDate( value ) {
+	if ( 'string' !== typeof value || ! /^\d{4}-\d{2}-\d{2}$/.test( value ) ) {
+		return false;
+	}
+
+	const date = new Date( `${ value }T00:00:00Z` );
+
+	// The round trip rejects overflowing dates such as 2026-02-31.
+	return ! Number.isNaN( date.getTime() ) && date.toISOString().slice( 0, 10 ) === value;
+}
+
+/**
+ * Whether the site lists an Event Query's repeating events once per date.
+ *
+ * It does when the query filters by date: upcoming or past, which an Event Query without the setting
+ * defaults to, or a date range. Any other type with no range lists each event once.
+ *
+ * @since TBD
+ *
+ * @param {Object} query The Post Template's `query` context.
+ *
+ * @return {boolean} True for a row per date.
+ */
+export function listsEachDate( query ) {
+	const range = query.gatherpress_date_range;
+	const hasRange =
+		[ 'this_month', 'next_month', 'this_year', 'last_year' ].includes( range ) ||
+		( 'custom' === range && ( isDate( query.gatherpress_date_after ) || isDate( query.gatherpress_date_before ) ) );
+
+	return [ 'upcoming', 'past' ].includes( query.gatherpress_event_query ?? 'upcoming' ) || hasRange;
+}
+
+/**
+ * The REST arguments that list an Event Query's events as the site does, once for each date where it does.
  *
  * Mirrors the arguments core's Post Template sends, and passes the query's
  * other arguments, such as `gatherpress_event_query`, through as it does.
@@ -70,7 +118,7 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 		...( format?.length ? { format } : {} ),
 		...stickyArgs,
 		...restQueryArgs,
-		gatherpress_occurrences: true,
+		...( listsEachDate( query ) ? { gatherpress_occurrences: true } : {} ),
 		_fields: 'id,type,class_list,gatherpress_occurrence',
 	};
 }
@@ -85,7 +133,10 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
  * @return {string} The key.
  */
 export function rowKey( post ) {
-	return `${ post.id }:${ post.gatherpress_occurrence?.recurrence_id ?? '' }`;
+	const occurrence = post.gatherpress_occurrence;
+
+	// Two rules can give one key in different timezones, so the timezone tells those dates apart.
+	return `${ post.id }:${ occurrence?.recurrence_id ?? '' }:${ occurrence?.timezone ?? '' }`;
 }
 
 /**

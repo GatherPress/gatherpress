@@ -27,7 +27,7 @@ import { useMemo, memo } from '@wordpress/element';
 /**
  * Internal dependencies.
  */
-import { entryOccurrence } from '../calendar/utils/calendar-utils';
+import { entryKey, entryOccurrence } from '../calendar/utils/calendar-utils';
 
 const EMPTY_ARRAY = [];
 
@@ -267,7 +267,7 @@ export default function Edit( { attributes, clientId, context } ) {
 		<div { ...blockProps }>
 			{ displayDots.map( ( post, index ) => (
 				<EventItem
-					key={ post?.gatherpress_recurrence_id ? `${ post.id }-${ post.gatherpress_recurrence_id }` : post?.id ?? index }
+					key={ entryKey( post, index ) }
 					post={ post }
 					isFirst={ 0 === index }
 					innerBlocksProps={ innerBlocksProps }

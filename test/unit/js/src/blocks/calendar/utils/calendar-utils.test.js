@@ -18,6 +18,7 @@ import { getSettings, setSettings } from '@wordpress/date';
 import {
 	buildTaxQueryArgs,
 	datesById,
+	entryKey,
 	entryOccurrence,
 	expandEventDates,
 	generateMonthOptions,
@@ -129,6 +130,25 @@ describe( 'datesById', () => {
 			5: [ { recurrence_id: 'a' } ],
 			6: undefined,
 		} );
+	} );
+} );
+
+describe( 'entryKey', () => {
+	it( 'keys one date of a series by its event, date and timezone', () => {
+		const date = ( timezone ) => ( {
+			id: 5,
+			gatherpress_recurrence_id: '20261216T180000',
+			meta: { gatherpress_timezone: timezone },
+		} );
+
+		expect( entryKey( date( 'UTC' ), 0 ) ).toBe( '5-20261216T180000-UTC' );
+		expect( entryKey( date( 'UTC' ), 0 ) ).not.toBe( entryKey( date( 'Asia/Tokyo' ), 1 ) );
+		expect( entryKey( { id: 5, gatherpress_recurrence_id: '20261216' }, 0 ) ).toBe( '5-20261216-' );
+	} );
+
+	it( 'keys other entries by their ID or place', () => {
+		expect( entryKey( { id: 6 }, 2 ) ).toBe( 6 );
+		expect( entryKey( undefined, 2 ) ).toBe( 2 );
 	} );
 } );
 

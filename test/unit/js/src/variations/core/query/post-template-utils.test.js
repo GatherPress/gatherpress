@@ -9,6 +9,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
 	buildEventDatesArgs,
 	buildRows,
+	listsEachDate,
 	listsEventDates,
 	rowKey,
 } from '@src/variations/core/query/post-template-utils';
@@ -19,6 +20,42 @@ describe( 'listsEventDates', () => {
 		expect( listsEventDates( { gatherpress_event_query: 'upcoming', inherit: true } ) ).toBe( false );
 		expect( listsEventDates( { postType: 'post' } ) ).toBe( false );
 		expect( listsEventDates( undefined ) ).toBe( false );
+	} );
+
+	it( 'knows an Event Query saved before its event setting by its namespace', () => {
+		expect( listsEventDates( { postType: 'gatherpress_event' }, 'gatherpress-event-query', true ) ).toBe( true );
+		expect( listsEventDates( { postType: 'gatherpress_event', inherit: true }, 'gatherpress-event-query', true ) ).toBe( false );
+		expect( listsEventDates( { postType: 'post' }, 'other', true ) ).toBe( false );
+	} );
+
+	it( 'leaves a venue loop under that namespace alone', () => {
+		expect( listsEventDates( { postType: 'gatherpress_venue' }, 'gatherpress-event-query', false ) ).toBe( false );
+		expect( listsEventDates( { postType: 'gatherpress_venue' }, 'gatherpress-event-query' ) ).toBe( false );
+	} );
+} );
+
+describe( 'listsEachDate', () => {
+	it( 'lists each date where the site does', () => {
+		expect( listsEachDate( { gatherpress_event_query: 'upcoming' } ) ).toBe( true );
+		expect( listsEachDate( { gatherpress_event_query: 'past' } ) ).toBe( true );
+		expect( listsEachDate( {} ) ).toBe( true );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'this_month' } ) ).toBe( true );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_after: '2026-12-01' } ) ).toBe( true );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_before: '2026-12-31' } ) ).toBe( true );
+	} );
+
+	it( 'lists each event once for all events with no range', () => {
+		expect( listsEachDate( { gatherpress_event_query: 'all' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: '' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom' } ) ).toBe( false );
+	} );
+
+	it( 'lists each event once where the site reads no filter', () => {
+		expect( listsEachDate( { gatherpress_event_query: '' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'next_decade' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_after: '2026-02-31' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_after: 'soon' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_before: 20261231 } ) ).toBe( false );
 	} );
 } );
 
@@ -76,6 +113,10 @@ describe( 'buildEventDatesArgs', () => {
 		expect( args( { parents: [], format: [] } ) ).not.toHaveProperty( 'format' );
 	} );
 
+	it( 'lists all events with no range once each, as the site does', () => {
+		expect( buildEventDatesArgs( { gatherpress_event_query: 'all' }, null ) ).not.toHaveProperty( 'gatherpress_occurrences' );
+	} );
+
 	it( 'leaves out what the query does not set', () => {
 		expect( buildEventDatesArgs( { gatherpress_event_query: 'past', excludeCurrent: true }, null ) ).toEqual( {
 			offset: 0,
@@ -90,8 +131,14 @@ describe( 'buildEventDatesArgs', () => {
 
 describe( 'rowKey', () => {
 	it( 'keys a row by its event and date', () => {
-		expect( rowKey( { id: 5, gatherpress_occurrence: { recurrence_id: '20261216T180000' } } ) ).toBe( '5:20261216T180000' );
-		expect( rowKey( { id: 5 } ) ).toBe( '5:' );
+		expect( rowKey( { id: 5, gatherpress_occurrence: { recurrence_id: '20261216T180000' } } ) ).toBe( '5:20261216T180000:' );
+		expect( rowKey( { id: 5 } ) ).toBe( '5::' );
+	} );
+
+	it( 'tells apart two dates with one key in different timezones', () => {
+		const date = ( timezone ) => ( { id: 5, gatherpress_occurrence: { recurrence_id: '20261216T180000', timezone } } );
+
+		expect( rowKey( date( 'UTC' ) ) ).not.toBe( rowKey( date( 'America/New_York' ) ) );
 	} );
 } );
 
@@ -106,7 +153,7 @@ describe( 'buildRows', () => {
 			] ),
 		).toEqual( [
 			{
-				key: '5:20261216T180000',
+				key: '5:20261216T180000:',
 				context: {
 					postType: 'gatherpress_event',
 					postId: 5,
@@ -115,7 +162,7 @@ describe( 'buildRows', () => {
 				},
 			},
 			{
-				key: '6:',
+				key: '6::',
 				context: {
 					postType: 'gatherpress_event',
 					postId: 6,

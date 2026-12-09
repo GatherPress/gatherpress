@@ -14,7 +14,7 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import { getRestPath, useRestRecords } from '@src/helpers/rest';
+import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '@src/helpers/rest';
 
 /**
  * A request that settles when the test says.
@@ -53,7 +53,7 @@ describe( 'useRestRecords', () => {
 		const { result } = renderHook( () => useRestRecords( null ) );
 
 		expect( apiFetch ).not.toHaveBeenCalled();
-		expect( result.current ).toEqual( { records: null, failed: false } );
+		expect( result.current ).toMatchObject( { records: null, failed: false } );
 	} );
 
 	it( 'gives the records once they load', async () => {
@@ -62,12 +62,12 @@ describe( 'useRestRecords', () => {
 
 		const { result } = renderHook( () => useRestRecords( '/wp/v2/a' ) );
 
-		expect( result.current ).toEqual( { records: null, failed: false } );
+		expect( result.current ).toMatchObject( { records: null, failed: false } );
 
 		await act( async () => request.resolve( [ { id: 1 } ] ) );
 
 		expect( apiFetch ).toHaveBeenCalledWith( { path: '/wp/v2/a' } );
-		expect( result.current ).toEqual( { records: [ { id: 1 } ], failed: false } );
+		expect( result.current ).toMatchObject( { records: [ { id: 1 } ], failed: false } );
 	} );
 
 	it( 'says when the request fails', async () => {
@@ -78,7 +78,7 @@ describe( 'useRestRecords', () => {
 
 		await act( async () => request.reject( new Error( 'rest_invalid_param' ) ) );
 
-		expect( result.current ).toEqual( { records: [], failed: true } );
+		expect( result.current ).toMatchObject( { records: [], failed: true } );
 	} );
 
 	it( 'drops the response to a path it no longer shows', async () => {
@@ -93,10 +93,64 @@ describe( 'useRestRecords', () => {
 		rerender( { path: '/wp/v2/b' } );
 		await act( async () => first.resolve( [ { id: 1 } ] ) );
 
-		expect( result.current ).toEqual( { records: null, failed: false } );
+		expect( result.current ).toMatchObject( { records: null, failed: false } );
 
 		await act( async () => second.resolve( [ { id: 2 } ] ) );
 
-		expect( result.current ).toEqual( { records: [ { id: 2 } ], failed: false } );
+		expect( result.current ).toMatchObject( { records: [ { id: 2 } ], failed: false } );
+	} );
+} );
+
+describe( 'useRestRecords refetch', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+	} );
+
+	it( 'fetches the path again, keeping the records it had meanwhile', async () => {
+		const first = deferred();
+		const second = deferred();
+		apiFetch.mockReturnValueOnce( first.promise ).mockReturnValueOnce( second.promise );
+
+		const { result } = renderHook( () => useRestRecords( '/wp/v2/a' ) );
+
+		await act( async () => first.resolve( [ { id: 1 } ] ) );
+		act( () => result.current.refetch() );
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( result.current.records ).toEqual( [ { id: 1 } ] );
+
+		await act( async () => second.resolve( [ { id: 1 }, { id: 2 } ] ) );
+
+		expect( result.current.records ).toEqual( [ { id: 1 }, { id: 2 } ] );
+	} );
+} );
+
+describe( 'useOnReplace', () => {
+	it( 'calls back when a loaded value is replaced, not while it loads', () => {
+		const callback = jest.fn();
+		const first = [ 1 ];
+		const { rerender } = renderHook( ( { value } ) => useOnReplace( value, callback ), {
+			initialProps: { value: null },
+		} );
+
+		rerender( { value: first } );
+		rerender( { value: first } );
+		expect( callback ).not.toHaveBeenCalled();
+
+		rerender( { value: [ 1 ] } );
+		expect( callback ).toHaveBeenCalledTimes( 1 );
+
+		rerender( { value: null } );
+		rerender( { value: [ 2 ] } );
+		expect( callback ).toHaveBeenCalledTimes( 1 );
+	} );
+} );
+
+describe( 'recordsSignature', () => {
+	it( 'follows the records\' IDs and modified times, not the list', () => {
+		expect( recordsSignature( null ) ).toBeNull();
+		expect( recordsSignature( [] ) ).toBe( '' );
+		expect( recordsSignature( [ { id: 5, modified: '2026-12-08T10:00:00' }, { id: 6 } ] ) ).toBe( '5:2026-12-08T10:00:00,6:' );
+		expect( recordsSignature( [ { id: 5, modified: 'a' } ] ) ).toBe( recordsSignature( [ { id: 5, modified: 'a' } ] ) );
 	} );
 } );

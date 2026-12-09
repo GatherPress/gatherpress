@@ -92,6 +92,61 @@ class Test_Current_Occurrence extends Base {
 	}
 
 	/**
+	 * After a list of each date, the event's post has no row's date.
+	 *
+	 * WP_Query doesn't cache posts whose fields a filter changed, and primes the cache from the posts
+	 * table instead, so a row's date never reaches `get_post()`.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_post_after_a_list_of_each_date(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => ( new DateTimeImmutable( 'tomorrow' ) )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		clean_post_cache( $post_id );
+
+		$dates = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => true,
+				'posts_per_page'         => 2,
+			)
+		);
+
+		$this->assertNotNull( Current_Occurrence::from_post( $dates->posts[0] ), 'The rows carry their dates.' );
+		$this->assertNull( Current_Occurrence::from_post( get_post( $post_id ) ), 'The event itself has no row date.' );
+	}
+
+	/**
 	 * A row's date reads from its properties, and a row missing one has none.
 	 *
 	 * @since TBD
