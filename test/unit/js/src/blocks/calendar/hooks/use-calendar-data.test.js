@@ -115,6 +115,23 @@ describe( 'useCalendarData', () => {
 		expect( result.current.posts ).toEqual( RECORDS );
 	} );
 
+	it( 'fetches the dates again when an event is saved', async () => {
+		const getEntityRecords = giveStore();
+		apiFetch.mockResolvedValue( [] );
+
+		const { rerender } = renderHook( () => useCalendarData( { postType: 'gatherpress_event' }, DECEMBER ) );
+
+		await act( async () => {} );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+
+		// Saving an event gives the store a new list.
+		getEntityRecords.mockReturnValue( [ { ...EVENT } ] );
+		rerender();
+		await act( async () => {} );
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+	} );
+
 	it( 'asks for no dates for a post type that is not an event, or without a range', () => {
 		giveStore( { rest_base: 'posts', supports: {} } );
 		renderHook( () => useCalendarData( { postType: 'post' }, DECEMBER ) );

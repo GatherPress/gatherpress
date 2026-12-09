@@ -213,6 +213,27 @@ export function entryOccurrence( post, postId, isAllDay ) {
 }
 
 /**
+ * The key of a calendar entry among a day's entries.
+ *
+ * One date of a series is keyed by its event, date and timezone, since two rules can give one date key in
+ * different timezones.
+ *
+ * @since TBD
+ *
+ * @param {Object|number} post  The entry's post record, or its ID.
+ * @param {number}        index The entry's place in the day.
+ *
+ * @return {string|number} The key.
+ */
+export function entryKey( post, index ) {
+	if ( post?.gatherpress_recurrence_id ) {
+		return `${ post.id }-${ post.gatherpress_recurrence_id }-${ post.meta?.gatherpress_timezone ?? '' }`;
+	}
+
+	return post?.id ?? index;
+}
+
+/**
  * Computes table grid column count based on view type, weekend visibility, and time grid gutter.
  *
  * @param {string}  viewType      View type ('month', 'week', 'day').

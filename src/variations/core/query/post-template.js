@@ -27,7 +27,7 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
-import { getRestPath, useRestRecords } from '../../../helpers/rest';
+import { getRestPath, useOnReplace, useRestRecords } from '../../../helpers/rest';
 import { buildEventDatesArgs, buildRows, listsEventDates } from './post-template-utils';
 
 /**
@@ -135,16 +135,24 @@ function EventDatesTemplate( {
 		[ postType, query.taxQuery, clientId ],
 	);
 	const path = restPath ? addQueryArgs( restPath, buildEventDatesArgs( query, context.postId, taxonomies ) ) : null;
-	const { records: posts, failed } = useRestRecords( path );
+	const { records: posts, failed, refetch } = useRestRecords( path );
 	const [ activeRow, setActiveRow ] = useState();
-	const ids = useMemo( () => [ ...new Set( ( posts ?? EMPTY_ARRAY ).map( ( post ) => post.id ) ) ], [ posts ] );
+	const idsKey = [ ...new Set( ( posts ?? EMPTY_ARRAY ).map( ( post ) => post.id ) ) ].join( ',' );
+	// Keyed by the IDs, so the same events keep the same query, and the store the same result.
+	const include = useMemo( () => {
+		const ids = idsKey ? idsKey.split( ',' ).map( Number ) : EMPTY_ARRAY;
+
+		return ids.length ? { include: ids, per_page: ids.length } : null;
+	}, [ idsKey ] );
 
 	// Loads the rows' events into the editor's store at once, as core's Post Template does, for the blocks in each row.
-	useSelect(
-		( select ) =>
-			ids.length && select( coreStore ).getEntityRecords( 'postType', postType, { include: ids, per_page: ids.length } ),
-		[ ids, postType ],
+	const events = useSelect(
+		( select ) => include && select( coreStore ).getEntityRecords( 'postType', postType, include ),
+		[ include, postType ],
 	);
+
+	// Saving one of the events, such as its repeat schedule, replaces its record, so the rows are fetched again.
+	useOnReplace( events, refetch );
 	const rows = useMemo( () => buildRows( posts ?? EMPTY_ARRAY ), [ posts ] );
 	const { type: layoutType, columnCount = 3, minimumColumnWidth } = attributes.layout || {};
 	const blockProps = useBlockProps( {
@@ -230,11 +238,34 @@ function withEventDates( settings, name ) {
 
 	const CoreEdit = settings.edit;
 
-	return {
-		...settings,
-		edit: ( props ) =>
-			listsEventDates( props.context?.query ) ? <EventDatesTemplate { ...props } /> : <CoreEdit { ...props } />,
-	};
+	/**
+	 * Picks the edit for a Post Template: a row per date in an Event Query, core's anywhere else.
+	 *
+	 * @since TBD
+	 *
+	 * @param {Object} props Block edit props.
+	 *
+	 * @return {JSX.Element} The edit.
+	 */
+	function PostTemplateEdit( props ) {
+		const namespace = useSelect(
+			( select ) => {
+				const editor = select( blockEditorStore );
+				const [ queryId ] = editor.getBlockParentsByBlockName( props.clientId, 'core/query', true );
+
+				return queryId ? editor.getBlockAttributes( queryId )?.namespace : undefined;
+			},
+			[ props.clientId ],
+		);
+
+		return listsEventDates( props.context?.query, namespace ) ? (
+			<EventDatesTemplate { ...props } />
+		) : (
+			<CoreEdit { ...props } />
+		);
+	}
+
+	return { ...settings, edit: PostTemplateEdit };
 }
 
 addFilter( 'blocks.registerBlockType', 'gatherpress/event-query-dates', withEventDates );

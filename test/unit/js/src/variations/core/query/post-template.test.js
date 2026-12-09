@@ -60,6 +60,8 @@ const ROWS = [
 ];
 
 let getEntityRecords;
+let refetch;
+let namespace;
 
 const renderEdit = ( { query = QUERY, layout, setAttributes = jest.fn() } = {} ) =>
 	render(
@@ -83,10 +85,16 @@ describe( 'Event Query Post Template', () => {
 						getPostType: () => ( { rest_base: 'gatherpress_events' } ),
 						getTaxonomies: () => [],
 					}
-					: { getBlocks: () => [] },
+					: {
+						getBlocks: () => [],
+						getBlockParentsByBlockName: () => ( namespace ? [ 'query' ] : [] ),
+						getBlockAttributes: () => ( { namespace } ),
+					},
 			),
 		);
-		useRestRecords.mockReturnValue( { records: ROWS, failed: false } );
+		refetch = jest.fn();
+		namespace = undefined;
+		useRestRecords.mockReturnValue( { records: ROWS, failed: false, refetch } );
 	} );
 
 	it( 'leaves other blocks as they are', () => {
@@ -107,6 +115,35 @@ describe( 'Event Query Post Template', () => {
 		expect( useRestRecords ).not.toHaveBeenCalled();
 	} );
 
+	it( 'lists the dates of an Event Query saved before its event setting, known by its namespace', () => {
+		namespace = 'gatherpress-event-query';
+
+		const { getAllByTestId } = renderEdit( { query: { postType: 'gatherpress_event', perPage: 5 } } );
+
+		expect( getAllByTestId( 'row' ) ).toHaveLength( 3 );
+		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=true' );
+	} );
+
+	it( 'fetches the rows again when one of their events is saved', () => {
+		getEntityRecords.mockReturnValue( [ { id: 5 }, { id: 6 } ] );
+		const { rerender } = renderEdit();
+
+		expect( refetch ).not.toHaveBeenCalled();
+
+		getEntityRecords.mockReturnValue( [ { id: 5, title: 'Saved' }, { id: 6 } ] );
+		rerender(
+			<Edit
+				name="core/post-template"
+				clientId="template"
+				context={ { query: { ...QUERY }, postId: 1 } }
+				attributes={ {} }
+				setAttributes={ jest.fn() }
+			/>,
+		);
+
+		expect( refetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'asks for each date of the query\'s events', () => {
 		renderEdit();
 
@@ -125,6 +162,7 @@ describe( 'Event Query Post Template', () => {
 				getPostType,
 				getTaxonomies: () => [ { slug: 'category', rest_base: 'categories' } ],
 				getBlocks: () => [],
+				getBlockParentsByBlockName: () => [],
 			} ) ),
 		);
 
@@ -144,11 +182,11 @@ describe( 'Event Query Post Template', () => {
 		expect( useRestRecords.mock.calls.some( ( call ) => call[ 0 ].includes( 'categories' ) ) ).toBe( true );
 	} );
 
-	it( 'waits for the post type and its taxonomies before asking', () => {
+	it( 'asks nothing until the post type loads, and asks without terms while the taxonomies load', () => {
 		useSelect.mockImplementation( ( callback ) =>
-			callback( () => ( { getEntityRecords, getPostType: () => undefined, getTaxonomies: () => null, getBlocks: () => [] } ) ),
+			callback( () => ( { getEntityRecords, getPostType: () => undefined, getTaxonomies: () => null, getBlocks: () => [], getBlockParentsByBlockName: () => [] } ) ),
 		);
-		useRestRecords.mockReturnValue( { records: null, failed: false } );
+		useRestRecords.mockReturnValue( { records: null, failed: false, refetch } );
 
 		const { getByText } = renderEdit( { query: { ...QUERY, taxQuery: { include: { category: [ 4 ] } } } } );
 
@@ -157,14 +195,14 @@ describe( 'Event Query Post Template', () => {
 	} );
 
 	it( 'says when the events could not be loaded, or there are none', () => {
-		useRestRecords.mockReturnValue( { records: [], failed: true } );
+		useRestRecords.mockReturnValue( { records: [], failed: true, refetch } );
 		expect( renderEdit().getByText( 'The events could not be loaded.' ) ).toBeInTheDocument();
 
-		useRestRecords.mockReturnValue( { records: [], failed: false } );
+		useRestRecords.mockReturnValue( { records: [], failed: false, refetch } );
 		expect( renderEdit().getByText( 'No results found.' ) ).toBeInTheDocument();
 	} );
 
-	it( 'lists a row for each date, each with its date, and loads the events at once', () => {
+	it( 'lists a row for each date, each with its date, and asks for the rows\' events in one request', () => {
 		const { getAllByTestId } = renderEdit();
 		const rows = getAllByTestId( 'row' );
 
