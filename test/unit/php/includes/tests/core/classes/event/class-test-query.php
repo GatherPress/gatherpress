@@ -4430,16 +4430,12 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::occurrence_columns
+	 * @covers \GatherPress\Core\Event\Current_Occurrence::select_columns
 	 *
 	 * @return void
 	 */
 	public function test_occurrence_columns(): void {
-		$columns = Utility::invoke_hidden_method(
-			Query::get_instance(),
-			'occurrence_columns',
-			array( 'gatherpress_shown' )
-		);
+		$columns = Current_Occurrence::select_columns( 'gatherpress_shown' );
 
 		$this->assertStringStartsWith(
 			'gatherpress_shown.recurrence_id AS gatherpress_occurrence_recurrence_id, ',
@@ -4499,7 +4495,7 @@ class Test_Query extends Base {
 	 *
 	 * @covers ::adjust_event_sql
 	 * @covers ::lists_once_by_index
-	 * @covers ::filter_by_index
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
 	 *
 	 * @return void
 	 */
@@ -4778,7 +4774,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::filter_by_index
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
 	 * @covers ::adjust_admin_event_sorting
 	 * @covers \GatherPress\Core\Event\Date_Query::window_condition
 	 * @covers \GatherPress\Core\Event\Date_Query::month_bounds
@@ -4834,7 +4830,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::filter_by_index
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
 	 *
 	 * @return void
 	 */
@@ -4889,7 +4885,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::filter_by_index
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
 	 *
 	 * @return void
 	 */
@@ -4926,7 +4922,7 @@ class Test_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::adjust_event_date_window_sql
-	 * @covers ::filter_by_index
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
 	 *
 	 * @return void
 	 */

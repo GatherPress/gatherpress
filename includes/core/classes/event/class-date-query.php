@@ -395,6 +395,98 @@ final class Date_Query {
 	}
 
 	/**
+	 * Join the date each row of a one-row-per-event list shows, which also filters and orders the list.
+	 *
+	 * An event is upcoming while any of its dates is, and past once any of
+	 * them is, so a running series is in both lists. Each row joins the date
+	 * it shows, the event's next date in an upcoming list, its latest in a
+	 * past one, and its earliest within the month or window of a list of every
+	 * event, and the list orders by it, so the Event Date block shows that
+	 * date rather than a series' first. Events that share a date are ordered
+	 * by ID, so pages don't repeat or skip one.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $pieces  The query's SQL clauses.
+	 * @param string                $type    `upcoming`, `past` or `all`.
+	 * @param string                $column  The index column to compare.
+	 * @param string                $current Now, in GMT.
+	 * @param string                $order   `ASC` or `DESC`.
+	 * @param string                $within  A condition on the date index the shown date also meets, such as a
+	 *                                       date window's.
+	 *
+	 * @return array<string, string> The clauses.
+	 */
+	public static function join_shown_date(
+		array $pieces,
+		string $type,
+		string $column,
+		string $current,
+		string $order,
+		string $within = ''
+	): array {
+		global $wpdb;
+
+		$alias = Occurrence_Index::ALIAS;
+		$shown = Occurrence_Index::SHOWN_ALIAS;
+
+		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past,
+		// and for every event the earliest, which `$within` limits to its month or window.
+		$lists = array(
+			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), 'ASC' ),
+			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), 'DESC' ),
+			'all'      => array( '', 'ASC' ),
+		);
+
+		list( $condition, $first ) = $lists[ $type ];
+
+		// The event's date in the list, within any window the list has. An event with none has no row to join.
+		$key = $wpdb->prepare(
+			'SELECT %i.recurrence_id, %i.datetime_start_gmt FROM %i AS %i WHERE %i.post_id = %i.ID',
+			$alias,
+			$alias,
+			Occurrence_Index::table(),
+			$alias,
+			$alias,
+			$wpdb->posts
+		) . $condition . $within
+			. sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s LIMIT 1', $alias, $first );
+
+		// The whole row's identity: imported rules in two timezones can give two dates one key.
+		$pieces['join']  .= $wpdb->prepare(
+			' JOIN %i AS %i ON %i.post_id = %i.ID AND ( %i.recurrence_id, %i.datetime_start_gmt ) = ',
+			Occurrence_Index::table(),
+			$shown,
+			$shown,
+			$wpdb->posts,
+			$shown,
+			$shown
+		) . '( ' . $key . ' )';
+		$pieces['fields'] = implode(
+			', ',
+			array_filter( array( $pieces['fields'], Current_Occurrence::select_columns( $shown ) ) )
+		);
+
+		/**
+		 * Escaped events table name.
+		 *
+		 * @var string $events esc_sql() only returns an array when it is handed one.
+		 */
+		$events = esc_sql( Event::table() );
+
+		if ( str_starts_with( $pieces['orderby'], $events . '.datetime_start_gmt' ) ) {
+			$pieces['orderby'] = sprintf(
+				'%1$s.datetime_start_gmt %2$s, %3$s.ID %2$s',
+				$shown,
+				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC',
+				$wpdb->posts
+			);
+		}
+
+		return $pieces;
+	}
+
+	/**
 	 * Where a `YYYYMM` month opens and closes, as local datetimes.
 	 *
 	 * @since TBD

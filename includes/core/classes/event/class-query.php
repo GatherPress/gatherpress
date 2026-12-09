@@ -699,10 +699,7 @@ final class Query {
 		}
 
 		$by_index = $this->lists_once_by_index( $query );
-
-		if ( $by_index ) {
-			$within .= Date_Query::window_condition( $query?->get( self::EVENT_DATE_WINDOW_PARAM ) );
-		}
+		$within  .= Date_Query::window_condition( $query?->get( self::EVENT_DATE_WINDOW_PARAM ) );
 
 		// Every event, with no month or window to pick a date from, shows each one by its first date.
 		if ( 'all' === $type && ( ! $by_index || '' === $within ) ) {
@@ -714,7 +711,7 @@ final class Query {
 
 		// Only upcoming and past have a date condition, and all a month or window; any other type adds none.
 		if ( $by_index && in_array( $type, array( 'upcoming', 'past', 'all' ), true ) ) {
-			return $this->filter_by_index( $pieces, $type, $column, $current, $order, $within );
+			return Date_Query::join_shown_date( $pieces, $type, $column, $current, $order, $within );
 		}
 
 		// Append a date-based condition to the WHERE clause, filtering as
@@ -777,7 +774,7 @@ final class Query {
 		}
 
 		$pieces['join']   = (string) $join;
-		$pieces['fields'] = (string) ( $pieces['fields'] ?? '' ) . ', ' . self::occurrence_columns( $events );
+		$pieces['fields'] = (string) ( $pieces['fields'] ?? '' ) . ', ' . Current_Occurrence::select_columns( $events );
 		$groupby          = (string) ( $pieces['groupby'] ?? '' );
 
 		if ( '' !== trim( $groupby ) ) {
@@ -821,91 +818,6 @@ final class Query {
 	}
 
 	/**
-	 * Filter a one-row-per-event query to events with an upcoming or past date, ordered by that date.
-	 *
-	 * An event is upcoming while any of its dates is, and past once any of
-	 * them is, so a running series is in both lists. Each row joins the date
-	 * it shows, the event's next date in an upcoming list, its latest in a
-	 * past one, and its earliest within the month or window of a list of every
-	 * event, and the list orders by it, so the Event Date block shows that
-	 * date rather than a series' first. Events that share a date are ordered
-	 * by ID, so pages don't repeat or skip one.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, string> $pieces  The query's SQL clauses.
-	 * @param string                $type    `upcoming`, `past` or `all`.
-	 * @param string                $column  The index column to compare.
-	 * @param string                $current Now, in GMT.
-	 * @param string                $order   `ASC` or `DESC`.
-	 * @param string                $within  A condition on the date index the shown date also meets, such as a
-	 *                                       date window's.
-	 *
-	 * @return array<string, string> The clauses.
-	 */
-	protected function filter_by_index(
-		array $pieces,
-		string $type,
-		string $column,
-		string $current,
-		string $order,
-		string $within = ''
-	): array {
-		global $wpdb;
-
-		$alias = Occurrence_Index::ALIAS;
-		$shown = Occurrence_Index::SHOWN_ALIAS;
-
-		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past,
-		// and for every event the earliest, which `$within` limits to its month or window.
-		$lists = array(
-			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), 'ASC' ),
-			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), 'DESC' ),
-			'all'      => array( '', 'ASC' ),
-		);
-
-		list( $condition, $first ) = $lists[ $type ];
-
-		// The event's date in the list, within any window the list has. An event with none has no row to join.
-		$key = $wpdb->prepare(
-			'SELECT %i.recurrence_id, %i.datetime_start_gmt FROM %i AS %i WHERE %i.post_id = %i.ID',
-			$alias,
-			$alias,
-			Occurrence_Index::table(),
-			$alias,
-			$alias,
-			$wpdb->posts
-		) . $condition . $within
-			. sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s LIMIT 1', $alias, $first );
-
-		// The whole row's identity: imported rules in two timezones can give two dates one key.
-		$pieces['join']  .= $wpdb->prepare(
-			' JOIN %i AS %i ON %i.post_id = %i.ID AND ( %i.recurrence_id, %i.datetime_start_gmt ) = ',
-			Occurrence_Index::table(),
-			$shown,
-			$shown,
-			$wpdb->posts,
-			$shown,
-			$shown
-		) . '( ' . $key . ' )';
-		$pieces['fields'] = implode(
-			', ',
-			array_filter( array( $pieces['fields'], self::occurrence_columns( $shown ) ) )
-		);
-
-		if ( str_starts_with( $pieces['orderby'], self::events_table() . '.datetime_start_gmt' ) ) {
-			$pieces['orderby'] = sprintf(
-				'%1$s.datetime_start_gmt %2$s, %3$s.ID %2$s',
-				$shown,
-				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC',
-				$wpdb->posts
-			);
-		}
-
-		return $pieces;
-	}
-
-	/**
 	 * Whether a query lists repeating events once per date.
 	 *
 	 * @since TBD
@@ -945,30 +857,6 @@ final class Query {
 		return is_scalar( $requested ) && '' !== $requested
 			? filter_var( $requested, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE )
 			: null;
-	}
-
-	/**
-	 * The select list of a date's fields from a table of dates, named as `Current_Occurrence` reads them.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $table The table or alias holding the date.
-	 *
-	 * @return string The columns.
-	 */
-	private static function occurrence_columns( string $table ): string {
-		return implode(
-			', ',
-			array_map(
-				static fn( string $field ): string => sprintf(
-					'%1$s.%2$s AS %3$s%2$s',
-					$table,
-					$field,
-					Current_Occurrence::PROPERTY_PREFIX
-				),
-				Current_Occurrence::FIELDS
-			)
-		);
 	}
 
 	/**
@@ -1172,7 +1060,7 @@ final class Query {
 			&& ! in_array( $query->get( self::EVENT_QUERY_PARAM ), array( 'upcoming', 'past' ), true )
 			&& ! str_contains( $query_pieces['join'], Occurrence_Index::SHOWN_ALIAS )
 		) {
-			$query_pieces = $this->filter_by_index(
+			$query_pieces = Date_Query::join_shown_date(
 				$query_pieces,
 				'all',
 				'datetime_start_gmt',
