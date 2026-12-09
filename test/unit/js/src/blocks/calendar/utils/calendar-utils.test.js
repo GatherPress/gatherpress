@@ -17,6 +17,7 @@ import { getSettings, setSettings } from '@wordpress/date';
  */
 import {
 	buildTaxQueryArgs,
+	expandEventDates,
 	generateMonthOptions,
 	getColumnsCount,
 	getDayNames,
@@ -117,6 +118,40 @@ describe( 'buildTaxQueryArgs', () => {
 		expect(
 			buildTaxQueryArgs( { exclude: { category: [ 7 ] } }, TAXONOMIES ),
 		).toEqual( { categories_exclude: [ 7 ] } );
+	} );
+} );
+
+describe( 'expandEventDates', () => {
+	it( 'returns the same posts when none lists dates', () => {
+		const posts = [ { id: 1 }, null ];
+
+		expect( expandEventDates( posts ) ).toBe( posts );
+	} );
+
+	it( 'gives an event one entry per listed date', () => {
+		const post = {
+			id: 5,
+			gatherpress_dates: [
+				{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', end: '2026-12-16 19:00:00' },
+				{ recurrence_id: '20261223T180000', start: '2026-12-23 18:00:00', end: '2026-12-23 19:00:00' },
+			],
+			meta: { gatherpress_datetime_start: '2026-12-02 18:00:00', gatherpress_is_all_day: false },
+		};
+		const other = { id: 6 };
+		const expanded = expandEventDates( [ post, other, { id: 7, gatherpress_dates: [] } ] );
+
+		expect( expanded ).toHaveLength( 3 );
+		expect( expanded[ 1 ] ).toMatchObject( {
+			id: 5,
+			gatherpress_recurrence_id: '20261223T180000',
+			meta: {
+				gatherpress_datetime_start: '2026-12-23 18:00:00',
+				gatherpress_datetime_end: '2026-12-23 19:00:00',
+				gatherpress_is_all_day: false,
+			},
+		} );
+		expect( expanded[ 2 ] ).toBe( other );
+		expect( post.meta.gatherpress_datetime_start ).toBe( '2026-12-02 18:00:00' );
 	} );
 } );
 

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Calendar block shows each date of a repeating event in the editor, as it does on the site.

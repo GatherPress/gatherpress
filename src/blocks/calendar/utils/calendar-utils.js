@@ -138,6 +138,35 @@ export function buildTaxQueryArgs( taxQuery, taxonomies = [] ) {
 }
 
 /**
+ * Gives a repeating event one entry per date the REST API listed for the calendar's range.
+ *
+ * @since TBD
+ *
+ * @param {Array<Object>} posts Post records; events may carry `gatherpress_dates`.
+ *
+ * @return {Array<Object>} The posts, with each event repeated for its dates.
+ */
+export function expandEventDates( posts ) {
+	if ( ! posts.some( ( post ) => Array.isArray( post?.gatherpress_dates ) ) ) {
+		return posts;
+	}
+
+	return posts.flatMap( ( post ) =>
+		Array.isArray( post?.gatherpress_dates )
+			? post.gatherpress_dates.map( ( date ) => ( {
+				...post,
+				gatherpress_recurrence_id: date.recurrence_id,
+				meta: {
+					...post.meta,
+					gatherpress_datetime_start: date.start,
+					gatherpress_datetime_end: date.end,
+				},
+			} ) )
+			: [ post ],
+	);
+}
+
+/**
  * Computes table grid column count based on view type, weekend visibility, and time grid gutter.
  *
  * @param {string}  viewType      View type ('month', 'week', 'day').

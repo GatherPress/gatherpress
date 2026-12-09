@@ -15,11 +15,14 @@ use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
 use GatherPress\Core\Traits\Singleton;
+use DateTimeImmutable;
+use Exception;
 use GatherPress\Core\Utility;
 use WP_Block;
 use WP_Post;
 use WP_Query;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Class Calendar_Query.
@@ -144,6 +147,58 @@ final class Calendar_Query {
 		);
 		// Runs after Event_Query::rest_query(), so the calendar can drop its upcoming/past filter.
 		add_filter( sprintf( 'rest_%s_query', $post_type ), array( $this, 'rest_post_type_query' ), 11, 2 );
+
+		if ( post_type_supports( $post_type, Event::SUPPORT ) ) {
+			add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'add_rest_dates' ), 10, 3 );
+		}
+	}
+
+	/**
+	 * Lists an event's dates in the calendar editor's range, so a repeating event shows on each of them.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @param WP_Post          $post     The event.
+	 * @param WP_REST_Request  $request  The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The response, with `gatherpress_dates` on a calendar request.
+	 */
+	public function add_rest_dates(
+		WP_REST_Response $response,
+		WP_Post $post,
+		WP_REST_Request $request
+	): WP_REST_Response {
+		$parameters = $request->get_params();
+		$clause     = $this->build_rest_date_clause( $parameters, true );
+
+		if ( empty( $parameters[ Query_Builder::CALENDAR_QUERY_PARAM ] ) || null === $clause ) {
+			return $response;
+		}
+
+		try {
+			$from = new DateTimeImmutable( $clause['after'], wp_timezone() );
+			$to   = ( new DateTimeImmutable( $clause['before'], wp_timezone() ) )->modify( '+1 second' );
+		} catch ( Exception $e ) {
+			return $response;
+		}
+
+		$dates = array();
+
+		foreach ( ( new Event\Event( $post->ID ) )->occurrences()->in_range( $from, $to ) as $occurrence ) {
+			$dates[] = array(
+				'recurrence_id' => $occurrence->recurrence_id,
+				'start'         => $occurrence->start->format( 'Y-m-d H:i:s' ),
+				'end'           => $occurrence->end->format( 'Y-m-d H:i:s' ),
+			);
+		}
+
+		$data                      = (array) $response->get_data();
+		$data['gatherpress_dates'] = $dates;
+		$response->set_data( $data );
+
+		return $response;
 	}
 
 	/**

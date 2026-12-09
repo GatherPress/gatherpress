@@ -1,13 +1,20 @@
+import { useMemo } from '@wordpress/element';
 import { useSelect } from '@wordpress/data';
 import { getSettings } from '@wordpress/date';
 import { store as coreStore } from '@wordpress/core-data';
 
-import { buildTaxQueryArgs, getPostsPerPage } from '../utils/calendar-utils';
+import {
+	buildTaxQueryArgs,
+	expandEventDates,
+	getPostsPerPage,
+} from '../utils/calendar-utils';
 
 const EMPTY_ARRAY = [];
 
 /**
  * Hook to fetch posts and site settings for calendar rendering.
+ *
+ * @since TBD Gives a repeating event an entry for each of its dates.
  *
  * @param {Object|null} query         Query Loop configuration.
  * @param {Object}      dateQuery     Date query parameters.
@@ -18,7 +25,7 @@ const EMPTY_ARRAY = [];
  *   - {number} startOfWeek - Start of week setting
  */
 export function useCalendarData( query, dateQuery, showScheduled = false ) {
-	return useSelect(
+	const data = useSelect(
 		( select ) => {
 			if ( ! query ) {
 				return { posts: [], startOfWeek: 0 };
@@ -108,4 +115,7 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 		},
 		[ query, dateQuery, showScheduled ],
 	);
+	const posts = useMemo( () => expandEventDates( data.posts ), [ data.posts ] );
+
+	return { ...data, posts };
 }

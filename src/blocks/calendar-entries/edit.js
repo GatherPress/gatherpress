@@ -257,7 +257,7 @@ export default function Edit( { attributes, clientId, context } ) {
 		<div { ...blockProps }>
 			{ displayDots.map( ( post, index ) => (
 				<EventItem
-					key={ post?.id ?? index }
+					key={ post?.gatherpress_recurrence_id ? `${ post.id }-${ post.gatherpress_recurrence_id }` : post?.id ?? index }
 					post={ post }
 					isFirst={ 0 === index }
 					innerBlocksProps={ innerBlocksProps }

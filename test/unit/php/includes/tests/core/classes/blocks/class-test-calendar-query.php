@@ -16,6 +16,7 @@ use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_Query;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Class Test_Calendar_Query.
@@ -195,9 +196,97 @@ class Test_Calendar_Query extends Base {
 			has_filter( sprintf( 'rest_%s_query', Event::POST_TYPE ), array( $instance, 'rest_post_type_query' ) )
 		);
 
+		$this->assertSame(
+			10,
+			has_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $instance, 'add_rest_dates' ) ),
+			'Failed to assert events list their dates.'
+		);
+		$this->assertFalse( has_filter( 'rest_prepare_post', array( $instance, 'add_rest_dates' ) ) );
+
 		$instance->maybe_register_rest_hooks( 'page' );
 
 		$this->assertFalse( has_filter( 'rest_page_query', array( $instance, 'rest_post_type_query' ) ) );
+	}
+
+	/**
+	 * Coverage for add_rest_dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rest_dates
+	 *
+	 * @return void
+	 */
+	public function test_add_rest_dates(): void {
+		$instance = Calendar_Query::get_instance();
+		$post_id  = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event\Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2026-11-30',
+					'ends_on'   => null,
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		$post    = get_post( $post_id );
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$dates   = static function () use ( $instance, $post, $request ): mixed {
+			$response = new WP_REST_Response( array( 'id' => 1 ) );
+			$data     = $instance->add_rest_dates( $response, $post, $request )->get_data();
+
+			return $data['gatherpress_dates'] ?? null;
+		};
+
+		$request->set_param( 'start_date', '2026-12-01' );
+		$request->set_param( 'end_date', '2026-12-31' );
+		$this->assertNull( $dates(), 'Failed to assert no dates outside a calendar request.' );
+
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( 'end_date', 'not a date' );
+		$this->assertNull( $dates(), 'Failed to assert no dates for an unreadable range.' );
+
+		$request->set_param( 'end_date', '2026-12-31' );
+		$this->assertSame(
+			array(
+				array(
+					'recurrence_id' => '20261204T190000',
+					'start'         => '2026-12-04 19:00:00',
+					'end'           => '2026-12-04 20:30:00',
+				),
+				array(
+					'recurrence_id' => '20261214T190000',
+					'start'         => '2026-12-14 19:00:00',
+					'end'           => '2026-12-14 20:30:00',
+				),
+				array(
+					'recurrence_id' => '20261218T190000',
+					'start'         => '2026-12-18 19:00:00',
+					'end'           => '2026-12-18 20:30:00',
+				),
+				array(
+					'recurrence_id' => '20261228T190000',
+					'start'         => '2026-12-28 19:00:00',
+					'end'           => '2026-12-28 20:30:00',
+				),
+			),
+			$dates(),
+			'Failed to assert each date in the range.'
+		);
+
+		$request->set_param( 'start_date', '2026-01-01' );
+		$request->set_param( 'end_date', '2026-01-31' );
+		$this->assertSame( array(), $dates(), 'Failed to assert no dates before the series.' );
 	}
 
 	/**
