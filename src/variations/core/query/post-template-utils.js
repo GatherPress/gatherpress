@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import { buildTaxQueryArgs } from '../../../blocks/calendar/utils/calendar-utils';
+import { listsEachDate } from './each-date';
 
 /**
  * Whether a Post Template belongs to an Event Query that lists its own events.
@@ -23,23 +24,6 @@ export function listsEventDates( query, namespace, isEventType = false ) {
 		Boolean( query?.gatherpress_event_query ) || ( 'gatherpress-event-query' === namespace && isEventType );
 
 	return isEventQuery && ! query?.inherit;
-}
-
-/**
- * Whether an Event Query lists its repeating events once for each date.
- *
- * It does only when its List Each Date setting is on. A block without the
- * setting, including one saved before it existed, lists each event once, as
- * `Event_Query` does on the site.
- *
- * @since TBD
- *
- * @param {Object} query The Post Template's `query` context.
- *
- * @return {boolean} True for a row per date.
- */
-export function listsEachDate( query ) {
-	return 1 === query.gatherpress_occurrences;
 }
 
 /**

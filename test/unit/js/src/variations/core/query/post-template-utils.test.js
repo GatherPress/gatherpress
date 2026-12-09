@@ -9,7 +9,6 @@ import { describe, expect, it } from '@jest/globals';
 import {
 	buildEventDatesArgs,
 	buildRows,
-	listsEachDate,
 	listsEventDates,
 	rowKey,
 } from '@src/variations/core/query/post-template-utils';
@@ -31,18 +30,6 @@ describe( 'listsEventDates', () => {
 	it( 'leaves a venue loop under that namespace alone', () => {
 		expect( listsEventDates( { postType: 'gatherpress_venue' }, 'gatherpress-event-query', false ) ).toBe( false );
 		expect( listsEventDates( { postType: 'gatherpress_venue' }, 'gatherpress-event-query' ) ).toBe( false );
-	} );
-} );
-
-describe( 'listsEachDate', () => {
-	it( 'lists each date when List Each Date is on', () => {
-		expect( listsEachDate( { gatherpress_occurrences: 1 } ) ).toBe( true );
-	} );
-
-	it( 'lists each event once when it is off or unset, as the site does', () => {
-		expect( listsEachDate( { gatherpress_occurrences: 0 } ) ).toBe( false );
-		expect( listsEachDate( { gatherpress_event_query: 'upcoming' } ) ).toBe( false );
-		expect( listsEachDate( {} ) ).toBe( false );
 	} );
 } );
 

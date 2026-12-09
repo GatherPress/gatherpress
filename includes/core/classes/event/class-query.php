@@ -573,7 +573,8 @@ final class Query {
 	 * table have no dates to overlap with and drop out of every month.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads a one-row-per-event list's dates from the date index.
+	 * @since TBD    Reads a one-row-per-event list's dates from the date index, and joins the date a list of
+	 *               every event shows.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param string                $month        Month to filter by, as `YYYYMM`.
@@ -697,17 +698,22 @@ final class Query {
 			}
 		}
 
-		if ( 'all' === $type ) {
+		$by_index = $this->lists_once_by_index( $query );
+
+		if ( $by_index ) {
+			$within .= Date_Query::window_condition( $query?->get( self::EVENT_DATE_WINDOW_PARAM ) );
+		}
+
+		// Every event, with no month or window to pick a date from, shows each one by its first date.
+		if ( 'all' === $type && ( ! $by_index || '' === $within ) ) {
 			return $pieces;
 		}
 
 		$current = gmdate( Event::DATETIME_FORMAT, time() );
 		$column  = $this->get_datetime_comparison_column( $type, $inclusive );
 
-		// Only upcoming and past have a date condition; any other type adds none, as below.
-		if ( in_array( $type, array( 'upcoming', 'past' ), true ) && $this->lists_once_by_index( $query ) ) {
-			$within .= Date_Query::window_condition( $query?->get( self::EVENT_DATE_WINDOW_PARAM ) );
-
+		// Only upcoming and past have a date condition, and all a month or window; any other type adds none.
+		if ( $by_index && in_array( $type, array( 'upcoming', 'past', 'all' ), true ) ) {
 			return $this->filter_by_index( $pieces, $type, $column, $current, $order, $within );
 		}
 
@@ -819,14 +825,16 @@ final class Query {
 	 *
 	 * An event is upcoming while any of its dates is, and past once any of
 	 * them is, so a running series is in both lists. Each row joins the date
-	 * it shows, the event's next date in an upcoming list and its latest in a
-	 * past one, and the list orders by it, so the Event Date block shows that
-	 * date rather than a series' first.
+	 * it shows, the event's next date in an upcoming list, its latest in a
+	 * past one, and its earliest within the month or window of a list of every
+	 * event, and the list orders by it, so the Event Date block shows that
+	 * date rather than a series' first. Events that share a date are ordered
+	 * by ID, so pages don't repeat or skip one.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, string> $pieces  The query's SQL clauses.
-	 * @param string                $type    `upcoming` or `past`.
+	 * @param string                $type    `upcoming`, `past` or `all`.
 	 * @param string                $column  The index column to compare.
 	 * @param string                $current Now, in GMT.
 	 * @param string                $order   `ASC` or `DESC`.
@@ -848,10 +856,12 @@ final class Query {
 		$alias = Occurrence_Index::ALIAS;
 		$shown = Occurrence_Index::SHOWN_ALIAS;
 
-		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past.
+		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past,
+		// and for every event the earliest, which `$within` limits to its month or window.
 		$lists = array(
 			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), 'ASC' ),
 			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), 'DESC' ),
+			'all'      => array( '', 'ASC' ),
 		);
 
 		list( $condition, $first ) = $lists[ $type ];
@@ -885,9 +895,10 @@ final class Query {
 
 		if ( str_starts_with( $pieces['orderby'], self::events_table() . '.datetime_start_gmt' ) ) {
 			$pieces['orderby'] = sprintf(
-				'%1$s.datetime_start_gmt %2$s',
+				'%1$s.datetime_start_gmt %2$s, %3$s.ID %2$s',
 				$shown,
-				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC'
+				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC',
+				$wpdb->posts
 			);
 		}
 
@@ -1131,7 +1142,8 @@ final class Query {
 	 * local pair according to the column the window was resolved for.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads a one-row-per-event list's dates from the date index.
+	 * @since TBD    Reads a one-row-per-event list's dates from the date index, and joins the date a list of
+	 *               every event shows.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param WP_Query              $query        The WP_Query instance (passed by reference).
@@ -1145,13 +1157,30 @@ final class Query {
 			return $query_pieces;
 		}
 
+		$by_index               = $this->lists_once_by_index( $query );
 		$query_pieces           = $this->ensure_events_join( $query_pieces );
 		$query_pieces['where'] .= Date_Query::overlap_sql(
 			(string) $window['column'],
 			(string) ( $window['start'] ?? '' ),
 			(string) ( $window['end'] ?? '' ),
-			$this->lists_once_by_index( $query )
+			$by_index
 		);
+
+		// Upcoming and past lists, and the admin's, join the date they show; any other shows its first in the window.
+		if (
+			$by_index
+			&& ! in_array( $query->get( self::EVENT_QUERY_PARAM ), array( 'upcoming', 'past' ), true )
+			&& ! str_contains( $query_pieces['join'], Occurrence_Index::SHOWN_ALIAS )
+		) {
+			$query_pieces = $this->filter_by_index(
+				$query_pieces,
+				'all',
+				'datetime_start_gmt',
+				'',
+				strtoupper( (string) $query->get( 'order' ) ),
+				Date_Query::window_condition( $window )
+			);
+		}
 
 		return $query_pieces;
 	}

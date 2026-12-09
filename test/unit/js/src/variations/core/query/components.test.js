@@ -1286,6 +1286,20 @@ describe( 'EventEachDateControls', () => {
 		} );
 	} );
 
+	it( 'shows on for a block saved with true, as the server reads it', () => {
+		render(
+			<EventEachDateControls
+				attributes={ { query: { gatherpress_occurrences: true } } }
+				setAttributes={ jest.fn() }
+			/>,
+		);
+
+		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+	} );
+
 	it( 'reads a block without a query as each event once', () => {
 		render(
 			<EventEachDateControls attributes={ {} } setAttributes={ jest.fn() } />,

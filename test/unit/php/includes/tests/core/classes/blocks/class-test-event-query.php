@@ -380,7 +380,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1084,7 +1084,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1133,7 +1133,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1187,7 +1187,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1379,7 +1379,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1450,7 +1450,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1502,7 +1502,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', 'production' ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1868,7 +1868,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_shadow_source_post_type', 'production' ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 

@@ -4883,4 +4883,143 @@ class Test_Query extends Base {
 			'With its upcoming date.'
 		);
 	}
+
+	/**
+	 * Events a one-row list shows at the same moment are ordered by ID, so pages neither repeat nor skip one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_by_index
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_breaks_ties_by_id(): void {
+		global $wpdb;
+
+		$first  = $this->weekly_event();
+		$second = $this->weekly_event();
+		$page   = static fn( int $paged ): WP_Query => new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $first, $second ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+				'orderby'                => 'datetime',
+				'order'                  => 'ASC',
+				'fields'                 => 'ids',
+				'posts_per_page'         => 1,
+				'paged'                  => $paged,
+			)
+		);
+		$one    = $page( 1 );
+
+		$this->assertStringContainsString(
+			Occurrence_Index::SHOWN_ALIAS . '.datetime_start_gmt ASC, ' . $wpdb->posts . '.ID ASC',
+			$one->request
+		);
+		$this->assertSame( array( $first, $second ), array_merge( $one->posts, $page( 2 )->posts ) );
+	}
+
+	/**
+	 * A one-row list of every event shows each event's date within its window, and without one its first date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_date_window_sql
+	 * @covers ::filter_by_index
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_of_every_event_shows_a_date_within_its_window(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+		$list    = static fn( array $args ): WP_Query => new WP_Query(
+			array_merge(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					'post__in'               => array( $post_id ),
+					Query::EVENT_QUERY_PARAM => 'all',
+					Query::OCCURRENCES_PARAM => false,
+				),
+				$args
+			)
+		);
+		$window  = $list(
+			array(
+				'date_query' => array(
+					array(
+						'year'     => (int) $later->format( 'Y' ),
+						'monthnum' => (int) $later->format( 'n' ),
+					),
+				),
+			)
+		);
+
+		$this->assertCount( 1, $window->posts );
+		$this->assertSame(
+			$later->format( 'Y-m' ),
+			substr( (string) Current_Occurrence::from_post( $window->posts[0] )['datetime_start'], 0, 7 ),
+			'The date in the window, not the first one.'
+		);
+
+		$this->assertStringNotContainsString(
+			Occurrence_Index::SHOWN_ALIAS,
+			$list( array() )->request,
+			'Without a window, each event shows its first date.'
+		);
+	}
+
+	/**
+	 * The admin's list of every event filtered by month shows each event's date in that month.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_sql
+	 * @covers ::adjust_admin_event_sorting
+	 * @covers ::adjust_event_date_window_sql
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_shows_a_date_in_its_month(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$month = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'all',
+				'gatherpress_event_date' => $later->format( 'Ym' ),
+			)
+		);
+		$all   = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'all',
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		$this->assertCount( 1, $month->posts );
+		$this->assertSame(
+			$later->format( 'Y-m' ),
+			substr( (string) Current_Occurrence::from_post( $month->posts[0] )['datetime_start'], 0, 7 ),
+			'The date in the filtered month.'
+		);
+		$this->assertSame(
+			1,
+			substr_count( $month->request, 'AS `' . Occurrence_Index::SHOWN_ALIAS . '`' ),
+			'Joined once, not again for the window.'
+		);
+		$this->assertStringNotContainsString(
+			Occurrence_Index::SHOWN_ALIAS,
+			$all->request,
+			'No month, no date to pick.'
+		);
+	}
 }

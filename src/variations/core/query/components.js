@@ -26,6 +26,7 @@ import {
 	usePostTypeSupports,
 } from '../../../helpers/event';
 import { isInFSETemplate, usePostTypeLabel } from '../../../helpers/editor';
+import { listsEachDate } from './each-date';
 
 /**
  * EventCountControls component
@@ -228,10 +229,8 @@ export const EventIncludeUnfinishedControls = ( {
  * @return {Element} ToggleControl for listing each date.
  */
 export const EventEachDateControls = ( { attributes, setAttributes } ) => {
-	const {
-		query: { postType, gatherpress_occurrences: occurrences } = {},
-	} = attributes;
-	const checked = 1 === occurrences;
+	const { query: { postType } = {} } = attributes;
+	const checked = listsEachDate( attributes.query );
 	const pluralLabel = usePostTypeLabel(
 		'name',
 		postType,
