@@ -4,7 +4,7 @@ import { addQueryArgs } from '@wordpress/url';
 import { getSettings } from '@wordpress/date';
 import { store as coreStore } from '@wordpress/core-data';
 
-import { getRestPath, useOnReplace, useRestRecords } from '../../../helpers/rest';
+import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '../../../helpers/rest';
 import {
 	buildTaxQueryArgs,
 	datesById,
@@ -31,7 +31,7 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 	const data = useSelect(
 		( select ) => {
 			if ( ! query ) {
-				return { posts: [], stored: null, startOfWeek: 0, datesPath: null };
+				return { posts: [], saved: null, startOfWeek: 0, datesPath: null };
 			}
 
 			const { getEntityRecords, getTaxonomies } = select( coreStore );
@@ -122,7 +122,7 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 
 			return {
 				posts: records ?? EMPTY_ARRAY,
-				stored: records,
+				saved: recordsSignature( records ),
 				startOfWeek: weekStartsOn,
 				datesPath,
 			};
@@ -131,8 +131,8 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 	);
 	const { records, refetch } = useRestRecords( data.datesPath );
 
-	// Saving an event, such as its repeat schedule, replaces the stored records, so its dates are fetched again.
-	useOnReplace( data.stored, refetch );
+	// Saving an event, such as its repeat schedule, changes its modified time, so its dates are fetched again.
+	useOnReplace( data.saved, refetch );
 	const dates = useMemo( () => records && datesById( records ), [ records ] );
 	const posts = useMemo( () => expandEventDates( data.posts, dates ), [ data.posts, dates ] );
 

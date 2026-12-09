@@ -115,7 +115,7 @@ describe( 'useCalendarData', () => {
 		expect( result.current.posts ).toEqual( RECORDS );
 	} );
 
-	it( 'fetches the dates again when an event is saved', async () => {
+	it( 'fetches the dates again when an event is saved, and only then', async () => {
 		const getEntityRecords = giveStore();
 		apiFetch.mockResolvedValue( [] );
 
@@ -124,8 +124,14 @@ describe( 'useCalendarData', () => {
 		await act( async () => {} );
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 
-		// Saving an event gives the store a new list.
+		// Receiving other records gives a new list of the same records, which isn't a save.
 		getEntityRecords.mockReturnValue( [ { ...EVENT } ] );
+		rerender();
+		await act( async () => {} );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+
+		// Saving the event changes its modified time.
+		getEntityRecords.mockReturnValue( [ { ...EVENT, modified: '2026-12-08T10:00:00' } ] );
 		rerender();
 		await act( async () => {} );
 

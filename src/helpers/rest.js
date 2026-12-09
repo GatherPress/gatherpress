@@ -61,13 +61,29 @@ export function useRestRecords( path ) {
 }
 
 /**
- * Calls back when a loaded value is replaced by another, as core-data's records are when one is saved.
+ * A signature of records that changes only when one of them is saved or the set changes.
+ *
+ * core-data hands back a new list whenever it receives records of the type, even unchanged ones, so a
+ * list's identity can't tell a save apart. Each record's ID and modified time can.
+ *
+ * @since TBD
+ *
+ * @param {Array<Object>|null} records Records with `id` and `modified`, or null while they load.
+ *
+ * @return {string|null} The signature, or null while the records load.
+ */
+export function recordsSignature( records ) {
+	return records ? records.map( ( record ) => `${ record.id }:${ record.modified ?? '' }` ).join( ',' ) : null;
+}
+
+/**
+ * Calls back when a loaded value is replaced by another, such as a `recordsSignature()` after a save.
  *
  * Loading, from nothing to a value or back, doesn't count.
  *
  * @since TBD
  *
- * @param {*}        value    The value, such as a `getEntityRecords()` result.
+ * @param {*}        value    The value, such as a records signature.
  * @param {Function} callback What to do when it changes.
  *
  * @return {void}

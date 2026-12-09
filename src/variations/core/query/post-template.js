@@ -27,7 +27,7 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
-import { getRestPath, useOnReplace, useRestRecords } from '../../../helpers/rest';
+import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '../../../helpers/rest';
 import { buildEventDatesArgs, buildRows, listsEventDates } from './post-template-utils';
 
 /**
@@ -146,13 +146,14 @@ function EventDatesTemplate( {
 	}, [ idsKey ] );
 
 	// Loads the rows' events into the editor's store at once, as core's Post Template does, for the blocks in each row.
-	const events = useSelect(
-		( select ) => include && select( coreStore ).getEntityRecords( 'postType', postType, include ),
+	const saved = useSelect(
+		( select ) => include && recordsSignature( select( coreStore ).getEntityRecords( 'postType', postType, include ) ),
 		[ include, postType ],
 	);
 
-	// Saving one of the events, such as its repeat schedule, replaces its record, so the rows are fetched again.
-	useOnReplace( events, refetch );
+	// Saving one of the events, such as its repeat schedule, changes its modified time, so the rows are fetched
+	// again. An event that a save adds to or drops from the list shows after a reload.
+	useOnReplace( saved, refetch );
 	const rows = useMemo( () => buildRows( posts ?? EMPTY_ARRAY ), [ posts ] );
 	const { type: layoutType, columnCount = 3, minimumColumnWidth } = attributes.layout || {};
 	const blockProps = useBlockProps( {
@@ -248,17 +249,22 @@ function withEventDates( settings, name ) {
 	 * @return {JSX.Element} The edit.
 	 */
 	function PostTemplateEdit( props ) {
-		const namespace = useSelect(
+		const query = props.context?.query;
+		const postType = props.context?.previewPostType || query?.postType || 'post';
+		const { namespace, isEventType } = useSelect(
 			( select ) => {
 				const editor = select( blockEditorStore );
 				const [ queryId ] = editor.getBlockParentsByBlockName( props.clientId, 'core/query', true );
 
-				return queryId ? editor.getBlockAttributes( queryId )?.namespace : undefined;
+				return {
+					namespace: queryId ? editor.getBlockAttributes( queryId )?.namespace : undefined,
+					isEventType: Boolean( select( coreStore ).getPostType( postType )?.supports?.[ 'gatherpress-event-date' ] ),
+				};
 			},
-			[ props.clientId ],
+			[ props.clientId, postType ],
 		);
 
-		return listsEventDates( props.context?.query, namespace ) ? (
+		return listsEventDates( query, namespace, isEventType ) ? (
 			<EventDatesTemplate { ...props } />
 		) : (
 			<CoreEdit { ...props } />

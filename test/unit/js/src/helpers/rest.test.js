@@ -14,7 +14,7 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import { getRestPath, useOnReplace, useRestRecords } from '@src/helpers/rest';
+import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '@src/helpers/rest';
 
 /**
  * A request that settles when the test says.
@@ -143,5 +143,14 @@ describe( 'useOnReplace', () => {
 		rerender( { value: null } );
 		rerender( { value: [ 2 ] } );
 		expect( callback ).toHaveBeenCalledTimes( 1 );
+	} );
+} );
+
+describe( 'recordsSignature', () => {
+	it( 'follows the records\' IDs and modified times, not the list', () => {
+		expect( recordsSignature( null ) ).toBeNull();
+		expect( recordsSignature( [] ) ).toBe( '' );
+		expect( recordsSignature( [ { id: 5, modified: '2026-12-08T10:00:00' }, { id: 6 } ] ) ).toBe( '5:2026-12-08T10:00:00,6:' );
+		expect( recordsSignature( [ { id: 5, modified: 'a' } ] ) ).toBe( recordsSignature( [ { id: 5, modified: 'a' } ] ) );
 	} );
 } );

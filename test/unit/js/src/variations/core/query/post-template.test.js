@@ -82,7 +82,7 @@ describe( 'Event Query Post Template', () => {
 				'core' === store
 					? {
 						getEntityRecords,
-						getPostType: () => ( { rest_base: 'gatherpress_events' } ),
+						getPostType: () => ( { rest_base: 'gatherpress_events', supports: { 'gatherpress-event-date': true } } ),
 						getTaxonomies: () => [],
 					}
 					: {
@@ -94,6 +94,7 @@ describe( 'Event Query Post Template', () => {
 		);
 		refetch = jest.fn();
 		namespace = undefined;
+		useRestRecords.mockClear();
 		useRestRecords.mockReturnValue( { records: ROWS, failed: false, refetch } );
 	} );
 
@@ -124,23 +125,58 @@ describe( 'Event Query Post Template', () => {
 		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=true' );
 	} );
 
-	it( 'fetches the rows again when one of their events is saved', () => {
-		getEntityRecords.mockReturnValue( [ { id: 5 }, { id: 6 } ] );
-		const { rerender } = renderEdit();
-
-		expect( refetch ).not.toHaveBeenCalled();
-
-		getEntityRecords.mockReturnValue( [ { id: 5, title: 'Saved' }, { id: 6 } ] );
-		rerender(
-			<Edit
-				name="core/post-template"
-				clientId="template"
-				context={ { query: { ...QUERY }, postId: 1 } }
-				attributes={ {} }
-				setAttributes={ jest.fn() }
-			/>,
+	it( 'leaves a venue loop under the Event Query namespace to core', () => {
+		namespace = 'gatherpress-event-query';
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getPostType: () => ( { rest_base: 'gatherpress_venues', supports: {} } ),
+				getBlockParentsByBlockName: () => [ 'query' ],
+				getBlockAttributes: () => ( { namespace } ),
+			} ) ),
 		);
 
+		const { getByText } = renderEdit( { query: { postType: 'gatherpress_venue' } } );
+
+		expect( getByText( 'core post template' ) ).toBeInTheDocument();
+		expect( useRestRecords ).not.toHaveBeenCalled();
+	} );
+
+	it( 'fetches the rows again when one of their events is saved, and only then', () => {
+		const rerenderEdit = ( view ) =>
+			view.rerender(
+				<Edit
+					name="core/post-template"
+					clientId="template"
+					context={ { query: { ...QUERY }, postId: 1 } }
+					attributes={ {} }
+					setAttributes={ jest.fn() }
+				/>,
+			);
+
+		getEntityRecords.mockReturnValue( [ { id: 5, modified: '1' }, { id: 6, modified: '1' } ] );
+		const view = renderEdit();
+
+		// The store hands back a new list of the same records when it receives others.
+		getEntityRecords.mockReturnValue( [ { id: 5, modified: '1' }, { id: 6, modified: '1' } ] );
+		rerenderEdit( view );
+		expect( refetch ).not.toHaveBeenCalled();
+
+		getEntityRecords.mockReturnValue( [ { id: 5, modified: '2' }, { id: 6, modified: '1' } ] );
+		rerenderEdit( view );
+		expect( refetch ).toHaveBeenCalledTimes( 1 );
+
+		// The refetched rows, the same events with a new date, show without another refetch.
+		useRestRecords.mockReturnValue( {
+			records: [
+				{ id: 5, type: 'gatherpress_event', gatherpress_occurrence: occurrence( 30 ) },
+				{ id: 6, type: 'gatherpress_event' },
+			],
+			failed: false,
+			refetch,
+		} );
+		rerenderEdit( view );
+
+		expect( view.getAllByTestId( 'row' ).map( ( row ) => row.dataset.date ) ).toEqual( [ '2026-12-30 18:00:00', '' ] );
 		expect( refetch ).toHaveBeenCalledTimes( 1 );
 	} );
 

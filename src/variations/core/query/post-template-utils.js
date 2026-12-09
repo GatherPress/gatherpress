@@ -6,27 +6,50 @@ import { buildTaxQueryArgs } from '../../../blocks/calendar/utils/calendar-utils
 /**
  * Whether a Post Template belongs to an Event Query that lists its own events.
  *
- * An Event Query saved before `gatherpress_event_query` existed is known by its Query block's namespace, as
- * on the site. An inherited query takes the template's query, which core's Post Template previews.
+ * An Event Query saved before `gatherpress_event_query` existed is known by its Query block's namespace and
+ * an event post type, as on the site; the namespace alone also marks venue loops. An inherited query takes
+ * the template's query, which core's Post Template previews.
  *
  * @since TBD
  *
- * @param {Object|undefined} query     The Post Template's `query` context.
- * @param {string|undefined} namespace The namespace of the Query block around it.
+ * @param {Object|undefined} query       The Post Template's `query` context.
+ * @param {string|undefined} namespace   The namespace of the Query block around it.
+ * @param {boolean}          isEventType Whether the queried post type has event dates.
  *
  * @return {boolean} True to list each date.
  */
-export function listsEventDates( query, namespace ) {
-	const isEventQuery = Boolean( query?.gatherpress_event_query ) || 'gatherpress-event-query' === namespace;
+export function listsEventDates( query, namespace, isEventType = false ) {
+	const isEventQuery =
+		Boolean( query?.gatherpress_event_query ) || ( 'gatherpress-event-query' === namespace && isEventType );
 
 	return isEventQuery && ! query?.inherit;
+}
+
+/**
+ * Whether a date is a real Y-m-d date, as `Event_Query::get_custom_date_query()` accepts.
+ *
+ * @since TBD
+ *
+ * @param {*} value The value.
+ *
+ * @return {boolean} True for a real date.
+ */
+function isDate( value ) {
+	if ( 'string' !== typeof value || ! /^\d{4}-\d{2}-\d{2}$/.test( value ) ) {
+		return false;
+	}
+
+	const date = new Date( `${ value }T00:00:00Z` );
+
+	// The round trip rejects overflowing dates such as 2026-02-31.
+	return ! Number.isNaN( date.getTime() ) && date.toISOString().slice( 0, 10 ) === value;
 }
 
 /**
  * Whether the site lists an Event Query's repeating events once per date.
  *
  * It does when the query filters by date: upcoming or past, which an Event Query without the setting
- * defaults to, or a date range. All events with no range lists each event once.
+ * defaults to, or a date range. Any other type with no range lists each event once.
  *
  * @since TBD
  *
@@ -36,9 +59,11 @@ export function listsEventDates( query, namespace ) {
  */
 export function listsEachDate( query ) {
 	const range = query.gatherpress_date_range;
-	const hasRange = Boolean( range ) && ( 'custom' !== range || Boolean( query.gatherpress_date_after || query.gatherpress_date_before ) );
+	const hasRange =
+		[ 'this_month', 'next_month', 'this_year', 'last_year' ].includes( range ) ||
+		( 'custom' === range && ( isDate( query.gatherpress_date_after ) || isDate( query.gatherpress_date_before ) ) );
 
-	return 'all' !== ( query.gatherpress_event_query ?? 'upcoming' ) || hasRange;
+	return [ 'upcoming', 'past' ].includes( query.gatherpress_event_query ?? 'upcoming' ) || hasRange;
 }
 
 /**

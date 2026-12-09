@@ -23,9 +23,14 @@ describe( 'listsEventDates', () => {
 	} );
 
 	it( 'knows an Event Query saved before its event setting by its namespace', () => {
-		expect( listsEventDates( { postType: 'gatherpress_event' }, 'gatherpress-event-query' ) ).toBe( true );
-		expect( listsEventDates( { postType: 'gatherpress_event', inherit: true }, 'gatherpress-event-query' ) ).toBe( false );
-		expect( listsEventDates( { postType: 'post' }, 'other' ) ).toBe( false );
+		expect( listsEventDates( { postType: 'gatherpress_event' }, 'gatherpress-event-query', true ) ).toBe( true );
+		expect( listsEventDates( { postType: 'gatherpress_event', inherit: true }, 'gatherpress-event-query', true ) ).toBe( false );
+		expect( listsEventDates( { postType: 'post' }, 'other', true ) ).toBe( false );
+	} );
+
+	it( 'leaves a venue loop under that namespace alone', () => {
+		expect( listsEventDates( { postType: 'gatherpress_venue' }, 'gatherpress-event-query', false ) ).toBe( false );
+		expect( listsEventDates( { postType: 'gatherpress_venue' }, 'gatherpress-event-query' ) ).toBe( false );
 	} );
 } );
 
@@ -43,6 +48,14 @@ describe( 'listsEachDate', () => {
 		expect( listsEachDate( { gatherpress_event_query: 'all' } ) ).toBe( false );
 		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: '' } ) ).toBe( false );
 		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom' } ) ).toBe( false );
+	} );
+
+	it( 'lists each event once where the site reads no filter', () => {
+		expect( listsEachDate( { gatherpress_event_query: '' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'next_decade' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_after: '2026-02-31' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_after: 'soon' } ) ).toBe( false );
+		expect( listsEachDate( { gatherpress_event_query: 'all', gatherpress_date_range: 'custom', gatherpress_date_before: 20261231 } ) ).toBe( false );
 	} );
 } );
 
