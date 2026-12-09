@@ -147,7 +147,12 @@ final class Occurrence_Index {
 	const CRON_ACTION = 'gatherpress_event_occurrence_index_extend';
 
 	/**
-	 * Option holding the event a daily run's next batch starts after, while one is scheduled.
+	 * Option noting the daily run's progress, for page views to run what WP-Cron doesn't.
+	 *
+	 * `after`: the event a scheduled next batch starts after, and `since`: when
+	 * it was scheduled. `seen`: when a page view first found a run late.
+	 * Autoloaded and always present, so reading it costs no query, and it
+	 * comes from the same snapshot as the cron schedule.
 	 *
 	 * @since TBD
 	 * @var string
@@ -158,7 +163,8 @@ final class Occurrence_Index {
 	 * Seconds the daily run can wait before a page view runs it instead.
 	 *
 	 * Where WP-Cron doesn't fire, open-ended series would otherwise stop at the
-	 * horizon of their last build. A day, so a site whose cron runs never sees it.
+	 * horizon of their last build. A day, so a busy site whose cron runs
+	 * doesn't see it, and a quiet one gives cron a page view's spawn first.
 	 *
 	 * @since TBD
 	 *
@@ -299,6 +305,8 @@ final class Occurrence_Index {
 			// Unready for the whole build, so a build that stops leaves nothing to skip the retry.
 			delete_option( self::SCHEMA_OPTION );
 			delete_option( self::STALE_OPTION );
+			// A daily run left mid-way would continue over the new index, which the build makes whole anyway.
+			update_option( self::EXTEND_OPTION, array(), true );
 			$this->create_table();
 
 			// The index is a cache of the rules and dates, so a build starts empty.
@@ -902,8 +910,8 @@ final class Occurrence_Index {
 	 * Move published repeating events' rows forward to the horizon, a batch at a time.
 	 *
 	 * Hooked to the daily cron, which starts at the first event, and to the
-	 * runs each batch schedules for the next, which `EXTEND_OPTION` notes so a
-	 * page view can run one WP-Cron doesn't. Only dates after an event's
+	 * runs each batch schedules for the next, which `EXTEND_OPTION` notes so
+	 * a page view can run one WP-Cron doesn't. Only dates after an event's
 	 * last row are added, so a run that stops leaves nothing to undo, and
 	 * the next day's run adds what it missed. Drafts and trashed events
 	 * aren't listed, and rebuild when they're saved.
@@ -915,12 +923,12 @@ final class Occurrence_Index {
 	 * @return void
 	 */
 	public function extend( int $after = 0 ): void {
+		// A run that stops leaves no batch for page views to retry; the next day's run adds what it missed.
+		update_option( self::EXTEND_OPTION, array(), true );
+
 		if ( ! $this->is_writable() ) {
 			return;
 		}
-
-		// A run that stops leaves no batch for page views to retry; the next day's run adds what it missed.
-		delete_option( self::EXTEND_OPTION );
 
 		$batch   = $this->repeating( $after, true );
 		$written = true;
@@ -948,8 +956,16 @@ final class Occurrence_Index {
 
 		$next = (int) end( $batch );
 
-		update_option( self::EXTEND_OPTION, (string) $next, false );
+		// Scheduled before it is noted, so a page view never finds the note without the event.
 		wp_schedule_single_event( time(), self::CRON_ACTION, array( $next ) );
+		update_option(
+			self::EXTEND_OPTION,
+			array(
+				'after' => $next,
+				'since' => time(),
+			),
+			true
+		);
 	}
 
 	/**
@@ -984,9 +1000,11 @@ final class Occurrence_Index {
 	/**
 	 * Schedule the daily extension once the index exists, and run it, or its next batch, where WP-Cron hasn't.
 	 *
-	 * A batch is due once `BUILD_OVERDUE` late, as a build's is, and the daily
-	 * run once `EXTEND_OVERDUE` late. The daily run moves to a day from now, so
-	 * the page views after this one don't run it again.
+	 * A batch is late once `BUILD_OVERDUE` after it was scheduled, as a
+	 * build's is, and the daily run once `EXTEND_OVERDUE` after it was due.
+	 * WP-Cron spawns at the end of a page view, after this runs, so the first
+	 * page view to find a run late only notes it, and one `BUILD_OVERDUE`
+	 * later runs it if it is still late. A daily run moves to a day from now.
 	 *
 	 * @since TBD
 	 *
@@ -997,26 +1015,42 @@ final class Occurrence_Index {
 			return;
 		}
 
-		$after = $this->stored( self::EXTEND_OPTION );
-		$args  = null === $after ? array() : array( (int) $after );
-		$due   = wp_next_scheduled( self::CRON_ACTION, $args );
+		$note  = get_option( self::EXTEND_OPTION );
+		$note  = is_array( $note ) ? $note : array();
+		$after = isset( $note['after'] ) ? (int) $note['after'] : null;
+		$daily = wp_next_scheduled( self::CRON_ACTION );
 
-		if ( false === $due && null === $after ) {
+		if ( null === $after && false === $daily ) {
 			wp_schedule_event( time(), 'daily', self::CRON_ACTION );
+			update_option( self::EXTEND_OPTION, array(), true );
 
 			return;
 		}
 
-		if ( false !== $due && time() - $due < ( null === $after ? self::EXTEND_OVERDUE : self::BUILD_OVERDUE ) ) {
+		$late = null === $after
+			? time() - (int) $daily >= self::EXTEND_OVERDUE
+			: time() - (int) ( $note['since'] ?? 0 ) >= self::BUILD_OVERDUE;
+
+		if ( ! $late ) {
 			return;
 		}
 
-		if ( false !== $due ) {
-			wp_unschedule_event( $due, self::CRON_ACTION, $args );
+		if ( ! isset( $note['seen'] ) ) {
+			update_option( self::EXTEND_OPTION, array_merge( $note, array( 'seen' => time() ) ), true );
+
+			return;
 		}
 
-		if ( null === $after ) {
+		if ( time() - (int) $note['seen'] < self::BUILD_OVERDUE ) {
+			return;
+		}
+
+		if ( null !== $after ) {
+			wp_clear_scheduled_hook( self::CRON_ACTION, array( $after ) );
+		} elseif ( true === wp_unschedule_event( (int) $daily, self::CRON_ACTION ) ) {
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', self::CRON_ACTION );
+		} else {
+			return;
 		}
 
 		$this->extend( (int) $after );
