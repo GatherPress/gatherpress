@@ -25,28 +25,62 @@
 
 // The fixed table layout gives each column without a width the same share, which
 // squeezes the attendee and leaves the short columns too wide. Below 783px core
-// stacks the table, so the widths apply only above it.
+// stacks the table, so the widths apply only above it. The event column is the
+// one left without a width, so it takes the space that is left next to the
+// event date.
 @media screen and (width > 782px) {
 	.wp-list-table.rsvps {
 		.column-attendee {
-			width: 25%;
+			width: 15%;
 		}
 
-		.column-response {
-			width: 8rem;
-		}
-
-		.column-type {
-			width: 6rem;
-		}
-
-		.column-approved {
+		.column-response,
+		.column-approved,
+		.column-date {
 			width: 7rem;
 		}
 
-		.column-checked_in,
-		.column-date {
+		.column-type {
+			width: 5rem;
+		}
+
+		.column-occurrence {
+			width: 8rem;
+		}
+
+		.column-checked_in {
 			width: 10rem;
+		}
+	}
+}
+
+// On narrower screens the fixed widths above add up to more than the table,
+// leaving the attendee and event columns almost no room, so share it out instead.
+@media screen and (width > 782px) and (width < 1280px) {
+	.wp-list-table.rsvps {
+		.column-attendee {
+			width: 18%;
+		}
+
+		.column-response,
+		.column-date {
+			width: 10%;
+		}
+
+		.column-type {
+			width: 6%;
+		}
+
+		.column-occurrence {
+			width: 13%;
+		}
+
+		.column-approved {
+			width: 9%;
+		}
+
+		.column-checked_in {
+			width: 15%;
 		}
 	}
 }
