@@ -122,7 +122,7 @@ describe( 'Event Query Post Template', () => {
 		const { getAllByTestId } = renderEdit( { query: { postType: 'gatherpress_event', perPage: 5 } } );
 
 		expect( getAllByTestId( 'row' ) ).toHaveLength( 3 );
-		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=0' );
+		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=1' );
 	} );
 
 	it( 'leaves a venue loop under the Event Query namespace to core', () => {
@@ -180,8 +180,8 @@ describe( 'Event Query Post Template', () => {
 		expect( refetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'asks for each date of the query\'s events when List Each Date is on', () => {
-		renderEdit( { query: { ...QUERY, gatherpress_occurrences: 1 } } );
+	it( 'asks for each date of the query\'s events', () => {
+		renderEdit();
 
 		const path = useRestRecords.mock.calls[ 0 ][ 0 ];
 
@@ -190,8 +190,8 @@ describe( 'Event Query Post Template', () => {
 		expect( path ).toContain( 'per_page=5' );
 	} );
 
-	it( 'asks for each event once when List Each Date is unset', () => {
-		renderEdit();
+	it( 'asks for each event once when the block shows repeating events once', () => {
+		renderEdit( { query: { ...QUERY, gatherpress_occurrences: 0 } } );
 
 		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=0' );
 	} );

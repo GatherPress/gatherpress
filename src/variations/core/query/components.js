@@ -26,7 +26,7 @@ import {
 	usePostTypeSupports,
 } from '../../../helpers/event';
 import { isInFSETemplate, usePostTypeLabel } from '../../../helpers/editor';
-import { listsEachDate } from './each-date';
+import { showsEachEventOnce } from './show-once';
 
 /**
  * EventCountControls component
@@ -213,12 +213,11 @@ export const EventIncludeUnfinishedControls = ( {
 };
 
 /**
- * EventEachDateControls component
+ * EventShowOnceControls component
  *
- * Shows a ToggleControl to list a repeating event once for each date
- * rather than once. Updates the `gatherpress_occurrences` query param in
- * block attributes; left unset, the list shows each event once, as blocks
- * saved before the option did.
+ * Shows a ToggleControl to list a repeating event once rather than once for
+ * each date. On, it saves the `gatherpress_occurrences` query param as `0`;
+ * off, it removes the param, so the list shows each date as it does by default.
  *
  * @since TBD
  *
@@ -226,11 +225,11 @@ export const EventIncludeUnfinishedControls = ( {
  * @param {Object}   props.attributes    Block attributes.
  * @param {Function} props.setAttributes Function to update block attributes.
  *
- * @return {Element} ToggleControl for listing each date.
+ * @return {Element} ToggleControl for showing each repeating event once.
  */
-export const EventEachDateControls = ( { attributes, setAttributes } ) => {
+export const EventShowOnceControls = ( { attributes, setAttributes } ) => {
 	const { query: { postType } = {} } = attributes;
-	const checked = listsEachDate( attributes.query );
+	const checked = showsEachEventOnce( attributes.query );
 	const pluralLabel = usePostTypeLabel(
 		'name',
 		postType,
@@ -240,27 +239,30 @@ export const EventEachDateControls = ( { attributes, setAttributes } ) => {
 	const help = checked
 		? sprintf(
 			/* translators: %s: Plural post type label, e.g. "Events". */
-			__( 'Lists repeating %s once for each date.', 'gatherpress' ),
+			__( 'Lists repeating %s once each, on their next date.', 'gatherpress' ),
 			pluralLabel,
 		)
 		: sprintf(
 			/* translators: %s: Plural post type label, e.g. "Events". */
-			__( 'Lists repeating %s once each.', 'gatherpress' ),
+			__( 'Lists repeating %s once for each date.', 'gatherpress' ),
 			pluralLabel,
 		);
 
 	return (
 		<ToggleControl
-			label={ __( 'List Each Date', 'gatherpress' ) }
+			label={ __( 'Show Repeating Events Once', 'gatherpress' ) }
 			help={ help }
 			checked={ checked }
 			onChange={ ( value ) => {
-				setAttributes( {
-					query: {
-						...attributes.query,
-						gatherpress_occurrences: value ? 1 : 0,
-					},
-				} );
+				const query = { ...attributes.query };
+
+				if ( value ) {
+					query.gatherpress_occurrences = 0;
+				} else {
+					delete query.gatherpress_occurrences;
+				}
+
+				setAttributes( { query } );
 			} }
 		/>
 	);
@@ -1048,7 +1050,7 @@ const QueryControlsContent = ( { blockProps, inTemplateContext } ) => {
 					name: 'includeUnfinished',
 					Component: EventIncludeUnfinishedControls,
 				},
-				{ name: 'eachDate', Component: EventEachDateControls },
+				{ name: 'showOnce', Component: EventShowOnceControls },
 				{ name: 'dateRange', Component: EventDateRangeControls },
 			]
 			: [] ),

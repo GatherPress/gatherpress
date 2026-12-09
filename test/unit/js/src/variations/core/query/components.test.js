@@ -150,7 +150,7 @@ import { isInFSETemplate, usePostTypeLabel } from '@src/helpers/editor';
  * Internal dependencies
  */
 import {
-	EventEachDateControls,
+	EventShowOnceControls,
 	EventQueryControlsSlotFill,
 	EventInheritedQueryControlsSlotFill,
 	HasEventsFilterControls,
@@ -938,7 +938,7 @@ describe( 'gatherpress.eventQueryControls', () => {
 		expect( seen ).toEqual( [
 			'listType',
 			'includeUnfinished',
-			'eachDate',
+			'showOnce',
 			'dateRange',
 			'exclude',
 			'count',
@@ -1235,79 +1235,77 @@ describe( 'shadow-source sync', () => {
 	} );
 } );
 
-describe( 'EventEachDateControls', () => {
-	it( 'lists each event once until the block asks for each date', () => {
+describe( 'EventShowOnceControls', () => {
+	const toggle = () => screen.getByLabelText( 'Show Repeating Events Once' );
+
+	it( 'lists each date until the block shows repeating events once', () => {
 		const setAttributes = jest.fn();
 
 		render(
-			<EventEachDateControls
+			<EventShowOnceControls
 				attributes={ { query: { postType: 'gatherpress_event' } } }
 				setAttributes={ setAttributes }
 			/>,
 		);
 
-		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
-			'aria-pressed',
-			'false',
-		);
-		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
-			'Lists repeating Events once each.',
-		);
-
-		fireEvent.click( screen.getByLabelText( 'List Each Date' ) );
-
-		expect( setAttributes ).toHaveBeenCalledWith( {
-			query: { postType: 'gatherpress_event', gatherpress_occurrences: 1 },
-		} );
-	} );
-
-	it( 'turns each date off again', () => {
-		const setAttributes = jest.fn();
-
-		render(
-			<EventEachDateControls
-				attributes={ { query: { gatherpress_occurrences: 1 } } }
-				setAttributes={ setAttributes }
-			/>,
-		);
-
-		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
-			'aria-pressed',
-			'true',
-		);
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'false' );
 		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
 			'Lists repeating Events once for each date.',
 		);
 
-		fireEvent.click( screen.getByLabelText( 'List Each Date' ) );
+		fireEvent.click( toggle() );
 
 		expect( setAttributes ).toHaveBeenCalledWith( {
-			query: { gatherpress_occurrences: 0 },
+			query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 },
 		} );
 	} );
 
-	it( 'shows on for a block saved with true, as the server reads it', () => {
+	it( 'turns it off again by removing the setting', () => {
+		const setAttributes = jest.fn();
+
 		render(
-			<EventEachDateControls
-				attributes={ { query: { gatherpress_occurrences: true } } }
+			<EventShowOnceControls
+				attributes={ { query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 } } }
+				setAttributes={ setAttributes }
+			/>,
+		);
+
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
+			'Lists repeating Events once each, on their next date.',
+		);
+
+		fireEvent.click( toggle() );
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			query: { postType: 'gatherpress_event' },
+		} );
+	} );
+
+	it( 'shows on for a block saved with false, as the server reads it', () => {
+		render(
+			<EventShowOnceControls
+				attributes={ { query: { gatherpress_occurrences: false } } }
 				setAttributes={ jest.fn() }
 			/>,
 		);
 
-		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
-			'aria-pressed',
-			'true',
-		);
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'true' );
 	} );
 
-	it( 'reads a block without a query as each event once', () => {
+	it( 'reads a block without a query as each date', () => {
+		const setAttributes = jest.fn();
+
 		render(
-			<EventEachDateControls attributes={ {} } setAttributes={ jest.fn() } />,
+			<EventShowOnceControls attributes={ {} } setAttributes={ setAttributes } />,
 		);
 
-		expect( screen.getByLabelText( 'List Each Date' ) ).toHaveAttribute(
-			'aria-pressed',
-			'false',
-		);
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'false' );
+
+		fireEvent.click( toggle() );
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			query: { gatherpress_occurrences: 0 },
+		} );
 	} );
 } );

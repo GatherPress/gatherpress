@@ -2,7 +2,7 @@
  * Internal dependencies
  */
 import { buildTaxQueryArgs } from '../../../blocks/calendar/utils/calendar-utils';
-import { listsEachDate } from './each-date';
+import { showsEachEventOnce } from './show-once';
 
 /**
  * Whether a Post Template belongs to an Event Query that lists its own events.
@@ -27,7 +27,59 @@ export function listsEventDates( query, namespace, isEventType = false ) {
 }
 
 /**
- * The REST arguments that list an Event Query's events as the site does, once for each date when it's set to.
+ * Whether a date is a real Y-m-d date, as `Event_Query::get_custom_date_query()` accepts.
+ *
+ * @since TBD
+ *
+ * @param {*} value The value.
+ *
+ * @return {boolean} True for a real date.
+ */
+function isDate( value ) {
+	if ( 'string' !== typeof value || ! /^\d{4}-\d{2}-\d{2}$/.test( value ) ) {
+		return false;
+	}
+
+	const date = new Date( `${ value }T00:00:00Z` );
+
+	// The round trip rejects overflowing dates such as 2026-02-31.
+	return ! Number.isNaN( date.getTime() ) && date.toISOString().slice( 0, 10 ) === value;
+}
+
+/**
+ * Whether the site lists an Event Query's repeating events once per date.
+ *
+ * It does when the query filters by date: upcoming or past, which an Event
+ * Query without the setting defaults to, or a date range. Any other type with
+ * no range lists each event once, and so does a block set to show each
+ * repeating event once. A block that saves `gatherpress_occurrences` as on
+ * lists each date whatever it filters by, as the server does.
+ *
+ * @since TBD
+ *
+ * @param {Object} query The Post Template's `query` context.
+ *
+ * @return {boolean} True for a row per date.
+ */
+export function listsEachDate( query ) {
+	if ( showsEachEventOnce( query ) ) {
+		return false;
+	}
+
+	const range = query.gatherpress_date_range;
+	const hasRange =
+		[ 'this_month', 'next_month', 'this_year', 'last_year' ].includes( range ) ||
+		( 'custom' === range && ( isDate( query.gatherpress_date_after ) || isDate( query.gatherpress_date_before ) ) );
+
+	return (
+		[ 1, '1', true ].includes( query.gatherpress_occurrences ) ||
+		[ 'upcoming', 'past' ].includes( query.gatherpress_event_query ?? 'upcoming' ) ||
+		hasRange
+	);
+}
+
+/**
+ * The REST arguments that list an Event Query's events as the site does, once for each date where it does.
  *
  * Mirrors the arguments core's Post Template sends, and passes the query's
  * other arguments, such as `gatherpress_event_query`, through as it does.
@@ -78,7 +130,7 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 		...( format?.length ? { format } : {} ),
 		...stickyArgs,
 		...restQueryArgs,
-		// Always sent: without it, the server lists each date of an upcoming or past list.
+		// Always sent, since REST requests otherwise list each event once.
 		gatherpress_occurrences: listsEachDate( query ) ? 1 : 0,
 		_fields: 'id,type,class_list,gatherpress_occurrence',
 	};

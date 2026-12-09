@@ -528,8 +528,10 @@ final class Event_Query {
 			$query_args['include_unfinished'] = $block_query['include_unfinished'];
 		}
 
-		// One row per event unless the block asks for each date, as blocks saved before the option did.
-		$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+		// Each date where the list shows them, unless the block shows each repeating event once.
+		if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
+			$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+		}
 
 		// The date range filters on the event date, which this method only
 		// handles for event-supporting loops.
@@ -839,8 +841,10 @@ final class Event_Query {
 				$query_args['include_unfinished'] = $block_query['include_unfinished'];
 			}
 
-			// One row per event unless the block asks for each date, as on an Event Query block.
-			$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+			// Each date where the list shows them, unless the block shows each repeating event once.
+			if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
+				$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+			}
 
 			// Pass through GatherPress-specific ordering.
 			if ( ! empty( $block_query['orderBy'] ) ) {

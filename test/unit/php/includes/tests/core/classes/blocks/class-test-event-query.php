@@ -871,13 +871,17 @@ class Test_Event_Query extends Base {
 		$this->assertSame( 1, $result['include_unfinished'] );
 		$this->assertSame( array( 'datetime' ), $result['orderby'] );
 		$this->assertSame( 'ASC', $result['order'] );
-		$this->assertFalse( $result['gatherpress_occurrences'], 'Each event once, as blocks saved before the option.' );
+		$this->assertArrayNotHasKey(
+			'gatherpress_occurrences',
+			$result,
+			'Unset, so the list shows each date where it does by default.'
+		);
 
-		$block->context['query']['gatherpress_occurrences'] = 1;
+		$block->context['query']['gatherpress_occurrences'] = 0;
 
-		$this->assertTrue(
+		$this->assertFalse(
 			$instance->query_loop_block_query_vars( $query, $block )['gatherpress_occurrences'],
-			'Each date, when the block asks.'
+			'Each event once, when the block shows repeating events once.'
 		);
 	}
 
@@ -1271,7 +1275,7 @@ class Test_Event_Query extends Base {
 
 		$this->assertSame( 'upcoming', $result['gatherpress_event_query'], 'Should pass through event query type.' );
 		$this->assertSame( 1, $result['include_unfinished'], 'Should pass through include_unfinished.' );
-		$this->assertFalse( $result['gatherpress_occurrences'], 'Each event once, unless the block asks.' );
+		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result, 'Each date by default, so left unset.' );
 		$this->assertSame( array( 'datetime' ), $result['orderby'], 'Should pass through orderBy as array.' );
 		$this->assertSame( 'ASC', $result['order'], 'Should uppercase the order direction.' );
 		$this->assertSame( 10, $result['posts_per_page'], 'Should preserve original query args.' );
@@ -1293,14 +1297,14 @@ class Test_Event_Query extends Base {
 			'postType'                => 'gatherpress_event',
 			'gatherpress_event_query' => 'past',
 			'include_unfinished'      => 0,
-			'gatherpress_occurrences' => 1,
+			'gatherpress_occurrences' => 0,
 			'orderBy'                 => 'datetime',
 			'order'                   => 'desc',
 		);
 
 		$result = $instance->aql_query_vars( $query_args, $block_query, false );
 
-		$this->assertTrue( $result['gatherpress_occurrences'], 'Should pass through the each-date choice.' );
+		$this->assertFalse( $result['gatherpress_occurrences'], 'Should pass through the show-once choice.' );
 
 		$this->assertSame( 'past', $result['gatherpress_event_query'], 'Should pass through past event query type.' );
 		$this->assertSame( 0, $result['include_unfinished'], 'Should preserve integer 0 value.' );

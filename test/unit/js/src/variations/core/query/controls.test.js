@@ -369,14 +369,14 @@ describe( 'EventQueryControlsPanel query cleanup (#1756)', () => {
 		},
 	);
 
-	it( 'strips the each-date choice on its own when switching to a non-event post type', () => {
+	it( 'strips the show-once choice on its own when switching to a non-event post type', () => {
 		usePostTypeSupports.mockReturnValue( false );
 
 		render(
 			<EventQueryControlsPanel
 				clientId="abc"
 				attributes={ {
-					query: { postType: 'post', gatherpress_occurrences: 1 },
+					query: { postType: 'post', gatherpress_occurrences: 0 },
 				} }
 			/>,
 		);
