@@ -94,6 +94,24 @@ export function showsRepeatByDefault( select, clientId ) {
 }
 
 /**
+ * Gives an Event Date the date of the row it is in, in a list with a row for each date.
+ *
+ * @since TBD
+ *
+ * @param {Object}           data       The event's date data, from `resolveEventDateData()`.
+ * @param {Object|undefined} occurrence The `gatherpress/occurrence` context: the row's start and end.
+ *
+ * @return {Object} The date data, with the row's start and end.
+ */
+export function withOccurrence( data, occurrence ) {
+	if ( ! occurrence?.start ) {
+		return data;
+	}
+
+	return { ...data, dateTimeStart: occurrence.start, dateTimeEnd: occurrence.end };
+}
+
+/**
  * Resolves the event datetime data for the event-date block editor.
  *
  * Extracted from the useSelect callback in edit.js so the routing logic can be

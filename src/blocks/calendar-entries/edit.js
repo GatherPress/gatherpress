@@ -124,6 +124,14 @@ const EventItem = memo( function EventItemComponent( {
 	const overlapTotal = post?.overlapTotal ?? 1;
 	const overlapIndex = post?.overlapIndex ?? 0;
 
+	const recurrenceId = post?.gatherpress_recurrence_id;
+	const start = post?.meta?.gatherpress_datetime_start;
+	const end = post?.meta?.gatherpress_datetime_end;
+	const occurrence = useMemo(
+		() => ( recurrenceId ? { recurrence_id: recurrenceId, start, end } : undefined ),
+		[ recurrenceId, start, end ],
+	);
+
 	const contextValue = useMemo( () => {
 		// The placeholder item on an empty day has no event. Clear the post
 		// context, so blocks like core/post-title do not show the post that
@@ -139,8 +147,9 @@ const EventItem = memo( function EventItemComponent( {
 			'gatherpress/eventTotalDays': totalDays,
 			'gatherpress/isAllDay': isAllDay,
 			'gatherpress/eventSlot': slot,
+			'gatherpress/occurrence': occurrence,
 		};
-	}, [ postId, postType, span, dayIndex, totalDays, isAllDay, slot ] );
+	}, [ postId, postType, span, dayIndex, totalDays, isAllDay, slot, occurrence ] );
 
 	const colorProps = useColorProps( parentAttributes ?? {} );
 	const borderProps = useBorderProps( parentAttributes ?? {} );

@@ -23,6 +23,7 @@ import {
 	resolveEventDateData,
 	selectRepeatPattern,
 	showsRepeatByDefault,
+	withOccurrence,
 } from '@src/blocks/event-date/helpers';
 
 /**
@@ -669,5 +670,20 @@ describe( 'showsRepeatByDefault', () => {
 		expect( showsRepeatByDefault( select( { a: 'gatherpress/modal', b: 'gatherpress/calendar-entries' } ), 'x' ) ).toBe(
 			true,
 		);
+	} );
+} );
+
+describe( 'withOccurrence', () => {
+	const data = { dateTimeStart: '2026-12-02 18:00:00', dateTimeEnd: '2026-12-02 19:00:00', isValidEvent: true };
+
+	it( 'keeps the event\'s date outside a dated row', () => {
+		expect( withOccurrence( data, undefined ) ).toBe( data );
+		expect( withOccurrence( data, {} ) ).toBe( data );
+	} );
+
+	it( 'shows the row\'s date', () => {
+		expect(
+			withOccurrence( data, { recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', end: '2026-12-16 19:00:00' } ),
+		).toEqual( { dateTimeStart: '2026-12-16 18:00:00', dateTimeEnd: '2026-12-16 19:00:00', isValidEvent: true } );
 	} );
 } );

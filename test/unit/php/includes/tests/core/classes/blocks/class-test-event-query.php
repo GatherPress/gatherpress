@@ -115,6 +115,148 @@ class Test_Event_Query extends Base {
 			),
 			'Failed to assert rest_collection_params filter is registered for event post type.'
 		);
+
+		$this->assertSame(
+			10,
+			has_filter(
+				sprintf( 'rest_prepare_%s', Event::POST_TYPE ),
+				array( $instance, 'rest_prepare_occurrence' )
+			),
+			'Failed to assert rest_prepare_occurrence filter is registered for event post type.'
+		);
+	}
+
+	/**
+	 * Coverage for rest_prepare_occurrence.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_rest_prepare_occurrence(): void {
+		$instance = Event_Query::get_instance();
+		$post     = get_post( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+		$data     = static function ( \WP_Post $post ) use ( $instance ): array {
+			$response = new \WP_REST_Response( array( 'id' => $post->ID ) );
+
+			return (array) $instance->rest_prepare_occurrence( $response, $post )->get_data();
+		};
+
+		$this->assertArrayNotHasKey(
+			'gatherpress_occurrence',
+			$data( $post ),
+			'Failed to assert a row without a date is left as it is.'
+		);
+
+		$row    = clone $post;
+		$values = array(
+			'recurrence_id'      => '20261216T180000',
+			'datetime_start'     => '2026-12-16 18:00:00',
+			'datetime_start_gmt' => '2026-12-16 18:00:00',
+			'datetime_end'       => '2026-12-16 19:00:00',
+			'datetime_end_gmt'   => '2026-12-16 19:00:00',
+			'timezone'           => 'UTC',
+		);
+
+		foreach ( $values as $field => $value ) {
+			$row->{Event\Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		$this->assertSame(
+			array(
+				'recurrence_id' => '20261216T180000',
+				'start'         => '2026-12-16 18:00:00',
+				'end'           => '2026-12-16 19:00:00',
+			),
+			$data( $row )['gatherpress_occurrence'],
+			'Failed to assert a dated row carries its date.'
+		);
+	}
+
+	/**
+	 * The REST API lists a repeating event once for each date, each row with its date.
+	 *
+	 * @since TBD
+	 * @covers ::rest_query
+	 * @covers ::rest_prepare_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_rest_lists_each_date(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$first   = new \DateTimeImmutable( 'next wednesday', new \DateTimeZone( 'UTC' ) );
+		$dates   = array_map(
+			static fn( int $week ): string => $first->modify( "+{$week} weeks" )->format( 'Y-m-d' ),
+			range( 0, 3 )
+		);
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event\Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $dates[0],
+					'ends_on'   => $dates[3],
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$request = new \WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( 'gatherpress_event_query', 'upcoming' );
+		$request->set_param( 'orderby', 'datetime' );
+		$request->set_param( 'order', 'asc' );
+		$request->set_param( Event\Query::OCCURRENCES_PARAM, true );
+
+		$rows = wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' );
+
+		$this->assertSame(
+			array_map( static fn( string $date ): string => $date . ' 18:00:00', $dates ),
+			wp_list_pluck( $rows, 'start' )
+		);
+	}
+
+	/**
+	 * Lists each date when the request asks to.
+	 *
+	 * @since TBD
+	 * @covers ::rest_query
+	 *
+	 * @return void
+	 */
+	public function test_rest_query_passes_occurrences(): void {
+		$instance = Event_Query::get_instance();
+		$request  = new \WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$args     = array( 'post_type' => Event::POST_TYPE );
+
+		$this->assertArrayNotHasKey(
+			Event\Query::OCCURRENCES_PARAM,
+			$instance->rest_query( $args, $request ),
+			'Failed to assert nothing is added when the request does not say.'
+		);
+
+		$request->set_param( Event\Query::OCCURRENCES_PARAM, true );
+
+		$this->assertTrue( $instance->rest_query( $args, $request )[ Event\Query::OCCURRENCES_PARAM ] );
+
+		$request->set_param( Event\Query::OCCURRENCES_PARAM, false );
+
+		$this->assertFalse( $instance->rest_query( $args, $request )[ Event\Query::OCCURRENCES_PARAM ] );
 	}
 
 	/**
@@ -221,12 +363,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 0 ), // Integer 0 - the critical test case.
 			array( 'orderby', 'datetime' ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -301,6 +444,8 @@ class Test_Event_Query extends Base {
 		$this->assertArrayHasKey( 'gatherpress_event_query', $result );
 		$this->assertSame( 'string', $result['gatherpress_event_query']['type'] );
 		$this->assertSame( array( 'upcoming', 'past', 'all' ), $result['gatherpress_event_query']['enum'] );
+
+		$this->assertSame( 'boolean', $result[ Event\Query::OCCURRENCES_PARAM ]['type'] );
 
 		// Verify exclude_current parameter is registered.
 		$this->assertArrayHasKey( 'exclude_current', $result );
@@ -912,12 +1057,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', 456 ),
 			array( 'include_unfinished', null ),
 			array( 'orderby', 'datetime' ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -960,12 +1106,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 1 ),
 			array( 'orderby', 'date' ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1012,12 +1159,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
 			array( 'orderby', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1198,12 +1346,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
 			array( 'orderby', '' ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1268,12 +1417,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
 			array( 'orderby', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', null ),
 			array( 'gatherpress_shadow_source_post_type', null ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1319,12 +1469,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
 			array( 'orderby', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),
 			array( 'gatherpress_shadow_source_post_type', 'production' ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 
@@ -1684,12 +1835,13 @@ class Test_Event_Query extends Base {
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
 			array( 'orderby', null ),
+			array( 'gatherpress_occurrences', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),
 			array( 'gatherpress_shadow_source_post_type', 'production' ),
 		);
 
-		$request->expects( $this->exactly( 8 ) )
+		$request->expects( $this->exactly( 9 ) )
 			->method( 'get_param' )
 			->willReturnMap( $param_map );
 

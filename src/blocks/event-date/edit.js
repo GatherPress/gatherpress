@@ -56,6 +56,7 @@ import {
 	resolveEventDateData,
 	selectRepeatPattern,
 	showsRepeatByDefault,
+	withOccurrence,
 } from './helpers';
 import ViewerTimeTooltip from './viewer-time-tooltip';
 
@@ -269,6 +270,8 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 
 	const contextPostType = context?.postType;
 	const contextQueryId = context?.queryId;
+	// An explicit event is that event's own date, not the row's.
+	const occurrence = hasExplicitOverride ? undefined : context?.[ 'gatherpress/occurrence' ];
 
 	const {
 		dateTimeStart,
@@ -283,11 +286,14 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		repeatByDefault,
 	} = useSelect(
 		( select ) => ( {
-			...resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+			...withOccurrence(
+				resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+				occurrence,
+			),
 			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
 			repeatByDefault: showsRepeatByDefault( select, clientId ),
 		} ),
-		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId ],
+		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId, occurrence ],
 	);
 
 	// Unset, it follows where the block is, as the server renders it.
