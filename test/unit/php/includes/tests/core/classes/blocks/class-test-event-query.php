@@ -168,6 +168,8 @@ class Test_Event_Query extends Base {
 				'recurrence_id' => '20261216T180000',
 				'start'         => '2026-12-16 18:00:00',
 				'end'           => '2026-12-16 19:00:00',
+				'is_all_day'    => false,
+				'timezone'      => 'UTC',
 			),
 			$data( $row )['gatherpress_occurrence'],
 			'Failed to assert a dated row carries its date.'

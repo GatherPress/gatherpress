@@ -176,6 +176,8 @@ final class Event_Query {
 			'recurrence_id' => $occurrence['recurrence_id'],
 			'start'         => $occurrence['datetime_start'],
 			'end'           => $occurrence['datetime_end'],
+			'is_all_day'    => Event\Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
+			'timezone'      => $occurrence['timezone'],
 		);
 		$response->set_data( $data );
 

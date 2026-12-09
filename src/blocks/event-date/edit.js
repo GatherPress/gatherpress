@@ -234,6 +234,7 @@ const calculateDisplayType = ( toggleType, showStartTime, showEndTime ) => {
  * DateTimeRange component within InspectorControls.
  *
  * @since 0.27.0
+ * @since TBD    Shows the date of the calendar entry or Event Query row it is in.
  *
  * @param {Object}   root0               The props passed to the Edit component.
  * @param {Object}   root0.attributes    The block attributes.
@@ -270,7 +271,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 
 	const contextPostType = context?.postType;
 	const contextQueryId = context?.queryId;
-	// An explicit event is that event's own date, not the row's.
+	// An explicit event shows its own date, not the row's.
 	const occurrence = hasExplicitOverride ? undefined : context?.[ 'gatherpress/occurrence' ];
 
 	const {
@@ -289,6 +290,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 			...withOccurrence(
 				resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
 				occurrence,
+				postId,
 			),
 			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
 			repeatByDefault: showsRepeatByDefault( select, clientId ),

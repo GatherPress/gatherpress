@@ -60,6 +60,20 @@ describe( 'buildEventDatesArgs', () => {
 		} );
 	} );
 
+	it( 'sends core\'s parent, format and sticky filters', () => {
+		const args = ( extra ) => buildEventDatesArgs( { gatherpress_event_query: 'all', ...extra }, null );
+
+		expect( args( { parents: [ 42 ], format: [ 'aside' ], sticky: 'only' } ) ).toMatchObject( {
+			parent: [ 42 ],
+			format: [ 'aside' ],
+			sticky: true,
+		} );
+		expect( args( { sticky: 'exclude' } ) ).toMatchObject( { sticky: false } );
+		expect( args( { sticky: 'ignore' } ) ).toMatchObject( { ignore_sticky: true } );
+		expect( args( { sticky: '' } ) ).toMatchObject( { ignore_sticky: false } );
+		expect( args( { parents: [], format: [] } ) ).not.toHaveProperty( 'parent' );
+	} );
+
 	it( 'leaves out what the query does not set', () => {
 		expect( buildEventDatesArgs( { gatherpress_event_query: 'past', excludeCurrent: true }, null ) ).toEqual( {
 			offset: 0,

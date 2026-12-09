@@ -156,6 +156,10 @@ final class Calendar_Query {
 	/**
 	 * Lists an event's dates in the calendar editor's range, so a repeating event shows on each of them.
 	 *
+	 * The range reaches the furthest UTC offsets past each end, since an event's own timezone can put a
+	 * date on a day of the range that falls outside it in the site's. Only editors get the dates, and only
+	 * when `_fields` names them, so the range's dates stay out of the editor's stored copy of the event.
+	 *
 	 * @since TBD
 	 *
 	 * @param WP_REST_Response $response The response.
@@ -163,7 +167,7 @@ final class Calendar_Query {
 	 * @param WP_REST_Request  $request  The request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response The response, with `gatherpress_dates` on a calendar request.
+	 * @return WP_REST_Response The response, with `gatherpress_dates` on a calendar request that asks for it.
 	 */
 	public function add_rest_dates(
 		WP_REST_Response $response,
@@ -172,25 +176,38 @@ final class Calendar_Query {
 	): WP_REST_Response {
 		$parameters = $request->get_params();
 		$clause     = $this->build_rest_date_clause( $parameters, true );
+		$asked      = in_array( 'gatherpress_dates', wp_parse_list( $parameters['_fields'] ?? '' ), true );
 
-		if ( empty( $parameters[ Query_Builder::CALENDAR_QUERY_PARAM ] ) || null === $clause ) {
+		if (
+			! $asked
+			|| empty( $parameters[ Query_Builder::CALENDAR_QUERY_PARAM ] )
+			|| null === $clause
+			|| ! current_user_can( 'edit_posts' )
+		) {
 			return $response;
 		}
 
+		$offset = Event\Occurrences::MAX_UTC_OFFSET_HOURS * HOUR_IN_SECONDS;
+
 		try {
-			$from = new DateTimeImmutable( $clause['after'], wp_timezone() );
-			$to   = ( new DateTimeImmutable( $clause['before'], wp_timezone() ) )->modify( '+1 second' );
+			$first = new DateTimeImmutable( $clause['after'], wp_timezone() );
+			$last  = new DateTimeImmutable( $clause['before'], wp_timezone() );
 		} catch ( Exception $e ) {
 			return $response;
 		}
 
-		$dates = array();
+		$from        = $first->modify( sprintf( '-%d seconds', $offset ) );
+		$to          = $last->modify( sprintf( '+%d seconds', $offset + 1 ) );
+		$occurrences = ( new Event\Event( $post->ID ) )->occurrences()->in_range( $from, $to );
+		$dates       = array();
 
-		foreach ( ( new Event\Event( $post->ID ) )->occurrences()->in_range( $from, $to ) as $occurrence ) {
+		foreach ( $occurrences as $occurrence ) {
 			$dates[] = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'start'         => $occurrence->start->format( 'Y-m-d H:i:s' ),
 				'end'           => $occurrence->end->format( 'Y-m-d H:i:s' ),
+				'is_all_day'    => $occurrence->is_all_day,
+				'timezone'      => $occurrence->start->getTimezone()->getName(),
 			);
 		}
 

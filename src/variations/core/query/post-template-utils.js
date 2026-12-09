@@ -52,6 +52,10 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 		...restQueryArgs
 	} = query;
 	const excluded = [ ...( exclude ?? [] ), ...( excludeCurrent && postId ? [ postId ] : [] ) ];
+	const stickyArgs = {
+		...( [ 'exclude', 'only' ].includes( sticky ) ? { sticky: 'only' === sticky } : {} ),
+		...( [ '', 'ignore' ].includes( sticky ) ? { ignore_sticky: 'ignore' === sticky } : {} ),
+	};
 
 	return {
 		offset,
@@ -62,6 +66,9 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 		...( author ? { author } : {} ),
 		...( search ? { search } : {} ),
 		...( excluded.length ? { exclude: excluded } : {} ),
+		...( parents?.length ? { parent: parents } : {} ),
+		...( format?.length ? { format } : {} ),
+		...stickyArgs,
 		...restQueryArgs,
 		gatherpress_occurrences: true,
 		_fields: 'id,type,class_list,gatherpress_occurrence',

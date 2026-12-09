@@ -250,6 +250,8 @@ class Test_Calendar_Query extends Base {
 
 		$request->set_param( 'start_date', '2026-12-01' );
 		$request->set_param( 'end_date', '2026-12-31' );
+		$request->set_param( '_fields', 'id,gatherpress_dates' );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
 		$this->assertNull( $dates(), 'Failed to assert no dates outside a calendar request.' );
 
 		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
@@ -257,27 +259,51 @@ class Test_Calendar_Query extends Base {
 		$this->assertNull( $dates(), 'Failed to assert no dates for an unreadable range.' );
 
 		$request->set_param( 'end_date', '2026-12-31' );
+		$request->set_param( '_fields', 'id' );
+		$this->assertNull( $dates(), 'Failed to assert no dates unless the request asks for them.' );
+
+		$request->set_param( '_fields', 'id,gatherpress_dates' );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertNull( $dates(), 'Failed to assert no dates for a user who cannot edit posts.' );
+
+		// Nov 30 at 19:00 UTC is within the furthest UTC offset of Dec 1, so an event in another timezone keeps it.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
 		$this->assertSame(
 			array(
+				array(
+					'recurrence_id' => '20261130T190000',
+					'start'         => '2026-11-30 19:00:00',
+					'end'           => '2026-11-30 20:30:00',
+					'is_all_day'    => false,
+					'timezone'      => 'UTC',
+				),
 				array(
 					'recurrence_id' => '20261204T190000',
 					'start'         => '2026-12-04 19:00:00',
 					'end'           => '2026-12-04 20:30:00',
+					'is_all_day'    => false,
+					'timezone'      => 'UTC',
 				),
 				array(
 					'recurrence_id' => '20261214T190000',
 					'start'         => '2026-12-14 19:00:00',
 					'end'           => '2026-12-14 20:30:00',
+					'is_all_day'    => false,
+					'timezone'      => 'UTC',
 				),
 				array(
 					'recurrence_id' => '20261218T190000',
 					'start'         => '2026-12-18 19:00:00',
 					'end'           => '2026-12-18 20:30:00',
+					'is_all_day'    => false,
+					'timezone'      => 'UTC',
 				),
 				array(
 					'recurrence_id' => '20261228T190000',
 					'start'         => '2026-12-28 19:00:00',
 					'end'           => '2026-12-28 20:30:00',
+					'is_all_day'    => false,
+					'timezone'      => 'UTC',
 				),
 			),
 			$dates(),
@@ -287,6 +313,51 @@ class Test_Calendar_Query extends Base {
 		$request->set_param( 'start_date', '2026-01-01' );
 		$request->set_param( 'end_date', '2026-01-31' );
 		$this->assertSame( array(), $dates(), 'Failed to assert no dates before the series.' );
+	}
+
+	/**
+	 * An event in a timezone behind the site's keeps a late date on its own day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rest_dates
+	 *
+	 * @return void
+	 */
+	public function test_add_rest_dates_in_another_timezone(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event\Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2026-12-02',
+					'ends_on'   => null,
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '23:00' ),
+					'timezone'  => 'America/Los_Angeles',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( 'start_date', '2026-12-16' );
+		$request->set_param( 'end_date', '2026-12-16' );
+		$request->set_param( '_fields', 'id,gatherpress_dates' );
+
+		$response = new WP_REST_Response( array() );
+		$response = Calendar_Query::get_instance()->add_rest_dates( $response, get_post( $post_id ), $request );
+		$starts   = wp_list_pluck( $response->get_data()['gatherpress_dates'], 'start' );
+
+		$this->assertContains( '2026-12-16 23:00:00', $starts, 'Failed to assert a date at 07:00 UTC the next day.' );
 	}
 
 	/**

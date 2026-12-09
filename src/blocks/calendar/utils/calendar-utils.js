@@ -142,28 +142,35 @@ export function buildTaxQueryArgs( taxQuery, taxonomies = [] ) {
  *
  * @since TBD
  *
- * @param {Array<Object>} posts Post records; events may carry `gatherpress_dates`.
+ * @param {Array<Object>} posts Post records.
+ * @param {Object|null}   dates Each event's dates in the range, by post ID, or null until they load.
  *
- * @return {Array<Object>} The posts, with each event repeated for its dates.
+ * @return {Array<Object>} The posts, with each listed event repeated for its dates.
  */
-export function expandEventDates( posts ) {
-	if ( ! posts.some( ( post ) => Array.isArray( post?.gatherpress_dates ) ) ) {
+export function expandEventDates( posts, dates ) {
+	if ( ! dates ) {
 		return posts;
 	}
 
-	return posts.flatMap( ( post ) =>
-		Array.isArray( post?.gatherpress_dates )
-			? post.gatherpress_dates.map( ( date ) => ( {
-				...post,
-				gatherpress_recurrence_id: date.recurrence_id,
-				meta: {
-					...post.meta,
-					gatherpress_datetime_start: date.start,
-					gatherpress_datetime_end: date.end,
-				},
-			} ) )
-			: [ post ],
-	);
+	return posts.flatMap( ( post ) => {
+		const listed = dates[ post?.id ];
+
+		if ( ! listed?.length ) {
+			return [ post ];
+		}
+
+		return listed.map( ( date ) => ( {
+			...post,
+			gatherpress_recurrence_id: date.recurrence_id,
+			meta: {
+				...post.meta,
+				gatherpress_datetime_start: date.start,
+				gatherpress_datetime_end: date.end,
+				gatherpress_is_all_day: date.is_all_day,
+				gatherpress_timezone: date.timezone,
+			},
+		} ) );
+	} );
 }
 
 /**

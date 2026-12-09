@@ -17,7 +17,6 @@ import {
 	store as blockEditorStore,
 } from '@wordpress/block-editor';
 import { Spinner, ToolbarGroup } from '@wordpress/components';
-import { createHigherOrderComponent } from '@wordpress/compose';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { memo, useEffect, useMemo, useState } from '@wordpress/element';
@@ -31,9 +30,18 @@ import { addQueryArgs } from '@wordpress/url';
  */
 import { buildEventDatesArgs, listsEventDates, rowKey } from './post-template-utils';
 
+/**
+ * An empty list that keeps its identity between renders.
+ *
+ * @since TBD
+ */
 const EMPTY_ARRAY = [];
 
-// The template's blocks stack inside each row, whatever the rows' layout.
+/**
+ * The template's blocks stack inside each row, whatever the rows' layout.
+ *
+ * @since TBD
+ */
 const INNER_BLOCKS_LAYOUT = { type: 'default' };
 
 /**
@@ -116,9 +124,10 @@ function EventDatesTemplate( {
 } ) {
 	const query = context.query;
 	const postType = context.previewPostType || query.postType || 'post';
-	const { restBase, taxonomies, blocks } = useSelect(
+	const { restBase, restNamespace, taxonomies, blocks } = useSelect(
 		( select ) => ( {
 			restBase: select( coreStore ).getPostType( postType )?.rest_base,
+			restNamespace: select( coreStore ).getPostType( postType )?.rest_namespace ?? 'wp/v2',
 			taxonomies: query.taxQuery
 				? select( coreStore ).getTaxonomies( { type: postType, per_page: -1, context: 'view' } ) ?? EMPTY_ARRAY
 				: EMPTY_ARRAY,
@@ -127,9 +136,9 @@ function EventDatesTemplate( {
 		[ postType, query.taxQuery, clientId ],
 	);
 	const path = restBase
-		? addQueryArgs( `/wp/v2/${ restBase }`, buildEventDatesArgs( query, context.postId, taxonomies ) )
+		? addQueryArgs( `/${ restNamespace }/${ restBase }`, buildEventDatesArgs( query, context.postId, taxonomies ) )
 		: null;
-	const [ result, setResult ] = useState( { path: null, posts: null } );
+	const [ result, setResult ] = useState( { path: null, posts: null, failed: false } );
 	const [ activeRow, setActiveRow ] = useState();
 
 	useEffect( () => {
@@ -140,8 +149,9 @@ function EventDatesTemplate( {
 		let current = true;
 
 		apiFetch( { path } )
-			.catch( () => [] )
-			.then( ( posts ) => current && setResult( { path, posts } ) );
+			.then( ( posts ) => ( { path, posts, failed: false } ) )
+			.catch( () => ( { path, posts: EMPTY_ARRAY, failed: true } ) )
+			.then( ( fetched ) => current && setResult( fetched ) );
 
 		return () => {
 			current = false;
@@ -149,6 +159,14 @@ function EventDatesTemplate( {
 	}, [ path ] );
 
 	const posts = result.path === path ? result.posts : null;
+	const ids = useMemo( () => [ ...new Set( ( posts ?? EMPTY_ARRAY ).map( ( post ) => post.id ) ) ], [ posts ] );
+
+	// Loads the rows' events into the editor's store at once, as core's Post Template does, for the blocks in each row.
+	useSelect(
+		( select ) =>
+			ids.length && select( coreStore ).getEntityRecords( 'postType', postType, { include: ids, per_page: ids.length } ),
+		[ ids, postType ],
+	);
 	const rows = useMemo(
 		() =>
 			( posts ?? EMPTY_ARRAY ).map( ( post ) => ( {
@@ -157,7 +175,10 @@ function EventDatesTemplate( {
 					postType: post.type,
 					postId: post.id,
 					classList: post.class_list ?? '',
-					'gatherpress/occurrence': post.gatherpress_occurrence,
+					'gatherpress/occurrence': post.gatherpress_occurrence && {
+						...post.gatherpress_occurrence,
+						post_id: post.id,
+					},
 				},
 			} ) ),
 		[ posts ],
@@ -176,6 +197,10 @@ function EventDatesTemplate( {
 				<Spinner />
 			</p>
 		);
+	}
+
+	if ( result.failed ) {
+		return <p { ...blockProps }>{ __( 'The events could not be loaded.', 'gatherpress' ) }</p>;
 	}
 
 	if ( ! posts.length ) {
@@ -225,17 +250,28 @@ function EventDatesTemplate( {
 /**
  * Shows an Event Query's Post Template with a row for each date.
  *
+ * Replaces the block's edit rather than its place in `editor.BlockEdit`, so the block-support controls and
+ * other plugins' filters still wrap it.
+ *
  * @since TBD
+ *
+ * @param {Object} settings The block's settings.
+ * @param {string} name     The block's name.
+ *
+ * @return {Object} The settings.
  */
-const withEventDates = createHigherOrderComponent(
-	( BlockEdit ) => ( props ) => {
-		if ( 'core/post-template' !== props.name || ! listsEventDates( props.context?.query ) ) {
-			return <BlockEdit { ...props } />;
-		}
+function withEventDates( settings, name ) {
+	if ( 'core/post-template' !== name ) {
+		return settings;
+	}
 
-		return <EventDatesTemplate { ...props } />;
-	},
-	'withEventDates',
-);
+	const CoreEdit = settings.edit;
 
-addFilter( 'editor.BlockEdit', 'gatherpress/event-query-dates', withEventDates );
+	return {
+		...settings,
+		edit: ( props ) =>
+			listsEventDates( props.context?.query ) ? <EventDatesTemplate { ...props } /> : <CoreEdit { ...props } />,
+	};
+}
+
+addFilter( 'blocks.registerBlockType', 'gatherpress/event-query-dates', withEventDates );

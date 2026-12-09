@@ -99,16 +99,23 @@ export function showsRepeatByDefault( select, clientId ) {
  * @since TBD
  *
  * @param {Object}           data       The event's date data, from `resolveEventDateData()`.
- * @param {Object|undefined} occurrence The `gatherpress/occurrence` context: the row's start and end.
+ * @param {Object|undefined} occurrence The `gatherpress/occurrence` context: the row's post and date.
+ * @param {number|null}      postId     The event the block shows.
  *
- * @return {Object} The date data, with the row's start and end.
+ * @return {Object} The date data, with the row's date when the row is this event's.
  */
-export function withOccurrence( data, occurrence ) {
-	if ( ! occurrence?.start ) {
+export function withOccurrence( data, occurrence, postId ) {
+	if ( ! occurrence?.start || occurrence.post_id !== postId ) {
 		return data;
 	}
 
-	return { ...data, dateTimeStart: occurrence.start, dateTimeEnd: occurrence.end };
+	return {
+		...data,
+		dateTimeStart: occurrence.start,
+		dateTimeEnd: occurrence.end,
+		isAllDay: Boolean( occurrence.is_all_day ),
+		timezone: occurrence.timezone ?? data.timezone,
+	};
 }
 
 /**

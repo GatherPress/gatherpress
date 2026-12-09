@@ -1,5 +1,7 @@
-import { useMemo } from '@wordpress/element';
+import apiFetch from '@wordpress/api-fetch';
+import { useEffect, useMemo, useState } from '@wordpress/element';
 import { useSelect } from '@wordpress/data';
+import { addQueryArgs } from '@wordpress/url';
 import { getSettings } from '@wordpress/date';
 import { store as coreStore } from '@wordpress/core-data';
 
@@ -28,7 +30,7 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 	const data = useSelect(
 		( select ) => {
 			if ( ! query ) {
-				return { posts: [], startOfWeek: 0 };
+				return { posts: [], startOfWeek: 0, datesPath: null };
 			}
 
 			const { getEntityRecords, getTaxonomies } = select( coreStore );
@@ -107,15 +109,51 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 				query?.postType || 'post',
 				queryArgs,
 			);
+			const postType = select( coreStore ).getPostType( query?.postType || 'post' );
+
+			const { _embed: embed, ...datesArgs } = queryArgs;
+
+			// The dates depend on the range, so they come apart from the records the editor stores per post.
+			const datesPath =
+				queryArgs.gatherpress_calendar_query && postType?.supports?.[ 'gatherpress-event-date' ]
+					? addQueryArgs( `/${ postType.rest_namespace ?? 'wp/v2' }/${ postType.rest_base }`, {
+						...datesArgs,
+						_fields: 'id,gatherpress_dates',
+					} )
+					: null;
 
 			return {
 				posts: records ?? EMPTY_ARRAY,
 				startOfWeek: weekStartsOn,
+				datesPath,
 			};
 		},
 		[ query, dateQuery, showScheduled ],
 	);
-	const posts = useMemo( () => expandEventDates( data.posts ), [ data.posts ] );
+	const { datesPath } = data;
+	const [ fetched, setFetched ] = useState( { path: null, dates: null } );
 
-	return { ...data, posts };
+	useEffect( () => {
+		if ( ! datesPath ) {
+			return;
+		}
+
+		let current = true;
+
+		apiFetch( { path: datesPath } )
+			.then( ( records ) =>
+				Object.fromEntries( records.map( ( record ) => [ record.id, record.gatherpress_dates ] ) ),
+			)
+			.catch( () => ( {} ) )
+			.then( ( dates ) => current && setFetched( { path: datesPath, dates } ) );
+
+		return () => {
+			current = false;
+		};
+	}, [ datesPath ] );
+
+	const dates = fetched.path === datesPath ? fetched.dates : null;
+	const posts = useMemo( () => expandEventDates( data.posts, dates ), [ data.posts, dates ] );
+
+	return { posts, startOfWeek: data.startOfWeek };
 }
