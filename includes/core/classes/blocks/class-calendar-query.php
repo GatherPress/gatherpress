@@ -11,12 +11,15 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+use DateTimeZone;
+use Exception;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrences;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Traits\Singleton;
-use DateTimeImmutable;
-use Exception;
 use GatherPress\Core\Utility;
 use WP_Block;
 use WP_Post;
@@ -156,9 +159,9 @@ final class Calendar_Query {
 	/**
 	 * Lists an event's dates in the calendar editor's range, so a repeating event shows on each of them.
 	 *
-	 * The range reaches the furthest UTC offsets past each end, since an event's own timezone can put a
-	 * date on a day of the range that falls outside it in the site's. Only editors get the dates, and only
-	 * when `_fields` names them, so the range's dates stay out of the editor's stored copy of the event.
+	 * The range's days are read in UTC and padded by the furthest UTC offset, so it holds every event-local
+	 * date on those days, whatever the event's timezone. The editor keeps the days it shows. Only editors
+	 * get the dates, and only when `_fields` names them, so they stay out of the editor's stored event.
 	 *
 	 * @since TBD
 	 *
@@ -187,18 +190,18 @@ final class Calendar_Query {
 			return $response;
 		}
 
-		$offset = Event\Occurrences::MAX_UTC_OFFSET_HOURS * HOUR_IN_SECONDS;
+		$offset = Occurrences::MAX_UTC_OFFSET_HOURS * HOUR_IN_SECONDS;
 
 		try {
-			$first = new DateTimeImmutable( $clause['after'], wp_timezone() );
-			$last  = new DateTimeImmutable( $clause['before'], wp_timezone() );
+			$first = new DateTimeImmutable( $clause['after'], new DateTimeZone( 'UTC' ) );
+			$last  = new DateTimeImmutable( $clause['before'], new DateTimeZone( 'UTC' ) );
 		} catch ( Exception $e ) {
 			return $response;
 		}
 
 		$from        = $first->modify( sprintf( '-%d seconds', $offset ) );
 		$to          = $last->modify( sprintf( '+%d seconds', $offset + 1 ) );
-		$occurrences = ( new Event\Event( $post->ID ) )->occurrences()->in_range( $from, $to );
+		$occurrences = ( new Event( $post->ID ) )->occurrences()->in_range( $from, $to );
 		$dates       = array();
 
 		foreach ( $occurrences as $occurrence ) {
@@ -317,7 +320,7 @@ final class Calendar_Query {
 		$is_event = Query_Builder::is_event_post_type( $args['post_type'] ?? 'post' );
 
 		if ( $is_event ) {
-			unset( $args[ Event\Query::EVENT_QUERY_PARAM ] );
+			unset( $args[ Query::EVENT_QUERY_PARAM ] );
 		}
 
 		$date_clause = $this->build_rest_date_clause( $parameters, $is_event );

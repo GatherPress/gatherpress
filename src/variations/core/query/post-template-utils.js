@@ -87,3 +87,26 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 export function rowKey( post ) {
 	return `${ post.id }:${ post.gatherpress_occurrence?.recurrence_id ?? '' }`;
 }
+
+/**
+ * The rows of a list with a row for each date, each with the context its blocks get.
+ *
+ * Each row gives its blocks its date in `gatherpress/occurrence`, with the event it belongs to.
+ *
+ * @since TBD
+ *
+ * @param {Array<Object>} posts REST records.
+ *
+ * @return {Array<Object>} The rows: `key` and `context`.
+ */
+export function buildRows( posts ) {
+	return posts.map( ( post ) => ( {
+		key: rowKey( post ),
+		context: {
+			postType: post.type,
+			postId: post.id,
+			classList: post.class_list ?? '',
+			'gatherpress/occurrence': post.gatherpress_occurrence && { ...post.gatherpress_occurrence, post_id: post.id },
+		},
+	} ) );
+}

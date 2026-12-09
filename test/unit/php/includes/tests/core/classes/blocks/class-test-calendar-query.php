@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Blocks;
 use GatherPress\Core\Blocks\Calendar_Query;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Query;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -226,7 +227,7 @@ class Test_Calendar_Query extends Base {
 			)
 		);
 
-		( new Event\Event( $post_id ) )->rules()->replace(
+		( new Event( $post_id ) )->rules()->replace(
 			array(
 				array(
 					'starts_on' => '2026-11-30',
@@ -316,7 +317,7 @@ class Test_Calendar_Query extends Base {
 	}
 
 	/**
-	 * An event in a timezone behind the site's keeps a late date on its own day.
+	 * An event far behind the site's timezone keeps a late date on its own day.
 	 *
 	 * @since TBD
 	 *
@@ -326,6 +327,8 @@ class Test_Calendar_Query extends Base {
 	 */
 	public function test_add_rest_dates_in_another_timezone(): void {
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
+		// A site 22 hours ahead of the event, more than the furthest UTC offset.
+		update_option( 'timezone_string', 'Pacific/Kiritimati' );
 
 		$post_id = $this->factory()->post->create(
 			array(
@@ -334,7 +337,7 @@ class Test_Calendar_Query extends Base {
 			)
 		);
 
-		( new Event\Event( $post_id ) )->rules()->replace(
+		( new Event( $post_id ) )->rules()->replace(
 			array(
 				array(
 					'starts_on' => '2026-12-02',
@@ -357,7 +360,7 @@ class Test_Calendar_Query extends Base {
 		$response = Calendar_Query::get_instance()->add_rest_dates( $response, get_post( $post_id ), $request );
 		$starts   = wp_list_pluck( $response->get_data()['gatherpress_dates'], 'start' );
 
-		$this->assertContains( '2026-12-16 23:00:00', $starts, 'Failed to assert a date at 07:00 UTC the next day.' );
+		$this->assertContains( '2026-12-16 23:00:00', $starts, 'Failed to assert a late date far behind the site.' );
 	}
 
 	/**
@@ -418,9 +421,9 @@ class Test_Calendar_Query extends Base {
 	public function test_rest_post_type_query(): void {
 		$instance = Calendar_Query::get_instance();
 		$args     = array(
-			'post_type'                    => Event::POST_TYPE,
-			Event\Query::EVENT_QUERY_PARAM => 'upcoming',
-			'date_query'                   => array( 'old', 'kept' ),
+			'post_type'              => Event::POST_TYPE,
+			Query::EVENT_QUERY_PARAM => 'upcoming',
+			'date_query'             => array( 'old', 'kept' ),
 		);
 		$request  = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_event' );
 
@@ -436,7 +439,7 @@ class Test_Calendar_Query extends Base {
 		$result = $instance->rest_post_type_query( $args, $request );
 
 		$this->assertArrayNotHasKey(
-			Event\Query::EVENT_QUERY_PARAM,
+			Query::EVENT_QUERY_PARAM,
 			$result,
 			'Failed to assert past events are allowed.'
 		);

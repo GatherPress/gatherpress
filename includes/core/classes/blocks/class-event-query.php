@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
@@ -165,7 +167,7 @@ final class Event_Query {
 	 * @return WP_REST_Response The response, with `gatherpress_occurrence` for a dated row.
 	 */
 	public function rest_prepare_occurrence( WP_REST_Response $response, WP_Post $post ): WP_REST_Response {
-		$occurrence = Event\Current_Occurrence::from_post( $post );
+		$occurrence = Current_Occurrence::from_post( $post );
 
 		if ( null === $occurrence ) {
 			return $response;
@@ -176,7 +178,7 @@ final class Event_Query {
 			'recurrence_id' => $occurrence['recurrence_id'],
 			'start'         => $occurrence['datetime_start'],
 			'end'           => $occurrence['datetime_end'],
-			'is_all_day'    => Event\Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
+			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
 			'timezone'      => $occurrence['timezone'],
 		);
 		$response->set_data( $data );
@@ -653,7 +655,7 @@ final class Event_Query {
 
 		$custom_args['orderby'] = $request->get_param( 'orderby' );
 
-		$custom_args[ Event\Query::OCCURRENCES_PARAM ] = $request->get_param( Event\Query::OCCURRENCES_PARAM );
+		$custom_args[ Query::OCCURRENCES_PARAM ] = $request->get_param( Query::OCCURRENCES_PARAM );
 
 		$shadow_filter = $request->get_param( 'shadow_filter' );
 		if ( null !== $shadow_filter ) {
@@ -726,7 +728,7 @@ final class Event_Query {
 			'default'     => 'upcoming',
 		);
 
-		$query_params[ Event\Query::OCCURRENCES_PARAM ] = array(
+		$query_params[ Query::OCCURRENCES_PARAM ] = array(
 			'description' => __( 'Whether to list a repeating event once for each of its dates.', 'gatherpress' ),
 			'type'        => 'boolean',
 		);

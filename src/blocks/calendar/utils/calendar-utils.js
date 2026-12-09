@@ -174,6 +174,45 @@ export function expandEventDates( posts, dates ) {
 }
 
 /**
+ * Each event's dates from the REST records that list them, by post ID.
+ *
+ * @since TBD
+ *
+ * @param {Array<Object>} records REST records with `id` and `gatherpress_dates`.
+ *
+ * @return {Object} The dates, by post ID.
+ */
+export function datesById( records ) {
+	return Object.fromEntries( records.map( ( record ) => [ record.id, record.gatherpress_dates ] ) );
+}
+
+/**
+ * The date a calendar entry gives its blocks in `gatherpress/occurrence`.
+ *
+ * @since TBD
+ *
+ * @param {Object|number} post     The entry's post record, or its ID.
+ * @param {number}        postId   The entry's post ID.
+ * @param {boolean}       isAllDay Whether the entry is all day.
+ *
+ * @return {Object|undefined} The date, or undefined for an entry that isn't one date of a series.
+ */
+export function entryOccurrence( post, postId, isAllDay ) {
+	if ( ! post?.gatherpress_recurrence_id ) {
+		return undefined;
+	}
+
+	return {
+		post_id: postId,
+		recurrence_id: post.gatherpress_recurrence_id,
+		start: post.meta?.gatherpress_datetime_start,
+		end: post.meta?.gatherpress_datetime_end,
+		is_all_day: isAllDay,
+		timezone: post.meta?.gatherpress_timezone,
+	};
+}
+
+/**
  * Computes table grid column count based on view type, weekend visibility, and time grid gutter.
  *
  * @param {string}  viewType      View type ('month', 'week', 'day').

@@ -21,6 +21,7 @@ import {
 	getViewerTimePreview,
 	isTimezoneAppended,
 	resolveEventDateData,
+	rowOccurrence,
 	selectRepeatPattern,
 	showsRepeatByDefault,
 	withOccurrence,
@@ -708,5 +709,24 @@ describe( 'withOccurrence', () => {
 			isValidEvent: true,
 		} );
 		expect( withOccurrence( data, { ...occurrence, timezone: undefined }, 5 ).timezone ).toBe( 'UTC' );
+	} );
+} );
+
+describe( 'rowOccurrence', () => {
+	const occurrence = { post_id: 5, start: '2026-12-16 18:00:00' };
+	const context = { postId: 5, 'gatherpress/occurrence': occurrence };
+
+	it( 'gives the row\'s date', () => {
+		expect( rowOccurrence( context, {} ) ).toBe( occurrence );
+		expect( rowOccurrence( context, undefined ) ).toBe( occurrence );
+	} );
+
+	it( 'gives a block that names its event no row date, even the row\'s own event', () => {
+		expect( rowOccurrence( context, { postId: 5 } ) ).toBeUndefined();
+		expect( rowOccurrence( context, { postId: 9 } ) ).toBeUndefined();
+	} );
+
+	it( 'gives nothing outside a row', () => {
+		expect( rowOccurrence( undefined, {} ) ).toBeUndefined();
 	} );
 } );

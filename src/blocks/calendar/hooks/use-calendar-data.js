@@ -1,12 +1,13 @@
-import apiFetch from '@wordpress/api-fetch';
-import { useEffect, useMemo, useState } from '@wordpress/element';
+import { useMemo } from '@wordpress/element';
 import { useSelect } from '@wordpress/data';
 import { addQueryArgs } from '@wordpress/url';
 import { getSettings } from '@wordpress/date';
 import { store as coreStore } from '@wordpress/core-data';
 
+import { getRestPath, useRestRecords } from '../../../helpers/rest';
 import {
 	buildTaxQueryArgs,
+	datesById,
 	expandEventDates,
 	getPostsPerPage,
 } from '../utils/calendar-utils';
@@ -115,11 +116,8 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 
 			// The dates depend on the range, so they come apart from the records the editor stores per post.
 			const datesPath =
-				queryArgs.gatherpress_calendar_query && postType?.supports?.[ 'gatherpress-event-date' ]
-					? addQueryArgs( `/${ postType.rest_namespace ?? 'wp/v2' }/${ postType.rest_base }`, {
-						...datesArgs,
-						_fields: 'id,gatherpress_dates',
-					} )
+				queryArgs.gatherpress_calendar_query && postType?.supports?.[ 'gatherpress-event-date' ] && getRestPath( postType )
+					? addQueryArgs( getRestPath( postType ), { ...datesArgs, _fields: 'id,gatherpress_dates' } )
 					: null;
 
 			return {
@@ -130,29 +128,8 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 		},
 		[ query, dateQuery, showScheduled ],
 	);
-	const { datesPath } = data;
-	const [ fetched, setFetched ] = useState( { path: null, dates: null } );
-
-	useEffect( () => {
-		if ( ! datesPath ) {
-			return;
-		}
-
-		let current = true;
-
-		apiFetch( { path: datesPath } )
-			.then( ( records ) =>
-				Object.fromEntries( records.map( ( record ) => [ record.id, record.gatherpress_dates ] ) ),
-			)
-			.catch( () => ( {} ) )
-			.then( ( dates ) => current && setFetched( { path: datesPath, dates } ) );
-
-		return () => {
-			current = false;
-		};
-	}, [ datesPath ] );
-
-	const dates = fetched.path === datesPath ? fetched.dates : null;
+	const { records } = useRestRecords( data.datesPath );
+	const dates = useMemo( () => records && datesById( records ), [ records ] );
 	const posts = useMemo( () => expandEventDates( data.posts, dates ), [ data.posts, dates ] );
 
 	return { posts, startOfWeek: data.startOfWeek };

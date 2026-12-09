@@ -94,6 +94,22 @@ export function showsRepeatByDefault( select, clientId ) {
 }
 
 /**
+ * The row date an Event Date can show: its `gatherpress/occurrence` context, unless the block names its event.
+ *
+ * A block with its own `postId` shows that event's own date, not a row's.
+ *
+ * @since TBD
+ *
+ * @param {Object|undefined} context    The block's context.
+ * @param {Object|undefined} attributes The block's attributes.
+ *
+ * @return {Object|undefined} The row's date, if the block can show it.
+ */
+export function rowOccurrence( context, attributes ) {
+	return attributes?.postId ? undefined : context?.[ 'gatherpress/occurrence' ];
+}
+
+/**
  * Gives an Event Date the date of the row it is in, in a list with a row for each date.
  *
  * @since TBD

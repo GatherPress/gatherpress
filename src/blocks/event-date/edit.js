@@ -54,6 +54,7 @@ import {
 	getViewerTimePreview,
 	isTimezoneAppended,
 	resolveEventDateData,
+	rowOccurrence,
 	selectRepeatPattern,
 	showsRepeatByDefault,
 	withOccurrence,
@@ -271,8 +272,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 
 	const contextPostType = context?.postType;
 	const contextQueryId = context?.queryId;
-	// An explicit event shows its own date, not the row's.
-	const occurrence = hasExplicitOverride ? undefined : context?.[ 'gatherpress/occurrence' ];
+	const occurrence = rowOccurrence( context, attributes );
 
 	const {
 		dateTimeStart,

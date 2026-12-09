@@ -24,6 +24,11 @@ import {
 import { useSelect } from '@wordpress/data';
 import { useMemo, memo } from '@wordpress/element';
 
+/**
+ * Internal dependencies.
+ */
+import { entryOccurrence } from '../calendar/utils/calendar-utils';
+
 const EMPTY_ARRAY = [];
 
 /**
@@ -126,17 +131,7 @@ const EventItem = memo( function EventItemComponent( {
 	const overlapTotal = post?.overlapTotal ?? 1;
 	const overlapIndex = post?.overlapIndex ?? 0;
 
-	const recurrenceId = post?.gatherpress_recurrence_id;
-	const start = post?.meta?.gatherpress_datetime_start;
-	const end = post?.meta?.gatherpress_datetime_end;
-	const timezone = post?.meta?.gatherpress_timezone;
-	const occurrence = useMemo(
-		() =>
-			recurrenceId
-				? { post_id: postId, recurrence_id: recurrenceId, start, end, is_all_day: isAllDay, timezone }
-				: undefined,
-		[ postId, recurrenceId, start, end, isAllDay, timezone ],
-	);
+	const occurrence = useMemo( () => entryOccurrence( post, postId, isAllDay ), [ post, postId, isAllDay ] );
 
 	const contextValue = useMemo( () => {
 		// The placeholder item on an empty day has no event. Clear the post

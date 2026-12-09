@@ -8,6 +8,7 @@ import { describe, expect, it } from '@jest/globals';
  */
 import {
 	buildEventDatesArgs,
+	buildRows,
 	listsEventDates,
 	rowKey,
 } from '@src/variations/core/query/post-template-utils';
@@ -72,6 +73,7 @@ describe( 'buildEventDatesArgs', () => {
 		expect( args( { sticky: 'ignore' } ) ).toMatchObject( { ignore_sticky: true } );
 		expect( args( { sticky: '' } ) ).toMatchObject( { ignore_sticky: false } );
 		expect( args( { parents: [], format: [] } ) ).not.toHaveProperty( 'parent' );
+		expect( args( { parents: [], format: [] } ) ).not.toHaveProperty( 'format' );
 	} );
 
 	it( 'leaves out what the query does not set', () => {
@@ -90,5 +92,37 @@ describe( 'rowKey', () => {
 	it( 'keys a row by its event and date', () => {
 		expect( rowKey( { id: 5, gatherpress_occurrence: { recurrence_id: '20261216T180000' } } ) ).toBe( '5:20261216T180000' );
 		expect( rowKey( { id: 5 } ) ).toBe( '5:' );
+	} );
+} );
+
+describe( 'buildRows', () => {
+	it( 'gives each row its event and date', () => {
+		const occurrence = { recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00' };
+
+		expect(
+			buildRows( [
+				{ id: 5, type: 'gatherpress_event', class_list: [ 'post-5' ], gatherpress_occurrence: occurrence },
+				{ id: 6, type: 'gatherpress_event' },
+			] ),
+		).toEqual( [
+			{
+				key: '5:20261216T180000',
+				context: {
+					postType: 'gatherpress_event',
+					postId: 5,
+					classList: [ 'post-5' ],
+					'gatherpress/occurrence': { ...occurrence, post_id: 5 },
+				},
+			},
+			{
+				key: '6:',
+				context: {
+					postType: 'gatherpress_event',
+					postId: 6,
+					classList: '',
+					'gatherpress/occurrence': undefined,
+				},
+			},
+		] );
 	} );
 } );

@@ -6,7 +6,6 @@ import clsx from 'clsx';
 /**
  * WordPress dependencies
  */
-import apiFetch from '@wordpress/api-fetch';
 import {
 	BlockControls,
 	BlockContextProvider,
@@ -19,7 +18,7 @@ import {
 import { Spinner, ToolbarGroup } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
-import { memo, useEffect, useMemo, useState } from '@wordpress/element';
+import { memo, useMemo, useState } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { __, _x } from '@wordpress/i18n';
 import { grid, list } from '@wordpress/icons';
@@ -28,7 +27,8 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
-import { buildEventDatesArgs, listsEventDates, rowKey } from './post-template-utils';
+import { getRestPath, useRestRecords } from '../../../helpers/rest';
+import { buildEventDatesArgs, buildRows, listsEventDates } from './post-template-utils';
 
 /**
  * An empty list that keeps its identity between renders.
@@ -124,10 +124,9 @@ function EventDatesTemplate( {
 } ) {
 	const query = context.query;
 	const postType = context.previewPostType || query.postType || 'post';
-	const { restBase, restNamespace, taxonomies, blocks } = useSelect(
+	const { restPath, taxonomies, blocks } = useSelect(
 		( select ) => ( {
-			restBase: select( coreStore ).getPostType( postType )?.rest_base,
-			restNamespace: select( coreStore ).getPostType( postType )?.rest_namespace ?? 'wp/v2',
+			restPath: getRestPath( select( coreStore ).getPostType( postType ) ),
 			taxonomies: query.taxQuery
 				? select( coreStore ).getTaxonomies( { type: postType, per_page: -1, context: 'view' } ) ?? EMPTY_ARRAY
 				: EMPTY_ARRAY,
@@ -135,30 +134,9 @@ function EventDatesTemplate( {
 		} ),
 		[ postType, query.taxQuery, clientId ],
 	);
-	const path = restBase
-		? addQueryArgs( `/${ restNamespace }/${ restBase }`, buildEventDatesArgs( query, context.postId, taxonomies ) )
-		: null;
-	const [ result, setResult ] = useState( { path: null, posts: null, failed: false } );
+	const path = restPath ? addQueryArgs( restPath, buildEventDatesArgs( query, context.postId, taxonomies ) ) : null;
+	const { records: posts, failed } = useRestRecords( path );
 	const [ activeRow, setActiveRow ] = useState();
-
-	useEffect( () => {
-		if ( ! path ) {
-			return;
-		}
-
-		let current = true;
-
-		apiFetch( { path } )
-			.then( ( posts ) => ( { path, posts, failed: false } ) )
-			.catch( () => ( { path, posts: EMPTY_ARRAY, failed: true } ) )
-			.then( ( fetched ) => current && setResult( fetched ) );
-
-		return () => {
-			current = false;
-		};
-	}, [ path ] );
-
-	const posts = result.path === path ? result.posts : null;
 	const ids = useMemo( () => [ ...new Set( ( posts ?? EMPTY_ARRAY ).map( ( post ) => post.id ) ) ], [ posts ] );
 
 	// Loads the rows' events into the editor's store at once, as core's Post Template does, for the blocks in each row.
@@ -167,22 +145,7 @@ function EventDatesTemplate( {
 			ids.length && select( coreStore ).getEntityRecords( 'postType', postType, { include: ids, per_page: ids.length } ),
 		[ ids, postType ],
 	);
-	const rows = useMemo(
-		() =>
-			( posts ?? EMPTY_ARRAY ).map( ( post ) => ( {
-				key: rowKey( post ),
-				context: {
-					postType: post.type,
-					postId: post.id,
-					classList: post.class_list ?? '',
-					'gatherpress/occurrence': post.gatherpress_occurrence && {
-						...post.gatherpress_occurrence,
-						post_id: post.id,
-					},
-				},
-			} ) ),
-		[ posts ],
-	);
+	const rows = useMemo( () => buildRows( posts ?? EMPTY_ARRAY ), [ posts ] );
 	const { type: layoutType, columnCount = 3, minimumColumnWidth } = attributes.layout || {};
 	const blockProps = useBlockProps( {
 		className: clsx( layoutClassNames, {
@@ -199,7 +162,7 @@ function EventDatesTemplate( {
 		);
 	}
 
-	if ( result.failed ) {
+	if ( failed ) {
 		return <p { ...blockProps }>{ __( 'The events could not be loaded.', 'gatherpress' ) }</p>;
 	}
 
