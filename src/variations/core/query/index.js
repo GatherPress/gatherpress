@@ -12,6 +12,7 @@ import { QUERY_ATTRIBUTES, VARIATION_ATTRIBUTES } from './constants';
 import './controls';
 import './expose';
 import './patterns';
+import './post-template';
 import './start-blank';
 
 /**

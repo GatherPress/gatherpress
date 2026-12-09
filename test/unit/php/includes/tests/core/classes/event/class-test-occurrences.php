@@ -123,6 +123,67 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
+	 * An occurrence's label is its local start, as the date blocks show it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence::label
+	 *
+	 * @return void
+	 */
+	public function test_label(): void {
+		$date = static fn(): string => 'F j, Y';
+		$time = static fn(): string => 'g:i a';
+		$zone = new DateTimeZone( 'America/New_York' );
+		$at   = static fn( string $start, bool $all_day = false ): Occurrence => new Occurrence(
+			1,
+			'key',
+			new DateTimeImmutable( $start, $zone ),
+			new DateTimeImmutable( $start . ' +1 hour', $zone ),
+			$all_day
+		);
+
+		add_filter( 'gatherpress_date_format', $date );
+		add_filter( 'gatherpress_time_format', $time );
+
+		$this->assertSame( 'December 11, 2026 7:00 pm', $at( '2026-12-11 19:00' )->label() );
+		$this->assertSame( 'December 11, 2026 11:30 pm', $at( '2026-12-11 23:30' )->label(), 'Its own day, not UTC.' );
+		$this->assertSame( 'December 11, 2026', $at( '2026-12-11', true )->label(), 'All day.' );
+
+		// A viewer's own timezone and time format, as the date blocks use them.
+		$viewer = static fn(): string => 'America/Los_Angeles';
+		$hours  = static fn( string $format ): string => str_replace( 'g:i a', 'H:i', $format );
+
+		add_filter( 'gatherpress_timezone', $viewer );
+		add_filter( 'gatherpress_datetime_format', $hours );
+
+		$this->assertSame( 'December 11, 2026 20:30', $at( '2026-12-11 23:30' )->label(), "The viewer's." );
+		$this->assertSame( 'December 11, 2026', $at( '2026-12-11', true )->label(), "All day keeps the event's day." );
+
+		remove_filter( 'gatherpress_timezone', $viewer );
+
+		// A timezone that isn't one keeps the event's.
+		$bogus = static fn(): string => 'Mars/Olympus';
+
+		add_filter( 'gatherpress_timezone', $bogus );
+		$this->assertSame( 'December 11, 2026 23:30', $at( '2026-12-11 23:30' )->label() );
+		remove_filter( 'gatherpress_timezone', $bogus );
+		remove_filter( 'gatherpress_datetime_format', $hours );
+
+		// Formats filtered to nothing leave no label.
+		$none = static fn(): string => '';
+
+		add_filter( 'gatherpress_date_format', $none, 20 );
+		add_filter( 'gatherpress_time_format', $none, 20 );
+		$this->assertSame( '', $at( '2026-12-11 19:00' )->label() );
+		remove_filter( 'gatherpress_date_format', $none, 20 );
+		remove_filter( 'gatherpress_time_format', $none, 20 );
+
+		remove_filter( 'gatherpress_date_format', $date );
+		remove_filter( 'gatherpress_time_format', $time );
+	}
+
+	/**
 	 * An event without repeat rules is a series of one, in its own timezone.
 	 *
 	 * @since TBD

@@ -15,6 +15,7 @@ import {
 	toDayStart,
 	withTimeOfDay,
 } from '../helpers/datetime';
+import { FROZEN_NOTE_ID, useIsStartedSeries } from '../helpers/repeat';
 
 /**
  * AllDay component.
@@ -38,6 +39,8 @@ import {
  * @return {JSX.Element} A toggle for all-day events.
  */
 const AllDay = () => {
+	// A started series keeps its first date's all-day flag, so it can't change here.
+	const frozen = useIsStartedSeries();
 	const { editPost, unlockPostSaving } = useDispatch( 'core/editor' );
 	const { setDateTimeStart, setDateTimeEnd } = useDispatch(
 		'gatherpress/datetime',
@@ -114,6 +117,8 @@ const AllDay = () => {
 		<ToggleControl
 			label={ __( 'All day', 'gatherpress' ) }
 			checked={ isAllDay }
+			disabled={ frozen }
+			aria-describedby={ frozen ? FROZEN_NOTE_ID : undefined }
 			onChange={ updateAllDay }
 		/>
 	);

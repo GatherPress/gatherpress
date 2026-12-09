@@ -34,6 +34,10 @@
 - [`gatherpress_venue_map_cleanup_in_use_files`](gatherpress_venue_map_cleanup_in_use_files.md) Filters the list of in-use static-map image filenames before garbage collection.
 - [`gatherpress_venue_map_cleanup_scan_batch_size`](gatherpress_venue_map_cleanup_scan_batch_size.md) Filters how many venues have their map data read per batch when finding the static maps in use.
 
+## class-date-aliases.php
+
+- [`gatherpress_event_dates_carried`](gatherpress_event_dates_carried.md) Filters whether what's bound to a repeating event's dates followed them over a schedule change.
+
 ## class-email.php
 
 - [`gatherpress_email_subject`](gatherpress_email_subject.md) Filters the subject of an event email.
@@ -43,12 +47,12 @@
 ## class-event.php
 
 - [`gatherpress_date_format`](gatherpress_date_format.md)
-- [`gatherpress_datetime_format`](gatherpress_datetime_format.md) Filters the format an event's datetime is rendered with.
+- [`gatherpress_datetime_format`](gatherpress_datetime_format.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_datetime_separator`](gatherpress_datetime_separator.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_event_datetimes_saved`](gatherpress_event_datetimes_saved.md) Fires after an event's datetimes are saved.
 - [`gatherpress_force_online_event_link`](gatherpress_force_online_event_link.md) Filters whether to force the display of the online event link.
 - [`gatherpress_time_format`](gatherpress_time_format.md)
-- [`gatherpress_timezone`](gatherpress_timezone.md)
+- [`gatherpress_timezone`](gatherpress_timezone.md) This filter is documented in includes/core/classes/event/class-event.php
 
 ## class-external.php
 
@@ -128,7 +132,7 @@
 
 ## class-query-builder.php
 
-- [`gatherpress_calendar_posts_per_page`](gatherpress_calendar_posts_per_page.md) Filters how many posts one calendar view can show, to fit a site with more posts in one view.
+- [`gatherpress_calendar_posts_per_page`](gatherpress_calendar_posts_per_page.md) Filters how many entries one calendar view can show, to fit a site with more in one view.
 
 ## class-query.php
 
@@ -160,6 +164,8 @@
 
 - [`gatherpress_event_rule_max_count`](gatherpress_event_rule_max_count.md) Filters the most repeat rules one event can have.
 - [`gatherpress_event_rule_meta_write_allowed`](gatherpress_event_rule_meta_write_allowed.md) Filters whether rule meta may be written directly, outside the `Rules` write methods.
+- [`gatherpress_event_rules_refusal`](gatherpress_event_rules_refusal.md) Filters why an event's repeat rules can't be saved, so what's bound to its dates can refuse to lose them.
+- [`gatherpress_event_rules_written`](gatherpress_event_rules_written.md) Filters whether what's bound to an event's dates followed a write of its repeat rules.
 
 ## class-saved-image.php
 
@@ -232,6 +238,6 @@
 
 - [`gatherpress_loaded`](gatherpress_loaded.md) Fires once GatherPress has finished bootstrapping its core classes.
 
-## network-page.php
+## index.php
 
 - [`gatherpress_settings_section`](gatherpress_settings_section.md) Fires so tabs that render via the GatherPress settings section action

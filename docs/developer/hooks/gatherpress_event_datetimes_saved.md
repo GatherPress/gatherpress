@@ -28,7 +28,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:1313](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1313)
+- [includes/core/classes/event/class-event.php:1330](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1330)
 ```php
 do_action(
 				'gatherpress_event_datetimes_saved',

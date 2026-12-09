@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+With the RSVP mode "Per Event (default disabled)", an event saved without its own RSVP setting, such as by an import or WP-CLI, no longer has RSVPs turned on.

@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core;
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Shadow_Source;
@@ -509,6 +510,7 @@ class Test_Setup extends Base {
 			$result,
 			'The date index table is dropped with the site.'
 		);
+		$this->assertContains( Occurrence_Link::table(), $result, 'The RSVP date table is dropped with the site.' );
 		$this->assertContains(
 			$wpdb->prefix . 'posts',
 			$result,

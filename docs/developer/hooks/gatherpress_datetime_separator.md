@@ -36,7 +36,7 @@ apply_filters(
 		)
 ```
 
-- [includes/core/classes/blocks/event-date/class-html-renderer.php:262](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/event-date/class-html-renderer.php#L262)
+- [includes/core/classes/blocks/event-date/class-html-renderer.php:279](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/event-date/class-html-renderer.php#L279)
 ```php
 apply_filters( 'gatherpress_datetime_separator', $separator, $this->event )
 ```

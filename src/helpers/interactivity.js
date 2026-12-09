@@ -55,6 +55,9 @@ function notifyRsvpFailure( error = null ) {
  * the placeholder replace tolerates positional forms (`%1$d`) that
  * translations may use.
  *
+ * For a repeating event the response names the date saved, and the status
+ * message names it too, since two dates of one event can share a page.
+ *
  * The online-link sentence is only spoken when the link actually becomes
  * available with this update: the online-event-link block initializes
  * `onlineEventLink` in state to an empty string when it renders without a
@@ -65,6 +68,7 @@ function notifyRsvpFailure( error = null ) {
  * should re-announce it.
  *
  * @since 0.35.0
+ * @since TBD    Names the date of a repeating event.
  *
  * @param {Object}           res                The successful RSVP API response.
  * @param {string|undefined} previousOnlineLink The `onlineEventLink` state value
@@ -80,7 +84,17 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
 		waiting_list: i18n.rsvpWaitingList,
 		not_attending: i18n.rsvpNotAttending,
 	};
-	const parts = [ statusMessages[ res.status ] ];
+	const datedMessages = {
+		attending: i18n.rsvpAttendingOn,
+		waiting_list: i18n.rsvpWaitingListOn,
+		not_attending: i18n.rsvpNotAttendingOn,
+	};
+	const dated = res.date_label && datedMessages[ res.status ];
+	const parts = [
+		dated
+			? dated.replace( /%(?:\d+\$)?s/, () => res.date_label )
+			: statusMessages[ res.status ],
+	];
 
 	const count = res.responses?.attending?.count ?? 0;
 	const countTemplate =
@@ -114,9 +128,9 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
  *
  * @since 0.33.0
  *
- * @param {Object} state  - The application state object to be updated.
- *                        Should contain a `posts` property.
- * @param {number} postId - The ID of the post to initialize in the state.
+ * @param {Object}        state  - The application state object to be updated.
+ *                               Should contain a `posts` property.
+ * @param {number|string} postId - The key of the post to initialize in the state, from `postKey()`.
  *
  * @return {void}
  *
@@ -160,6 +174,26 @@ export function initPostContext( state, postId ) {
 			rsvpSelection: 'attending',
 		};
 	}
+}
+
+/**
+ * The key an event's RSVP state is kept under: its post ID, with the date for a repeating event.
+ *
+ * Several dates of one series can be on a page, such as in a Query Loop,
+ * and each has its own RSVPs, counts and selection.
+ *
+ * @since TBD
+ *
+ * @param {Object|null}   [context]              The block's context.
+ * @param {number|string} context.postId         The event's post ID.
+ * @param {string}        [context.recurrenceId] The date of a repeating event.
+ *
+ * @return {number|string} The key, or 0 without a post.
+ */
+export function postKey( context ) {
+	const { postId = 0, recurrenceId } = context ?? {};
+
+	return postId && recurrenceId ? `${ postId }:${ recurrenceId }` : postId || 0;
 }
 
 /**
@@ -258,12 +292,14 @@ let rsvpSaveOrder = 0;
  * the request, it automatically retries once with a fresh nonce.
  *
  * @since 0.33.0
+ * @since TBD    Sends the date of a repeating event.
  *
  * @param {number}      postId                 - The ID of the post for which the RSVP is being updated.
  * @param {Object}      args                   - An object containing the RSVP details.
  * @param {string}      args.status            - The RSVP status (`attending`, `not_attending`, etc.).
  * @param {number}      [args.guests=0]        - The number of additional guests.
  * @param {boolean}     [args.anonymous=false] - Whether the RSVP is anonymous.
+ * @param {string}      [args.recurrenceId]    - The date of a repeating event the RSVP is for.
  * @param {Object}      [state=null]           - A state object to update with the API response data.
  * @param {Function}    [onSuccess=null]       - A callback function to execute on a successful API response.
  *                                             Receives the API response as its argument.
@@ -327,6 +363,8 @@ export async function sendRsvpApiRequest(
 					anonymous: args.anonymous,
 					save_page: RSVP_SAVE_PAGE,
 					save_order: saveOrder,
+					// Left out of the body when the event isn't kept per date.
+					recurrence_id: args.recurrenceId,
 				} ),
 			},
 		);
@@ -353,12 +391,13 @@ export async function sendRsvpApiRequest(
 			// Captured before the state merge below overwrites it: the
 			// announcement only mentions the online link when it transitions
 			// from initialized-but-empty to present (see announceRsvpSuccess).
+			const stateKey = postKey( { postId, recurrenceId: args.recurrenceId } );
 			const previousOnlineLink =
-				state?.posts?.[ postId ]?.onlineEventLink;
+				state?.posts?.[ stateKey ]?.onlineEventLink;
 
 			if ( state ) {
-				state.posts[ postId ] = {
-					...state.posts[ postId ],
+				state.posts[ stateKey ] = {
+					...state.posts[ stateKey ],
 					eventResponses: {
 						attending: res.responses?.attending?.count ?? 0,
 						waitingList: res.responses?.waiting_list?.count ?? 0,

@@ -23,6 +23,11 @@ add_filter(
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```
 
+- [includes/core/classes/event/class-occurrence.php:79](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L79)
+```php
+apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
+```
+
 
 
 [← All Hooks](Hooks.md)
