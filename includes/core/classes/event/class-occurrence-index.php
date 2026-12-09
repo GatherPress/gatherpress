@@ -956,8 +956,7 @@ final class Occurrence_Index {
 
 		$next = (int) end( $batch );
 
-		// Scheduled before it is noted, so a page view never finds the note without the event.
-		wp_schedule_single_event( time(), self::CRON_ACTION, array( $next ) );
+		// Noted before it is scheduled, so the next batch can't run and clear the note before it is written.
 		update_option(
 			self::EXTEND_OPTION,
 			array(
@@ -966,6 +965,7 @@ final class Occurrence_Index {
 			),
 			true
 		);
+		wp_schedule_single_event( time(), self::CRON_ACTION, array( $next ) );
 	}
 
 	/**
