@@ -56,6 +56,7 @@ import {
 	resolveEventDateData,
 	selectRepeatPattern,
 	showsRepeatByDefault,
+	withOccurrence,
 } from './helpers';
 import ViewerTimeTooltip from './viewer-time-tooltip';
 
@@ -233,6 +234,7 @@ const calculateDisplayType = ( toggleType, showStartTime, showEndTime ) => {
  * DateTimeRange component within InspectorControls.
  *
  * @since 0.27.0
+ * @since TBD    Shows the date of the calendar entry or Event Query row it is in.
  *
  * @param {Object}   root0               The props passed to the Edit component.
  * @param {Object}   root0.attributes    The block attributes.
@@ -269,7 +271,15 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 
 	const contextPostType = context?.postType;
 	const contextQueryId = context?.queryId;
-
+	const selected = useSelect(
+		( select ) => ( {
+			...resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+			repeatByDefault: showsRepeatByDefault( select, clientId ),
+		} ),
+		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId ],
+	);
+	// In a row for one date of this event, as a calendar entry or an Event Query row, that date, as the server shows it.
 	const {
 		dateTimeStart,
 		dateTimeEnd,
@@ -281,14 +291,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		isValidEvent,
 		repeatPattern,
 		repeatByDefault,
-	} = useSelect(
-		( select ) => ( {
-			...resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
-			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
-			repeatByDefault: showsRepeatByDefault( select, clientId ),
-		} ),
-		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId ],
-	);
+	} = withOccurrence( selected, context?.[ 'gatherpress/occurrence' ], postId );
 
 	// Unset, it follows where the block is, as the server renders it.
 	const repeatShown = showRepeat ?? repeatByDefault;

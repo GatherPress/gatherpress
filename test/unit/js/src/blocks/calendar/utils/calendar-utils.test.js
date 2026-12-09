@@ -17,6 +17,9 @@ import { getSettings, setSettings } from '@wordpress/date';
  */
 import {
 	buildTaxQueryArgs,
+	datesById,
+	entryOccurrence,
+	expandEventDates,
 	generateMonthOptions,
 	getColumnsCount,
 	getDayNames,
@@ -117,6 +120,86 @@ describe( 'buildTaxQueryArgs', () => {
 		expect(
 			buildTaxQueryArgs( { exclude: { category: [ 7 ] } }, TAXONOMIES ),
 		).toEqual( { categories_exclude: [ 7 ] } );
+	} );
+} );
+
+describe( 'datesById', () => {
+	it( 'keys each event\'s dates by its ID', () => {
+		expect( datesById( [ { id: 5, gatherpress_dates: [ { recurrence_id: 'a' } ] }, { id: 6 } ] ) ).toEqual( {
+			5: [ { recurrence_id: 'a' } ],
+			6: undefined,
+		} );
+	} );
+} );
+
+describe( 'entryOccurrence', () => {
+	it( 'gives an entry for one date of a series that date', () => {
+		const post = {
+			id: 5,
+			gatherpress_recurrence_id: '20261216T180000',
+			meta: {
+				gatherpress_datetime_start: '2026-12-16 18:00:00',
+				gatherpress_datetime_end: '2026-12-16 19:00:00',
+				gatherpress_timezone: 'America/New_York',
+			},
+		};
+
+		expect( entryOccurrence( post, 5, false ) ).toEqual( {
+			post_id: 5,
+			recurrence_id: '20261216T180000',
+			start: '2026-12-16 18:00:00',
+			end: '2026-12-16 19:00:00',
+			is_all_day: false,
+			timezone: 'America/New_York',
+		} );
+		expect( entryOccurrence( { gatherpress_recurrence_id: '20261216' }, 5, true ) ).toMatchObject( {
+			start: undefined,
+			is_all_day: true,
+		} );
+	} );
+
+	it( 'gives other entries no date', () => {
+		expect( entryOccurrence( { id: 5 }, 5, false ) ).toBeUndefined();
+		expect( entryOccurrence( 5, 5, false ) ).toBeUndefined();
+	} );
+} );
+
+describe( 'expandEventDates', () => {
+	it( 'returns the posts until the dates load', () => {
+		const posts = [ { id: 1 } ];
+
+		expect( expandEventDates( posts, null ) ).toBe( posts );
+	} );
+
+	it( 'gives an event one entry per listed date', () => {
+		const post = {
+			id: 5,
+			meta: { gatherpress_datetime_start: '2026-12-02 18:00:00', gatherpress_is_all_day: false },
+		};
+		const other = { id: 6 };
+		const empty = { id: 7 };
+		const expanded = expandEventDates( [ post, other, empty ], {
+			5: [
+				{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', end: '2026-12-16 19:00:00', is_all_day: false },
+				{ recurrence_id: '20261223', start: '2026-12-23 00:00:00', end: '2026-12-23 23:59:59', is_all_day: true, timezone: 'Europe/Paris' },
+			],
+			7: [],
+		} );
+
+		expect( expanded ).toHaveLength( 4 );
+		expect( expanded[ 1 ] ).toMatchObject( {
+			id: 5,
+			gatherpress_recurrence_id: '20261223',
+			meta: {
+				gatherpress_datetime_start: '2026-12-23 00:00:00',
+				gatherpress_datetime_end: '2026-12-23 23:59:59',
+				gatherpress_is_all_day: true,
+				gatherpress_timezone: 'Europe/Paris',
+			},
+		} );
+		expect( expanded[ 2 ] ).toBe( other );
+		expect( expanded[ 3 ] ).toBe( empty );
+		expect( post.meta.gatherpress_datetime_start ).toBe( '2026-12-02 18:00:00' );
 	} );
 } );
 

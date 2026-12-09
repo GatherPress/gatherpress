@@ -14,11 +14,15 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
+use WP_Post;
 use WP_Query;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Class responsible for managing the "Event Query" block,
@@ -149,6 +153,37 @@ final class Event_Query {
 			sprintf( 'rest_%s_collection_params', $post_type ),
 			array( $this, 'rest_collection_params' )
 		);
+		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 2 );
+	}
+
+	/**
+	 * Adds the date a row of a list of each date stands for, so the editor's Event Query can show it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @param WP_Post          $post     The event, with its row's date when the list has one per date.
+	 *
+	 * @return WP_REST_Response The response, with `gatherpress_occurrence` for a dated row.
+	 */
+	public function rest_prepare_occurrence( WP_REST_Response $response, WP_Post $post ): WP_REST_Response {
+		$occurrence = Current_Occurrence::from_post( $post );
+
+		if ( null === $occurrence ) {
+			return $response;
+		}
+
+		$data                           = (array) $response->get_data();
+		$data['gatherpress_occurrence'] = array(
+			'recurrence_id' => $occurrence['recurrence_id'],
+			'start'         => $occurrence['datetime_start'],
+			'end'           => $occurrence['datetime_end'],
+			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
+			'timezone'      => $occurrence['timezone'],
+		);
+		$response->set_data( $data );
+
+		return $response;
 	}
 
 	/**
@@ -579,6 +614,7 @@ final class Event_Query {
 	 * Filters WP_Query arguments when querying posts via the REST API.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Passes `gatherpress_occurrences` through.
 	 *
 	 * @param array<string, mixed> $args    Array of arguments for WP_Query.
 	 * @param WP_REST_Request      $request The REST API request object.
@@ -618,6 +654,8 @@ final class Event_Query {
 		}
 
 		$custom_args['orderby'] = $request->get_param( 'orderby' );
+
+		$custom_args[ Query::OCCURRENCES_PARAM ] = $request->get_param( Query::OCCURRENCES_PARAM );
 
 		$shadow_filter = $request->get_param( 'shadow_filter' );
 		if ( null !== $shadow_filter ) {
@@ -669,6 +707,7 @@ final class Event_Query {
 	 * Override the allowed items.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Adds `gatherpress_occurrences`.
 	 *
 	 * @see https://developer.wordpress.org/reference/classes/wp_rest_posts_controller/get_collection_params/
 	 *
@@ -687,6 +726,11 @@ final class Event_Query {
 			'type'        => 'string',
 			'enum'        => array( 'upcoming', 'past', 'all' ),
 			'default'     => 'upcoming',
+		);
+
+		$query_params[ Query::OCCURRENCES_PARAM ] = array(
+			'description' => __( 'Whether to list a repeating event once for each of its dates.', 'gatherpress' ),
+			'type'        => 'boolean',
 		);
 
 		$query_params['include_unfinished'] = array(
