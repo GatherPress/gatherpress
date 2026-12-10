@@ -669,7 +669,7 @@ class Test_Date_Editor extends Base {
 			'janvier 5 - 7',
 			Utility::invoke_hidden_method( $instance, 'normalize', array( ' Janvier 5 – 7 ' ) )
 		);
-		$this->assertSame( 'decembre', Utility::invoke_hidden_method( $instance, 'normalize', array( 'Décembre' ) ) );
+		$this->assertSame( 'cafe', Utility::invoke_hidden_method( $instance, 'normalize', array( 'Café' ) ) );
 	}
 
 
