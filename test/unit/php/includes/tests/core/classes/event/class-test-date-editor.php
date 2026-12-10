@@ -569,7 +569,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * The date list's last page says there are no more, and an event that doesn't repeat lists none.
+	 * The date list's last page says there are no more, and an event that doesn't repeat, or has ended, lists none.
 	 *
 	 * @since TBD
 	 *
@@ -590,16 +590,40 @@ class Test_Date_Editor extends Base {
 		$this->assertCount( 2, $data['dates'] );
 		$this->assertFalse( $data['more'] );
 
+		$none    = array(
+			'dates' => array(),
+			'more'  => false,
+		);
 		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
 		$request->set_param( 'post_id', $one_off );
 
 		$this->assertSame(
+			$none,
+			Date_Editor::get_instance()->dates( $request )->get_data(),
+			'A one-off has no dates to list.'
+		);
+
+		$ended = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $ended ) )->rules()->replace(
 			array(
-				'dates' => array(),
-				'more'  => false,
-			),
-			Date_Editor::get_instance()->dates( $request )->get_data()
+				array(
+					'starts_on' => '2020-01-06',
+					'ends_on'   => '2020-01-27',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$request->set_param( 'post_id', $ended );
+
+		$this->assertSame(
+			$none,
+			Date_Editor::get_instance()->dates( $request )->get_data(),
+			'A series that has ended has none.'
 		);
 	}
 

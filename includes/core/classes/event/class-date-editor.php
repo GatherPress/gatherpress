@@ -336,9 +336,12 @@ final class Date_Editor {
 		$page      = max( 1, (int) $request['page'] );
 		$event     = new Event( $series_id );
 		$now       = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
-		// Dates that overlap from now on: those still to come, and one under way.
-		$upcoming  = $event->rules()->all()
-			? $event->occurrences()->in_range( $now, $now->modify( '+10 years' ) )
+		// The first date not yet ended, or the last date once all have.
+		$next = $event->rules()->all() ? $event->occurrences()->primary() : null;
+		// Dates that overlap from now on, those to come and one under way, over ten years from
+		// the next, so a series that starts years ahead still lists its dates.
+		$upcoming  = $next && $next->end > $now
+			? $event->occurrences()->in_range( $now, $next->start->modify( '+10 years' ) )
 			: array();
 		$permalink = (string) get_permalink( $series_id );
 		$dates     = array();
