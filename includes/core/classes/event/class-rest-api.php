@@ -307,6 +307,10 @@ final class Rest_Api {
 						'type'              => 'boolean',
 						'sanitize_callback' => 'rest_sanitize_boolean',
 					),
+					'change_token'  => array(
+						'required' => false,
+						'type'     => 'string',
+					),
 					'recurrence_id' => self::email_recurrence_id_arg(),
 				),
 			),
@@ -820,7 +824,8 @@ final class Rest_Api {
 				intval( $params['post_id'] ),
 				! empty( $params['send']['not_attending'] ),
 				$params['message'] ?? '',
-				$params['subject'] ?? ''
+				$params['subject'] ?? '',
+				isset( $params['change_token'] ) ? (string) $params['change_token'] : null
 			);
 
 			return is_wp_error( $result ) ? $result : new WP_REST_Response( array( 'success' => $result ) );

@@ -366,9 +366,11 @@ final class Email {
 	/**
 	 * Get recipient rows for the RSVPs with the requested statuses, on every date of a repeating event.
 	 *
-	 * Each email gets one row, the one with the lowest comment ID, so someone
-	 * with RSVPs to several dates gets one message. An event whose RSVPs
-	 * aren't kept per date reads its own.
+	 * Only dates still to end count: a change doesn't concern someone whose
+	 * date is over, or a date the schedule no longer has. Each email gets one
+	 * row, the one with the lowest comment ID, so someone with RSVPs to
+	 * several dates gets one message. An event whose RSVPs aren't kept per
+	 * date reads its own.
 	 *
 	 * @since TBD
 	 *
@@ -378,10 +380,25 @@ final class Email {
 	 * @return array<int, Recipient> Recipient rows, in comment ID order.
 	 */
 	public function every_date_recipients( array $send, int $post_id ): array {
-		$dates = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
-		$rows  = array();
+		$link        = Occurrence_Link::get_instance();
+		$dates       = $link->dates_with_rsvps( $post_id );
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$rows        = array();
 
-		foreach ( $dates ? $dates : array( null ) as $date ) {
+		if ( ! $dates ) {
+			$dates = array( null );
+		}
+
+		$dates = array_filter(
+			$dates,
+			static function ( ?string $date ) use ( $link, $occurrences, $post_id ): bool {
+				$occurrence = null === $date ? null : $occurrences->find( $link->current_id( $post_id, $date ) );
+
+				return null === $date || ( null !== $occurrence && $occurrence->end->getTimestamp() > time() );
+			}
+		);
+
+		foreach ( $dates as $date ) {
 			$rows = array_merge( $rows, $this->get_rsvp_recipients( $send, $post_id, $date ) );
 		}
 

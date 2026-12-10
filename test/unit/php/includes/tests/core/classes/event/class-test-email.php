@@ -2090,6 +2090,44 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * The every-date recipients leave out dates that ended and dates the schedule dropped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::every_date_recipients
+	 *
+	 * @return void
+	 */
+	public function test_every_date_recipients_skip_ended_and_removed_dates(): void {
+		$post_id = $this->create_weekly_event();
+		$event   = new Event( $post_id );
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'next@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'dropped@example.test', 'attending', 0, 0 );
+
+		// The series moves its start back to 2020, so its first date ended, and stops after 2099-01-05.
+		$this->assertTrue(
+			$event->rules()->replace(
+				array(
+					array(
+						'starts_on' => '2020-01-06',
+						'ends_on'   => '2099-01-05',
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+					),
+				)
+			)
+		);
+		( new Rsvp( $post_id, '20200106T190000' ) )->save( 'past@example.test', 'attending', 0, 0 );
+
+		$recipients = Email::get_instance()->every_date_recipients( array( 'attending' => true ), $post_id );
+
+		$this->assertSame( array( 'next@example.test' ), array_column( $recipients, 'email' ) );
+	}
+
+	/**
 	 * A change's message to not attending leaves out whoever is attending another date.
 	 *
 	 * @since TBD

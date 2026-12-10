@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Error;
@@ -43,7 +44,8 @@ use WP_Post;
  *     message: string,
  *     attendees: int,
  *     offer_not_attending: bool,
- *     show_notice: bool
+ *     show_notice: bool,
+ *     token: string
  * }
  */
 final class Change {
@@ -407,7 +409,11 @@ final class Change {
 			'message'             => $change->message(),
 			'attendees'           => $attendees,
 			'offer_not_attending' => $change->has_datetime_change(),
-			'show_notice'         => $change->show_notice && 0 < $attendees,
+			// A site that sends on its own has nothing for the organizer to send.
+			'show_notice'         => $change->show_notice
+				&& 0 < $attendees
+				&& ! $this->sends_automatically( $post_id, $change->keys ),
+			'token'               => self::token( get_post_meta( $post_id, self::META_KEY, true ) ),
 		);
 	}
 
@@ -421,16 +427,35 @@ final class Change {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id       The event post ID.
-	 * @param bool   $not_attending Whether to also tell the people who said they are not attending.
-	 * @param string $message       The message.
-	 * @param string $subject       The subject line.
+	 * @param int         $post_id       The event post ID.
+	 * @param bool        $not_attending Whether to also tell the people who said they are not attending.
+	 * @param string      $message       The message.
+	 * @param string      $subject       The subject line.
+	 * @param string|null $token         The `token` from the description the message was written from,
+	 *                                   or null to send whatever change is stored.
 	 *
-	 * @return bool|WP_Error True when the message is queued, a WP_Error when there is no change to send.
+	 * @return bool|WP_Error True when the message is queued, a WP_Error when there is no change to send
+	 *                       or the change is not the one the message was written about.
 	 */
-	public function send( int $post_id, bool $not_attending, string $message, string $subject ): bool|WP_Error {
+	public function send(
+		int $post_id,
+		bool $not_attending,
+		string $message,
+		string $subject,
+		?string $token = null
+	): bool|WP_Error {
 		$meta   = get_post_meta( $post_id, self::META_KEY, true );
 		$change = Stored_Change::from_meta( $meta );
+
+		// The event changed again after the organizer wrote the message, so
+		// the message may describe the wrong change. Let them read the new one.
+		if ( null !== $change && null !== $token && ! hash_equals( self::token( $meta ), $token ) ) {
+			return new WP_Error(
+				'gatherpress_logistics_change_updated',
+				__( 'The event changed again since this message was written. Reload, then send again.', 'gatherpress' ),
+				array( 'status' => 409 )
+			);
+		}
 
 		// Without a stored change, or once the event can no longer change for
 		// its attendees, nothing may skip the opt-in. Fail closed.
@@ -601,7 +626,29 @@ final class Change {
 			&& post_type_supports( $post->post_type, Rsvp::SUPPORT )
 			&& 'publish' === $post->post_status
 			&& '' !== (string) get_post_meta( $post_id, 'gatherpress_datetime_start', true )
-			&& ! ( new Event( $post_id ) )->has_event_started();
+			&& $this->has_date_to_come( $post_id );
+	}
+
+	/**
+	 * Whether the event has a date that has not started.
+	 *
+	 * A repeating event keeps its first start date after that date passes,
+	 * so it asks its dates for the next one instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True when a date of the event is still to start.
+	 */
+	private function has_date_to_come( int $post_id ): bool {
+		if ( ! Occurrence_Link::get_instance()->applies_to( $post_id ) ) {
+			return ! ( new Event( $post_id ) )->has_event_started();
+		}
+
+		$next = ( new Event( $post_id ) )->occurrences()->primary();
+
+		return null !== $next && $next->start->getTimestamp() > time();
 	}
 
 	/**
@@ -701,6 +748,28 @@ final class Change {
 	 * @return void
 	 */
 	private function maybe_send_automatically( int $post_id, array $keys ): void {
+		if ( ! $this->sends_automatically( $post_id, $keys ) ) {
+			return;
+		}
+
+		$description = $this->describe( $post_id );
+
+		if ( null !== $description ) {
+			$this->send( $post_id, false, $description['message'], $description['subject'] );
+		}
+	}
+
+	/**
+	 * Whether the site sends the change message without the organizer.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id The event post ID.
+	 * @param string[] $keys    What changed.
+	 *
+	 * @return bool True when the message goes out on save.
+	 */
+	private function sends_automatically( int $post_id, array $keys ): bool {
 		/**
 		 * Filters whether the message about a change goes out without the organizer.
 		 *
@@ -715,14 +784,19 @@ final class Change {
 		 * @param string[] $keys    What changed.
 		 * @param int      $post_id The event post ID.
 		 */
-		if ( ! apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id ) ) {
-			return;
-		}
+		return (bool) apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id );
+	}
 
-		$description = $this->describe( $post_id );
-
-		if ( null !== $description ) {
-			$this->send( $post_id, false, $description['message'], $description['subject'] );
-		}
+	/**
+	 * Fingerprint a stored change, so a send can tell it is still the one described.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $meta The stored change as it was read.
+	 *
+	 * @return string The fingerprint.
+	 */
+	private static function token( mixed $meta ): string {
+		return md5( (string) maybe_serialize( $meta ) );
 	}
 }

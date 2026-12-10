@@ -469,6 +469,53 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * A change message written about an earlier change is refused, so the newer one isn't used up unsent.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::email
+	 *
+	 * @return void
+	 */
+	public function test_email_change_with_a_stale_token(): void {
+		$instance = Rest_Api::get_instance();
+		$request  = new WP_REST_Request( 'POST' );
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		)->get()->ID;
+
+		update_post_meta( $event_id, 'gatherpress_datetime_start', gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) );
+		update_post_meta(
+			$event_id,
+			Change::META_KEY,
+			array(
+				'keys'        => array( 'venue' ),
+				'before'      => array(),
+				'after'       => array(),
+				'show_notice' => true,
+			)
+		);
+
+		$request->set_query_params(
+			array(
+				'post_id'      => $event_id,
+				'change'       => true,
+				'change_token' => 'written-about-an-earlier-change',
+				'send'         => array( 'attending' => true ),
+			)
+		);
+
+		$response = $instance->email( $request );
+
+		$this->assertInstanceOf( WP_Error::class, $response );
+		$this->assertSame( 'gatherpress_logistics_change_updated', $response->get_error_code() );
+		$this->assertNotEmpty( get_post_meta( $event_id, Change::META_KEY, true ) );
+	}
+
+	/**
 	 * A change message with a stored change is queued through Event\Change.
 	 *
 	 * @covers ::email

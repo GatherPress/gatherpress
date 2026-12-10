@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Email;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
@@ -1293,5 +1294,177 @@ class Test_Change extends Base {
 
 		$this->assertFalse( (bool) wp_next_scheduled( Mailer::JOB_HOOK ) );
 		$this->assertSame( array(), $this->sent );
+	}
+
+	/**
+	 * A send with the token of the change the message was written about goes out; a stale one is refused.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::describe
+	 * @covers ::send
+	 * @covers ::token
+	 *
+	 * @return void
+	 */
+	public function test_send_checks_the_token(): void {
+		$post_id = $this->create_event();
+
+		( new Rsvp( $post_id ) )->save( 'yes@example.test', 'attending' );
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+
+		$token = Change::get_instance()->describe( $post_id )['token'];
+
+		$this->assertSame( 32, strlen( $token ) );
+
+		// The event changes again after the organizer opened the message.
+		$this->new_request();
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+
+		$result = Change::get_instance()->send( $post_id, false, 'Hello', '', $token );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gatherpress_logistics_change_updated', $result->get_error_code() );
+		$this->assertSame( 409, $result->get_error_data()['status'] );
+		$this->assertNotNull( Change::get_instance()->get( $post_id ), 'Failed to assert the change is kept.' );
+
+		$fresh = Change::get_instance()->describe( $post_id )['token'];
+
+		$this->assertNotSame( $token, $fresh );
+		$this->assertTrue( Change::get_instance()->send( $post_id, false, 'Hello', '', $fresh ) );
+		$this->assertNull( Change::get_instance()->get( $post_id ) );
+	}
+
+	/**
+	 * A token sent without a stored change gets the no-change error, not the stale-change one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send
+	 *
+	 * @return void
+	 */
+	public function test_send_with_a_token_and_no_change(): void {
+		$post_id = $this->create_event();
+		$result  = Change::get_instance()->send( $post_id, false, 'Hello', '', 'stale' );
+
+		$this->assertSame( 'gatherpress_no_logistics_change', $result->get_error_code() );
+	}
+
+	/**
+	 * The notice stays off on a site that sends the message on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::describe
+	 * @covers ::sends_automatically
+	 *
+	 * @return void
+	 */
+	public function test_notice_stays_off_when_sent_automatically(): void {
+		$post_id = $this->create_event();
+
+		( new Rsvp( $post_id ) )->save( 'yes@example.test', 'attending' );
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+
+		$this->assertTrue( Change::get_instance()->describe( $post_id )['show_notice'] );
+
+		add_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		$show_notice = Change::get_instance()->describe( $post_id )['show_notice'];
+		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+
+		$this->assertFalse( $show_notice );
+	}
+
+	/**
+	 * A repeating event whose first date passed still has later dates to tell attendees about.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_eligible
+	 * @covers ::has_date_to_come
+	 *
+	 * @return void
+	 */
+	public function test_has_date_to_come(): void {
+		$instance = Change::get_instance();
+
+		$this->assertTrue(
+			Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $this->create_event() ) ),
+			'Failed to assert a one-off event still to start has a date to come.'
+		);
+		$this->assertFalse(
+			Utility::invoke_hidden_method(
+				$instance,
+				'has_date_to_come',
+				array( $this->create_event( 'publish', -HOUR_IN_SECONDS ) )
+			),
+			'Failed to assert a started one-off event has none.'
+		);
+
+		$ongoing = $this->create_repeating_event();
+
+		$this->assertTrue(
+			Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $ongoing ) ),
+			'Failed to assert a series that started has later dates.'
+		);
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_eligible', array( $ongoing ) ) );
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method(
+				$instance,
+				'has_date_to_come',
+				array( $this->create_repeating_event( '2020-01-13' ) )
+			),
+			'Failed to assert a series that ended has none.'
+		);
+	}
+
+	/**
+	 * Create a published event repeating every Monday at 19:00 UTC since 2020.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $ends_on The last date, or null to repeat with no end.
+	 *
+	 * @return int The event post ID.
+	 */
+	private function create_repeating_event( ?string $ends_on = null ): int {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_title'  => 'Weekly meetup',
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertTrue(
+			( new Event( $post_id ) )->rules()->replace(
+				array(
+					array(
+						'starts_on' => '2020-01-06',
+						'ends_on'   => $ends_on,
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+					),
+				)
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		$this->new_request();
+
+		return $post_id;
 	}
 }

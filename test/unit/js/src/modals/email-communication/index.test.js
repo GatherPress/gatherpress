@@ -592,6 +592,7 @@ describe( 'EventCommunicationModal for a change', () => {
 		attendees: 12,
 		offer_not_attending: true,
 		show_notice: true,
+		token: 'abc123',
 	};
 
 	beforeEach( () => {
@@ -681,6 +682,7 @@ describe( 'EventCommunicationModal for a change', () => {
 						not_attending: true,
 					},
 					change: true,
+					change_token: 'abc123',
 				},
 			} ),
 		);
@@ -688,6 +690,35 @@ describe( 'EventCommunicationModal for a change', () => {
 			'gatherpress_event_communication',
 		);
 		expect( mockCloseModal ).toHaveBeenCalledTimes( 1 );
+
+		confirm.mockRestore();
+	} );
+
+	it( 'disables Send while the message is sending, and enables it after', async () => {
+		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+		let finish;
+		apiFetch.mockReturnValue(
+			new Promise( ( resolve ) => {
+				finish = resolve;
+			} ),
+		);
+
+		await renderModal();
+
+		const button = screen.getByRole( 'button', { name: 'Send Email' } );
+
+		await act( async () => {
+			fireEvent.click( button );
+		} );
+
+		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+
+		await act( async () => {
+			finish( { success: false } );
+		} );
+
+		expect( button ).not.toHaveAttribute( 'aria-disabled' );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 
 		confirm.mockRestore();
 	} );

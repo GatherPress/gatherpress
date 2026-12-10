@@ -61,6 +61,8 @@ const EventCommunicationModal = () => {
 	const [ datesLoading, setDatesLoading ] = useState( false );
 	const [ datesRequest, setDatesRequest ] = useState( 0 );
 	const [ error, setError ] = useState( '' );
+	// While a send is in flight, so a second click can't queue the message twice.
+	const [ isSending, setSending ] = useState( false );
 
 	// Shown as a placeholder only. Leaving the field empty lets the server
 	// compose the default subject once per recipient, inside that recipient's
@@ -108,6 +110,7 @@ const EventCommunicationModal = () => {
 			// eslint-disable-next-line no-alert -- Confirmation required before sending mass emails.
 			window.confirm( __( 'Confirm you are ready to send?', 'gatherpress' ) )
 		) {
+			setSending( true );
 			apiFetch( {
 				path: EVENT_REST_API + '/email',
 				method: 'POST',
@@ -124,7 +127,8 @@ const EventCommunicationModal = () => {
 						waiting_list: !! change || isWaitingListChecked,
 						not_attending: isNotAttendingChecked,
 					},
-					...( change ? { change: true } : {} ),
+					// The token says which change the message was written about, so a newer one isn't used up unsent.
+					...( change ? { change: true, change_token: change.token } : {} ),
 				},
 			} ).then( ( res ) => {
 				if ( ! res?.success ) {
@@ -144,6 +148,8 @@ const EventCommunicationModal = () => {
 					failure?.message ||
 						__( 'The email couldn\'t be sent. Try again.', 'gatherpress' ),
 				);
+			} ).finally( () => {
+				setSending( false );
 			} );
 		}
 	};
@@ -401,7 +407,7 @@ const EventCommunicationModal = () => {
 					<Button
 						variant="primary"
 						onClick={ sendMessage }
-						disabled={ buttonDisabled || isSaving }
+						disabled={ buttonDisabled || isSaving || isSending }
 						accessibleWhenDisabled
 						aria-describedby={
 							buttonDisabled
