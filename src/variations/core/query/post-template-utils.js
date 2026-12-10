@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import { buildTaxQueryArgs } from '../../../blocks/calendar/utils/calendar-utils';
+import { showsEachEventOnce } from './show-once';
 
 /**
  * Whether a Post Template belongs to an Event Query that lists its own events.
@@ -48,8 +49,11 @@ function isDate( value ) {
 /**
  * Whether the site lists an Event Query's repeating events once per date.
  *
- * It does when the query filters by date: upcoming or past, which an Event Query without the setting
- * defaults to, or a date range. Any other type with no range lists each event once.
+ * It does when the query filters by date: upcoming or past, which an Event
+ * Query without the setting defaults to, or a date range. Any other type with
+ * no range lists each event once, and so does a block set to show each
+ * repeating event once. A block that saves `gatherpress_occurrences` as on
+ * lists each date whatever it filters by, as the server does.
  *
  * @since TBD
  *
@@ -58,12 +62,20 @@ function isDate( value ) {
  * @return {boolean} True for a row per date.
  */
 export function listsEachDate( query ) {
+	if ( showsEachEventOnce( query ) ) {
+		return false;
+	}
+
 	const range = query.gatherpress_date_range;
 	const hasRange =
 		[ 'this_month', 'next_month', 'this_year', 'last_year' ].includes( range ) ||
 		( 'custom' === range && ( isDate( query.gatherpress_date_after ) || isDate( query.gatherpress_date_before ) ) );
 
-	return [ 'upcoming', 'past' ].includes( query.gatherpress_event_query ?? 'upcoming' ) || hasRange;
+	return (
+		[ 1, '1', true ].includes( query.gatherpress_occurrences ) ||
+		[ 'upcoming', 'past' ].includes( query.gatherpress_event_query ?? 'upcoming' ) ||
+		hasRange
+	);
 }
 
 /**
@@ -118,7 +130,8 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 		...( format?.length ? { format } : {} ),
 		...stickyArgs,
 		...restQueryArgs,
-		...( listsEachDate( query ) ? { gatherpress_occurrences: true } : {} ),
+		// Always sent, since REST requests otherwise list each event once.
+		gatherpress_occurrences: listsEachDate( query ) ? 1 : 0,
 		_fields: 'id,type,class_list,gatherpress_occurrence',
 	};
 }

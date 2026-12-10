@@ -58,6 +58,14 @@ final class Occurrence_Index {
 	const ALIAS = 'gatherpress_dates';
 
 	/**
+	 * Alias of the table where a list of each event once joins the date each event shows.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const SHOWN_ALIAS = 'gatherpress_shown';
+
+	/**
 	 * Option holding the schema version a site's index was built with.
 	 *
 	 * @since TBD

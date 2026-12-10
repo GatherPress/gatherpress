@@ -528,6 +528,11 @@ final class Event_Query {
 			$query_args['include_unfinished'] = $block_query['include_unfinished'];
 		}
 
+		// Each date where the list shows them, unless the block shows each repeating event once.
+		if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
+			$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+		}
+
 		// The date range filters on the event date, which this method only
 		// handles for event-supporting loops.
 		$date_query = $this->get_date_query( $block_query );
@@ -653,9 +658,13 @@ final class Event_Query {
 			$custom_args['include_unfinished'] = $include_unfinished;
 		}
 
-		$custom_args['orderby'] = $request->get_param( 'orderby' );
+		// The editor preview lists each date only when the block asks, as the front end does.
+		$occurrences = $request->get_param( Query::OCCURRENCES_PARAM );
+		if ( null !== $occurrences ) {
+			$custom_args[ Query::OCCURRENCES_PARAM ] = (bool) $occurrences;
+		}
 
-		$custom_args[ Query::OCCURRENCES_PARAM ] = $request->get_param( Query::OCCURRENCES_PARAM );
+		$custom_args['orderby'] = $request->get_param( 'orderby' );
 
 		$shadow_filter = $request->get_param( 'shadow_filter' );
 		if ( null !== $shadow_filter ) {
@@ -728,13 +737,14 @@ final class Event_Query {
 			'default'     => 'upcoming',
 		);
 
-		$query_params[ Query::OCCURRENCES_PARAM ] = array(
-			'description' => __( 'Whether to list a repeating event once for each of its dates.', 'gatherpress' ),
-			'type'        => 'boolean',
-		);
-
 		$query_params['include_unfinished'] = array(
 			'description' => __( 'Whether to include events that have started but not finished', 'gatherpress' ),
+			'type'        => 'integer',
+			'enum'        => array( 0, 1 ),
+		);
+
+		$query_params[ Query::OCCURRENCES_PARAM ] = array(
+			'description' => __( 'Whether to list a repeating event once per date', 'gatherpress' ),
 			'type'        => 'integer',
 			'enum'        => array( 0, 1 ),
 		);
@@ -829,6 +839,11 @@ final class Event_Query {
 			// Pass through include_unfinished setting.
 			if ( isset( $block_query['include_unfinished'] ) ) {
 				$query_args['include_unfinished'] = $block_query['include_unfinished'];
+			}
+
+			// Each date where the list shows them, unless the block shows each repeating event once.
+			if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
+				$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
 			}
 
 			// Pass through GatherPress-specific ordering.

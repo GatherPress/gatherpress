@@ -4426,6 +4426,25 @@ class Test_Query extends Base {
 	}
 
 	/**
+	 * A date's columns are selected under the names `Current_Occurrence` reads.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Current_Occurrence::select_columns
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_columns(): void {
+		$columns = Current_Occurrence::select_columns( 'gatherpress_shown' );
+
+		$this->assertStringStartsWith(
+			'gatherpress_shown.recurrence_id AS gatherpress_occurrence_recurrence_id, ',
+			$columns
+		);
+		$this->assertCount( count( Current_Occurrence::FIELDS ), explode( ', ', $columns ) );
+	}
+
+	/**
 	 * A published weekly event that started some days ago, indexed.
 	 *
 	 * @since TBD
@@ -4470,13 +4489,13 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A one-row list finds a running series through the index and orders by its next or latest date.
+	 * A one-row list finds a running series through the index, orders by its next or latest date, and shows it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::adjust_event_sql
 	 * @covers ::lists_once_by_index
-	 * @covers ::filter_by_index
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
 	 *
 	 * @return void
 	 */
@@ -4500,6 +4519,24 @@ class Test_Query extends Base {
 		$this->assertSame( array( $older, $newer ), $list( 'upcoming' ), 'Both upcoming, soonest next first.' );
 		// The newer series' latest past date is 3 days ago; the older one's, 6 days ago.
 		$this->assertSame( array( $newer, $older ), $list( 'past' ), 'Both are past too, latest past date first.' );
+
+		// Listed once, each row carries the date it shows: the next one, or the latest past one.
+		$shown = static function ( string $type ) use ( $newer ): string {
+			$rows = ( new WP_Query(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM => $type,
+					Query::OCCURRENCES_PARAM => false,
+					'post__in'               => array( $newer ),
+				)
+			) )->posts;
+
+			return Current_Occurrence::from_post( $rows[0] )['datetime_start'] ?? '';
+		};
+		$first = new \DateTimeImmutable( 'today -3 days', new \DateTimeZone( 'America/New_York' ) );
+
+		$this->assertSame( $first->modify( '+7 days' )->format( 'Y-m-d 19:00:00' ), $shown( 'upcoming' ) );
+		$this->assertSame( $first->format( 'Y-m-d 19:00:00' ), $shown( 'past' ) );
 	}
 
 	/**
@@ -4730,5 +4767,255 @@ class Test_Query extends Base {
 		set_current_screen( 'front' );
 
 		$this->assertSame( array( $post_id ), $month->posts, 'A month after the first date.' );
+	}
+
+	/**
+	 * A one-row list filtered by a date window or month shows each event's date within it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers ::adjust_admin_event_sorting
+	 * @covers \GatherPress\Core\Event\Date_Query::window_condition
+	 * @covers \GatherPress\Core\Event\Date_Query::month_bounds
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_shows_a_date_within_its_window(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+		$shown   = static fn( WP_Query $query ): string => substr(
+			(string) Current_Occurrence::from_post( $query->posts[0] )['datetime_start'],
+			0,
+			7
+		);
+		$window  = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+				'date_query'             => array(
+					array(
+						'year'     => (int) $later->format( 'Y' ),
+						'monthnum' => (int) $later->format( 'n' ),
+					),
+				),
+			)
+		);
+
+		$this->assertCount( 1, $window->posts );
+		$this->assertSame( $later->format( 'Y-m' ), $shown( $window ), 'The date in the window, not the next one.' );
+
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$month = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				'gatherpress_event_date' => $later->format( 'Ym' ),
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		$this->assertCount( 1, $month->posts );
+		$this->assertSame( $later->format( 'Y-m' ), $shown( $month ), 'The date in the filtered month.' );
+	}
+
+	/**
+	 * Two dates of one event that share a key, as imported rules in two timezones can, don't list it twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_joins_the_whole_date(): void {
+		global $wpdb;
+
+		$post_id = $this->weekly_event();
+		$next    = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+			)
+		);
+		$date    = Current_Occurrence::from_post( $next->posts[0] );
+
+		// The same key in another timezone, long past.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- An imported row, written as an import would.
+		$wpdb->insert(
+			Occurrence_Index::table(),
+			array(
+				'post_id'            => $post_id,
+				'recurrence_id'      => $date['recurrence_id'],
+				'datetime_start'     => '2000-01-01 19:00:00',
+				'datetime_start_gmt' => '2000-01-01 19:00:00',
+				'datetime_end'       => '2000-01-01 20:00:00',
+				'datetime_end_gmt'   => '2000-01-01 20:00:00',
+				'timezone'           => 'Europe/London',
+			)
+		);
+
+		$again = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+			)
+		);
+
+		$this->assertCount( 1, $again->posts, 'Listed once.' );
+		$this->assertSame(
+			$date['datetime_start_gmt'],
+			Current_Occurrence::from_post( $again->posts[0] )['datetime_start_gmt'],
+			'With its upcoming date.'
+		);
+	}
+
+	/**
+	 * Events a one-row list shows at the same moment are ordered by ID, so pages neither repeat nor skip one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_breaks_ties_by_id(): void {
+		global $wpdb;
+
+		$first  = $this->weekly_event();
+		$second = $this->weekly_event();
+		$page   = static fn( int $paged ): WP_Query => new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $first, $second ),
+				Query::EVENT_QUERY_PARAM => 'upcoming',
+				Query::OCCURRENCES_PARAM => false,
+				'orderby'                => 'datetime',
+				'order'                  => 'ASC',
+				'fields'                 => 'ids',
+				'posts_per_page'         => 1,
+				'paged'                  => $paged,
+			)
+		);
+		$one    = $page( 1 );
+
+		$this->assertStringContainsString(
+			Occurrence_Index::SHOWN_ALIAS . '.datetime_start_gmt ASC, ' . $wpdb->posts . '.ID ASC',
+			$one->request
+		);
+		$this->assertSame( array( $first, $second ), array_merge( $one->posts, $page( 2 )->posts ) );
+	}
+
+	/**
+	 * A one-row list of every event shows each event's date within its window, and without one its first date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_date_window_sql
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 *
+	 * @return void
+	 */
+	public function test_one_row_list_of_every_event_shows_a_date_within_its_window(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+		$list    = static fn( array $args ): WP_Query => new WP_Query(
+			array_merge(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					'post__in'               => array( $post_id ),
+					Query::EVENT_QUERY_PARAM => 'all',
+					Query::OCCURRENCES_PARAM => false,
+				),
+				$args
+			)
+		);
+		$window  = $list(
+			array(
+				'date_query' => array(
+					array(
+						'year'     => (int) $later->format( 'Y' ),
+						'monthnum' => (int) $later->format( 'n' ),
+					),
+				),
+			)
+		);
+
+		$this->assertCount( 1, $window->posts );
+		$this->assertSame(
+			$later->format( 'Y-m' ),
+			substr( (string) Current_Occurrence::from_post( $window->posts[0] )['datetime_start'], 0, 7 ),
+			'The date in the window, not the first one.'
+		);
+
+		$this->assertStringNotContainsString(
+			Occurrence_Index::SHOWN_ALIAS,
+			$list( array() )->request,
+			'Without a window, each event shows its first date.'
+		);
+	}
+
+	/**
+	 * The admin's list of every event filtered by month shows each event's date in that month.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_event_sql
+	 * @covers ::adjust_admin_event_sorting
+	 * @covers ::adjust_event_date_window_sql
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_shows_a_date_in_its_month(): void {
+		$post_id = $this->weekly_event();
+		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
+
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$month = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'all',
+				'gatherpress_event_date' => $later->format( 'Ym' ),
+			)
+		);
+		$all   = new WP_Query(
+			array(
+				'post_type'              => Event::POST_TYPE,
+				'post__in'               => array( $post_id ),
+				Query::EVENT_QUERY_PARAM => 'all',
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		$this->assertCount( 1, $month->posts );
+		$this->assertSame(
+			$later->format( 'Y-m' ),
+			substr( (string) Current_Occurrence::from_post( $month->posts[0] )['datetime_start'], 0, 7 ),
+			'The date in the filtered month.'
+		);
+		$this->assertSame(
+			1,
+			substr_count( $month->request, 'AS `' . Occurrence_Index::SHOWN_ALIAS . '`' ),
+			'Joined once, not again for the window.'
+		);
+		$this->assertStringNotContainsString(
+			Occurrence_Index::SHOWN_ALIAS,
+			$all->request,
+			'No month, no date to pick.'
+		);
 	}
 }
