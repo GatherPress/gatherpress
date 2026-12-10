@@ -1350,6 +1350,8 @@ describe( 'hasEventPast for a recurring event', () => {
 	/**
 	 * Mock an event whose first date ended yesterday, with a saved repeat schedule.
 	 *
+	 * @since TBD
+	 *
 	 * @param {Object|undefined} repeat The saved `gatherpress_repeat` value.
 	 */
 	const mockSeries = ( repeat ) => {
@@ -1412,6 +1414,15 @@ describe( 'hasEventPast for a recurring event', () => {
 		} );
 
 		expect( hasEventPast() ).toBe( false );
+	} );
+
+	it( 'has passed once its last date ended, even while the saved schedule says it has not', () => {
+		mockSeries( {
+			pattern: { ends_on: '2020-01-06', times: [ '19:00' ], duration: 60, timezone: 'UTC' },
+			ended: false,
+		} );
+
+		expect( hasEventPast() ).toBe( true );
 	} );
 
 	it( 'has passed once its last date ended', () => {

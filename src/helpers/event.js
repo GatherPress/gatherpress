@@ -442,9 +442,11 @@ export function hasEventPast() {
 	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
 
 	if ( repeat?.pattern ) {
-		const lastEnd = repeat.ended ? lastDateEnd( repeat.pattern ) : null;
+		// By its last date's end when it has one, since `ended` was worked out
+		// when the schedule was read and goes stale in an editor left open.
+		const lastEnd = lastDateEnd( repeat.pattern );
 
-		if ( ! repeat.ended || lastEnd?.isAfter( moment() ) ) {
+		if ( lastEnd ? lastEnd.isAfter( moment() ) : ! repeat.ended ) {
 			return false;
 		}
 	}
