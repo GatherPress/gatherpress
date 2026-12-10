@@ -128,6 +128,13 @@ class Test_Private_Feed extends Base {
 			),
 			$extra
 		);
+		// A null in $extra leaves that query var out.
+		$wp->query_vars = array_filter(
+			$wp->query_vars,
+			static function ( $value ): bool {
+				return null !== $value;
+			}
+		);
 
 		return $wp;
 	}
@@ -327,6 +334,49 @@ class Test_Private_Feed extends Base {
 	}
 
 	/**
+	 * The private feed URL with an emptied or missing key gives a 404, not the public feed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::authenticate
+	 *
+	 * @return void
+	 */
+	public function test_authenticate_rejects_an_empty_key(): void {
+		$instance = Private_Feed::get_instance();
+		$keys     = array(
+			'an emptied key' => '',
+			'no key'         => null,
+		);
+
+		foreach ( $keys as $label => $key ) {
+			$wp = $this->get_request( $instance->get_rule(), '', array( Private_Feed::QUERY_VAR => $key ) );
+
+			$instance->authenticate( $wp );
+
+			$this->assertSame( 0, get_current_user_id(), sprintf( 'A request with %s should log nobody in.', $label ) );
+			$this->assertSame(
+				array( 'error' => '404' ),
+				$wp->query_vars,
+				sprintf( 'A request with %s should give a 404.', $label )
+			);
+		}
+
+		$wp = $this->get_request( 'another/rule/?$', '', array( Private_Feed::QUERY_VAR => null ) );
+
+		$instance->authenticate( $wp );
+
+		$this->assertSame(
+			array(
+				'feed'           => 'ical',
+				Setup::QUERY_VAR => 'ical',
+			),
+			$wp->query_vars,
+			'Another URL without a key should be left alone.'
+		);
+	}
+
+	/**
 	 * Query string values that change what the request loads log nobody in.
 	 *
 	 * @since TBD
@@ -346,18 +396,18 @@ class Test_Private_Feed extends Base {
 		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
 		$key      = Feed_Token::get_instance()->get_key( $user_id );
 		$changes  = array(
-			'another page'    => array( 'page_id' => '123' ),
-			'a post'          => array( 'p' => '123' ),
-			'a page name'     => array( 'pagename' => 'members' ),
-			'a preview'       => array( 'preview' => 'true' ),
-			'a post type'     => array( 'post_type' => 'page' ),
-			'a category'      => array( 'cat' => '1' ),
-			'a page query'    => array( 'page' => 'about' ),
-			'an emptied feed' => array(
-				'feed'           => '',
-				Setup::QUERY_VAR => '',
-			),
-			'another feed'    => array( 'feed' => 'rss2' ),
+			'another page'        => array( 'page_id' => '123' ),
+			'a post'              => array( 'p' => '123' ),
+			'a page name'         => array( 'pagename' => 'members' ),
+			'a preview'           => array( 'preview' => 'true' ),
+			'a post type'         => array( 'post_type' => 'page' ),
+			'a category'          => array( 'cat' => '1' ),
+			'a page query'        => array( 'page' => 'about' ),
+			'an emptied feed'     => array( 'feed' => '' ),
+			'an emptied calendar' => array( Setup::QUERY_VAR => '' ),
+			'no calendar'         => array( Setup::QUERY_VAR => null ),
+			'another calendar'    => array( Setup::QUERY_VAR => 'rss2' ),
+			'another feed'        => array( 'feed' => 'rss2' ),
 		) + $changes_for_types;
 
 		foreach ( $changes as $label => $extra ) {

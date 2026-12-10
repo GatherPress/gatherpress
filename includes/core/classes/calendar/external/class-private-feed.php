@@ -164,7 +164,9 @@ final class Private_Feed {
 	 * one URL:
 	 *
 	 * - The key counts only when the private feed rule matched. A key in the
-	 *   query string of any other URL is dropped and logs nobody in.
+	 *   query string of any other URL is dropped and logs nobody in. On the
+	 *   private feed URL a missing or emptied key gets a 404, never the
+	 *   public feed.
 	 * - The resolved query must still be the sitewide iCal feed, and must not
 	 *   carry any query var that changes what WordPress loads. WordPress lets
 	 *   query string values replace the ones from the rule, so `?page_id=` or an
@@ -181,11 +183,7 @@ final class Private_Feed {
 	 * @return void
 	 */
 	public function authenticate( WP $wp ): void {
-		if ( empty( $wp->query_vars[ self::QUERY_VAR ] ) ) {
-			return;
-		}
-
-		$key = (string) $wp->query_vars[ self::QUERY_VAR ];
+		$key = (string) ( $wp->query_vars[ self::QUERY_VAR ] ?? '' );
 
 		unset( $wp->query_vars[ self::QUERY_VAR ] );
 

@@ -83,7 +83,7 @@ The address works like a password: anyone who has it can read that user's feed. 
 
 The address is calculated from the site's security keys and salts (in `wp-config.php`). Changing them replaces every user's address, the same way it logs everyone out, so subscribed calendars stop updating until they are subscribed again with the new address.
 
-On a multisite network, one address works on every site the user belongs to, and each site's feed lists the events the user can view on that site.
+On a multisite network, the user's key (the part of the address after `private/`) is the same on every site they belong to, but each site has its own address, and each site's feed lists only the events the user can view on that site. To follow several sites, get the link on each site and subscribe to each one.
 
 The private feed needs pretty permalinks (any setting under **Settings > Permalinks** other than Plain).
 

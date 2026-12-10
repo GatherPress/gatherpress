@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External\Feed_Token;
+use GatherPress\Core\Utility;
 use GatherPress\Tests\Base;
 
 /**
@@ -128,6 +129,51 @@ class Test_Feed_Token extends Base {
 	}
 
 	/**
+	 * Replacing the token moves the version forward, and a stale read can't move it back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::regenerate
+	 *
+	 * @return void
+	 */
+	public function test_regenerate(): void {
+		$instance = Feed_Token::get_instance();
+		$user_id  = $this->factory->user->create();
+
+		$first  = $instance->regenerate( $user_id );
+		$second = $instance->regenerate( $user_id );
+		$third  = $instance->regenerate( $user_id );
+
+		$this->assertSame(
+			3,
+			(int) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),
+			'Each call should add one.'
+		);
+		$this->assertCount(
+			3,
+			array_unique( array( $first, $second, $third ) ),
+			'Each call should give a new token.'
+		);
+
+		// A request that read version 1 before the last two replacements finishes now.
+		$stale = static function ( $value, $object_id, $meta_key ) use ( $user_id ) {
+			return ( $user_id === $object_id && Feed_Token::VERSION_META === $meta_key ) ? array( '1' ) : $value;
+		};
+
+		add_filter( 'get_user_metadata', $stale, 10, 3 );
+		$instance->regenerate( $user_id );
+		remove_filter( 'get_user_metadata', $stale );
+
+		$this->assertSame(
+			3,
+			(int) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),
+			'A stale request should not set the version back.'
+		);
+		$this->assertSame( $third, $instance->get_token( $user_id ), 'The latest token should stay.' );
+	}
+
+	/**
 	 * Coverage for get_key method.
 	 *
 	 * @covers ::get_key
@@ -233,6 +279,13 @@ class Test_Feed_Token extends Base {
 			(string) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),
 			'Showing the box should write nothing.'
 		);
+		$this->assertSame(
+			'',
+			Utility::render_template(
+				sprintf( '%s/includes/templates/admin/user/calendar-subscription.php', GATHERPRESS_CORE_PATH )
+			),
+			'The template should render nothing without the field name.'
+		);
 	}
 
 	/**
@@ -273,6 +326,11 @@ class Test_Feed_Token extends Base {
 		$instance->save_profile_fields( $user_id );
 
 		$this->assertSame( $token, $instance->get_token( $user_id ), 'An invalid nonce should keep the token.' );
+
+		$input = array( Feed_Token::REGENERATE_FIELD => '1' );
+		$instance->save_profile_fields( $user_id );
+
+		$this->assertSame( $token, $instance->get_token( $user_id ), 'A missing nonce should keep the token.' );
 
 		$input = array(
 			'_wpnonce'                   => wp_create_nonce( 'update-user_' . $user_id ),

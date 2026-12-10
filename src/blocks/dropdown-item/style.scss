@@ -1,3 +1,8 @@
 .wp-block-gatherpress-dropdown-item a {
 	display: block;
+
+	// A link GatherPress hides, such as a private feed link for a logged-out visitor.
+	&[hidden] {
+		display: none;
+	}
 }

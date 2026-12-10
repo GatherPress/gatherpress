@@ -119,6 +119,9 @@ final class Feed_Token {
 	/**
 	 * Give a user a new token, which ends every subscription made with the old one.
 	 *
+	 * The version only moves forward: when two requests replace the token at
+	 * once, one of them wins and both return its token.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $user_id User ID.
@@ -126,9 +129,20 @@ final class Feed_Token {
 	 * @return string The new token.
 	 */
 	public function regenerate( int $user_id ): string {
-		$version = (int) get_user_meta( $user_id, self::VERSION_META, true );
+		$stored = (string) get_user_meta( $user_id, self::VERSION_META, true );
 
-		update_user_meta( $user_id, self::VERSION_META, $version + 1 );
+		if ( '' === $stored ) {
+			$saved = add_user_meta( $user_id, self::VERSION_META, 1, true );
+		} else {
+			// Only from the version read here, so a slower request that read an
+			// older version can't set it back and bring a replaced token back.
+			$saved = update_user_meta( $user_id, self::VERSION_META, (int) $stored + 1, $stored );
+		}
+
+		if ( false === $saved ) {
+			// Another request replaced the token first: read what it saved.
+			wp_cache_delete( $user_id, 'user_meta' );
+		}
 
 		return $this->get_token( $user_id );
 	}
