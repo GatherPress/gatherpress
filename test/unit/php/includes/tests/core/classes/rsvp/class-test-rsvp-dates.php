@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Blocks\Rsvp_Form;
+use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Email as Event_Email;
@@ -32,6 +33,7 @@ use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
+use WP_HTML_Tag_Processor;
 use WP_REST_Request;
 use WPDieException;
 
@@ -2011,6 +2013,192 @@ class Test_Rsvp_Dates extends Base {
 
 		$link->carry( true, $one_off, array( '20990105T190000' => '20990106T190000' ), '20990105T190000' );
 		$this->assertSame( 0, $this->link_count( $one_off ) );
+	}
+
+	/**
+	 * The status HTML for a later date shows that date's RSVPs, not the first date's.
+	 *
+	 * One person answers the two dates differently, and another answers only
+	 * the later one, so each date's HTML has to keep its own statuses, and
+	 * neither date's attendees may leak into the other date's HTML.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::rsvp_status_html
+	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Template::sign_template
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Template::verify_template
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_for_a_later_date(): void {
+		$series = $this->series();
+		$first  = $this->user();
+		$later  = $this->user();
+
+		$first_date = ( new Rsvp( $series, '20990105T190000' ) )->save( $first, 'attending' );
+		$later_date = ( new Rsvp( $series, '20990112T190000' ) )->save( $first, 'not_attending' );
+		$only_later = ( new Rsvp( $series, '20990112T190000' ) )->save( $later, 'attending' );
+
+		wp_set_comment_status( $first_date['comment_id'], 'approve' );
+		wp_set_comment_status( $later_date['comment_id'], 'approve' );
+		wp_set_comment_status( $only_later['comment_id'], 'approve' );
+
+		$block_data = (string) wp_json_encode(
+			array(
+				'blockName'   => 'gatherpress/rsvp-template',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			)
+		);
+		$status_for = static function ( string $date, string $status ) use ( $series, $block_data ): array {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+			$request->set_param( 'post_id', $series );
+			$request->set_param( 'status', $status );
+			$request->set_param( 'block_data', $block_data );
+			$request->set_param( 'block_signature', Rsvp_Template::sign_template( $block_data, $series ) );
+			$request->set_param( 'recurrence_id', $date );
+			$request->set_param( 'limit_enabled', false );
+			$request->set_param( 'limit', 10 );
+
+			$response = rest_do_request( $request );
+
+			return array( $response->get_status(), $response->get_data() );
+		};
+
+		wp_set_current_user( $first );
+
+		// The later date's attending list holds only the person who attends it.
+		list( $code, $attending ) = $status_for( '20990112T190000', 'attending' );
+
+		$this->assertSame( 200, $code );
+		$this->assertTrue( $attending['success'] );
+		$this->assertSame( 1, $attending['responses']['attending']['count'] );
+		$this->assertStringContainsString(
+			sprintf( 'data-id="rsvp-%d"', $only_later['comment_id'] ),
+			$attending['content'],
+			'Failed to assert the later date\'s attendee is in its HTML.'
+		);
+		$this->assertStringNotContainsString(
+			sprintf( 'data-id="rsvp-%d"', $first_date['comment_id'] ),
+			$attending['content'],
+			'Failed to assert the first date\'s attendee does not leak into the later date.'
+		);
+
+		$this->forget_shown_dates();
+
+		// The same person's other answer belongs to the later date alone.
+		list( $code, $not_attending ) = $status_for( '20990112T190000', 'not_attending' );
+
+		$this->assertSame( 200, $code );
+		$this->assertSame( 1, $not_attending['responses']['not_attending']['count'] );
+		$this->assertStringContainsString(
+			sprintf( 'data-id="rsvp-%d"', $later_date['comment_id'] ),
+			$not_attending['content'],
+			'Failed to assert the later date\'s own answer is in its HTML.'
+		);
+
+		$this->forget_shown_dates();
+
+		// And the first date still shows its own list.
+		list( $code, $first_list ) = $status_for( '20990105T190000', 'attending' );
+
+		$this->assertSame( 200, $code );
+		$this->assertSame( 1, $first_list['responses']['attending']['count'] );
+		$this->assertStringContainsString(
+			sprintf( 'data-id="rsvp-%d"', $first_date['comment_id'] ),
+			$first_list['content'],
+			'Failed to assert the first date\'s attendee is in its HTML.'
+		);
+		$this->assertStringNotContainsString(
+			sprintf( 'data-id="rsvp-%d"', $only_later['comment_id'] ),
+			$first_list['content'],
+			'Failed to assert the later date\'s attendee does not leak into the first date.'
+		);
+	}
+
+	/**
+	 * Rendering the RSVP block for a later date carries that date in both of its outputs.
+	 *
+	 * The Interactivity context names it as recurrenceId, and the form that
+	 * works without JavaScript carries it as a hidden recurrence_id field. A
+	 * one-off event emits neither.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Blocks\Rsvp::transform_block_content
+	 * @covers \GatherPress\Core\Blocks\Rsvp::submit_rsvp_without_javascript
+	 * @covers \GatherPress\Core\Blocks\Rsvp::get_rsvp_form
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::context
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::show
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_block_render_carries_the_shown_date(): void {
+		$series  = $this->series();
+		$one_off = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$render  = static function ( int $post_id ): string {
+			$block   = array(
+				'blockName'   => Rsvp_Block::BLOCK_NAME,
+				'attrs'       => array( 'postId' => $post_id ),
+				'innerBlocks' => array(),
+			);
+			$content = sprintf( '<div class="wp-block-gatherpress-rsvp" data-post-id="%d"></div>', $post_id );
+
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+			return apply_filters( 'render_block_' . Rsvp_Block::BLOCK_NAME, $content, $block );
+		};
+
+		wp_set_current_user( $this->user() );
+		Rsvp_Block::get_instance();
+		Occurrence_Link::get_instance()->show( $series, '20990112T190000' );
+
+		$this->go_to( get_permalink( $series ) );
+		$html = $render( $series );
+		$tag  = new WP_HTML_Tag_Processor( $html );
+
+		$this->assertTrue( $tag->next_tag() );
+
+		$context = json_decode( (string) $tag->get_attribute( 'data-wp-context' ), true );
+
+		$this->assertSame( $series, $context['postId'] ?? null );
+		$this->assertSame(
+			'20990112T190000',
+			$context['recurrenceId'] ?? null,
+			'Failed to assert the context names the shown date.'
+		);
+		$this->assertStringContainsString(
+			'<input type="hidden" name="recurrence_id" value="20990112T190000">',
+			$html,
+			'Failed to assert the no-JavaScript form carries the shown date.'
+		);
+
+		$this->forget_shown_dates();
+		$this->go_to( get_permalink( $one_off ) );
+
+		$one_off_html = $render( $one_off );
+		$one_off_tag  = new WP_HTML_Tag_Processor( $one_off_html );
+
+		$this->assertTrue( $one_off_tag->next_tag() );
+
+		$one_off_context = json_decode( (string) $one_off_tag->get_attribute( 'data-wp-context' ), true );
+
+		$this->assertSame( $one_off, $one_off_context['postId'] ?? null );
+		$this->assertArrayNotHasKey(
+			'recurrenceId',
+			$one_off_context ?? array(),
+			'Failed to assert a one-off event names no date.'
+		);
+		$this->assertStringNotContainsString(
+			'name="recurrence_id"',
+			$one_off_html,
+			'Failed to assert a one-off event emits no date field.'
+		);
 	}
 
 	/**
