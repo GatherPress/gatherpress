@@ -21,6 +21,10 @@ What is known and visible in the UI:
 - Default RSVP behavior comes from GatherPress settings.  
 - Event-level settings override global defaults when a per-event mode is active.
 
+## RSVPs for recurring events
+
+Each date of a recurring event takes its own RSVPs, so someone can attend one date and not another. An RSVP on a date's page is for that date; on the event's own page, it is for the next date. The attendee limit and the waiting list apply to each date separately, and the **RSVPs** admin screen can be narrowed to one date. See [Recurring events](./recurring-events.md).
+
 ## Without JavaScript
 
 If JavaScript is turned off or fails to load, for example because of a blocked script or a browser extension, the RSVP block still works:

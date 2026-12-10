@@ -13,11 +13,12 @@ It covers different needs:
         * Attendees (people who RSVPed “yes”)
         * Non-attendees (people who RSVPed “no”)
         * Waiting list (when an event has a limit)
+    * For a recurring event, choose the date the message is about under **Date**. Only that date's attendees, non-attendees or waiting list get it. All Members needs no date.
 * Changes to an event
-    * When you save a change to the date, the time, the time zone, the venue, or the status (Canceled, Postponed, Rescheduled, Moved online) of a published event that has not started, or a repeating event with a date still to come, the editor shows a notice, for example "The venue changed. Tell 12 attendees?".
+    * When you save a change to the date, the time, the time zone, the venue, or the status (Canceled, Postponed, Rescheduled, Moved online) of a published event that has not started, or a recurring event with a date still to come, the editor shows a notice, for example "The venue changed. Tell 12 attendees?".
     * **Compose Message** opens the email with the old and the new value already written in. You can change the text before you send it.
     * The message goes to people who are attending or on the waiting list, even if they turned event updates off, because it is about their own RSVP.
-    * On a repeating event, it goes to the people with an RSVP to any of its dates still to come, and each person gets it once.
+    * On a recurring event, it goes to the people with an RSVP to any of its dates still to come, and each person gets it once.
     * If the event changes again while the message is open, sending it asks you to reload, so the message covers the newest change.
     * For a change to the date, the time, or the time zone, you can also send it to people who are not attending. Only those who get event updates receive it.
     * If you save more changes before you send the message, one message covers all of them, from the values attendees last heard about. The notice shows after each save until you send the message, or until you put the old values back.
@@ -38,6 +39,7 @@ It covers different needs:
     * Attendees get an email a day before an event starts by default, and can also get one an hour before. Reminders are on by default. The timings can be changed, or the reminders turned off, under **Settings → RSVP → Notifications**.
     * When more than one reminder is due at once, for example for an event published an hour before it starts, attendees get one email.
     * It goes to people who RSVPed "yes" only, not to the waiting list or people who declined.
+    * A recurring event gets reminders before each date, sent to that date's attendees.
     * It shows the date and time, the venue or the online link, add to calendar links, and a link to change the RSVP.
     * Users can turn reminders off in the **Notifications** section of their profile, separate from event updates. People who RSVPed without an account follow their "email me updates" choice.
     * Reminders are checked every hour, so one can arrive up to an hour after the set time. An event published closer to its start than the reminder time still gets one, and an event whose start time changes gets one for the new time. Drafts and trashed events get none.
