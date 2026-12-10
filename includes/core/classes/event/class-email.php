@@ -54,6 +54,15 @@ final class Email {
 	const EVENT_TYPE = 'event';
 
 	/**
+	 * The Mailer type for the message about a change to an event.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const CHANGE_TYPE = 'event_change';
+
+	/**
 	 * The Mailer type for waiting list promotion emails.
 	 *
 	 * @since 0.37.0
@@ -112,6 +121,18 @@ final class Email {
 			)
 		);
 
+		// A change to the date, venue, or status is about the attendee's own
+		// RSVP, so it skips the opt-in, like the promotion below. Only
+		// Event\Change queues it, and only for a change it detected.
+		$mailer->register(
+			self::CHANGE_TYPE,
+			array(
+				'context'    => Mailer::CONTEXT_RSVP,
+				'recipients' => $this->get_change_email_rsvps( ... ),
+				'compose'    => $this->compose_event_email( ... ),
+			)
+		);
+
 		// A promotion is about the attendee's own RSVP, so it skips the opt-in.
 		$mailer->register(
 			self::PROMOTION_TYPE,
@@ -164,6 +185,60 @@ final class Email {
 					'subject' => $subject,
 				) + self::date_payload( $recurrence_id )
 			);
+	}
+
+	/**
+	 * Queue the message about a change to an event.
+	 *
+	 * Attending and waiting list go through the change type, which skips the
+	 * opt-in. Not attending goes through the event update type, which follows
+	 * it. Call this through `Event\Change::send()`, which checks that a change
+	 * was detected and uses it up.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id Event post ID.
+	 * @param array  $send    The groups to send to.
+	 * @param string $message The message.
+	 * @param string $subject The subject line. Defaults to the `📅 {title}` template when empty.
+	 * @phpstan-param array{attending: bool, waiting_list: bool, not_attending: bool} $send
+	 *
+	 * @return bool True when every part is queued, false otherwise.
+	 */
+	public function send_change_emails( int $post_id, array $send, string $message, string $subject ): bool {
+		$mailer = Mailer::get_instance();
+		$queued = true;
+		// A change to the event is a change to each of its dates, so every date's RSVPs hear of it.
+		$payload = array(
+			'post_id'    => $post_id,
+			'message'    => $message,
+			'subject'    => $subject,
+			'every_date' => true,
+		);
+
+		if ( $send['attending'] || $send['waiting_list'] ) {
+			$queued = $mailer->queue(
+				self::CHANGE_TYPE,
+				array_merge(
+					$payload,
+					array(
+						'send' => array(
+							'attending'    => $send['attending'],
+							'waiting_list' => $send['waiting_list'],
+						),
+					)
+				)
+			);
+		}
+
+		if ( $send['not_attending'] ) {
+			$queued = $mailer->queue(
+				self::EVENT_TYPE,
+				array_merge( $payload, array( 'send' => array( 'not_attending' => true ) ) )
+			) && $queued;
+		}
+
+		return $queued;
 	}
 
 	/**
@@ -237,8 +312,11 @@ final class Email {
 	 * When every user is already getting the email, RSVPs from users are left
 	 * out, so nobody gets it twice.
 	 *
+	 * A change's optional message to not attending, queued with `every_date`,
+	 * goes to who isn't attending any of the event's dates.
+	 *
 	 * @since 0.37.0
-	 * @since TBD    Reads the payload's date.
+	 * @since TBD    Reads the payload's date, or every date for a change's message.
 	 *
 	 * @param array $payload The queued email: its `post_id` and `send` options.
 	 * @phpstan-param Payload $payload
@@ -247,11 +325,9 @@ final class Email {
 	 */
 	private function get_event_email_rsvps( array $payload ): array {
 		$send       = (array) ( $payload['send'] ?? array() );
-		$recipients = $this->get_rsvp_recipients(
-			$send,
-			(int) ( $payload['post_id'] ?? 0 ),
-			self::date_of( $payload )
-		);
+		$recipients = empty( $payload['every_date'] )
+			? $this->get_rsvp_recipients( $send, (int) ( $payload['post_id'] ?? 0 ), self::date_of( $payload ) )
+			: $this->not_attending_any_date( (int) ( $payload['post_id'] ?? 0 ) );
 
 		if ( ! empty( $send['all'] ) ) {
 			$recipients = array_values(
@@ -260,6 +336,113 @@ final class Email {
 		}
 
 		return $recipients;
+	}
+
+	/**
+	 * Get the RSVPs a queued change email goes to.
+	 *
+	 * Only attending and waiting list, whatever the payload asks for, so the
+	 * change type can never reach a group that must follow the opt-in.
+	 *
+	 * @since TBD
+	 *
+	 * @param array $payload The queued email: its `post_id` and `send` options.
+	 * @phpstan-param Payload $payload
+	 *
+	 * @return array<int, Recipient> Recipient rows from the event's RSVPs.
+	 */
+	private function get_change_email_rsvps( array $payload ): array {
+		$send = (array) ( $payload['send'] ?? array() );
+
+		return $this->every_date_recipients(
+			array(
+				'attending'    => ! empty( $send['attending'] ),
+				'waiting_list' => ! empty( $send['waiting_list'] ),
+			),
+			(int) ( $payload['post_id'] ?? 0 )
+		);
+	}
+
+	/**
+	 * Get recipient rows for the RSVPs with the requested statuses, on every date of a repeating event.
+	 *
+	 * Only dates still to end count: a change doesn't concern someone whose
+	 * date is over, or a date the schedule no longer has. Each email gets one
+	 * row, the one with the lowest comment ID, so someone with RSVPs to
+	 * several dates gets one message. An event whose RSVPs aren't kept per
+	 * date reads its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $send    Which RSVP statuses to send to.
+	 * @param int                  $post_id The event post ID.
+	 *
+	 * @return array<int, Recipient> Recipient rows, in comment ID order.
+	 */
+	public function every_date_recipients( array $send, int $post_id ): array {
+		$link        = Occurrence_Link::get_instance();
+		$dates       = $link->dates_with_rsvps( $post_id );
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$rows        = array();
+
+		if ( ! $dates ) {
+			$dates = array( null );
+		}
+
+		$dates = array_filter(
+			$dates,
+			static function ( ?string $date ) use ( $link, $occurrences, $post_id ): bool {
+				$occurrence = null === $date ? null : $occurrences->find( $link->current_id( $post_id, $date ) );
+
+				return null === $date || ( null !== $occurrence && $occurrence->end->getTimestamp() > time() );
+			}
+		);
+
+		foreach ( $dates as $date ) {
+			$rows = array_merge( $rows, $this->get_rsvp_recipients( $send, $post_id, $date ) );
+		}
+
+		usort( $rows, static fn( array $a, array $b ): int => $a['comment_id'] <=> $b['comment_id'] );
+
+		$recipients = array();
+
+		foreach ( $rows as $row ) {
+			$recipients[ strtolower( $row['email'] ) ] ??= $row;
+		}
+
+		return array_values( $recipients );
+	}
+
+	/**
+	 * Get the people who said they aren't attending a repeating event's dates, and aren't attending any other.
+	 *
+	 * For the optional message about a change, which someone attending one
+	 * date already gets as an attendee.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int, Recipient> Recipient rows, in comment ID order.
+	 */
+	private function not_attending_any_date( int $post_id ): array {
+		$attending = array_map(
+			static fn( array $row ): string => strtolower( $row['email'] ),
+			$this->every_date_recipients(
+				array(
+					'attending'    => true,
+					'waiting_list' => true,
+				),
+				$post_id
+			)
+		);
+
+		return array_values(
+			array_filter(
+				$this->every_date_recipients( array( 'not_attending' => true ), $post_id ),
+				static fn( array $row ): bool => ! in_array( strtolower( $row['email'] ), $attending, true )
+			)
+		);
 	}
 
 	/**

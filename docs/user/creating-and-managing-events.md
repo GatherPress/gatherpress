@@ -32,7 +32,8 @@ In the event settings:
 * Add a start date and time.  
 * Add a duration or an end date and time.  
 * Turn on All day for an event that runs the whole day rather than at a set time.  
-* It is possible to end the event on another day, but recurring event functionality will be added in a future version.
+* It is possible to end the event on another day.
+* To repeat the event, such as every week, use the **Repeat schedule** panel. See [Recurring events](./recurring-events.md).
 
 Behavior to be aware of:
 

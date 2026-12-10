@@ -21,6 +21,7 @@ GatherPress is built by the WordPress community for the people who organize it: 
 = What you can do =
 
 - Publish events with the date, time, venue, and everything people need to know
+- Set up recurring events once, daily, weekly, monthly or yearly, and take RSVPs for each date
 - Collect RSVPs, with anonymous listing for attendees who would rather not be named
 - Let people RSVP without an account, so nobody bounces off a signup wall
 - Let attendees bring guests
