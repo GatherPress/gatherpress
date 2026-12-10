@@ -7,7 +7,7 @@ import { dispatch, select } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { hasEventPastNotice } from './helpers/event';
+import { hasEventPastNotice, watchEventPast } from './helpers/event';
 import EmailNotificationManager from './components/EmailNotificationManager';
 import './commands';
 import './stores';
@@ -50,4 +50,5 @@ domReady( () => {
 	}
 
 	hasEventPastNotice();
+	watchEventPast();
 } );
