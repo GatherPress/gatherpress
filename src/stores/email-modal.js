@@ -17,7 +17,7 @@ const DEFAULT_STATE = {
  */
 const actions = {
 	// Opens the modal, optionally for the change the last save detected:
-	// the `gatherpress_change` REST field of the saved event.
+	// the `gatherpress_logistics_change` REST field of the saved event.
 	openModal( change = null ) {
 		return {
 			type: 'SET_MODAL_OPEN',

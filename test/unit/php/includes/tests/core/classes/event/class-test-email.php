@@ -206,9 +206,10 @@ class Test_Email extends Base {
 	public function test_send_change_emails_queues_each_group(): void {
 		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$payload = array(
-			'post_id' => $post_id,
-			'message' => 'Moved',
-			'subject' => 'Changed',
+			'post_id'    => $post_id,
+			'message'    => 'Moved',
+			'subject'    => 'Changed',
+			'every_date' => true,
 		);
 
 		$this->assertTrue(
@@ -2040,6 +2041,97 @@ class Test_Email extends Base {
 		);
 
 		return $post_id;
+	}
+
+	/**
+	 * A change message reaches the RSVPs of every date of a repeating event, each person once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_change_emails
+	 * @covers ::get_change_email_rsvps
+	 * @covers ::every_date_recipients
+	 *
+	 * @return void
+	 */
+	public function test_change_emails_reach_every_date(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'waiting_list', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'FIRST@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990119T190000' ) )->save( 'away@example.test', 'not_attending', 0, 0 );
+
+		// Only the change message counts, not what the RSVPs sent or queued.
+		$this->run_mail_jobs();
+		$this->sent = array();
+		$this->assertTrue(
+			Email::get_instance()->send_change_emails(
+				$post_id,
+				array(
+					'attending'     => true,
+					'waiting_list'  => true,
+					'not_attending' => false,
+				),
+				'The venue changed.',
+				'Moved'
+			)
+		);
+		$this->run_mail_jobs();
+
+		$sent = array_column( $this->sent, 0 );
+
+		sort( $sent );
+		$this->assertSame(
+			array( 'first@example.test', 'second@example.test' ),
+			$sent,
+			'Every date, one email each however many dates, and not who is not attending.'
+		);
+	}
+
+	/**
+	 * A change's message to not attending leaves out whoever is attending another date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_email_rsvps
+	 * @covers ::not_attending_any_date
+	 * @covers ::every_date_recipients
+	 *
+	 * @return void
+	 */
+	public function test_change_message_to_not_attending_skips_other_dates_attendees(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'both@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'both@example.test', 'not_attending', 0, 0 );
+		( new Rsvp( $post_id, '20990119T190000' ) )->save( 'away@example.test', 'not_attending', 0, 0 );
+
+		$recipients = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_event_email_rsvps',
+			array(
+				array(
+					'post_id'    => $post_id,
+					'send'       => array( 'not_attending' => true ),
+					'every_date' => true,
+				),
+			)
+		);
+
+		$this->assertSame( array( 'away@example.test' ), array_column( $recipients, 'email' ) );
+
+		$one_off = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Rsvp( $one_off ) )->save( 'solo@example.test', 'attending', 0, 0 );
+		$this->assertSame(
+			array( 'solo@example.test' ),
+			array_column(
+				Email::get_instance()->every_date_recipients( array( 'attending' => true ), $one_off ),
+				'email'
+			),
+			"An event that doesn't repeat reads its own RSVPs."
+		);
 	}
 
 	/**

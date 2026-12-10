@@ -20,7 +20,7 @@ export const CHANGE_NOTICE_ID = 'gatherpress_event_communication';
  *
  * @since TBD
  *
- * @param {Object} change The `gatherpress_change` REST field of the saved event.
+ * @param {Object} change The `gatherpress_logistics_change` REST field of the saved event.
  *
  * @return {string} What changed, and how many attendees the message reaches.
  */

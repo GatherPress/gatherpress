@@ -17,7 +17,7 @@ import { CHANGE_NOTICE_ID, getChangeNoticeText } from '../helpers/event-change';
  * After a save of a published event that has not started, offers to tell
  * the attendees when the save changed the date, the time, the time zone,
  * the venue, or the status. The server detects the change and sends it in
- * the save response as `gatherpress_change`. After any other save, no
+ * the save response as `gatherpress_logistics_change`. After any other save, no
  * notice shows; the event settings panel can still send a message.
  *
  * The notice is a standard notice, not a snackbar, so it stays until the
@@ -53,7 +53,7 @@ const EmailNotificationManager = () => {
 				// What the last save changed, from the saved record, not the edits.
 				change:
 					editorSelect.getCurrentPostAttribute(
-						'gatherpress_change',
+						'gatherpress_logistics_change',
 					) ?? null,
 			};
 		},

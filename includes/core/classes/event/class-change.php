@@ -1,6 +1,6 @@
 <?php
 /**
- * Detects changes to an event that affect the people who RSVP'd.
+ * Detects changes to an event's logistics that affect the people who RSVP'd.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -23,8 +23,8 @@ use WP_Post;
  *
  * When the date, the time, the time zone, the venue, or the status changes
  * on a published event that has not started, the change is stored on the
- * event as a `Stored_Change`. The editor reads it from the save response and offers to tell the
- * attendees. Until the message is sent, the stored change keeps the values
+ * event as a `Stored_Change`. The editor reads it from the save response and
+ * offers to tell the attendees. Until the message is sent, the stored change keeps the values
  * from before the first change, so later saves add to it: two moves of the
  * venue give one message from the first venue to the last, and a save that
  * puts every value back clears it. A save that changes none of the compared
@@ -60,7 +60,7 @@ final class Change {
 	 *
 	 * @var string
 	 */
-	const META_KEY = '_gatherpress_change';
+	const META_KEY = '_gatherpress_logistics_change';
 
 	/**
 	 * REST field that hands the change to the editor.
@@ -69,7 +69,7 @@ final class Change {
 	 *
 	 * @var string
 	 */
-	const REST_FIELD = 'gatherpress_change';
+	const REST_FIELD = 'gatherpress_logistics_change';
 
 	/**
 	 * The post meta keys `Event::save_datetimes()` writes the dates to.
@@ -289,7 +289,7 @@ final class Change {
 			 * @param string[] $keys    What changed since the last message: `datetime_start`,
 			 *                          `datetime_end`, `timezone`, `venue`, `status`.
 			 */
-			do_action( 'gatherpress_event_changed', $post_id, $keys );
+			do_action( 'gatherpress_event_logistics_changed', $post_id, $keys );
 
 			$this->maybe_send_automatically( $post_id, $keys );
 		}
@@ -381,9 +381,16 @@ final class Change {
 			return null;
 		}
 
-		$responses = ( new Rsvp( $post_id ) )->responses();
-		$attendees = (int) ( $responses['attending']['count'] ?? 0 )
-			+ (int) ( $responses['waiting_list']['count'] ?? 0 );
+		// Who the message goes to, on every date of a repeating event, each person once.
+		$attendees = count(
+			Email::get_instance()->every_date_recipients(
+				array(
+					'attending'    => true,
+					'waiting_list' => true,
+				),
+				$post_id
+			)
+		);
 		$headline  = $change->headline();
 
 		return array(
@@ -429,7 +436,7 @@ final class Change {
 		// its attendees, nothing may skip the opt-in. Fail closed.
 		if ( null === $change || ! $this->is_eligible( $post_id ) ) {
 			return new WP_Error(
-				'gatherpress_no_event_change',
+				'gatherpress_no_logistics_change',
 				__( 'There is no change to tell attendees about. Save a change to the event first.', 'gatherpress' ),
 				array( 'status' => 409 )
 			);
@@ -454,7 +461,12 @@ final class Change {
 		 * @param string[]                                                         $keys    What changed.
 		 * @param int                                                              $post_id The event post ID.
 		 */
-		$send = (array) apply_filters( 'gatherpress_event_change_recipients', $send, $change->keys, $post_id );
+		$send = (array) apply_filters(
+			'gatherpress_event_logistics_change_recipients',
+			$send,
+			$change->keys,
+			$post_id
+		);
 
 		$queued = Email::get_instance()->send_change_emails(
 			$post_id,
@@ -647,7 +659,7 @@ final class Change {
 		 *                          a status change that does not count by default.
 		 * @param int      $post_id The event post ID.
 		 */
-		$keys = (array) apply_filters( 'gatherpress_event_change_fields', $keys, $found, $post_id );
+		$keys = (array) apply_filters( 'gatherpress_event_logistics_change_fields', $keys, $found, $post_id );
 		$keys = array_values( array_intersect( $found, $keys ) );
 
 		// Every value that counts is back to what attendees were last told.
@@ -661,7 +673,7 @@ final class Change {
 		 * Filters whether the editor offers to tell attendees about a change.
 		 *
 		 * Return false to keep the notice off, for example on a site that sends
-		 * the message itself through `gatherpress_event_change_send`.
+		 * the message itself through `gatherpress_event_logistics_change_send`.
 		 *
 		 * @since TBD
 		 *
@@ -669,7 +681,7 @@ final class Change {
 		 * @param string[] $keys        What changed.
 		 * @param int      $post_id     The event post ID.
 		 */
-		$show_notice = (bool) apply_filters( 'gatherpress_event_change_show_notice', true, $keys, $post_id );
+		$show_notice = (bool) apply_filters( 'gatherpress_event_logistics_change_show_notice', true, $keys, $post_id );
 
 		$change = new Stored_Change( $keys, $before, $after, $show_notice );
 
@@ -703,7 +715,7 @@ final class Change {
 		 * @param string[] $keys    What changed.
 		 * @param int      $post_id The event post ID.
 		 */
-		if ( ! apply_filters( 'gatherpress_event_change_send', false, $keys, $post_id ) ) {
+		if ( ! apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id ) ) {
 			return;
 		}
 

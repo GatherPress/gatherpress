@@ -52,7 +52,7 @@ describe( 'EmailNotificationManager', () => {
 	/**
 	 * Render, then go through one save that ends with the given change.
 	 *
-	 * @param {Object|null} savedChange The `gatherpress_change` the save returns.
+	 * @param {Object|null} savedChange The `gatherpress_logistics_change` the save returns.
 	 *
 	 * @return {Function} The rerender function.
 	 */
