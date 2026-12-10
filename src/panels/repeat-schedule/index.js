@@ -4,18 +4,24 @@
 import { __ } from '@wordpress/i18n';
 import { registerPlugin } from '@wordpress/plugins';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
+import {
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalVStack as VStack,
+} from '@wordpress/components';
 
 /**
  * Internal dependencies
  */
 import { usePostTypeSupports } from '../../helpers/event';
 import RepeatSchedule from '../../components/RepeatSchedule';
+import DateList from '../../components/RepeatSchedule/DateList';
 
 /**
  * The Repeat schedule panel.
  *
  * A collapsible sidebar panel of its own for how an event repeats, beside
- * Event settings, which keeps the first date's fields.
+ * Event settings, which keeps the first date's fields, and below it the
+ * dates to come, each with a link that edits just that date.
  *
  * @since TBD
  *
@@ -31,7 +37,10 @@ export const RepeatSchedulePanel = () => {
 				title={ __( 'Repeat schedule', 'gatherpress' ) }
 				className="gatherpress-repeat-schedule-panel"
 			>
-				<RepeatSchedule />
+				<VStack spacing={ 6 }>
+					<RepeatSchedule />
+					<DateList />
+				</VStack>
 			</PluginDocumentSettingPanel>
 		)
 	);

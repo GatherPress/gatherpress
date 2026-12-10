@@ -177,6 +177,7 @@ class Test_Date_Editor extends Base {
 			array( 'action', 'admin_bar_menu', 81, array( $instance, 'admin_bar' ) ),
 			array( 'filter', 'map_meta_cap', 10, array( $instance, 'map_meta_cap' ) ),
 			array( 'action', 'rest_api_init', 10, array( $instance, 'register_rest_field' ) ),
+			array( 'action', 'rest_api_init', 10, array( $instance, 'register_route' ) ),
 			array( 'filter', "rest_prepare_{$type}", 10, array( $instance, 'prefill' ) ),
 			array( 'filter', "rest_{$type}_trashable", 10, '__return_false' ),
 			array( 'filter', "rest_pre_insert_{$type}", 10, array( $instance, 'keep_changes' ) ),
@@ -514,6 +515,114 @@ class Test_Date_Editor extends Base {
 			Date_Editor::get_instance()->describe( array( 'id' => $orphan ) ),
 			'Null for an override without an event.'
 		);
+	}
+
+	/**
+	 * The event editor's date list lists a repeating event's dates to come, a page at a time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_route
+	 * @covers ::dates
+	 *
+	 * @return void
+	 */
+	public function test_dates(): void {
+		$author = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$series = $this->series( $author );
+
+		$this->override( $series, '20990112T190000' );
+		wp_set_current_user( $author );
+
+		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
+		$request->set_param( 'post_id', $series );
+		$response = rest_do_request( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertCount( Date_Editor::PER_PAGE, $data['dates'] );
+		$this->assertTrue( $data['more'] );
+		$this->assertSame(
+			array(
+				'recurrence_id' => self::FIRST,
+				'date'          => 'January 5, 2099 7:00 pm',
+				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+				'edit_link'     => Date_Editor::link( $series, self::FIRST ),
+				'has_override'  => false,
+			),
+			$data['dates'][0]
+		);
+		$this->assertTrue( $data['dates'][1]['has_override'], 'The second date has been edited.' );
+
+		$request->set_param( 'page', 2 );
+		$second = rest_do_request( $request )->get_data();
+
+		$this->assertSame(
+			'20990316T190000',
+			$second['dates'][0]['recurrence_id'],
+			'The next page starts after the first.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame( 403, rest_do_request( $request )->get_status(), 'Only for someone who can edit the event.' );
+	}
+
+	/**
+	 * The date list's last page says there are no more, and an event that doesn't repeat lists none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates
+	 *
+	 * @return void
+	 */
+	public function test_dates_ends(): void {
+		$series = $this->series();
+
+		( new Event( $series ) )->rules()->stop( '2099-01-19' );
+
+		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'page', 1 );
+		$data = Date_Editor::get_instance()->dates( $request )->get_data();
+
+		$this->assertCount( 2, $data['dates'] );
+		$this->assertFalse( $data['more'] );
+
+		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$request->set_param( 'post_id', $one_off );
+
+		$this->assertSame(
+			array(
+				'dates' => array(),
+				'more'  => false,
+			),
+			Date_Editor::get_instance()->dates( $request )->get_data()
+		);
+	}
+
+	/**
+	 * A date shows in the site's formats, without a time when it lasts all day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::label
+	 *
+	 * @return void
+	 */
+	public function test_label(): void {
+		update_option( 'date_format', 'Y-m-d' );
+		update_option( 'time_format', 'H:i' );
+
+		$timed   = ( new Event( $this->series() ) )->occurrences()->find( self::FIRST );
+		$all_day = ( new Event( $this->series( 0, true ) ) )->occurrences()->find( '20990105' );
+
+		$instance = Date_Editor::get_instance();
+
+		$this->assertSame( '2099-01-05 19:00', Utility::invoke_hidden_method( $instance, 'label', array( $timed ) ) );
+		$this->assertSame( '2099-01-05', Utility::invoke_hidden_method( $instance, 'label', array( $all_day ) ) );
 	}
 
 	/**

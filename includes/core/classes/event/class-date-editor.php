@@ -11,13 +11,17 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
+use GatherPress\Core\Validate;
 use stdClass;
 use WP_Admin_Bar;
 use WP_Post;
 use WP_REST_Request;
 use WP_REST_Response;
+use WP_REST_Server;
 
 /**
  * Class Date_Editor.
@@ -78,6 +82,14 @@ final class Date_Editor {
 	const THUMBNAIL_KEY = '_thumbnail_id';
 
 	/**
+	 * How many dates the event editor's date list shows per page.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const PER_PAGE = 10;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -101,6 +113,7 @@ final class Date_Editor {
 		add_action( 'admin_bar_menu', array( $this, 'admin_bar' ), 81 );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
+		add_action( 'rest_api_init', array( $this, 'register_route' ) );
 		add_filter( "rest_prepare_{$post_type}", array( $this, 'prefill' ), 10, 3 );
 		add_filter( "rest_{$post_type}_trashable", '__return_false' );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
@@ -262,22 +275,89 @@ final class Date_Editor {
 			return null;
 		}
 
-		$format = $date->is_all_day
-			? get_option( 'date_format' )
-			: sprintf(
-				/* translators: 1: Date format, 2: time format. */
-				_x( '%1$s %2$s', 'date and time format', 'gatherpress' ),
-				get_option( 'date_format' ),
-				get_option( 'time_format' )
-			);
-
 		return array(
 			'id'            => $series->ID,
 			'title'         => get_the_title( $series ),
 			'edit_link'     => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id' => $date->recurrence_id,
-			'date'          => (string) wp_date( $format, $date->start->getTimestamp(), $date->start->getTimezone() ),
+			'date'          => self::label( $date ),
 			'url'           => Date_Pages::url( (string) get_permalink( $series ), $date->recurrence_id ),
+		);
+	}
+
+	/**
+	 * Register the route the event editor lists the dates to come from.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function register_route(): void {
+		register_rest_route(
+			GATHERPRESS_REST_NAMESPACE . '/event',
+			'/dates',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'dates' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
+					Event::edit_capability(),
+					(int) $request['post_id']
+				),
+				'args'                => array(
+					'post_id' => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'page'    => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+						'default' => 1,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * A page of a repeating event's dates to come, each with the link that edits it.
+	 *
+	 * Dates that have ended are left out, and so is everything for an event
+	 * that doesn't repeat, which has no page per date.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The request, with the event's `post_id` and the `page`.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The `dates`, and whether there are `more`.
+	 */
+	public function dates( WP_REST_Request $request ): WP_REST_Response {
+		$series_id = (int) $request['post_id'];
+		$page      = max( 1, (int) $request['page'] );
+		$event     = new Event( $series_id );
+		$now       = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		// Dates that overlap from now on: those still to come, and one under way.
+		$upcoming  = $event->rules()->all()
+			? $event->occurrences()->in_range( $now, $now->modify( '+10 years' ) )
+			: array();
+		$permalink = (string) get_permalink( $series_id );
+		$dates     = array();
+
+		foreach ( array_slice( $upcoming, ( $page - 1 ) * self::PER_PAGE, self::PER_PAGE ) as $date ) {
+			$dates[] = array(
+				'recurrence_id' => $date->recurrence_id,
+				'date'          => self::label( $date ),
+				'url'           => Date_Pages::url( $permalink, $date->recurrence_id ),
+				'edit_link'     => self::link( $series_id, $date->recurrence_id ),
+				'has_override'  => null !== Date_Overrides::get_instance()->find( $series_id, $date->recurrence_id ),
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'dates' => $dates,
+				'more'  => count( $upcoming ) > $page * self::PER_PAGE,
+			)
 		);
 	}
 
@@ -392,5 +472,27 @@ final class Date_Editor {
 		$is_override = $post && Date_Overrides::POST_TYPE === $post->post_type && $post->post_parent;
 
 		return $is_override ? get_post( $post->post_parent ) : null;
+	}
+
+	/**
+	 * A date as the editor shows it, in the event's timezone and the site's formats.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $date The date.
+	 *
+	 * @return string The date, with its time unless it lasts all day.
+	 */
+	protected static function label( Occurrence $date ): string {
+		$format = $date->is_all_day
+			? get_option( 'date_format' )
+			: sprintf(
+				/* translators: 1: Date format, 2: time format. */
+				_x( '%1$s %2$s', 'date and time format', 'gatherpress' ),
+				get_option( 'date_format' ),
+				get_option( 'time_format' )
+			);
+
+		return (string) wp_date( $format, $date->start->getTimestamp(), $date->start->getTimezone() );
 	}
 }
