@@ -61,7 +61,7 @@ apply_filters(
 		)
 ```
 
-- [includes/core/classes/blocks/class-event-query.php:684](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L684)
+- [includes/core/classes/blocks/class-event-query.php:693](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L693)
 ```php
 apply_filters(
 			'gatherpress_query_loop_vars',
