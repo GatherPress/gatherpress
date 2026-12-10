@@ -363,6 +363,12 @@ class Test_Date_Overrides extends Base {
 		$this->show( $series, self::FIRST );
 		$this->assertNull( $instance->current( $series ), 'The first date has none.' );
 		$this->assertSame( $override_id, $instance->current( $row )->ID, "The row's own date wins." );
+
+		$draft = $instance->save( $series, self::FIRST, Date_Overrides::DRAFT );
+
+		$this->assertSame( Date_Overrides::DRAFT, get_post_status( $draft ) );
+		$this->assertNull( $instance->current( $series ), "A draft doesn't change its date." );
+		$this->assertSame( $draft, $instance->save( $series, self::FIRST ), 'A draft is found, so no second is made.' );
 	}
 
 	/**
@@ -590,6 +596,7 @@ class Test_Date_Overrides extends Base {
 	public function test_delete_for_series(): void {
 		$series      = $this->series();
 		$override_id = $this->override( $series, self::SECOND );
+		$draft       = Date_Overrides::get_instance()->save( $series, self::THIRD, Date_Overrides::DRAFT );
 		$page        = $this->factory()->post->create( array( 'post_type' => 'page' ) );
 
 		wp_delete_post( $page, true );
@@ -597,6 +604,7 @@ class Test_Date_Overrides extends Base {
 
 		wp_delete_post( $series, true );
 		$this->assertNull( get_post( $override_id ) );
+		$this->assertNull( get_post( $draft ), 'Drafts go too.' );
 	}
 
 	/**

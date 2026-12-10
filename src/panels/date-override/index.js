@@ -30,21 +30,23 @@ const DATE_POST_TYPE = 'gatherpress_date';
  * The This date panel.
  *
  * Shown while editing one date of a repeating event: which date it is,
- * links to the event and to the date's page, and a button that removes the
- * date's own details so it follows the event again.
+ * whether its changes are published yet, links to the event and to the
+ * date's page, and a button that removes the date's own details so it
+ * follows the event again.
  *
  * @since TBD
  *
  * @return {JSX.Element|null} The panel, in a date's editor.
  */
 export const DateOverridePanel = () => {
-	const { postType, postId, series } = useSelect( ( select ) => {
+	const { postType, postId, series, status } = useSelect( ( select ) => {
 		const editor = select( 'core/editor' );
 
 		return {
 			postType: editor.getCurrentPostType(),
 			postId: editor.getCurrentPostId(),
 			series: editor.getCurrentPostAttribute( 'gatherpress_series' ),
+			status: editor.getCurrentPostAttribute( 'status' ),
 		};
 	}, [] );
 	const [ isConfirming, setIsConfirming ] = useState( false );
@@ -97,11 +99,19 @@ export const DateOverridePanel = () => {
 						'gatherpress',
 					) }
 				</p>
+				{ 'publish' !== status && (
+					<Notice status="info" isDismissible={ false }>
+						{ __(
+							'This date shows the event\'s details until you publish its changes. Preview shows them first.',
+							'gatherpress',
+						) }
+					</Notice>
+				) }
 				<ExternalLink href={ series.url }>
 					{ __( 'View this date', 'gatherpress' ) }
 				</ExternalLink>
 				<Button variant="link" href={ series.edit_link }>
-					{ __( 'Edit the event', 'gatherpress' ) }
+					{ __( 'Edit all dates of this event', 'gatherpress' ) }
 				</Button>
 				{ error && (
 					<Notice status="error" isDismissible={ false }>

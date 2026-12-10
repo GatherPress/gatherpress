@@ -61,17 +61,17 @@ jest.mock( '@wordpress/components', () => ( {
  *
  * @since TBD
  *
- * @param {number}  day         The day in January 2099.
- * @param {boolean} hasOverride Whether the date has been edited.
+ * @param {number}      day      The day in January 2099.
+ * @param {string|null} override The date's override status: `publish`, `draft`, or null.
  *
  * @return {Object} The date.
  */
-const date = ( day, hasOverride = false ) => ( {
+const date = ( day, override = null ) => ( {
 	recurrence_id: `209901${ String( day ).padStart( 2, '0' ) }T190000`,
 	date: `January ${ day }, 2099 7:00 pm`,
 	url: `https://example.org/event/huddle/209901${ day }/`,
 	edit_link: `https://example.org/wp-admin/admin-post.php?date=${ day }`,
-	has_override: hasOverride,
+	override,
 } );
 
 /**
@@ -117,15 +117,16 @@ describe( 'DateSearch', () => {
 		apiFetch.mockReset();
 	} );
 
-	it( 'offers the next dates, marking the edited ones, until one is picked', async () => {
+	it( 'offers the next dates, marking the edited and draft ones, until one is picked', async () => {
 		editing( saved );
-		apiFetch.mockResolvedValue( { dates: [ date( 5 ), date( 12, true ) ] } );
+		apiFetch.mockResolvedValue( { dates: [ date( 5 ), date( 12, 'publish' ), date( 19, 'draft' ) ] } );
 
 		await renderSearch();
 
 		expect( apiFetch ).toHaveBeenCalledWith( { path: '/gatherpress/v1/event/dates?post_id=12&search=' } );
 		expect( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm (edited)' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: 'January 19, 2099 7:00 pm (draft)' } ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'Edit date' } ) ).toBeDisabled();
 	} );
 

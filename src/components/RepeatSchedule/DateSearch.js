@@ -96,11 +96,14 @@ const DateSearch = () => {
 	const offered = selected && ! dates.some( ( date ) => date.recurrence_id === selected.recurrence_id )
 		? [ selected, ...dates ]
 		: dates;
+	// A date with its own details says so, and whether they're published or still a draft.
+	const suffixes = {
+		publish: __( '(edited)', 'gatherpress' ),
+		draft: __( '(draft)', 'gatherpress' ),
+	};
 	const options = offered.map( ( date ) => ( {
 		value: date.recurrence_id,
-		label: date.has_override
-			? `${ date.date } ${ __( '(edited)', 'gatherpress' ) }`
-			: date.date,
+		label: suffixes[ date.override ] ? `${ date.date } ${ suffixes[ date.override ] }` : date.date,
 	} ) );
 
 	return (

@@ -19,6 +19,7 @@ use GatherPress\Core\Validate;
 use stdClass;
 use WP_Admin_Bar;
 use WP_Post;
+use WP_Post_Type;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
@@ -90,6 +91,14 @@ final class Date_Editor {
 	const LIMIT = 20;
 
 	/**
+	 * What each override shows in this request's preview, by post ID: the previewer's version, or null.
+	 *
+	 * @since TBD
+	 * @var array<int, WP_Post|null>
+	 */
+	protected array $shown = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -116,6 +125,8 @@ final class Date_Editor {
 		add_action( 'rest_api_init', array( $this, 'register_route' ) );
 		add_filter( "rest_prepare_{$post_type}", array( $this, 'prefill' ), 10, 3 );
 		add_filter( "rest_{$post_type}_trashable", '__return_false' );
+		add_filter( 'is_post_type_viewable', array( $this, 'viewable' ), 10, 2 );
+		add_filter( 'post_type_link', array( $this, 'date_link' ), 10, 2 );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ) );
 	}
@@ -161,7 +172,8 @@ final class Date_Editor {
 			wp_die( esc_html__( 'Sorry, you are not allowed to edit this date.', 'gatherpress' ), 403 );
 		}
 
-		$override_id = Date_Overrides::get_instance()->save( $series_id, $recurrence_id );
+		// A new override starts as a draft, so the date changes only once it's published.
+		$override_id = Date_Overrides::get_instance()->save( $series_id, $recurrence_id, Date_Overrides::DRAFT );
 
 		if ( is_wp_error( $override_id ) ) {
 			wp_die( esc_html( $override_id->get_error_message() ), 404 );
@@ -225,6 +237,77 @@ final class Date_Editor {
 		$series = isset( $mapped[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
 
 		return $series ? map_meta_cap( $mapped[ $cap ], $user_id, $series->ID ) : $caps;
+	}
+
+	/**
+	 * What a date shows of its override.
+	 *
+	 * A published override, and nothing for a draft, except in a preview of
+	 * the date by someone who can edit it. A preview shows the override
+	 * whatever its status, with the previewer's unsaved title, content and
+	 * excerpt when the editor autosaved them.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $override The override.
+	 *
+	 * @return WP_Post|null The override to show, or null to show the series.
+	 */
+	public function shown( WP_Post $override ): ?WP_Post {
+		$published = Date_Overrides::STATUS === $override->post_status ? $override : null;
+
+		// Outside a preview, nothing more to check, so the many reads on a page stay cheap.
+		if ( ! is_preview() ) {
+			return $published;
+		}
+
+		if ( ! array_key_exists( $override->ID, $this->shown ) ) {
+			$this->shown[ $override->ID ] = current_user_can( 'edit_post', $override->ID )
+				? self::with_autosave( $override )
+				: $published;
+		}
+
+		return $this->shown[ $override->ID ];
+	}
+
+	/**
+	 * Show the editor's Preview button for overrides.
+	 *
+	 * Hooked to `is_post_type_viewable`. An override has no page of its own,
+	 * but it links to its date's page, where a preview shows it.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool         $is_viewable Whether the post type is viewable.
+	 * @param WP_Post_Type $post_type   The post type.
+	 *
+	 * @return bool True for the override post type.
+	 */
+	public function viewable( bool $is_viewable, WP_Post_Type $post_type ): bool {
+		return Date_Overrides::POST_TYPE === $post_type->name || $is_viewable;
+	}
+
+	/**
+	 * Link an override to its date's page.
+	 *
+	 * Hooked to `post_type_link`. The editor's View and Preview links read it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string  $link The link.
+	 * @param WP_Post $post The post.
+	 *
+	 * @return string The date's page for an override, or the link.
+	 */
+	public function date_link( string $link, WP_Post $post ): string {
+		$series = self::series_of( $post );
+
+		if ( ! $series ) {
+			return $link;
+		}
+
+		// The slug is the recurrence ID in lowercase.
+		return Date_Pages::url( (string) get_permalink( $series ), strtoupper( $post->post_name ) );
 	}
 
 	/**
@@ -331,7 +414,8 @@ final class Date_Editor {
 	 * @param WP_REST_Request $request The request, with the event's `post_id` and the `search`.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response The `dates`, at most `LIMIT`, in date order.
+	 * @return WP_REST_Response The `dates`, at most `LIMIT`, in date order, each with its `override`
+	 *                          status: `publish`, `draft`, or null.
 	 */
 	public function dates( WP_REST_Request $request ): WP_REST_Response {
 		$series_id = (int) $request['post_id'];
@@ -352,6 +436,7 @@ final class Date_Editor {
 				static fn( Occurrence $date ): bool => str_contains( self::normalize( self::label( $date ) ), $search )
 			);
 		$permalink = (string) get_permalink( $series_id );
+		$overrides = Date_Overrides::get_instance();
 		$dates     = array();
 
 		foreach ( array_slice( $matches, 0, self::LIMIT ) as $date ) {
@@ -360,7 +445,7 @@ final class Date_Editor {
 				'date'          => self::label( $date ),
 				'url'           => Date_Pages::url( $permalink, $date->recurrence_id ),
 				'edit_link'     => self::link( $series_id, $date->recurrence_id ),
-				'has_override'  => null !== Date_Overrides::get_instance()->find( $series_id, $date->recurrence_id ),
+				'override'      => self::status_of( $overrides->find( $series_id, $date->recurrence_id ) ),
 			);
 		}
 
@@ -372,8 +457,8 @@ final class Date_Editor {
 	 *
 	 * Hooked to `rest_prepare_gatherpress_date`. In the edit context, a
 	 * title, content, excerpt or featured image the override doesn't set is
-	 * the event's. The override reads as published, so the editor offers to
-	 * update it rather than to publish it. It is always stored as `inherit`.
+	 * the event's. A published override, stored as `inherit`, reads as
+	 * `publish`, so the editor offers to update it or switch it to a draft.
 	 *
 	 * @since TBD
 	 *
@@ -393,7 +478,7 @@ final class Date_Editor {
 		}
 
 		$data           = $response->get_data();
-		$data['status'] = 'publish';
+		$data['status'] = self::status_of( $post );
 
 		foreach ( self::FIELDS as $field => $column ) {
 			if ( isset( $data[ $field ]['raw'] ) && '' === $data[ $field ]['raw'] ) {
@@ -416,9 +501,10 @@ final class Date_Editor {
 	 * Hooked to `rest_pre_insert_gatherpress_date`, so it applies to edits in
 	 * the editor, not to code such as `Date_Overrides::carry()` that moves an
 	 * override with its date. A title, content or excerpt the same as the
-	 * event's is saved empty, so the date keeps following the event. The
-	 * status, parent and slug sent are dropped, so the override stays
-	 * `inherit` and with its date whatever the editor sends.
+	 * event's is saved empty, so the date keeps following the event. Publishing
+	 * stores the `inherit` status, and any other status sent, such as pending
+	 * review, stores a draft. The parent and slug sent are dropped, so the
+	 * override stays with its date.
 	 *
 	 * @since TBD
 	 *
@@ -427,7 +513,13 @@ final class Date_Editor {
 	 * @return stdClass The override to save.
 	 */
 	public function keep_changes( stdClass $prepared_post ): stdClass {
-		unset( $prepared_post->post_status, $prepared_post->post_parent, $prepared_post->post_name );
+		unset( $prepared_post->post_parent, $prepared_post->post_name );
+
+		if ( isset( $prepared_post->post_status ) ) {
+			$prepared_post->post_status = 'publish' === $prepared_post->post_status
+				? Date_Overrides::STATUS
+				: Date_Overrides::DRAFT;
+		}
 
 		$series = self::series_of( get_post( (int) ( $prepared_post->ID ?? 0 ) ) );
 
@@ -515,5 +607,47 @@ final class Date_Editor {
 		$dashes = '/[\x{007e}\x{00ad}\x{2053}\x{207b}\x{208b}\x{2212}\p{Pd}]/u';
 
 		return (string) preg_replace( $dashes, '-', mb_strtolower( remove_accents( trim( $text ) ) ) );
+	}
+
+	/**
+	 * An override with the current user's autosaved title, content and excerpt, if the editor saved any.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $override The override.
+	 *
+	 * @return WP_Post The override, or a copy of it with the autosaved fields.
+	 */
+	protected static function with_autosave( WP_Post $override ): WP_Post {
+		$autosave = wp_get_post_autosave( $override->ID, get_current_user_id() );
+
+		if ( ! $autosave ) {
+			return $override;
+		}
+
+		$fields = $override->to_array();
+
+		foreach ( self::FIELDS as $column ) {
+			$fields[ $column ] = $autosave->{$column};
+		}
+
+		return new WP_Post( (object) $fields );
+	}
+
+	/**
+	 * An override's status as the editor names it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|null $override The override, if any.
+	 *
+	 * @return string|null `publish`, `draft`, or null without an override.
+	 */
+	protected static function status_of( ?WP_Post $override ): ?string {
+		if ( ! $override ) {
+			return null;
+		}
+
+		return Date_Overrides::STATUS === $override->post_status ? 'publish' : $override->post_status;
 	}
 }

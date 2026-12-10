@@ -54,6 +54,7 @@ class Test_Date_Editor extends Base {
 		parent::set_up();
 
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		Utility::set_and_get_hidden_property( Date_Editor::get_instance(), 'shown', array() );
 		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ) );
 	}
 
@@ -148,11 +149,16 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @param int    $series        The event post ID.
 	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $status        The override's status.
 	 *
 	 * @return int The override's post ID.
 	 */
-	protected function override( int $series, string $recurrence_id = self::FIRST ): int {
-		$override_id = Date_Overrides::get_instance()->save( $series, $recurrence_id );
+	protected function override(
+		int $series,
+		string $recurrence_id = self::FIRST,
+		string $status = Date_Overrides::STATUS
+	): int {
+		$override_id = Date_Overrides::get_instance()->save( $series, $recurrence_id, $status );
 
 		$this->assertIsInt( $override_id );
 
@@ -180,6 +186,8 @@ class Test_Date_Editor extends Base {
 			array( 'action', 'rest_api_init', 10, array( $instance, 'register_route' ) ),
 			array( 'filter', "rest_prepare_{$type}", 10, array( $instance, 'prefill' ) ),
 			array( 'filter', "rest_{$type}_trashable", 10, '__return_false' ),
+			array( 'filter', 'is_post_type_viewable', 10, array( $instance, 'viewable' ) ),
+			array( 'filter', 'post_type_link', 10, array( $instance, 'date_link' ) ),
 			array( 'filter', "rest_pre_insert_{$type}", 10, array( $instance, 'keep_changes' ) ),
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_thumbnail_change' ) ),
 		);
@@ -246,6 +254,7 @@ class Test_Date_Editor extends Base {
 		$override = Date_Overrides::get_instance()->find( $series, self::FIRST );
 
 		$this->assertNotNull( $override );
+		$this->assertSame( Date_Overrides::DRAFT, $override->post_status, 'A new override starts as a draft.' );
 		$this->assertSame( get_edit_post_link( $override->ID, 'raw' ), $this->redirect );
 
 		Date_Editor::get_instance()->open();
@@ -532,6 +541,7 @@ class Test_Date_Editor extends Base {
 		$series = $this->series( $author );
 
 		$this->override( $series, '20990112T190000' );
+		$this->override( $series, '20990119T190000', Date_Overrides::DRAFT );
 		wp_set_current_user( $author );
 
 		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
@@ -547,11 +557,12 @@ class Test_Date_Editor extends Base {
 				'date'          => 'January 5, 2099 7:00 pm',
 				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
 				'edit_link'     => Date_Editor::link( $series, self::FIRST ),
-				'has_override'  => false,
+				'override'      => null,
 			),
 			$data['dates'][0]
 		);
-		$this->assertTrue( $data['dates'][1]['has_override'], 'The second date has been edited.' );
+		$this->assertSame( 'publish', $data['dates'][1]['override'], 'The second date has published changes.' );
+		$this->assertSame( 'draft', $data['dates'][2]['override'], 'The third has a draft.' );
 
 		$request->set_param( 'search', ' FEBRUARY 2' );
 
@@ -705,6 +716,14 @@ class Test_Date_Editor extends Base {
 			$instance->prefill( new WP_REST_Response( $data ), get_post( $override_id ), $request )->get_data()
 		);
 
+		$draft = $this->override( $series, '20990112T190000', Date_Overrides::DRAFT );
+
+		$this->assertSame(
+			'draft',
+			$instance->prefill( new WP_REST_Response( $data ), get_post( $draft ), $request )->get_data()['status'],
+			'A draft reads as one.'
+		);
+
 		$own = array_merge( $data, array( 'featured_media' => 7 ) );
 
 		$kept = $instance->prefill( new WP_REST_Response( $own ), get_post( $override_id ), $request )->get_data();
@@ -746,9 +765,19 @@ class Test_Date_Editor extends Base {
 				'ID'           => $override_id,
 				'post_title'   => '',
 				'post_content' => 'Guest speaker.',
+				'post_status'  => Date_Overrides::STATUS,
 			),
-			Date_Editor::get_instance()->keep_changes( $prepared )
+			Date_Editor::get_instance()->keep_changes( $prepared ),
+			'Publishing stores the inherit status.'
 		);
+
+		foreach ( array( 'draft', 'pending' ) as $status ) {
+			$this->assertSame(
+				Date_Overrides::DRAFT,
+				Date_Editor::get_instance()->keep_changes( (object) array( 'post_status' => $status ) )->post_status,
+				'Any other status stores a draft.'
+			);
+		}
 
 		$orphan   = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
 		$prepared = (object) array(
@@ -792,6 +821,153 @@ class Test_Date_Editor extends Base {
 		$instance->keep_thumbnail_change( get_post( $override_id ) );
 
 		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
+	}
+
+	/**
+	 * A date shows a published override, and a preview shows a draft and the previewer's unsaved changes.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shown
+	 *
+	 * @return void
+	 */
+	public function test_shown(): void {
+		$editor    = $this->factory()->user->create( array( 'role' => 'administrator' ) );
+		$series    = $this->series( $editor );
+		$published = get_post( $this->override( $series ) );
+		$draft     = get_post( $this->override( $series, '20990112T190000', Date_Overrides::DRAFT ) );
+		$instance  = Date_Editor::get_instance();
+
+		$this->assertSame( $published, $instance->shown( $published ) );
+		$this->assertNull( $instance->shown( $draft ), 'A draft changes nothing outside a preview.' );
+
+		$this->go_to( add_query_arg( 'preview', 'true', get_permalink( $series ) ) );
+
+		$this->assertNull( $instance->shown( $draft ), 'Nor in a preview by someone who cannot edit it.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'shown', array() );
+		wp_set_current_user( $editor );
+
+		$this->assertSame( $draft, $instance->shown( $draft ), 'A preview shows the draft.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $draft->ID,
+				'post_status' => Date_Overrides::STATUS,
+			)
+		);
+
+		$this->assertSame(
+			$draft,
+			$instance->shown( get_post( $draft->ID ) ),
+			'Remembered for the rest of the preview.'
+		);
+	}
+
+	/**
+	 * A preview shows the previewer's autosaved title, content and excerpt.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::with_autosave
+	 *
+	 * @return void
+	 */
+	public function test_with_autosave(): void {
+		$editor   = $this->factory()->user->create( array( 'role' => 'administrator' ) );
+		$override = get_post( $this->override( $this->series( $editor ) ) );
+		$instance = Date_Editor::get_instance();
+
+		wp_set_current_user( $editor );
+
+		$this->assertSame( $override, Utility::invoke_hidden_method( $instance, 'with_autosave', array( $override ) ) );
+
+		_wp_put_post_revision(
+			array_merge(
+				$override->to_array(),
+				array(
+					'post_title'   => 'Unsaved title.',
+					'post_content' => 'Unsaved content.',
+					'post_excerpt' => 'Unsaved excerpt.',
+					'post_author'  => $editor,
+				)
+			),
+			true
+		);
+
+		$preview = Utility::invoke_hidden_method( $instance, 'with_autosave', array( $override ) );
+
+		$this->assertSame( $override->ID, $preview->ID, 'Still the override, so its terms and meta read as before.' );
+		$this->assertSame( 'Unsaved title.', $preview->post_title );
+		$this->assertSame( 'Unsaved content.', $preview->post_content );
+		$this->assertSame( 'Unsaved excerpt.', $preview->post_excerpt );
+		$this->assertSame( '', get_post( $override->ID )->post_title, 'The override itself is unchanged.' );
+	}
+
+	/**
+	 * An override's status reads as the editor names it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::status_of
+	 *
+	 * @return void
+	 */
+	public function test_status_of(): void {
+		$series   = $this->series();
+		$instance = Date_Editor::get_instance();
+
+		$this->assertSame(
+			'publish',
+			Utility::invoke_hidden_method( $instance, 'status_of', array( get_post( $this->override( $series ) ) ) )
+		);
+		$this->assertSame(
+			'draft',
+			Utility::invoke_hidden_method(
+				$instance,
+				'status_of',
+				array( get_post( $this->override( $series, '20990112T190000', Date_Overrides::DRAFT ) ) )
+			)
+		);
+		$this->assertNull( Utility::invoke_hidden_method( $instance, 'status_of', array( null ) ) );
+	}
+
+	/**
+	 * Overrides are viewable, so the editor offers a preview, and other post types are left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::viewable
+	 *
+	 * @return void
+	 */
+	public function test_viewable(): void {
+		$this->assertTrue( is_post_type_viewable( Date_Overrides::POST_TYPE ) );
+		$this->assertTrue( is_post_type_viewable( 'post' ) );
+		$this->assertFalse( is_post_type_viewable( 'wp_block' ) );
+	}
+
+	/**
+	 * An override links to its date's page, and other posts keep their links.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::date_link
+	 *
+	 * @return void
+	 */
+	public function test_date_link(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$post        = $this->factory()->post->create_and_get();
+		$instance    = Date_Editor::get_instance();
+
+		$this->assertSame(
+			Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+			get_permalink( $override_id )
+		);
+		$this->assertSame( 'https://example.org/', $instance->date_link( 'https://example.org/', $post ) );
 	}
 
 	/**
@@ -860,8 +1036,21 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( '', get_post( $override_id )->post_title );
 		$this->assertSame( 'Guest speaker.', get_post( $override_id )->post_content );
-		$this->assertSame( Date_Overrides::STATUS, get_post( $override_id )->post_status );
+		$this->assertSame( Date_Overrides::DRAFT, get_post( $override_id )->post_status, 'Switched to a draft.' );
 		$this->assertSame( strtolower( self::FIRST ), get_post( $override_id )->post_name );
+
+		$request = new WP_REST_Request( 'POST', $route );
+		$request->set_body_params( array( 'status' => 'publish' ) );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'publish', $response->get_data()['status'] );
+		$this->assertSame( Date_Overrides::STATUS, get_post( $override_id )->post_status, 'Published again.' );
+		$this->assertSame(
+			Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+			$response->get_data()['link'],
+			"The override links to its date's page."
+		);
 
 		$response = rest_do_request( new WP_REST_Request( 'DELETE', $route ) );
 
