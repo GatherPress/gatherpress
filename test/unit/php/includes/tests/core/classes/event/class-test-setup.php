@@ -12,6 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Event\Admin_List;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
@@ -84,6 +85,7 @@ class Test_Setup extends Base {
 		$siblings  = array(
 			Admin_List::class         => array( 'query_vars', 'query_vars' ),
 			Current_Occurrence::class => array( 'the_post', 'track_row' ),
+			Date_Overrides::class     => array( 'clean_post_cache', 'flush' ),
 			Meta::class               => array( 'registered_post_type', 'register' ),
 			Occurrence_Index::class   => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
 			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),

@@ -10,6 +10,7 @@ This is a reference for reading and extending the data, not a guide to any one f
 |---|---|
 | `gatherpress_event` | An event. Declares `gatherpress-event-date`, `gatherpress-rsvp`, `gatherpress-venue` and `gatherpress-online-event` |
 | `gatherpress_venue` | A place. Declares `gatherpress-venue-information` and `gatherpress-venue-map` |
+| `gatherpress_date` | One date's overrides of a repeating event. Not public, and declares no supports, so it is never an event itself. See [Per-date overrides](#per-date-overrides) |
 
 Neither slug is load-bearing. GatherPress checks `post_type_supports()` rather than comparing post types, so a companion plugin's own post type gets the same behavior by declaring the same supports. Code that hardcodes `gatherpress_event` is code that breaks for those users.
 
@@ -298,6 +299,17 @@ Each date of a repeating event has a URL: the event's link plus the date's recur
 - A malformed ID, or one outside the series' dates, is a 404.
 
 Nothing is stored for this, so the notice can't say when or why a date was removed. Recorded aliases, the per-date calendar endpoints, and listing a day's several showtimes are still to come.
+
+### Per-date overrides
+
+One date of a repeating event can have its own title, content, excerpt, terms and post meta, such as a different speaker, venue or online link for one week. Anything a date doesn't set comes from the series. `Event\Date_Overrides` keeps them:
+
+- **Storage.** A date's overrides are a `gatherpress_date` post: a child of the series (`post_parent`), named by the date's recurrence ID in lowercase (`post_name`), with the status `inherit`, as revisions have. The post type is hierarchical so a name only has to be unique among one series' dates, and an all-day date's all-digit ID is kept as is rather than suffixed. It declares no event supports, so it never gets a row in the events table or the date index, and its status keeps it out of term counts. It gets every taxonomy of the event post types, `_gatherpress_venue` and `gatherpress_topic` included.
+- **Reading.** While the series shows a date, whether a date's page, a list's row or a calendar entry (`Event\Current_Occurrence`), `the_title`, `single_post_title`, the content (through `content_pagination`, before its blocks render), `get_the_excerpt`, `get_the_terms` and `get_post_metadata` read the date's override wherever it sets a value. A taxonomy the override has no terms in reads the series' terms. The dates and schedule (`gatherpress_datetime*`, `gatherpress_timezone`, `gatherpress_is_all_day`, `gatherpress_rule`, `gatherpress_date_aliases`) and WordPress's `_edit_*` and `_wp_*` meta are always the series'. The series page, the editor and REST requests without a date read the series.
+- **Writing.** `Date_Overrides::get_instance()->save( $series_id, $recurrence_id )` returns the date's override post ID, creating it for a date the series has, or a `gatherpress_date_not_found` error. Set what the date overrides on that post with `wp_update_post()`, `wp_set_object_terms()` and `update_post_meta()`. `delete()` removes it, so the date reads everything from the series again, and `find()` looks one up.
+- **Upkeep.** An override follows its date when a schedule change carries the date over (`gatherpress_event_dates_carried`), and is deleted with its series and on uninstall with the events. One for a date a schedule change removed is kept, like its RSVPs.
+
+The editor for a date's overrides, and cancelling or moving one date, which will be stored on the same post, are still to come.
 
 ### Showing how an event repeats
 
