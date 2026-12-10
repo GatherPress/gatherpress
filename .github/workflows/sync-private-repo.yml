@@ -1,0 +1,87 @@
+name: Sync private repository
+
+# Runs only in GatherPress/gatherpress-private, a private copy of this
+# repository where sensitive fixes are prepared until they are released. It
+# copies develop, main and the release tags from this repository into that
+# one. Copying goes one way only: nothing pushes to this repository.
+#
+# The workflow lives here, rather than only in the private repository, because
+# scheduled workflows run from the default branch, and the private
+# repository's default branch is its copy of develop. Here, the job is skipped.
+on:
+  schedule:
+    # Every six hours, to keep within the Free plan's Actions minutes.
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  # Lets the last step turn off workflows that are not on the allowlist.
+  actions: write
+
+concurrency:
+  group: sync-private-repo
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'GatherPress/gatherpress-private'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Copy branches and tags
+        env:
+          DEPLOY_KEY: ${{ secrets.SYNC_DEPLOY_KEY }}
+          TARGET: git@github.com:${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+
+          git init -q --bare mirror.git
+          cd mirror.git
+          git fetch -q https://github.com/GatherPress/gatherpress.git \
+            '+refs/heads/develop:refs/heads/develop' \
+            '+refs/heads/main:refs/heads/main' \
+            '+refs/tags/*:refs/tags/*'
+
+          # No force push: if develop or main in the private repository has
+          # commits this repository lacks, the push fails instead of discarding
+          # them. Pushes with a deploy key start workflows, so the release
+          # workflows stay disabled there.
+          git push "$TARGET" refs/heads/develop refs/heads/main
+          git push "$TARGET" --tags
+
+      - name: Turn off workflows that are not on the allowlist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Checks and tests only. Release, deploy, SonarCloud, Playground
+          # previews and bots stay off, so nothing there publishes anything.
+          allowed=(
+            .github/workflows/sync-private-repo.yml
+            .github/workflows/check-since.yml
+            .github/workflows/coding-standards.yml
+            .github/workflows/dependency-review.yml
+            .github/workflows/general-linting.yml
+            .github/workflows/jest-tests.yml
+            .github/workflows/phpmd-tests.yml
+            .github/workflows/phpstan-tests.yml
+            .github/workflows/phpunit-tests.yml
+            .github/workflows/pr-coverage-comment.yml
+            .github/workflows/pr-coverage.yml
+            .github/workflows/tests.yml
+            .github/workflows/typos.yml
+            .github/workflows/wordpress-org-plugin-guidelines.yml
+          )
+          gh api "repos/$GH_REPO/actions/workflows" --paginate \
+            --jq '.workflows[] | select(.state == "active") | [.id, .path] | @tsv' |
+          while IFS=$'\t' read -r id path; do
+            if [[ ! " ${allowed[*]} " == *" $path "* ]]; then
+              echo "Disabling $path"
+              gh workflow disable "$id"
+            fi
+          done
