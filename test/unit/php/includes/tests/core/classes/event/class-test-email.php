@@ -197,6 +197,158 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * Check that a change message queues attending and waiting list apart from not attending.
+	 *
+	 * @covers ::send_change_emails
+	 *
+	 * @return void
+	 */
+	public function test_send_change_emails_queues_each_group(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$payload = array(
+			'post_id'    => $post_id,
+			'message'    => 'Moved',
+			'subject'    => 'Changed',
+			'every_date' => true,
+		);
+
+		$this->assertTrue(
+			Email::get_instance()->send_change_emails(
+				$post_id,
+				array(
+					'attending'     => true,
+					'waiting_list'  => false,
+					'not_attending' => true,
+				),
+				'Moved',
+				'Changed'
+			)
+		);
+		$this->assertNotFalse(
+			wp_next_scheduled(
+				Mailer::JOB_HOOK,
+				array(
+					Email::CHANGE_TYPE,
+					array_merge(
+						$payload,
+						array(
+							'send' => array(
+								'attending'    => true,
+								'waiting_list' => false,
+							),
+						)
+					),
+					Mailer::FIRST_BATCH,
+				)
+			),
+			'Attending goes through the change type.'
+		);
+		$this->assertNotFalse(
+			wp_next_scheduled(
+				Mailer::JOB_HOOK,
+				array(
+					Email::EVENT_TYPE,
+					array_merge( $payload, array( 'send' => array( 'not_attending' => true ) ) ),
+					Mailer::FIRST_BATCH,
+				)
+			),
+			'Not attending goes through the event update type, which follows the opt-in.'
+		);
+	}
+
+	/**
+	 * Check that a change message to nobody queues nothing, and a refused job reports failure.
+	 *
+	 * @covers ::send_change_emails
+	 *
+	 * @return void
+	 */
+	public function test_send_change_emails_without_groups_or_cron(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$email   = Email::get_instance();
+		$fail    = static fn(): bool => false;
+
+		$this->assertTrue(
+			$email->send_change_emails(
+				$post_id,
+				array(
+					'attending'     => false,
+					'waiting_list'  => false,
+					'not_attending' => false,
+				),
+				'Moved',
+				''
+			)
+		);
+		$this->assertFalse( (bool) wp_next_scheduled( Mailer::JOB_HOOK ) );
+
+		add_filter( 'pre_schedule_event', $fail );
+
+		$this->assertFalse(
+			$email->send_change_emails(
+				$post_id,
+				array(
+					'attending'     => false,
+					'waiting_list'  => true,
+					'not_attending' => false,
+				),
+				'Moved',
+				''
+			)
+		);
+		$this->assertFalse(
+			$email->send_change_emails(
+				$post_id,
+				array(
+					'attending'     => false,
+					'waiting_list'  => false,
+					'not_attending' => true,
+				),
+				'Moved',
+				''
+			)
+		);
+
+		remove_filter( 'pre_schedule_event', $fail );
+	}
+
+	/**
+	 * Check that the change type reaches only attending and waiting list, whatever the payload asks.
+	 *
+	 * @covers ::get_change_email_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_get_change_email_rsvps(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp    = new Rsvp( $post_id );
+
+		$rsvp->save( 'yes@example.test', 'attending' );
+		$rsvp->save( 'no@example.test', 'not_attending' );
+
+		$recipients = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_change_email_rsvps',
+			array(
+				array(
+					'post_id' => $post_id,
+					'send'    => array(
+						'attending'     => true,
+						'waiting_list'  => true,
+						'not_attending' => true,
+					),
+				),
+			)
+		);
+
+		$this->assertSame( array( 'yes@example.test' ), array_column( $recipients, 'email' ) );
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( Email::get_instance(), 'get_change_email_rsvps', array( array() ) )
+		);
+	}
+
+	/**
 	 * Check that only the promoted RSVP is picked, and only while it is attending.
 	 *
 	 * Invoked directly because xdebug does not trace same-class helpers
@@ -1889,6 +2041,135 @@ class Test_Email extends Base {
 		);
 
 		return $post_id;
+	}
+
+	/**
+	 * A change message reaches the RSVPs of every date of a repeating event, each person once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_change_emails
+	 * @covers ::get_change_email_rsvps
+	 * @covers ::every_date_recipients
+	 *
+	 * @return void
+	 */
+	public function test_change_emails_reach_every_date(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'waiting_list', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'FIRST@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990119T190000' ) )->save( 'away@example.test', 'not_attending', 0, 0 );
+
+		// Only the change message counts, not what the RSVPs sent or queued.
+		$this->run_mail_jobs();
+		$this->sent = array();
+		$this->assertTrue(
+			Email::get_instance()->send_change_emails(
+				$post_id,
+				array(
+					'attending'     => true,
+					'waiting_list'  => true,
+					'not_attending' => false,
+				),
+				'The venue changed.',
+				'Moved'
+			)
+		);
+		$this->run_mail_jobs();
+
+		$sent = array_column( $this->sent, 0 );
+
+		sort( $sent );
+		$this->assertSame(
+			array( 'first@example.test', 'second@example.test' ),
+			$sent,
+			'Every date, one email each however many dates, and not who is not attending.'
+		);
+	}
+
+	/**
+	 * The every-date recipients leave out dates that ended and dates the schedule dropped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::every_date_recipients
+	 *
+	 * @return void
+	 */
+	public function test_every_date_recipients_skip_ended_and_removed_dates(): void {
+		$post_id = $this->create_weekly_event();
+		$event   = new Event( $post_id );
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'next@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'dropped@example.test', 'attending', 0, 0 );
+
+		// The series moves its start back to 2020, so its first date ended, and stops after 2099-01-05.
+		$this->assertTrue(
+			$event->rules()->replace(
+				array(
+					array(
+						'starts_on' => '2020-01-06',
+						'ends_on'   => '2099-01-05',
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+					),
+				)
+			)
+		);
+		( new Rsvp( $post_id, '20200106T190000' ) )->save( 'past@example.test', 'attending', 0, 0 );
+
+		$recipients = Email::get_instance()->every_date_recipients( array( 'attending' => true ), $post_id );
+
+		$this->assertSame( array( 'next@example.test' ), array_column( $recipients, 'email' ) );
+	}
+
+	/**
+	 * A change's message to not attending leaves out whoever is attending another date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_email_rsvps
+	 * @covers ::not_attending_any_date
+	 * @covers ::every_date_recipients
+	 *
+	 * @return void
+	 */
+	public function test_change_message_to_not_attending_skips_other_dates_attendees(): void {
+		$post_id = $this->create_weekly_event();
+
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'both@example.test', 'attending', 0, 0 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'both@example.test', 'not_attending', 0, 0 );
+		( new Rsvp( $post_id, '20990119T190000' ) )->save( 'away@example.test', 'not_attending', 0, 0 );
+
+		$recipients = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_event_email_rsvps',
+			array(
+				array(
+					'post_id'    => $post_id,
+					'send'       => array( 'not_attending' => true ),
+					'every_date' => true,
+				),
+			)
+		);
+
+		$this->assertSame( array( 'away@example.test' ), array_column( $recipients, 'email' ) );
+
+		$one_off = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Rsvp( $one_off ) )->save( 'solo@example.test', 'attending', 0, 0 );
+		$this->assertSame(
+			array( 'solo@example.test' ),
+			array_column(
+				Email::get_instance()->every_date_recipients( array( 'attending' => true ), $one_off ),
+				'email'
+			),
+			"An event that doesn't repeat reads its own RSVPs."
+		);
 	}
 
 	/**

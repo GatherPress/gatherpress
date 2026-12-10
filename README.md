@@ -23,6 +23,7 @@
 ## Features
 
 - Event scheduling (date, time, location, description)
+- Recurring events (daily, weekly, monthly or yearly, with RSVPs for each date)
 - Attendee registration (with optional anonymous listing)
 - Open RSVP support (non-logged-in users)
 - Attendees can bring guests

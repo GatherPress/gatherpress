@@ -1,7 +1,7 @@
 /**
  * WordPress dependencies
  */
-import { __, _x, sprintf } from '@wordpress/i18n';
+import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import domReady from '@wordpress/dom-ready';
 import { createRoot, useState, useEffect, useRef } from '@wordpress/element';
 import {
@@ -17,13 +17,14 @@ import {
 	TextareaControl,
 } from '@wordpress/components';
 import apiFetch from '@wordpress/api-fetch';
-import { select, useSelect, useDispatch } from '@wordpress/data';
+import { dispatch, select, useSelect, useDispatch } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import { EVENT_REST_API } from '../../helpers/namespace';
 import { getFromConfig } from '../../helpers/editor-settings';
+import { CHANGE_NOTICE_ID } from '../../helpers/event-change';
 
 /**
  * A modal component for notifying event members via email.
@@ -32,15 +33,25 @@ import { getFromConfig } from '../../helpers/editor-settings';
  * to specific groups of event members, such as attendees, waiting list members, or those
  * who have not indicated attendance.
  *
+ * Opened for a change the last save detected, it fills in the message and
+ * sends it to attending and waiting list, of every date of a repeating event,
+ * with not attending as an option for a date change. The server checks that
+ * the change exists and picks the recipients, so no date is chosen.
+ *
  * @since 0.27.0
+ * @since TBD Opens for a change the last save detected.
  *
  * @return {JSX.Element} The JSX element for the Event Communication Modal.
  */
 const EventCommunicationModal = () => {
-	const { isOpen, isSaving } = useSelect( ( wpSelect ) => ( {
-		isOpen: wpSelect( 'gatherpress/email-modal' ).isModalOpen(),
-		isSaving: wpSelect( 'gatherpress/email-modal' ).isSaving(),
-	} ), [] );
+	const { isOpen, isSaving, change } = useSelect(
+		( wpSelect ) => ( {
+			isOpen: wpSelect( 'gatherpress/email-modal' ).isModalOpen(),
+			isSaving: wpSelect( 'gatherpress/email-modal' ).isSaving(),
+			change: wpSelect( 'gatherpress/email-modal' ).getChange(),
+		} ),
+		[],
+	);
 	const { closeModal } = useDispatch( 'gatherpress/email-modal' );
 	const canEmailAllUsers = getFromConfig( 'canEmailAllUsers' );
 
@@ -50,6 +61,8 @@ const EventCommunicationModal = () => {
 	const [ datesLoading, setDatesLoading ] = useState( false );
 	const [ datesRequest, setDatesRequest ] = useState( 0 );
 	const [ error, setError ] = useState( '' );
+	// While a send is in flight, so a second click can't queue the message twice.
+	const [ isSending, setSending ] = useState( false );
 
 	// Shown as a placeholder only. Leaving the field empty lets the server
 	// compose the default subject once per recipient, inside that recipient's
@@ -73,11 +86,31 @@ const EventCommunicationModal = () => {
 	const [ subject, setSubject ] = useState( '' );
 	const [ message, setMessage ] = useState( '' );
 	const subjectRef = useRef( null );
+	const resetFields = () => {
+		setError( '' );
+		setSubject( '' );
+		setMessage( '' );
+		setAllChecked( false );
+		setAttendingChecked( false );
+		setWaitingListChecked( false );
+		setNotAttendingChecked( false );
+		setRecurrenceId( '' );
+	};
+	const close = () => {
+		// A message about a change is filled in for that change, so it must
+		// not stay in the fields for the next, ordinary message.
+		if ( change ) {
+			resetFields();
+		}
+
+		closeModal();
+	};
 	const sendMessage = () => {
 		if (
 			// eslint-disable-next-line no-alert -- Confirmation required before sending mass emails.
 			window.confirm( __( 'Confirm you are ready to send?', 'gatherpress' ) )
 		) {
+			setSending( true );
 			apiFetch( {
 				path: EVENT_REST_API + '/email',
 				method: 'POST',
@@ -85,14 +118,17 @@ const EventCommunicationModal = () => {
 					post_id: select( 'core/editor' ).getCurrentPostId(),
 					subject,
 					message,
-					// Only RSVPs are a date's, so All Members alone is sent without one.
-					recurrence_id: ( toRsvps && recurrenceId ) || undefined,
+					// Only RSVPs are a date's, so All Members alone is sent without one, and so is a change.
+					recurrence_id: ( ! change && toRsvps && recurrenceId ) || undefined,
+					// For a change, the server picks attending and waiting list itself; only not attending is a choice.
 					send: {
-						all: isAllChecked,
-						attending: isAttendingChecked,
-						waiting_list: isWaitingListChecked,
+						all: ! change && isAllChecked,
+						attending: !! change || isAttendingChecked,
+						waiting_list: !! change || isWaitingListChecked,
 						not_attending: isNotAttendingChecked,
 					},
+					// The token says which change the message was written about, so a newer one isn't used up unsent.
+					...( change ? { change: true, change_token: change.token } : {} ),
 				},
 			} ).then( ( res ) => {
 				if ( ! res?.success ) {
@@ -101,34 +137,70 @@ const EventCommunicationModal = () => {
 					return;
 				}
 
-				setError( '' );
+				if ( change ) {
+					dispatch( 'core/notices' ).removeNotice( CHANGE_NOTICE_ID );
+				}
+
 				closeModal();
-				setSubject( '' );
-				setMessage( '' );
-				setAllChecked( false );
-				setAttendingChecked( false );
-				setWaitingListChecked( false );
-				setNotAttendingChecked( false );
-				setRecurrenceId( '' );
+				resetFields();
 			} ).catch( ( failure ) => {
 				setError(
 					failure?.message ||
 						__( 'The email couldn\'t be sent. Try again.', 'gatherpress' ),
 				);
+			} ).finally( () => {
+				setSending( false );
 			} );
 		}
 	};
 
 	const toRsvps =
 		isAttendingChecked || isWaitingListChecked || isNotAttendingChecked;
-	// Without the dates, a repeating event's RSVPs can't be sent to.
+	// Without the dates, a repeating event's RSVPs can't be sent to. A change goes to every date's.
 	const needsDate =
+		! change &&
 		toRsvps &&
 		( datesLoading || datesFailed || ( 0 < dates.length && ! recurrenceId ) );
 
 	useEffect( () => {
-		setButtonDisabled( ( ! isAllChecked && ! toRsvps ) || needsDate );
-	}, [ isAllChecked, toRsvps, needsDate ] );
+		setButtonDisabled(
+			! change && ( ( ! isAllChecked && ! toRsvps ) || needsDate ),
+		);
+	}, [ change, isAllChecked, toRsvps, needsDate ] );
+
+	let recipientsDescription = canEmailAllUsers
+		? __(
+			'Select the recipients for your message by checking the relevant boxes. "All Members" includes site users only. RSVP status options include both site users and non-user RSVPs.',
+			'gatherpress',
+		)
+		: __(
+			'Select the recipients for your message by checking the relevant boxes. RSVP status options include both site users and non-user RSVPs.',
+			'gatherpress',
+		);
+
+	// For a change, the server picks the recipients; say who they are.
+	if ( change ) {
+		recipientsDescription = sprintf(
+			/* translators: %d: Number of people attending or on the waiting list. */
+			_n(
+				'This message goes to %d person who is attending or on the waiting list, even if they turned off event updates.',
+				'This message goes to %d people who are attending or on the waiting list, even if they turned off event updates.',
+				change.attendees,
+				'gatherpress',
+			),
+			change.attendees,
+		);
+	}
+
+	useEffect( () => {
+		// Fill in the message about the change each time the modal opens for one.
+		if ( isOpen && change ) {
+			setSubject( change.subject );
+			setMessage( change.message );
+			setNotAttendingChecked( false );
+			setError( '' );
+		}
+	}, [ isOpen, change ] );
 
 	let sendHint = __( 'Choose at least one group of recipients.', 'gatherpress' );
 
@@ -148,7 +220,8 @@ const EventCommunicationModal = () => {
 	}, [ isOpen ] );
 
 	useEffect( () => {
-		if ( ! isOpen ) {
+		// A change goes to every date, so it needs no list of them.
+		if ( ! isOpen || change ) {
 			return;
 		}
 
@@ -190,14 +263,14 @@ const EventCommunicationModal = () => {
 		return () => {
 			current = false;
 		};
-	}, [ isOpen, datesRequest ] );
+	}, [ isOpen, change, datesRequest ] );
 
 	return (
 		<>
 			{ isOpen && (
 				<Modal
 					title={ __( 'Send event update via email', 'gatherpress' ) }
-					onRequestClose={ closeModal }
+					onRequestClose={ close }
 					shouldCloseOnClickOutside={ false }
 					style={ { maxWidth: '550px' } }
 				>
@@ -211,7 +284,11 @@ const EventCommunicationModal = () => {
 						ref={ subjectRef }
 					/>
 					<TextareaControl
-						label={ __( 'Optional message', 'gatherpress' ) }
+						label={
+							change
+								? __( 'Message', 'gatherpress' )
+								: __( 'Optional message', 'gatherpress' )
+						}
 						value={ message }
 						onChange={ ( value ) => setMessage( value ) }
 					/>
@@ -220,7 +297,7 @@ const EventCommunicationModal = () => {
 							{ error }
 						</Notice>
 					) }
-					{ datesFailed && (
+					{ ! change && datesFailed && (
 						<Notice
 							status="error"
 							isDismissible={ false }
@@ -234,7 +311,7 @@ const EventCommunicationModal = () => {
 							{ __( 'The event\'s dates couldn\'t be loaded.', 'gatherpress' ) }
 						</Notice>
 					) }
-					{ 0 < dates.length && (
+					{ ! change && 0 < dates.length && (
 						<SelectControl
 							__next40pxDefaultSize
 							label={ __( 'Date', 'gatherpress' ) }
@@ -263,17 +340,19 @@ const EventCommunicationModal = () => {
 							id="gatherpress-email-recipients-description"
 							className="description"
 						>
-							{ canEmailAllUsers
-								? __(
-									'Select the recipients for your message by checking the relevant boxes. "All Members" includes site users only. RSVP status options include both site users and non-user RSVPs.',
-									'gatherpress',
-								)
-								: __(
-									'Select the recipients for your message by checking the relevant boxes. RSVP status options include both site users and non-user RSVPs.',
+							{ recipientsDescription }
+						</p>
+						{ change?.offer_not_attending && (
+							<CheckboxControl
+								label={ __(
+									'Also tell people who are not attending, if they get event updates',
 									'gatherpress',
 								) }
-						</p>
-						<Flex gap="8">
+								checked={ isNotAttendingChecked }
+								onChange={ setNotAttendingChecked }
+							/>
+						) }
+						{ ! change && <Flex gap="8">
 							{ canEmailAllUsers && (
 								<FlexItem>
 									<CheckboxControl
@@ -320,7 +399,7 @@ const EventCommunicationModal = () => {
 									onChange={ setNotAttendingChecked }
 								/>
 							</FlexItem>
-						</Flex>
+						</Flex> }
 					</fieldset>
 					<br />
 					{ /* Stays in the tab order while it cannot be used, and
@@ -328,7 +407,7 @@ const EventCommunicationModal = () => {
 					<Button
 						variant="primary"
 						onClick={ sendMessage }
-						disabled={ buttonDisabled || isSaving }
+						disabled={ buttonDisabled || isSaving || isSending }
 						accessibleWhenDisabled
 						aria-describedby={
 							buttonDisabled
