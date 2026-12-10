@@ -57,12 +57,20 @@ final class Date_Overrides {
 	const STATUS = 'inherit';
 
 	/**
-	 * Cache group holding each series' overrides, by post ID.
+	 * Cache group holding, for each series by post ID, the dates looked up so far and their override IDs, 0 for none.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
 	const CACHE_GROUP = 'gatherpress_date_overrides';
+
+	/**
+	 * How many overrides deleting a series removes per query.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const DELETE_BATCH = 100;
 
 	/**
 	 * Meta always read from the series: its dates and schedule, which the date itself supplies.
@@ -160,7 +168,7 @@ final class Date_Overrides {
 	 * @return void
 	 */
 	public function register_taxonomies(): void {
-		foreach ( get_post_types_by_support( 'gatherpress-event-date' ) as $post_type ) {
+		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
 			foreach ( get_object_taxonomies( $post_type ) as $taxonomy ) {
 				register_taxonomy_for_object_type( $taxonomy, self::POST_TYPE );
 			}
@@ -178,9 +186,18 @@ final class Date_Overrides {
 	 * @return WP_Post|null The override, or null when the date has none.
 	 */
 	public function find( int $series_id, string $recurrence_id ): ?WP_Post {
-		$id = $this->for_series( $series_id )[ strtolower( $recurrence_id ) ] ?? 0;
+		$key    = strtolower( $recurrence_id );
+		$lookup = wp_cache_get( $series_id, self::CACHE_GROUP );
+		$lookup = is_array( $lookup ) ? $lookup : array();
 
-		return $id ? get_post( $id ) : null;
+		// A date without an override is remembered too, so each filter on a page doesn't look it up again.
+		if ( ! isset( $lookup[ $key ] ) ) {
+			$lookup[ $key ] = $this->lookup( $series_id, $key );
+
+			wp_cache_set( $series_id, $lookup, self::CACHE_GROUP );
+		}
+
+		return $lookup[ $key ] ? get_post( $lookup[ $key ] ) : null;
 	}
 
 	/**
@@ -196,7 +213,7 @@ final class Date_Overrides {
 		$post_id = $post instanceof WP_Post ? $post->ID : $post;
 
 		// An override reads as itself, and a post that isn't an event has no dates.
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), 'gatherpress-event-date' ) ) {
+		if ( ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT ) ) {
 			return null;
 		}
 
@@ -227,7 +244,7 @@ final class Date_Overrides {
 			return $existing->ID;
 		}
 
-		if ( ! post_type_supports( (string) get_post_type( $series_id ), 'gatherpress-event-date' )
+		if ( ! post_type_supports( (string) get_post_type( $series_id ), Event::SUPPORT )
 			|| null === ( new Event( $series_id ) )->occurrences()->find( $recurrence_id )
 		) {
 			return new WP_Error(
@@ -266,43 +283,37 @@ final class Date_Overrides {
 	}
 
 	/**
-	 * Each override of a series, by its recurrence ID in lowercase, as it's stored.
+	 * Look up one date's override in the database.
 	 *
-	 * The first created wins should two ever name the same date.
+	 * By its series and its slug, which is the date's recurrence ID in
+	 * lowercase, so it reads one row whatever the number of overrides. The
+	 * first created wins should two ever name the same date. Filters are
+	 * suppressed, as `get_posts()` does by default, so a plugin's query
+	 * filters can't hide an override and lead `save()` to create a second.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $series_id The event post ID.
+	 * @param int    $series_id The event post ID.
+	 * @param string $key       The date's recurrence ID in lowercase.
 	 *
-	 * @return array<string, int> Override post IDs.
+	 * @return int The override's post ID, or 0 when the date has none.
 	 */
-	protected function for_series( int $series_id ): array {
-		$cached = wp_cache_get( $series_id, self::CACHE_GROUP );
-
-		if ( is_array( $cached ) ) {
-			return $cached;
-		}
-
-		$overrides = array();
-		$posts     = get_posts(
+	protected function lookup( int $series_id, string $key ): int {
+		$ids = get_posts(
 			array(
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => self::STATUS,
 				'post_parent'    => $series_id,
-				'posts_per_page' => -1,
+				'name'           => $key,
+				'posts_per_page' => 1,
 				'orderby'        => 'ID',
 				'order'          => 'ASC',
+				'fields'         => 'ids',
 				'no_found_rows'  => true,
 			)
 		);
 
-		foreach ( $posts as $override ) {
-			$overrides[ $override->post_name ] ??= $override->ID;
-		}
-
-		wp_cache_set( $series_id, $overrides, self::CACHE_GROUP );
-
-		return $overrides;
+		return (int) ( $ids[0] ?? 0 );
 	}
 
 	/**
@@ -386,13 +397,29 @@ final class Date_Overrides {
 	 * @return void
 	 */
 	public function delete_for_series( int $post_id, WP_Post $post ): void {
-		if ( ! post_type_supports( $post->post_type, 'gatherpress-event-date' ) ) {
+		if ( ! post_type_supports( $post->post_type, Event::SUPPORT ) ) {
 			return;
 		}
 
-		foreach ( $this->for_series( $post_id ) as $override_id ) {
-			wp_delete_post( $override_id, true );
-		}
+		// In batches, since a long series can have many. Each pass deletes
+		// what it found, so the next one starts again from the first.
+		do {
+			$ids = get_posts(
+				array(
+					'post_type'      => self::POST_TYPE,
+					'post_status'    => self::STATUS,
+					'post_parent'    => $post_id,
+					'posts_per_page' => self::DELETE_BATCH,
+					'fields'         => 'ids',
+					'no_found_rows'  => true,
+				)
+			);
+
+			$deleted = array_filter( array_map( static fn( int $id ) => wp_delete_post( $id, true ), $ids ) );
+
+			// Stop once a pass finds none, or can't delete one, which the next pass would find again.
+			$more = $ids && count( $deleted ) === count( $ids );
+		} while ( $more );
 	}
 
 	/**

@@ -207,6 +207,10 @@ class Test_Date_Overrides extends Base {
 	 * @return void
 	 */
 	public function test_post_type(): void {
+		// Registered on init before any test runs, so register it again here.
+		unregister_post_type( Date_Overrides::POST_TYPE );
+		Date_Overrides::get_instance()->register_post_type();
+
 		$post_type = get_post_type_object( Date_Overrides::POST_TYPE );
 
 		$this->assertNotNull( $post_type );
@@ -214,7 +218,7 @@ class Test_Date_Overrides extends Base {
 		$this->assertTrue( $post_type->hierarchical );
 		$this->assertTrue( $post_type->can_export );
 		$this->assertFalse(
-			post_type_supports( Date_Overrides::POST_TYPE, 'gatherpress-event-date' ),
+			post_type_supports( Date_Overrides::POST_TYPE, Event::SUPPORT ),
 			'An override never gets dates of its own.'
 		);
 
@@ -233,7 +237,7 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @covers ::save
 	 * @covers ::find
-	 * @covers ::for_series
+	 * @covers ::lookup
 	 * @covers ::delete
 	 * @covers ::flush
 	 *
@@ -545,6 +549,32 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * Raw meta loads the meta cache when it is empty, and reads it when it is primed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::raw_meta
+	 *
+	 * @return void
+	 */
+	public function test_raw_meta(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/date' );
+		wp_cache_delete( $override_id, 'post_meta' );
+
+		$loaded = Utility::invoke_hidden_method( Date_Overrides::get_instance(), 'raw_meta', array( $override_id ) );
+
+		$this->assertSame( array( 'https://example.com/date' ), $loaded['gatherpress_online_event_link'] );
+		$this->assertIsArray( wp_cache_get( $override_id, 'post_meta' ), 'Failed to assert the cache was loaded.' );
+
+		$cached = Utility::invoke_hidden_method( Date_Overrides::get_instance(), 'raw_meta', array( $override_id ) );
+
+		$this->assertSame( $loaded, $cached );
+	}
+
+	/**
 	 * Deleting a series deletes its overrides, and deleting anything else leaves them.
 	 *
 	 * @since TBD
@@ -563,6 +593,91 @@ class Test_Date_Overrides extends Base {
 
 		wp_delete_post( $series, true );
 		$this->assertNull( get_post( $override_id ) );
+	}
+
+	/**
+	 * Deleting a series deletes its overrides in batches, and stops when a delete fails.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_for_series
+	 *
+	 * @return void
+	 */
+	public function test_delete_for_series_in_batches(): void {
+		$series = $this->series();
+		$ids    = array();
+
+		for ( $i = 0; $i <= Date_Overrides::DELETE_BATCH; $i++ ) {
+			$ids[] = $this->raw_override( $series, 'date-' . $i );
+		}
+
+		// A delete that fails stops the loop rather than finding the same overrides forever.
+		add_filter( 'pre_delete_post', '__return_false' );
+		Date_Overrides::get_instance()->delete_for_series( $series, get_post( $series ) );
+		remove_filter( 'pre_delete_post', '__return_false' );
+
+		$this->assertInstanceOf( WP_Post::class, get_post( $ids[0] ) );
+
+		Date_Overrides::get_instance()->delete_for_series( $series, get_post( $series ) );
+
+		$this->assertSame( array(), array_filter( array_map( 'get_post', $ids ) ), 'Every batch is deleted.' );
+	}
+
+	/**
+	 * A date is looked up by its series and slug, the first created wins, and a date without one is remembered.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find
+	 * @covers ::lookup
+	 *
+	 * @return void
+	 */
+	public function test_lookup(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$key      = strtolower( self::SECOND );
+
+		$this->assertSame( 0, Utility::invoke_hidden_method( $instance, 'lookup', array( $series, $key ) ) );
+
+		$first = $this->raw_override( $series, $key );
+		$this->raw_override( $series, $key );
+		$this->raw_override( $this->series(), $key );
+
+		$this->assertSame(
+			$first,
+			Utility::invoke_hidden_method( $instance, 'lookup', array( $series, $key ) ),
+			"The first created wins, and another series' override is left out."
+		);
+
+		$this->assertNull( $instance->find( $series, self::THIRD ) );
+		$this->assertSame(
+			0,
+			wp_cache_get( $series, Date_Overrides::CACHE_GROUP )[ strtolower( self::THIRD ) ],
+			'A date without an override is remembered.'
+		);
+	}
+
+	/**
+	 * Insert an override directly, without `save()`'s check that the event has the date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series The series post ID.
+	 * @param string $slug   The override's slug.
+	 *
+	 * @return int The override's post ID.
+	 */
+	private function raw_override( int $series, string $slug ): int {
+		return (int) wp_insert_post(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => Date_Overrides::STATUS,
+				'post_parent' => $series,
+				'post_name'   => $slug,
+			)
+		);
 	}
 
 	/**
