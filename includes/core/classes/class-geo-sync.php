@@ -392,7 +392,15 @@ final class Geo_Sync {
 	 *                                        skipped or already current.
 	 */
 	public function maybe_refresh( int $event_id ): ?array {
-		$has_passed = ( new Event( $event_id ) )->has_event_past();
+		$event      = new Event( $event_id );
+		$has_passed = $event->has_event_past();
+
+		// has_event_past() reads only a series' first date, so a series with dates
+		// still to come counts as upcoming and its venue's location keeps following.
+		if ( $has_passed ) {
+			$primary    = $event->occurrences()->primary();
+			$has_passed = null === $primary || $primary->end->getTimestamp() < time();
+		}
 
 		// A location stored on a past event records where it happened.
 		if (

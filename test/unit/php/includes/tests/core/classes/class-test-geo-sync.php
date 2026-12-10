@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -514,6 +515,51 @@ class Test_Geo_Sync extends Base {
 		$this->assertNull( Geo_Sync::get_instance()->maybe_refresh( $event->ID ) );
 		$this->assertSame( 'Old Hall', get_post_meta( $event->ID, 'geo_address', true ) );
 		$this->assertSame( '', get_post_meta( $event->ID, 'geo_latitude', true ) );
+	}
+
+	/**
+	 * `maybe_refresh()` keeps a series with dates still to come in step with
+	 * its venue, even though its first date has passed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_follows_the_venue_for_a_running_series(): void {
+		$venue = $this->create_linked_venue(
+			'test-series-venue',
+			array(
+				'latitude'  => '40.7128',
+				'longitude' => '-74.006',
+				'address'   => '123 Main St, New York, NY',
+			)
+		);
+		$event = $this->create_event( '2020-01-06 10:00:00', '2020-01-06 12:00:00', $venue['term_slug'] );
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta(
+			$event->ID,
+			Rules::META_KEY,
+			array(
+				'starts_on' => '2020-01-06',
+				'rrule'     => 'FREQ=WEEKLY',
+				'times'     => array( '10:00' ),
+				'timezone'  => 'America/New_York',
+				'duration'  => 120,
+			)
+		);
+
+		Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+		update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );
+		Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+
+		$this->assertSame(
+			'51.5074',
+			get_post_meta( $event->ID, 'geo_latitude', true ),
+			'Failed to assert a running series follows its venue.'
+		);
 	}
 
 	/**
