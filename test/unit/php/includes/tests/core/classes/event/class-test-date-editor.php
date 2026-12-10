@@ -1,0 +1,735 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Date_Editor.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Editor;
+use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Event;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP_Admin_Bar;
+use WP_REST_Request;
+use WP_REST_Response;
+use WPDieException;
+
+/**
+ * Class Test_Date_Editor.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Date_Editor
+ */
+class Test_Date_Editor extends Base {
+
+	/**
+	 * The series' first date.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const FIRST = '20990105T190000';
+
+	/**
+	 * Where the last redirect went.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	protected string $redirect = '';
+
+	/**
+	 * Start each test without a date shown, and catch redirects.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ) );
+	}
+
+	/**
+	 * Leave no date shown for later tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Note where a redirect goes, and stop it from sending headers.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $location The redirect's target.
+	 *
+	 * @return false So no header is sent.
+	 */
+	public function capture_redirect( string $location ): bool {
+		$this->redirect = $location;
+
+		return false;
+	}
+
+	/**
+	 * A published event titled "Weekly Huddle", repeating every Monday at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $author     The event's author.
+	 * @param bool $is_all_day Whether its dates last all day.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series( int $author = 0, bool $is_all_day = false ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_status'  => 'draft',
+				'post_title'   => 'Weekly Huddle',
+				'post_content' => 'Series content.',
+				'post_excerpt' => 'Series excerpt.',
+				'post_author'  => $author,
+			)
+		);
+		$rule    = array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+			'timezone'  => 'UTC',
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$is_all_day
+					? array_merge(
+						$rule,
+						array(
+							'is_all_day' => true,
+							'duration'   => 1440,
+						)
+					)
+					: array_merge(
+						$rule,
+						array(
+							'times'    => array( '19:00' ),
+							'duration' => 60,
+						)
+					),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A date's override.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series        The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return int The override's post ID.
+	 */
+	protected function override( int $series, string $recurrence_id = self::FIRST ): int {
+		$override_id = Date_Overrides::get_instance()->save( $series, $recurrence_id );
+
+		$this->assertIsInt( $override_id );
+
+		return $override_id;
+	}
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Date_Editor::get_instance();
+		$type     = Date_Overrides::POST_TYPE;
+		$hooks    = array(
+			array( 'action', 'admin_post_' . Date_Editor::ACTION, 10, array( $instance, 'open' ) ),
+			array( 'action', 'admin_bar_menu', 81, array( $instance, 'admin_bar' ) ),
+			array( 'filter', 'map_meta_cap', 10, array( $instance, 'map_meta_cap' ) ),
+			array( 'action', 'rest_api_init', 10, array( $instance, 'register_rest_field' ) ),
+			array( 'filter', "rest_prepare_{$type}", 10, array( $instance, 'prefill' ) ),
+			array( 'filter', "rest_{$type}_trashable", 10, '__return_false' ),
+			array( 'filter', "rest_pre_insert_{$type}", 10, array( $instance, 'keep_changes' ) ),
+			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_thumbnail_change' ) ),
+		);
+
+		$this->assert_hooks(
+			array_map(
+				static fn( array $hook ): array => array(
+					'type'     => $hook[0],
+					'name'     => $hook[1],
+					'priority' => $hook[2],
+					'callback' => $hook[3],
+				),
+				$hooks
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * The link names the event and the date, with a nonce for the action.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link
+	 *
+	 * @return void
+	 */
+	public function test_link(): void {
+		$link = Date_Editor::link( 12, self::FIRST );
+
+		wp_parse_str( (string) wp_parse_url( $link, PHP_URL_QUERY ), $args );
+
+		$this->assertStringStartsWith( admin_url( 'admin-post.php' ), $link );
+		$this->assertSame( Date_Editor::ACTION, $args['action'] );
+		$this->assertSame( '12', $args['post'] );
+		$this->assertSame( self::FIRST, $args['date'] );
+		$this->assertSame( 1, wp_verify_nonce( $args['_wpnonce'], Date_Editor::ACTION ) );
+	}
+
+	/**
+	 * Opening a date creates its override once and goes to its editor.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::open
+	 *
+	 * @return void
+	 */
+	public function test_open(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series = $this->series();
+
+		$this->set_url_params(
+			array(
+				'post'     => (string) $series,
+				'date'     => self::FIRST,
+				'_wpnonce' => wp_create_nonce( Date_Editor::ACTION ),
+			)
+		);
+
+		Date_Editor::get_instance()->open();
+
+		$override = Date_Overrides::get_instance()->find( $series, self::FIRST );
+
+		$this->assertNotNull( $override );
+		$this->assertSame( get_edit_post_link( $override->ID, 'raw' ), $this->redirect );
+
+		Date_Editor::get_instance()->open();
+
+		$this->assertSame(
+			get_edit_post_link( $override->ID, 'raw' ),
+			$this->redirect,
+			'The same override opens again.'
+		);
+	}
+
+	/**
+	 * Opening a date needs a valid nonce.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::open
+	 *
+	 * @return void
+	 */
+	public function test_open_needs_a_nonce(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series = $this->series();
+
+		$this->set_url_params(
+			array(
+				'post'     => (string) $series,
+				'date'     => self::FIRST,
+				'_wpnonce' => 'nope',
+			)
+		);
+
+		$this->expectException( WPDieException::class );
+
+		Date_Editor::get_instance()->open();
+	}
+
+	/**
+	 * Opening a date needs the right to edit the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::open
+	 *
+	 * @return void
+	 */
+	public function test_open_needs_the_right_to_edit_the_event(): void {
+		$series = $this->series();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->set_url_params(
+			array(
+				'post'     => (string) $series,
+				'date'     => self::FIRST,
+				'_wpnonce' => wp_create_nonce( Date_Editor::ACTION ),
+			)
+		);
+
+		try {
+			Date_Editor::get_instance()->open();
+			$this->fail( 'A subscriber cannot open a date.' );
+		} catch ( WPDieException $exception ) {
+			$this->assertNull( Date_Overrides::get_instance()->find( $series, self::FIRST ) );
+		}
+	}
+
+	/**
+	 * Opening a date the event doesn't have stops with the reason.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::open
+	 *
+	 * @return void
+	 */
+	public function test_open_a_date_the_event_lacks(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series = $this->series();
+
+		$this->set_url_params(
+			array(
+				'post'     => (string) $series,
+				'date'     => '20990106T190000',
+				'_wpnonce' => wp_create_nonce( Date_Editor::ACTION ),
+			)
+		);
+
+		$this->expectException( WPDieException::class );
+		$this->expectExceptionMessage( 'The event has no such date.' );
+
+		Date_Editor::get_instance()->open();
+	}
+
+	/**
+	 * The admin bar links to the date's editor on a date's page, for someone who can edit the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::admin_bar
+	 *
+	 * @return void
+	 */
+	public function test_admin_bar(): void {
+		require_once ABSPATH . WPINC . '/class-wp-admin-bar.php';
+
+		$series = $this->series();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->go_to( get_permalink( $series ) );
+		Date_Pages::get_instance()->resolve();
+
+		$admin_bar = new WP_Admin_Bar();
+		Date_Editor::get_instance()->admin_bar( $admin_bar );
+
+		$this->assertNull( $admin_bar->get_node( 'gatherpress-edit-date' ), 'Not on the plain URL.' );
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, self::FIRST, get_permalink( $series ) ) );
+		Date_Pages::get_instance()->resolve();
+
+		Date_Editor::get_instance()->admin_bar( $admin_bar );
+
+		$node = $admin_bar->get_node( 'gatherpress-edit-date' );
+
+		$this->assertNotNull( $node );
+		$this->assertSame( 'Edit this date', $node->title );
+		$this->assertSame( Date_Editor::link( $series, self::FIRST ), $node->href );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$admin_bar = new WP_Admin_Bar();
+		Date_Editor::get_instance()->admin_bar( $admin_bar );
+
+		$this->assertNull(
+			$admin_bar->get_node( 'gatherpress-edit-date' ),
+			'Not for someone who cannot edit the event.'
+		);
+
+		$this->go_to( home_url( '/' ) );
+
+		$admin_bar = new WP_Admin_Bar();
+		Date_Editor::get_instance()->admin_bar( $admin_bar );
+
+		$this->assertNull( $admin_bar->get_node( 'gatherpress-edit-date' ), 'Not off an event.' );
+	}
+
+	/**
+	 * Whoever can edit an event can edit, view and remove its dates' overrides.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::map_meta_cap
+	 *
+	 * @return void
+	 */
+	public function test_map_meta_cap(): void {
+		$author      = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$other       = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$series      = $this->series( $author );
+		$override_id = $this->override( $series );
+
+		$this->assertTrue( user_can( $author, 'edit_post', $override_id ) );
+		$this->assertTrue( user_can( $author, 'delete_post', $override_id ) );
+		$this->assertTrue( user_can( $author, 'read_post', $override_id ) );
+		$this->assertFalse( user_can( $other, 'edit_post', $override_id ), 'Another author cannot edit the event.' );
+		$this->assertFalse( user_can( $other, 'delete_post', $override_id ) );
+
+		$instance = Date_Editor::get_instance();
+
+		$this->assertSame(
+			array( 'edit_posts' ),
+			$instance->map_meta_cap( array( 'edit_posts' ), 'edit_posts', $author, array() ),
+			'A capability that is not about one post is left alone.'
+		);
+		$this->assertSame(
+			array( 'custom' ),
+			$instance->map_meta_cap( array( 'custom' ), 'edit_post', $author, array( $series ) ),
+			'The event itself is left alone.'
+		);
+
+		$orphan = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
+
+		$this->assertSame(
+			array( 'custom' ),
+			$instance->map_meta_cap( array( 'custom' ), 'edit_post', $author, array( $orphan ) ),
+			'An override without an event is left alone.'
+		);
+	}
+
+	/**
+	 * The REST field is registered on overrides for the edit context.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_rest_field
+	 *
+	 * @return void
+	 */
+	public function test_register_rest_field(): void {
+		global $wp_rest_additional_fields;
+
+		Date_Editor::get_instance()->register_rest_field();
+
+		$field = $wp_rest_additional_fields[ Date_Overrides::POST_TYPE ][ Date_Editor::REST_FIELD ] ?? null;
+
+		$this->assertIsArray( $field );
+		$this->assertSame( array( Date_Editor::get_instance(), 'describe' ), $field['get_callback'] );
+		$this->assertSame( array( 'edit' ), $field['schema']['context'] );
+		$this->assertTrue( $field['schema']['readonly'] );
+	}
+
+	/**
+	 * An override describes its date and event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_describe(): void {
+		update_option( 'date_format', 'Y-m-d' );
+		update_option( 'time_format', 'H:i' );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$described   = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
+
+		$this->assertSame(
+			array(
+				'id'            => $series,
+				'title'         => 'Weekly Huddle',
+				'edit_link'     => (string) get_edit_post_link( $series, 'raw' ),
+				'recurrence_id' => self::FIRST,
+				'date'          => '2099-01-05 19:00',
+				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+			),
+			$described
+		);
+
+		$all_day = $this->series( 0, true );
+		$day_id  = $this->override( $all_day, '20990105' );
+
+		$this->assertSame(
+			'2099-01-05',
+			Date_Editor::get_instance()->describe( array( 'id' => $day_id ) )['date'],
+			'An all-day date shows without a time.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'        => $override_id,
+				'post_name' => '20990106t190000',
+			)
+		);
+		$this->assertNull(
+			Date_Editor::get_instance()->describe( array( 'id' => $override_id ) ),
+			'Null when the event no longer has the date.'
+		);
+		$this->assertNull( Date_Editor::get_instance()->describe( array() ), 'Null without an override.' );
+
+		$orphan = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
+
+		$this->assertNull(
+			Date_Editor::get_instance()->describe( array( 'id' => $orphan ) ),
+			'Null for an override without an event.'
+		);
+	}
+
+	/**
+	 * The editor starts from the date's own values, and the event's where it has none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prefill
+	 *
+	 * @return void
+	 */
+	public function test_prefill(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$instance    = Date_Editor::get_instance();
+		$request     = new WP_REST_Request( 'GET', '/wp/v2/' . Date_Overrides::POST_TYPE );
+		$data        = array(
+			'status'         => 'inherit',
+			'title'          => array( 'raw' => '' ),
+			'content'        => array( 'raw' => '' ),
+			'excerpt'        => array( 'raw' => 'Own excerpt.' ),
+			'featured_media' => 0,
+		);
+
+		update_post_meta( $series, Date_Editor::THUMBNAIL_KEY, 42 );
+
+		$request->set_param( 'context', 'view' );
+		$this->assertSame(
+			$data,
+			$instance->prefill( new WP_REST_Response( $data ), get_post( $override_id ), $request )->get_data(),
+			'The view context is left alone.'
+		);
+
+		$request->set_param( 'context', 'edit' );
+		$this->assertSame(
+			array(
+				'status'         => 'publish',
+				'title'          => array( 'raw' => 'Weekly Huddle' ),
+				'content'        => array( 'raw' => 'Series content.' ),
+				'excerpt'        => array( 'raw' => 'Own excerpt.' ),
+				'featured_media' => 42,
+			),
+			$instance->prefill( new WP_REST_Response( $data ), get_post( $override_id ), $request )->get_data()
+		);
+
+		$own = array_merge( $data, array( 'featured_media' => 7 ) );
+
+		$kept = $instance->prefill( new WP_REST_Response( $own ), get_post( $override_id ), $request )->get_data();
+
+		$this->assertSame( 7, $kept['featured_media'], "The date's own image is kept." );
+
+		$orphan = get_post( $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) ) );
+
+		$this->assertSame(
+			$data,
+			$instance->prefill( new WP_REST_Response( $data ), $orphan, $request )->get_data(),
+			'An override without an event is left alone.'
+		);
+	}
+
+	/**
+	 * Saving from the editor keeps only what differs from the event, and keeps the override with its date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 *
+	 * @return void
+	 */
+	public function test_keep_changes(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$prepared    = (object) array(
+			'ID'           => $override_id,
+			'post_title'   => 'Weekly Huddle',
+			'post_content' => 'Guest speaker.',
+			'post_status'  => 'publish',
+			'post_parent'  => 0,
+			'post_name'    => 'other',
+		);
+
+		$this->assertEquals(
+			(object) array(
+				'ID'           => $override_id,
+				'post_title'   => '',
+				'post_content' => 'Guest speaker.',
+			),
+			Date_Editor::get_instance()->keep_changes( $prepared )
+		);
+
+		$orphan   = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
+		$prepared = (object) array(
+			'ID'         => $orphan,
+			'post_title' => 'Weekly Huddle',
+		);
+
+		$this->assertEquals(
+			$prepared,
+			Date_Editor::get_instance()->keep_changes( clone $prepared ),
+			'An override without an event keeps what was sent.'
+		);
+	}
+
+	/**
+	 * A featured image is kept only when it differs from the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_thumbnail_change
+	 *
+	 * @return void
+	 */
+	public function test_keep_thumbnail_change(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$instance    = Date_Editor::get_instance();
+
+		update_post_meta( $series, Date_Editor::THUMBNAIL_KEY, 42 );
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, 42 );
+		$instance->keep_thumbnail_change( get_post( $override_id ) );
+
+		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
+
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, 7 );
+		$instance->keep_thumbnail_change( get_post( $override_id ) );
+
+		$this->assertSame( '7', get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, true ) );
+
+		delete_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY );
+		$instance->keep_thumbnail_change( get_post( $override_id ) );
+
+		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
+	}
+
+	/**
+	 * An override's event is its parent; anything else has none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::series_of
+	 *
+	 * @return void
+	 */
+	public function test_series_of(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$orphan      = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
+		$instance    = Date_Editor::get_instance();
+
+		$this->assertSame(
+			$series,
+			Utility::invoke_hidden_method( $instance, 'series_of', array( get_post( $override_id ) ) )->ID
+		);
+		$this->assertNull( Utility::invoke_hidden_method( $instance, 'series_of', array( get_post( $series ) ) ) );
+		$this->assertNull(
+			Utility::invoke_hidden_method( $instance, 'series_of', array( get_post( $orphan ) ) ),
+			'Not the global post, for an override without an event.'
+		);
+		$this->assertNull( Utility::invoke_hidden_method( $instance, 'series_of', array( null ) ) );
+	}
+
+	/**
+	 * Through the REST API, an organizer edits a date and the date keeps only what changed.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_edit_through_rest(): void {
+		$author      = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$series      = $this->series( $author );
+		$override_id = $this->override( $series );
+		$route       = '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id;
+
+		wp_set_current_user( $author );
+
+		$request = new WP_REST_Request( 'GET', $route );
+		$request->set_param( 'context', 'edit' );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Weekly Huddle', $response->get_data()['title']['raw'] );
+		$this->assertSame( self::FIRST, $response->get_data()[ Date_Editor::REST_FIELD ]['recurrence_id'] );
+
+		$request = new WP_REST_Request( 'POST', $route );
+		$request->set_body_params(
+			array(
+				'title'   => 'Weekly Huddle',
+				'content' => 'Guest speaker.',
+				'status'  => 'draft',
+				'slug'    => 'other',
+			)
+		);
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '', get_post( $override_id )->post_title );
+		$this->assertSame( 'Guest speaker.', get_post( $override_id )->post_content );
+		$this->assertSame( Date_Overrides::STATUS, get_post( $override_id )->post_status );
+		$this->assertSame( strtolower( self::FIRST ), get_post( $override_id )->post_name );
+
+		$response = rest_do_request( new WP_REST_Request( 'DELETE', $route ) );
+
+		$this->assertSame( 501, $response->get_status(), 'An override is removed, never trashed.' );
+
+		$response = rest_do_request( new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE ) );
+
+		$this->assertSame( 403, $response->get_status(), 'An override is not created through the REST API.' );
+
+		$request = new WP_REST_Request( 'DELETE', $route );
+		$request->set_param( 'force', true );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertNull( Date_Overrides::get_instance()->find( $series, self::FIRST ) );
+	}
+}

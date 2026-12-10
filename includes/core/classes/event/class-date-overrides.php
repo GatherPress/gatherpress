@@ -135,7 +135,8 @@ final class Date_Overrides {
 	/**
 	 * Register the override post type.
 	 *
-	 * Not public and not listed anywhere: an override is only read through its series.
+	 * Not public and not listed anywhere: an override is only read through its
+	 * series, and edited from the date's page.
 	 *
 	 * @since TBD
 	 *
@@ -150,6 +151,13 @@ final class Date_Overrides {
 					'singular_name' => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
 				),
 				'public'       => false,
+				// Edited in the block editor, opened from the date's page rather than from a menu.
+				'show_ui'      => true,
+				'show_in_menu' => false,
+				'show_in_rest' => true,
+				'map_meta_cap' => true,
+				// Only created for a date its event has, by Date_Editor::open().
+				'capabilities' => array( 'create_posts' => 'do_not_allow' ),
 				// Hierarchical so a slug only has to be unique among its series' overrides.
 				'hierarchical' => true,
 				'rewrite'      => false,

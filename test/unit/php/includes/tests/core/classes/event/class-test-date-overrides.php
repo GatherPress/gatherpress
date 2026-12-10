@@ -215,6 +215,10 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertNotNull( $post_type );
 		$this->assertFalse( $post_type->public );
+		$this->assertTrue( $post_type->show_ui, 'Edited in the block editor.' );
+		$this->assertFalse( $post_type->show_in_menu );
+		$this->assertTrue( $post_type->show_in_rest );
+		$this->assertSame( 'do_not_allow', $post_type->cap->create_posts, 'Only created for a date its event has.' );
 		$this->assertTrue( $post_type->hierarchical );
 		$this->assertTrue( $post_type->can_export );
 		$this->assertFalse(

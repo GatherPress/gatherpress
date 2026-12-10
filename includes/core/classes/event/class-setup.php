@@ -96,6 +96,7 @@ final class Setup {
 		Admin_List::get_instance();
 		Current_Occurrence::get_instance();
 		Date_Aliases::get_instance();
+		Date_Editor::get_instance();
 		Date_Overrides::get_instance();
 		Date_Pages::get_instance();
 		Repeat_Admin::get_instance();
