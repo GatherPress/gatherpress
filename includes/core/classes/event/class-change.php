@@ -13,7 +13,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
-use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Error;
@@ -262,8 +261,16 @@ final class Change {
 	 * @return void
 	 */
 	public function compare( int $post_id ): void {
-		if ( isset( $this->snapshots[ $post_id ] ) && $this->store( $post_id ) ) {
+		if ( ! isset( $this->snapshots[ $post_id ] ) ) {
+			return;
+		}
+
+		// Kept current per save, so a later save in the request that puts
+		// the values back, and so sends nothing, offers the notice again.
+		if ( $this->store( $post_id ) ) {
 			$this->changed[ $post_id ] = true;
+		} else {
+			unset( $this->changed[ $post_id ] );
 		}
 	}
 
@@ -660,12 +667,16 @@ final class Change {
 	 * @return bool True when a date of the event is still to come.
 	 */
 	private function has_date_to_come( int $post_id ): bool {
-		if ( ! Occurrence_Link::get_instance()->applies_to( $post_id ) ) {
-			return ! ( new Event( $post_id ) )->has_event_started();
+		$event = new Event( $post_id );
+
+		// By the valid rules, the ones that make dates: rows that aren't rules
+		// leave the event a one-off.
+		if ( ! $event->rules()->all() ) {
+			return ! $event->has_event_started();
 		}
 
 		// The first date that hasn't ended, or the last date once all have.
-		$next = ( new Event( $post_id ) )->occurrences()->primary();
+		$next = $event->occurrences()->primary();
 
 		return null !== $next && $next->end->getTimestamp() > time();
 	}

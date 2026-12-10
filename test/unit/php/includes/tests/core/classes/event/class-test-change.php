@@ -13,6 +13,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Email;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
@@ -1383,6 +1384,13 @@ class Test_Change extends Base {
 		// A later request, after the automatic send failed, offers it again.
 		$this->new_request();
 		$this->assertTrue( Change::get_instance()->describe( $post_id )['show_notice'] );
+
+		// A save there that changes nothing sends nothing, so it offers it too.
+		$this->editor_save( $post_id, 0 );
+		$this->assertTrue(
+			Change::get_instance()->describe( $post_id )['show_notice'],
+			'Failed to assert a save that changes nothing keeps the notice.'
+		);
 		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
 
 		Change::get_instance()->finish();
@@ -1390,6 +1398,68 @@ class Test_Change extends Base {
 			array(),
 			Utility::get_hidden_property( Change::get_instance(), 'changed' ),
 			'Failed to assert finish forgets the saves of the request.'
+		);
+	}
+
+	/**
+	 * A second save in the request that puts the values back offers the notice again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_save_that_puts_values_back_forgets_the_change(): void {
+		$post_id = $this->create_event();
+
+		( new Rsvp( $post_id ) )->save( 'yes@example.test', 'attending' );
+
+		// An earlier change whose automatic send failed is still stored.
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+		Change::get_instance()->finish();
+		$this->new_request();
+
+		$this->editor_save( $post_id, DAY_IN_SECONDS );
+		$this->assertArrayHasKey( $post_id, Utility::get_hidden_property( Change::get_instance(), 'changed' ) );
+
+		$this->editor_save( $post_id, -DAY_IN_SECONDS );
+		$this->assertArrayNotHasKey(
+			$post_id,
+			Utility::get_hidden_property( Change::get_instance(), 'changed' ),
+			'Failed to assert putting the values back forgets the save.'
+		);
+
+		add_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		$show_notice = Change::get_instance()->describe( $post_id )['show_notice'];
+		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+
+		$this->assertTrue( $show_notice );
+	}
+
+	/**
+	 * An event whose rule rows aren't valid rules is a one-off, eligible until it starts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_date_to_come
+	 *
+	 * @return void
+	 */
+	public function test_invalid_rules_leave_the_event_a_one_off(): void {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->create_event( 'publish', -HOUR_IN_SECONDS );
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta( $post_id, Rules::META_KEY, array( 'rrule' => 'NOT A RULE' ) );
+		remove_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+
+		$this->assertNotEmpty( get_post_meta( $post_id, Rules::META_KEY, false ) );
+		$this->assertFalse(
+			Utility::invoke_hidden_method( Change::get_instance(), 'has_date_to_come', array( $post_id ) ),
+			'Failed to assert a started event with invalid rules has no date to come.'
 		);
 	}
 

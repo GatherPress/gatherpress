@@ -14,8 +14,8 @@ import { CHANGE_NOTICE_ID, getChangeNoticeText } from '../helpers/event-change';
 /**
  * Email Notification Manager Component.
  *
- * After a save of a published event that has not started, offers to tell
- * the attendees when the save changed the date, the time, the time zone,
+ * After a save of a published event with a date still to come, offers to
+ * tell the attendees when the save changed the date, the time, the time zone,
  * the venue, or the status. The server detects the change and sends it in
  * the save response as `gatherpress_logistics_change`. After any other save, no
  * notice shows; the event settings panel can still send a message.
