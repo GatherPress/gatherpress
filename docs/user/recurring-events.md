@@ -1,6 +1,6 @@
 # Recurring events
 
-A recurring event is one event with many dates, such as a meetup every other Thursday or a class every Monday and Wednesday. You write it once, and GatherPress lists, shows and takes RSVPs for each of its dates.
+A recurring event is one event with many dates, such as a user group that meets every other Thursday or a class every Monday and Wednesday. You write it once, and GatherPress lists, shows and takes RSVPs for each of its dates.
 
 ## Make an event recurring
 
