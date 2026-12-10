@@ -302,6 +302,15 @@ final class Rest_Api {
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'send' ),
 					),
+					'change'        => array(
+						'required'          => false,
+						'type'              => 'boolean',
+						'sanitize_callback' => 'rest_sanitize_boolean',
+					),
+					'change_token'  => array(
+						'required' => false,
+						'type'     => 'string',
+					),
 					'recurrence_id' => self::email_recurrence_id_arg(),
 				),
 			),
@@ -792,17 +801,36 @@ final class Rest_Api {
 	 * It checks the user's capability to edit posts before initiating the email sending process.
 	 * If the user doesn't have the required capability, the method returns a response with 'success' set to false.
 	 *
+	 * With `change`, the message is about the change the last save detected.
+	 * `Event\Change::send()` decides who gets it and refuses when there is no
+	 * such change, so the request cannot skip the opt-in on its own.
+	 *
 	 * @since 0.34.0
-	 * @since TBD    Sends to one date of a repeating event, which RSVP recipients need.
+	 * @since TBD    Accepts `change`, and sends to one date of a repeating event, which RSVP recipients need.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return WP_REST_Response|WP_Error The response indicating the success of the email scheduling process, or an
-	 *                                   error for RSVP recipients of a repeating event without a date.
+	 *                                   error for a change message with no change to send, or for RSVP recipients
+	 *                                   of a repeating event without a date.
 	 */
 	public function email( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$params  = $request->get_params();
+		$params = $request->get_params();
+
+		// The server picks a change message's recipients, every date's included, so it needs no date.
+		if ( ! empty( $params['change'] ) ) {
+			$result = Change::get_instance()->send(
+				intval( $params['post_id'] ),
+				! empty( $params['send']['not_attending'] ),
+				$params['message'] ?? '',
+				$params['subject'] ?? '',
+				isset( $params['change_token'] ) ? (string) $params['change_token'] : null
+			);
+
+			return is_wp_error( $result ) ? $result : new WP_REST_Response( array( 'success' => $result ) );
+		}
+
 		$send    = (array) $params['send'];
 		$to_rsvp = array() !== array_filter(
 			array_intersect_key( $send, array_flip( array( 'attending', 'waiting_list', 'not_attending' ) ) )
