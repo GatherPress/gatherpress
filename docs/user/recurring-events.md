@@ -47,6 +47,7 @@ Each date takes its own RSVPs, so someone can attend one date and not another.
 
 * **Reminders** go out before each date, to that date's attendees.
 * **Emails to attendees** are about one date. In the email dialog, choose the date under **Date**. A message to All Members needs no date.
+* **Changes to the event**, such as a new time or venue, prompt a notice offering to tell attendees. That message goes to the people with an RSVP to any date still to come, each once.
 
 See [Emails](./emails.md).
 

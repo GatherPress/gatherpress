@@ -14,6 +14,16 @@ It covers different needs:
         * Non-attendees (people who RSVPed “no”)
         * Waiting list (when an event has a limit)
     * For a recurring event, choose the date the message is about under **Date**. Only that date's attendees, non-attendees or waiting list get it. All Members needs no date.
+* Changes to an event
+    * When you save a change to the date, the time, the time zone, the venue, or the status (Canceled, Postponed, Rescheduled, Moved online) of a published event that has not started, or a recurring event with a date still to come, the editor shows a notice, for example "The venue changed. Tell 12 attendees?".
+    * **Compose Message** opens the email with the old and the new value already written in. You can change the text before you send it.
+    * The message goes to people who are attending or on the waiting list, even if they turned event updates off, because it is about their own RSVP.
+    * On a recurring event, it goes to the people with an RSVP to any of its dates still to come, and each person gets it once.
+    * If the event changes again while the message is open, sending it asks you to reload, so the message covers the newest change.
+    * For a change to the date, the time, or the time zone, you can also send it to people who are not attending. Only those who get event updates receive it.
+    * If you save more changes before you send the message, one message covers all of them, from the values attendees last heard about. The notice shows after each save until you send the message, or until you put the old values back.
+    * The notice does not show when nothing on this list changed. You can still send a message at any time from the event settings panel.
+    * When you change the start of a published event, the event settings panel offers to set the status to Rescheduled before you save.
 * Site-wide messages to users
     * From **Events → Email** an administrator can message users without tying it to an event. The message can go to:
         * All users
