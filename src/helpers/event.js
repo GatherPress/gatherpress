@@ -16,6 +16,7 @@ import { createMomentWithTimezone, getTimezone } from './datetime';
 import { getPostTypeLabel } from './editor';
 import { getVenueTaxonomy, getVenuePostType, getOnlineEventTermId } from './venue';
 import { findPublishedPostBySupport } from './post';
+import { REPEAT_FIELD } from './repeat';
 
 /**
  * Opacity value for disabled form fields and elements.
@@ -400,11 +401,22 @@ export function hasValidEventId( selectFuncOrPostId = null, maybePostId = null, 
  * Check if the event has already passed.
  *
  * This function compares the current time with the end time of the event
- * to determine if the event has already taken place.
+ * to determine if the event has already taken place. A recurring event
+ * keeps its first date's end once that date passes, so it has passed only
+ * once its saved schedule has no dates to come.
+ *
+ * @since 0.27.0
+ * @since TBD A recurring event has passed only once its schedule has ended.
  *
  * @return {boolean} True if the event has passed; false otherwise.
  */
 export function hasEventPast() {
+	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
+
+	if ( repeat?.pattern && ! repeat.ended ) {
+		return false;
+	}
+
 	const timezone = getTimezone();
 	const dateTimeEnd = createMomentWithTimezone(
 		select( 'gatherpress/datetime' )?.getDateTimeEnd?.() ?? '',
