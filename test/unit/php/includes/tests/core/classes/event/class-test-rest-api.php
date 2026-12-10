@@ -356,6 +356,9 @@ class Test_Rest_Api extends Base {
 	 *
 	 * @covers ::get_event_routes
 	 * @covers ::email_route
+	 * @covers ::email_recurrence_id_arg
+	 * @covers ::email_dates_route
+	 * @covers ::email_route
 	 * @covers ::rsvp_route
 	 *
 	 * @return void
@@ -394,6 +397,8 @@ class Test_Rest_Api extends Base {
 			$routes[4]['args']['methods'],
 			'Failed to assert methods is GET.'
 		);
+		$this->assertSame( 'email-dates', $routes[6]['route'], 'Failed to assert route is email-dates.' );
+		$this->assertSame( WP_REST_Server::READABLE, $routes[6]['args']['methods'] );
 	}
 
 	/**

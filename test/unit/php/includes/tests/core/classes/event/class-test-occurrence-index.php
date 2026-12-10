@@ -214,13 +214,13 @@ class Test_Occurrence_Index extends Base {
 		$hooks    = array(
 			array(
 				'type'     => 'action',
-				'name'     => 'init',
-				'priority' => 11,
+				'name'     => 'wp_loaded',
+				'priority' => 10,
 				'callback' => array( $instance, 'maybe_install' ),
 			),
 			array(
 				'type'     => 'action',
-				'name'     => 'init',
+				'name'     => 'wp_loaded',
 				'priority' => 11,
 				'callback' => array( $instance, 'schedule_extend' ),
 			),
@@ -385,23 +385,16 @@ class Test_Occurrence_Index extends Base {
 			return $occurrences;
 		};
 
-		$index->maybe_install();
-
-		$this->assertFalse( $index->is_ready(), 'The request only copies.' );
-		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'The build starts at the first series.' );
-		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Cron expands the series.' );
-		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'The lock is released between batches.' );
-		$this->assertCount( 1, $this->rows( $running ), 'A series has only its saved date until cron runs.' );
-		$this->assertCount( 1, $this->rows( $timed ), 'An event without rules is copied in the request.' );
-
+		// The first batch runs in the request, so a site with few series doesn't wait on WP-Cron.
 		add_filter( 'gatherpress_event_occurrences', $watch );
-		$index->build_batch();
+		$index->maybe_install();
 		remove_filter( 'gatherpress_event_occurrences', $watch );
 
 		$this->assertNotEmpty( $ready_while_expanding );
 		$this->assertNotContains( true, $ready_while_expanding, 'Not ready until every series is expanded.' );
 
-		$this->assertTrue( $index->is_ready() );
+		$this->assertTrue( $index->is_ready(), 'Ready in the request.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Nothing left for cron.' );
 		$this->assertSame(
 			array(
 				'post_id'            => (string) $timed,
@@ -677,6 +670,8 @@ class Test_Occurrence_Index extends Base {
 			wp_next_scheduled( Occurrence_Index::CRON_ACTION, array( $last ) ),
 			'A full daily batch schedules the next, after its last event.'
 		);
+		$this->assertSame( $last, get_option( Occurrence_Index::EXTEND_OPTION )['after'], 'Noting where it starts.' );
+		$this->assertEqualsWithDelta( time(), get_option( Occurrence_Index::EXTEND_OPTION )['since'], 5, 'And when.' );
 
 		$index->delete( end( $post_ids ) );
 		$index->extend( $last );
@@ -686,12 +681,12 @@ class Test_Occurrence_Index extends Base {
 			$this->keys( end( $post_ids ) ),
 			'The next batch starts after it.'
 		);
+		$this->assertSame( array(), get_option( Occurrence_Index::EXTEND_OPTION ), 'The last batch leaves no note.' );
 		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION, array( $last ) );
 
+		// The request runs the first batch, and a full one leaves the rest to cron.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		$index->maybe_install();
-		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
-		$index->build_batch();
 
 		$this->assertSame(
 			(string) $last,
@@ -705,10 +700,20 @@ class Test_Occurrence_Index extends Base {
 
 		$this->assertTrue( $index->is_ready(), 'The last batch publishes the index.' );
 		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ) );
+
+		// Exactly a batch of series is ready in the request, with no empty batch left to cron.
+		$index->delete( end( $post_ids ) );
+		wp_delete_post( end( $post_ids ), true );
+		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->maybe_install();
+
+		$this->assertTrue( $index->is_ready(), 'A full last batch.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ) );
 	}
 
 	/**
-	 * A build whose next batch was lost is scheduled again, unless a batch is scheduled or running.
+	 * A build's next batch runs on a page view when it was lost or WP-Cron hasn't run it, unless one is running.
 	 *
 	 * @since TBD
 	 *
@@ -730,23 +735,167 @@ class Test_Occurrence_Index extends Base {
 		add_option( Occurrence_Index::LOCK_OPTION, (string) time(), '', false );
 		$index->maybe_install();
 
-		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Not while a batch holds the lock.' );
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'Not while one holds the lock.' );
 
 		$index->build_batch();
 
 		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'A batch waits for the lock.' );
 
-		update_option( Occurrence_Index::LOCK_OPTION, (string) ( time() - Occurrence_Index::LOCK_TIMEOUT - 1 ), false );
+		// A batch cron hasn't reached yet is left to it.
+		delete_option( Occurrence_Index::LOCK_OPTION );
+		wp_schedule_single_event( time(), Occurrence_Index::BUILD_ACTION );
 		$index->maybe_install();
-		$scheduled = wp_next_scheduled( Occurrence_Index::BUILD_ACTION );
+
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'Left to cron.' );
+
+		// One cron hasn't run, as where it never fires, runs on a page view.
+		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
+		wp_schedule_single_event( time() - Occurrence_Index::BUILD_OVERDUE - 1, Occurrence_Index::BUILD_ACTION );
 		$index->maybe_install();
 
-		$this->assertIsInt( $scheduled, 'A lost batch is scheduled again.' );
-		$this->assertSame( $scheduled, wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Once.' );
+		$this->assertTrue( $index->is_ready(), 'Overdue.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Not run again by cron.' );
 
-		$index->build_batch();
+		// A lost batch, behind a lock left by a run that stopped, runs too.
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		$stopped = time() - Occurrence_Index::LOCK_TIMEOUT - 1;
 
-		$this->assertTrue( $index->is_ready() );
+		add_option( Occurrence_Index::LOCK_OPTION, (string) $stopped, '', false );
+		$index->maybe_install();
+
+		$this->assertTrue( $index->is_ready(), 'Lost.' );
+	}
+
+	/**
+	 * The daily run, or its next batch, runs on a later page view when WP-Cron hasn't run it in an hour.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::schedule_extend
+	 * @covers ::extend
+	 * @covers ::maybe_install
+	 *
+	 * @return void
+	 */
+	public function test_resume_extend(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event( 'publish' );
+		$weekly = $this->row( array( 'starts_on' => $this->soon( -14 )->format( 'Y-m-d' ) ) );
+
+		( new Event( $series ) )->rules()->replace( array( $weekly ) );
+
+		$full    = $this->keys( $series );
+		$trimmed = function () use ( $series ): void {
+			// As if the horizon was a month when the series was indexed.
+			$this->delete_from( $series, $this->soon( 30 ) );
+		};
+		$note    = static fn( array $note ) => update_option( Occurrence_Index::EXTEND_OPTION, $note, true );
+		$noted   = static fn() => get_option( Occurrence_Index::EXTEND_OPTION );
+		$daily   = static function ( int $due ): void {
+			wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION );
+			wp_schedule_event( $due, 'daily', Occurrence_Index::CRON_ACTION );
+		};
+		$overdue = time() - Occurrence_Index::EXTEND_OVERDUE - 1;
+		$seen    = time() - Occurrence_Index::BUILD_OVERDUE - 1;
+		$args    = array( $series - 1 );
+		$batch   = array(
+			'after' => $series - 1,
+			'since' => $overdue,
+		);
+
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Index::EXTEND_OPTION );
+		$trimmed();
+
+		// A daily run less than an hour late is left to cron, and the note is made, so reads cost no query.
+		$daily( time() - Occurrence_Index::EXTEND_OVERDUE + 60 );
+		$index->schedule_extend();
+
+		$this->assertNotSame( $full, $this->keys( $series ), 'Left to cron.' );
+		$this->assertSame( array(), $noted(), 'An empty note.' );
+
+		// An hour late, the first page view only notes it, as cron spawns after it.
+		$daily( $overdue );
+		$index->schedule_extend();
+
+		$this->assertNotSame( $full, $this->keys( $series ), 'Noted, not run.' );
+		$this->assertArrayHasKey( 'seen', $noted() );
+
+		$index->schedule_extend();
+		$this->assertNotSame( $full, $this->keys( $series ), 'Still left to cron right after.' );
+
+		// A failed unschedule runs nothing, so page views don't run it every time.
+		$note( array( 'seen' => $seen ) );
+		add_filter( 'pre_clear_scheduled_hook', '__return_false' );
+		$index->schedule_extend();
+		remove_filter( 'pre_clear_scheduled_hook', '__return_false' );
+
+		$this->assertNotSame( $full, $this->keys( $series ), 'Not run when it stays scheduled.' );
+
+		// Still late a while later, it runs. Two daily events, from two first requests, become one a day out.
+		wp_schedule_event( $overdue - 60, 'daily', Occurrence_Index::CRON_ACTION );
+		$index->schedule_extend();
+
+		$scheduled = array_filter(
+			_get_cron_array(),
+			static fn( array $hooks ): bool => isset( $hooks[ Occurrence_Index::CRON_ACTION ] )
+		);
+		$event     = wp_get_scheduled_event( Occurrence_Index::CRON_ACTION );
+
+		$this->assertSame( $full, $this->keys( $series ), 'Run.' );
+		$this->assertCount( 1, $scheduled, 'One daily event.' );
+		$this->assertSame( 'daily', $event->schedule, 'Still daily.' );
+		$this->assertGreaterThan( time() + DAY_IN_SECONDS - 60, $event->timestamp, 'Not run again for a day.' );
+		$this->assertSame( array(), $noted(), 'Done.' );
+
+		// A next batch less than an hour old is left to cron, even with the daily run late.
+		$trimmed();
+		$daily( $overdue );
+		wp_schedule_single_event( time(), Occurrence_Index::CRON_ACTION, $args );
+		$note( array_merge( $batch, array( 'since' => time() ) ) );
+		$index->schedule_extend();
+
+		$this->assertNotSame( $full, $this->keys( $series ), 'The batch is left to cron.' );
+		$this->assertArrayNotHasKey( 'seen', $noted(), 'And not noted.' );
+
+		// Late, it is noted first, keeping where it starts.
+		$note( $batch );
+		$index->schedule_extend();
+
+		$this->assertNotSame( $full, $this->keys( $series ), 'The late batch is noted.' );
+		$this->assertSame( $batch, array_diff_key( $noted(), array( 'seen' => true ) ), 'Where it starts is kept.' );
+		$this->assertArrayHasKey( 'seen', $noted() );
+
+		// Then run, leaving the daily run, late as it is, to itself.
+		$note( array_merge( $batch, array( 'seen' => $seen ) ) );
+		$index->schedule_extend();
+
+		$this->assertSame( $full, $this->keys( $series ), 'The late batch is run.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::CRON_ACTION, $args ), 'And not left to cron.' );
+		$this->assertSame( $overdue, wp_next_scheduled( Occurrence_Index::CRON_ACTION ), 'The daily run unmoved.' );
+
+		// A batch whose cron event was lost runs the same way.
+		$trimmed();
+		$note( array_merge( $batch, array( 'seen' => $seen ) ) );
+		$index->schedule_extend();
+
+		$this->assertSame( $full, $this->keys( $series ), 'The lost batch.' );
+
+		// A run on an index it can't write to leaves nothing for page views to retry.
+		$note( array_merge( $batch, array( 'seen' => $seen ) ) );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->extend( $series - 1 );
+
+		$this->assertSame( array(), $noted(), 'No retry.' );
+
+		// A build starts with no run in progress.
+		$note( $batch );
+		$index->maybe_install();
+
+		$this->assertSame( array(), $noted(), 'A build clears it.' );
+
+		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION );
 	}
 
 	/**
@@ -774,6 +923,7 @@ class Test_Occurrence_Index extends Base {
 
 		$this->assertIsInt( $scheduled );
 		$this->assertSame( $scheduled, wp_next_scheduled( Occurrence_Index::CRON_ACTION ), 'Scheduled once.' );
+		$this->assertSame( array(), get_option( Occurrence_Index::EXTEND_OPTION ), 'Its note is there.' );
 
 		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION );
 	}

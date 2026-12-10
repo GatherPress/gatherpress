@@ -287,6 +287,7 @@ export const EventQueryControlsPanel = ( props ) => {
 		const hasEventOnlyVars =
 			undefined !== query.gatherpress_event_query ||
 			undefined !== query.include_unfinished ||
+			undefined !== query.gatherpress_occurrences ||
 			undefined !== query.gatherpress_date_range ||
 			undefined !== query.gatherpress_date_after ||
 			undefined !== query.gatherpress_date_before ||
@@ -310,6 +311,7 @@ export const EventQueryControlsPanel = ( props ) => {
 		if ( ! queryPostTypeSupportsEvents ) {
 			delete remainingQuery.gatherpress_event_query;
 			delete remainingQuery.include_unfinished;
+			delete remainingQuery.gatherpress_occurrences;
 			delete remainingQuery.gatherpress_date_range;
 			delete remainingQuery.gatherpress_date_after;
 			delete remainingQuery.gatherpress_date_before;

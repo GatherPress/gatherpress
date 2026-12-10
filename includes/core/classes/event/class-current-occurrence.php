@@ -357,4 +357,28 @@ final class Current_Occurrence {
 
 		return null === $occurrence ? null : self::is_all_day_key( $occurrence['recurrence_id'] );
 	}
+
+	/**
+	 * The select list of a date's fields from a table of dates, named as this class reads them.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $table The table or alias holding the date.
+	 *
+	 * @return string The columns.
+	 */
+	public static function select_columns( string $table ): string {
+		return implode(
+			', ',
+			array_map(
+				static fn( string $field ): string => sprintf(
+					'%1$s.%2$s AS %3$s%2$s',
+					$table,
+					$field,
+					self::PROPERTY_PREFIX
+				),
+				self::FIELDS
+			)
+		);
+	}
 }

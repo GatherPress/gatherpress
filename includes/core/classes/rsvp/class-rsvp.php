@@ -302,6 +302,7 @@ final class Rsvp {
 	 * - `disabled`: no meta is written.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Tells unset meta from its registered default.
 	 *
 	 * @return void
 	 */
@@ -317,8 +318,8 @@ final class Rsvp {
 			return;
 		}
 
-		// Only write if meta has never been explicitly set.
-		if ( '' !== get_post_meta( $post_id, 'gatherpress_enable_rsvp', true ) ) {
+		// Only write if meta has never been explicitly set. Its registered default hides that from get_post_meta().
+		if ( metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ) ) {
 			return;
 		}
 
@@ -721,6 +722,7 @@ final class Rsvp {
 	 * to disabled.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Tells unset meta from its registered default.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -739,14 +741,12 @@ final class Rsvp {
 			return true;
 		}
 
-		$meta = get_post_meta( $post_id, 'gatherpress_enable_rsvp', true );
-
-		// Empty meta falls back to the mode default.
-		if ( '' === $meta ) {
+		// Unset meta falls back to the mode default. Its registered default would otherwise read as enabled.
+		if ( ! metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ) ) {
 			return 'per_event_enabled' === $rsvp_mode;
 		}
 
-		return '0' !== $meta;
+		return '0' !== (string) get_post_meta( $post_id, 'gatherpress_enable_rsvp', true );
 	}
 
 	/**
@@ -754,9 +754,10 @@ final class Rsvp {
 	 *
 	 * Returns false immediately if the sitewide `enable_open_rsvp` setting is off.
 	 * When sitewide is on, consults the per-event `gatherpress_enable_open_rsvp` post meta.
-	 * An unset meta (empty string) is treated as enabled (the default).
+	 * An unset meta is treated as enabled (the default).
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Tells unset meta from its registered default.
 	 *
 	 * @return bool True if Open RSVP is enabled for this event, false otherwise.
 	 */
@@ -768,15 +769,13 @@ final class Rsvp {
 			return false;
 		}
 
-		// Per-event override; stored as integer (1 = enabled, 0 = disabled).
-		$meta = get_post_meta( $post_id, 'gatherpress_enable_open_rsvp', true );
-
-		// Not explicitly set defaults to enabled.
-		if ( '' === $meta ) {
+		// Not explicitly set defaults to enabled. Its registered default hides that from get_post_meta().
+		if ( ! metadata_exists( 'post', $post_id, 'gatherpress_enable_open_rsvp' ) ) {
 			return true;
 		}
 
-		return '0' !== (string) $meta;
+		// Per-event override; stored as integer (1 = enabled, 0 = disabled).
+		return '0' !== (string) get_post_meta( $post_id, 'gatherpress_enable_open_rsvp', true );
 	}
 
 	/**

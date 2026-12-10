@@ -16,6 +16,7 @@ use DateTimeZone;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -301,6 +302,67 @@ final class Occurrence_Link {
 	}
 
 	/**
+	 * Run a callback with a date as the one its event shows, then put back what was shown before.
+	 *
+	 * For work outside a page request that reads the event's date or link,
+	 * such as composing a queued email about one date. A date a schedule
+	 * change moved since it was queued is followed to where it went.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event post ID.
+	 * @param string|null $recurrence_id The date, or null to run the callback as is.
+	 * @param callable    $callback      The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	public function with_date( int $post_id, ?string $recurrence_id, callable $callback ): mixed {
+		$date       = null === $recurrence_id ? null : $this->current_id( $post_id, $recurrence_id );
+		$occurrence = null === $date ? null : $this->occurrence_for( $post_id, $date );
+
+		return Current_Occurrence::get_instance()->with( $post_id, $occurrence, $callback );
+	}
+
+	/**
+	 * The occurrence a date names, including one the event no longer has.
+	 *
+	 * A date a shortened series dropped still has RSVPs, and what describes
+	 * them, such as an email, shows that date rather than another. It is
+	 * read from its ID, which holds its local start, and lasts as long as
+	 * the event's dates do.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return Occurrence|null The occurrence, or null for an ID that isn't a date.
+	 */
+	public function occurrence_for( int $post_id, string $recurrence_id ): ?Occurrence {
+		$event      = new Event( $post_id );
+		$occurrence = $event->occurrences()->find( $recurrence_id );
+
+		if ( null !== $occurrence ) {
+			return $occurrence;
+		}
+
+		$all_day = 8 === strlen( $recurrence_id );
+		$zone    = new DateTimeZone( Utility::normalize_timezone_string( $event->get_timezone() ) );
+		$format  = $all_day ? Occurrences::ALL_DAY_KEY_FORMAT : Occurrences::KEY_FORMAT;
+		$start   = DateTimeImmutable::createFromFormat( '!' . $format, $recurrence_id, $zone );
+
+		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
+		if ( ! $start || $start->format( $format ) !== $recurrence_id ) {
+			return null;
+		}
+
+		$primary = $event->occurrences()->primary();
+		$length  = $primary ? $primary->end->getTimestamp() - $primary->start->getTimestamp() : 0;
+
+		return new Occurrence( $post_id, $recurrence_id, $start, $start->modify( "+{$length} seconds" ), $all_day );
+	}
+
+	/**
 	 * Whether an event has a date.
 	 *
 	 * @since TBD
@@ -476,11 +538,9 @@ final class Occurrence_Link {
 	 * @return mixed What the callback returns.
 	 */
 	public function with_date_of( int $comment_id, callable $callback ): mixed {
-		$date       = $this->date_of( $comment_id );
-		$post_id    = (int) ( get_comment( $comment_id )->comment_post_ID ?? 0 );
-		$occurrence = null === $date ? null : ( new Event( $post_id ) )->occurrences()->find( $date );
+		$post_id = (int) ( get_comment( $comment_id )->comment_post_ID ?? 0 );
 
-		return Current_Occurrence::get_instance()->with( $post_id, $occurrence, $callback );
+		return $this->with_date( $post_id, $this->date_of( $comment_id ), $callback );
 	}
 
 	/**
@@ -514,7 +574,62 @@ final class Occurrence_Link {
 			)
 		);
 
-		return array_values( array_unique( array_filter( array( $this->first_date( $post_id ), ...$linked ) ) ) );
+		$dates = array_values( array_unique( array_filter( array( $this->first_date( $post_id ), ...$linked ) ) ) );
+
+		// In date order, since an ID starts with its day.
+		sort( $dates, SORT_STRING );
+
+		return $dates;
+	}
+
+	/**
+	 * A date of an event, as people read it.
+	 *
+	 * As the event's date blocks show it, without a time for an all-day date.
+	 * A date the event no longer has, such as one a shortened series dropped,
+	 * still has RSVPs, so it reads from its ID, which holds its local start,
+	 * and says it was removed.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return string The date, or the ID for one that isn't a date.
+	 */
+	public function date_label( int $post_id, string $recurrence_id ): string {
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		if ( null !== $occurrence ) {
+			return $occurrence->label();
+		}
+
+		$removed = $this->occurrence_for( $post_id, $recurrence_id );
+
+		// A date the event no longer has says so.
+		return null === $removed
+			? $recurrence_id
+			/* translators: %s: A date the event no longer has, with RSVPs still kept for it. */
+			: sprintf( __( '%s (removed)', 'gatherpress' ), $removed->label() );
+	}
+
+	/**
+	 * The dates of an event that have RSVPs, as options to choose from.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int, array{value: string, label: string}> The options, or none for an event not kept per date.
+	 */
+	public function date_options( int $post_id ): array {
+		return array_map(
+			fn( string $date ): array => array(
+				'value' => $date,
+				'label' => $this->date_label( $post_id, $date ),
+			),
+			$this->dates_with_rsvps( $post_id )
+		);
 	}
 
 	/**

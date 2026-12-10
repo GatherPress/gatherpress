@@ -544,3 +544,61 @@ describe( 'Event Date Edit showRepeat', () => {
 		expect( setAttributes ).toHaveBeenCalledWith( { showRepeat: false } );
 	} );
 } );
+
+describe( 'Event Date Edit in a row for one date', () => {
+	const occurrence = {
+		post_id: 5,
+		recurrence_id: '20261216T180000',
+		start: '2026-12-16 18:00:00',
+		end: '2026-12-16 19:00:00',
+		is_all_day: false,
+		timezone: 'UTC',
+	};
+	const renderInRow = ( context, attributes = {} ) =>
+		render(
+			<Edit
+				attributes={ { ...baseAttributes, ...attributes } }
+				setAttributes={ jest.fn() }
+				context={ context }
+			/>,
+		);
+
+	it( 'shows the row\'s date for the row\'s event', () => {
+		const { container } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence } );
+
+		expect( container.textContent ).toContain( '2026-12-16 18:00 to 2026-12-16 19:00' );
+	} );
+
+	it( 'shows the row\'s date when the block names the row\'s event, as the server does', () => {
+		const { container } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence }, { postId: 5 } );
+
+		expect( container.textContent ).toContain( '2026-12-16 18:00 to 2026-12-16 19:00' );
+	} );
+
+	it( 'shows its own event\'s date when the block names another event', () => {
+		const { container } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence }, { postId: 9 } );
+
+		expect( container.textContent ).toContain( '2026-08-01 18:00 to 2026-08-01 20:00' );
+	} );
+
+	it( 'follows the row when its date changes', () => {
+		const { container, rerender } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence } );
+
+		rerender(
+			<Edit
+				attributes={ baseAttributes }
+				setAttributes={ jest.fn() }
+				context={ {
+					postId: 5,
+					'gatherpress/occurrence': {
+						...occurrence,
+						start: '2026-12-23 18:00:00',
+						end: '2026-12-23 19:00:00',
+					},
+				} }
+			/>,
+		);
+
+		expect( container.textContent ).toContain( '2026-12-23 18:00 to 2026-12-23 19:00' );
+	} );
+} );
