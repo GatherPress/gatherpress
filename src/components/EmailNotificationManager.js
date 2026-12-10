@@ -8,7 +8,7 @@ import { useEffect, useRef } from '@wordpress/element';
 /**
  * Internal dependencies
  */
-import { hasEventPast, isRsvpPostType } from '../helpers/event';
+import { isRsvpPostType } from '../helpers/event';
 import { CHANGE_NOTICE_ID, getChangeNoticeText } from '../helpers/event-change';
 
 /**
@@ -47,9 +47,11 @@ const EmailNotificationManager = () => {
 				isDirty: editorSelect.isEditedPostDirty(),
 				// Email-update notice targets RSVP attendees, so only surface it on
 				// post types that actually carry `gatherpress-rsvp` support. Event-
-				// date-only post types have no attendee list to email.
-				shouldShowNotice:
-					'publish' === status && isRsvpPostType() && ! hasEventPast(),
+				// date-only post types have no attendee list to email. Whether the
+				// event still has a date to come is the server's call: a repeating
+				// event keeps its first date's end after that date passes, so the
+				// server leaves the change out of the response once none is left.
+				shouldShowNotice: 'publish' === status && isRsvpPostType(),
 				// What the last save changed, from the saved record, not the edits.
 				change:
 					editorSelect.getCurrentPostAttribute(

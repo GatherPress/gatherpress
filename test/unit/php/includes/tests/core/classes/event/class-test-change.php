@@ -8,9 +8,11 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use DateTimeImmutable;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Email;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
@@ -87,6 +89,7 @@ class Test_Change extends Base {
 		Utility::set_and_get_hidden_property( $instance, 'snapshots', array() );
 		Utility::set_and_get_hidden_property( $instance, 'baselines', array() );
 		Utility::set_and_get_hidden_property( $instance, 'skipped', array() );
+		Utility::set_and_get_hidden_property( $instance, 'changed', array() );
 	}
 
 	/**
@@ -1368,15 +1371,26 @@ class Test_Change extends Base {
 
 		( new Rsvp( $post_id ) )->save( 'yes@example.test', 'attending' );
 		$this->editor_save( $post_id, HOUR_IN_SECONDS );
-		Change::get_instance()->finish();
 
 		$this->assertTrue( Change::get_instance()->describe( $post_id )['show_notice'] );
 
 		add_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
-		$show_notice = Change::get_instance()->describe( $post_id )['show_notice'];
+		$this->assertFalse(
+			Change::get_instance()->describe( $post_id )['show_notice'],
+			'Failed to assert the save that sends at shutdown does not offer the notice.'
+		);
+
+		// A later request, after the automatic send failed, offers it again.
+		$this->new_request();
+		$this->assertTrue( Change::get_instance()->describe( $post_id )['show_notice'] );
 		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
 
-		$this->assertFalse( $show_notice );
+		Change::get_instance()->finish();
+		$this->assertSame(
+			array(),
+			Utility::get_hidden_property( Change::get_instance(), 'changed' ),
+			'Failed to assert finish forgets the saves of the request.'
+		);
 	}
 
 	/**
@@ -1405,6 +1419,7 @@ class Test_Change extends Base {
 			'Failed to assert a started one-off event has none.'
 		);
 
+		// A series with no end always has a date that hasn't ended, whatever the time.
 		$ongoing = $this->create_repeating_event();
 
 		$this->assertTrue(
@@ -1421,6 +1436,30 @@ class Test_Change extends Base {
 			),
 			'Failed to assert a series that ended has none.'
 		);
+
+		$now     = time();
+		$primary = null;
+		$filter  = static function () use ( &$primary ) {
+			return $primary;
+		};
+
+		add_filter( 'gatherpress_event_primary_occurrence', $filter );
+
+		$primary     = new Occurrence(
+			$ongoing,
+			'in-progress',
+			new DateTimeImmutable( '@' . ( $now - HOUR_IN_SECONDS ) ),
+			new DateTimeImmutable( '@' . ( $now + HOUR_IN_SECONDS ) )
+		);
+		$in_progress = Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $ongoing ) );
+
+		$primary = null;
+		$none    = Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $ongoing ) );
+
+		remove_filter( 'gatherpress_event_primary_occurrence', $filter );
+
+		$this->assertTrue( $in_progress, 'Failed to assert a date in progress counts.' );
+		$this->assertFalse( $none, 'Failed to assert a series without dates has none.' );
 	}
 
 	/**

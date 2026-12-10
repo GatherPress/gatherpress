@@ -14,7 +14,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import EmailNotificationManager from '@src/components/EmailNotificationManager';
-import { hasEventPast, isRsvpPostType } from '@src/helpers/event';
+import { isRsvpPostType } from '@src/helpers/event';
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
@@ -22,7 +22,6 @@ jest.mock( '@wordpress/data', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/event', () => ( {
-	hasEventPast: jest.fn(),
 	isRsvpPostType: jest.fn(),
 } ) );
 
@@ -76,7 +75,6 @@ describe( 'EmailNotificationManager', () => {
 			change: null,
 		};
 
-		hasEventPast.mockReturnValue( false );
 		isRsvpPostType.mockReturnValue( true );
 
 		useDispatch.mockImplementation( ( store ) =>
@@ -138,16 +136,12 @@ describe( 'EmailNotificationManager', () => {
 		expect( createNotice ).not.toHaveBeenCalled();
 	} );
 
-	it( 'shows nothing for a draft, an event without RSVPs, or a past event', () => {
+	it( 'shows nothing for a draft or an event without RSVPs', () => {
 		editor.status = 'draft';
 		renderAndSave( change );
 
 		editor.status = 'publish';
 		isRsvpPostType.mockReturnValue( false );
-		renderAndSave( change );
-
-		isRsvpPostType.mockReturnValue( true );
-		hasEventPast.mockReturnValue( true );
 		renderAndSave( change );
 
 		expect( createNotice ).not.toHaveBeenCalled();

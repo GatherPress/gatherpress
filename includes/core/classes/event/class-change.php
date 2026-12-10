@@ -23,9 +23,10 @@ use WP_Post;
  * Compares the logistics of a published event before and after a save.
  *
  * When the date, the time, the time zone, the venue, or the status changes
- * on a published event that has not started, the change is stored on the
- * event as a `Stored_Change`. The editor reads it from the save response and
- * offers to tell the attendees. Until the message is sent, the stored change keeps the values
+ * on a published event that has not started, or a repeating event whose last
+ * date has not ended, the change is stored on the event as a `Stored_Change`.
+ * The editor reads it from the save response and offers to tell the
+ * attendees. Until the message is sent, the stored change keeps the values
  * from before the first change, so later saves add to it: two moves of the
  * venue give one message from the first venue to the last, and a save that
  * puts every value back clears it. A save that changes none of the compared
@@ -128,6 +129,18 @@ final class Change {
 	 * @var array<int, true>
 	 */
 	private array $skipped = array();
+
+	/**
+	 * Events whose save in this request changed something, by post ID.
+	 *
+	 * `finish()` may send their change at shutdown, after the save response
+	 * is built, so that response doesn't offer the notice.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, true>
+	 */
+	private array $changed = array();
 
 	/**
 	 * Class constructor.
@@ -249,8 +262,8 @@ final class Change {
 	 * @return void
 	 */
 	public function compare( int $post_id ): void {
-		if ( isset( $this->snapshots[ $post_id ] ) ) {
-			$this->store( $post_id );
+		if ( isset( $this->snapshots[ $post_id ] ) && $this->store( $post_id ) ) {
+			$this->changed[ $post_id ] = true;
 		}
 	}
 
@@ -295,6 +308,8 @@ final class Change {
 
 			$this->maybe_send_automatically( $post_id, $keys );
 		}
+
+		$this->changed = array();
 	}
 
 	/**
@@ -409,10 +424,11 @@ final class Change {
 			'message'             => $change->message(),
 			'attendees'           => $attendees,
 			'offer_not_attending' => $change->has_datetime_change(),
-			// A site that sends on its own has nothing for the organizer to send.
+			// A save that the site sends on its own at shutdown leaves nothing for
+			// the organizer to send. Once that send fails, later reads offer it.
 			'show_notice'         => $change->show_notice
 				&& 0 < $attendees
-				&& ! $this->sends_automatically( $post_id, $change->keys ),
+				&& ! ( isset( $this->changed[ $post_id ] ) && $this->sends_automatically( $post_id, $change->keys ) ),
 			'token'               => self::token( get_post_meta( $post_id, self::META_KEY, true ) ),
 		);
 	}
@@ -616,7 +632,7 @@ final class Change {
 	 *
 	 * @param int $post_id The post ID.
 	 *
-	 * @return bool True for a published event that takes RSVPs, has a start date, and has not started.
+	 * @return bool True for a published event that takes RSVPs, has a start date, and has a date to come.
 	 */
 	private function is_eligible( int $post_id ): bool {
 		$post = get_post( $post_id );
@@ -630,25 +646,28 @@ final class Change {
 	}
 
 	/**
-	 * Whether the event has a date that has not started.
+	 * Whether the event has a date that attendees can still go to.
 	 *
-	 * A repeating event keeps its first start date after that date passes,
-	 * so it asks its dates for the next one instead.
+	 * A one-off event counts until it starts. A repeating event keeps its
+	 * first start date after that date passes, so it counts until its last
+	 * date ends, the same dates `Email::every_date_recipients()` sends to.
+	 * A date in progress counts, so a daily all-day series is never left out.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return bool True when a date of the event is still to start.
+	 * @return bool True when a date of the event is still to come.
 	 */
 	private function has_date_to_come( int $post_id ): bool {
 		if ( ! Occurrence_Link::get_instance()->applies_to( $post_id ) ) {
 			return ! ( new Event( $post_id ) )->has_event_started();
 		}
 
+		// The first date that hasn't ended, or the last date once all have.
 		$next = ( new Event( $post_id ) )->occurrences()->primary();
 
-		return null !== $next && $next->start->getTimestamp() > time();
+		return null !== $next && $next->end->getTimestamp() > time();
 	}
 
 	/**
