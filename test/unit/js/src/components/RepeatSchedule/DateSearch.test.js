@@ -1,0 +1,227 @@
+/**
+ * External dependencies
+ */
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
+
+/**
+ * WordPress dependencies
+ */
+import apiFetch from '@wordpress/api-fetch';
+import { useSelect } from '@wordpress/data';
+
+/**
+ * Internal dependencies
+ */
+import DateSearch from '@src/components/RepeatSchedule/DateSearch';
+
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+// A Proxy replaces only the hook, since the repeat helpers need the real store.
+jest.mock( '@wordpress/data', () => {
+	const mockActual = jest.requireActual( '@wordpress/data' );
+	const mockUseSelect = jest.fn();
+
+	return new Proxy( mockActual, {
+		get: ( target, prop ) => ( 'useSelect' === prop ? mockUseSelect : target[ prop ] ),
+	} );
+} );
+// No delay, so a search is read as soon as it's typed.
+jest.mock( '@wordpress/compose', () => ( { useDebounce: ( callback ) => callback } ) );
+jest.mock( '@wordpress/components', () => ( {
+	Button: ( { children, href, disabled } ) =>
+		disabled ? (
+			<button type="button" disabled>
+				{ children }
+			</button>
+		) : (
+			<a href={ href }>{ children }</a>
+		),
+	// Typing reports the search, and each option is a button that picks it.
+	ComboboxControl: ( { label, options, value, isLoading, onFilterValueChange, onChange } ) => (
+		<div role="group" aria-label={ label } data-value={ value ?? '' }>
+			<input aria-label="Search" onChange={ ( event ) => onFilterValueChange( event.target.value ) } />
+			{ isLoading && <span>Loading</span> }
+			{ options.map( ( option ) => (
+				<button key={ option.value } type="button" onClick={ () => onChange( option.value ) }>
+					{ option.label }
+				</button>
+			) ) }
+			<button type="button" onClick={ () => onChange( 'unknown' ) }>
+				Pick nothing
+			</button>
+		</div>
+	),
+	Notice: ( { children } ) => <div role="note">{ children }</div>,
+	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
+} ) );
+
+/**
+ * A date as the route returns it.
+ *
+ * @since TBD
+ *
+ * @param {number}  day         The day in January 2099.
+ * @param {boolean} hasOverride Whether the date has been edited.
+ *
+ * @return {Object} The date.
+ */
+const date = ( day, hasOverride = false ) => ( {
+	recurrence_id: `209901${ String( day ).padStart( 2, '0' ) }T190000`,
+	date: `January ${ day }, 2099 7:00 pm`,
+	url: `https://example.org/event/huddle/209901${ day }/`,
+	edit_link: `https://example.org/wp-admin/admin-post.php?date=${ day }`,
+	has_override: hasOverride,
+} );
+
+/**
+ * Have the editor hold a post.
+ *
+ * @since TBD
+ *
+ * @param {Object|null} saved  The saved repeat value.
+ * @param {string}      status The post's status.
+ *
+ * @return {void}
+ */
+const editing = ( saved, status = 'publish' ) => {
+	const select = () => ( {
+		getCurrentPostId: () => 12,
+		getCurrentPostAttribute: ( name ) => ( 'status' === name ? status : saved ),
+	} );
+
+	useSelect.mockImplementation( ( callback ) => callback( select ) );
+};
+
+/**
+ * Render and let the first read finish.
+ *
+ * @since TBD
+ *
+ * @return {Promise<Object>} The render result.
+ */
+const renderSearch = async () => {
+	let result;
+
+	await act( async () => {
+		result = render( <DateSearch /> );
+	} );
+
+	return result;
+};
+
+describe( 'DateSearch', () => {
+	const saved = { pattern: { frequency: 'weekly' } };
+
+	beforeEach( () => {
+		apiFetch.mockReset();
+	} );
+
+	it( 'offers the next dates, marking the edited ones, until one is picked', async () => {
+		editing( saved );
+		apiFetch.mockResolvedValue( { dates: [ date( 5 ), date( 12, true ) ] } );
+
+		await renderSearch();
+
+		expect( apiFetch ).toHaveBeenCalledWith( { path: '/gatherpress/v1/event/dates?post_id=12&search=' } );
+		expect( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm (edited)' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: 'Edit date' } ) ).toBeDisabled();
+	} );
+
+	it( 'links to the picked date\'s editor', async () => {
+		editing( saved );
+		apiFetch.mockResolvedValue( { dates: [ date( 5 ), date( 12 ) ] } );
+
+		await renderSearch();
+		fireEvent.click( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) );
+
+		expect( screen.getByRole( 'link', { name: 'Edit date' } ) ).toHaveAttribute(
+			'href',
+			'https://example.org/wp-admin/admin-post.php?date=12',
+		);
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Pick nothing' } ) );
+
+		expect( screen.getByRole( 'button', { name: 'Edit date' } ) ).toBeDisabled();
+	} );
+
+	it( 'searches the dates on the server, keeping the picked date as an option', async () => {
+		editing( saved );
+		apiFetch
+			.mockResolvedValueOnce( { dates: [ date( 5 ), date( 12 ) ] } )
+			.mockResolvedValueOnce( { dates: [ date( 26 ) ] } );
+
+		await renderSearch();
+		fireEvent.click( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) );
+		await act( async () => {
+			fireEvent.change( screen.getByRole( 'textbox', { name: 'Search' } ), { target: { value: 'jan 26' } } );
+		} );
+
+		expect( apiFetch ).toHaveBeenLastCalledWith( {
+			path: '/gatherpress/v1/event/dates?post_id=12&search=jan%2026',
+		} );
+		expect( screen.getByRole( 'button', { name: 'January 26, 2099 7:00 pm' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
+		expect( screen.getByRole( 'link', { name: 'Edit date' } ) ).toHaveAttribute(
+			'href',
+			'https://example.org/wp-admin/admin-post.php?date=5',
+		);
+	} );
+
+	it( 'says when the dates could not be loaded', async () => {
+		editing( saved );
+		apiFetch.mockRejectedValue( new Error( 'offline' ) );
+
+		await renderSearch();
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'The dates could not be loaded.' );
+	} );
+
+	it( 'shows that the dates are loading', async () => {
+		editing( saved );
+		apiFetch.mockReturnValue( new Promise( () => {} ) );
+
+		await renderSearch();
+
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+	} );
+
+	it( 'ignores a read that finishes after the search has gone', async () => {
+		let finish;
+		let fail;
+
+		editing( saved );
+		apiFetch
+			.mockReturnValueOnce( new Promise( ( resolve ) => ( finish = resolve ) ) )
+			.mockReturnValueOnce( new Promise( ( resolve, reject ) => ( fail = reject ) ) );
+
+		const { unmount } = await renderSearch();
+
+		unmount();
+		await act( async () => finish( { dates: [ date( 5 ) ] } ) );
+
+		const second = await renderSearch();
+
+		second.unmount();
+		await act( async () => fail( new Error( 'offline' ) ) );
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+	} );
+
+	it( 'shows nothing for an event that does not repeat, or one not saved yet', async () => {
+		editing( { pattern: null } );
+
+		const { container } = await renderSearch();
+
+		expect( container ).toBeEmptyDOMElement();
+
+		editing( saved, 'auto-draft' );
+
+		const draft = await renderSearch();
+
+		expect( draft.container ).toBeEmptyDOMElement();
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+} );

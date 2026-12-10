@@ -518,7 +518,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * The event editor's date list lists a repeating event's dates to come, a page at a time.
+	 * The event editor's date search offers a repeating event's next dates, or those matching a search.
 	 *
 	 * @since TBD
 	 *
@@ -540,8 +540,7 @@ class Test_Date_Editor extends Base {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertCount( Date_Editor::PER_PAGE, $data['dates'] );
-		$this->assertTrue( $data['more'] );
+		$this->assertCount( Date_Editor::LIMIT, $data['dates'], 'Without a search, the next dates.' );
 		$this->assertSame(
 			array(
 				'recurrence_id' => self::FIRST,
@@ -554,13 +553,12 @@ class Test_Date_Editor extends Base {
 		);
 		$this->assertTrue( $data['dates'][1]['has_override'], 'The second date has been edited.' );
 
-		$request->set_param( 'page', 2 );
-		$second = rest_do_request( $request )->get_data();
+		$request->set_param( 'search', ' FEBRUARY 2' );
 
 		$this->assertSame(
-			'20990316T190000',
-			$second['dates'][0]['recurrence_id'],
-			'The next page starts after the first.'
+			array( '20990202T190000', '20990223T190000', '21000222T190000' ),
+			array_slice( array_column( rest_do_request( $request )->get_data()['dates'], 'recurrence_id' ), 0, 3 ),
+			'A search matches anywhere in the date, ignoring case, in date order.'
 		);
 
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
@@ -569,7 +567,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * The date list's last page says there are no more, and an event that doesn't repeat, or has ended, lists none.
+	 * A series with few dates left offers those, and an event that doesn't repeat, or has ended, offers none.
 	 *
 	 * @since TBD
 	 *
@@ -584,16 +582,11 @@ class Test_Date_Editor extends Base {
 
 		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
 		$request->set_param( 'post_id', $series );
-		$request->set_param( 'page', 1 );
 		$data = Date_Editor::get_instance()->dates( $request )->get_data();
 
 		$this->assertCount( 2, $data['dates'] );
-		$this->assertFalse( $data['more'] );
 
-		$none    = array(
-			'dates' => array(),
-			'more'  => false,
-		);
+		$none    = array( 'dates' => array() );
 		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
 		$request->set_param( 'post_id', $one_off );
@@ -648,6 +641,26 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( '2099-01-05 19:00', Utility::invoke_hidden_method( $instance, 'label', array( $timed ) ) );
 		$this->assertSame( '2099-01-05', Utility::invoke_hidden_method( $instance, 'label', array( $all_day ) ) );
 	}
+
+	/**
+	 * Text is compared without accents, case or the kind of dash, as the editor's combobox compares it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::normalize
+	 *
+	 * @return void
+	 */
+	public function test_normalize(): void {
+		$instance = Date_Editor::get_instance();
+
+		$this->assertSame(
+			'janvier 5 - 7',
+			Utility::invoke_hidden_method( $instance, 'normalize', array( ' Janvier 5 – 7 ' ) )
+		);
+		$this->assertSame( 'decembre', Utility::invoke_hidden_method( $instance, 'normalize', array( 'Décembre' ) ) );
+	}
+
 
 	/**
 	 * The editor starts from the date's own values, and the event's where it has none.

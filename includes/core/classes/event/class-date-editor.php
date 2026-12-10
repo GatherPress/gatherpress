@@ -82,12 +82,12 @@ final class Date_Editor {
 	const THUMBNAIL_KEY = '_thumbnail_id';
 
 	/**
-	 * How many dates the event editor's date list shows per page.
+	 * How many dates the event editor's date search offers at once.
 	 *
 	 * @since TBD
 	 * @var int
 	 */
-	const PER_PAGE = 10;
+	const LIMIT = 20;
 
 	/**
 	 * Class constructor.
@@ -286,7 +286,7 @@ final class Date_Editor {
 	}
 
 	/**
-	 * Register the route the event editor lists the dates to come from.
+	 * Register the route the event editor searches the dates to come with.
 	 *
 	 * @since TBD
 	 *
@@ -308,10 +308,9 @@ final class Date_Editor {
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
-					'page'    => array(
-						'type'    => 'integer',
-						'minimum' => 1,
-						'default' => 1,
+					'search'  => array(
+						'type'    => 'string',
+						'default' => '',
 					),
 				),
 			)
@@ -319,21 +318,24 @@ final class Date_Editor {
 	}
 
 	/**
-	 * A page of a repeating event's dates to come, each with the link that edits it.
+	 * A repeating event's dates to come that match a search, each with the link that edits it.
 	 *
-	 * Dates that have ended are left out, and so is everything for an event
-	 * that doesn't repeat, which has no page per date.
+	 * A date matches when its label contains the search, ignoring case,
+	 * accents and the kind of dash, as the editor's combobox matches its
+	 * options. Without a search, the next dates. Dates that have ended are
+	 * left out, and so is everything for an event that doesn't repeat, which
+	 * has no page per date.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_REST_Request $request The request, with the event's `post_id` and the `page`.
+	 * @param WP_REST_Request $request The request, with the event's `post_id` and the `search`.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response The `dates`, and whether there are `more`.
+	 * @return WP_REST_Response The `dates`, at most `LIMIT`, in date order.
 	 */
 	public function dates( WP_REST_Request $request ): WP_REST_Response {
 		$series_id = (int) $request['post_id'];
-		$page      = max( 1, (int) $request['page'] );
+		$search    = self::normalize( (string) $request['search'] );
 		$event     = new Event( $series_id );
 		$now       = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
 		// The first date not yet ended, or the last date once all have.
@@ -343,10 +345,16 @@ final class Date_Editor {
 		$upcoming  = $next && $next->end > $now
 			? $event->occurrences()->in_range( $now, $next->start->modify( '+10 years' ) )
 			: array();
+		$matches   = '' === $search
+			? $upcoming
+			: array_filter(
+				$upcoming,
+				static fn( Occurrence $date ): bool => str_contains( self::normalize( self::label( $date ) ), $search )
+			);
 		$permalink = (string) get_permalink( $series_id );
 		$dates     = array();
 
-		foreach ( array_slice( $upcoming, ( $page - 1 ) * self::PER_PAGE, self::PER_PAGE ) as $date ) {
+		foreach ( array_slice( $matches, 0, self::LIMIT ) as $date ) {
 			$dates[] = array(
 				'recurrence_id' => $date->recurrence_id,
 				'date'          => self::label( $date ),
@@ -356,12 +364,7 @@ final class Date_Editor {
 			);
 		}
 
-		return new WP_REST_Response(
-			array(
-				'dates' => $dates,
-				'more'  => count( $upcoming ) > $page * self::PER_PAGE,
-			)
-		);
+		return new WP_REST_Response( array( 'dates' => $dates ) );
 	}
 
 	/**
@@ -497,5 +500,20 @@ final class Date_Editor {
 			);
 
 		return (string) wp_date( $format, $date->start->getTimestamp(), $date->start->getTimezone() );
+	}
+
+	/**
+	 * Text as the editor's combobox compares it: without accents, in lowercase, with every dash a hyphen.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $text The text.
+	 *
+	 * @return string The text, normalized.
+	 */
+	protected static function normalize( string $text ): string {
+		$dashes = '/[\x{007e}\x{00ad}\x{2053}\x{207b}\x{208b}\x{2212}\p{Pd}]/u';
+
+		return (string) preg_replace( $dashes, '-', mb_strtolower( remove_accents( trim( $text ) ) ) );
 	}
 }
