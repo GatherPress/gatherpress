@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The core comments REST route now answers an RSVP as it answers a comment that does not exist, unless the person sent the RSVP, manages RSVPs or can edit the event; anyone who cannot edit the event or manage RSVPs gets the attendee list from the RSVP routes without comment IDs, user IDs, times or identity details; and the RSVP status, provider and flag taxonomies are no longer in the REST API.

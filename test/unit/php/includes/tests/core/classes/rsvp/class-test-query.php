@@ -16,6 +16,10 @@ use GatherPress\Tests\Base;
 use WP_Block;
 use WP_Comment;
 use WP_Comment_Query;
+use WP_Error;
+use WP_REST_Comments_Controller;
+use WP_REST_Posts_Controller;
+use WP_REST_Request;
 use WP_REST_Response;
 
 /**
@@ -65,6 +69,12 @@ class Test_Query extends Base {
 				'name'     => 'rest_prepare_comment',
 				'priority' => 10,
 				'callback' => array( $instance, 'mask_anonymous_rsvp_rest_author' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'rest_request_before_callbacks',
+				'priority' => 10,
+				'callback' => array( $instance, 'hide_rsvp_from_comment_route' ),
 			),
 		);
 
@@ -1294,6 +1304,326 @@ class Test_Query extends Base {
 			'Bob Smith',
 			$instance->prepare_rsvp_comment( WP_Comment::get_instance( $comment_id ) )->comment_author,
 			'Matching columns holding a name rather than an address are not renamed.'
+		);
+	}
+
+	/**
+	 * Make a published event with one approved RSVP from a member.
+	 *
+	 * @since TBD
+	 *
+	 * @return array{event: int, member: int, rsvp: int} The event, the member and the RSVP comment IDs.
+	 */
+	protected function make_approved_member_rsvp(): array {
+		$event_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$member   = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$rsvp_id  = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $event_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 1,
+				'comment_author'   => 'Member Name',
+				'user_id'          => $member,
+			)
+		);
+
+		return array(
+			'event'  => $event_id,
+			'member' => $member,
+			'rsvp'   => $rsvp_id,
+		);
+	}
+
+	/**
+	 * Send a request through the REST server.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $method The HTTP method.
+	 * @param string               $route  The route.
+	 * @param array<string, mixed> $query  Query parameters.
+	 *
+	 * @return WP_REST_Response The response.
+	 */
+	protected function rest( string $method, string $route, array $query = array() ): WP_REST_Response {
+		$request = new WP_REST_Request( $method, $route );
+		$request->set_query_params( $query );
+
+		return rest_do_request( $request );
+	}
+
+	/**
+	 * The comment route answers for an RSVP as it does for a comment ID that
+	 * does not exist, unless the caller manages RSVPs, can edit the comment,
+	 * or wrote the RSVP.
+	 *
+	 * @covers ::hide_rsvp_from_comment_route
+	 *
+	 * @return void
+	 */
+	public function test_comment_route_answers_for_an_rsvp_as_for_a_missing_comment(): void {
+		$ids     = $this->make_approved_member_rsvp();
+		$route   = '/wp/v2/comments/' . $ids['rsvp'];
+		$missing = $this->rest( 'GET', '/wp/v2/comments/' . ( $ids['rsvp'] + 1000 ) );
+
+		$this->assertSame( 404, $missing->get_status(), 'A comment ID that does not exist gets a 404.' );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( 404, $this->rest( 'GET', $route )->get_status(), 'Logged out.' );
+		$this->assertSame(
+			$missing->get_data(),
+			$this->rest( 'GET', $route )->get_data(),
+			'Logged out: the same body as a comment ID that does not exist.'
+		);
+		$this->assertSame(
+			$missing->get_data(),
+			$this->rest( 'GET', $route, array( 'context' => 'embed' ) )->get_data(),
+			'Logged out, embed context: the same body as a comment ID that does not exist.'
+		);
+		$this->assertSame(
+			array( $missing->get_status(), $missing->get_data() ),
+			array( $this->rest( 'DELETE', $route )->get_status(), $this->rest( 'DELETE', $route )->get_data() ),
+			'Logged out, delete: the same answer as a comment ID that does not exist.'
+		);
+		$this->assertSame(
+			$missing->get_data(),
+			$this->rest( 'POST', $route )->get_data(),
+			'Logged out, update: the same body as a comment ID that does not exist.'
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame(
+			array( 404, $missing->get_data() ),
+			array( $this->rest( 'GET', $route )->get_status(), $this->rest( 'GET', $route )->get_data() ),
+			'A member who did not write the RSVP: the same answer as a comment ID that does not exist.'
+		);
+
+		wp_set_current_user( $ids['member'] );
+		$own = $this->rest( 'GET', $route );
+		$this->assertSame( 200, $own->get_status(), 'The member who wrote the RSVP reads it.' );
+		$this->assertSame( $ids['rsvp'], $own->get_data()['id'] );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 200, $this->rest( 'GET', $route )->get_status(), 'An editor reads the RSVP.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 200, $this->rest( 'GET', $route )->get_status(), 'An administrator reads the RSVP.' );
+
+		// The author of the event can edit its comments without managing RSVPs.
+		$author = $this->factory->user->create( array( 'role' => 'author' ) );
+		wp_update_post(
+			array(
+				'ID'          => $ids['event'],
+				'post_author' => $author,
+			)
+		);
+		wp_set_current_user( $author );
+		$this->assertFalse( current_user_can( Rsvp::CAPABILITY ), 'An author does not manage RSVPs.' );
+		$this->assertSame( 200, $this->rest( 'GET', $route )->get_status(), 'The author of the event reads the RSVP.' );
+	}
+
+	/**
+	 * An RSVP sent without a site account has no owner on the comment route,
+	 * so a visitor, whose user ID is also 0, does not read it as theirs.
+	 *
+	 * @since TBD
+	 * @covers ::hide_rsvp_from_comment_route
+	 *
+	 * @return void
+	 */
+	public function test_comment_route_hides_an_rsvp_without_an_account(): void {
+		$ids     = $this->make_approved_member_rsvp();
+		$rsvp_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $ids['event'],
+				'comment_type'         => Rsvp::COMMENT_TYPE,
+				'comment_approved'     => 1,
+				'comment_author'       => 'Email Name',
+				'comment_author_email' => 'email@example.test',
+				'user_id'              => 0,
+			)
+		);
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 404, $this->rest( 'GET', '/wp/v2/comments/' . $rsvp_id )->get_status() );
+	}
+
+	/**
+	 * The member who sent an anonymous RSVP still reads it on the comment
+	 * route, with the author withheld as for anyone else.
+	 *
+	 * @since TBD
+	 * @covers ::hide_rsvp_from_comment_route
+	 *
+	 * @return void
+	 */
+	public function test_comment_route_answers_the_owner_of_an_anonymous_rsvp(): void {
+		$ids = $this->make_approved_member_rsvp();
+
+		add_comment_meta( $ids['rsvp'], Rsvp::ANONYMOUS_META_KEY, 1 );
+		wp_set_current_user( $ids['member'] );
+
+		$response = $this->rest( 'GET', '/wp/v2/comments/' . $ids['rsvp'] );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $ids['rsvp'], $response->get_data()['id'] );
+		$this->assertSame( 0, $response->get_data()['author'], 'The author is withheld.' );
+	}
+
+	/**
+	 * A comment that is not an RSVP reads as it always has.
+	 *
+	 * @covers ::hide_rsvp_from_comment_route
+	 *
+	 * @return void
+	 */
+	public function test_comment_route_leaves_other_comments_alone(): void {
+		$post_id    = $this->factory->post->create( array( 'post_status' => 'publish' ) );
+		$comment_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => 1,
+			)
+		);
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame(
+			200,
+			$this->rest( 'GET', '/wp/v2/comments/' . $comment_id )->get_status(),
+			'An approved comment still reads for a visitor.'
+		);
+	}
+
+	/**
+	 * The check leaves alone a request it does not apply to, and an error an
+	 * earlier step already returned.
+	 *
+	 * @covers ::hide_rsvp_from_comment_route
+	 *
+	 * @return void
+	 */
+	public function test_hide_rsvp_from_comment_route_passes_other_requests_through(): void {
+		$instance = Query::get_instance();
+		$ids      = $this->make_approved_member_rsvp();
+		$request  = new WP_REST_Request( 'GET', '/wp/v2/comments/' . $ids['rsvp'] );
+		$request->set_url_params( array( 'id' => $ids['rsvp'] ) );
+		$comments = new WP_REST_Comments_Controller();
+		$error    = new WP_Error( 'earlier', 'Earlier error.' );
+
+		wp_set_current_user( 0 );
+
+		$this->assertNull(
+			$instance->hide_rsvp_from_comment_route( null, array( 'callback' => 'strlen' ), $request ),
+			'A handler that is not a callback array is left alone.'
+		);
+		$this->assertNull(
+			$instance->hide_rsvp_from_comment_route( null, array(), $request ),
+			'A handler with no callback is left alone.'
+		);
+		$this->assertNull(
+			$instance->hide_rsvp_from_comment_route( null, array( 'callback' => array() ), $request ),
+			'A callback array with no object is left alone.'
+		);
+		$this->assertNull(
+			$instance->hide_rsvp_from_comment_route( null, array( 'callback' => array( $comments ) ), $request ),
+			'A callback array with no method is left alone.'
+		);
+		$this->assertNull(
+			$instance->hide_rsvp_from_comment_route(
+				null,
+				array( 'callback' => array( new WP_REST_Posts_Controller( 'post' ), 'get_item' ) ),
+				$request
+			),
+			'A handler from another controller is left alone.'
+		);
+		$this->assertNull(
+			$instance->hide_rsvp_from_comment_route(
+				null,
+				array( 'callback' => array( $comments, 'get_items' ) ),
+				$request
+			),
+			'The comment list is left to the query, which already leaves RSVPs out.'
+		);
+		$this->assertSame(
+			$error,
+			$instance->hide_rsvp_from_comment_route(
+				$error,
+				array( 'callback' => array( $comments, 'get_item' ) ),
+				$request
+			),
+			'An error from an earlier step is kept.'
+		);
+
+		$hidden = $instance->hide_rsvp_from_comment_route(
+			null,
+			array( 'callback' => array( $comments, 'get_item' ) ),
+			$request
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $hidden );
+		$this->assertSame( 'rest_comment_invalid_id', $hidden->get_error_code() );
+		$this->assertSame( array( 'status' => 404 ), $hidden->get_error_data() );
+
+		$request->set_url_params( array( 'id' => $ids['rsvp'] + 1000 ) );
+		$this->assertNull(
+			$instance->hide_rsvp_from_comment_route(
+				null,
+				array( 'callback' => array( $comments, 'get_item' ) ),
+				$request
+			),
+			'A comment ID that does not exist is left for core to answer.'
+		);
+	}
+
+	/**
+	 * The comment list does not return RSVPs to a visitor, whichever way the
+	 * request names them.
+	 *
+	 * @covers ::exclude_rsvp_from_comment_query
+	 *
+	 * @return void
+	 */
+	public function test_comment_list_does_not_return_rsvps(): void {
+		$ids = $this->make_approved_member_rsvp();
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame(
+			array(),
+			$this->rest( 'GET', '/wp/v2/comments', array( 'post' => $ids['event'] ) )->get_data(),
+			'Listed by event.'
+		);
+		$this->assertSame(
+			array(),
+			$this->rest( 'GET', '/wp/v2/comments', array( 'include' => array( $ids['rsvp'] ) ) )->get_data(),
+			'Listed by ID.'
+		);
+		$this->assertSame(
+			401,
+			$this->rest( 'GET', '/wp/v2/comments', array( 'type' => Rsvp::COMMENT_TYPE ) )->get_status(),
+			'Core does not let a visitor list comments by type.'
+		);
+
+		// Roles that can write posts may list by type; the list is still empty.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'author' ) ) );
+		$this->assertSame(
+			array(),
+			$this->rest(
+				'GET',
+				'/wp/v2/comments',
+				array(
+					'type' => Rsvp::COMMENT_TYPE,
+					'post' => $ids['event'],
+				)
+			)->get_data(),
+			'Listed by type.'
 		);
 	}
 }

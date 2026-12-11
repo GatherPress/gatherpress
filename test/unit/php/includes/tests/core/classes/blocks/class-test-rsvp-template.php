@@ -213,7 +213,7 @@ class Test_Rsvp_Template extends Base {
 		);
 
 		$this->assertStringContainsString(
-			'data-id="rsvp-' . $comment_id . '"',
+			'data-id="' . Rsvp_Template::get_row_id( (int) $comment_id ) . '"',
 			$result,
 			'Failed to assert the response is rendered for the post in context.'
 		);
@@ -246,7 +246,7 @@ class Test_Rsvp_Template extends Base {
 		);
 
 		$this->assertStringContainsString(
-			'data-id="rsvp-' . $comment_id . '"',
+			'data-id="' . Rsvp_Template::get_row_id( (int) $comment_id ) . '"',
 			$result,
 			'Failed to assert the response is rendered for the current post when context has no postId.'
 		);
@@ -398,7 +398,7 @@ class Test_Rsvp_Template extends Base {
 		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
 
 		$this->assertStringContainsString(
-			'data-id="rsvp-' . $record['comment_id'] . '"',
+			'data-id="' . Rsvp_Template::get_row_id( (int) $record['comment_id'] ) . '"',
 			$result,
 			'Failed to assert a password-protected event renders its roster for a viewer with the password.'
 		);
@@ -484,7 +484,7 @@ class Test_Rsvp_Template extends Base {
 		$result = $instance->get_block_content( $parsed_block, $comment_id );
 
 		$this->assertStringContainsString(
-			'data-id="rsvp-' . $comment_id . '"',
+			'data-id="' . Rsvp_Template::get_row_id( (int) $comment_id ) . '"',
 			$result,
 			'Failed to assert block content includes data-id attribute.'
 		);
@@ -624,7 +624,7 @@ class Test_Rsvp_Template extends Base {
 		$result = $instance->get_block_content( $parsed_block, $comment_id );
 
 		$this->assertStringContainsString(
-			'data-id="rsvp-' . $comment_id . '"',
+			'data-id="' . Rsvp_Template::get_row_id( (int) $comment_id ) . '"',
 			$result,
 			'Failed to assert anonymous RSVP includes data-id.'
 		);
@@ -676,7 +676,7 @@ class Test_Rsvp_Template extends Base {
 		$result = $instance->get_block_content( $parsed_block, $comment_id );
 
 		$this->assertStringContainsString(
-			'data-id="rsvp-' . $comment_id . '"',
+			'data-id="' . Rsvp_Template::get_row_id( (int) $comment_id ) . '"',
 			$result,
 			'Failed to assert admin can see anonymous RSVP.'
 		);
@@ -889,9 +889,26 @@ class Test_Rsvp_Template extends Base {
 	}
 
 	/**
+	 * Tests an attendee row ID is stable for an RSVP, differs between RSVPs, and is not the comment ID.
+	 *
+	 * @since TBD
+	 * @covers ::get_row_id
+	 *
+	 * @return void
+	 */
+	public function test_get_row_id(): void {
+		$row_id = Rsvp_Template::get_row_id( 42 );
+
+		$this->assertMatchesRegularExpression( '/^rsvp-[0-9a-f]{12}$/', $row_id );
+		$this->assertSame( $row_id, Rsvp_Template::get_row_id( 42 ), 'The same RSVP gets the same ID.' );
+		$this->assertNotSame( $row_id, Rsvp_Template::get_row_id( 43 ), 'Another RSVP gets another ID.' );
+		$this->assertNotSame( 'rsvp-42', $row_id, 'The ID is not the comment ID.' );
+	}
+
+	/**
 	 * Rendering with an attending response resolves each record's real
 	 * comment ID into the output — the regression tooth for the record
-	 * key contract (a broken commentId key renders data-id="rsvp-0").
+	 * key contract (a broken commentId key renders the row ID of zero).
 	 *
 	 * @covers ::generate_rsvp_template_block
 	 * @covers ::get_block_content
@@ -934,12 +951,12 @@ class Test_Rsvp_Template extends Base {
 		$result = $instance->generate_rsvp_template_block( '', $block, $wp_block );
 
 		$this->assertStringContainsString(
-			sprintf( 'data-id="rsvp-%d"', $comment_id ),
+			'data-id="' . Rsvp_Template::get_row_id( $comment_id ) . '"',
 			$result,
 			'The rendered record carries the actual comment ID, not a fallback zero.'
 		);
 		$this->assertStringNotContainsString(
-			'data-id="rsvp-0"',
+			'data-id="' . Rsvp_Template::get_row_id( 0 ) . '"',
 			$result,
 			'No record degrades to the zero ID a missing commentId key produces.'
 		);

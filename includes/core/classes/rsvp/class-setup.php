@@ -144,12 +144,15 @@ final class Setup {
 	 * specifically for comments.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves both taxonomies out of the REST API.
 	 *
 	 * @return void
 	 */
 	public function register_taxonomy(): void {
 		// No register_taxonomy_for_object_type() here (#1639): core requires a
-		// post type object and returns false for 'comment'.
+		// post type object and returns false for 'comment'. Neither taxonomy is
+		// in REST: GatherPress reads them in PHP only, and the RSVP routes
+		// report each response's status themselves.
 		register_taxonomy(
 			Status::TAXONOMY,
 			'comment',
@@ -162,7 +165,7 @@ final class Setup {
 				'query_var'          => true,
 				'publicly_queryable' => false,
 				'rewrite'            => false,
-				'show_in_rest'       => true,
+				'show_in_rest'       => false,
 			)
 		);
 
@@ -178,7 +181,7 @@ final class Setup {
 				'query_var'          => true,
 				'publicly_queryable' => false,
 				'rewrite'            => false,
-				'show_in_rest'       => true,
+				'show_in_rest'       => false,
 			)
 		);
 	}

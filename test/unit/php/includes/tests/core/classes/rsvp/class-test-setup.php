@@ -24,6 +24,7 @@ use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_REST_Request;
 
 /**
  * Class Test_Setup.
@@ -220,6 +221,26 @@ class Test_Setup extends Base {
 		$this->assertFalse(
 			get_taxonomy( Provider::TAXONOMY )->rewrite,
 			'Failed to assert that the RSVP provider taxonomy registers no rewrite rules.'
+		);
+
+		// Nothing reads the RSVP taxonomies over REST, so core lists no routes for them.
+		$this->assertFalse(
+			get_taxonomy( Status::TAXONOMY )->show_in_rest,
+			'Failed to assert that the RSVP status taxonomy is not in REST.'
+		);
+		$this->assertFalse(
+			get_taxonomy( Provider::TAXONOMY )->show_in_rest,
+			'Failed to assert that the RSVP provider taxonomy is not in REST.'
+		);
+
+		$listed = rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/taxonomies' ) )->get_data();
+
+		$this->assertArrayNotHasKey( Status::TAXONOMY, $listed, 'The taxonomy list leaves out the RSVP status.' );
+		$this->assertArrayNotHasKey( Provider::TAXONOMY, $listed, 'The taxonomy list leaves out the RSVP provider.' );
+		$this->assertSame(
+			404,
+			rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/' . Status::TAXONOMY ) )->get_status(),
+			'The RSVP status terms have no route.'
 		);
 	}
 

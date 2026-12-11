@@ -40,6 +40,23 @@ use GatherPress\Core\Blocks\Rsvp_Template;
 class Test_Rest_Api extends Base {
 
 	/**
+	 * Fields a roster record leaves out for whoever cannot edit the event.
+	 *
+	 * @since TBD
+	 *
+	 * @var string[]
+	 */
+	private const VISITOR_HIDDEN_FIELDS = array(
+		'comment_id',
+		'commentId',
+		'user_id',
+		'userId',
+		'timestamp',
+		'identifier',
+		'provider',
+	);
+
+	/**
 	 * Enable open RSVP for all tests in this class so RSVP form submission paths are exercisable.
 	 *
 	 * @return void
@@ -3684,5 +3701,277 @@ class Test_Rest_Api extends Base {
 		$this->assertFalse(
 			Utility::invoke_hidden_method( $instance, 'is_valid_rsvp_identifier', array( 999999 ) )
 		);
+	}
+
+	/**
+	 * Make a published event with a member and an email RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The event ID.
+	 */
+	private function make_event_with_roster(): int {
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$rsvp   = new Rsvp( $post_id );
+		$member = $rsvp->save( $this->factory->user->create(), 'attending', 0, 1 );
+		$email  = $rsvp->save( 'roster@example.test', 'not_attending', 0, 0 );
+
+		wp_set_comment_status( $member['comment_id'], 'approve' );
+		wp_set_comment_status( $email['comment_id'], 'approve' );
+
+		return $post_id;
+	}
+
+	/**
+	 * Assert that every record of a roster keeps or leaves out the visitor-hidden fields.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, array<string, mixed>> $responses The roster, keyed by status.
+	 * @param bool                                $hidden    Whether the fields are left out.
+	 * @param string                              $message   What is checked.
+	 *
+	 * @return void
+	 */
+	private function assert_roster_fields( array $responses, bool $hidden, string $message ): void {
+		$this->assertNotEmpty( $responses['all']['records'], $message . ': the roster has records.' );
+
+		foreach ( $responses as $status => $group ) {
+			foreach ( $group['records'] as $record ) {
+				foreach ( array( 'name', 'photo', 'profile', 'status', 'guests', 'anonymous' ) as $shown ) {
+					$this->assertArrayHasKey(
+						$shown,
+						$record,
+						sprintf( '%s: %s keeps %s.', $message, $status, $shown )
+					);
+				}
+
+				foreach ( self::VISITOR_HIDDEN_FIELDS as $field ) {
+					$this->assertSame(
+						! $hidden,
+						array_key_exists( $field, $record ),
+						sprintf( '%s: %s %s %s.', $message, $status, $hidden ? 'leaves out' : 'keeps', $field )
+					);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The roster route leaves out the record IDs, times and identity details
+	 * for a visitor and a subscriber, and keeps them for an editor.
+	 *
+	 * @covers ::rsvp_responses
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_responses_route_fields_for_visitors(): void {
+		$post_id = $this->make_event_with_roster();
+		$request = new WP_REST_Request( 'GET', '/gatherpress/v1/event/rsvp-responses' );
+		$request->set_query_params( array( 'post_id' => $post_id ) );
+
+		wp_set_current_user( 0 );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assert_roster_fields( $response->get_data()['data'], true, 'Logged out' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assert_roster_fields( rest_do_request( $request )->get_data()['data'], true, 'Subscriber' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+
+		$logged_in = rest_do_request( $request )->get_data()['data'];
+
+		$this->assert_roster_fields( $logged_in, false, 'Editor' );
+		$this->assertSame(
+			array_column( $logged_in, 'count' ),
+			array_column( $response->get_data()['data'], 'count' ),
+			'Both get the same counts.'
+		);
+	}
+
+	/**
+	 * The RSVP list the attendee blocks refresh from leaves out the same
+	 * fields for a visitor and a subscriber, and keeps them for an editor.
+	 *
+	 * @covers ::rsvp_status_html
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_fields_for_visitors(): void {
+		$post_id    = $this->make_event_with_roster();
+		$block_data = (string) wp_json_encode(
+			array(
+				'blockName'   => 'gatherpress/rsvp-template',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			)
+		);
+		$request    = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$request->set_body_params(
+			array(
+				'post_id'         => $post_id,
+				'status'          => 'attending',
+				'block_data'      => $block_data,
+				'block_signature' => Rsvp_Template::sign_template( $block_data, $post_id ),
+				'limit_enabled'   => false,
+				'limit'           => 10,
+			)
+		);
+
+		wp_set_current_user( 0 );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertStringContainsString(
+			'data-id="rsvp-',
+			$response->get_data()['content'],
+			'Logged out: the attendee list is still rendered.'
+		);
+		$this->assert_roster_fields( $response->get_data()['responses'], true, 'Logged out' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assert_roster_fields( rest_do_request( $request )->get_data()['responses'], true, 'Subscriber' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+
+		$logged_in = rest_do_request( $request )->get_data();
+
+		$this->assert_roster_fields( $logged_in['responses'], false, 'Editor' );
+		$this->assertSame(
+			$logged_in['content'],
+			$response->get_data()['content'],
+			'The attendee list renders the same for both.'
+		);
+	}
+
+	/**
+	 * A visitor who changes an RSVP through the link in their email gets the
+	 * roster without the same fields.
+	 *
+	 * @covers ::update_rsvp
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_fields_for_visitors(): void {
+		$post_id = $this->make_event_with_roster();
+		$guest   = ( new Rsvp( $post_id ) )->save( 'visitor@example.test', 'attending', 0, 0 );
+		$token   = new Token( $guest['comment_id'] );
+		$token->generate_token();
+
+		wp_set_current_user( 0 );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'status', 'not_attending' );
+		$this->set_rsvp_session_cookie( $post_id, sprintf( '%d_%s', $guest['comment_id'], $token->get_token() ) );
+
+		$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+		$this->assertTrue( $data['success'] );
+		$this->assert_roster_fields( $data['responses'], true, 'Logged out' );
+	}
+
+	/**
+	 * The helper leaves a roster as it is for someone who manages RSVPs or
+	 * can edit the event, keeps the counts, and takes the fields out of every
+	 * group for everyone else.
+	 *
+	 * @since TBD
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_roster_for_viewer(): void {
+		$instance  = Rest_Api::get_instance();
+		$author    = $this->factory->user->create( array( 'role' => 'author' ) );
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_author' => $author,
+			)
+		);
+		$record    = array_fill_keys( self::VISITOR_HIDDEN_FIELDS, 1 ) + array(
+			'name'   => 'Name',
+			'status' => 'attending',
+		);
+		$roster    = array(
+			'all'       => array(
+				'records' => array( $record ),
+				'count'   => 3,
+			),
+			'attending' => array(
+				'records' => array( $record ),
+				'count'   => 3,
+			),
+		);
+		$stripped  = array(
+			'all'       => array(
+				'records' => array(
+					array(
+						'name'   => 'Name',
+						'status' => 'attending',
+					),
+				),
+				'count'   => 3,
+			),
+			'attending' => array(
+				'records' => array(
+					array(
+						'name'   => 'Name',
+						'status' => 'attending',
+					),
+				),
+				'count'   => 3,
+			),
+		);
+		$moderator = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		get_userdata( $moderator )->add_cap( Rsvp::CAPABILITY );
+
+		$cases = array(
+			'A visitor'                            => array( 0, $stripped ),
+			'A subscriber'                         => array(
+				$this->factory->user->create( array( 'role' => 'subscriber' ) ),
+				$stripped,
+			),
+			'Another event\'s author'              => array(
+				$this->factory->user->create( array( 'role' => 'author' ) ),
+				$stripped,
+			),
+			'The event\'s author, who can edit it' => array( $author, $roster ),
+			'Someone who manages RSVPs'            => array( $moderator, $roster ),
+		);
+
+		foreach ( $cases as $who => list( $user_id, $expected ) ) {
+			wp_set_current_user( $user_id );
+
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method( $instance, 'roster_for_viewer', array( $roster, $post_id ) ),
+				$who
+			);
+		}
 	}
 }
