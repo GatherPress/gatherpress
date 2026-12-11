@@ -1336,6 +1336,34 @@ class Test_Utility extends Base {
 	}
 
 	/**
+	 * A value that is not a string holds no classes.
+	 *
+	 * A block's `className` attribute can hold any JSON value, so the check
+	 * must answer for every type rather than stop at its signature.
+	 *
+	 * @covers ::has_css_class
+	 *
+	 * @return void
+	 */
+	public function test_has_css_class_with_values_that_are_not_strings(): void {
+		$values = array(
+			'list'   => array( 'gatherpress-target' ),
+			'object' => (object) array( 'class' => 'gatherpress-target' ),
+			'number' => 42,
+			'true'   => true,
+			'false'  => false,
+			'null'   => null,
+		);
+
+		foreach ( $values as $label => $value ) {
+			$this->assertFalse(
+				Utility::has_css_class( $value, 'gatherpress-target' ),
+				sprintf( 'Failed to assert a %s holds no classes.', $label )
+			);
+		}
+	}
+
+	/**
 	 * Tests get_http_input method with various sanitizers.
 	 *
 	 * @since 0.33.0
