@@ -799,6 +799,7 @@ final class Rest_Api {
 	 * using the centralized Rsvp\Form class for consistency.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    The success body leaves out `comment_id`.
 	 *
 	 * @param WP_REST_Request $request The REST API request object.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -895,14 +896,14 @@ final class Rest_Api {
 		$result = Form::get_instance()->process_rsvp( $data );
 
 		// One trailing return covers both the success and error shapes — the
-		// success body carries comment_id + responses, the error body just
-		// the message and the upstream error_code.
+		// success body carries the response counts, the error body just the
+		// message and the upstream error_code. The success body does not name
+		// the RSVP, so a repeat submission gets the same answer as a first one.
 		if ( $result['success'] ) {
 			$response = array(
-				'success'    => true,
-				'message'    => $result['message'],
-				'comment_id' => $result['comment_id'],
-				'responses'  => $this->rsvp_response_counts( $rsvp->responses() ),
+				'success'   => true,
+				'message'   => $result['message'],
+				'responses' => $this->rsvp_response_counts( $rsvp->responses() ),
 			);
 			$status   = 200;
 		} else {
