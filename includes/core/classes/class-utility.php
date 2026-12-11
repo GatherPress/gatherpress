@@ -1117,15 +1117,16 @@ final class Utility {
 	 * exact class matches, preventing false positives from substring matches.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Takes any value. Only a string can hold classes.
 	 *
-	 * @param string|bool|null $class_string The CSS class string to search in. `WP_HTML_Tag_Processor`
-	 *                                       hands back `true` for a valueless `class` attribute, which
-	 *                                       carries no classes.
-	 * @param string           $target_class The specific class to search for.
+	 * @param mixed  $class_string The CSS class string to search in. `WP_HTML_Tag_Processor` hands back
+	 *                             `true` for a valueless `class` attribute, and a block's `className`
+	 *                             attribute can hold any JSON value. Neither carries classes.
+	 * @param string $target_class The specific class to search for.
 	 *
 	 * @return bool True if the target class is found, false otherwise.
 	 */
-	public static function has_css_class( string|bool|null $class_string, string $target_class ): bool {
+	public static function has_css_class( mixed $class_string, string $target_class ): bool {
 		if ( ! is_string( $class_string ) || empty( $class_string ) || empty( $target_class ) ) {
 			return false;
 		}
