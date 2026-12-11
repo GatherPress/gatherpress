@@ -28,6 +28,7 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Block_Type_Registry;
 use WP_Comment;
+use WP_Post;
 
 /**
  * Handles setup tasks related to RSVP functionality.
@@ -47,6 +48,14 @@ final class Setup {
 	 * Enforces a single instance of this class.
 	 */
 	use Singleton;
+
+	/**
+	 * The field the button on a magic link's page sends to confirm the RSVP.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	public const CONFIRM_FIELD = 'gatherpress_rsvp_confirm';
 
 	/**
 	 * The RSVP list table instance.
@@ -733,15 +742,21 @@ final class Setup {
 	/**
 	 * Turn a magic link into a browser session.
 	 *
-	 * A valid token in the URL approves its RSVP, moves into a session cookie
-	 * for that event, and comes off the URL with a redirect, so it isn't left
-	 * in the address bar or browser history.
+	 * A valid token in the URL moves into a session cookie for that event,
+	 * and comes off the URL with a redirect, so it isn't left in the address
+	 * bar or browser history.
+	 *
+	 * An RSVP still waiting for confirmation is confirmed only by the button
+	 * on the page the link opens. Mail scanners, link checkers and browser
+	 * prefetches open links in emails before anyone reads them, but none of
+	 * them presses a button, so only the person who got the email confirms.
 	 *
 	 * Any request carrying a session cookie also queues `nocache_headers()`
 	 * onto `send_headers`, since the page shows that person's RSVP (#1626).
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
+	 * @since TBD    Confirms a waiting RSVP only when the person presses the button the link opens.
 	 *
 	 * @return void
 	 */
@@ -757,7 +772,14 @@ final class Setup {
 			return;
 		}
 
-		$rsvp_token->approve_comment();
+		// An RSVP already confirmed only needs the session.
+		if ( '1' !== (string) $rsvp_token->get_comment()?->comment_approved ) {
+			if ( ! $this->is_confirm_request() ) {
+				$this->show_confirm_page( $post );
+			}
+
+			$rsvp_token->approve_comment();
+		}
 
 		// The cookie and redirect need headers, which the PHPUnit runner has
 		// always sent by now.
@@ -769,8 +791,59 @@ final class Setup {
 		// @codeCoverageIgnoreStart
 		nocache_headers();
 		setcookie( Token::get_cookie_name( $post->ID ), $rsvp_token->get_token_string(), Token::get_cookie_options() );
-		wp_safe_redirect( (string) get_permalink( $post ) );
+		// 303, so the browser does not send the confirmation again on reload.
+		wp_safe_redirect( (string) get_permalink( $post ), 303 );
 		exit;
 		// @codeCoverageIgnoreEnd
+	}
+
+	/**
+	 * Whether the request is the press of the confirm button.
+	 *
+	 * A POST with the button's field. Nothing that only opens, checks or
+	 * preloads a link sends one.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the person pressed the confirm button.
+	 */
+	public function is_confirm_request(): bool {
+		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
+			&& '1' === Utility::get_http_input( INPUT_POST, self::CONFIRM_FIELD );
+	}
+
+	/**
+	 * Show the page with the button that confirms an RSVP, and stop.
+	 *
+	 * The form posts back to the link it was opened from, so the token comes
+	 * with it. `wp_die()` sends the page with no-cache headers and `noindex`,
+	 * whatever the request method.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event the RSVP is for.
+	 *
+	 * @return void
+	 */
+	private function show_confirm_page( WP_Post $post ): void {
+		$message = sprintf(
+			'<p>%1$s</p><form method="post"><input type="hidden" name="%2$s" value="1" />'
+				. '<p><button type="submit" class="button button-large">%3$s</button></p></form>',
+			esc_html(
+				sprintf(
+					/* translators: %s: Event title. */
+					__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
+					wp_strip_all_tags( get_the_title( $post ) )
+				)
+			),
+			esc_attr( self::CONFIRM_FIELD ),
+			esc_html__( 'Confirm RSVP', 'gatherpress' )
+		);
+
+		wp_die(
+			$message, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
+			esc_html__( 'Confirm your RSVP', 'gatherpress' ),
+			array( 'response' => 200 )
+		);
 	}
 }

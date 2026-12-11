@@ -1520,6 +1520,45 @@ class Test_Utility extends Base {
 	}
 
 	/**
+	 * Tests get_server_input reads, sanitizes and defaults $_SERVER values.
+	 *
+	 * @since TBD
+	 * @covers ::get_server_input
+	 *
+	 * @return void
+	 */
+	public function test_get_server_input(): void {
+		$saved = $_SERVER;
+
+		$_SERVER['HTTP_SEC_PURPOSE'] = ' prefetch<b> ';
+		$_SERVER['HTTP_X_TEST']      = 'It\\\'s';
+		$_SERVER['HTTP_X_ARRAY']     = array( 'prefetch' );
+		unset( $_SERVER['HTTP_X_MISSING'] );
+
+		try {
+			$this->assertSame(
+				'prefetch',
+				Utility::get_server_input( 'HTTP_SEC_PURPOSE' ),
+				'Sanitized as text by default.'
+			);
+			$this->assertSame(
+				'PREFETCH<B>',
+				Utility::get_server_input( 'HTTP_SEC_PURPOSE', static fn( $v ) => strtoupper( trim( $v ) ) ),
+				'A given sanitizer is used.'
+			);
+			$this->assertSame( "It's", Utility::get_server_input( 'HTTP_X_TEST' ), 'The value is unslashed.' );
+			$this->assertSame(
+				'',
+				Utility::get_server_input( 'HTTP_X_ARRAY' ),
+				'A value that is not a string is empty.'
+			);
+			$this->assertSame( '', Utility::get_server_input( 'HTTP_X_MISSING' ), 'A missing value is empty.' );
+		} finally {
+			$_SERVER = $saved;
+		}
+	}
+
+	/**
 	 * Tests get_request_input reads POST first and falls back to GET.
 	 *
 	 * @since 0.37.0
