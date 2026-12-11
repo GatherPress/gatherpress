@@ -197,6 +197,7 @@ jest.mock( '@src/blocks/venue-map/helpers', () => ( {
 /**
  * Internal dependencies
  */
+import { useEffect as mockedUseEffect } from '@wordpress/element';
 import Edit from '@src/blocks/venue-map/edit';
 import { getFromSettings } from '@src/helpers/editor-settings';
 import { isVenuePostType } from '@src/helpers/venue';
@@ -835,5 +836,70 @@ describe( 'venue-map Edit sizing', () => {
 		);
 
 		expect( useBlockProps ).toHaveBeenCalledWith();
+	} );
+} );
+
+describe( 'venue-map Edit inside a Query Loop', () => {
+	const querySelect = ( storeName ) =>
+		'core/block-editor' === storeName
+			? {
+				getBlockRootClientId: () => 'parent',
+				getBlockName: () => 'core/query',
+			}
+			: noVenueMockSelect( storeName );
+
+	beforeEach( () => {
+		mockedUseEffect.mockClear();
+		mockSelectControlProps = [];
+		mockSelect = querySelect;
+	} );
+
+	afterEach( () => {
+		mockSelect = noVenueMockSelect;
+	} );
+
+	it( 'shows the query map placeholder and turns the mode on', () => {
+		const setAttributes = jest.fn();
+		const { container } = render(
+			<Edit
+				attributes={ { zoom: 16, aspectRatio: '2/1' } }
+				setAttributes={ setAttributes }
+				context={ {} }
+				clientId="map"
+			/>,
+		);
+
+		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
+
+		expect( container.textContent ).toContain(
+			'Map of the events in this Query Loop.',
+		);
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			showQueryEvents: true,
+		} );
+
+		mockSelectControlProps[ 0 ].onChange( '1/1' );
+
+		expect( setAttributes ).toHaveBeenCalledWith( { aspectRatio: '1/1' } );
+	} );
+
+	it( 'turns the mode off once moved out of the Query Loop', () => {
+		mockSelect = noVenueMockSelect;
+		const setAttributes = jest.fn();
+
+		render(
+			<Edit
+				attributes={ { showQueryEvents: true, zoom: 16 } }
+				setAttributes={ setAttributes }
+				context={ {} }
+				clientId="map"
+			/>,
+		);
+
+		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			showQueryEvents: false,
+		} );
 	} );
 } );

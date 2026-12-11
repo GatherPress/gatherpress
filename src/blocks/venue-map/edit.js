@@ -162,7 +162,7 @@ const toPlainTitle = ( title ) => stripHTML( title || '' ).trim();
  *
  * @return {JSX.Element} The rendered React component.
  */
-const Edit = ( { attributes, setAttributes, context, clientId } ) => {
+const VenueEdit = ( { attributes, setAttributes, context, clientId } ) => {
 	const {
 		zoom,
 		type,
@@ -943,6 +943,117 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 			</div>
 		</>
 	);
+};
+
+/**
+ * Edit component of a map showing the events of the surrounding Query Loop.
+ *
+ * The loop decides which events show, so only the map's shape is set here.
+ *
+ * @since TBD
+ *
+ * @param {Object}   props               Component properties.
+ * @param {Object}   props.attributes    Block attributes.
+ * @param {Function} props.setAttributes Function to set block attributes.
+ *
+ * @return {JSX.Element} The rendered React component.
+ */
+const QueryEdit = ( { attributes, setAttributes } ) => {
+	const { zoom, aspectRatio } = attributes;
+	// A number is a pixel count, which React writes as px.
+	const height =
+		getDimensionValue( attributes, 'height' ) ??
+		toSiteDefaultDimension( getFromSettings( 'venueMapHeight' ) );
+
+	return (
+		<>
+			<InspectorControls>
+				<PanelBody>
+					<RangeControl
+						__next40pxDefaultSize
+						label={ __( 'Zoom level', 'gatherpress' ) }
+						help={ __(
+							'The closest the map zooms in to fit the events.',
+							'gatherpress',
+						) }
+						value={ zoom }
+						onChange={ ( value ) => setAttributes( { zoom: value } ) }
+						min={ 1 }
+						max={ 20 }
+					/>
+					<SelectControl
+						__next40pxDefaultSize
+						label={ __( 'Aspect ratio', 'gatherpress' ) }
+						value={ aspectRatio }
+						options={ ASPECT_RATIO_PRESETS.filter(
+							( preset ) => 'custom' !== preset.value,
+						) }
+						onChange={ ( value ) =>
+							setAttributes( { aspectRatio: value } )
+						}
+					/>
+				</PanelBody>
+			</InspectorControls>
+			<div { ...useBlockProps() }>
+				<div
+					className="gatherpress-venue-map"
+					style={ {
+						height,
+						aspectRatio: height ? undefined : aspectRatio || '2/1',
+					} }
+				>
+					<div className="gatherpress-venue-map__placeholder">
+						<Icon
+							icon={ mapMarker }
+							size={ 48 }
+							className="gatherpress-venue-map__placeholder-icon"
+						/>
+						{ __(
+							'Map of the events in this Query Loop.',
+							'gatherpress',
+						) }
+					</div>
+				</div>
+			</div>
+		</>
+	);
+};
+
+/**
+ * Edit component for the Venue Map block.
+ *
+ * Where the block sits decides what it shows: directly in a Query Loop it maps
+ * the loop's events, anywhere else it maps one venue.
+ *
+ * @since TBD
+ *
+ * @param {Object} props Component properties.
+ *
+ * @return {JSX.Element} The rendered React component.
+ */
+const Edit = ( props ) => {
+	const { attributes, setAttributes, clientId } = props;
+	const { showQueryEvents } = attributes;
+
+	const isInQuery = useSelect(
+		( select ) => {
+			const editor = select( 'core/block-editor' );
+			const parentId = editor?.getBlockRootClientId?.( clientId );
+
+			return parentId
+				? 'core/query' === editor.getBlockName( parentId )
+				: false;
+		},
+		[ clientId ],
+	);
+
+	useEffect( () => {
+		if ( isInQuery !== Boolean( showQueryEvents ) ) {
+			setAttributes( { showQueryEvents: isInQuery } );
+		}
+	}, [ isInQuery, showQueryEvents, setAttributes ] );
+
+	return isInQuery ? <QueryEdit { ...props } /> : <VenueEdit { ...props } />;
 };
 
 export default Edit;

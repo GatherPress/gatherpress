@@ -7,7 +7,8 @@ import 'leaflet-gesture-handling/dist/leaflet-gesture-handling.css';
 /**
  * WordPress dependencies
  */
-import { registerBlockType } from '@wordpress/blocks';
+import { registerBlockType, registerBlockVariation } from '@wordpress/blocks';
+import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -23,4 +24,16 @@ import './style.scss';
  */
 registerBlockType( metadata.name, {
 	edit,
+} );
+
+// The name the map goes by directly inside a Query Loop.
+registerBlockVariation( metadata.name, {
+	name: 'query-events',
+	title: __( 'Event Map', 'gatherpress' ),
+	description: __(
+		'Show the events of a Query Loop on one map.',
+		'gatherpress',
+	),
+	attributes: { showQueryEvents: true },
+	isActive: [ 'showQueryEvents' ],
 } );

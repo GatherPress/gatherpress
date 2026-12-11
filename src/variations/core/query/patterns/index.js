@@ -15,6 +15,7 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import EVENT_CARD_WITH_RSVP_TEMPLATE from './templates/event-card-with-rsvp';
+import EVENT_MAP_TEMPLATE from './templates/event-map';
 
 /**
  * Default `core/query` attributes for the Event Query Loop variation. Mirrors
@@ -110,6 +111,7 @@ const REQUIRED_BLOCKS = [
 	'core/query-pagination',
 	'core/query-no-results',
 	'gatherpress/event-date',
+	'gatherpress/venue-map',
 ];
 
 const allBlocksRegistered = () =>
@@ -129,6 +131,15 @@ domReady( () => {
 				'gatherpress',
 			),
 			template: EVENT_CARD_WITH_RSVP_TEMPLATE,
+		} ),
+		buildPattern( {
+			name: 'gatherpress/event-map',
+			title: __( 'Event Map', 'gatherpress' ),
+			description: __(
+				'A map of the events, followed by a list with date and title.',
+				'gatherpress',
+			),
+			template: EVENT_MAP_TEMPLATE,
 		} ),
 	];
 

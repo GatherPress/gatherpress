@@ -1458,4 +1458,29 @@ class Test_Prewarm extends Base {
 
 		$this->assertSame( array(), $combos );
 	}
+
+	/**
+	 * A map of Query Loop events has no static image to warm.
+	 *
+	 * @covers ::walk_blocks_for_combos
+	 *
+	 * @return void
+	 */
+	public function test_walk_blocks_for_combos_skips_query_event_maps(): void {
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Prewarm::get_instance(),
+				'walk_blocks_for_combos',
+				array(
+					array(
+						array(
+							'blockName' => 'gatherpress/venue-map',
+							'attrs'     => array( 'showQueryEvents' => true ),
+						),
+					),
+				)
+			)
+		);
+	}
 }
