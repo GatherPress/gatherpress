@@ -15,6 +15,8 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeZone;
+use Exception;
 use WP_HTML_Tag_Processor;
 
 /**
@@ -945,6 +947,31 @@ final class Utility {
 		return ( 0 === $hours && 0 === $minutes )
 			? 'UTC'
 			: sprintf( '%s%02d:%02d', $sign, $hours, $minutes );
+	}
+
+	/**
+	 * Get a timezone string that PHP knows.
+	 *
+	 * Normalizes the value as `normalize_timezone_string()` does. A name PHP
+	 * does not know as a timezone falls back to the site's timezone, so the
+	 * result always works with `new DateTimeZone()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $timezone Raw timezone string.
+	 *
+	 * @return string A timezone string that `DateTimeZone` accepts.
+	 */
+	public static function get_known_timezone_string( string $timezone ): string {
+		$timezone = self::normalize_timezone_string( $timezone );
+
+		try {
+			new DateTimeZone( $timezone );
+		} catch ( Exception $e ) {
+			$timezone = self::normalize_timezone_string( wp_timezone_string() );
+		}
+
+		return $timezone;
 	}
 
 	/**

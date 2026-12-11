@@ -1126,6 +1126,7 @@ class Event {
 	 * and ensures consistency in the format of datetime values.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Uses the site's timezone when PHP does not know the stored one.
 	 *
 	 * @param array{post_id?: int, datetime_start?: string, datetime_end?: string, timezone?: string} $params {
 	 *     An array of arguments used to save event data to the custom event table.
@@ -1179,7 +1180,14 @@ class Event {
 		}
 
 		$fields['timezone'] = ( ! empty( $fields['timezone'] ) ) ? $fields['timezone'] : wp_timezone_string();
-		$timezone           = new DateTimeZone( Utility::normalize_timezone_string( (string) $fields['timezone'] ) );
+		// A name PHP does not know as a timezone falls back to the site's.
+		$known_timezone = Utility::get_known_timezone_string( (string) $fields['timezone'] );
+
+		if ( Utility::normalize_timezone_string( (string) $fields['timezone'] ) !== $known_timezone ) {
+			$fields['timezone'] = $known_timezone;
+		}
+
+		$timezone = new DateTimeZone( $known_timezone );
 
 		// Everything downstream reads a datetime in one format: the day
 		// boundaries slice the date off the front, and `get_datetime()` drops

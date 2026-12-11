@@ -859,6 +859,29 @@ class Test_Utility extends Base {
 	}
 
 	/**
+	 * A timezone PHP knows is kept, normalized; one it does not know becomes the site's.
+	 *
+	 * @covers ::get_known_timezone_string
+	 *
+	 * @return void
+	 */
+	public function test_get_known_timezone_string(): void {
+		$saved = get_option( 'timezone_string' );
+
+		update_option( 'timezone_string', 'Europe/Paris' );
+
+		$known   = Utility::get_known_timezone_string( 'America/New_York' );
+		$offset  = Utility::get_known_timezone_string( 'UTC+5' );
+		$unknown = Utility::get_known_timezone_string( 'Mars/Olympus' );
+
+		update_option( 'timezone_string', $saved );
+
+		$this->assertSame( 'America/New_York', $known );
+		$this->assertSame( '+05:00', $offset );
+		$this->assertSame( 'Europe/Paris', $unknown );
+	}
+
+	/**
 	 * Coverage for get_system_timezone method.
 	 *
 	 * @dataProvider data_get_system_timezone
