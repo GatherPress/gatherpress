@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An event whose saved date data holds something other than dates, or a timezone PHP does not know, saves with its defaults and the site's timezone.

@@ -22,6 +22,7 @@ use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
+use GatherPress\Core\Utility as GatherPress_Utility;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use ReflectionProperty;
@@ -1608,6 +1609,85 @@ class Test_Setup extends Base {
 				array( $post_id )
 			)['dateTimeStart'],
 			'Failed to assert the stored blob was preferred.'
+		);
+	}
+
+	/**
+	 * Saved datetime meta that is not a date leaves the event to its defaults.
+	 *
+	 * The meta is JSON text, so it can hold a number, a list or a timezone
+	 * PHP does not know. Each save still finishes.
+	 *
+	 * @covers ::set_datetimes
+	 * @covers ::decode_datetime_payload
+	 * @covers \GatherPress\Core\Event\Event::save_datetimes
+	 *
+	 * @return void
+	 */
+	public function test_set_datetimes_with_saved_data_that_is_not_a_date(): void {
+		$post_id = $this->mock->post(
+			array( 'post_type' => Event::POST_TYPE )
+		)->get()->ID;
+
+		$values = array(
+			'5',
+			'"2099-01-05 19:00:00"',
+			'{"dateTimeStart":["2099-01-05"],"dateTimeEnd":{"a":1},"timezone":["UTC"]}',
+		);
+
+		foreach ( $values as $value ) {
+			update_post_meta( $post_id, 'gatherpress_datetime', wp_slash( $value ) );
+			Setup::get_instance()->set_datetimes( $post_id );
+		}
+
+		update_post_meta(
+			$post_id,
+			'gatherpress_datetime',
+			'{"dateTimeStart":"2099-01-05 19:00:00","dateTimeEnd":"2099-01-05 20:00:00","timezone":"Mars/Olympus"}'
+		);
+		Setup::get_instance()->set_datetimes( $post_id );
+
+		$saved = ( new Event( $post_id ) )->get_saved_datetime();
+
+		$this->assertSame(
+			'2099-01-05 19:00:00',
+			$saved['datetime_start'],
+			'Failed to assert the date is saved with an unknown timezone.'
+		);
+		$this->assertSame(
+			GatherPress_Utility::normalize_timezone_string( wp_timezone_string() ),
+			$saved['timezone'],
+			'Failed to assert an unknown timezone falls back to the site\'s.'
+		);
+	}
+
+	/**
+	 * A stored blob that is not a JSON object reads as an empty payload.
+	 *
+	 * @covers ::resolve_datetime_payload
+	 * @covers ::decode_datetime_payload
+	 *
+	 * @return void
+	 */
+	public function test_resolve_datetime_payload_with_a_blob_that_is_not_an_object(): void {
+		$post_id = $this->mock->post(
+			array( 'post_type' => Event::POST_TYPE )
+		)->get()->ID;
+
+		update_post_meta( $post_id, 'gatherpress_datetime', '5' );
+
+		$this->assertSame(
+			array(
+				'dateTimeStart' => '',
+				'dateTimeEnd'   => '',
+				'timezone'      => '',
+			),
+			Utility::invoke_hidden_method(
+				Setup::get_instance(),
+				'resolve_datetime_payload',
+				array( $post_id )
+			),
+			'Failed to assert a number reads as an empty payload.'
 		);
 	}
 
