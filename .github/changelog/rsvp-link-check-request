@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Opening the emailed RSVP link no longer confirms the RSVP by itself: the link opens a page with a Confirm RSVP button, so mail scanners, link checkers and browser prefetches cannot confirm an RSVP for someone. A link for an RSVP already confirmed opens the event as before.

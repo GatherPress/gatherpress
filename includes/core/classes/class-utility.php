@@ -1230,6 +1230,30 @@ final class Utility {
 	}
 
 	/**
+	 * Get a value from `$_SERVER`, such as the request method or a request header.
+	 *
+	 * Reads the superglobal rather than using `filter_input( INPUT_SERVER )`,
+	 * which is unreliable under FastCGI and misses values changed at runtime.
+	 *
+	 * @since TBD
+	 *
+	 * @param string        $key       The `$_SERVER` key, such as `REQUEST_METHOD` or `HTTP_SEC_PURPOSE`.
+	 * @param callable|null $sanitizer Sanitization function to apply. Defaults to sanitize_text_field.
+	 *
+	 * @return string Sanitized value, or an empty string when it is missing or not a string.
+	 */
+	public static function get_server_input( string $key, ?callable $sanitizer = null ): string {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized below.
+		$value = isset( $_SERVER[ $key ] ) ? wp_unslash( $_SERVER[ $key ] ) : '';
+
+		if ( ! is_string( $value ) ) {
+			return '';
+		}
+
+		return (string) call_user_func( $sanitizer ?? 'sanitize_text_field', $value );
+	}
+
+	/**
 	 * Wrapper for wp_get_referer() with testable fallback.
 	 *
 	 * @since 0.33.0
