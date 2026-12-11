@@ -21,7 +21,6 @@ use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Topic;
-use GatherPress\Core\Utility as GatherPress_Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PasswordHash;
@@ -2196,10 +2195,38 @@ class Test_Rest_Api extends Base {
 		$this->assertArrayHasKey( 'methods', $route['args'] );
 		$this->assertArrayHasKey( 'callback', $route['args'] );
 		$this->assertSame(
-			array( GatherPress_Utility::class, 'is_same_origin_request' ),
+			array( Rest_Api::class, 'can_read_nonce' ),
 			$route['args']['permission_callback'],
 			'Failed to assert the nonce route only answers the site\'s own origin.'
 		);
+		$this->assertSame(
+			WP_REST_Server::CREATABLE,
+			$route['args']['methods'],
+			'Failed to assert the nonce route answers POST.'
+		);
+	}
+
+	/**
+	 * The nonce route answers POST and no other method, so no cache stores a nonce.
+	 *
+	 * @covers ::nonce_route
+	 *
+	 * @return void
+	 */
+	public function test_nonce_route_answers_post_only(): void {
+		Rest_Api::get_instance()->register_endpoints();
+
+		$user_id = $this->factory->user->create();
+		wp_set_current_user( $user_id );
+
+		$path = sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE );
+		$get  = rest_do_request( new WP_REST_Request( 'GET', $path ) );
+		$post = rest_do_request( new WP_REST_Request( 'POST', $path ) );
+
+		$this->assertSame( 404, $get->get_status(), 'Failed to assert GET is not a route.' );
+		$this->assertArrayNotHasKey( 'nonce', (array) $get->get_data(), 'Failed to assert GET gets no nonce.' );
+		$this->assertSame( 200, $post->get_status(), 'Failed to assert POST is answered.' );
+		$this->assertArrayHasKey( 'nonce', (array) $post->get_data(), 'Failed to assert POST gets a nonce.' );
 	}
 
 	/**
@@ -2248,7 +2275,7 @@ class Test_Rest_Api extends Base {
 	public function test_nonce_route_refuses_other_origins(): void {
 		Rest_Api::get_instance()->register_endpoints();
 
-		$request = new WP_REST_Request( 'GET', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
+		$request = new WP_REST_Request( 'POST', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
 
 		$without_origin = rest_do_request( $request )->get_status();
 
@@ -2272,6 +2299,72 @@ class Test_Rest_Api extends Base {
 			(array) $other_origin->get_data(),
 			'Failed to assert a request from another origin gets no nonce.'
 		);
+	}
+
+	/**
+	 * The nonce route never answers as JSONP, even to a GET that overrides its method to POST.
+	 *
+	 * @covers ::can_read_nonce
+	 * @covers ::nonce_route
+	 *
+	 * @return void
+	 */
+	public function test_nonce_route_refuses_jsonp(): void {
+		Rest_Api::get_instance()->register_endpoints();
+
+		$user_id = $this->factory->user->create();
+		wp_set_current_user( $user_id );
+
+		// A `<script>` tag sends GET; core turns `?_method=POST` into a POST.
+		$request = new WP_REST_Request( 'POST', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
+		$request->set_query_params(
+			array(
+				'_jsonp'  => 'cb',
+				'_method' => 'POST',
+			)
+		);
+
+		$response = rest_do_request( $request );
+
+		$this->assertContains(
+			$response->get_status(),
+			array( 401, 403 ),
+			'Failed to assert a JSONP request is refused.'
+		);
+		$this->assertArrayNotHasKey(
+			'nonce',
+			(array) $response->get_data(),
+			'Failed to assert a JSONP request gets no nonce.'
+		);
+	}
+
+	/**
+	 * Only a same-origin request without `_jsonp` may read the nonce.
+	 *
+	 * @covers ::can_read_nonce
+	 *
+	 * @return void
+	 */
+	public function test_can_read_nonce(): void {
+		$request = new WP_REST_Request( 'POST', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
+
+		$this->assertTrue(
+			Rest_Api::can_read_nonce( $request ),
+			'Failed to assert a same-origin request may read the nonce.'
+		);
+
+		$request->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertFalse( Rest_Api::can_read_nonce( $request ), 'Failed to assert a JSONP request may not.' );
+
+		$request->set_query_params( array() );
+		$_SERVER['HTTP_ORIGIN'] = 'https://elsewhere.example';
+
+		$other_origin = Rest_Api::can_read_nonce( $request );
+
+		unset( $_SERVER['HTTP_ORIGIN'] );
+
+		$this->assertFalse( $other_origin, 'Failed to assert a request from another origin may not.' );
 	}
 
 	/**

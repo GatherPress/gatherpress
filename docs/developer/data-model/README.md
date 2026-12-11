@@ -323,7 +323,7 @@ Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST
 | `/event/rsvp-status-html` | POST | Someone who can read that event's responses |
 | `/event/rsvp-responses` | GET | Someone who can read that event's responses |
 | `/event/email` | POST | Someone who can send that event's notifications |
-| `/event/nonce` | GET | Same-origin requests only |
+| `/event/nonce` | POST | Same-origin requests only |
 | `/venue/{id}/regenerate-map` | POST | Someone who can edit that venue |
 | `/geocode` | GET | `edit_posts` |
 | `/geocode/search` | GET | `edit_posts` |

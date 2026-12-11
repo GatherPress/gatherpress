@@ -810,3 +810,29 @@ describe( 'postKey', () => {
 		expect( postKey( null ) ).toBe( 0 );
 	} );
 } );
+
+describe( 'getNonce', () => {
+	beforeEach( () => {
+		getNonce.clearCache();
+
+		global.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: () => Promise.resolve( { nonce: 'test-nonce' } ),
+			} ),
+		);
+	} );
+
+	it( 'asks for the nonce with POST, once per page', async () => {
+		expect( await getNonce() ).toBe( 'test-nonce' );
+		expect( await getNonce() ).toBe( 'test-nonce' );
+
+		expect( global.fetch ).toHaveBeenCalledTimes( 1 );
+		expect( global.fetch ).toHaveBeenCalledWith(
+			'https://example.test/wp-json/gatherpress/v1/nonce',
+			expect.objectContaining( {
+				method: 'POST',
+				credentials: 'same-origin',
+			} ),
+		);
+	} );
+} );
