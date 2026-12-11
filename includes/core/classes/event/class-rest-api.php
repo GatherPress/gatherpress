@@ -297,6 +297,25 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Whether a request may read the nonce.
+	 *
+	 * Only the site's own origin may, and never as JSONP. Core honors
+	 * `?_method=POST` on a GET, so a `<script>` tag on another origin of the
+	 * same site can reach a POST route, and a `<script>` request carries no
+	 * `Origin` header. `_jsonp` is the only way such a page reads the answer.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The REST API request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return bool True when the request may read the nonce.
+	 */
+	public static function can_read_nonce( WP_REST_Request $request ): bool {
+		return null === $request->get_param( '_jsonp' ) && Utility::is_same_origin_request();
+	}
+
+	/**
 	 * Define REST API route for generating nonce.
 	 *
 	 * Creates an endpoint that generates a fresh nonce for authenticated REST
@@ -304,6 +323,7 @@ final class Rest_Api {
 	 * only answers requests from the site's origin.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Answers POST only, so no cache stores a visitor's nonce, and never as JSONP.
 	 *
 	 * @return RouteDefinition Route configuration array.
 	 */
@@ -311,17 +331,14 @@ final class Rest_Api {
 		return array(
 			'route' => 'nonce',
 			'args'  => array(
-				'methods'             => WP_REST_Server::READABLE,
+				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => static function () {
 					// The site's own pages need no CORS headers to read the nonce.
 					remove_filter( 'rest_pre_serve_request', 'rest_send_cors_headers' );
 
-					// Short-term caching (30 seconds) to prevent endpoint hammering while maintaining security.
-					// WordPress nonces are valid for ~12 hours, so 30 seconds of caching has no UX impact
-					// but protects against rapid successive requests that could overwhelm the server.
-					header( 'Cache-Control: private, max-age=30' );
-					header( 'Expires: ' . gmdate( 'D, d M Y H:i:s', time() + 30 ) . ' GMT' );
-					header( 'Vary: Origin' );
+					// A nonce belongs to one visitor, so no cache may keep it. The
+					// script asks once per page and keeps the answer in memory.
+					nocache_headers();
 
 					// Ensure proper user authentication for nonce generation.
 					Utility::ensure_user_authentication();
@@ -332,7 +349,7 @@ final class Rest_Api {
 
 					return new WP_REST_Response( $response );
 				},
-				'permission_callback' => array( Utility::class, 'is_same_origin_request' ),
+				'permission_callback' => array( self::class, 'can_read_nonce' ),
 			),
 		);
 	}
