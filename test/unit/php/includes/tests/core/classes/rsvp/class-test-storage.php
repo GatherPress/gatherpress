@@ -214,6 +214,7 @@ class Test_Storage extends Base {
 	 * All() hydrates every RSVP comment on the event.
 	 *
 	 * @covers ::all
+	 * @covers ::get_many
 	 *
 	 * @return void
 	 */
@@ -227,6 +228,62 @@ class Test_Storage extends Base {
 
 		$this->assertCount( 2, $states );
 		$this->assertContainsOnlyInstancesOf( State::class, $states );
+	}
+
+	/**
+	 * Get_many passes comment query args through, so callers can narrow the result.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 *
+	 * @return void
+	 */
+	public function test_get_many_applies_query_args(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$user_id = $this->factory->user->create();
+
+		$storage->save( $this->user_intent( $user_id, Status::ATTENDING ), null );
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::WAITING_LIST ), null );
+
+		$this->assertCount( 2, $storage->get_many( array( 'number' => 2 ) ), 'Args like number narrow the result.' );
+
+		$by_user = $storage->get_many( array( 'user_id' => $user_id ) );
+
+		$this->assertCount( 1, $by_user );
+		$this->assertSame( $user_id, (int) $by_user[0]->comment->user_id );
+	}
+
+	/**
+	 * The event and the approved status always apply, so caller args can't
+	 * read RSVPs outside this storage's scope.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 *
+	 * @return void
+	 */
+	public function test_get_many_scope_cannot_be_overridden(): void {
+		list( $event_id, $storage ) = $this->make_storage();
+		list( $other_id, $other )   = $this->make_storage();
+
+		$other->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		$pending = $storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+		wp_set_comment_status( (int) $pending->comment->comment_ID, 'hold' );
+
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		$states = $storage->get_many(
+			array(
+				'post_id' => $other_id,
+				'status'  => 'all',
+			)
+		);
+
+		$this->assertCount( 1, $states, 'Only the approved RSVP of this event is returned.' );
+		$this->assertSame( $event_id, (int) $states[0]->comment->comment_post_ID );
 	}
 
 	/**

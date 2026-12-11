@@ -232,19 +232,33 @@ final class Storage {
 	}
 
 	/**
-	 * Get all RSVP responses for the post, or for its date.
+	 * Get many RSVP responses, optionally narrowed by comment query args.
 	 *
-	 * @since 0.35.0
-	 * @since TBD    Reads only this date's RSVPs of a repeating event.
+	 * Accepts the same arguments as Query::get_rsvps(), but always returns
+	 * states, never a count or ids. The event, its date and the approved status
+	 * always apply and can't be overridden, so a caller can't read RSVPs outside
+	 * this storage's scope.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args Optional. Comment query args, as for Query::get_rsvps().
 	 *
 	 * @return State[] The hydrated RSVP states.
 	 */
-	public function all(): array {
-		$comments = $this->has_date() ? $this->rsvp_query->get_rsvps( $this->query_args() ) : array();
+	public function get_many( array $args = array() ): array {
+		if ( ! $this->has_date() ) {
+			return array();
+		}
+
+		// States need full comment objects, so a count or an ids-only query makes no sense.
+		unset( $args['count'], $args['fields'] );
+
+		// This storage's scope wins over the caller's args.
+		$args = array_merge( $args, $this->query_args() );
 
 		$states = array();
 
-		foreach ( $comments as $comment ) {
+		foreach ( $this->rsvp_query->get_rsvps( $args ) as $comment ) {
 			$state = $this->hydrate( $comment );
 
 			if ( $state ) {
@@ -253,6 +267,18 @@ final class Storage {
 		}
 
 		return $states;
+	}
+
+	/**
+	 * Get all RSVP responses for the post, or for its date.
+	 *
+	 * @since 0.35.0
+	 * @since TBD    Reads only this date's RSVPs of a repeating event.
+	 *
+	 * @return State[] The hydrated RSVP states.
+	 */
+	public function all(): array {
+		return $this->get_many();
 	}
 
 	/**
