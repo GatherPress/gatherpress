@@ -438,6 +438,16 @@ Without the capability, a viewer gets:
   `get_comment()` reader still gets the stored `user_id`.
 - **Response identified only by email**: name "Attendee" and no identifier, so
   the address is not published.
+- **The core comment route**: `/wp/v2/comments/<id>` answers an RSVP with the
+  404 core gives an unknown ID, on read, update and delete, unless the viewer
+  has the capability, sent the RSVP, or can edit the comment
+  (`Rsvp\Query::hide_rsvp_from_comment_route()`). The event's author can edit
+  its comments, so they still read RSVPs there, masked as above.
+- **The RSVP routes**: unless the viewer can edit the event or has the
+  capability, the `rsvp-responses`, `rsvp-status-html` and `rsvp` routes
+  leave the comment and user IDs, the response time, the provider and the
+  identifier out of each record (`Event\Rest_Api::roster_for_viewer()`).
+  The attendee list on the page needs none of them.
 
 Avatars for RSVPs are resolved by core, because GatherPress adds
 `gatherpress_rsvp` to the `get_avatar_comment_types` filter. An avatar another

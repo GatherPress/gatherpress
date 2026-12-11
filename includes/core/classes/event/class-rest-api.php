@@ -812,6 +812,43 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Fit an RSVP responses payload to the person who asked for it.
+	 *
+	 * Only someone who manages RSVPs or can edit the event gets every field.
+	 * Everyone else, logged in or not, gets each record with what the
+	 * attendee list shows: the name, photo, profile link, status, guests and
+	 * the anonymous marker. The comment and user IDs, the time of the
+	 * response and how the responder was identified are left out, since only
+	 * the editor's blocks read them. The counts stay as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, array{records: array<int, array<string, mixed>>, count: int}> $responses Full payload from
+	 *                                                                                               Rsvp::responses().
+	 * @param int                                                                         $post_id   The event ID.
+	 *
+	 * @return array<string, array{records: array<int, array<string, mixed>>, count: int}> The payload to send.
+	 */
+	private function roster_for_viewer( array $responses, int $post_id ): array {
+		if ( current_user_can( Rsvp::CAPABILITY ) || current_user_can( 'edit_post', $post_id ) ) {
+			return $responses;
+		}
+
+		$left_out = array_flip(
+			array( 'comment_id', 'commentId', 'user_id', 'userId', 'timestamp', 'identifier', 'provider' )
+		);
+
+		foreach ( $responses as $status => $group ) {
+			$responses[ $status ]['records'] = array_map(
+				static fn( array $record ): array => array_diff_key( $record, $left_out ),
+				$group['records']
+			);
+		}
+
+		return $responses;
+	}
+
+	/**
 	 * Send an event email notification to members.
 	 *
 	 * This method allows sending an email notification about a specific event to members.
@@ -888,6 +925,7 @@ final class Rest_Api {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Saves the RSVP for the requested date of a repeating event, and names that date in the response.
+	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -995,7 +1033,7 @@ final class Rest_Api {
 		// A token authorizes the RSVP change, not the roster: a caller who cannot
 		// read the attendee list gets the counts the block needs, as on the RSVP form route.
 		$responses = Event::can_read_rsvps( $post_id )
-			? $rsvp->responses()
+			? $this->roster_for_viewer( $rsvp->responses(), $post_id )
 			: $this->rsvp_response_counts( $rsvp->responses() );
 
 		$response = array(
@@ -1053,6 +1091,7 @@ final class Rest_Api {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Renders the requested date's RSVPs of a repeating event.
+	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request The REST API request object containing parameters:
 	 *                                 - post_id (int): The ID of the post associated with the RSVP.
@@ -1118,7 +1157,7 @@ final class Rest_Api {
 		$response = array(
 			'success'   => $success,
 			'content'   => $content,
-			'responses' => $responses,
+			'responses' => $this->roster_for_viewer( $responses, $post_id ),
 		);
 
 		return new WP_REST_Response( $response );
@@ -1273,6 +1312,7 @@ final class Rest_Api {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Returns the requested date's RSVPs of a repeating event.
+	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request REST API request object containing post_id parameter.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -1295,7 +1335,7 @@ final class Rest_Api {
 		if ( post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
 			$success   = true;
 			$rsvp      = new Rsvp( $post_id, $date );
-			$responses = $rsvp->responses();
+			$responses = $this->roster_for_viewer( $rsvp->responses(), $post_id );
 		}
 
 		$response = array(
