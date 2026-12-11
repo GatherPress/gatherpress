@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The RSVP form now gives the same answer for every submission: a second RSVP from an address that already has one saves nothing new and, when that RSVP's link has expired, sends the address a new link, form submissions have the same 15-second limit as the comment form, and an RSVP keeps the typed name unless the logged-in user sends their own email address.

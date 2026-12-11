@@ -10,9 +10,12 @@ namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -115,6 +118,7 @@ class Test_Form extends Base {
 	 * Coverage for has_duplicate_rsvp method with user ID.
 	 *
 	 * @covers ::has_duplicate_rsvp
+	 * @covers ::get_existing_rsvp_id
 	 *
 	 * @return void
 	 */
@@ -205,42 +209,299 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Coverage for process_rsvp method with duplicate detection.
+	 * Tests process_rsvp answers a repeat submission the way it answers a first one.
+	 *
+	 * The address gets a fresh link to the RSVP it has, and no second RSVP is saved.
 	 *
 	 * @covers ::process_rsvp
-	 * @covers ::has_duplicate_rsvp
-	 * @covers ::get_duplicate_rsvp_message
+	 * @covers ::get_existing_rsvp_id
+	 * @covers ::send_rsvp_link
+	 * @covers ::get_success_result
 	 *
 	 * @return void
 	 */
 	public function test_process_rsvp_duplicate(): void {
+		// Every submission here comes from one IP within seconds, which the limit would refuse.
+		add_filter( 'comment_flood_filter', '__return_false' );
+
 		$post_id = $this->factory->post->create(
 			array(
 				'post_type' => Event::POST_TYPE,
 			)
 		);
 
-		// Create existing RSVP.
-		$this->factory->comment->create(
+		$first = Form::get_instance()->process_rsvp(
 			array(
-				'comment_post_ID'      => $post_id,
-				'comment_type'         => Rsvp::COMMENT_TYPE,
-				'comment_author_email' => 'test@example.com',
+				'post_id' => $post_id,
+				'author'  => 'First User',
+				'email'   => 'first@example.com',
 			)
 		);
 
-		$data = array(
-			'post_id' => $post_id,
-			'author'  => 'Test User',
-			'email'   => 'test@example.com',
+		$this->move_back_a_minute( $first['comment_id'] );
+
+		// An RSVP made a minute ago, past the 15-second limit.
+		$existing_id = $this->create_earlier_rsvp( $post_id, 'test@example.com' );
+		$this->run_mail_jobs();
+
+		$result = Form::get_instance()->process_rsvp(
+			array(
+				'post_id' => $post_id,
+				'author'  => 'Test User',
+				'email'   => 'test@example.com',
+			)
 		);
 
-		$instance = Form::get_instance();
-		$result   = $instance->process_rsvp( $data );
+		$this->assertTrue( $result['success'], 'A repeat should be answered as a success.' );
+		$this->assertSame( $first['message'], $result['message'], 'A repeat should get the first answer.' );
+		$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, 'test@example.com' ) );
+		$this->assertTrue( $this->is_confirmation_queued( $existing_id ), 'A fresh link should go out.' );
+	}
 
-		$this->assertFalse( $result['success'] );
-		$this->assertStringContainsString( 'already RSVP\'d', $result['message'] );
-		$this->assertSame( 409, $result['error_code'] );
+	/**
+	 * Tests a repeat submission sends a fresh link when the first one has expired.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::send_rsvp_link
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_repeat_sends_fresh_link_after_expiry(): void {
+		$post_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$existing_id = $this->create_earlier_rsvp( $post_id, 'late@example.com' );
+		$old_token   = ( new Token( $existing_id ) )->generate_token()->get_token();
+
+		update_comment_meta( $existing_id, '_gatherpress_rsvp_token_issued', time() - 25 * HOUR_IN_SECONDS );
+
+		$this->assertSame( '', ( new Token( $existing_id ) )->get_token(), 'The first link should have expired.' );
+
+		$result = Form::get_instance()->process_rsvp(
+			array(
+				'post_id' => $post_id,
+				'author'  => 'Late User',
+				'email'   => 'late@example.com',
+			)
+		);
+
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, 'late@example.com' ) );
+		$this->assertTrue( $this->is_confirmation_queued( $existing_id ), 'A confirmation should be queued.' );
+
+		$sent    = array();
+		$capture = static function ( $previous, array $atts ) use ( &$sent ): bool {
+			$sent[] = $atts;
+
+			return true;
+		};
+
+		add_filter( 'pre_wp_mail', $capture, 10, 2 );
+		$this->run_mail_jobs();
+		remove_filter( 'pre_wp_mail', $capture );
+
+		$new_token = ( new Token( $existing_id ) )->get_token();
+
+		$this->assertNotSame( '', $new_token, 'The RSVP should have a working link again.' );
+		$this->assertNotSame( $old_token, $new_token, 'The link should be new.' );
+		$this->assertCount( 1, $sent );
+		$this->assertSame( 'late@example.com', $sent[0]['to'] );
+		$this->assertStringContainsString( $existing_id . '_' . $new_token, $sent[0]['message'] );
+	}
+
+	/**
+	 * Tests a repeat submission leaves a working link alone.
+	 *
+	 * The answer is the same, but no email goes out and the link, and any
+	 * session opened with it, keep working.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::send_rsvp_link
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_repeat_keeps_a_working_link(): void {
+		$post_id      = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$existing_id  = $this->create_earlier_rsvp( $post_id, 'early@example.com' );
+		$token        = ( new Token( $existing_id ) )->generate_token();
+		$token_string = $token->get_token_string();
+		$issued       = time() - HOUR_IN_SECONDS;
+
+		update_comment_meta( $existing_id, '_gatherpress_rsvp_token_issued', $issued );
+
+		$result = Form::get_instance()->process_rsvp(
+			array(
+				'post_id' => $post_id,
+				'author'  => 'Early User',
+				'email'   => 'early@example.com',
+			)
+		);
+
+		$this->assertSame(
+			array( 'success', 'message', 'comment_id' ),
+			array_keys( $result ),
+			'The answer should have the usual shape.'
+		);
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, 'early@example.com' ) );
+		$this->assertFalse( $this->is_confirmation_queued( $existing_id ), 'No email should go out.' );
+		$this->assertSame( $token_string, ( new Token( $existing_id ) )->get_token_string(), 'The link should stay.' );
+		$this->assertSame( $issued, ( new Token( $existing_id ) )->get_issued_time(), 'Its 24 hours should stay.' );
+
+		$this->set_rsvp_session_cookie( $post_id, $token_string );
+		$this->assertNotNull( Token::from_cookie( $post_id ), 'An open session should keep working.' );
+	}
+
+	/**
+	 * Tests repeat submissions after a link expired send one fresh link.
+	 *
+	 * Mailer keeps one job per RSVP until it runs, and the new link works
+	 * from then on, so the repeats that follow send nothing.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::send_rsvp_link
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_repeats_after_expiry_send_one_link(): void {
+		$post_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$existing_id = $this->create_earlier_rsvp( $post_id, 'late@example.com' );
+		$data        = array(
+			'post_id' => $post_id,
+			'author'  => 'Late User',
+			'email'   => 'late@example.com',
+		);
+		$jobs        = static function () use ( $existing_id ): int {
+			$args  = array( Email::CONFIRMATION_TYPE, array( 'comment_id' => $existing_id ), Mailer::FIRST_BATCH );
+			$count = 0;
+
+			foreach ( (array) _get_cron_array() as $hooks ) {
+				foreach ( $hooks[ Mailer::JOB_HOOK ] ?? array() as $event ) {
+					$count += (int) ( $args === $event['args'] );
+				}
+			}
+
+			return $count;
+		};
+
+		( new Token( $existing_id ) )->generate_token();
+		update_comment_meta( $existing_id, '_gatherpress_rsvp_token_issued', time() - 25 * HOUR_IN_SECONDS );
+
+		// Before the email goes out, the RSVP still has no working link.
+		Form::get_instance()->process_rsvp( $data );
+		Form::get_instance()->process_rsvp( $data );
+
+		$this->assertSame( 1, $jobs(), 'Two repeats before the email goes out should queue one email.' );
+
+		$this->run_mail_jobs();
+		$token_string = ( new Token( $existing_id ) )->get_token_string();
+
+		$this->assertNotSame( '', $token_string, 'The email should issue a working link.' );
+
+		Form::get_instance()->process_rsvp( $data );
+
+		$this->assertSame( 0, $jobs(), 'Once the link works, a repeat should queue nothing.' );
+		$this->assertSame( $token_string, ( new Token( $existing_id ) )->get_token_string() );
+		$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, 'late@example.com' ) );
+	}
+
+	/**
+	 * Tests a repeat submission sends nothing for an RSVP that belongs to an account or was removed.
+	 *
+	 * A member can log in to change their RSVP, and an RSVP a moderator
+	 * removed stays that way.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::send_rsvp_link
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_repeat_sends_no_link_for_member_or_removed_rsvp(): void {
+		// Every submission here comes from one IP within seconds, which the limit would refuse.
+		add_filter( 'comment_flood_filter', '__return_false' );
+
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory->user->create( array( 'user_email' => 'member@example.com' ) );
+		$cases   = array(
+			'member@example.com'  => array( 'user_id' => $user_id ),
+			'removed@example.com' => array( 'comment_approved' => 'trash' ),
+		);
+
+		foreach ( $cases as $email => $args ) {
+			$cases[ $email ] = $this->create_earlier_rsvp( $post_id, $email, $args );
+		}
+
+		foreach ( $cases as $email => $existing_id ) {
+			$result = Form::get_instance()->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Someone',
+					'email'   => $email,
+				)
+			);
+
+			$this->assertTrue( $result['success'], $email );
+			$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, $email ), $email );
+			$this->assertFalse( $this->is_confirmation_queued( $existing_id ), $email );
+		}
+	}
+
+	/**
+	 * Tests process_rsvp holds submissions to the 15-second limit of the comment form.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::is_flood
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_refuses_submissions_too_close_together(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$form    = Form::get_instance();
+		$first   = $form->process_rsvp(
+			array(
+				'post_id' => $post_id,
+				'author'  => 'First',
+				'email'   => 'one@example.com',
+			)
+		);
+
+		$this->assertTrue( $first['success'] );
+		$this->run_mail_jobs();
+
+		// A new address and a repeat of the first both wait.
+		foreach ( array( 'two@example.com', 'one@example.com' ) as $email ) {
+			$result = $form->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Second',
+					'email'   => $email,
+				)
+			);
+
+			$this->assertFalse( $result['success'], $email );
+			$this->assertSame( 429, $result['error_code'], $email );
+			$this->assertSame( 0, $result['comment_id'], $email );
+		}
+
+		$this->assertSame( array(), $this->get_rsvp_ids( $post_id, 'two@example.com' ), 'No RSVP should be saved.' );
+		$this->assertFalse( $this->is_confirmation_queued( $first['comment_id'] ), 'No email should be queued.' );
+
+		// Someone who moderates comments is not held to it, as on the comment form.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$result = $form->process_rsvp(
+			array(
+				'post_id' => $post_id,
+				'author'  => 'Third',
+				'email'   => 'three@example.com',
+			)
+		);
+
+		$this->assertTrue( $result['success'] );
+		wp_set_current_user( 0 );
 	}
 
 	/**
@@ -450,7 +711,6 @@ class Test_Form extends Base {
 	 * Coverage for initialize_rsvp_form_handling method.
 	 *
 	 * @covers ::initialize_rsvp_form_handling
-	 * @covers ::get_duplicate_rsvp_message
 	 *
 	 * @return void
 	 */
@@ -1133,14 +1393,17 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Coverage for prepare_comment_data method with existing user by email.
+	 * Tests prepare_comment_data keeps the typed name for an address a site account has.
 	 *
+	 * Only a logged-in user's own address takes their account, as on the comment form.
+	 *
+	 * @since TBD
 	 * @covers ::prepare_comment_data
 	 *
 	 * @return void
 	 */
 	public function test_prepare_comment_data_existing_user_by_email(): void {
-		$user_id = $this->factory->user->create(
+		$this->factory->user->create(
 			array(
 				'user_email'   => 'existing@example.com',
 				'display_name' => 'Existing User',
@@ -1162,10 +1425,10 @@ class Test_Form extends Base {
 			array( $post_id, 'Form Author', 'existing@example.com' )
 		);
 
-		// Should associate with existing user.
-		$this->assertEquals( $user_id, $result['user_id'] );
-		$this->assertEquals( 'Existing User', $result['comment_author'] );
-		$this->assertEquals( 'existing@example.com', $result['comment_author_email'] );
+		$this->assertSame( 0, $result['user_id'], 'The RSVP should not take the account.' );
+		$this->assertSame( 'Form Author', $result['comment_author'], 'The typed name should be kept.' );
+		$this->assertSame( 'existing@example.com', $result['comment_author_email'] );
+		$this->assertSame( '', $result['comment_author_url'], 'The account has no say in the RSVP.' );
 	}
 
 	/**
@@ -1587,53 +1850,106 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Tests preprocess_rsvp_comment with duplicate RSVP.
+	 * Tests preprocess_rsvp_comment lets a repeat RSVP go on to core's checks.
+	 *
+	 * The repeat is answered once core's checks have passed, so no error page
+	 * stops it here.
 	 *
 	 * @covers ::preprocess_rsvp_comment
-	 * @covers ::has_duplicate_rsvp
-	 * @covers ::get_duplicate_rsvp_message
+	 * @covers ::get_existing_rsvp_id
 	 */
 	public function test_preprocess_rsvp_comment_duplicate_rsvp(): void {
-		$post_id = $this->factory->post->create(
+		$post_id     = $this->factory->post->create(
 			array(
 				'post_type' => Event::POST_TYPE,
 			)
 		);
+		$existing_id = $this->create_earlier_rsvp( $post_id, 'test@example.com' );
+		$instance    = Form::get_instance();
 
-		// Create existing RSVP.
-		$this->factory->comment->create(
+		$this->mock_submission(
 			array(
-				'comment_post_ID'      => $post_id,
-				'comment_type'         => Rsvp::COMMENT_TYPE,
-				'comment_author_email' => 'test@example.com',
-			)
+				'author' => 'Test Author',
+				'email'  => 'test@example.com',
+			),
+			get_permalink( $post_id )
 		);
 
-		add_filter(
-			'gatherpress_pre_get_http_input',
-			function ( $pre_value, $type, $var_name ) {
-				if ( INPUT_POST === $type && 'author' === $var_name ) {
-					return 'Test Author';
-				}
-				if ( INPUT_POST === $type && 'email' === $var_name ) {
-					return 'test@example.com';
-				}
-				return '';
-			},
-			10,
-			3
+		$result = $instance->preprocess_rsvp_comment( array( 'comment_post_ID' => $post_id ) );
+
+		$this->assertSame( Rsvp::COMMENT_TYPE, $result['comment_type'] );
+		$this->assertSame(
+			$existing_id,
+			Utility::get_hidden_property( $instance, 'repeat_rsvp_id' ),
+			'The RSVP the address has should wait for the answer.'
+		);
+		$this->assertSame( 10, has_filter( 'duplicate_comment_id', '__return_zero' ), 'Core should not refuse it.' );
+		$this->assertSame(
+			PHP_INT_MAX,
+			has_filter( 'pre_comment_approved', array( $instance, 'answer_repeat_submission' ) ),
+			'The answer should come after core checks the submission.'
 		);
 
+		Utility::set_and_get_hidden_property( $instance, 'repeat_rsvp_id', 0 );
+	}
+
+	/**
+	 * Tests answer_repeat_submission leaves a refused or new submission to core.
+	 *
+	 * @since TBD
+	 * @covers ::answer_repeat_submission
+	 *
+	 * @return void
+	 */
+	public function test_answer_repeat_submission_passes_through(): void {
 		$instance = Form::get_instance();
+		$error    = new \WP_Error( 'refused', 'Refused.' );
 
-		$comment_data = array(
-			'comment_post_ID' => $post_id,
+		Utility::set_and_get_hidden_property( $instance, 'repeat_rsvp_id', 0 );
+		$this->assertSame( 0, $instance->answer_repeat_submission( 0, array() ), 'A first RSVP is saved as usual.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'repeat_rsvp_id', 5 );
+		$this->assertSame( $error, $instance->answer_repeat_submission( $error, array() ), 'A refusal stands.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'repeat_rsvp_id', 0 );
+	}
+
+	/**
+	 * Tests a repeat from a page that sent no referer goes to the event.
+	 *
+	 * @since TBD
+	 * @covers ::answer_repeat_submission
+	 * @covers ::get_success_url
+	 *
+	 * @return void
+	 */
+	public function test_answer_repeat_submission_without_referer(): void {
+		$post_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$existing_id = $this->create_earlier_rsvp( $post_id, 'test@example.com' );
+		$instance    = Form::get_instance();
+
+		$this->mock_submission( array( 'gatherpress_rsvp_form_id' => 'gatherpress_rsvp_1' ), false );
+		remove_all_actions( 'set_comment_cookies' );
+		Utility::set_and_get_hidden_property( $instance, 'repeat_rsvp_id', $existing_id );
+
+		$redirect = $this->capture_redirect(
+			static function () use ( $instance, $post_id ): void {
+				$instance->answer_repeat_submission(
+					0,
+					array(
+						'comment_post_ID'      => $post_id,
+						'comment_author'       => 'Test Author',
+						'comment_author_email' => 'test@example.com',
+						'comment_author_url'   => '',
+					)
+				);
+			}
 		);
 
-		$this->expectException( 'WPDieException' );
-		$instance->preprocess_rsvp_comment( $comment_data );
+		$this->assertSame( get_permalink( $post_id ), $redirect['location'] );
+		$this->assertTrue( $this->is_confirmation_queued( $existing_id ) );
 
-		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		Utility::set_and_get_hidden_property( $instance, 'repeat_rsvp_id', 0 );
 	}
 
 	/**
@@ -1778,7 +2094,7 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Tests handle_rsvp_comment_redirect without referer.
+	 * Without a referer, a first submission goes to the event, as a repeat does, not to the new RSVP's comment link.
 	 *
 	 * @covers ::handle_rsvp_comment_redirect
 	 */
@@ -1808,8 +2124,11 @@ class Test_Form extends Base {
 		$original_location = 'https://example.com/original';
 		$result            = $instance->handle_rsvp_comment_redirect( $original_location, $comment );
 
-		// Should return original location when no referer.
-		$this->assertEquals( $original_location, $result );
+		$this->assertSame(
+			get_permalink( $post_id ),
+			$result,
+			'Failed to assert a first submission without a referer goes to the event.'
+		);
 
 		remove_all_filters( 'gatherpress_pre_get_wp_referer' );
 	}
@@ -3592,6 +3911,109 @@ class Test_Form extends Base {
 	}
 
 	/**
+	 * Creates an RSVP made a minute ago, past the 15-second limit of the comment form.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event post ID.
+	 * @param string               $email   The RSVP's email address.
+	 * @param array<string, mixed> $args    Optional. Comment fields to use instead of the defaults.
+	 *
+	 * @return int The RSVP's comment ID.
+	 */
+	private function create_earlier_rsvp( int $post_id, string $email, array $args = array() ): int {
+		$minute_ago = time() - MINUTE_IN_SECONDS;
+
+		return (int) $this->factory->comment->create(
+			array_merge(
+				array(
+					'comment_post_ID'      => $post_id,
+					'comment_type'         => Rsvp::COMMENT_TYPE,
+					'comment_author'       => 'Earlier Author',
+					'comment_author_email' => $email,
+					'comment_author_IP'    => '127.0.0.1',
+					'comment_content'      => '',
+					'comment_approved'     => '0',
+					'comment_date'         => get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $minute_ago ) ),
+					'comment_date_gmt'     => gmdate( 'Y-m-d H:i:s', $minute_ago ),
+				),
+				$args
+			)
+		);
+	}
+
+	/**
+	 * Moves a comment's date back a minute, past the 15-second limit of the comment form.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The comment ID.
+	 *
+	 * @return void
+	 */
+	private function move_back_a_minute( int $comment_id ): void {
+		global $wpdb;
+
+		$minute_ago = time() - MINUTE_IN_SECONDS;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->update(
+			$wpdb->comments,
+			array(
+				'comment_date'     => get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $minute_ago ) ),
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $minute_ago ),
+			),
+			array( 'comment_ID' => $comment_id )
+		);
+		clean_comment_cache( $comment_id );
+	}
+
+	/**
+	 * Gets the IDs of an event's RSVPs for an email address, in any state.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $email   The email address.
+	 *
+	 * @return array<int, int> The comment IDs, oldest first.
+	 */
+	private function get_rsvp_ids( int $post_id, string $email ): array {
+		global $wpdb;
+
+		// Comment queries leave RSVPs out, so this reads the table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT comment_ID FROM {$wpdb->comments}
+				WHERE comment_post_ID = %d AND comment_type = %s AND comment_author_email = %s
+				ORDER BY comment_ID ASC",
+				$post_id,
+				Rsvp::COMMENT_TYPE,
+				$email
+			)
+		);
+
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Whether a confirmation email for an RSVP waits in the mail queue.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return bool True when one is queued.
+	 */
+	private function is_confirmation_queued( int $comment_id ): bool {
+		return false !== wp_next_scheduled(
+			Mailer::JOB_HOOK,
+			array( Email::CONFIRMATION_TYPE, array( 'comment_id' => $comment_id ), Mailer::FIRST_BATCH )
+		);
+	}
+
+	/**
 	 * Mocks the token of a returned submission in the URL.
 	 *
 	 * @since 0.37.0
@@ -3736,52 +4158,128 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Tests a no-JavaScript duplicate RSVP goes back to its form with a form-level message.
+	 * Tests the comment form gives a repeat RSVP the answer a first one gets.
 	 *
-	 * @since 0.37.0
+	 * Runs each submission through core's comment handling, then does what
+	 * wp-comments-post.php does with a saved comment. Both are held to the
+	 * 15-second limit, both go to the same page with the same cookies, and
+	 * the repeat saves nothing and leaves the working link alone.
+	 *
+	 * @since TBD
 	 * @covers ::preprocess_rsvp_comment
-	 * @covers ::return_to_form
+	 * @covers ::answer_repeat_submission
+	 * @covers ::handle_rsvp_comment_redirect
+	 * @covers ::get_success_url
 	 *
 	 * @return void
 	 */
-	public function test_preprocess_rsvp_comment_returns_duplicate_rsvp_to_form(): void {
-		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+	public function test_comment_form_answers_repeat_like_first(): void {
+		$post_id   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$event_url = get_permalink( $post_id );
+		$server    = $_SERVER;
+		$cookies   = array();
 
-		$this->factory->comment->create(
-			array(
-				'comment_post_ID'      => $post_id,
-				'comment_type'         => Rsvp::COMMENT_TYPE,
-				'comment_author_email' => 'test@example.com',
-			)
-		);
-		$this->mock_submission(
-			array(
-				'author' => 'Test Author',
-				'email'  => 'test@example.com',
-			),
-			get_permalink( $post_id )
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_SERVER['REMOTE_ADDR']    = '127.0.0.1';
+
+		// Record what wp-comments-post.php would send as cookies, instead of sending them.
+		remove_all_actions( 'set_comment_cookies' );
+		add_action(
+			'set_comment_cookies',
+			static function ( $comment, $user, $consent ) use ( &$cookies ): void {
+				$cookies[] = array( $comment->comment_author, $comment->comment_author_email, $user->ID, $consent );
+			},
+			10,
+			3
 		);
 
-		$instance = Form::get_instance();
-		$redirect = $this->capture_redirect(
-			static function () use ( $instance, $post_id ): void {
-				$instance->preprocess_rsvp_comment( array( 'comment_post_ID' => $post_id ) );
-			}
-		);
-		$returned = get_transient( Form::RETURN_TRANSIENT_PREFIX . $redirect['token'] );
+		$submit = function ( string $email ) use ( $post_id, $event_url ): array {
+			$result = null;
 
-		$this->assertSame( 303, $redirect['status'], 'The form should be reloaded with a GET.' );
+			$this->mock_submission(
+				array(
+					'comment_post_ID'          => (string) $post_id,
+					'gatherpress_rsvp_form_id' => 'gatherpress_rsvp_6718a2b4c3d5e',
+					'author'                   => 'Pat',
+					'email'                    => $email,
+				),
+				$event_url
+			);
+			Form::get_instance()->initialize_rsvp_form_handling();
+
+			$redirect = $this->capture_redirect(
+				static function () use ( $post_id, $email, &$result ): void {
+					$result = wp_handle_comment_submission(
+						array(
+							'comment_post_ID' => $post_id,
+							'author'          => 'Pat',
+							'email'           => $email,
+							'comment'         => '',
+						)
+					);
+
+					// What wp-comments-post.php does with a saved comment.
+					// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+					if ( $result instanceof \WP_Comment ) {
+						do_action( 'set_comment_cookies', $result, wp_get_current_user(), false );
+						wp_safe_redirect(
+							apply_filters( 'comment_post_redirect', get_comment_link( $result ), $result )
+						);
+					}
+					// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+				}
+			);
+
+			return array( $redirect, $result );
+		};
+
+		list( $first, $comment ) = $submit( 'pat@example.com' );
+
+		$this->assertInstanceOf( \WP_Comment::class, $comment );
+		$this->run_mail_jobs();
+
+		// Right after, a new address and a repeat both meet core's limit.
+		foreach ( array( 'other@example.com', 'pat@example.com' ) as $email ) {
+			list( $redirect, $result ) = $submit( $email );
+
+			$this->assertSame( '', $redirect['location'], $email );
+			$this->assertWPError( $result, $email );
+			$this->assertSame( 'comment_flood', $result->get_error_code(), $email );
+			$this->assertSame( 429, $result->get_error_data(), $email );
+		}
+
+		$this->assertFalse( $this->is_confirmation_queued( (int) $comment->comment_ID ), 'No email should wait.' );
+
+		$this->move_back_a_minute( (int) $comment->comment_ID );
+		set_transient( 'gatherpress_rsvp_last_' . md5( '127.0.0.1' ), time() - MINUTE_IN_SECONDS, HOUR_IN_SECONDS );
+		$cookies = array_slice( $cookies, 0, 1 );
+
+		list( $repeat, $result ) = $submit( 'pat@example.com' );
+
+		$this->assertNull( $result, 'The repeat should end with its redirect.' );
+		$this->assertSame( $first, $repeat, 'The repeat should go where the first went.' );
 		$this->assertSame(
-			Utility::invoke_hidden_method( $instance, 'get_duplicate_rsvp_message' ),
-			$returned['form_error'],
-			'The duplicate should be reported for the whole form.'
+			add_query_arg( 'gatherpress_rsvp_success', 'true', $event_url ) . '#gatherpress_rsvp_6718a2b4c3d5e',
+			$repeat['location']
 		);
-		$this->assertSame( array(), $returned['errors'], 'No field is at fault.' );
-		$this->assertSame(
-			'test@example.com',
-			$returned['values']['email'],
-			'An event without a schema keeps the built-in fields.'
+		$this->assertCount( 2, $cookies );
+		$this->assertSame( $cookies[0], $cookies[1], 'The repeat should send the same cookies.' );
+		$this->assertSame( array( (int) $comment->comment_ID ), $this->get_rsvp_ids( $post_id, 'pat@example.com' ) );
+		$this->assertFalse(
+			$this->is_confirmation_queued( (int) $comment->comment_ID ),
+			'The first email has issued a working link, so none should go out again.'
 		);
+
+		// A repeat saves nothing, yet a new address right after it still waits.
+		list( $redirect, $result ) = $submit( 'new@example.com' );
+
+		$this->assertSame( '', $redirect['location'] );
+		$this->assertWPError( $result );
+		$this->assertSame( 'comment_flood', $result->get_error_code() );
+		$this->assertSame( array(), $this->get_rsvp_ids( $post_id, 'new@example.com' ) );
+
+		$_SERVER = $server;
+		Utility::set_and_get_hidden_property( Form::get_instance(), 'repeat_rsvp_id', 0 );
 	}
 
 	/**
@@ -4217,5 +4715,193 @@ class Test_Form extends Base {
 			add_query_arg( 'gatherpress_rsvp_success', 'true', $event_url ),
 			Form::get_instance()->handle_rsvp_comment_redirect( 'https://example.com/original', $comment )
 		);
+	}
+
+	/**
+	 * Each IP waits out the limit after its last submission, first or repeat.
+	 *
+	 * @covers ::is_throttled
+	 *
+	 * @return void
+	 */
+	public function test_is_throttled(): void {
+		$instance = Form::get_instance();
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $instance, 'is_throttled', array( '203.0.113.7' ) ),
+			'Failed to assert an IP\'s first submission is not limited.'
+		);
+		$this->assertTrue(
+			Utility::invoke_hidden_method( $instance, 'is_throttled', array( '203.0.113.7' ) ),
+			'Failed to assert the same IP right after is limited.'
+		);
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $instance, 'is_throttled', array( '203.0.113.8' ) ),
+			'Failed to assert another IP is not limited.'
+		);
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $instance, 'is_throttled', array( '' ) ),
+			'Failed to assert a request without an IP is not limited.'
+		);
+
+		add_filter( 'comment_flood_filter', '__return_false' );
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $instance, 'is_throttled', array( '203.0.113.7' ) ),
+			'Failed to assert comment_flood_filter decides.'
+		);
+
+		remove_filter( 'comment_flood_filter', '__return_false' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $instance, 'is_throttled', array( '203.0.113.7' ) ),
+			'Failed to assert a moderator is not limited.'
+		);
+	}
+
+	/**
+	 * Whether the next submission waits does not tell whether the last address had an RSVP.
+	 *
+	 * A repeat saves no comment, so core's check alone would let the next
+	 * submission through after a repeat but not after a first one.
+	 *
+	 * @covers ::process_rsvp
+	 * @covers ::is_flood
+	 * @covers ::is_throttled
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_waits_after_a_repeat_too(): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$event   = new Event( $post_id );
+		$event->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+		$instance               = Form::get_instance();
+		$submit                 = static function ( string $email ) use ( $instance, $post_id ): array {
+			return $instance->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Sam',
+					'email'   => $email,
+				)
+			);
+		};
+
+		$this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_type'         => Rsvp::COMMENT_TYPE,
+				'comment_author_email' => 'known@example.org',
+				'comment_date_gmt'     => '2000-01-01 00:00:00',
+			)
+		);
+
+		$repeat = $submit( 'known@example.org' );
+		$next   = $submit( 'other@example.org' );
+
+		unset( $_SERVER['REMOTE_ADDR'] );
+
+		$this->assertTrue( $repeat['success'], 'Failed to assert the repeat is answered as a success.' );
+		$this->assertSame(
+			429,
+			$next['error_code'] ?? 0,
+			'Failed to assert the next submission waits after a repeat.'
+		);
+	}
+
+	/**
+	 * A logged-in user is limited by IP too, since RSVPs are saved without their account.
+	 *
+	 * @covers ::process_rsvp
+	 * @covers ::is_flood
+	 * @covers ::is_throttled
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_limits_a_logged_in_user_by_ip(): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$event   = new Event( $post_id );
+		$event->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.10';
+		$instance               = Form::get_instance();
+		$results                = array();
+
+		foreach ( array( 'one@example.org', 'two@example.org' ) as $email ) {
+			$results[] = $instance->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Sam',
+					'email'   => $email,
+				)
+			);
+		}
+
+		unset( $_SERVER['REMOTE_ADDR'] );
+
+		$this->assertTrue( $results[0]['success'], 'Failed to assert the first submission is saved.' );
+		$this->assertSame( 429, $results[1]['error_code'] ?? 0, 'Failed to assert the second address waits.' );
+	}
+
+	/**
+	 * Tests the IP limit adds to core's flood check without overriding it.
+	 *
+	 * @since TBD
+	 * @covers ::limit_by_ip
+	 * @covers ::initialize_rsvp_form_handling
+	 *
+	 * @return void
+	 */
+	public function test_limit_by_ip(): void {
+		$instance = Form::get_instance();
+
+		$this->assertTrue( $instance->limit_by_ip( true, '203.0.113.11' ), 'Core found a flood.' );
+		$this->assertFalse(
+			get_transient( 'gatherpress_rsvp_last_' . md5( '203.0.113.11' ) ),
+			'Core refused it, so the wait does not start again.'
+		);
+		$this->assertFalse( $instance->limit_by_ip( false, '203.0.113.11' ), 'The first submission.' );
+		$this->assertTrue( $instance->limit_by_ip( false, '203.0.113.11' ), 'The next one comes too soon.' );
+	}
+
+	/**
+	 * The submitter's IP is read from the request, and a value that is not an IP is ignored.
+	 *
+	 * @covers ::get_remote_ip
+	 *
+	 * @return void
+	 */
+	public function test_get_remote_ip(): void {
+		$instance = Form::get_instance();
+
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.12';
+		$valid                  = Utility::invoke_hidden_method( $instance, 'get_remote_ip' );
+
+		$_SERVER['REMOTE_ADDR'] = 'not-an-ip';
+		$invalid                = Utility::invoke_hidden_method( $instance, 'get_remote_ip' );
+
+		unset( $_SERVER['REMOTE_ADDR'] );
+		$missing = Utility::invoke_hidden_method( $instance, 'get_remote_ip' );
+
+		$this->assertSame( '203.0.113.12', $valid );
+		$this->assertSame( '', $invalid );
+		$this->assertSame( '', $missing );
 	}
 }
