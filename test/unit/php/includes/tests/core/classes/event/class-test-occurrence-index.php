@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Lookahead;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Setup as Core_Setup;
@@ -44,6 +45,7 @@ class Test_Occurrence_Index extends Base {
 		delete_option( Occurrence_Index::STALE_OPTION );
 		delete_option( Occurrence_Index::BUILD_OPTION );
 		delete_option( Occurrence_Index::LOCK_OPTION );
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
 		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
 	}
@@ -1037,6 +1039,41 @@ class Test_Occurrence_Index extends Base {
 		$this->assertSame( $now->modify( '+1 months' )->format( 'Y-m-d' ), $index->horizon()->format( 'Y-m-d' ) );
 
 		remove_filter( 'gatherpress_event_occurrence_index_horizon', $months );
+	}
+
+	/**
+	 * A rebuild, a build and a failed write each drop the note of how far ahead the dates are indexed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rebuild_rows
+	 * @covers ::invalidate
+	 * @covers ::maybe_install
+	 *
+	 * @return void
+	 */
+	public function test_through_note_is_dropped(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event( 'publish' );
+		$note   = static fn() => update_option( Occurrence_Lookahead::THROUGH_OPTION, '2099-01-01 00:00:00', false );
+
+		$note();
+		( new Event( $series ) )->rules()->replace(
+			array( $this->row( array( 'starts_on' => $this->soon( -14 )->format( 'Y-m-d' ) ) ) )
+		);
+
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'A rebuild drops it.' );
+
+		$note();
+		$index->invalidate();
+
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'A failed write drops it.' );
+
+		$note();
+		$this->build( $index );
+
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'A build drops it.' );
+		$this->assertTrue( $index->is_ready() );
 	}
 
 	/**

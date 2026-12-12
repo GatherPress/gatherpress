@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Lookahead;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Settings\Network;
@@ -72,6 +73,7 @@ final class Options extends Base {
 		delete_option( Occurrence_Index::STALE_OPTION );
 		delete_option( Occurrence_Index::BUILD_OPTION );
 		delete_option( Occurrence_Index::EXTEND_OPTION );
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 	}
 
 	/**

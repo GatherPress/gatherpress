@@ -1,0 +1,446 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Occurrence_Lookahead.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Lookahead;
+use GatherPress\Core\Event\Query;
+use GatherPress\Tests\Base;
+use WP_Query;
+
+/**
+ * Class Test_Occurrence_Lookahead.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Occurrence_Lookahead
+ */
+class Test_Occurrence_Lookahead extends Base {
+
+	/**
+	 * Start each test with an empty, ready index and nothing noted.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		global $wpdb;
+
+		parent::set_up();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) );
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Index::STALE_OPTION );
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+	}
+
+	/**
+	 * Coverage for setup_hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Occurrence_Lookahead::get_instance();
+		$hooks    = array(
+			array(
+				'type'     => 'action',
+				'name'     => 'pre_get_posts',
+				'priority' => 11,
+				'callback' => array( $instance, 'prepare_query' ),
+			),
+		);
+
+		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * A local date some days from now.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $days Days from today.
+	 *
+	 * @return DateTimeImmutable The date in New York.
+	 */
+	protected function soon( int $days ): DateTimeImmutable {
+		return new DateTimeImmutable( sprintf( 'today +%d days', $days ), new DateTimeZone( 'America/New_York' ) );
+	}
+
+	/**
+	 * Create an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $status The post status.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function event( string $status = 'draft' ): int {
+		return $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => $status,
+			)
+		);
+	}
+
+	/**
+	 * A weekly rule row.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $changes Fields to replace or add.
+	 *
+	 * @return array<string, mixed> The row.
+	 */
+	protected function row( array $changes = array() ): array {
+		return array_merge(
+			array(
+				'starts_on' => '2026-01-05',
+				'rrule'     => 'FREQ=WEEKLY',
+				'times'     => array( '19:00' ),
+				'timezone'  => 'America/New_York',
+				'duration'  => 90,
+			),
+			$changes
+		);
+	}
+
+	/**
+	 * A published weekly series that started two weeks ago.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series(): int {
+		$post_id = $this->event( 'publish' );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array( $this->row( array( 'starts_on' => $this->soon( -14 )->format( 'Y-m-d' ) ) ) )
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * An event's index rows, earliest first.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int, array<string, string>> The rows.
+	 */
+	protected function rows( int $post_id ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT * FROM %i WHERE post_id = %d ORDER BY datetime_start_gmt',
+				Occurrence_Index::table(),
+				$post_id
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * An event's index keys, earliest first.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string[] The keys.
+	 */
+	protected function keys( int $post_id ): array {
+		return array_column( $this->rows( $post_id ), 'recurrence_id' );
+	}
+
+	/**
+	 * The start of an event's last row.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return DateTimeImmutable The start, in UTC.
+	 */
+	protected function last( int $post_id ): DateTimeImmutable {
+		$rows = $this->rows( $post_id );
+
+		return new DateTimeImmutable( (string) end( $rows )['datetime_start_gmt'], new DateTimeZone( 'UTC' ) );
+	}
+
+	/**
+	 * Run a callback while queries containing some text fail.
+	 *
+	 * @since TBD
+	 *
+	 * @param string   $needle   Text in the queries to break.
+	 * @param callable $callback The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	protected function while_broken( string $needle, callable $callback ): mixed {
+		global $wpdb;
+
+		$break      = static fn( string $query ): string => str_contains( $query, $needle ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+		$result = $callback();
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+
+		return $result;
+	}
+
+	/**
+	 * A view past the horizon indexes every published series' dates that far ahead, once, and the daily run drops them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::extend_all
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::extend_rows
+	 *
+	 * @return void
+	 */
+	public function test_extend_through(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$series    = $this->series();
+		$draft     = $this->event();
+
+		( new Event( $draft ) )->rules()->replace(
+			array( $this->row( array( 'starts_on' => $this->soon( -14 )->format( 'Y-m-d' ) ) ) )
+		);
+
+		$full       = $this->keys( $series );
+		$draft_keys = $this->keys( $draft );
+		$horizon    = $index->horizon();
+		$until      = $horizon->modify( '+3 months' );
+
+		$this->assertLessThan( $horizon, $this->last( $series ), 'The rows start out ending at the horizon.' );
+
+		wp_cache_set( 'last_changed', 'before', 'posts' );
+		$lookahead->extend_through( $until );
+
+		$keys = $this->keys( $series );
+
+		$this->assertSame( $full, array_slice( $keys, 0, count( $full ) ), 'Earlier rows stay.' );
+		$this->assertGreaterThanOrEqual( count( $full ) + 12, count( $keys ), 'About 13 more weeks are indexed.' );
+		$this->assertLessThan( $until, $this->last( $series ), 'No date at or past the moment asked for.' );
+		$this->assertGreaterThanOrEqual( $until->modify( '-7 days' ), $this->last( $series ), 'Up to a week before.' );
+		$this->assertSame( $draft_keys, $this->keys( $draft ), 'A draft is skipped.' );
+		$this->assertSame(
+			$until->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION ),
+			'How far ahead is noted.'
+		);
+		$this->assertNotSame( 'before', wp_cache_get( 'last_changed', 'posts' ), 'Cached queries see the new dates.' );
+
+		$reads = 0;
+		$count = static function ( array $occurrences ) use ( &$reads ): array {
+			++$reads;
+
+			return $occurrences;
+		};
+
+		add_filter( 'gatherpress_event_occurrences', $count );
+		$lookahead->extend_through( $until );
+		$lookahead->extend_through( $until->modify( '-1 month' ) );
+		$lookahead->extend_through( $horizon->modify( '-1 day' ) );
+		remove_filter( 'gatherpress_event_occurrences', $count );
+
+		$this->assertSame( 0, $reads, 'Nothing is read again for a range already indexed.' );
+
+		$further = $until->modify( '+1 month' );
+
+		$lookahead->extend_through( $further );
+
+		$this->assertGreaterThan( count( $keys ), count( $this->keys( $series ) ), 'A view further ahead adds more.' );
+		$this->assertSame(
+			$further->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION ),
+			'The note moves on.'
+		);
+
+		$index->extend();
+
+		$this->assertSame( $full, $this->keys( $series ), 'The daily run drops the dates past the horizon.' );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'And the note, so a view adds them.' );
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$lookahead->extend_through( $until );
+
+		$this->assertSame( $full, $this->keys( $series ), 'Nothing is written before the index is ready.' );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ) );
+	}
+
+	/**
+	 * A view far ahead indexes dates only as far as the browse limit.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::browse_limit
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_stops_at_the_browse_limit(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$series    = $this->series();
+		$months    = static fn(): int => 14;
+
+		add_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
+		$limit = $lookahead->browse_limit();
+		$lookahead->extend_through( $limit->modify( '+10 years' ) );
+		remove_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
+
+		$this->assertLessThan( $limit, $this->last( $series ), 'No date past the limit.' );
+		$this->assertGreaterThanOrEqual( $limit->modify( '-7 days' ), $this->last( $series ), 'Up to a week before.' );
+		$this->assertSame(
+			$limit->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION ),
+			'The limit is noted.'
+		);
+	}
+
+	/**
+	 * The browse limit defaults to 60 months, can be changed, and is never before the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::browse_limit
+	 *
+	 * @return void
+	 */
+	public function test_browse_limit(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$now       = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		$day       = static fn( DateTimeImmutable $moment ): string => $moment->format( 'Y-m-d' );
+
+		$this->assertSame( $day( $now->modify( '+60 months' ) ), $day( $lookahead->browse_limit() ) );
+
+		$months = static fn(): int => 24;
+
+		add_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
+		$this->assertSame( $day( $now->modify( '+24 months' ) ), $day( $lookahead->browse_limit() ) );
+		remove_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
+
+		$months = static fn(): int => 0;
+
+		add_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
+		$this->assertSame( $day( $index->horizon() ), $day( $lookahead->browse_limit() ), 'Never before the horizon.' );
+		remove_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
+	}
+
+	/**
+	 * A view past the horizon notes nothing if the series can't be listed, and a failed write marks the index unready.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::extend_all
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_failures(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$series    = $this->series();
+		$until     = $index->horizon()->modify( '+3 months' );
+		$keys      = $this->keys( $series );
+
+		$this->while_broken( 'ORDER BY e.post_id LIMIT', static fn() => $lookahead->extend_through( $until ) );
+
+		$this->assertSame( $keys, $this->keys( $series ), 'Nothing is added when the series can\'t be listed.' );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'Nor noted.' );
+		$this->assertTrue( $index->is_ready(), 'A failed read leaves the index as it was.' );
+
+		$this->while_broken( 'INSERT IGNORE INTO', static fn() => $lookahead->extend_through( $until ) );
+
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'A failed write is not noted.' );
+		$this->assertFalse( $index->is_ready(), 'It marks the index unready.' );
+	}
+
+	/**
+	 * A query's date window, or the admin list's month, reaches past the horizon and indexes that far ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare_query
+	 *
+	 * @return void
+	 */
+	public function test_prepare_query(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$far       = Occurrence_Index::get_instance()->horizon()->modify( '+3 months' );
+		$noted     = static fn() => get_option( Occurrence_Lookahead::THROUGH_OPTION );
+		$query     = static function ( array $vars ): WP_Query {
+			$query = new WP_Query();
+
+			foreach ( $vars as $name => $value ) {
+				$query->set( $name, $value );
+			}
+
+			return $query;
+		};
+		$window    = static fn( string $column ): array => array(
+			Query::EVENT_DATE_WINDOW_PARAM => array(
+				'start'  => null,
+				'end'    => $far->format( 'Y-m-d 23:59:59' ),
+				'column' => $column,
+			),
+		);
+
+		$lookahead->prepare_query( $query( array() ) );
+		$lookahead->prepare_query( $query( array( Query::EVENT_DATE_WINDOW_PARAM => array( 'end' => null ) ) ) );
+		$lookahead->prepare_query( $query( array( Query::EVENT_DATE_WINDOW_PARAM => array( 'end' => 'Not a day' ) ) ) );
+		$lookahead->prepare_query( $query( array( Query::EVENT_DATE_QUERY_PARAM => array( '202901' ) ) ) );
+
+		$this->assertFalse( $noted(), 'A query with no end, or one that can\'t be read, adds nothing.' );
+
+		$lookahead->prepare_query( $query( $window( 'datetime_start_gmt' ) ) );
+
+		// The window's end is inclusive, so the index reaches a second past it.
+		$this->assertSame( $far->modify( '+1 day' )->format( 'Y-m-d 00:00:00' ), $noted(), 'A GMT end is read as is.' );
+
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+		$lookahead->prepare_query( $query( $window( 'datetime_start' ) ) );
+
+		$this->assertSame(
+			$far->modify( '+1 day' )->format( 'Y-m-d 14:00:00' ),
+			$noted(),
+			'A local end allows for the widest timezone offset.'
+		);
+
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+		$lookahead->prepare_query( $query( array( Query::EVENT_DATE_QUERY_PARAM => $far->format( 'Ym' ) ) ) );
+
+		$this->assertSame(
+			$far->modify( 'last day of this month' )->modify( '+1 day' )->format( 'Y-m-d 14:00:00' ),
+			$noted(),
+			'The admin list\'s month is read as local.'
+		);
+	}
+}
