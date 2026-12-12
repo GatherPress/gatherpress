@@ -32,9 +32,10 @@ table names stay internal.
 - **Occurrence key** (`recurrence_id`): the local start in the event's timezone,
   as `Ymd\THis`, or the local date as `Ymd` for an all-day event
   (`Occurrences::recurrence_id()`). This is the form events.wordpress.org
-  already uses in URLs such as `/event/<slug>/20260904T150000/`. **A key never
-  changes once it exists**, so a date keeps its URL and its RSVPs. A key is
-  what `RECURRENCE-ID` holds in iCalendar.
+  already uses in URLs such as `/event/<slug>/20260904T150000/`. A key is
+  stable while the schedule is. When a schedule change moves a date, the old
+  key is kept as an alias that redirects to the new one, and its RSVPs follow.
+  A key is what `RECURRENCE-ID` holds in iCalendar.
 
 ### Rules
 
@@ -42,7 +43,7 @@ A series has one or more rules. Each rule has:
 
 - a start date and an optional end date (local dates, the end inclusive)
 - a date pattern in `RRULE` form, or none for a single date
-- one or more times of day, or all day
+- one or more times of day, or all day (the editor sets one time)
 - a timezone
 - a duration
 
@@ -55,11 +56,14 @@ Rules are post meta on the series, `gatherpress_rule`, one meta row per rule,
 so they travel in WXR exports. The meta is read-only in the REST API. The
 editor reads and saves the schedule through the `gatherpress_repeat` REST
 field, and code writes rules only through `Rules::replace()`, `change_from()`
-and `stop()`. Direct meta writes are refused.
+and `stop()`. Other meta writes are refused, except from revisions and
+importers.
 
-**A schedule change never rewrites the past.** Once a published series has
-started, a change ends the current rules on a date and adds new ones, so past
-dates keep the rules that produced them.
+**A schedule change never rewrites the past.** Once a published series is
+under way, its rules can't be replaced. A change starts tomorrow or later: it
+ends the rules running then on the day before, removes rules that hadn't
+started, and adds the new ones, so past dates keep the rules that produced
+them.
 
 ### Dates and the index
 
@@ -67,9 +71,10 @@ Dates are worked out from the rules. For queries,
 `{prefix}gatherpress_occurrence_index` keeps one row per date of every event:
 past dates as history, and future dates up to 12 months ahead, so an
 open-ended series never fills the table. The index is a cache. It can be
-rebuilt from the rules at any time, and nothing keys on its rows. Event
-queries, the calendar and the upcoming and past lists join it, so a repeating
-event is listed once per date.
+rebuilt from the rules at any time, and nothing keys on its rows. Front-end
+event lists and the calendar join it, so a repeating event is listed once per
+date. The admin, REST, feeds and ID-only queries list each event once, and use
+the index only to tell upcoming from past.
 
 The event's own saved dates, and its row in `gatherpress_events`, stay on the
 series' first date.
@@ -90,7 +95,8 @@ RSVPs stay comments. For a repeating event,
 `{prefix}gatherpress_occurrence_comments` links an RSVP comment to its
 `recurrence_id`, so someone can attend one date and not another. An RSVP
 without a row belongs to the series' first date, so existing RSVPs need no
-migration, and someone can RSVP a year out with nothing stored but the RSVP.
+migration, and someone can RSVP a year out with nothing stored but the RSVP
+and its link row.
 
 ### The occurrence API
 
@@ -115,8 +121,8 @@ event.
 
 ## The iCal shape
 
-Each rule becomes **one repeating `VEVENT` per time of day**, not one `VEVENT`
-per date. A subscriber then sees "every Tuesday at 7pm" as a single series in
+When the generator writes rules, each rule becomes **one repeating `VEVENT`
+per time of day**, not one `VEVENT` per date. A subscriber then sees "every Tuesday at 7pm" as a single series in
 their calendar app, and the feed stays the same size however far ahead the
 series runs. Most series have one rule with one time, so they are one `VEVENT`.
 
@@ -136,7 +142,8 @@ with the series' `UID` and its original key as `RECURRENCE-ID`.
 
 A meetup every Tuesday and Thursday at 7pm in New York, from Tuesday 27 October
 to Thursday 12 November 2026. US clocks go back on 1 November, so the series
-crosses a daylight saving change.
+crosses a daylight saving change. `DESCRIPTION` and `LOCATION`, which the
+generator always writes, are left out.
 
 ```text
 BEGIN:VCALENDAR
@@ -197,14 +204,14 @@ These come from RFC 5545. Each one is easy to break by accident.
   "every Friday" starts on the first Friday.
 - **Use `UNTIL` or `COUNT`, never both.** When `DTSTART` has a `TZID`, `UNTIL`
   must be a UTC date-time, not a local one (§3.3.10). Rules end on a date, so
-  core writes `UNTIL`.
+  the generator writes `UNTIL`.
 - **Match the value type of `DTSTART`** in `RECURRENCE-ID` (required, §3.8.4.4)
   and in `EXDATE` (an `EXDATE` only removes a date when it equals that date's
   start, so in practice it has to match too). A timed series uses
   `EXDATE;TZID=...:20261105T190000`. An all-day series uses
   `DTSTART;VALUE=DATE`, `EXDATE;VALUE=DATE` and an `UNTIL` that is a date, with no
-  `TZID`. The occurrence key is already in these forms, so it can be written as
-  it is.
+  `TZID`. The occurrence key is already in these forms, so the generator can
+  write it as it is.
 - **Give each repeating `VEVENT` its own stable `UID`.** Two `VEVENT`s with the
   same `UID` and no `RECURRENCE-ID` are not allowed, so a series with two rules,
   or one rule with two times, needs one `UID` for each. A one-off and a
