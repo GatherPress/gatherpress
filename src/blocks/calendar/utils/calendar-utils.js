@@ -138,6 +138,102 @@ export function buildTaxQueryArgs( taxQuery, taxonomies = [] ) {
 }
 
 /**
+ * Gives a repeating event one entry per date the REST API listed for the calendar's range.
+ *
+ * @since TBD
+ *
+ * @param {Array<Object>} posts Post records.
+ * @param {Object|null}   dates Each event's dates in the range, by post ID, or null until they load.
+ *
+ * @return {Array<Object>} The posts, with each listed event repeated for its dates.
+ */
+export function expandEventDates( posts, dates ) {
+	if ( ! dates ) {
+		return posts;
+	}
+
+	return posts.flatMap( ( post ) => {
+		const listed = dates[ post?.id ];
+
+		if ( ! listed?.length ) {
+			return [ post ];
+		}
+
+		return listed.map( ( date ) => ( {
+			...post,
+			gatherpress_recurrence_id: date.recurrence_id,
+			meta: {
+				...post.meta,
+				gatherpress_datetime_start: date.start,
+				gatherpress_datetime_end: date.end,
+				gatherpress_is_all_day: date.is_all_day,
+				gatherpress_timezone: date.timezone,
+			},
+		} ) );
+	} );
+}
+
+/**
+ * Each event's dates from the REST records that list them, by post ID.
+ *
+ * @since TBD
+ *
+ * @param {Array<Object>} records REST records with `id` and `gatherpress_dates`.
+ *
+ * @return {Object} The dates, by post ID.
+ */
+export function datesById( records ) {
+	return Object.fromEntries( records.map( ( record ) => [ record.id, record.gatherpress_dates ] ) );
+}
+
+/**
+ * The date a calendar entry gives its blocks in `gatherpress/occurrence`.
+ *
+ * @since TBD
+ *
+ * @param {Object|number} post     The entry's post record, or its ID.
+ * @param {number}        postId   The entry's post ID.
+ * @param {boolean}       isAllDay Whether the entry is all day.
+ *
+ * @return {Object|undefined} The date, or undefined for an entry that isn't one date of a series.
+ */
+export function entryOccurrence( post, postId, isAllDay ) {
+	if ( ! post?.gatherpress_recurrence_id ) {
+		return undefined;
+	}
+
+	return {
+		post_id: postId,
+		recurrence_id: post.gatherpress_recurrence_id,
+		start: post.meta?.gatherpress_datetime_start,
+		end: post.meta?.gatherpress_datetime_end,
+		is_all_day: isAllDay,
+		timezone: post.meta?.gatherpress_timezone,
+	};
+}
+
+/**
+ * The key of a calendar entry among a day's entries.
+ *
+ * One date of a series is keyed by its event, date and timezone, since two rules can give one date key in
+ * different timezones.
+ *
+ * @since TBD
+ *
+ * @param {Object|number} post  The entry's post record, or its ID.
+ * @param {number}        index The entry's place in the day.
+ *
+ * @return {string|number} The key.
+ */
+export function entryKey( post, index ) {
+	if ( post?.gatherpress_recurrence_id ) {
+		return `${ post.id }-${ post.gatherpress_recurrence_id }-${ post.meta?.gatherpress_timezone ?? '' }`;
+	}
+
+	return post?.id ?? index;
+}
+
+/**
  * Computes table grid column count based on view type, weekend visibility, and time grid gutter.
  *
  * @param {string}  viewType      View type ('month', 'week', 'day').

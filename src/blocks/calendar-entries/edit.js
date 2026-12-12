@@ -24,6 +24,11 @@ import {
 import { useSelect } from '@wordpress/data';
 import { useMemo, memo } from '@wordpress/element';
 
+/**
+ * Internal dependencies.
+ */
+import { entryKey, entryOccurrence } from '../calendar/utils/calendar-utils';
+
 const EMPTY_ARRAY = [];
 
 /**
@@ -76,6 +81,8 @@ const EventPreview = memo( function EventPreviewComponent( {
 
 /**
  * Individual event item wrapper that supplies event context, span classes, and slot variables.
+ *
+ * @since TBD Gives its blocks the entry's date in `gatherpress/occurrence`.
  */
 const EventItem = memo( function EventItemComponent( {
 	post,
@@ -124,6 +131,8 @@ const EventItem = memo( function EventItemComponent( {
 	const overlapTotal = post?.overlapTotal ?? 1;
 	const overlapIndex = post?.overlapIndex ?? 0;
 
+	const occurrence = useMemo( () => entryOccurrence( post, postId, isAllDay ), [ post, postId, isAllDay ] );
+
 	const contextValue = useMemo( () => {
 		// The placeholder item on an empty day has no event. Clear the post
 		// context, so blocks like core/post-title do not show the post that
@@ -139,8 +148,9 @@ const EventItem = memo( function EventItemComponent( {
 			'gatherpress/eventTotalDays': totalDays,
 			'gatherpress/isAllDay': isAllDay,
 			'gatherpress/eventSlot': slot,
+			'gatherpress/occurrence': occurrence,
 		};
-	}, [ postId, postType, span, dayIndex, totalDays, isAllDay, slot ] );
+	}, [ postId, postType, span, dayIndex, totalDays, isAllDay, slot, occurrence ] );
 
 	const colorProps = useColorProps( parentAttributes ?? {} );
 	const borderProps = useBorderProps( parentAttributes ?? {} );
@@ -257,7 +267,7 @@ export default function Edit( { attributes, clientId, context } ) {
 		<div { ...blockProps }>
 			{ displayDots.map( ( post, index ) => (
 				<EventItem
-					key={ post?.id ?? index }
+					key={ entryKey( post, index ) }
 					post={ post }
 					isFirst={ 0 === index }
 					innerBlocksProps={ innerBlocksProps }

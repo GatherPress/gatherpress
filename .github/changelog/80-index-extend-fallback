@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Repeating events with no end keep showing their later dates in lists and the calendar on sites where WP-Cron does not run, as the daily update of the date index runs on a page view once it is a day late.

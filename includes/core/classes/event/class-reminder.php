@@ -11,8 +11,11 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use WP_Query;
@@ -41,6 +44,15 @@ final class Reminder {
 	 * @var string
 	 */
 	const SENT_META_KEY = 'gatherpress_event_reminder_sent';
+
+	/**
+	 * Post meta key holding, for each date of a repeating event, the start each reminder timing was queued for.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const SENT_DATES_META_KEY = 'gatherpress_event_reminder_sent_dates';
 
 	/**
 	 * WP-Cron hook name for the hourly reminder sweep.
@@ -197,9 +209,11 @@ final class Reminder {
 	 * Runs hourly, so a reminder goes out within an hour after it is due, and
 	 * an event published inside the window still gets one. The events come
 	 * from the events table a page at a time, and queue_reminder() sends only
-	 * what is due and not yet sent.
+	 * what is due and not yet sent. Repeating events, whose events table row
+	 * is only their first date, get a reminder for each date instead.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reminds attendees of each date of a repeating event.
 	 *
 	 * @return void
 	 */
@@ -241,11 +255,109 @@ final class Reminder {
 			$is_full = self::BATCH_SIZE === count( $post_ids );
 
 			foreach ( $post_ids as $post_id ) {
-				$this->queue_reminder( $post_id );
+				// A repeating event's dates are reminded below.
+				if ( ! Occurrence_Link::get_instance()->applies_to( $post_id ) ) {
+					$this->queue_reminder( $post_id );
+				}
 			}
 
 			++$page;
 		} while ( $is_full );
+
+		$this->sweep_repeating( $now, max( $timings ) );
+	}
+
+	/**
+	 * Queue the reminders of repeating events' dates starting within a window.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $now    The current time.
+	 * @param int $window How far ahead to look, in seconds.
+	 *
+	 * @return void
+	 */
+	protected function sweep_repeating( int $now, int $window ): void {
+		$utc  = new DateTimeZone( 'UTC' );
+		$from = ( new DateTimeImmutable( '@' . $now ) )->setTimezone( $utc );
+		$to   = $from->modify( sprintf( '+%d seconds', $window ) );
+		$page = 1;
+
+		do {
+			$query    = new WP_Query(
+				array(
+					'post_type'              => get_post_types_by_support( Event::SUPPORT ),
+					'post_status'            => 'publish',
+					'fields'                 => 'ids',
+					'no_found_rows'          => true,
+					'posts_per_page'         => self::BATCH_SIZE,
+					'paged'                  => $page,
+					// A stable order, so events saved in the same second don't move between pages.
+					'orderby'                => 'ID',
+					'order'                  => 'ASC',
+					Query::OCCURRENCES_PARAM => false,
+					'meta_query'             => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+						array(
+							'key'     => Rules::META_KEY,
+							'compare' => 'EXISTS',
+						),
+					),
+				)
+			);
+			$post_ids = wp_parse_id_list( $query->posts );
+			$is_full  = self::BATCH_SIZE === count( $post_ids );
+
+			foreach ( array_filter( $post_ids, array( Occurrence_Link::get_instance(), 'applies_to' ) ) as $post_id ) {
+				foreach ( ( new Event( $post_id ) )->occurrences()->starting_in( $from, $to ) as $occurrence ) {
+					$this->queue_date_reminder( $post_id, $occurrence );
+				}
+			}
+
+			++$page;
+		} while ( $is_full );
+	}
+
+	/**
+	 * Queue the reminder for one date of a repeating event, to that date's attendees.
+	 *
+	 * Works like queue_reminder(), with what was sent recorded per date, so
+	 * one date's reminder doesn't stop another's.
+	 *
+	 * @since TBD
+	 *
+	 * @param int        $post_id    Event post ID.
+	 * @param Occurrence $occurrence The date.
+	 *
+	 * @return void
+	 */
+	public function queue_date_reminder( int $post_id, Occurrence $occurrence ): void {
+		$date  = $occurrence->recurrence_id;
+		$start = $occurrence->start->setTimezone( new DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
+		$dates = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
+		$dates = is_array( $dates ) ? $dates : array();
+		$due   = $this->get_due_timings( $start, $this->sent_for( $post_id, $start, $date ) );
+
+		if (
+			empty( $due )
+			|| ! $this->is_enabled()
+			|| ! ( new Rsvp( $post_id, $date ) )->is_enabled()
+			|| $occurrence->is_canceled()
+			|| ( new Status( $post_id ) )->is_canceled()
+			|| ! Email::get_instance()->queue_reminder_email( $post_id, $start, $date )
+		) {
+			return;
+		}
+
+		foreach ( $due as $timing ) {
+			$dates[ $date ][ $timing ] = $start;
+		}
+
+		// Each timing's entry can go once the start it was sent for has passed, and a date's record with them.
+		$upcoming = static fn( mixed $sent ): array => is_array( $sent )
+			? array_filter( $sent, static fn( mixed $at ): bool => strtotime( (string) $at ) > time() )
+			: array();
+
+		update_post_meta( $post_id, self::SENT_DATES_META_KEY, array_filter( array_map( $upcoming, $dates ) ) );
 	}
 
 	/**
@@ -259,6 +371,7 @@ final class Reminder {
 	 * event that has already started, or has been canceled, gets nothing.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Counts a reminder sent while the event repeated.
 	 *
 	 * @param int $post_id Event post ID.
 	 *
@@ -268,7 +381,7 @@ final class Reminder {
 		$start = (string) get_post_meta( $post_id, Scheduler::START_META_KEY, true );
 		$sent  = get_post_meta( $post_id, self::SENT_META_KEY, true );
 		$sent  = is_array( $sent ) ? $sent : array();
-		$due   = $this->get_due_timings( $start, $sent );
+		$due   = $this->get_due_timings( $start, $this->sent_for( $post_id, $start ) );
 
 		if (
 			empty( $due )
@@ -288,6 +401,50 @@ final class Reminder {
 		}
 
 		update_post_meta( $post_id, self::SENT_META_KEY, $sent );
+	}
+
+	/**
+	 * The reminders already sent for a start, whichever record holds them.
+	 *
+	 * A one-off event's reminders and a repeating event's dates' are kept
+	 * apart, so an event that starts or stops repeating would otherwise be
+	 * reminded again for a start it was already reminded of. For a date,
+	 * only its own record counts, under its ID or one a schedule change
+	 * moved to it, since another date can share its start.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id Event post ID.
+	 * @param string      $start   The start, in UTC.
+	 * @param string|null $date    The date of a repeating event, or null for a one-off event.
+	 *
+	 * @return array<string, string> The timings sent, each with the start it was sent for.
+	 */
+	private function sent_for( int $post_id, string $start, ?string $date = null ): array {
+		$link   = Occurrence_Link::get_instance();
+		$single = get_post_meta( $post_id, self::SENT_META_KEY, true );
+		$dates  = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
+		$dates  = is_array( $dates ) ? $dates : array();
+		$sent   = array();
+
+		// The one-off record under 0, which no date's ID is. An all-day date's ID is read back as an integer key.
+		foreach ( array( 0 => $single ) + $dates as $key => $record ) {
+			$record = is_array( $record )
+				? array_filter( $record, static fn( mixed $at ): bool => $at === $start )
+				: array();
+
+			// A date's record counts under its ID or one moved to it. The ID is only followed for a record that
+			// holds this start, since following it builds the event.
+			if (
+				$record
+				&& ( null === $date || 0 === $key || (string) $key === $date
+					|| $link->current_id( $post_id, (string) $key ) === $date )
+			) {
+				$sent += $record;
+			}
+		}
+
+		return $sent;
 	}
 
 	/**

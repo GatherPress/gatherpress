@@ -23,6 +23,7 @@ import {
 	resolveEventDateData,
 	selectRepeatPattern,
 	showsRepeatByDefault,
+	withOccurrence,
 } from '@src/blocks/event-date/helpers';
 
 /**
@@ -671,3 +672,42 @@ describe( 'showsRepeatByDefault', () => {
 		);
 	} );
 } );
+
+describe( 'withOccurrence', () => {
+	const data = {
+		dateTimeStart: '2026-12-02 18:00:00',
+		dateTimeEnd: '2026-12-02 19:00:00',
+		isAllDay: false,
+		timezone: 'UTC',
+		isValidEvent: true,
+	};
+	const occurrence = {
+		post_id: 5,
+		recurrence_id: '20261216',
+		start: '2026-12-16 00:00:00',
+		end: '2026-12-16 23:59:59',
+		is_all_day: true,
+		timezone: 'America/Los_Angeles',
+	};
+
+	it( 'keeps the event\'s date outside a dated row', () => {
+		expect( withOccurrence( data, undefined, 5 ) ).toBe( data );
+		expect( withOccurrence( data, {}, 5 ) ).toBe( data );
+	} );
+
+	it( 'keeps the date of another event than the row\'s', () => {
+		expect( withOccurrence( data, occurrence, 9 ) ).toBe( data );
+	} );
+
+	it( 'shows the row\'s date', () => {
+		expect( withOccurrence( data, occurrence, 5 ) ).toEqual( {
+			dateTimeStart: '2026-12-16 00:00:00',
+			dateTimeEnd: '2026-12-16 23:59:59',
+			isAllDay: true,
+			timezone: 'America/Los_Angeles',
+			isValidEvent: true,
+		} );
+		expect( withOccurrence( data, { ...occurrence, timezone: undefined }, 5 ).timezone ).toBe( 'UTC' );
+	} );
+} );
+

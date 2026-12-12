@@ -342,17 +342,8 @@ final class Date_Query {
 	public static function overlap_sql( string $start_column, string $opens, string $closes, bool $any_date ): string {
 		global $wpdb;
 
-		$table      = $any_date ? Occurrence_Index::ALIAS : Event::table();
-		$end_column = str_replace( 'datetime_start', 'datetime_end', $start_column );
-		$condition  = '';
-
-		if ( '' !== $closes ) {
-			$condition .= $wpdb->prepare( ' AND %i.%i <= %s', $table, $start_column, $closes );
-		}
-
-		if ( '' !== $opens ) {
-			$condition .= $wpdb->prepare( ' AND %i.%i >= %s', $table, $end_column, $opens );
-		}
+		$table     = $any_date ? Occurrence_Index::ALIAS : Event::table();
+		$condition = self::overlap_condition( $table, $start_column, $opens, $closes );
 
 		if ( ! $any_date || '' === $condition ) {
 			return $condition;
@@ -367,6 +358,177 @@ final class Date_Query {
 		);
 
 		return ' AND EXISTS ( ' . $dates . $condition . ' )';
+	}
+
+	/**
+	 * The condition that a table's dates overlap a window, without the date index's `EXISTS`.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $table        The table or alias holding the dates.
+	 * @param string $start_column `datetime_start` or `datetime_start_gmt`.
+	 * @param string $opens        Where the window opens, or '' for no bound.
+	 * @param string $closes       Where the window closes, or '' for no bound.
+	 *
+	 * @return string The condition, starting with ` AND`, or '' with no bound.
+	 */
+	public static function overlap_condition(
+		string $table,
+		string $start_column,
+		string $opens,
+		string $closes
+	): string {
+		global $wpdb;
+
+		$end_column = str_replace( 'datetime_start', 'datetime_end', $start_column );
+		$condition  = '';
+
+		if ( '' !== $closes ) {
+			$condition .= $wpdb->prepare( ' AND %i.%i <= %s', $table, $start_column, $closes );
+		}
+
+		if ( '' !== $opens ) {
+			$condition .= $wpdb->prepare( ' AND %i.%i >= %s', $table, $end_column, $opens );
+		}
+
+		return $condition;
+	}
+
+	/**
+	 * Join the date each row of a one-row-per-event list shows, which also filters and orders the list.
+	 *
+	 * An event is upcoming while any of its dates is, and past once any of
+	 * them is, so a running series is in both lists. Each row joins the date
+	 * it shows, the event's next date in an upcoming list, its latest in a
+	 * past one, and its earliest within the month or window of a list of every
+	 * event, and the list orders by it, so the Event Date block shows that
+	 * date rather than a series' first. Events that share a date are ordered
+	 * by ID, so pages don't repeat or skip one.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $pieces  The query's SQL clauses.
+	 * @param string                $type    `upcoming`, `past` or `all`.
+	 * @param string                $column  The index column to compare.
+	 * @param string                $current Now, in GMT.
+	 * @param string                $order   `ASC` or `DESC`.
+	 * @param string                $within  A condition on the date index the shown date also meets, such as a
+	 *                                       date window's.
+	 *
+	 * @return array<string, string> The clauses.
+	 */
+	public static function join_shown_date(
+		array $pieces,
+		string $type,
+		string $column,
+		string $current,
+		string $order,
+		string $within = ''
+	): array {
+		global $wpdb;
+
+		$alias = Occurrence_Index::ALIAS;
+		$shown = Occurrence_Index::SHOWN_ALIAS;
+
+		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past,
+		// and for every event the earliest, which `$within` limits to its month or window.
+		$lists = array(
+			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), 'ASC' ),
+			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), 'DESC' ),
+			'all'      => array( '', 'ASC' ),
+		);
+
+		list( $condition, $first ) = $lists[ $type ];
+
+		// The event's date in the list, within any window the list has. An event with none has no row to join.
+		$key = $wpdb->prepare(
+			'SELECT %i.recurrence_id, %i.datetime_start_gmt FROM %i AS %i WHERE %i.post_id = %i.ID',
+			$alias,
+			$alias,
+			Occurrence_Index::table(),
+			$alias,
+			$alias,
+			$wpdb->posts
+		) . $condition . $within
+			. sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s LIMIT 1', $alias, $first );
+
+		// The whole row's identity: imported rules in two timezones can give two dates one key.
+		$pieces['join']  .= $wpdb->prepare(
+			' JOIN %i AS %i ON %i.post_id = %i.ID AND ( %i.recurrence_id, %i.datetime_start_gmt ) = ',
+			Occurrence_Index::table(),
+			$shown,
+			$shown,
+			$wpdb->posts,
+			$shown,
+			$shown
+		) . '( ' . $key . ' )';
+		$pieces['fields'] = implode(
+			', ',
+			array_filter( array( $pieces['fields'], Current_Occurrence::select_columns( $shown ) ) )
+		);
+
+		/**
+		 * Escaped events table name.
+		 *
+		 * @var string $events esc_sql() only returns an array when it is handed one.
+		 */
+		$events = esc_sql( Event::table() );
+
+		if ( str_starts_with( $pieces['orderby'], $events . '.datetime_start_gmt' ) ) {
+			$pieces['orderby'] = sprintf(
+				'%1$s.datetime_start_gmt %2$s, %3$s.ID %2$s',
+				$shown,
+				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC',
+				$wpdb->posts
+			);
+		}
+
+		return $pieces;
+	}
+
+	/**
+	 * Where a `YYYYMM` month opens and closes, as local datetimes.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $month The month, as `YYYYMM`.
+	 *
+	 * @return array{0: string, 1: string}|null The opening and closing datetimes, or null for another value.
+	 */
+	public static function month_bounds( string $month ): ?array {
+		if ( 1 !== preg_match( '/^(\d{4})(0[1-9]|1[0-2])$/', $month, $matches ) ) {
+			return null;
+		}
+
+		$year  = (int) $matches[1];
+		$month = (int) $matches[2];
+
+		// `t` resolves to the last day of the month, so the window closes on
+		// the final second rather than opening the next month's first.
+		return array(
+			sprintf( '%04d-%02d-01 00:00:00', $year, $month ),
+			gmdate( 'Y-m-t 23:59:59', (int) gmmktime( 0, 0, 0, $month, 1, $year ) ),
+		);
+	}
+
+	/**
+	 * The condition a query's date window puts on the date index, for the date a one-row list shows.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $window The query's `gatherpress_event_date_window` value.
+	 *
+	 * @return string The condition, starting with ` AND`, or '' without a window.
+	 */
+	public static function window_condition( mixed $window ): string {
+		return is_array( $window ) && ! empty( $window['column'] )
+			? self::overlap_condition(
+				Occurrence_Index::ALIAS,
+				(string) $window['column'],
+				(string) ( $window['start'] ?? '' ),
+				(string) ( $window['end'] ?? '' )
+			)
+			: '';
 	}
 
 	/**

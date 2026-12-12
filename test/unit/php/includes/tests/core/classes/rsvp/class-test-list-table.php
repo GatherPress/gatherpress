@@ -14,10 +14,12 @@ use GatherPress\Core\Rsvp\Flag\Check_In;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
 use GatherPress\Core\Rsvp\Flag\No_Show;
 use GatherPress\Core\Rsvp\List_Table;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Tests\Base;
 use GatherPress\Tests\Core\Rsvp\Flag\Test_Checked_In_Online;
 use PMC\Unit_Test\Utility;
@@ -3612,5 +3614,163 @@ class Test_List_Table extends Base {
 			$this->list_table->get_action_notice(),
 			'Failed to assert a zero or non-numeric count gives no notice.'
 		);
+	}
+
+	/**
+	 * A repeating event's RSVPs show their date, and the list narrows to one date when asked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::column_occurrence
+	 * @covers ::get_filtered_recurrence_id
+	 * @covers ::add_date_filter
+	 * @covers ::get_rsvps
+	 * @covers ::get_rsvp_count
+	 * @covers ::get_views
+	 * @covers ::extra_tablenav
+	 * @covers \GatherPress\Core\Rsvp\Setup::render_rsvp_admin_page
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_label
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_options
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
+	 *
+	 * @return void
+	 */
+	public function test_dates_of_a_repeating_event(): void {
+		Occurrence_Link::get_instance()->maybe_install();
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$first   = ( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
+		$second  = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
+		$one_off = $this->make_rsvp_comment();
+		$table   = new List_Table();
+
+		$this->assertSame(
+			'January 12, 2099 7:00 pm',
+			$table->column_occurrence(
+				array(
+					'comment_ID'      => $second['comment_id'],
+					'comment_post_ID' => $post_id,
+				)
+			)
+		);
+		$this->assertSame( '-', $table->column_occurrence( array( 'comment_ID' => $one_off ) ) );
+		$link = Occurrence_Link::get_instance();
+
+		$this->assertSame(
+			'January 13, 2099 7:00 pm (removed)',
+			$link->date_label( $post_id, '20990113T190000' ),
+			'A date the event no longer has reads from its ID.'
+		);
+		$this->assertSame( 'January 13, 2099 (removed)', $link->date_label( $post_id, '20990113' ), 'All day.' );
+		$this->assertSame( '20991399T190000', $link->date_label( $post_id, '20991399T190000' ), 'Not a date.' );
+		$this->assertSame( 'soon', $link->date_label( $post_id, 'soon' ) );
+
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990112T190000',
+			)
+		);
+
+		$this->assertSame( '20990112T190000', $table->get_filtered_recurrence_id() );
+		$this->assertSame(
+			array( $second['comment_id'] ),
+			array_map( 'intval', array_column( Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'comment_ID' ) )
+		);
+		$this->assertSame( 1, Utility::invoke_hidden_method( $table, 'get_rsvp_count' ) );
+		$this->assertStringContainsString( 'recurrence_id=20990112T190000', implode( ' ', $table->get_views() ) );
+
+		$toolbar = Utility::buffer_and_return(
+			static fn() => Utility::invoke_hidden_method( $table, 'extra_tablenav', array( 'top' ) )
+		);
+
+		$this->assertStringContainsString( 'data-recurrence-id="20990112T190000"', $toolbar );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$page = Utility::buffer_and_return( array( Setup::get_instance(), 'render_rsvp_admin_page' ) );
+
+		$this->assertStringContainsString(
+			'<input type="hidden" name="recurrence_id" value="20990112T190000" />',
+			$page,
+			'Searching keeps the date.'
+		);
+		$this->assertStringContainsString( esc_attr( '"label":"January 5, 2099 7:00 pm"' ), $toolbar );
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990113T190000',
+			)
+		);
+
+		$this->assertSame( '', $table->get_filtered_recurrence_id(), 'Not one of its dates with RSVPs.' );
+		$this->assertCount( 2, Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'Every date.' );
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+
+		// A bookmarked date a schedule change moved is followed to where it went.
+		( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990112T190000',
+			)
+		);
+
+		$this->assertSame( '20990112T180000', $table->get_filtered_recurrence_id(), 'Moved.' );
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$this->set_url_params( array( 'post_id' => (string) $post_id ) );
+		$this->assertSame( '', $table->get_filtered_recurrence_id(), 'No date asked for.' );
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$this->set_url_params(
+			array(
+				'post_id'       => (string) $post_id,
+				'recurrence_id' => '20990112T190000',
+			)
+		);
+		$this->assertSame(
+			array( $second['comment_id'] ),
+			array_map( 'intval', array_column( Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'comment_ID' ) )
+		);
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
 	}
 }

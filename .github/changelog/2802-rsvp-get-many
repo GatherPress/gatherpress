@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+`Storage::get_many()` reads an event's approved RSVPs, or one date's, narrowed by comment query arguments such as `number`, `offset` or `user_id`.
