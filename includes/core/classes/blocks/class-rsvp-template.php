@@ -292,7 +292,7 @@ final class Rsvp_Template {
 	 * salted hash: unique and stable for each RSVP, but it cannot be turned back
 	 * into the comment ID.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *

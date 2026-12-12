@@ -344,7 +344,7 @@ final class Rest_Api {
 	 * same site can reach a POST route, and a `<script>` request carries no
 	 * `Origin` header. `_jsonp` is the only way such a page reads the answer.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param WP_REST_Request $request The REST API request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -821,7 +821,7 @@ final class Rest_Api {
 	 * response and how the responder was identified are left out, since only
 	 * the editor's blocks read them. The counts stay as they are.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param array<string, array{records: array<int, array<string, mixed>>, count: int}> $responses Full payload from
 	 *                                                                                               Rsvp::responses().

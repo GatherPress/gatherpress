@@ -101,7 +101,7 @@ final class Form {
 	/**
 	 * The RSVP a comment-form submission's address already has, or 0.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @var int
 	 */
 	private int $repeat_rsvp_id = 0;
@@ -439,7 +439,7 @@ final class Form {
 	/**
 	 * Gets the URL a successful comment-form submission goes to.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return string The page the form was on, marked as a success, or '' when that page is unknown.
 	 */
@@ -822,7 +822,7 @@ final class Form {
 	 * any a site adds, apply. The whole of wp_allow_comment() is not used,
 	 * since its duplicate check finds every empty RSVP alike.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param array<string, mixed> $comment_data The filtered comment data, slashed as wp_allow_comment() gets it.
 	 *
@@ -857,7 +857,7 @@ final class Form {
 	 * the last one, so the wait tells nothing about an address. A repeat is
 	 * answered after this check, at `pre_comment_approved`, so it waits too.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param bool   $is_flood Whether core already found a flood.
 	 * @param string $ip       The submitter's IP address.
@@ -879,7 +879,7 @@ final class Form {
 	 * core's `comment_flood_filter` decides whether the next comes too soon.
 	 * Moderators are not limited, as in core.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param string $ip The submitter's IP address.
 	 *
@@ -908,7 +908,7 @@ final class Form {
 	/**
 	 * Gets the submitter's IP address.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return string The IP address, or '' when the request has none.
 	 */
@@ -930,7 +930,7 @@ final class Form {
 	 * and nor does one a moderator removed (neither pending nor approved),
 	 * since the link would approve it again.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
@@ -952,7 +952,7 @@ final class Form {
 	/**
 	 * The answer a successful submission gets.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The saved RSVP's comment ID, or 0 when none was saved.
 	 *

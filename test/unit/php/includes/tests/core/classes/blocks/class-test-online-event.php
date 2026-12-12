@@ -1001,7 +1001,7 @@ class Test_Online_Event extends Base {
 	/**
 	 * The first tag of some markup, with its attributes in name order, and its text.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param string $html The markup.
 	 *

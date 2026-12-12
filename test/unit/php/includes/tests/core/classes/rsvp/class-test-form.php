@@ -261,7 +261,7 @@ class Test_Form extends Base {
 	/**
 	 * Tests a repeat submission sends a fresh link when the first one has expired.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::process_rsvp
 	 * @covers ::send_rsvp_link
 	 *
@@ -314,7 +314,7 @@ class Test_Form extends Base {
 	 * The answer is the same, but no email goes out and the link, and any
 	 * session opened with it, keep working.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::process_rsvp
 	 * @covers ::send_rsvp_link
 	 *
@@ -358,7 +358,7 @@ class Test_Form extends Base {
 	 * Mailer keeps one job per RSVP until it runs, and the new link works
 	 * from then on, so the repeats that follow send nothing.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::process_rsvp
 	 * @covers ::send_rsvp_link
 	 *
@@ -424,7 +424,7 @@ class Test_Form extends Base {
 	 * A member can log in to change their RSVP, and an RSVP a moderator
 	 * removed stays that way.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::process_rsvp
 	 * @covers ::send_rsvp_link
 	 *
@@ -463,7 +463,7 @@ class Test_Form extends Base {
 	/**
 	 * Tests process_rsvp holds submissions to the 15-second limit of the comment form.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::process_rsvp
 	 * @covers ::is_flood
 	 *
@@ -1409,7 +1409,7 @@ class Test_Form extends Base {
 	 *
 	 * Only a logged-in user's own address takes their account, as on the comment form.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::prepare_comment_data
 	 *
 	 * @return void
@@ -1908,7 +1908,7 @@ class Test_Form extends Base {
 	/**
 	 * Tests answer_repeat_submission leaves a refused or new submission to core.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::answer_repeat_submission
 	 *
 	 * @return void
@@ -1929,7 +1929,7 @@ class Test_Form extends Base {
 	/**
 	 * Tests a repeat from a page that sent no referer goes to the event.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::answer_repeat_submission
 	 * @covers ::get_success_url
 	 *
@@ -3925,7 +3925,7 @@ class Test_Form extends Base {
 	/**
 	 * Creates an RSVP made a minute ago, past the 15-second limit of the comment form.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int                  $post_id The event post ID.
 	 * @param string               $email   The RSVP's email address.
@@ -3957,7 +3957,7 @@ class Test_Form extends Base {
 	/**
 	 * Moves a comment's date back a minute, past the 15-second limit of the comment form.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The comment ID.
 	 *
@@ -3983,7 +3983,7 @@ class Test_Form extends Base {
 	/**
 	 * Gets the IDs of an event's RSVPs for an email address, in any state.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address.
@@ -4012,7 +4012,7 @@ class Test_Form extends Base {
 	/**
 	 * Whether a confirmation email for an RSVP waits in the mail queue.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
@@ -4177,7 +4177,7 @@ class Test_Form extends Base {
 	 * 15-second limit, both go to the same page with the same cookies, and
 	 * the repeat saves nothing and leaves the working link alone.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::preprocess_rsvp_comment
 	 * @covers ::answer_repeat_submission
 	 * @covers ::handle_rsvp_comment_redirect
@@ -4878,7 +4878,7 @@ class Test_Form extends Base {
 	 * Its POST fields make initialize_rsvp_form_handling() attach the comment
 	 * form's limit too, which must not read the record process_rsvp() just made.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::process_rsvp
 	 * @covers ::is_flood
 	 *
@@ -4926,7 +4926,7 @@ class Test_Form extends Base {
 	/**
 	 * Tests the IP limit adds to core's flood check without overriding it.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::limit_by_ip
 	 * @covers ::initialize_rsvp_form_handling
 	 *
