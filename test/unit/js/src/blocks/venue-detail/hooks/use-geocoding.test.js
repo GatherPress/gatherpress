@@ -66,8 +66,8 @@ const renderGeocoding = async ( props ) => {
 
 	await act( async () => {
 		result = renderHook(
-			( { value, coordinates, enabled = true } ) =>
-				useGeocoding( 'address', value, updateVenueField, enabled, coordinates ),
+			( { value, coordinates, enabled = true, venue = 1 } ) =>
+				useGeocoding( 'address', value, updateVenueField, enabled, coordinates, venue ),
 			{ initialProps: props },
 		);
 	} );
@@ -355,4 +355,76 @@ test( 'skips a delayed lookup once geocoding is turned off', async () => {
 
 	expect( geocodeAddress ).not.toHaveBeenCalled();
 	expect( updateVenueField ).not.toHaveBeenCalled();
+} );
+
+test( 'treats a switched venue\'s address as its own saved address', async () => {
+	geocodeAddress.mockResolvedValue( {
+		latitude: '',
+		longitude: '',
+		error: 'Unavailable.',
+		unavailable: true,
+	} );
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, venue: 1 } );
+
+	await act( async () => {
+		rerender( { value: '9 Other St', coordinates: true, venue: 2 } );
+	} );
+
+	expect( geocodeAddress ).not.toHaveBeenCalled();
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( venueStore.updateVenueLatitude ).not.toHaveBeenCalled();
+} );
+
+test( 'ignores a failed lookup that finishes after the address changes back', async () => {
+	let resolveGeocode;
+
+	geocodeAddress.mockReturnValueOnce(
+		new Promise( ( resolve ) => {
+			resolveGeocode = resolve;
+		} ),
+	);
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true } );
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '1 Main St', coordinates: true } );
+	} );
+
+	await act( async () => {
+		resolveGeocode( { latitude: '', longitude: '', error: 'Unavailable.', unavailable: true } );
+	} );
+
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( notices.createErrorNotice ).not.toHaveBeenCalled();
+} );
+
+test( 'keeps coordinates that belong to an address changed while geocoding was off', async () => {
+	geocodeAddress.mockResolvedValueOnce( {
+		latitude: '',
+		longitude: '',
+		error: 'Could not find location.',
+	} );
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, enabled: false } );
+
+	// With manual coordinates on, they are set for the address as it is.
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, enabled: false } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, enabled: true } );
+	} );
+
+	expect( geocodeAddress ).toHaveBeenCalledWith( '2 Main St' );
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( notices.createErrorNotice ).toHaveBeenCalledWith( 'Geocode failed.', {
+		id: 'gatherpress_geocode_failed',
+		type: 'snackbar',
+	} );
 } );

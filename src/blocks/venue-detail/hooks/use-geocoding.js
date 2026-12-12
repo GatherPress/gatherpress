@@ -37,6 +37,7 @@ import {
  * @param {Function} updateVenueField - Function to update venue meta fields.
  * @param {boolean}  [enabled=true]   - When false, the hook skips firing geocode requests. Callers pass false in contexts where another component (e.g. the VenueInformation sidebar panel) already geocodes the same address, to avoid double requests, and when the venue sets its coordinates by hand.
  * @param {boolean}  [hasCoordinates] - Whether the venue already has saved coordinates. A saved address with coordinates is not geocoded again on load.
+ * @param {number}   [venueId]        - The venue's post ID. A different venue's address is its own saved address, not an edit.
  *
  * @return {void}
  */
@@ -46,6 +47,7 @@ export function useGeocoding(
 	updateVenueField,
 	enabled = true,
 	hasCoordinates = false,
+	venueId = 0,
 ) {
 	// Get dispatch functions for venue store.
 	const { updateVenueLatitude, updateVenueLongitude } =
@@ -63,6 +65,17 @@ export function useGeocoding(
 	const coordinatesAddressRef = useRef( null );
 	const hasCoordinatesRef = useRef( hasCoordinates );
 	hasCoordinatesRef.current = hasCoordinates;
+
+	// The block stays mounted when an event switches venues, so a new venue
+	// starts over: its address is its saved one, with its own coordinates.
+	const venueRef = useRef( venueId );
+
+	if ( venueId !== venueRef.current ) {
+		venueRef.current = venueId;
+		seenSavedAddressRef.current = false;
+		geocodedAddressRef.current = null;
+		coordinatesAddressRef.current = null;
+	}
 
 	if ( ! seenSavedAddressRef.current && 'address' === fieldType && fieldValue ) {
 		seenSavedAddressRef.current = true;
@@ -82,8 +95,8 @@ export function useGeocoding(
 		addressRef.current = fieldValue;
 	}
 
-	// Bumped whenever the address or the enabled state changes, so a lookup
-	// that finishes after either one is ignored.
+	// Bumped whenever the address, the enabled state or the venue changes, so a
+	// lookup that finishes after any of them is ignored.
 	const requestRef = useRef( 0 );
 
 	// A delayed call reads this when it runs, after geocoding may have turned off.
@@ -196,5 +209,5 @@ export function useGeocoding(
 			debouncedGeocode();
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ fieldValue, fieldType, enabled ] );
+	}, [ fieldValue, fieldType, enabled, venueId ] );
 }
