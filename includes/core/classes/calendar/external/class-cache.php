@@ -125,7 +125,9 @@ final class Cache {
 	 * that sends only `If-Modified-Since` with a 304 when no published post
 	 * changed, before the feed template runs. A change to a private event
 	 * isn't a published post, so a private feed would keep the old copy.
-	 * The stamp moves on every change the feed is built from.
+	 * The stamp moves on every change the feed is built from. A private feed
+	 * also changes with its owner's access, which the stamp doesn't follow,
+	 * so it gets the current time and core never answers it by date.
 	 *
 	 * @since TBD
 	 *
@@ -141,7 +143,13 @@ final class Cache {
 		$is_ical    = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
 			&& Setup::ICAL_SLUG === ( $query_vars[ Setup::QUERY_VAR ] ?? '' );
 
-		return $is_ical && 'gmt' === strtolower( $timezone ) ? $this->get_last_modified() : $last_modified;
+		if ( ! $is_ical || 'gmt' !== strtolower( $timezone ) ) {
+			return $last_modified;
+		}
+
+		return Private_Feed::get_instance()->is_private_request()
+			? current_time( 'mysql', true )
+			: $this->get_last_modified();
 	}
 
 	/**

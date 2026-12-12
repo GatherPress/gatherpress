@@ -1029,9 +1029,11 @@ final class Setup {
 	 *
 	 * `If-None-Match` wins over `If-Modified-Since` when both are present,
 	 * which is what RFC 9110 asks for: the entity tag is exact where the
-	 * timestamp has one-second resolution.
+	 * timestamp has one-second resolution. A private feed only answers to
+	 * `If-None-Match`.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    A private feed ignores `If-Modified-Since`.
 	 *
 	 * @param string $etag          Current entity tag.
 	 * @param string $last_modified Current GMT modification timestamp.
@@ -1050,6 +1052,12 @@ final class Setup {
 			return in_array( $etag, $tags, true );
 		}
 
+		// A private feed also changes with its owner's access, which the stamp
+		// doesn't follow, so only the body's tag can tell it is unchanged.
+		if ( Private_Feed::get_instance()->is_private_request() ) {
+			return false;
+		}
+
 		// INPUT_SERVER is unreliable under FastCGI.
 		$client_time = isset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] )
 			? sanitize_text_field( wp_unslash( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) )
@@ -1063,6 +1071,40 @@ final class Setup {
 		$current          = strtotime( $last_modified . ' GMT' );
 
 		return false !== $client_timestamp && false !== $current && $client_timestamp >= $current;
+	}
+
+	/**
+	 * Build the iCalendar body, send its headers, and say whether the client already has it.
+	 *
+	 * A private feed is built as its owner, since the events, the cache and
+	 * its headers depend on the user. Everything else stays logged out.
+	 *
+	 * @since TBD
+	 *
+	 * @return array{0: string, 1: bool} The body, and whether a 304 is the answer.
+	 */
+	public function prepare_ics_response(): array {
+		return Private_Feed::get_instance()->as_owner(
+			function (): array {
+				// Prepare the filename.
+				$filename = $this->generate_ics_filename();
+
+				// Build the iCalendar content before the headers now, because the ETag
+				// is a hash of the body. The body is plain text per RFC 5545 (not
+				// HTML), so HTML-sanitizers like `wp_kses_post()` are the wrong tool
+				// here — they would encode `&` into `&amp;` and produce broken .ics
+				// files. The TEXT-property values inside are already escaped at build
+				// time via `External::escape_ical_text()` / sanitized via
+				// `sanitize_text_field()`.
+				$ics_content   = $this->get_ics_body();
+				$etag          = $this->get_etag( $ics_content );
+				$last_modified = Cache::get_instance()->get_last_modified();
+
+				$this->send_ics_headers( $filename, $etag, $last_modified );
+
+				return array( $ics_content, $this->is_not_modified( $etag, $last_modified ) );
+			}
+		);
 	}
 
 	/**
@@ -1088,29 +1130,7 @@ final class Setup {
 		// @codeCoverageIgnoreStart
 		ob_start();
 
-		// A private feed is built as its owner, since the events, the cache and
-		// its headers depend on the user. Everything else stays logged out.
-		list( $ics_content, $not_modified ) = Private_Feed::get_instance()->as_owner(
-			function (): array {
-				// Prepare the filename.
-				$filename = $this->generate_ics_filename();
-
-				// Build the iCalendar content before the headers now, because the ETag
-				// is a hash of the body. The body is plain text per RFC 5545 (not
-				// HTML), so HTML-sanitizers like `wp_kses_post()` are the wrong tool
-				// here — they would encode `&` into `&amp;` and produce broken .ics
-				// files. The TEXT-property values inside are already escaped at build
-				// time via `External::escape_ical_text()` / sanitized via
-				// `sanitize_text_field()`.
-				$ics_content   = $this->get_ics_body();
-				$etag          = $this->get_etag( $ics_content );
-				$last_modified = Cache::get_instance()->get_last_modified();
-
-				$this->send_ics_headers( $filename, $etag, $last_modified );
-
-				return array( $ics_content, $this->is_not_modified( $etag, $last_modified ) );
-			}
-		);
+		list( $ics_content, $not_modified ) = $this->prepare_ics_response();
 
 		// A subscribed client that already holds this exact calendar gets a
 		// validator response instead of the payload.

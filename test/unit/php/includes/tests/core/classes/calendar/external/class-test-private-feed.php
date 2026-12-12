@@ -655,6 +655,62 @@ class Test_Private_Feed extends Base {
 	}
 
 	/**
+	 * The response a private feed URL sends is built as its owner, and only
+	 * its entity tag can confirm the client's copy, since the owner's access
+	 * can change without the calendar stamp moving.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\External\Setup::prepare_ics_response
+	 * @covers \GatherPress\Core\Calendar\External\Setup::is_not_modified
+	 *
+	 * @return void
+	 */
+	public function test_private_feed_response(): void {
+		$this->use_pretty_permalinks();
+
+		$this->create_upcoming_event(
+			array(
+				'post_status' => 'private',
+				'post_title'  => 'Private Board Meeting',
+			)
+		);
+
+		$admin  = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$setup  = Setup::get_instance();
+		$future = gmdate( 'D, d M Y H:i:s', strtotime( '+1 year' ) ) . ' GMT';
+
+		$this->go_to( Private_Feed::get_instance()->get_feed_url( $admin ) );
+
+		ob_start();
+		list( $body, $not_modified ) = $setup->prepare_ics_response();
+		ob_end_clean();
+
+		$this->assertStringContainsString( 'Private Board Meeting', $body, 'The private event should be listed.' );
+		$this->assertFalse( $not_modified, 'A client without a copy should get the feed.' );
+		$this->assertSame( 0, get_current_user_id(), 'The request should be logged out again after the response.' );
+
+		$_SERVER['HTTP_IF_NONE_MATCH'] = $setup->get_etag( $body );
+
+		$this->assertTrue( $setup->prepare_ics_response()[1], 'A client holding this body should get a 304.' );
+
+		unset( $_SERVER['HTTP_IF_NONE_MATCH'] );
+		$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
+
+		$this->assertFalse( $setup->prepare_ics_response()[1], 'A date alone should not confirm a private feed.' );
+
+		// Core's own date check would exit during go_to(), so the header waits until after.
+		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+		$this->go_to( home_url( '/feed/ical/' ) );
+		$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
+
+		$this->assertTrue( $setup->prepare_ics_response()[1], 'A date should still confirm the public feed.' );
+
+		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+		header_remove();
+	}
+
+	/**
 	 * Query string values can't turn a private feed URL into another page.
 	 *
 	 * @since TBD

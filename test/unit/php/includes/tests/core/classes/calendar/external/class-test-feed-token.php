@@ -68,6 +68,12 @@ class Test_Feed_Token extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'save_profile_fields' ),
 			),
+			array(
+				'type'     => 'action',
+				'name'     => 'user_profile_update_errors',
+				'priority' => 10,
+				'callback' => array( $instance, 'add_profile_errors' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -157,12 +163,15 @@ class Test_Feed_Token extends Base {
 		);
 
 		// A request that read version 1 before the last two replacements finishes now.
-		$stale = static function ( $value, $object_id, $meta_key ) use ( $user_id ) {
-			return ( $user_id === $object_id && Feed_Token::VERSION_META === $meta_key ) ? array( '1' ) : $value;
+		$reads = 0;
+		$stale = static function ( $value, $object_id, $meta_key ) use ( $user_id, &$reads ) {
+			$is_version = $user_id === $object_id && Feed_Token::VERSION_META === $meta_key;
+
+			return $is_version && 0 === $reads++ ? array( '1' ) : $value;
 		};
 
 		add_filter( 'get_user_metadata', $stale, 10, 3 );
-		$instance->regenerate( $user_id );
+		$result = $instance->regenerate( $user_id );
 		remove_filter( 'get_user_metadata', $stale );
 
 		$this->assertSame(
@@ -170,7 +179,104 @@ class Test_Feed_Token extends Base {
 			(int) get_user_meta( $user_id, Feed_Token::VERSION_META, true ),
 			'A stale request should not set the version back.'
 		);
+		$this->assertSame( $third, $result, 'A stale request should return the token that won.' );
 		$this->assertSame( $third, $instance->get_token( $user_id ), 'The latest token should stay.' );
+	}
+
+	/**
+	 * Two first replacements at once can each add a row; the highest one counts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::regenerate
+	 * @covers ::get_token
+	 * @covers ::get_version
+	 *
+	 * @return void
+	 */
+	public function test_regenerate_with_overlapping_first_rotations(): void {
+		$instance = Feed_Token::get_instance();
+		$user_id  = $this->factory->user->create();
+		$original = $instance->get_token( $user_id );
+
+		// Overlapping first replacements left a stale row, in whatever order the rows landed.
+		add_user_meta( $user_id, Feed_Token::VERSION_META, 1 );
+		add_user_meta( $user_id, Feed_Token::VERSION_META, 2 );
+
+		$current = $instance->get_token( $user_id );
+
+		$this->assertNotSame( $original, $current, 'The first token should stay replaced.' );
+
+		$next = $instance->regenerate( $user_id );
+
+		$this->assertContains(
+			'3',
+			get_user_meta( $user_id, Feed_Token::VERSION_META, false ),
+			'A replacement should move on from the highest version.'
+		);
+		$this->assertSame( $next, $instance->get_token( $user_id ), 'The new token should be current.' );
+		$this->assertNotContains( $next, array( $original, $current ), 'No earlier token should come back.' );
+	}
+
+	/**
+	 * A version that couldn't be saved is reported, and the profile screen shows it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::regenerate
+	 * @covers ::save_profile_fields
+	 * @covers ::add_profile_errors
+	 *
+	 * @return void
+	 */
+	public function test_regenerate_reports_a_failed_write(): void {
+		$instance = Feed_Token::get_instance();
+		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$token    = $instance->get_token( $user_id );
+		$refuse   = static function ( $check, $object_id, $meta_key ) {
+			return Feed_Token::VERSION_META === $meta_key ? false : $check;
+		};
+
+		add_filter( 'add_user_metadata', $refuse, 10, 3 );
+
+		$result = $instance->regenerate( $user_id );
+
+		$this->assertInstanceOf( \WP_Error::class, $result, 'A failed write should be an error.' );
+		$this->assertSame( 'gatherpress_calendar_token_not_replaced', $result->get_error_code() );
+		$this->assertSame( $token, $instance->get_token( $user_id ), 'The token should stay as it was.' );
+
+		wp_set_current_user( $user_id );
+		add_filter(
+			'gatherpress_pre_get_http_input',
+			static function ( $pre_value, $type, $var_name ) use ( $user_id ) {
+				$input = array(
+					'_wpnonce'                   => wp_create_nonce( 'update-user_' . $user_id ),
+					Feed_Token::REGENERATE_FIELD => '1',
+				);
+
+				return INPUT_POST === $type ? ( $input[ $var_name ] ?? null ) : $pre_value;
+			},
+			10,
+			3
+		);
+
+		$instance->save_profile_fields( $user_id );
+
+		$errors = new \WP_Error();
+		$instance->add_profile_errors( $errors );
+
+		$this->assertSame(
+			array( 'gatherpress_calendar_token_not_replaced' ),
+			$errors->get_error_codes(),
+			'The profile screen should show the error.'
+		);
+
+		$errors = new \WP_Error();
+		$instance->add_profile_errors( $errors );
+
+		$this->assertFalse( $errors->has_errors(), 'The error should be shown once.' );
+
+		remove_filter( 'add_user_metadata', $refuse );
 	}
 
 	/**

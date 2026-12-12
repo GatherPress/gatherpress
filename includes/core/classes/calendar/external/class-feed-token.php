@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
+use WP_Error;
 use WP_User;
 
 /**
@@ -73,6 +74,15 @@ final class Feed_Token {
 	const REGENERATE_FIELD = 'gatherpress_regenerate_calendar_token';
 
 	/**
+	 * Why the token couldn't be replaced on this profile save, if it couldn't.
+	 *
+	 * @since TBD
+	 *
+	 * @var WP_Error|null
+	 */
+	private ?WP_Error $save_error = null;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -95,6 +105,7 @@ final class Feed_Token {
 		add_action( 'edit_user_profile', array( $this, 'profile_fields' ), 11 );
 		add_action( 'personal_options_update', array( $this, 'save_profile_fields' ) );
 		add_action( 'edit_user_profile_update', array( $this, 'save_profile_fields' ) );
+		add_action( 'user_profile_update_errors', array( $this, 'add_profile_errors' ) );
 	}
 
 	/**
@@ -111,7 +122,7 @@ final class Feed_Token {
 			return '';
 		}
 
-		$version = (int) get_user_meta( $user_id, self::VERSION_META, true );
+		$version = $this->get_version( $user_id );
 		$hash    = hash_hmac( 'sha256', sprintf( '%d|%d', $user_id, $version ), wp_salt( 'auth' ) );
 
 		return substr( $hash, 0, self::TOKEN_LENGTH );
@@ -127,22 +138,29 @@ final class Feed_Token {
 	 *
 	 * @param int $user_id User ID.
 	 *
-	 * @return string The new token.
+	 * @return string|WP_Error The new token, or an error when the version couldn't be saved.
 	 */
-	public function regenerate( int $user_id ): string {
-		$stored = (string) get_user_meta( $user_id, self::VERSION_META, true );
+	public function regenerate( int $user_id ): string|WP_Error {
+		$current = $this->get_version( $user_id );
 
-		if ( '' === $stored ) {
+		if ( 0 === $current ) {
 			$saved = add_user_meta( $user_id, self::VERSION_META, 1, true );
 		} else {
 			// Only from the version read here, so a slower request that read an
 			// older version can't set it back and bring a replaced token back.
-			$saved = update_user_meta( $user_id, self::VERSION_META, (int) $stored + 1, $stored );
+			$saved = update_user_meta( $user_id, self::VERSION_META, $current + 1, (string) $current );
 		}
 
 		if ( false === $saved ) {
-			// Another request replaced the token first: read what it saved.
+			// Another request may have replaced the token first: read what it saved.
 			wp_cache_delete( $user_id, 'user_meta' );
+
+			if ( $this->get_version( $user_id ) <= $current ) {
+				return new WP_Error(
+					'gatherpress_calendar_token_not_replaced',
+					__( 'The calendar subscription address could not be replaced. Please try again.', 'gatherpress' )
+				);
+			}
 		}
 
 		return $this->get_token( $user_id );
@@ -233,6 +251,51 @@ final class Feed_Token {
 			return;
 		}
 
-		$this->regenerate( $user_id );
+		$result = $this->regenerate( $user_id );
+
+		if ( $result instanceof WP_Error ) {
+			$this->save_error = $result;
+		}
+	}
+
+	/**
+	 * Show why the token couldn't be replaced among the profile screen's errors.
+	 *
+	 * Fires on `user_profile_update_errors`, which runs after the profile
+	 * update actions that replace the token.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Error $errors The profile screen's errors.
+	 *
+	 * @return void
+	 */
+	public function add_profile_errors( WP_Error $errors ): void {
+		if ( null === $this->save_error ) {
+			return;
+		}
+
+		$errors->merge_from( $this->save_error );
+
+		$this->save_error = null;
+	}
+
+	/**
+	 * A user's token version, 0 before the token is first replaced.
+	 *
+	 * The highest stored value counts. Two first replacements at once can each
+	 * add a row, since WordPress can't add one atomically, and a stale row must
+	 * never bring back a replaced token.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $user_id User ID.
+	 *
+	 * @return int The version.
+	 */
+	private function get_version( int $user_id ): int {
+		$versions = array_map( 'intval', (array) get_user_meta( $user_id, self::VERSION_META, false ) );
+
+		return $versions ? max( $versions ) : 0;
 	}
 }

@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External\Cache;
+use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -136,7 +137,43 @@ class Test_Cache extends Base {
 		$wp->query_vars = array( 'feed' => 'rss2' );
 
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'Another feed is left alone.' );
+
+		$calendars = array(
+			'no calendar'      => null,
+			'another calendar' => 'rss2',
+		);
+
+		foreach ( $calendars as $label => $calendar ) {
+			$wp->query_vars = array_filter(
+				array(
+					'feed'           => Setup::ICAL_SLUG,
+					Setup::QUERY_VAR => $calendar,
+				)
+			);
+
+			$this->assertSame(
+				'x',
+				$instance->filter_last_post_modified( 'x', 'gmt' ),
+				sprintf( 'An iCal feed with %s is left alone.', $label )
+			);
+		}
+
 		$this->assertSame( 'x', $instance->filter_last_post_modified( 'x', 'gmt' ), 'A value from elsewhere stays.' );
+
+		$wp->query_vars   = array(
+			'feed'           => Setup::ICAL_SLUG,
+			Setup::QUERY_VAR => Setup::ICAL_SLUG,
+		);
+		$wp->matched_rule = Private_Feed::get_instance()->get_rule();
+
+		update_option( Cache::LAST_MODIFIED_OPTION, '2020-01-01 00:00:00', false );
+
+		$this->assertEqualsWithDelta(
+			time(),
+			strtotime( $instance->filter_last_post_modified( false, 'gmt' ) . ' GMT' ),
+			5,
+			'A private feed should get the current time, so core never answers it by date.'
+		);
 
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wp = null;
