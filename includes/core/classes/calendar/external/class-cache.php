@@ -126,8 +126,8 @@ final class Cache {
 	 * changed, before the feed template runs. A change to a private event
 	 * isn't a published post, so a private feed would keep the old copy.
 	 * The stamp moves on every change the feed is built from. A private feed
-	 * never reaches this check by date, since `Private_Feed::authenticate()`
-	 * drops its `If-Modified-Since`.
+	 * never reaches this check, since `Private_Feed::authenticate()` takes its
+	 * validators out of the way.
 	 *
 	 * @since TBD
 	 *

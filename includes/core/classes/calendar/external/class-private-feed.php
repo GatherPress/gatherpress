@@ -67,6 +67,15 @@ final class Private_Feed {
 	private int $owner = 0;
 
 	/**
+	 * The request's `If-None-Match`, held back from core's own check until the feed runs.
+	 *
+	 * @since TBD
+	 *
+	 * @var string|null
+	 */
+	private ?string $if_none_match = null;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -87,6 +96,7 @@ final class Private_Feed {
 		add_action( 'init', array( $this, 'register_rules' ), PHP_INT_MAX );
 		add_filter( 'query_vars', array( $this, 'allow_query_vars' ) );
 		add_action( 'parse_request', array( $this, 'authenticate' ) );
+		add_action( 'send_headers', array( $this, 'restore_if_none_match' ) );
 	}
 
 	/**
@@ -182,10 +192,12 @@ final class Private_Feed {
 	 *   missing or emptied key gets a 404, never the public feed.
 	 * - Only GET and HEAD are served, since calendar apps send nothing else.
 	 *   Other methods get a 404.
-	 * - `If-Modified-Since` is dropped. The feed also changes with its owner's
-	 *   access, which no date follows, and `WP::send_headers()` would answer
-	 *   a date alone with a 304 before the feed runs. `If-None-Match` stays,
-	 *   since the feed's entity tag is a hash of its body.
+	 * - `WP::send_headers()` answers feeds from the site stamp, which doesn't
+	 *   follow the owner's access, and exits with a 304 before the feed runs.
+	 *   Its ETag can even reach a client, from a HEAD request. So both
+	 *   validators are taken out of its way: `If-Modified-Since` is dropped,
+	 *   and `If-None-Match` is held back and put back on `send_headers`, for
+	 *   the feed to check against the hash of its body.
 	 * - The resolved query must still be the sitewide iCal feed, and must not
 	 *   carry any query var that changes what WordPress loads. WordPress lets
 	 *   query string values replace the ones from the rule, so `?page_id=` or an
@@ -202,8 +214,9 @@ final class Private_Feed {
 	 * @return void
 	 */
 	public function authenticate( WP $wp ): void {
-		$key         = (string) ( $wp->query_vars[ self::QUERY_VAR ] ?? '' );
-		$this->owner = 0;
+		$key                 = (string) ( $wp->query_vars[ self::QUERY_VAR ] ?? '' );
+		$this->owner         = 0;
+		$this->if_none_match = null;
 
 		unset( $wp->query_vars[ self::QUERY_VAR ] );
 
@@ -224,7 +237,30 @@ final class Private_Feed {
 
 		$this->owner = $user_id;
 
-		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+		if ( isset( $_SERVER['HTTP_IF_NONE_MATCH'] ) ) {
+			$this->if_none_match = sanitize_text_field( wp_unslash( $_SERVER['HTTP_IF_NONE_MATCH'] ) );
+		}
+
+		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'], $_SERVER['HTTP_IF_NONE_MATCH'] );
+	}
+
+	/**
+	 * Put back the `If-None-Match` held back from core's check, for the feed.
+	 *
+	 * Fires on `send_headers`, after core's conditional GET and before the
+	 * feed template.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function restore_if_none_match(): void {
+		if ( null === $this->if_none_match ) {
+			return;
+		}
+
+		$_SERVER['HTTP_IF_NONE_MATCH'] = $this->if_none_match;
+		$this->if_none_match           = null;
 	}
 
 	/**

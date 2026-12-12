@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Feed_Token;
 use GatherPress\Core\Utility;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility as Test_Utility;
 
 /**
  * Class Test_Feed_Token.
@@ -213,6 +214,83 @@ class Test_Feed_Token extends Base {
 
 		$this->assertNotSame( $leaked, $instance->get_key( $user_id ), 'The leaked address should stay dead.' );
 		$this->assertSame( 0, $instance->get_user_id_by_key( $leaked ), 'The leaked address should lead nowhere.' );
+	}
+
+	/**
+	 * A secret stored by another request after this one read a miss is kept, not overwritten.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_secret
+	 * @covers ::add_secret
+	 *
+	 * @return void
+	 */
+	public function test_add_secret_keeps_the_first(): void {
+		$this->assert_secret_kept();
+	}
+
+	/**
+	 * On a network, a secret stored by another request is kept, and this request reads it.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 *
+	 * @covers ::get_secret
+	 * @covers ::add_secret
+	 *
+	 * @return void
+	 */
+	public function test_add_secret_keeps_the_first_on_a_network(): void {
+		$this->assert_secret_kept();
+	}
+
+	/**
+	 * Store a secret behind a request that read a miss, then let that request add its own.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	private function assert_secret_kept(): void {
+		global $wpdb;
+
+		delete_site_option( Feed_Token::SECRET_OPTION );
+
+		// This request reads a miss, which caches the secret as not stored.
+		$this->assertFalse( get_site_option( Feed_Token::SECRET_OPTION ) );
+
+		// Another request stores its secret meanwhile, behind this request's cache.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.SlowDBQuery
+		if ( is_multisite() ) {
+			$wpdb->insert(
+				$wpdb->sitemeta,
+				array(
+					'site_id'    => get_current_network_id(),
+					'meta_key'   => Feed_Token::SECRET_OPTION,
+					'meta_value' => 'first',
+				)
+			);
+		} else {
+			$wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => Feed_Token::SECRET_OPTION,
+					'option_value' => 'first',
+					'autoload'     => 'off',
+				)
+			);
+		}
+		// phpcs:enable
+
+		Test_Utility::invoke_hidden_method( Feed_Token::get_instance(), 'add_secret', array( 'second' ) );
+
+		$this->assertSame( 'first', get_site_option( Feed_Token::SECRET_OPTION ), 'This request reads the first.' );
+
+		wp_cache_flush();
+
+		$this->assertSame( 'first', get_site_option( Feed_Token::SECRET_OPTION ), 'The first should stay stored.' );
 	}
 
 	/**

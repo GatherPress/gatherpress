@@ -183,6 +183,12 @@ class Test_Private_Feed extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'authenticate' ),
 			),
+			array(
+				'type'     => 'action',
+				'name'     => 'send_headers',
+				'priority' => 10,
+				'callback' => array( $instance, 'restore_if_none_match' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -764,6 +770,71 @@ class Test_Private_Feed extends Base {
 		$this->assertArrayHasKey( 'HTTP_IF_MODIFIED_SINCE', $_SERVER, 'Another URL should keep its header.' );
 
 		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+	}
+
+	/**
+	 * Core's own ETag, which a HEAD request hands out, never gets a private
+	 * feed a 304 from core; the feed checks `If-None-Match` against its body.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::authenticate
+	 * @covers ::restore_if_none_match
+	 *
+	 * @return void
+	 */
+	public function test_private_feed_holds_back_if_none_match(): void {
+		$this->use_pretty_permalinks();
+
+		$instance  = Private_Feed::get_instance();
+		$admin     = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$stamp     = mysql2date( 'D, d M Y H:i:s', Cache::get_instance()->get_last_modified(), false ) . ' GMT';
+		$core_etag = '"' . md5( $stamp ) . '"';
+		$at_core   = array();
+
+		// Core's check would answer 304 and exit, so record what reaches it instead.
+		$guard = static function ( array $headers ) use ( &$at_core ): array {
+			$validators = array( 'HTTP_IF_NONE_MATCH', 'HTTP_IF_MODIFIED_SINCE' );
+			$at_core    = array_intersect_key( $_SERVER, array_flip( $validators ) );
+
+			if ( $at_core ) {
+				throw new \RuntimeException( 'A validator reached WP::send_headers().' );
+			}
+
+			return $headers;
+		};
+
+		add_filter( 'wp_headers', $guard );
+
+		// The test bootstrap removes every send_headers action, so the restore is hooked back here.
+		add_action( 'send_headers', array( $instance, 'restore_if_none_match' ) );
+
+		try {
+			$_SERVER['HTTP_IF_NONE_MATCH'] = $core_etag;
+
+			$this->go_to( $instance->get_feed_url( $admin ) );
+
+			$this->assertSame( array(), $at_core, 'No validator should reach core.' );
+			$this->assertSame(
+				$core_etag,
+				$_SERVER['HTTP_IF_NONE_MATCH'] ?? null, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+				'The feed should get If-None-Match back.'
+			);
+			$this->assertFalse(
+				Setup::get_instance()->prepare_ics_response()[1],
+				'Core\'s ETag is not the body\'s, so the feed should be sent.'
+			);
+		} finally {
+			remove_filter( 'wp_headers', $guard );
+			remove_action( 'send_headers', array( $instance, 'restore_if_none_match' ) );
+			unset( $_SERVER['HTTP_IF_NONE_MATCH'] );
+			header_remove();
+		}
+
+		// Nothing held back means nothing to put back.
+		$instance->restore_if_none_match();
+
+		$this->assertArrayNotHasKey( 'HTTP_IF_NONE_MATCH', $_SERVER, 'Nothing should be put back twice.' );
 	}
 
 	/**

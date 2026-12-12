@@ -279,13 +279,13 @@ final class Feed_Token {
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Error $errors The profile screen's errors.
-	 * @param bool     $update Whether an existing user is being updated.
-	 * @param object   $user   The user being saved.
+	 * @param WP_Error    $errors The profile screen's errors.
+	 * @param bool        $update Whether an existing user is being updated.
+	 * @param object|null $user   The user being saved.
 	 *
 	 * @return void
 	 */
-	public function add_profile_errors( WP_Error $errors, bool $update, object $user ): void {
+	public function add_profile_errors( WP_Error $errors, bool $update = false, ?object $user = null ): void {
 		$user_id = (int) ( $user->ID ?? 0 );
 
 		if ( ! $update || ! isset( $this->save_errors[ $user_id ] ) ) {
@@ -311,13 +311,70 @@ final class Feed_Token {
 		$secret = (string) get_site_option( self::SECRET_OPTION, '' );
 
 		if ( '' === $secret ) {
-			add_site_option( self::SECRET_OPTION, wp_generate_password( 64, true, true ) );
+			$this->add_secret( wp_generate_password( 64, true, true ) );
 
-			// Another request may have added one first: theirs counts.
 			$secret = (string) get_site_option( self::SECRET_OPTION, '' );
 		}
 
 		return $secret;
+	}
+
+	/**
+	 * Store a secret unless one is already stored, then forget the cached one.
+	 *
+	 * `add_option()` overwrites a row it believes is missing, and the network
+	 * table has no unique key, so two first uses at once could each keep a
+	 * secret of their own. The insert here keeps the first secret, and the
+	 * cache is cleared so this request reads the stored one, as every later
+	 * request will.
+	 *
+	 * @since TBD
+	 *
+	 * @global \wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @param string $secret The secret to store.
+	 *
+	 * @return void
+	 */
+	private function add_secret( string $secret ): void {
+		global $wpdb;
+
+		if ( is_multisite() ) {
+			$network_id = get_current_network_id();
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A guarded insert; the cache is cleared below.
+			$wpdb->query(
+				$wpdb->prepare(
+					'INSERT INTO %i (site_id, meta_key, meta_value) SELECT %d, %s, %s FROM DUAL
+					WHERE NOT EXISTS ( SELECT 1 FROM %i WHERE site_id = %d AND meta_key = %s )',
+					$wpdb->sitemeta,
+					$network_id,
+					self::SECRET_OPTION,
+					$secret,
+					$wpdb->sitemeta,
+					$network_id,
+					self::SECRET_OPTION
+				)
+			);
+
+			wp_cache_delete( $network_id . ':' . self::SECRET_OPTION, 'site-options' );
+			wp_cache_delete( $network_id . ':notoptions', 'site-options' );
+
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A guarded insert; the cache is cleared below.
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
+				$wpdb->options,
+				self::SECRET_OPTION,
+				$secret
+			)
+		);
+
+		wp_cache_delete( self::SECRET_OPTION, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
 	}
 
 	/**
