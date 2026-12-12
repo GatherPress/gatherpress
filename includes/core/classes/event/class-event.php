@@ -1126,7 +1126,7 @@ class Event {
 	 * and ensures consistency in the format of datetime values.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Uses the site's timezone when PHP does not know the stored one.
+	 * @since 0.37.2    Uses the site's timezone when PHP does not know the stored one.
 	 *
 	 * @param array{post_id?: int, datetime_start?: string, datetime_end?: string, timezone?: string} $params {
 	 *     An array of arguments used to save event data to the custom event table.

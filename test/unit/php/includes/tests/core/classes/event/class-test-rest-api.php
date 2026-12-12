@@ -42,7 +42,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Fields a roster record leaves out for whoever cannot edit the event.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @var string[]
 	 */
@@ -823,7 +823,7 @@ class Test_Rest_Api extends Base {
 	 * fresh link to the RSVP it has only once the earlier link has expired.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    A repeat submission gets the first submission's answer.
+	 * @since 0.37.2    A repeat submission gets the first submission's answer.
 	 * @covers ::handle_rsvp_form_submission
 	 *
 	 * @return void
@@ -888,7 +888,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests handle_rsvp_form_submission holds submissions to the comment form's 15-second limit.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::handle_rsvp_form_submission
 	 *
 	 * @return void
@@ -934,7 +934,7 @@ class Test_Rest_Api extends Base {
 	 *
 	 * Only a logged-in user's own address takes their account, as on the comment form.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::handle_rsvp_form_submission
 	 *
 	 * @return void
@@ -969,7 +969,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Gets the ID of the RSVP an event has for an email address, in any state.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address.
@@ -996,7 +996,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Counts an event's RSVPs, in any state.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $post_id The event post ID.
 	 *
@@ -1018,7 +1018,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Moves a comment's date back a minute, past the 15-second limit of the comment form.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The comment ID.
 	 *
@@ -3706,7 +3706,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Make a published event with a member and an email RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return int The event ID.
 	 */
@@ -3739,7 +3739,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Assert that every record of a roster keeps or leaves out the visitor-hidden fields.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param array<string, array<string, mixed>> $responses The roster, keyed by status.
 	 * @param bool                                $hidden    Whether the fields are left out.
@@ -3899,7 +3899,7 @@ class Test_Rest_Api extends Base {
 	 * can edit the event, keeps the counts, and takes the fields out of every
 	 * group for everyone else.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::roster_for_viewer
 	 *
 	 * @return void

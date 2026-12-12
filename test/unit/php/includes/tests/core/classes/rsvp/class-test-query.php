@@ -1310,7 +1310,7 @@ class Test_Query extends Base {
 	/**
 	 * Make a published event with one approved RSVP from a member.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return array{event: int, member: int, rsvp: int} The event, the member and the RSVP comment IDs.
 	 */
@@ -1342,7 +1342,7 @@ class Test_Query extends Base {
 	/**
 	 * Send a request through the REST server.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param string               $method The HTTP method.
 	 * @param string               $route  The route.
@@ -1431,7 +1431,7 @@ class Test_Query extends Base {
 	 * An RSVP sent without a site account has no owner on the comment route,
 	 * so a visitor, whose user ID is also 0, does not read it as theirs.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::hide_rsvp_from_comment_route
 	 *
 	 * @return void
@@ -1458,7 +1458,7 @@ class Test_Query extends Base {
 	 * The member who sent an anonymous RSVP still reads it on the comment
 	 * route, with the author withheld as for anyone else.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::hide_rsvp_from_comment_route
 	 *
 	 * @return void

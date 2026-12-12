@@ -52,7 +52,7 @@ final class Setup {
 	/**
 	 * The field the button on a magic link's page sends to confirm the RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @var string
 	 */
 	public const CONFIRM_FIELD = 'gatherpress_rsvp_confirm';
@@ -153,7 +153,7 @@ final class Setup {
 	 * specifically for comments.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Leaves both taxonomies out of the REST API.
+	 * @since 0.37.2    Leaves both taxonomies out of the REST API.
 	 *
 	 * @return void
 	 */
@@ -756,7 +756,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
-	 * @since TBD    Confirms a waiting RSVP only when the person presses the button the link opens.
+	 * @since 0.37.2    Confirms a waiting RSVP only when the person presses the button the link opens.
 	 *
 	 * @return void
 	 */
@@ -803,7 +803,7 @@ final class Setup {
 	 * A POST with the button's field. Nothing that only opens, checks or
 	 * preloads a link sends one.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return bool True when the person pressed the confirm button.
 	 */
@@ -819,7 +819,7 @@ final class Setup {
 	 * with it. `wp_die()` sends the page with no-cache headers and `noindex`,
 	 * whatever the request method.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param WP_Post $post The event the RSVP is for.
 	 *

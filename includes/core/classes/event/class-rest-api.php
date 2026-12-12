@@ -304,7 +304,7 @@ final class Rest_Api {
 	 * same site can reach a POST route, and a `<script>` request carries no
 	 * `Origin` header. `_jsonp` is the only way such a page reads the answer.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param WP_REST_Request $request The REST API request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -323,7 +323,7 @@ final class Rest_Api {
 	 * only answers requests from the site's origin.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Answers POST only, so no cache stores a visitor's nonce, and never as JSONP.
+	 * @since 0.37.2    Answers POST only, so no cache stores a visitor's nonce, and never as JSONP.
 	 *
 	 * @return RouteDefinition Route configuration array.
 	 */
@@ -575,7 +575,7 @@ final class Rest_Api {
 	 * response and how the responder was identified are left out, since only
 	 * the editor's blocks read them. The counts stay as they are.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param array<string, array{records: array<int, array<string, mixed>>, count: int}> $responses Full payload from
 	 *                                                                                               Rsvp::responses().
@@ -638,7 +638,7 @@ final class Rest_Api {
 	 * it returns relevant information, including the updated status, guest count, and responses.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
+	 * @since 0.37.2    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -760,7 +760,7 @@ final class Rest_Api {
 	 * interactivity and styling.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
+	 * @since 0.37.2    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request The REST API request object containing parameters:
 	 *                                 - post_id (int): The ID of the post associated with the RSVP.
@@ -838,7 +838,7 @@ final class Rest_Api {
 	 * using the centralized Rsvp\Form class for consistency.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    The success body leaves out `comment_id`.
+	 * @since 0.37.2    The success body leaves out `comment_id`.
 	 *
 	 * @param WP_REST_Request $request The REST API request object.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -970,7 +970,7 @@ final class Rest_Api {
 	 * type declares RSVP support before returning response data.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
+	 * @since 0.37.2    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request REST API request object containing post_id parameter.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request

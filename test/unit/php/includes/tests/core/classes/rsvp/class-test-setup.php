@@ -37,7 +37,7 @@ class Test_Setup extends Base {
 	/**
 	 * The request's `$_SERVER` values, put back after each test.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @var array<string, mixed>
 	 */
@@ -46,7 +46,7 @@ class Test_Setup extends Base {
 	/**
 	 * Saves `$_SERVER`, which tests here change to fake the request.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return void
 	 */
@@ -59,7 +59,7 @@ class Test_Setup extends Base {
 	/**
 	 * Puts back `$_SERVER`, also when a test fails before its own cleanup.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return void
 	 */
@@ -601,7 +601,7 @@ class Test_Setup extends Base {
 	/**
 	 * Builds an RSVP and feeds its magic link to the handler.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $approved The RSVP's approval state.
 	 *
@@ -633,7 +633,7 @@ class Test_Setup extends Base {
 	/**
 	 * Runs the handler and returns the page it stopped on, or '' when it did not stop.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return string The page's message.
 	 */
@@ -651,7 +651,7 @@ class Test_Setup extends Base {
 	 * Opening, checking or preloading the emailed link shows the confirm
 	 * button and leaves a waiting RSVP unconfirmed, whatever the request.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::handle_rsvp_token
 	 * @covers ::is_confirm_request
 	 * @covers ::show_confirm_page
@@ -683,7 +683,7 @@ class Test_Setup extends Base {
 	/**
 	 * Requests that open, check or preload a link, and posts without the button's field.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return array<string, array{0: array<string, string>, 1: array<string, string>}>
 	 */
@@ -722,7 +722,7 @@ class Test_Setup extends Base {
 	/**
 	 * Pressing the confirm button confirms the RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::handle_rsvp_token
 	 * @covers ::is_confirm_request
 	 *
@@ -741,7 +741,7 @@ class Test_Setup extends Base {
 	/**
 	 * The link of a confirmed RSVP opens the session without asking again.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::handle_rsvp_token
 	 *
 	 * @return void
@@ -758,7 +758,7 @@ class Test_Setup extends Base {
 	/**
 	 * Only a POST with the button's field is a press of the button.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::is_confirm_request
 	 *
 	 * @return void
@@ -779,7 +779,7 @@ class Test_Setup extends Base {
 	/**
 	 * The confirm page names the event as plain text and posts back to the link.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::show_confirm_page
 	 *
 	 * @return void

@@ -60,7 +60,7 @@ final class Setup {
 	 * Register the taxonomy that holds RSVP flags.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Leaves the taxonomy out of the REST API.
+	 * @since 0.37.2    Leaves the taxonomy out of the REST API.
 	 *
 	 * @return void
 	 */

@@ -891,7 +891,7 @@ class Test_Rsvp_Template extends Base {
 	/**
 	 * Tests an attendee row ID is stable for an RSVP, differs between RSVPs, and is not the comment ID.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::get_row_id
 	 *
 	 * @return void

@@ -101,7 +101,7 @@ final class Form {
 	/**
 	 * The RSVP a comment-form submission's address already has, or 0.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @var int
 	 */
 	private int $repeat_rsvp_id = 0;
@@ -160,7 +160,7 @@ final class Form {
 	 * filters and actions to process them correctly as specialized comment objects.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    No longer replaces core's duplicate comment message: a repeat RSVP never reaches
+	 * @since 0.37.2    No longer replaces core's duplicate comment message: a repeat RSVP never reaches
 	 *               core's duplicate check now.
 	 * @return void
 	 */
@@ -207,7 +207,7 @@ final class Form {
 	 * for WordPress's comment processing system.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    A repeat submission goes on to core's checks and gets the first submission's answer.
+	 * @since 0.37.2    A repeat submission goes on to core's checks and gets the first submission's answer.
 	 *
 	 * @param array<string, mixed> $comment_data The comment data array.
 	 *
@@ -400,7 +400,7 @@ final class Form {
 	 * and preserve form anchors for better user experience.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Builds the URL with get_success_url().
+	 * @since 0.37.2    Builds the URL with get_success_url().
 	 *
 	 * @param string     $location The original redirect location.
 	 * @param WP_Comment $comment  The comment object.
@@ -422,7 +422,7 @@ final class Form {
 	/**
 	 * Gets the URL a successful comment-form submission goes to.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return string The page the form was on, marked as a success, or '' when that page is unknown.
 	 */
@@ -460,7 +460,7 @@ final class Form {
 	 * second RSVP is saved, and the submitter gets the cookies and redirect
 	 * that wp-comments-post.php gives a first submission.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param mixed                $approved     The approval status from core's checks: 0, 1, another
 	 *                                           comment status, or a WP_Error.
@@ -717,7 +717,7 @@ final class Form {
 	 * comment creation, meta data processing, and confirmation email sending.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Applies the comment form's 15-second limit, and answers a repeat submission as a first one.
+	 * @since 0.37.2    Applies the comment form's 15-second limit, and answers a repeat submission as a first one.
 	 *
 	 * @param array<string, mixed> $data RSVP submission data containing post_id, author, email, and optional fields.
 	 *
@@ -805,7 +805,7 @@ final class Form {
 	 * any a site adds, apply. The whole of wp_allow_comment() is not used,
 	 * since its duplicate check finds every empty RSVP alike.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param array<string, mixed> $comment_data The filtered comment data, slashed as wp_allow_comment() gets it.
 	 *
@@ -835,7 +835,7 @@ final class Form {
 	 * the last one, so the wait tells nothing about an address. A repeat is
 	 * answered after this check, at `pre_comment_approved`, so it waits too.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param bool   $is_flood Whether core already found a flood.
 	 * @param string $ip       The submitter's IP address.
@@ -857,7 +857,7 @@ final class Form {
 	 * core's `comment_flood_filter` decides whether the next comes too soon.
 	 * Moderators are not limited, as in core.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param string $ip The submitter's IP address.
 	 *
@@ -886,7 +886,7 @@ final class Form {
 	/**
 	 * Gets the submitter's IP address.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return string The IP address, or '' when the request has none.
 	 */
@@ -911,7 +911,7 @@ final class Form {
 	 * and nor does one a moderator removed (neither pending nor approved),
 	 * since the link would approve it again.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
@@ -933,7 +933,7 @@ final class Form {
 	/**
 	 * The answer a successful submission gets.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The saved RSVP's comment ID, or 0 when none was saved.
 	 *
@@ -956,7 +956,7 @@ final class Form {
 	 * Also finds the RSVP of an existing user whose email was submitted.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Reads the RSVP with get_existing_rsvp_id().
+	 * @since 0.37.2    Reads the RSVP with get_existing_rsvp_id().
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address to check.
@@ -974,7 +974,7 @@ final class Form {
 	 * WP_Comment_Query does not support. An RSVP made without an account
 	 * comes first, since that is the one a link can be sent for.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address.
@@ -1024,7 +1024,7 @@ final class Form {
 	 * any other email keeps the typed name and no account.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    An email a site account has no longer takes that account.
+	 * @since 0.37.2    An email a site account has no longer takes that account.
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $author  The author name.
@@ -1223,7 +1223,7 @@ final class Form {
 	 * On failure, returns an error response.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Builds the success answer with get_success_result().
+	 * @since 0.37.2    Builds the success answer with get_success_result().
 	 *
 	 * @param int|false            $comment_id_result The result from wp_insert_comment (comment ID or false).
 	 * @param array<string, mixed> $data              RSVP submission data.

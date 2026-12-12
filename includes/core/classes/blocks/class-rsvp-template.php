@@ -234,7 +234,7 @@ final class Rsvp_Template {
 	 * for identification, from `get_row_id()`.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    The `data-id` no longer carries the comment ID.
+	 * @since 0.37.2    The `data-id` no longer carries the comment ID.
 	 *
 	 * @param array<string, mixed>                                  $parsed_block The parsed block data, typically from
 	 *                                                                            a block's JSON structure.
@@ -292,7 +292,7 @@ final class Rsvp_Template {
 	 * salted hash: unique and stable for each RSVP, but it cannot be turned back
 	 * into the comment ID.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
