@@ -57,6 +57,7 @@ import {
 	tomorrowIn,
 	weekdayName,
 } from '../../helpers/repeat';
+import Preview from './Preview';
 
 /**
  * A weekday's one- or two-letter abbreviation for a compact button.
@@ -509,6 +510,7 @@ const RepeatSchedule = () => {
 			<Text weight={ 500 } aria-live="polite">
 				{ summarize( pattern ) }
 			</Text>
+			<Preview value={ isEdited && ! endTooEarly ? edited : null } />
 			{ showScheduled && (
 				<VStack spacing={ 1 }>
 					<Text variant="muted">

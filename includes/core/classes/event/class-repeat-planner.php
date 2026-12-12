@@ -820,7 +820,7 @@ final class Repeat_Planner {
 	 * @return array{start: DateTimeImmutable, end: DateTimeImmutable, timezone: string, is_all_day: bool,
 	 *     duration: int}|null The dates, or null without a valid date and timezone.
 	 */
-	protected function request_dates( int $post_id, WP_REST_Request $request ): ?array {
+	public function request_dates( int $post_id, WP_REST_Request $request ): ?array {
 		$meta     = $request->get_param( 'meta' );
 		$meta     = is_array( $meta ) ? $meta : array();
 		$payload  = $this->datetime_payload( $post_id, $meta );
