@@ -11,6 +11,8 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
@@ -20,8 +22,8 @@ use WP_Query;
  * Class Repeat_Admin.
  *
  * Marks repeating events in the admin event list: a "Repeating" state after
- * the title, how the event repeats under its date, and a Repeating view
- * beside Upcoming and Past.
+ * the title, how the event repeats under its date with a link to its RSVPs
+ * by date, and a Repeating view beside Upcoming and Past.
  *
  * @since TBD
  */
@@ -238,6 +240,9 @@ final class Repeat_Admin {
 	/**
 	 * Show how an event repeats under its date in the date column.
 	 *
+	 * A series whose RSVPs are kept per date also gets a link to the RSVPs
+	 * screen, which lists them by date.
+	 *
 	 * @since TBD
 	 *
 	 * @param string $column  The column.
@@ -250,6 +255,24 @@ final class Repeat_Admin {
 
 		if ( null !== $summary ) {
 			printf( '<br><span class="gatherpress-repeat-summary">%s</span>', esc_html( $summary ) );
+		}
+
+		// The row shows one date, so a series whose RSVPs are kept per date links to all of them.
+		if ( 'datetime' === $column && Occurrence_Link::get_instance()->applies_to( $post_id ) ) {
+			printf(
+				'<br><a class="gatherpress-repeat-rsvps" href="%s">%s</a>',
+				esc_url(
+					add_query_arg(
+						array(
+							'post_type' => get_post_type( $post_id ),
+							'page'      => Rsvp::COMMENT_TYPE,
+							'post_id'   => $post_id,
+						),
+						admin_url( 'edit.php' )
+					)
+				),
+				esc_html__( 'RSVPs by date', 'gatherpress' )
+			);
 		}
 	}
 
