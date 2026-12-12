@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep the backslashes in an email subject, such as one typed in the subject field or in an event title, instead of removing them before the email is sent.

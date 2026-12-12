@@ -276,7 +276,7 @@ class Test_Mailer extends Base {
 			'deliver',
 			array(
 				'recipient@example.test',
-				"Tom &amp; Jerry\\'s update",
+				'Tom &amp; Jerry&#8217;s update',
 				'<p>Message</p>',
 				array( 'Content-Type: text/html; charset=UTF-8' ),
 			)
@@ -285,8 +285,47 @@ class Test_Mailer extends Base {
 		remove_all_filters( 'pre_wp_mail' );
 
 		$this->assertTrue( $result );
-		$this->assertSame( "Tom & Jerry's update", $captured['subject'] );
+		$this->assertSame( 'Tom & Jerry’s update', $captured['subject'] );
 		$this->assertSame( array( 'Content-Type: text/html; charset=UTF-8' ), $captured['headers'] );
+	}
+
+	/**
+	 * Check that delivery keeps the backslashes a subject has.
+	 *
+	 * The REST API unslashes its input, so a backslash in a subject is meant,
+	 * including one written as the `&#92;` entity.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::deliver
+	 *
+	 * @return void
+	 */
+	public function test_deliver_keeps_backslashes_in_subject(): void {
+		$captured = array();
+		add_filter(
+			'pre_wp_mail',
+			static function ( $previous, $atts ) use ( &$captured ): bool {
+				$captured = $atts;
+				return true;
+			},
+			10,
+			2
+		);
+
+		Utility::invoke_hidden_method(
+			Mailer::get_instance(),
+			'deliver',
+			array(
+				'recipient@example.test',
+				'\\o/ C:\\Events &#92; 2027',
+				'<p>Message</p>',
+			)
+		);
+
+		remove_all_filters( 'pre_wp_mail' );
+
+		$this->assertSame( '\\o/ C:\\Events \\ 2027', $captured['subject'] );
 	}
 
 	/**
