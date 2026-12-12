@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Uninstall;
 
+use GatherPress\Core\Calendar\External\Feed_Token;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Uninstall\Users;
@@ -128,10 +129,115 @@ class Test_Users extends Base {
 				'gatherpress_event_updates_opt_in',
 				'gatherpress_event_reminders_opt_in',
 				sprintf( '%s_per_page', Rsvp::COMMENT_TYPE ),
+				Feed_Token::VERSION_META,
 			),
 			Users::meta_keys(),
 			'A key left off this list survives the uninstall with no way to reach it.'
 		);
+	}
+
+	/**
+	 * When the token secret can't be removed, the token versions stay, so a
+	 * reinstall can't bring replaced feed addresses back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_network
+	 *
+	 * @return void
+	 */
+	public function test_keeps_token_versions_when_the_secret_stays(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_USERS );
+
+		$user_id = $this->make_user();
+		$stuck   = static function (): string {
+			return 'stuck';
+		};
+
+		$warnings = array();
+
+		add_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Records the warning the task raises.
+		set_error_handler(
+			static function ( int $errno, string $message ) use ( &$warnings ): bool {
+				$warnings[] = $message;
+
+				return true;
+			},
+			E_USER_WARNING
+		);
+
+		try {
+			( new Users() )->run();
+		} finally {
+			restore_error_handler();
+			remove_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
+		}
+
+		// wp_trigger_error() reports only under WP_DEBUG.
+		if ( WP_DEBUG ) {
+			$this->assertCount( 1, $warnings, 'The kept versions should be reported.' );
+			$this->assertStringContainsString( 'token versions were kept', $warnings[0] );
+		} else {
+			$this->assertSame( array(), $warnings, 'Without WP_DEBUG nothing is raised.' );
+		}
+
+		$count = static function ( string $meta_key ) use ( $wpdb, $user_id ): int {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows.
+			return (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s",
+					$user_id,
+					$meta_key
+				)
+			);
+		};
+
+		$this->assertSame( 1, $count( Feed_Token::VERSION_META ), 'The token version should stay.' );
+		$this->assertSame( 0, $count( 'gatherpress_timezone' ), 'The other preferences should still go.' );
+	}
+
+	/**
+	 * On a multi-network install, every network's token secret goes before the
+	 * shared token versions do.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 *
+	 * @covers ::uninstall_network
+	 *
+	 * @return void
+	 */
+	public function test_removes_every_networks_secret(): void {
+		global $wpdb;
+
+		$user_id = $this->make_user();
+		$other   = $this->factory()->network->create();
+
+		update_network_option( get_current_network_id(), Feed_Token::SECRET_OPTION, 'main' );
+		update_network_option( $other, Feed_Token::SECRET_OPTION, 'other' );
+
+		Utility::invoke_hidden_method( new Users(), 'uninstall_network' );
+
+		$this->assertFalse( get_network_option( get_current_network_id(), Feed_Token::SECRET_OPTION ) );
+		$this->assertFalse(
+			get_network_option( $other, Feed_Token::SECRET_OPTION ),
+			'Another network\'s secret should go too.'
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows.
+		$rows = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s",
+				$user_id,
+				Feed_Token::VERSION_META
+			)
+		);
+
+		$this->assertSame( 0, $rows, 'With every secret gone, the versions go.' );
 	}
 
 	/**
@@ -166,7 +272,14 @@ class Test_Users extends Base {
 
 		$user_id = $this->make_user();
 
+		update_site_option( Feed_Token::SECRET_OPTION, 'stored' );
+
 		( new Users() )->run();
+
+		$this->assertFalse(
+			get_site_option( Feed_Token::SECRET_OPTION ),
+			'The token secret goes with the versions, so replaced addresses stay dead.'
+		);
 
 		// Assert against the rows, not through get_user_meta(): the task
 		// deletes with SQL, so the object cache still holds the meta until

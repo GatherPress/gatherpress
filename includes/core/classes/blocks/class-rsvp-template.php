@@ -231,9 +231,10 @@ final class Rsvp_Template {
 	 * This method renders a block with the specified parsed block data and attaches
 	 * the given response ID as a context. Additional arguments can be used to control
 	 * rendering behavior. The block content is wrapped in a `div` with a `data-id` attribute
-	 * for identification.
+	 * for identification, from `get_row_id()`.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    The `data-id` no longer carries the comment ID.
 	 *
 	 * @param array<string, mixed>                                  $parsed_block The parsed block data, typically from
 	 *                                                                            a block's JSON structure.
@@ -276,6 +277,28 @@ final class Rsvp_Template {
 		}
 
 		// Wrap the rendered block content in a container div with a unique data ID for the RSVP response.
-		return sprintf( '<div class="%1$s" data-id="rsvp-%2$d">%3$s</div>', $class_name, $response_id, $block_content );
+		return sprintf(
+			'<div class="%1$s" data-id="%2$s">%3$s</div>',
+			$class_name,
+			esc_attr( self::get_row_id( $response_id ) ),
+			$block_content
+		);
+	}
+
+	/**
+	 * Gets the `data-id` of an attendee row, which does not reveal the RSVP's comment ID.
+	 *
+	 * The front end only needs each row to carry a `data-id`, so the value is a
+	 * salted hash: unique and stable for each RSVP, but it cannot be turned back
+	 * into the comment ID.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return string The row ID, such as `rsvp-3f9a0c1d2b4e`.
+	 */
+	public static function get_row_id( int $comment_id ): string {
+		return 'rsvp-' . substr( wp_hash( 'gatherpress_rsvp_row_' . $comment_id ), 0, 12 );
 	}
 }

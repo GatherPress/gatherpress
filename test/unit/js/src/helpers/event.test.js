@@ -22,6 +22,7 @@ import { dispatch } from '@wordpress/data';
 // Mock WordPress modules before importing internal dependencies.
 jest.mock( '@wordpress/data', () => ( {
 	select: jest.fn(),
+	subscribe: jest.fn(),
 	useSelect: jest.fn( ( cb ) => cb( jest.requireMock( '@wordpress/data' ).select ) ),
 	dispatch: jest.fn().mockReturnValue( {
 		removeNotice: jest.fn(),
@@ -42,6 +43,7 @@ afterEach( () => {
 import {
 	hasEventPast,
 	hasEventPastNotice,
+	watchEventPast,
 	isPostTypeSupporting,
 	usePostTypeSupports,
 	useIsPostTypeLoaded,
@@ -1338,6 +1340,154 @@ describe( 'findEventPostById', () => {
 		};
 
 		expect( findEventPostById( selectFunc, 123 ) ).toBeNull();
+	} );
+} );
+
+describe( 'hasEventPast for a recurring event', () => {
+	const pastEnd = moment().subtract( 1, 'days' ).format( dateTimeDatabaseFormat );
+
+	/**
+	 * Mock an event whose first date ended yesterday, with a saved repeat schedule.
+	 *
+	 * @since TBD
+	 *
+	 * @param {Object|undefined} repeat The saved `gatherpress_repeat` value.
+	 */
+	const mockSeries = ( repeat ) => {
+		require( '@wordpress/data' ).select.mockImplementation( ( store ) => {
+			if ( 'gatherpress/datetime' === store ) {
+				return {
+					getDateTimeEnd: () => pastEnd,
+					getTimezone: () => 'America/New_York',
+				};
+			}
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: () => 'gatherpress_event',
+					getCurrentPostAttribute: ( key ) =>
+						'gatherpress_repeat' === key ? repeat : undefined,
+				};
+			}
+			if ( 'core' === store ) {
+				return { getPostType: mockGetPostType };
+			}
+			return {};
+		} );
+	};
+
+	it( 'has not passed while its schedule has dates to come', () => {
+		mockSeries( { pattern: { frequency: 'weekly' }, ended: false } );
+
+		expect( hasEventPast() ).toBe( false );
+	} );
+
+	it( 'has passed once its schedule ended', () => {
+		mockSeries( { pattern: { frequency: 'weekly' }, ended: true } );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'goes by its date when it does not repeat', () => {
+		mockSeries( { pattern: null, ended: false } );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'goes by its date when the schedule is hidden', () => {
+		mockSeries( null );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'has not passed until its last date ends, even when the saved schedule says it ended', () => {
+		mockSeries( {
+			pattern: { frequency: 'weekly' },
+			ended: true,
+			last_end: moment().add( 2, 'hours' ).toISOString(),
+		} );
+
+		expect( hasEventPast() ).toBe( false );
+	} );
+
+	it( 'has passed once its last date ended, even while the saved schedule says it has not', () => {
+		mockSeries( {
+			pattern: { frequency: 'weekly' },
+			ended: false,
+			last_end: '2020-01-07T00:00:00+00:00',
+		} );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'has passed once its last date ended', () => {
+		mockSeries( {
+			pattern: { frequency: 'weekly' },
+			ended: true,
+			last_end: '2020-01-07T00:00:00+00:00',
+		} );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'goes by its date without the editor store', () => {
+		require( '@wordpress/data' ).select.mockImplementation( ( store ) => {
+			if ( 'gatherpress/datetime' === store ) {
+				return {
+					getDateTimeEnd: () => pastEnd,
+					getTimezone: () => 'America/New_York',
+				};
+			}
+			return undefined;
+		} );
+
+		expect( hasEventPast() ).toBe( false );
+	} );
+} );
+
+describe( 'watchEventPast', () => {
+	it( 'refreshes the notice only when the event starts or stops counting as past', () => {
+		const data = require( '@wordpress/data' );
+		let repeat = { pattern: { frequency: 'weekly' }, ended: false };
+
+		data.select.mockImplementation( ( store ) => {
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: () => 'gatherpress_event',
+					getCurrentPostAttribute: () => repeat,
+				};
+			}
+			if ( 'gatherpress/datetime' === store ) {
+				return {
+					getDateTimeEnd: () => moment().subtract( 1, 'days' ).format( dateTimeDatabaseFormat ),
+					getTimezone: () => 'America/New_York',
+				};
+			}
+			if ( 'core' === store ) {
+				return { getPostType: mockGetPostType };
+			}
+			return {};
+		} );
+
+		const unsubscribe = jest.fn();
+		data.subscribe.mockReturnValue( unsubscribe );
+
+		expect( watchEventPast() ).toBe( unsubscribe );
+
+		const listener = data.subscribe.mock.calls[ 0 ][ 0 ];
+		const { removeNotice } = data.dispatch( 'core/notices' );
+
+		removeNotice.mockClear();
+		listener();
+		expect( removeNotice ).not.toHaveBeenCalled();
+
+		// A save that returns the schedule again, with the same answer.
+		repeat = { pattern: { frequency: 'weekly' }, ended: false };
+		listener();
+		expect( removeNotice ).not.toHaveBeenCalled();
+
+		repeat = { pattern: { frequency: 'weekly' }, ended: true };
+		listener();
+		expect( removeNotice ).toHaveBeenCalledWith( 'gatherpress_event_past' );
 	} );
 } );
 
