@@ -237,7 +237,8 @@ final class Storage {
 	 * Accepts the same arguments as Query::get_rsvps(), but always returns
 	 * states, never a count or ids. The event, its date and the approved status
 	 * always apply and can't be overridden, so a caller can't read RSVPs outside
-	 * this storage's scope.
+	 * this storage's scope. A `number` limits the comments read, so RSVPs that
+	 * can't be hydrated may leave fewer states.
 	 *
 	 * @since TBD
 	 *
@@ -252,6 +253,9 @@ final class Storage {
 
 		// States need full comment objects, so a count or an ids-only query makes no sense.
 		unset( $args['count'], $args['fields'] );
+
+		// Held RSVPs would bypass the approved status.
+		unset( $args['include_unapproved'] );
 
 		// This storage's scope wins over the caller's args.
 		$args = array_merge( $args, $this->query_args() );
