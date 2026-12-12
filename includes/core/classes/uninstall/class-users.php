@@ -11,6 +11,7 @@ namespace GatherPress\Core\Uninstall;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Calendar\External\Feed_Token;
 use GatherPress\Core\Rsvp;
 
 /**
@@ -54,6 +55,7 @@ final class Users extends Base {
 	 * The meta keys the plugin writes against a user.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Includes the private calendar feed's token version.
 	 *
 	 * @return string[] The meta keys.
 	 */
@@ -64,6 +66,7 @@ final class Users extends Base {
 			'gatherpress_event_updates_opt_in',
 			'gatherpress_event_reminders_opt_in',
 			sprintf( '%s_per_page', Rsvp::COMMENT_TYPE ),
+			Feed_Token::VERSION_META,
 		);
 	}
 
@@ -81,6 +84,8 @@ final class Users extends Base {
 	 * Remove the plugin's user meta.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Removes the private calendar feed's token secret on every network first,
+	 *               and keeps the token versions if one stays.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -89,7 +94,26 @@ final class Users extends Base {
 	protected function uninstall_network(): void {
 		global $wpdb;
 
-		foreach ( self::meta_keys() as $meta_key ) {
+		// The secret goes first, on every network, since the token versions are
+		// shared by all of them: the versions only go once every secret is gone,
+		// or a reinstall would sign version 0 with an old secret and bring
+		// replaced feed addresses back.
+		$networks    = is_multisite()
+			? array_map( 'intval', (array) get_networks( array( 'fields' => 'ids' ) ) )
+			: array( get_current_network_id() );
+		$secret_gone = true;
+
+		foreach ( $networks as $network_id ) {
+			$secret_gone = ( delete_network_option( $network_id, Feed_Token::SECRET_OPTION )
+				|| false === get_network_option( $network_id, Feed_Token::SECRET_OPTION ) )
+				&& $secret_gone;
+		}
+
+		$meta_keys = $secret_gone
+			? self::meta_keys()
+			: array_diff( self::meta_keys(), array( Feed_Token::VERSION_META ) );
+
+		foreach ( $meta_keys as $meta_key ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 			$wpdb->query(
 				$wpdb->prepare(

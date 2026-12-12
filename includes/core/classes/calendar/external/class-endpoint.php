@@ -176,7 +176,7 @@ class Endpoint {
 		add_rewrite_rule( $reg_ex_pattern, $rewrite_url, 'top' );
 
 		// Trigger a flush of rewrite rules.
-		$this->maybe_flush_rewrite_rules( $reg_ex_pattern, $rewrite_url );
+		self::maybe_flush_rewrite_rules( $reg_ex_pattern, $rewrite_url );
 
 		// Allow the custom query variable by filtering the public query vars.
 		add_filter( 'query_vars', array( $this, 'allow_query_vars' ) );
@@ -300,13 +300,14 @@ class Endpoint {
 	 * will regenerate them.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Public and static, so `Private_Feed` can share it.
 	 *
 	 * @param  string $reg_ex_pattern The regular expression pattern for matching the custom endpoint URL structure.
 	 * @param  string $rewrite_url    The URL structure for handling matched requests via query vars.
 	 *
 	 * @return void
 	 */
-	private function maybe_flush_rewrite_rules( string $reg_ex_pattern, string $rewrite_url ): void {
+	public static function maybe_flush_rewrite_rules( string $reg_ex_pattern, string $rewrite_url ): void {
 		$rules = get_option( 'rewrite_rules' );
 
 		if ( ! isset( $rules[ $reg_ex_pattern ] ) || $rules[ $reg_ex_pattern ] !== $rewrite_url ) {
