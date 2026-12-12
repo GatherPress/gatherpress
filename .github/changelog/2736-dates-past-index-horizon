@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Calendars and date-filtered lists now show a repeating event's dates more than 12 months ahead. When someone browses past the date index's horizon, the dates they need are indexed first, up to 60 months ahead by default, which the new `gatherpress_event_occurrence_index_browse_limit` filter changes.

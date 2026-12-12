@@ -12,6 +12,7 @@ use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Lookahead;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -4486,6 +4487,107 @@ class Test_Query extends Base {
 		);
 
 		return $post_id;
+	}
+
+	/**
+	 * How many of an event's dates the index holds in a month.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                $post_id The event post ID.
+	 * @param \DateTimeImmutable $month   Any moment in the month.
+	 * @param string             $column  The start column to read the month from.
+	 *
+	 * @return int The number of rows.
+	 */
+	protected function indexed_in_month(
+		int $post_id,
+		\DateTimeImmutable $month,
+		string $column = 'datetime_start'
+	): int {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE post_id = %d AND %i LIKE %s',
+				Occurrence_Index::table(),
+				$post_id,
+				$column,
+				$month->format( 'Y-m-' ) . '%'
+			)
+		);
+	}
+
+	/**
+	 * A date window or month past the index horizon indexes repeating dates that far ahead, so the event shows there.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare_event_query_before_execution
+	 * @covers \GatherPress\Core\Event\Occurrence_Lookahead::prepare_query
+	 *
+	 * @return void
+	 */
+	public function test_a_window_past_the_horizon_shows_repeating_dates(): void {
+		$post_id  = $this->running_event( 3 );
+		$zone     = new \DateTimeZone( 'America/New_York' );
+		$far      = new \DateTimeImmutable( 'first day of +20 months', $zone );
+		$farther  = new \DateTimeImmutable( 'first day of +26 months', $zone );
+		$farthest = new \DateTimeImmutable( 'first day of +32 months', $zone );
+		$list     = static function ( array $clause ) use ( $post_id ): array {
+			return ( new WP_Query(
+				array(
+					'post_type'  => Event::POST_TYPE,
+					'fields'     => 'ids',
+					'post__in'   => array( $post_id ),
+					'date_query' => array( $clause ),
+				)
+			) )->posts;
+		};
+
+		$this->assertSame( 0, $this->indexed_in_month( $post_id, $far ), 'The month is past the horizon.' );
+
+		$local = array(
+			'year'     => (int) $far->format( 'Y' ),
+			'monthnum' => (int) $far->format( 'n' ),
+			'column'   => 'datetime_start',
+		);
+
+		$this->assertSame( array( $post_id ), $list( $local ), 'The event shows in a month read by its own clock.' );
+		$this->assertGreaterThanOrEqual( 4, $this->indexed_in_month( $post_id, $far ), 'Its dates there are indexed.' );
+
+		$gmt = array(
+			'year'     => (int) $farther->format( 'Y' ),
+			'monthnum' => (int) $farther->format( 'n' ),
+		);
+
+		$this->assertSame( array( $post_id ), $list( $gmt ), 'And in a month read in GMT.' );
+		$this->assertGreaterThanOrEqual(
+			4,
+			$this->indexed_in_month( $post_id, $farther, 'datetime_start_gmt' ),
+			'Every date starting in that GMT month is indexed.'
+		);
+
+		new WP_Query(
+			array(
+				'post_type'                   => Event::POST_TYPE,
+				'fields'                      => 'ids',
+				Query::EVENT_DATE_QUERY_PARAM => $farthest->format( 'Ym' ),
+			)
+		);
+
+		$this->assertGreaterThanOrEqual(
+			4,
+			$this->indexed_in_month( $post_id, $farthest ),
+			'The admin list\'s month filter indexes its month too.'
+		);
+
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+		$open = array( 'after' => $far->format( 'Y-m-d' ) );
+
+		$this->assertSame( array( $post_id ), $list( $open ), 'An open end adds nothing.' );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'So nothing is noted.' );
 	}
 
 	/**

@@ -211,7 +211,12 @@ final class Schedule_Transaction {
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 
-		$options = array( Scheduler::OPTION_NAME, Occurrence_Index::STALE_OPTION, Occurrence_Index::BUILD_OPTION );
+		$options = array(
+			Scheduler::OPTION_NAME,
+			Occurrence_Index::STALE_OPTION,
+			Occurrence_Index::BUILD_OPTION,
+			Occurrence_Lookahead::THROUGH_OPTION,
+		);
 
 		foreach ( $options as $option ) {
 			wp_cache_delete( $option, 'options' );
