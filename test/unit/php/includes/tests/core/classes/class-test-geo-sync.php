@@ -563,6 +563,50 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
+	 * A past event whose series has no primary date, as a filter may decide,
+	 * still counts as past: it is filled once and then kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_treats_no_primary_date_as_past(): void {
+		$venue = $this->create_linked_venue(
+			'test-no-primary-venue',
+			array(
+				'latitude'  => '40.7128',
+				'longitude' => '-74.006',
+				'address'   => '123 Main St, New York, NY',
+			)
+		);
+		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
+
+		add_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+
+		try {
+			Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+
+			$this->assertSame(
+				'40.7128',
+				get_post_meta( $event->ID, 'geo_latitude', true ),
+				'Failed to assert a past event without a primary date got a location.'
+			);
+
+			update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );
+
+			$this->assertNull(
+				Geo_Sync::get_instance()->maybe_refresh( $event->ID ),
+				'Failed to assert the location is kept.'
+			);
+			$this->assertSame( '40.7128', get_post_meta( $event->ID, 'geo_latitude', true ) );
+		} finally {
+			remove_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+		}
+	}
+
+	/**
 	 * `maybe_refresh()` writes nothing to a past event until its venue is
 	 * public and has coordinates, so it can still be filled later.
 	 *
