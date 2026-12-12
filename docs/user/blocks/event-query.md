@@ -12,17 +12,18 @@ GatherPress includes a block-variation of the `core/query` block, called _Event 
 4. Allows to query either **past or upcoming events**.
 5. Allows to select for the inclusion or exclusion of **started, but not yet finished, events**.
 6. Allows to limit the list to a **date range**: this month, next month, this year, last year, or a custom start and end date. Presets follow the current date, so "Next month" always means the month after today. The range works together with the upcoming or past choice, so **Upcoming** with **This year** shows the rest of this year, and **Past** with **Last year** shows all of last year's events. Pair it with the **Query Total** block for a line like "We had 123 events in 2025".
-7. If used within a `gatherpress_event` post, an editor can choose to **"Exclude** (the) **current Event"**
-8. Allows for **custom ordering** (`ORDER BY`) of the events by:
+7. Allows to list a recurring event once, on its next date, with the **Show Repeating Events Once** toggle. When it is off, the list has an entry for each date. See [Recurring events](../recurring-events.md).
+8. If used within a `gatherpress_event` post, an editor can choose to **"Exclude** (the) **current Event"**
+9. Allows for **custom ordering** (`ORDER BY`) of the events by:
    - datetime (default)
    - random
    - title
    - post_id
    - last modified date
-9. ... in either ASC or DESC `ORDER`
-10. Allows to filter the queried events by Author, Keyword, Topic or Venue (and any other additionally registered taxonomies).
-11. **Filter by current venue** toggle: when placed on a venue page, the query is automatically scoped to that venue's events. The toggle is hidden on regular posts where there's no venue context to use. In templates or template parts, the toggle is shown with a note that the filter only takes effect when the template renders on a venue page.
-12. The variation is automatically loaded, when an editor chooses the „Event“ post type in a regular `core/query` block.
+10. ... in either ASC or DESC `ORDER`
+11. Allows to filter the queried events by Author, Keyword, Topic or Venue (and any other additionally registered taxonomies).
+12. **Filter by current venue** toggle: when placed on a venue page, the query is automatically scoped to that venue's events. The toggle is hidden on regular posts where there's no venue context to use. In templates or template parts, the toggle is shown with a note that the filter only takes effect when the template renders on a venue page.
+13. The variation is automatically loaded, when an editor chooses the „Event“ post type in a regular `core/query` block.
 
 ## Curated and mixed event lists with Advanced Query Loop
 

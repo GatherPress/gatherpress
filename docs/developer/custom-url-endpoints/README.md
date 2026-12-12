@@ -210,6 +210,8 @@ Typical use cases: routing calendar downloads through a CDN, swapping the host f
 
 ## Resources
 
+- [Recurring events in iCal output](recurring-events.md) describes how recurring events work in core, and the shape a repeating series takes in these downloads and feeds ([#2729](https://github.com/GatherPress/gatherpress/issues/2729)).
+
 - Full, working code from the Office 365 example is part of **GatherPress Awesome**.
 
     Within [your GatherPress Awesome plugin](https://github.com/GatherPress/gatherpress-awesome), enable it in `gatherpress-awesome/includes/classes/class-setup.php`:

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+In the editor, an Event Query lists all events once each as the site does, an older Event Query lists each date, and the Calendar and Event Query refresh their dates when an event is saved.

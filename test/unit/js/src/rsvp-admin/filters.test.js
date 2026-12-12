@@ -47,6 +47,16 @@ describe( 'buildFilterUrl', () => {
 		);
 	} );
 
+	it( 'carries a chosen date with its event, and never without one', () => {
+		const url = buildFilterUrl( `${ SCREEN }&recurrence_id=20990105T190000`, 11, [], '', '20990112T190000' );
+
+		expect( url ).toContain( 'post_id=11' );
+		expect( url ).toContain( 'recurrence_id=20990112T190000' );
+		expect( url ).not.toContain( '20990105T190000' );
+		expect( buildFilterUrl( SCREEN, null, [], '', '20990112T190000' ) ).not.toContain( 'recurrence_id' );
+		expect( buildFilterUrl( SCREEN, 11, [] ) ).not.toContain( 'recurrence_id' );
+	} );
+
 	it( 'carries the chosen check-in state', () => {
 		expect( buildFilterUrl( SCREEN, null, [], 'not-recorded' ) ).toContain(
 			'check_in=not-recorded',

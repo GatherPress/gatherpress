@@ -34,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrences.php:283](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L283)
+- [includes/core/classes/event/class-occurrences.php:284](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L284)
 ```php
 apply_filters( 'gatherpress_event_primary_occurrence', $occurrence, $this->post_id() )
 ```

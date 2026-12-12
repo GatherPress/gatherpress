@@ -27,7 +27,11 @@ class PluginDownloader {
 			throw new ApiException( 'invalid_pr_number' );
 		}
 		$branchName = urlencode( $prDetails->head->ref );
-		$ciRuns     = $this->gitHubRequest( "https://api.github.com/repos/$organization/$repo/actions/runs?branch=$branchName" )['body'];
+		// Only pull_request runs, which is how the preview workflow runs. A
+		// review or comment on the PR starts runs too (Props Bot, CodeRabbit
+		// replies), and enough of them pushed the preview run off the first
+		// page, so the artifact was not found (#2810).
+		$ciRuns = $this->gitHubRequest( "https://api.github.com/repos/$organization/$repo/actions/runs?branch=$branchName&event=pull_request&per_page=100" )['body'];
 		if ( ! $ciRuns ) {
 			throw new ApiException( 'no_ci_runs' );
 		}

@@ -39,7 +39,14 @@ reviews:
         for one. Any other @since must resolve to a tag that exists in
         git tag. Flag new or changed code paths that lack
         PHPUnit coverage under test/unit/php. Skip style nits; PHPCS,
-        PHPStan, and PHPMD already run in CI.
+        PHPStan, and PHPMD already run in CI. WP_Block::render() restores
+        the global $post after each dynamic block's render callback, so do
+        not flag a nested Query Loop's wp_reset_postdata() as leaking into
+        the blocks after it; only a loop run outside a block callback can.
+        A non-default hook priority is fine when it is as close to 10 as
+        the ordering allows and has a comment saying why, such as 12 to
+        run after a callback at 11. Prefer existing Core\Utility helpers,
+        such as Utility::is_page_request(), over hand-rolled checks.
     - path: "src/**"
       instructions: >-
         Block editor JavaScript/React. Follow Gutenberg conventions:
@@ -64,7 +71,10 @@ reviews:
         lives in test/unit/php, Jest in test/unit/js, and Playwright e2e in
         test/e2e. Full branch coverage is the bar: flag new code paths in
         the PR that lack unit or e2e coverage, including untested sides of
-        ternaries and fallback branches.
+        ternaries and fallback branches. Flag a test that changes state
+        WordPress doesn't reset between tests, such as the block type
+        registry or another singleton or static property, without putting
+        it back. Hooks, $wp_query, and the post globals are reset already.
     - path: ".github/**"
       instructions: >-
         Privileged workflows (workflow_run, pull_request_target) must never

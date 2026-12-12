@@ -202,8 +202,9 @@ final class Occurrences {
 	/**
 	 * One of the event's occurrences, by its key.
 	 *
-	 * When rules in different timezones give two occurrences one key, the
-	 * earlier one is returned.
+	 * Saved rules can't give two occurrences one key, since `Rules` refuses
+	 * them. For rows stored another way, such as by an import, the earlier
+	 * one is returned.
 	 *
 	 * @since TBD
 	 *
@@ -219,8 +220,8 @@ final class Occurrences {
 			$matches[] = $rule->find( $recurrence_id, $this->post_id(), $this->status() );
 		}
 
-		// Rules in different timezones can give two occurrences one key. The
-		// earliest wins, so a key names one date.
+		// Imported rows in different timezones can give two occurrences one
+		// key. The earliest wins, so a key names one date.
 		$occurrence = self::merge( array_filter( $matches ) )[0] ?? null;
 
 		if ( ! $rules ) {
@@ -444,7 +445,7 @@ final class Occurrences {
 		}
 
 		$this->single = null;
-		$datetime     = $this->event->get_datetime();
+		$datetime     = $this->event->get_saved_datetime();
 
 		if ( ! $this->event->post || empty( $datetime['datetime_start_gmt'] ) ) {
 			return null;
@@ -456,7 +457,7 @@ final class Occurrences {
 		$end        = empty( $datetime['datetime_end_gmt'] )
 			? $start
 			: ( new DateTimeImmutable( $datetime['datetime_end_gmt'], $utc ) )->setTimezone( $timezone );
-		$is_all_day = $this->event->is_all_day();
+		$is_all_day = (bool) get_post_meta( $this->post_id(), 'gatherpress_is_all_day', true );
 
 		$key          = self::recurrence_id( $start, $is_all_day );
 		$status       = $this->status();

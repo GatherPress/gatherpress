@@ -39,21 +39,20 @@ jobs:
           # https://github.com/actions/setup-node#caching-global-packages-data
           cache: 'npm'
 
-      # Restoring the short lived node_modules cache
-      # to be used across all workflows running on the last commit.
-      # https://github.com/actions/cache/blob/main/caching-strategies.md#creating-a-short-lived-cache
+      # Restore node_modules, keyed by the Node version, lockfile and patches,
+      # so every commit with the same dependencies reuses one install.
       - uses: actions/cache/restore@v4
         id: node_modules-cache
         with:
           path: |
             ./node_modules
-          key: ${{ runner.os }}-node_modules-${{ github.sha }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
 
       - name: NPM install
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         run: npm ci
 
-      # Creating a short lived node_modules cache
+      # Save node_modules for later runs with the same dependencies.
       - uses: actions/cache/save@v4
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         continue-on-error: true

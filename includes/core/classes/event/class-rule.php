@@ -232,6 +232,20 @@ final class Rule {
 	}
 
 	/**
+	 * The rule's first occurrence, which is always on its start date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The series post ID.
+	 * @param string $status  The occurrence status.
+	 *
+	 * @return Occurrence The first occurrence.
+	 */
+	public function first_occurrence( int $post_id, string $status ): Occurrence {
+		return $this->occurrences_on( $this->starts_on, $post_id, $status )[0];
+	}
+
+	/**
 	 * The rule's pattern in canonical `RRULE` form, or null for a single date.
 	 *
 	 * Parts come in a fixed order, so two rules can be compared by this value.
