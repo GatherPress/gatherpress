@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Uninstall;
 
+use GatherPress\Core\Calendar\External\Feed_Token;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Uninstall\Users;
@@ -128,6 +129,7 @@ class Test_Users extends Base {
 				'gatherpress_event_updates_opt_in',
 				'gatherpress_event_reminders_opt_in',
 				sprintf( '%s_per_page', Rsvp::COMMENT_TYPE ),
+				Feed_Token::VERSION_META,
 			),
 			Users::meta_keys(),
 			'A key left off this list survives the uninstall with no way to reach it.'

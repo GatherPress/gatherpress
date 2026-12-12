@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Feed_Token;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
@@ -406,8 +407,12 @@ class Test_Private_Feed extends Base {
 	 */
 	public function test_authenticate_rejects_a_changed_query(): void {
 		register_post_type( 'gp_test_type', array( 'query_var' => 'gp_test_type' ) );
+		register_taxonomy( 'gp_test_tax', 'post', array( 'query_var' => 'gp_test_tax' ) );
 
-		$changes_for_types = array( 'a post type query var' => array( 'gp_test_type' => 'hello' ) );
+		$changes_for_types = array(
+			'a post type query var' => array( 'gp_test_type' => 'hello' ),
+			'a taxonomy query var'  => array( 'gp_test_tax' => 'hello' ),
+		);
 
 		$instance = Private_Feed::get_instance();
 		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
@@ -441,6 +446,7 @@ class Test_Private_Feed extends Base {
 		}
 
 		unregister_post_type( 'gp_test_type' );
+		unregister_taxonomy( 'gp_test_tax' );
 	}
 
 	/**
@@ -479,10 +485,20 @@ class Test_Private_Feed extends Base {
 	 */
 	public function test_get_refused_query_vars(): void {
 		register_post_type( 'gp_test_type', array( 'query_var' => 'gp_test_type' ) );
+		register_taxonomy( 'gp_test_tax', 'post', array( 'query_var' => 'gp_test_tax' ) );
 
 		$refused = Private_Feed::get_instance()->get_refused_query_vars();
 
-		$expected = array( 'page_id', 'p', 'pagename', 'preview', 'post_type', 'posts_per_page', 'gp_test_type' );
+		$expected = array(
+			'page_id',
+			'p',
+			'pagename',
+			'preview',
+			'post_type',
+			'posts_per_page',
+			'gp_test_type',
+			'gp_test_tax',
+		);
 
 		foreach ( $expected as $var ) {
 			$this->assertContains( $var, $refused, sprintf( '%s should be refused.', $var ) );
@@ -492,6 +508,7 @@ class Test_Private_Feed extends Base {
 		$this->assertNotContains( Private_Feed::QUERY_VAR, $refused, 'The key query var is not core.' );
 
 		unregister_post_type( 'gp_test_type' );
+		unregister_taxonomy( 'gp_test_tax' );
 	}
 
 	/**
@@ -697,6 +714,11 @@ class Test_Private_Feed extends Base {
 		$this->go_to( Private_Feed::get_instance()->get_feed_url( $subscriber ) );
 
 		$this->assertSame( $subscriber, $this->owner(), 'The private feed should be built as its owner.' );
+		$this->assertSame(
+			'private',
+			Private_Feed::get_instance()->as_owner( array( Cache::get_instance(), 'get_cacheability' ) ),
+			'A private feed should never be cached as public, even when it lists only public events.'
+		);
 		$this->assertStringNotContainsString(
 			'Private Board Meeting',
 			Private_Feed::get_instance()->as_owner( array( Setup::get_instance(), 'get_ics_body' ) ),
@@ -731,12 +753,20 @@ class Test_Private_Feed extends Base {
 		$this->assertSame( '', $instance->get_feed_url( 0 ), 'A logged-out visitor has no private feed URL.' );
 
 		$wp_rewrite->set_permalink_structure( '/index.php/%postname%/' );
+		$instance->register_rules();
+		$wp_rewrite->flush_rules();
 
 		$this->assertSame(
 			home_url( sprintf( '/index.php/private/%s/feed/ical/', Feed_Token::get_instance()->get_key( $user_id ) ) ),
 			$instance->get_feed_url( $user_id ),
 			'With index permalinks the URL should start with index.php, like core feed links.'
 		);
+
+		// Without PATH_INFO, as on many servers.
+		$this->go_to( $instance->get_feed_url( $user_id ) );
+
+		$this->assertTrue( $instance->is_private_request(), 'The index permalink URL should reach the private feed.' );
+		$this->assertSame( $user_id, $this->owner(), 'The index permalink URL should be built as its owner.' );
 		$this->assertSame( '', $instance->get_feed_url( PHP_INT_MAX ), 'A missing user has no private feed URL.' );
 	}
 }

@@ -92,13 +92,20 @@ final class Private_Feed {
 	/**
 	 * The rewrite rule's regular expression.
 	 *
+	 * It starts with the rewrite root, `index.php/` with index permalinks, as
+	 * core's own rules do, so it matches whether or not the server sets
+	 * `PATH_INFO`.
+	 *
 	 * @since TBD
 	 *
 	 * @return string The regex for `private/<user_id>-<token>/feed/ical`.
 	 */
 	public function get_rule(): string {
+		global $wp_rewrite;
+
 		return sprintf(
-			'%s/([0-9]+-[0-9a-f]{%d})/feed/(%s)/?$',
+			'%s%s/([0-9]+-[0-9a-f]{%d})/feed/(%s)/?$',
+			$wp_rewrite->root,
 			self::PATH,
 			Feed_Token::TOKEN_LENGTH,
 			Setup::ICAL_SLUG
@@ -275,7 +282,7 @@ final class Private_Feed {
 	 *
 	 * WordPress core's own public and private query vars, as a fresh `WP`
 	 * object lists them before plugins add theirs, and the query var of every
-	 * post type that has one.
+	 * post type and taxonomy that has one.
 	 *
 	 * @since TBD
 	 *
@@ -286,7 +293,8 @@ final class Private_Feed {
 		$vars = array_merge(
 			$core->public_query_vars,
 			$core->private_query_vars,
-			wp_list_pluck( get_post_types( array(), 'objects' ), 'query_var' )
+			wp_list_pluck( get_post_types( array(), 'objects' ), 'query_var' ),
+			wp_list_pluck( get_taxonomies( array(), 'objects' ), 'query_var' )
 		);
 
 		return array_values( array_unique( array_filter( $vars, 'is_string' ) ) );

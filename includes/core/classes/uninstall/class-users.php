@@ -11,6 +11,7 @@ namespace GatherPress\Core\Uninstall;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Calendar\External\Feed_Token;
 use GatherPress\Core\Rsvp;
 
 /**
@@ -54,6 +55,7 @@ final class Users extends Base {
 	 * The meta keys the plugin writes against a user.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Includes the private calendar feed's token version.
 	 *
 	 * @return string[] The meta keys.
 	 */
@@ -64,6 +66,7 @@ final class Users extends Base {
 			'gatherpress_event_updates_opt_in',
 			'gatherpress_event_reminders_opt_in',
 			sprintf( '%s_per_page', Rsvp::COMMENT_TYPE ),
+			Feed_Token::VERSION_META,
 		);
 	}
 
