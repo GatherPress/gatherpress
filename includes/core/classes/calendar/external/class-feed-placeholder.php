@@ -71,6 +71,17 @@ final class Feed_Placeholder {
 	const PREFIX = '#gatherpress-calendar-';
 
 	/**
+	 * Blocks that are nothing but their link.
+	 *
+	 * A private link that a logged-out visitor can't use takes one of these
+	 * blocks with it, rather than leaving an empty button or dropdown entry.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	const LINK_ONLY_BLOCKS = array( 'core/button', 'gatherpress/dropdown-item' );
+
+	/**
 	 * Pattern that splits a placeholder into its format and feed.
 	 *
 	 * @since 0.37.0
@@ -105,10 +116,11 @@ final class Feed_Placeholder {
 	 *
 	 * A placeholder with no feed loses its `href`. A private placeholder with
 	 * no feed, seen by a visitor who is not logged in, is hidden as well: a
-	 * Button block with it is left out, and any other link gets `hidden`.
+	 * Button block or a dropdown item with it is left out, and any other link
+	 * gets `hidden`.
 	 *
 	 * @since 0.37.0
-	 * @since TBD Hides unresolved private placeholders.
+	 * @since TBD Hides unresolved private placeholders, and leaves out a dropdown item with one.
 	 *
 	 * @param string               $block_content The block's HTML.
 	 * @param array<string, mixed> $block         The parsed block data.
@@ -134,8 +146,11 @@ final class Feed_Placeholder {
 			$url = $this->get_url( $href, $post_id );
 
 			if ( '' === $url ) {
-				// A Button block is nothing but its link, so it goes with it.
-				if ( $this->is_private( $href ) && 'core/button' === ( $block['blockName'] ?? '' ) ) {
+				// A Button block or a dropdown item is nothing but its link, so it goes with it.
+				if (
+					$this->is_private( $href ) &&
+					in_array( $block['blockName'] ?? '', self::LINK_ONLY_BLOCKS, true )
+				) {
 					return '';
 				}
 
