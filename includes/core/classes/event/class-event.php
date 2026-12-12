@@ -1199,6 +1199,7 @@ class Event {
 	 * @since 0.34.0
 	 * @since TBD Stores the normalized timezone, fires `gatherpress_event_datetimes_saved`, and reads the saved
 	 *            all-day flag rather than a loop row's.
+	 * @since TBD Uses the site's timezone when PHP does not know the stored one.
 	 *
 	 * @param array{post_id?: int, datetime_start?: string, datetime_end?: string, timezone?: string} $params {
 	 *     An array of arguments used to save event data to the custom event table.
@@ -1252,7 +1253,8 @@ class Event {
 		}
 
 		$fields['timezone'] = ( ! empty( $fields['timezone'] ) ) ? $fields['timezone'] : wp_timezone_string();
-		$fields['timezone'] = Utility::normalize_timezone_string( (string) $fields['timezone'] );
+		// A name PHP does not know as a timezone falls back to the site's.
+		$fields['timezone'] = Utility::get_known_timezone_string( (string) $fields['timezone'] );
 		$timezone           = new DateTimeZone( $fields['timezone'] );
 
 		// Everything downstream reads a datetime in one format: the day

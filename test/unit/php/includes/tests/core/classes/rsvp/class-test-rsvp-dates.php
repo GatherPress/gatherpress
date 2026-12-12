@@ -306,6 +306,7 @@ class Test_Rsvp_Dates extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Rsvp\Form::has_duplicate_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Form::get_existing_rsvp_id
 	 * @covers \GatherPress\Core\Rsvp\Form::process_rsvp
 	 * @covers \GatherPress\Core\Rsvp\Form::handle_rsvp_comment_post
 	 * @covers \GatherPress\Core\Rsvp\Form::initialize_rsvp_form_handling
@@ -462,6 +463,9 @@ class Test_Rsvp_Dates extends Base {
 		wp_set_current_user( 0 );
 		$this->forget_shown_dates();
 
+		// The RSVP above came from the same IP moments ago, inside the comment form's 15-second limit.
+		add_filter( 'comment_flood_filter', '__return_false' );
+
 		$form = $request(
 			'POST',
 			'rsvp-form',
@@ -474,7 +478,18 @@ class Test_Rsvp_Dates extends Base {
 		);
 
 		$this->assertTrue( $form[1]['success'] );
-		$this->assertSame( $next, Occurrence_Link::get_instance()->date_of( $form[1]['comment_id'] ) );
+
+		// The answer does not name the RSVP, so it is found by its address.
+		$comment_id = (int) Rsvp\Query::get_instance()->get_rsvps(
+			array(
+				'post_id'      => $series,
+				'author_email' => 'sam@example.org',
+				'status'       => 'hold',
+				'fields'       => 'ids',
+			)
+		)[0];
+
+		$this->assertSame( $next, Occurrence_Link::get_instance()->date_of( $comment_id ) );
 	}
 
 	/**

@@ -24,6 +24,8 @@ use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_REST_Request;
+use WPDieException;
 
 /**
  * Class Test_Setup.
@@ -31,6 +33,41 @@ use PMC\Unit_Test\Utility;
  * @coversDefaultClass \GatherPress\Core\Rsvp\Setup
  */
 class Test_Setup extends Base {
+
+	/**
+	 * The request's `$_SERVER` values, put back after each test.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $saved_server = array();
+
+	/**
+	 * Saves `$_SERVER`, which tests here change to fake the request.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		$this->saved_server = $_SERVER;
+	}
+
+	/**
+	 * Puts back `$_SERVER`, also when a test fails before its own cleanup.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		$_SERVER = $this->saved_server;
+
+		parent::tear_down();
+	}
 
 	/**
 	 * Rsvp\Setup now owns the instantiation of the Rsvp\* sibling
@@ -220,6 +257,26 @@ class Test_Setup extends Base {
 		$this->assertFalse(
 			get_taxonomy( Provider::TAXONOMY )->rewrite,
 			'Failed to assert that the RSVP provider taxonomy registers no rewrite rules.'
+		);
+
+		// Nothing reads the RSVP taxonomies over REST, so core lists no routes for them.
+		$this->assertFalse(
+			get_taxonomy( Status::TAXONOMY )->show_in_rest,
+			'Failed to assert that the RSVP status taxonomy is not in REST.'
+		);
+		$this->assertFalse(
+			get_taxonomy( Provider::TAXONOMY )->show_in_rest,
+			'Failed to assert that the RSVP provider taxonomy is not in REST.'
+		);
+
+		$listed = rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/taxonomies' ) )->get_data();
+
+		$this->assertArrayNotHasKey( Status::TAXONOMY, $listed, 'The taxonomy list leaves out the RSVP status.' );
+		$this->assertArrayNotHasKey( Provider::TAXONOMY, $listed, 'The taxonomy list leaves out the RSVP provider.' );
+		$this->assertSame(
+			404,
+			rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/' . Status::TAXONOMY ) )->get_status(),
+			'The RSVP status terms have no route.'
 		);
 	}
 
@@ -478,7 +535,10 @@ class Test_Setup extends Base {
 		$comment = get_comment( $comment_id );
 		$this->assertEquals( '0', $comment->comment_approved );
 
-		// Call the method (it should process the token and approve the comment).
+		// Press the confirm button (it should process the token and approve the comment).
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
 		$instance = Setup::get_instance();
 		$instance->handle_rsvp_token();
 
@@ -536,6 +596,245 @@ class Test_Setup extends Base {
 			$has_action,
 			'`send_headers` must be wired to `nocache_headers` on every request with a session cookie.'
 		);
+	}
+
+	/**
+	 * Builds an RSVP and feeds its magic link to the handler.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param int $approved The RSVP's approval state.
+	 *
+	 * @return int The RSVP comment ID.
+	 */
+	private function prepare_magic_link( int $approved = 0 ): int {
+		$comment_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $this->factory->post->create(
+					array(
+						'post_type'  => Event::POST_TYPE,
+						'post_title' => '<b>Gala</b> & Dinner',
+					)
+				),
+				'comment_type'         => Rsvp::COMMENT_TYPE,
+				'comment_author_email' => 'link-check@example.com',
+				'comment_approved'     => $approved,
+			)
+		);
+
+		$token = new Token( $comment_id );
+		$token->generate_token();
+
+		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
+
+		return $comment_id;
+	}
+
+	/**
+	 * Runs the handler and returns the page it stopped on, or '' when it did not stop.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return string The page's message.
+	 */
+	private function run_token_handler(): string {
+		try {
+			Setup::get_instance()->handle_rsvp_token();
+		} catch ( WPDieException $e ) {
+			return $e->getMessage();
+		}
+
+		return '';
+	}
+
+	/**
+	 * Opening, checking or preloading the emailed link shows the confirm
+	 * button and leaves a waiting RSVP unconfirmed, whatever the request.
+	 *
+	 * @since 0.37.2
+	 * @covers ::handle_rsvp_token
+	 * @covers ::is_confirm_request
+	 * @covers ::show_confirm_page
+	 * @dataProvider data_requests_that_do_not_confirm
+	 *
+	 * @param array<string, string> $server Request values to set in $_SERVER.
+	 * @param array<string, string> $post   POST fields.
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_shows_confirm_page( array $server, array $post ): void {
+		$comment_id = $this->prepare_magic_link();
+
+		unset( $_SERVER['REQUEST_METHOD'] );
+
+		foreach ( $server as $key => $value ) {
+			$_SERVER[ $key ] = $value;
+		}
+
+		$this->set_post_params( $post );
+
+		$page = $this->run_token_handler();
+
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP must stay unconfirmed.' );
+		$this->assertStringContainsString( '<form method="post">', $page, 'The page has the confirm button.' );
+		$this->assertStringContainsString( 'name="' . Setup::CONFIRM_FIELD . '" value="1"', $page );
+	}
+
+	/**
+	 * Requests that open, check or preload a link, and posts without the button's field.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return array<string, array{0: array<string, string>, 1: array<string, string>}>
+	 */
+	public function data_requests_that_do_not_confirm(): array {
+		return array(
+			'no request method'       => array( array(), array() ),
+			'GET'                     => array( array( 'REQUEST_METHOD' => 'GET' ), array() ),
+			'HEAD'                    => array( array( 'REQUEST_METHOD' => 'HEAD' ), array() ),
+			'OPTIONS'                 => array( array( 'REQUEST_METHOD' => 'OPTIONS' ), array() ),
+			'Sec-Purpose prefetch'    => array(
+				array(
+					'REQUEST_METHOD'   => 'GET',
+					'HTTP_SEC_PURPOSE' => 'prefetch',
+				),
+				array(),
+			),
+			'prerender'               => array(
+				array(
+					'REQUEST_METHOD'   => 'GET',
+					'HTTP_SEC_PURPOSE' => 'prefetch;prerender',
+				),
+				array(),
+			),
+			'POST without the field'  => array( array( 'REQUEST_METHOD' => 'POST' ), array() ),
+			'POST with another value' => array(
+				array( 'REQUEST_METHOD' => 'POST' ),
+				array( Setup::CONFIRM_FIELD => '0' ),
+			),
+			'GET with the field'      => array(
+				array( 'REQUEST_METHOD' => 'GET' ),
+				array( Setup::CONFIRM_FIELD => '1' ),
+			),
+		);
+	}
+
+	/**
+	 * Pressing the confirm button confirms the RSVP.
+	 *
+	 * @since 0.37.2
+	 * @covers ::handle_rsvp_token
+	 * @covers ::is_confirm_request
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_confirms_on_the_button(): void {
+		$comment_id = $this->prepare_magic_link();
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler(), 'No page, the handler goes on to the session.' );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * The link of a confirmed RSVP opens the session without asking again.
+	 *
+	 * @since 0.37.2
+	 * @covers ::handle_rsvp_token
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_skips_the_page_for_a_confirmed_rsvp(): void {
+		$comment_id = $this->prepare_magic_link( 1 );
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$this->assertSame( '', $this->run_token_handler() );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * A link does nothing for an RSVP a moderator marked as spam or trashed, even on the button.
+	 *
+	 * @since 0.37.2
+	 * @covers ::handle_rsvp_token
+	 * @dataProvider data_moderated_statuses
+	 *
+	 * @param string $status The status the moderator gave the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_leaves_a_moderated_rsvp( string $status ): void {
+		$comment_id = $this->prepare_magic_link();
+
+		wp_set_comment_status( $comment_id, $status );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler(), 'No confirm page.' );
+		$this->assertSame( $status, get_comment( $comment_id )->comment_approved, 'The status stays.' );
+	}
+
+	/**
+	 * Statuses a moderator can give an RSVP that a link must not undo.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_moderated_statuses(): array {
+		return array(
+			'spam'  => array( 'spam' ),
+			'trash' => array( 'trash' ),
+		);
+	}
+
+	/**
+	 * Only a POST with the button's field is a press of the button.
+	 *
+	 * @since 0.37.2
+	 * @covers ::is_confirm_request
+	 *
+	 * @return void
+	 */
+	public function test_is_confirm_request(): void {
+		$instance = Setup::get_instance();
+
+		$_SERVER['REQUEST_METHOD'] = 'post';
+		$this->assertFalse( $instance->is_confirm_request(), 'A POST without the field.' );
+
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+		$this->assertTrue( $instance->is_confirm_request(), 'A POST with the field, in any case.' );
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$this->assertFalse( $instance->is_confirm_request(), 'A GET with the field.' );
+	}
+
+	/**
+	 * The confirm page names the event as plain text and posts back to the link.
+	 *
+	 * @since 0.37.2
+	 * @covers ::show_confirm_page
+	 *
+	 * @return void
+	 */
+	public function test_show_confirm_page(): void {
+		$post = get_post( (int) get_comment( $this->prepare_magic_link() )->comment_post_ID );
+
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post ) );
+			$this->fail( 'The page should stop the request.' );
+		} catch ( WPDieException $e ) {
+			$page = $e->getMessage();
+		}
+
+		$this->assertStringContainsString( 'confirm your RSVP for Gala &amp; Dinner.', $page );
+		$this->assertStringNotContainsString( '<b>', $page, 'The event title is plain text.' );
+		$this->assertStringNotContainsString( 'action=', $page, 'The form posts back to the link it was opened from.' );
+		$this->assertStringContainsString( '>Confirm RSVP</button>', $page );
 	}
 
 	/**

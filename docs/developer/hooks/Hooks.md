@@ -67,6 +67,13 @@
 - [`gatherpress_event_feed_content`](gatherpress_event_feed_content.md) Filters the event content in feeds.
 - [`gatherpress_event_feed_excerpt`](gatherpress_event_feed_excerpt.md) Filters the event excerpt in feeds.
 
+## class-form.php
+
+- [`check_comment_flood`](check_comment_flood.md)
+- [`comment_flood_filter`](comment_flood_filter.md)
+- [`set_comment_cookies`](set_comment_cookies.md)
+- [`wp_is_comment_flood`](wp_is_comment_flood.md)
+
 ## class-geocoding.php
 
 - [`gatherpress_async_geocode_delay`](gatherpress_async_geocode_delay.md) Filters the delay between an address-change save and the cron firing.
