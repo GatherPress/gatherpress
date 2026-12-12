@@ -2044,6 +2044,54 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * The optional limit params can be left out without a warning.
+	 *
+	 * @since TBD
+	 * @covers ::rsvp_status_html
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_without_limit_params(): void {
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp       = new Rsvp( $post_id );
+		$record     = $rsvp->save( $this->factory()->user->create(), 'attending', 0, 1 );
+		$block_data = (string) wp_json_encode(
+			array(
+				'blockName'   => 'gatherpress/rsvp-template',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			)
+		);
+		$warnings   = array();
+
+		wp_set_comment_status( $record['comment_id'], 'approve' );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'status', 'attending' );
+		$request->set_param( 'block_data', $block_data );
+		$request->set_param( 'block_signature', Rsvp_Template::sign_template( $block_data, $post_id ) );
+
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Records the warnings the request raises.
+		set_error_handler(
+			static function ( int $errno, string $message ) use ( &$warnings ): bool {
+				$warnings[] = $message;
+
+				return true;
+			},
+			// Only warnings: other notices, such as deprecations a PHP version raises, aren't these bugs.
+			E_WARNING
+		);
+
+		$data = Rest_Api::get_instance()->rsvp_status_html( $request )->get_data();
+
+		restore_error_handler();
+
+		$this->assertTrue( $data['success'] );
+		$this->assertSame( array(), $warnings );
+	}
+
+	/**
 	 * Coverage for rsvp_status_html method with no responses.
 	 *
 	 * @covers ::rsvp_status_html

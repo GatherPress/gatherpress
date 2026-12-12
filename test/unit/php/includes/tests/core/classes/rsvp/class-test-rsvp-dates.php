@@ -519,6 +519,45 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * A date sent as an array fails validation with a 400, not a warning.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 *
+	 * @return void
+	 */
+	public function test_rest_rejects_a_non_string_date(): void {
+		$series   = $this->series();
+		$warnings = array();
+
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Records the warnings the request raises.
+		set_error_handler(
+			static function ( int $errno, string $message ) use ( &$warnings ): bool {
+				$warnings[] = $message;
+
+				return true;
+			},
+			// Only warnings: other notices, such as deprecations a PHP version raises, aren't these bugs.
+			E_WARNING
+		);
+
+		$result = $this->dispatch(
+			'GET',
+			'rsvp-responses',
+			array(
+				'post_id'       => $series,
+				'recurrence_id' => array( '20990112T190000' ),
+			)
+		);
+
+		restore_error_handler();
+
+		$this->assertSame( array( 400, 'rest_invalid_param' ), $result );
+		$this->assertSame( array(), $warnings );
+	}
+
+	/**
 	 * A requester without access to a private or draft event learns nothing about its dates.
 	 *
 	 * WordPress validates args before it checks permission, so a date the
