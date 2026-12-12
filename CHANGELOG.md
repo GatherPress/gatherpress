@@ -9,6 +9,19 @@ Pending entries for the next release live as individual files under
 [`.github/changelog/`](.github/changelog/) and get rolled up into a new
 version section by `composer changelog:write` at release time.
 
+## [0.37.2] - 2026-12-12
+### Changed
+- The RSVP blocks ask for a fresh nonce with POST, so no cache stores a visitor's nonce.
+
+### Fixed
+- An event whose saved date data holds something other than dates, or a timezone PHP does not know, saves with its defaults and the site's timezone.
+- GatherPress's block filters skip a saved `className` that is not text.
+- Opening the emailed RSVP link no longer confirms the RSVP by itself: the link opens a page with a Confirm RSVP button, so mail scanners, link checkers and browser prefetches cannot confirm an RSVP for someone. A link for an RSVP already confirmed opens the event as before.
+- The core comments REST route now answers an RSVP as it answers a comment that does not exist, unless the person sent the RSVP, manages RSVPs or can edit the event; anyone who cannot edit the event or manage RSVPs gets the attendee list from the RSVP routes without comment IDs, user IDs, times or identity details; and the RSVP status, provider and flag taxonomies are no longer in the REST API.
+- The RSVP form now gives the same answer for every submission: a second RSVP from an address that already has one saves nothing new and, when that RSVP's link has expired, sends the address a new link, form submissions have the same 15-second limit as the comment form, and an RSVP keeps the typed name unless the logged-in user sends their own email address.
+- The venue map's popup shows the venue address as plain text, on the site and in the editor.
+- With the RSVP mode "Per Event (default disabled)", an event saved without its own RSVP setting, such as by an import or WP-CLI, no longer has RSVPs turned on. [#2779](https://github.com/GatherPress/gatherpress/pull/2779)
+
 ## [0.37.1] - 2026-12-05
 ### Fixed
 - The Online Event Link block keeps only the text, line breaks and tooltips of its link text, including when an RSVP switches it between a link and plain text. [#2753](https://github.com/GatherPress/gatherpress/pull/2753)
@@ -744,6 +757,7 @@ Initial public release. Represents 18+ months of pre-1.0 development and ships t
 - Initial unit test suite with code coverage via SonarCloud.
 - Multilingual screenshots and i18n scaffolding.
 
+[0.37.2]: https://github.com/GatherPress/gatherpress/compare/0.37.1...0.37.2
 [0.37.1]: https://github.com/GatherPress/gatherpress/compare/0.37.0...0.37.1
 [0.37.0]: https://github.com/GatherPress/gatherpress/compare/0.36.2...0.37.0
 [0.36.2]: https://github.com/GatherPress/gatherpress/compare/0.36.1...0.36.2
