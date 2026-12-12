@@ -398,40 +398,12 @@ export function hasValidEventId( selectFuncOrPostId = null, maybePostId = null, 
 }
 
 /**
- * The end of a recurring event's last date, from its saved schedule.
- *
- * The schedule counts as ended once it has no dates after today, so on the
- * day of its last date that date may still be to come. This reads it as its
- * end date at its latest time of day, plus its length, in its timezone. An
- * end date that isn't one of the pattern's days has its last date earlier,
- * so the end read here is at most a day late.
- *
- * @since TBD
- *
- * @param {Object} pattern The saved pattern of the `gatherpress_repeat` field.
- *
- * @return {moment.Moment|null} The end, or null for a schedule without an end date.
- */
-export function lastDateEnd( pattern ) {
-	if ( ! pattern?.ends_on ) {
-		return null;
-	}
-
-	const time = pattern.is_all_day ? '00:00' : ( [ ...( pattern.times ?? [] ) ].sort().at( -1 ) ?? '00:00' );
-
-	return createMomentWithTimezone(
-		`${ pattern.ends_on } ${ time }`,
-		pattern.timezone || getTimezone(),
-	).add( pattern.duration ?? 0, 'minutes' );
-}
-
-/**
  * Check if the event has already passed.
  *
  * This function compares the current time with the end time of the event
  * to determine if the event has already taken place. A recurring event
  * keeps its first date's end once that date passes, so it has passed only
- * once its saved schedule's last date has ended.
+ * once its saved schedule's last date has ended, as the server works it out.
  *
  * @since 0.27.0
  * @since TBD A recurring event has passed only once its schedule's last date has ended.
@@ -442,11 +414,9 @@ export function hasEventPast() {
 	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
 
 	if ( repeat?.pattern ) {
-		// By its last date's end when it has one, since `ended` was worked out
-		// when the schedule was read and goes stale in an editor left open.
-		const lastEnd = lastDateEnd( repeat.pattern );
-
-		if ( lastEnd ? lastEnd.isAfter( moment() ) : ! repeat.ended ) {
+		// By when its last date ends, a moment that stays right in an editor left
+		// open, unlike `ended`, which was worked out when the schedule was read.
+		if ( repeat.last_end ? moment( repeat.last_end ).isAfter( moment() ) : ! repeat.ended ) {
 			return false;
 		}
 	}
@@ -511,24 +481,24 @@ export function hasEventPastNotice() {
 }
 
 /**
- * Show or clear the past-event notice again whenever a save changes the schedule.
+ * Show or clear the past-event notice again whenever the event starts or stops counting as past.
  *
  * The date fields refresh the notice when the dates change, but a save that
- * only changes how the event repeats changes whether it has passed too.
+ * only changes how the event repeats changes whether it has passed too. Only
+ * a change of answer refreshes it, so the notice isn't announced again.
  *
  * @since TBD
  *
  * @return {Function} Stops watching.
  */
 export function watchEventPast() {
-	const read = () => select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
-	let saved = read();
+	let past = hasEventPast();
 
 	return subscribe( () => {
-		const next = read();
+		const next = hasEventPast();
 
-		if ( next !== saved ) {
-			saved = next;
+		if ( next !== past ) {
+			past = next;
 			hasEventPastNotice();
 		}
 	} );

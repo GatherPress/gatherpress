@@ -1519,6 +1519,89 @@ class Test_Repeat_Field extends Base {
 	}
 
 	/**
+	 * The schedule's last end comes from the rules' real last date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::describe_schedule
+	 * @covers ::last_end
+	 *
+	 * @return void
+	 */
+	public function test_last_end(): void {
+		$cases = array(
+			// A Monday-only rule ending on a Sunday ends with the Monday before.
+			'end date off the pattern'      => array(
+				array(
+					$this->rule_row(
+						'2026-11-02',
+						array(
+							'rrule'    => 'FREQ=WEEKLY;BYDAY=MO',
+							'duration' => 60,
+							'ends_on'  => '2026-12-13',
+						)
+					),
+				),
+				'2026-12-08T01:00:00+00:00',
+			),
+			// A whole calendar day, not 1,440 minutes, across the clocks going back.
+			'all day across a clock change' => array(
+				array(
+					$this->rule_row(
+						'2026-10-25',
+						array(
+							'rrule'      => 'FREQ=DAILY',
+							'is_all_day' => true,
+							'times'      => array(),
+							'duration'   => 1440,
+							'ends_on'    => '2026-11-01',
+						)
+					),
+				),
+				'2026-11-02T04:59:59+00:00',
+			),
+			// The scheduled change's own time and length end the series.
+			'scheduled change'              => array(
+				array(
+					$this->rule_row(
+						'2026-11-02',
+						array(
+							'times'    => array( '09:00' ),
+							'duration' => 60,
+							'ends_on'  => '2026-12-20',
+						)
+					),
+					$this->rule_row(
+						'2026-12-21',
+						array(
+							'duration' => 120,
+							'ends_on'  => '2026-12-28',
+						)
+					),
+				),
+				'2026-12-29T02:00:00+00:00',
+			),
+			'open ended'                    => array(
+				array(
+					$this->rule_row( '2026-11-02', array( 'ends_on' => '2026-12-20' ) ),
+					$this->rule_row( '2026-12-21' ),
+				),
+				null,
+			),
+		);
+
+		foreach ( $cases as $label => list( $rows, $expected ) ) {
+			$post_id = $this->event();
+
+			( new Event( $post_id ) )->rules()->replace( $rows );
+
+			$this->assertSame( $expected, $this->schedule( $post_id )['last_end'], $label );
+		}
+
+		$this->assertNull( $this->schedule( $this->event() )['last_end'], 'An event without rules has no last end.' );
+	}
+
+	/**
 	 * A change refused for any rule's timezone, or a saved date that can't become a rule, fails before saving.
 	 *
 	 * @since TBD

@@ -43,7 +43,6 @@ afterEach( () => {
 import {
 	hasEventPast,
 	hasEventPastNotice,
-	lastDateEnd,
 	watchEventPast,
 	isPostTypeSupporting,
 	usePostTypeSupports,
@@ -1400,17 +1399,11 @@ describe( 'hasEventPast for a recurring event', () => {
 		expect( hasEventPast() ).toBe( true );
 	} );
 
-	it( 'has not passed on the day of its last date, until that date ends', () => {
-		const later = moment().add( 2, 'hours' );
-
+	it( 'has not passed until its last date ends, even when the saved schedule says it ended', () => {
 		mockSeries( {
-			pattern: {
-				ends_on: later.format( 'YYYY-MM-DD' ),
-				times: [ later.format( 'HH:mm' ) ],
-				duration: 60,
-				timezone: moment.tz.guess(),
-			},
+			pattern: { frequency: 'weekly' },
 			ended: true,
+			last_end: moment().add( 2, 'hours' ).toISOString(),
 		} );
 
 		expect( hasEventPast() ).toBe( false );
@@ -1418,8 +1411,9 @@ describe( 'hasEventPast for a recurring event', () => {
 
 	it( 'has passed once its last date ended, even while the saved schedule says it has not', () => {
 		mockSeries( {
-			pattern: { ends_on: '2020-01-06', times: [ '19:00' ], duration: 60, timezone: 'UTC' },
+			pattern: { frequency: 'weekly' },
 			ended: false,
+			last_end: '2020-01-07T00:00:00+00:00',
 		} );
 
 		expect( hasEventPast() ).toBe( true );
@@ -1427,8 +1421,9 @@ describe( 'hasEventPast for a recurring event', () => {
 
 	it( 'has passed once its last date ended', () => {
 		mockSeries( {
-			pattern: { ends_on: '2020-01-06', times: [ '19:00' ], duration: 60, timezone: 'UTC' },
+			pattern: { frequency: 'weekly' },
 			ended: true,
+			last_end: '2020-01-07T00:00:00+00:00',
 		} );
 
 		expect( hasEventPast() ).toBe( true );
@@ -1449,54 +1444,10 @@ describe( 'hasEventPast for a recurring event', () => {
 	} );
 } );
 
-describe( 'lastDateEnd', () => {
-	beforeEach( () => {
-		require( '@wordpress/data' ).select.mockImplementation( ( store ) =>
-			'gatherpress/datetime' === store
-				? { getTimezone: () => 'America/New_York' }
-				: {},
-		);
-	} );
-
-	it( 'is null for a schedule without an end date', () => {
-		expect( lastDateEnd( { ends_on: null } ) ).toBeNull();
-		expect( lastDateEnd( undefined ) ).toBeNull();
-	} );
-
-	it( 'ends at the latest time of day plus the length', () => {
-		const end = lastDateEnd( {
-			ends_on: '2027-01-11',
-			times: [ '19:00', '09:30' ],
-			duration: 90,
-			timezone: 'UTC',
-		} );
-
-		expect( end.toISOString() ).toBe( '2027-01-11T20:30:00.000Z' );
-	} );
-
-	it( 'ends at the end of the day for an all-day schedule', () => {
-		const end = lastDateEnd( {
-			ends_on: '2027-01-11',
-			is_all_day: true,
-			times: [],
-			duration: 1440,
-			timezone: 'UTC',
-		} );
-
-		expect( end.toISOString() ).toBe( '2027-01-12T00:00:00.000Z' );
-	} );
-
-	it( 'falls back to midnight, no length, and the event timezone', () => {
-		const end = lastDateEnd( { ends_on: '2027-01-11' } );
-
-		expect( end.toISOString() ).toBe( '2027-01-11T05:00:00.000Z' );
-	} );
-} );
-
 describe( 'watchEventPast', () => {
-	it( 'refreshes the notice only when the saved schedule changes', () => {
+	it( 'refreshes the notice only when the event starts or stops counting as past', () => {
 		const data = require( '@wordpress/data' );
-		let repeat = { pattern: null, ended: false };
+		let repeat = { pattern: { frequency: 'weekly' }, ended: false };
 
 		data.select.mockImplementation( ( store ) => {
 			if ( 'core/editor' === store ) {
@@ -1507,7 +1458,7 @@ describe( 'watchEventPast', () => {
 			}
 			if ( 'gatherpress/datetime' === store ) {
 				return {
-					getDateTimeEnd: () => moment().add( 1, 'days' ).format( dateTimeDatabaseFormat ),
+					getDateTimeEnd: () => moment().subtract( 1, 'days' ).format( dateTimeDatabaseFormat ),
 					getTimezone: () => 'America/New_York',
 				};
 			}
@@ -1529,7 +1480,12 @@ describe( 'watchEventPast', () => {
 		listener();
 		expect( removeNotice ).not.toHaveBeenCalled();
 
+		// A save that returns the schedule again, with the same answer.
 		repeat = { pattern: { frequency: 'weekly' }, ended: false };
+		listener();
+		expect( removeNotice ).not.toHaveBeenCalled();
+
+		repeat = { pattern: { frequency: 'weekly' }, ended: true };
 		listener();
 		expect( removeNotice ).toHaveBeenCalledWith( 'gatherpress_event_past' );
 	} );
