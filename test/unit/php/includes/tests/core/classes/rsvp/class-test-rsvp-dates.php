@@ -537,7 +537,9 @@ class Test_Rsvp_Dates extends Base {
 				$warnings[] = $message;
 
 				return true;
-			}
+			},
+			// Only warnings: other notices, such as deprecations a PHP version raises, aren't these bugs.
+			E_WARNING
 		);
 
 		$result = $this->dispatch(

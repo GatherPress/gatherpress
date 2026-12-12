@@ -2078,7 +2078,9 @@ class Test_Rest_Api extends Base {
 				$warnings[] = $message;
 
 				return true;
-			}
+			},
+			// Only warnings: other notices, such as deprecations a PHP version raises, aren't these bugs.
+			E_WARNING
 		);
 
 		$data = Rest_Api::get_instance()->rsvp_status_html( $request )->get_data();
