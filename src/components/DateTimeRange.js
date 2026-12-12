@@ -1,6 +1,9 @@
 /**
  * WordPress dependencies
  */
+import { __ } from '@wordpress/i18n';
+// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+import { __experimentalText as Text } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
 
@@ -17,6 +20,7 @@ import DateTimeStart from '../components/DateTimeStart';
 import DateTimeEnd from '../components/DateTimeEnd';
 import Timezone from './Timezone';
 import Duration from '../components/Duration';
+import { FROZEN_NOTE_ID, useIsStartedSeries } from '../helpers/repeat';
 
 /**
  * DateTimeRange component for GatherPress.
@@ -36,6 +40,7 @@ import Duration from '../components/Duration';
  * @return {JSX.Element} The rendered DateTimeRange React component.
  */
 const DateTimeRange = () => {
+	const frozen = useIsStartedSeries();
 	const editPost = useDispatch( 'core/editor' ).editPost;
 	let dateTimeMetaData = useSelect(
 		( select ) =>
@@ -118,6 +123,15 @@ const DateTimeRange = () => {
 			<section>
 				<Timezone />
 			</section>
+			{ /* Wherever the date fields show, so each locked field can point to why. */ }
+			{ frozen && (
+				<Text id={ FROZEN_NOTE_ID } variant="muted">
+					{ __(
+						'The first date has passed, so it can\'t change. Change the schedule under Repeat schedule.',
+						'gatherpress',
+					) }
+				</Text>
+			) }
 		</>
 	);
 };

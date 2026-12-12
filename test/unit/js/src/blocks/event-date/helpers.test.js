@@ -21,6 +21,9 @@ import {
 	getViewerTimePreview,
 	isTimezoneAppended,
 	resolveEventDateData,
+	selectRepeatPattern,
+	showsRepeatByDefault,
+	withOccurrence,
 } from '@src/blocks/event-date/helpers';
 
 /**
@@ -589,3 +592,122 @@ describe( 'getViewerTimePreview', () => {
 		);
 	} );
 } );
+
+describe( 'selectRepeatPattern', () => {
+	const pattern = { frequency: 'WEEKLY', weekdays: [ 'MO' ] };
+	const select = ( edited, record ) => ( store ) => ( {
+		'core/editor': {
+			getCurrentPostId: () => 7,
+			getCurrentPostType: () => 'gatherpress_event',
+			getEditedPostAttribute: () => edited,
+		},
+		core: {
+			getEntityRecord: () => record,
+			getPostType: ( slug ) => ( {
+				supports: { 'gatherpress-event-date': 'gatherpress_event' === slug },
+			} ),
+		},
+	}[ store ] );
+
+	it( 'is null without a post', () => {
+		expect( selectRepeatPattern( select(), undefined, undefined, null ) ).toBeNull();
+	} );
+
+	it( 'reads the edited value for the event being edited', () => {
+		expect( selectRepeatPattern( select( { pattern } ), undefined, undefined, 7 ) ).toBe( pattern );
+		expect( selectRepeatPattern( select( undefined ), undefined, undefined, 7 ) ).toBeNull();
+	} );
+
+	it( 'reads the saved value for another event, such as a Query Loop row', () => {
+		const record = { gatherpress_repeat: { pattern } };
+
+		expect( selectRepeatPattern( select( null, record ), 'gatherpress_event', 3, 7 ) ).toBe( pattern );
+		expect( selectRepeatPattern( select( null, record ), undefined, undefined, 9 ) ).toBe( pattern );
+		expect( selectRepeatPattern( select( null, undefined ), undefined, 3, 9 ) ).toBeNull();
+	} );
+
+	it( 'finds the event an override on a page names, as the date does', () => {
+		const lookup = select( null, undefined );
+
+		findEventPostById.mockReturnValue( { gatherpress_repeat: { pattern } } );
+
+		expect( selectRepeatPattern( lookup, 'page', undefined, 9, true ) ).toBe( pattern );
+		expect( findEventPostById ).toHaveBeenCalledWith( lookup, 9 );
+
+		// An override on an event host reads the record directly.
+		findEventPostById.mockClear();
+
+		expect( selectRepeatPattern( lookup, 'gatherpress_event', undefined, 9, true ) ).toBeNull();
+		expect( findEventPostById ).not.toHaveBeenCalled();
+
+		findEventPostById.mockReturnValue( null );
+
+		expect( selectRepeatPattern( lookup, 'page', undefined, 9, true ) ).toBeNull();
+	} );
+} );
+
+describe( 'showsRepeatByDefault', () => {
+	// Parents nearest first, as getBlockParents( clientId, true ) returns them.
+	const select = ( names ) => () => ( {
+		getBlockParents: ( clientId, ascending ) => ( ascending ? Object.keys( names ) : [] ),
+		getBlockName: ( id ) => names[ id ],
+	} );
+
+	it( 'is on outside a calendar', () => {
+		expect( showsRepeatByDefault( select( { a: 'core/group' } ), 'x' ) ).toBe( true );
+	} );
+
+	it( 'is off in a calendar day cell', () => {
+		expect(
+			showsRepeatByDefault( select( { a: 'core/group', b: 'gatherpress/calendar-entries' } ), 'x' ),
+		).toBe( false );
+	} );
+
+	it( 'is on in the entry\'s modal', () => {
+		const names = { a: 'gatherpress/modal-content', b: 'gatherpress/modal', c: 'gatherpress/calendar-entries' };
+
+		expect( showsRepeatByDefault( select( names ), 'x' ) ).toBe( true );
+		expect( showsRepeatByDefault( select( { a: 'gatherpress/modal', b: 'gatherpress/calendar-entries' } ), 'x' ) ).toBe(
+			true,
+		);
+	} );
+} );
+
+describe( 'withOccurrence', () => {
+	const data = {
+		dateTimeStart: '2026-12-02 18:00:00',
+		dateTimeEnd: '2026-12-02 19:00:00',
+		isAllDay: false,
+		timezone: 'UTC',
+		isValidEvent: true,
+	};
+	const occurrence = {
+		post_id: 5,
+		recurrence_id: '20261216',
+		start: '2026-12-16 00:00:00',
+		end: '2026-12-16 23:59:59',
+		is_all_day: true,
+		timezone: 'America/Los_Angeles',
+	};
+
+	it( 'keeps the event\'s date outside a dated row', () => {
+		expect( withOccurrence( data, undefined, 5 ) ).toBe( data );
+		expect( withOccurrence( data, {}, 5 ) ).toBe( data );
+	} );
+
+	it( 'keeps the date of another event than the row\'s', () => {
+		expect( withOccurrence( data, occurrence, 9 ) ).toBe( data );
+	} );
+
+	it( 'shows the row\'s date', () => {
+		expect( withOccurrence( data, occurrence, 5 ) ).toEqual( {
+			dateTimeStart: '2026-12-16 00:00:00',
+			dateTimeEnd: '2026-12-16 23:59:59',
+			isAllDay: true,
+			timezone: 'America/Los_Angeles',
+			isValidEvent: true,
+		} );
+		expect( withOccurrence( data, { ...occurrence, timezone: undefined }, 5 ).timezone ).toBe( 'UTC' );
+	} );
+} );
+

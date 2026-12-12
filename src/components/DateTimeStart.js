@@ -19,6 +19,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
  */
 import { getStartOfWeek } from '../helpers/editor';
 import { hasEventPastNotice } from '../helpers/event';
+import { FROZEN_NOTE_ID, useIsStartedSeries } from '../helpers/repeat';
 import {
 	createMomentWithTimezone,
 	dateTimeDatabaseFormat,
@@ -45,6 +46,8 @@ import { getSettings } from '@wordpress/date';
  * @return {JSX.Element} The rendered React component.
  */
 const DateTimeStart = () => {
+	// A started series' first date is history, so it can't be picked.
+	const frozen = useIsStartedSeries();
 	const dateTimeStart = useSelect(
 		( select ) => select( 'gatherpress/datetime' ).getDateTimeStart(),
 		[],
@@ -66,6 +69,21 @@ const DateTimeStart = () => {
 	const { setDateTimeStart, setDateTimeEnd } = useDispatch(
 		'gatherpress/datetime',
 	);
+
+	/**
+	 * Set the start from a pick, unless the series has started since the picker opened.
+	 *
+	 * @since TBD
+	 *
+	 * @param {string} date The picked date.
+	 *
+	 * @return {void}
+	 */
+	const pickStart = ( date ) => {
+		if ( ! frozen ) {
+			updateDateTimeStart( date, setDateTimeStart, setDateTimeEnd );
+		}
+	};
 	const settings = getSettings();
 	const is12HourTime = /a(?!\\)/i.test(
 		settings.formats.time
@@ -112,6 +130,9 @@ const DateTimeStart = () => {
 							// button's name; name it with the label and the date.
 							<Button
 								id="gatherpress-datetime-start"
+								disabled={ frozen }
+								accessibleWhenDisabled
+								aria-describedby={ frozen ? FROZEN_NOTE_ID : undefined }
 								aria-labelledby="gatherpress-datetime-start-label gatherpress-datetime-start-value"
 								onClick={ onToggle }
 								aria-expanded={ isOpen }
@@ -128,25 +149,13 @@ const DateTimeStart = () => {
 							isAllDay ? (
 								<DatePicker
 									currentDate={ dateTimeStart }
-									onChange={ ( date ) => {
-										updateDateTimeStart(
-											toDayStart( date ),
-											setDateTimeStart,
-											setDateTimeEnd,
-										);
-									} }
+									onChange={ ( date ) => pickStart( toDayStart( date ) ) }
 									startOfWeek={ getStartOfWeek() }
 								/>
 							) : (
 								<DateTimePicker
 									currentDate={ dateTimeStart }
-									onChange={ ( date ) => {
-										updateDateTimeStart(
-											date,
-											setDateTimeStart,
-											setDateTimeEnd,
-										);
-									} }
+									onChange={ pickStart }
 									is12Hour={ is12HourTime }
 									startOfWeek={ getStartOfWeek() }
 								/>

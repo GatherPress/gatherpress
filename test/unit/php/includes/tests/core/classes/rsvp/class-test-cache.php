@@ -25,7 +25,9 @@ class Test_Cache extends Base {
 	 * @covers ::get
 	 * @covers ::set
 	 * @covers ::delete
+	 * @covers ::generation
 	 * @covers ::cache_key
+	 * @covers ::entry_key
 	 *
 	 * @return void
 	 */

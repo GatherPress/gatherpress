@@ -39,7 +39,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrences.php:161](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L161)
+- [includes/core/classes/event/class-occurrences.php:247](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L247)
 ```php
 apply_filters(
 			'gatherpress_event_occurrence_by_key',

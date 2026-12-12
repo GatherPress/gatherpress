@@ -48,11 +48,15 @@ import {
 } from '../../helpers/event';
 import { isInFSETemplate } from '../../helpers/editor';
 import { getDefaultStatus, strikesDate } from '../../helpers/event-status';
+import { summarize } from '../../helpers/repeat';
 import {
 	getViewerTimeHelp,
 	getViewerTimePreview,
 	isTimezoneAppended,
 	resolveEventDateData,
+	selectRepeatPattern,
+	showsRepeatByDefault,
+	withOccurrence,
 } from './helpers';
 import ViewerTimeTooltip from './viewer-time-tooltip';
 
@@ -230,11 +234,13 @@ const calculateDisplayType = ( toggleType, showStartTime, showEndTime ) => {
  * DateTimeRange component within InspectorControls.
  *
  * @since 0.27.0
+ * @since TBD    Shows the date of the calendar entry or Event Query row it is in.
  *
  * @param {Object}   root0               The props passed to the Edit component.
  * @param {Object}   root0.attributes    The block attributes.
  * @param {Object}   root0.context       Block context data containing postId and event info.
  * @param {Function} root0.setAttributes Function to set block attributes.
+ * @param {string}   root0.clientId      The block's client ID.
  *
  * @return {JSX.Element} The rendered Edit component for the GatherPress Event Date block.
  *
@@ -242,7 +248,7 @@ const calculateDisplayType = ( toggleType, showStartTime, showEndTime ) => {
  * @see {@link useBlockProps} - Custom hook for block props.
  * @see {@link displayDateTime} - Function for formatting and displaying date and time.
  */
-const Edit = ( { attributes, setAttributes, context } ) => {
+const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 	const {
 		displayType,
 		isLink,
@@ -251,6 +257,7 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		separator,
 		showTimezone,
 		showViewerTime,
+		showRepeat,
 	} = attributes;
 
 	const dateFormat = getFromSettings( 'dateFormat' );
@@ -264,7 +271,15 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 
 	const contextPostType = context?.postType;
 	const contextQueryId = context?.queryId;
-
+	const selected = useSelect(
+		( select ) => ( {
+			...resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+			repeatPattern: selectRepeatPattern( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
+			repeatByDefault: showsRepeatByDefault( select, clientId ),
+		} ),
+		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId ],
+	);
+	// In a row for one date of this event, as a calendar entry or an Event Query row, that date, as the server shows it.
 	const {
 		dateTimeStart,
 		dateTimeEnd,
@@ -274,10 +289,12 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		status,
 		isLoading,
 		isValidEvent,
-	} = useSelect(
-		( select ) => resolveEventDateData( select, contextPostType, contextQueryId, postId, hasExplicitOverride ),
-		[ postId, contextPostType, contextQueryId, hasExplicitOverride ],
-	);
+		repeatPattern,
+		repeatByDefault,
+	} = withOccurrence( selected, context?.[ 'gatherpress/occurrence' ], postId );
+
+	// Unset, it follows where the block is, as the server renders it.
+	const repeatShown = showRepeat ?? repeatByDefault;
 
 	const timezoneAppended = isTimezoneAppended(
 		timezonePreference,
@@ -400,6 +417,9 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 			<ViewerTimeTooltip isLink={ isLink } label={ viewerTimeLabel }>
 				{ displayedDateTime }
 			</ViewerTimeTooltip>
+			{ repeatShown && repeatPattern && (
+				<span className="gatherpress-event-date__repeat">{ summarize( repeatPattern ) }</span>
+			) }
 			{ isEventPostType() && (
 				<InspectorControls>
 					<PanelBody>
@@ -500,6 +520,12 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 							}
 						/>
 					) }
+					<ToggleControl
+						label={ __( 'Show repeat schedule', 'gatherpress' ) }
+						help={ __( 'Show how a repeating event repeats, under its date.', 'gatherpress' ) }
+						checked={ !! repeatShown }
+						onChange={ ( value ) => setAttributes( { showRepeat: value } ) }
+					/>
 					<ToggleControl
 						label={ __( 'Link to event', 'gatherpress' ) }
 						help={ __(

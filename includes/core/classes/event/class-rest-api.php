@@ -19,8 +19,10 @@ use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Form;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Response\Serializer;
@@ -29,6 +31,7 @@ use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
+use WeakMap;
 use WP_Error;
 use WP_HTTP_Response;
 use WP_Post;
@@ -58,6 +61,15 @@ final class Rest_Api {
 	use Singleton;
 
 	/**
+	 * The dates events showed before each request picked its own, by request.
+	 *
+	 * @since TBD
+	 *
+	 * @var WeakMap<WP_REST_Request<array<string, mixed>>, array<int, array{0: int, 1: array<string, string>|null}>>
+	 */
+	protected WeakMap $shown_dates;
+
+	/**
 	 * Comment meta key that keeps the order of the last save of an RSVP, by page.
 	 *
 	 * @since TBD
@@ -74,6 +86,7 @@ final class Rest_Api {
 	 * @since 0.34.0
 	 */
 	protected function __construct() {
+		$this->shown_dates = new WeakMap();
 		$this->setup_hooks();
 	}
 
@@ -83,6 +96,7 @@ final class Rest_Api {
 	 * This method adds hooks for different purposes as needed.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Restores the dates RSVP requests showed.
 	 *
 	 * @return void
 	 */
@@ -91,6 +105,7 @@ final class Rest_Api {
 		add_action( 'rest_api_init', array( $this, 'register_status_field' ) );
 		add_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $this, 'prepare_event_data' ), 10, 2 );
 		add_filter( 'rest_post_dispatch', array( $this, 'redirect_rsvp_form_submission' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( $this, 'restore_shown_dates' ), 10, 3 );
 	}
 
 	/**
@@ -222,6 +237,7 @@ final class Rest_Api {
 	 * Retrieves an array of REST API routes for GatherPress events.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Adds the route the email modal reads a repeating event's dates from.
 	 *
 	 * @return array<int, RouteDefinition> An array of route definitions for GatherPress events.
 	 */
@@ -233,6 +249,7 @@ final class Rest_Api {
 			$this->rsvp_status_html_route(),
 			$this->rsvp_responses_route(),
 			$this->nonce_route(),
+			$this->email_dates_route(),
 		);
 	}
 
@@ -242,6 +259,7 @@ final class Rest_Api {
 	 * This method sets up the REST route for sending emails related to an event.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -268,22 +286,32 @@ final class Rest_Api {
 						|| self::can_email_all_users( (string) get_post_type( $post_id ) );
 				},
 				'args'                => array(
-					'post_id' => array(
+					'post_id'       => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
-					'message' => array(
+					'message'       => array(
 						'required'          => false,
 						'sanitize_callback' => 'sanitize_textarea_field',
 					),
-					'subject' => array(
+					'subject'       => array(
 						'required'          => false,
 						'sanitize_callback' => 'sanitize_text_field',
 					),
-					'send'    => array(
+					'send'          => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'send' ),
 					),
+					'change'        => array(
+						'required'          => false,
+						'type'              => 'boolean',
+						'sanitize_callback' => 'rest_sanitize_boolean',
+					),
+					'change_token'  => array(
+						'required' => false,
+						'type'     => 'string',
+					),
+					'recurrence_id' => self::email_recurrence_id_arg(),
 				),
 			),
 		);
@@ -309,6 +337,25 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Whether a request may read the nonce.
+	 *
+	 * Only the site's own origin may, and never as JSONP. Core honors
+	 * `?_method=POST` on a GET, so a `<script>` tag on another origin of the
+	 * same site can reach a POST route, and a `<script>` request carries no
+	 * `Origin` header. `_jsonp` is the only way such a page reads the answer.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param WP_REST_Request $request The REST API request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return bool True when the request may read the nonce.
+	 */
+	public static function can_read_nonce( WP_REST_Request $request ): bool {
+		return null === $request->get_param( '_jsonp' ) && Utility::is_same_origin_request();
+	}
+
+	/**
 	 * Define REST API route for generating nonce.
 	 *
 	 * Creates an endpoint that generates a fresh nonce for authenticated REST
@@ -316,6 +363,7 @@ final class Rest_Api {
 	 * only answers requests from the site's origin.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Answers POST only, so no cache stores a visitor's nonce, and never as JSONP.
 	 *
 	 * @return RouteDefinition Route configuration array.
 	 */
@@ -323,17 +371,14 @@ final class Rest_Api {
 		return array(
 			'route' => 'nonce',
 			'args'  => array(
-				'methods'             => WP_REST_Server::READABLE,
+				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => static function () {
 					// The site's own pages need no CORS headers to read the nonce.
 					remove_filter( 'rest_pre_serve_request', 'rest_send_cors_headers' );
 
-					// Short-term caching (30 seconds) to prevent endpoint hammering while maintaining security.
-					// WordPress nonces are valid for ~12 hours, so 30 seconds of caching has no UX impact
-					// but protects against rapid successive requests that could overwhelm the server.
-					header( 'Cache-Control: private, max-age=30' );
-					header( 'Expires: ' . gmdate( 'D, d M Y H:i:s', time() + 30 ) . ' GMT' );
-					header( 'Vary: Origin' );
+					// A nonce belongs to one visitor, so no cache may keep it. The
+					// script asks once per page and keeps the answer in memory.
+					nocache_headers();
 
 					// Ensure proper user authentication for nonce generation.
 					Utility::ensure_user_authentication();
@@ -344,7 +389,7 @@ final class Rest_Api {
 
 					return new WP_REST_Response( $response );
 				},
-				'permission_callback' => array( Utility::class, 'is_same_origin_request' ),
+				'permission_callback' => array( self::class, 'can_read_nonce' ),
 			),
 		);
 	}
@@ -355,6 +400,7 @@ final class Rest_Api {
 	 * This method sets up the REST route for updating the RSVP status of an event.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -374,23 +420,24 @@ final class Rest_Api {
 					return is_user_logged_in() && $this->can_read_event_rsvps( $request );
 				},
 				'args'                => array(
-					'post_id'    => array(
+					'post_id'       => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
-					'status'     => array(
+					'status'        => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'rsvp_status' ),
 					),
 					// Only the RSVP block sends these, and its page ID has at most 35 characters.
-					'save_page'  => array(
+					'save_page'     => array(
 						'type'      => 'string',
 						'maxLength' => 64,
 					),
-					'save_order' => array(
+					'save_order'    => array(
 						'type'    => 'integer',
 						'minimum' => 1,
 					),
+					'recurrence_id' => self::recurrence_id_arg(),
 				),
 			),
 		);
@@ -404,6 +451,7 @@ final class Rest_Api {
 	 * traditional comment-based form submission system.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -450,6 +498,7 @@ final class Rest_Api {
 						'required'          => false,
 						'validate_callback' => array( Validate::class, 'boolean' ),
 					),
+					Occurrence_Link::FORM_FIELD        => self::recurrence_id_arg( 'comment_post_ID' ),
 				),
 			),
 		);
@@ -464,6 +513,7 @@ final class Rest_Api {
 	 * to re-render block content when status changes occur.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -499,6 +549,7 @@ final class Rest_Api {
 						'required'          => false,
 						'validate_callback' => array( Validate::class, 'positive_number' ),
 					),
+					'recurrence_id'   => self::recurrence_id_arg(),
 				),
 			),
 		);
@@ -511,6 +562,7 @@ final class Rest_Api {
 	 * Endpoint requires post_id parameter which must validate as an event post type.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes the date of a repeating event.
 	 *
 	 * @return RouteDefinition Route configuration with path, methods, callback and arguments.
 	 */
@@ -522,6 +574,37 @@ final class Rest_Api {
 				'callback'            => array( $this, 'rsvp_responses' ),
 				'permission_callback' => array( $this, 'can_read_event_rsvps' ),
 				'args'                => array(
+					'post_id'       => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'recurrence_id' => self::recurrence_id_arg(),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Define the REST route the email modal reads a repeating event's dates with RSVPs from.
+	 *
+	 * Read when the modal opens, so a date that got RSVPs, or rules that
+	 * changed, since the editor loaded are offered as they are now.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function email_dates_route(): array {
+		return array(
+			'route' => 'email-dates',
+			'args'  => array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'email_dates' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
+					Event::edit_capability(),
+					(int) $request['post_id']
+				),
+				'args'                => array(
 					'post_id' => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
@@ -529,6 +612,165 @@ final class Rest_Api {
 				),
 			),
 		);
+	}
+
+	/**
+	 * A repeating event's dates with RSVPs, as the email modal offers them.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The request, with the event's `post_id`.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The dates as `value` and `label` options, or none for an event not kept per date.
+	 */
+	public function email_dates( WP_REST_Request $request ): WP_REST_Response {
+		return new WP_REST_Response( Occurrence_Link::get_instance()->date_options( (int) $request['post_id'] ) );
+	}
+
+	/**
+	 * The `recurrence_id` arg the email route takes: a date of a repeating event with RSVPs.
+	 *
+	 * Unlike the RSVP routes, a date the schedule no longer has is accepted
+	 * while it has RSVPs, so its attendees can be told. A date a schedule
+	 * change moved is named by its old ID too. Only a requester who may edit
+	 * the event has the date checked, so no one else learns its dates.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, mixed> The arg's definition.
+	 */
+	protected static function email_recurrence_id_arg(): array {
+		return array(
+			'required'          => false,
+			'type'              => 'string',
+			'validate_callback' => static function ( $value, WP_REST_Request $request ): bool {
+				$post_id = (int) $request->get_param( 'post_id' );
+				$link    = Occurrence_Link::get_instance();
+
+				if ( ! is_string( $value ) || ! current_user_can( Event::edit_capability(), $post_id ) ) {
+					return is_string( $value );
+				}
+
+				return in_array( $link->current_id( $post_id, $value ), $link->dates_with_rsvps( $post_id ), true );
+			},
+		);
+	}
+
+	/**
+	 * The `recurrence_id` arg the RSVP routes take: the date of a repeating event.
+	 *
+	 * A date the event doesn't have fails validation, so the request is
+	 * refused rather than saved for another date. So does any date for an
+	 * event whose RSVPs aren't kept per date, as one that stopped repeating
+	 * since the page was loaded, since only a repeating event's page sends one.
+	 *
+	 * WordPress validates args before it checks permission, so the date is
+	 * only checked for a requester who may use the event's RSVPs: one who
+	 * can read them, or who holds a magic link for the event. Anyone else
+	 * is refused the same way whatever the date, rather than learning
+	 * which dates a private or draft event has.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_param The request param holding the event's post ID.
+	 *
+	 * @return array<string, mixed> The arg's definition.
+	 */
+	protected static function recurrence_id_arg( string $post_param = 'post_id' ): array {
+		return array(
+			'required'          => false,
+			'type'              => 'string',
+			'validate_callback' => static function ( $value, WP_REST_Request $request ) use ( $post_param ): bool {
+				$post_id = (int) $request->get_param( $post_param );
+				$link    = Occurrence_Link::get_instance();
+
+				// Without access the request is refused anyway, and the date must not tell it anything.
+				if ( ! Event::can_read_rsvps( $post_id ) && ! Token::from_cookie( $post_id ) ) {
+					return is_string( $value );
+				}
+
+				// An occurrence's old ID, from a page left open across a schedule change, still names it.
+				$known = $link->applies_to( $post_id )
+					&& $link->has_date( $post_id, $link->current_id( $post_id, (string) $value ) );
+
+				return is_string( $value ) && $known;
+			},
+		);
+	}
+
+	/**
+	 * Make the date a request names the one its event shows, for a repeating event.
+	 *
+	 * Whether the event has passed is then that date's. Without a date the
+	 * event shows its usual one, its first. The date was validated with the
+	 * request's other args, and is returned, so the request's RSVPs are read
+	 * and written for it, and refused if it went away since.
+	 *
+	 * @since TBD
+	 *
+	 * @param int             $post_id The event post ID.
+	 * @param WP_REST_Request $request The request.
+	 * @param string          $param   The request param holding the date.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return string|null The date asked for, or null without one.
+	 */
+	protected function show_requested_date(
+		int $post_id,
+		WP_REST_Request $request,
+		string $param = 'recurrence_id'
+	): ?string {
+		$date = $request->get_param( $param );
+		$link = Occurrence_Link::get_instance();
+
+		if ( ! is_string( $date ) ) {
+			return null;
+		}
+
+		// Returned even for an event that stopped repeating after validation, so storage refuses it.
+		if ( ! $link->applies_to( $post_id ) ) {
+			return $date;
+		}
+
+		$shown                         = $this->shown_dates[ $request ] ?? array();
+		$previous                      = Current_Occurrence::get_instance()->replace( $post_id, null );
+		$shown[]                       = array( $post_id, $previous );
+		$this->shown_dates[ $request ] = $shown;
+
+		$link->show( $post_id, $date );
+
+		return $date;
+	}
+
+	/**
+	 * Put back the dates events showed before a request picked its own.
+	 *
+	 * Hooked to `rest_request_after_callbacks`, which runs after each request
+	 * a batch or `rest_do_request()` dispatches, whatever the outcome, so a
+	 * later request without a date doesn't read this one's. Only the request
+	 * that ends puts back its own, so one dispatched inside another, such as
+	 * from a comment hook, leaves the outer request's date.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's rest_request_after_callbacks hook signature.
+	 *
+	 * @param mixed           $response The request's response.
+	 * @param mixed           $handler  The route's handler.
+	 * @param WP_REST_Request $request  The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return mixed The response, unchanged.
+	 */
+	public function restore_shown_dates( mixed $response, mixed $handler, WP_REST_Request $request ): mixed {
+		foreach ( array_reverse( $this->shown_dates[ $request ] ?? array() ) as list( $post_id, $previous ) ) {
+			Current_Occurrence::get_instance()->replace( $post_id, $previous );
+		}
+
+		unset( $this->shown_dates[ $request ] );
+
+		return $response;
 	}
 
 	/**
@@ -571,27 +813,104 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Fit an RSVP responses payload to the person who asked for it.
+	 *
+	 * Only someone who manages RSVPs or can edit the event gets every field.
+	 * Everyone else, logged in or not, gets each record with what the
+	 * attendee list shows: the name, photo, profile link, status, guests and
+	 * the anonymous marker. The comment and user IDs, the time of the
+	 * response and how the responder was identified are left out, since only
+	 * the editor's blocks read them. The counts stay as they are.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param array<string, array{records: array<int, array<string, mixed>>, count: int}> $responses Full payload from
+	 *                                                                                               Rsvp::responses().
+	 * @param int                                                                         $post_id   The event ID.
+	 *
+	 * @return array<string, array{records: array<int, array<string, mixed>>, count: int}> The payload to send.
+	 */
+	private function roster_for_viewer( array $responses, int $post_id ): array {
+		if ( current_user_can( Rsvp::CAPABILITY ) || current_user_can( 'edit_post', $post_id ) ) {
+			return $responses;
+		}
+
+		$left_out = array_flip(
+			array( 'comment_id', 'commentId', 'user_id', 'userId', 'timestamp', 'identifier', 'provider' )
+		);
+
+		foreach ( $responses as $status => $group ) {
+			$responses[ $status ]['records'] = array_map(
+				static fn( array $record ): array => array_diff_key( $record, $left_out ),
+				$group['records']
+			);
+		}
+
+		return $responses;
+	}
+
+	/**
 	 * Send an event email notification to members.
 	 *
 	 * This method allows sending an email notification about a specific event to members.
 	 * It checks the user's capability to edit posts before initiating the email sending process.
 	 * If the user doesn't have the required capability, the method returns a response with 'success' set to false.
 	 *
+	 * With `change`, the message is about the change the last save detected.
+	 * `Event\Change::send()` decides who gets it and refuses when there is no
+	 * such change, so the request cannot skip the opt-in on its own.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Accepts `change`, and sends to one date of a repeating event, which RSVP recipients need.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response The response indicating the success of the email scheduling process.
+	 * @return WP_REST_Response|WP_Error The response indicating the success of the email scheduling process, or an
+	 *                                   error for a change message with no change to send, or for RSVP recipients
+	 *                                   of a repeating event without a date.
 	 */
-	public function email( WP_REST_Request $request ): WP_REST_Response {
-		$params   = $request->get_params();
+	public function email( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$params = $request->get_params();
+
+		// The server picks a change message's recipients, every date's included, so it needs no date.
+		if ( ! empty( $params['change'] ) ) {
+			$result = Change::get_instance()->send(
+				intval( $params['post_id'] ),
+				! empty( $params['send']['not_attending'] ),
+				$params['message'] ?? '',
+				$params['subject'] ?? '',
+				isset( $params['change_token'] ) ? (string) $params['change_token'] : null
+			);
+
+			return is_wp_error( $result ) ? $result : new WP_REST_Response( array( 'success' => $result ) );
+		}
+
+		$send    = (array) $params['send'];
+		$to_rsvp = array() !== array_filter(
+			array_intersect_key( $send, array_flip( array( 'attending', 'waiting_list', 'not_attending' ) ) )
+		);
+
+		// Each date of a repeating event has its own RSVPs, so an email to them is about one date.
+		if (
+			$to_rsvp
+			&& empty( $params['recurrence_id'] )
+			&& Occurrence_Link::get_instance()->applies_to( intval( $params['post_id'] ) )
+		) {
+			return new WP_Error(
+				'gatherpress_email_needs_date',
+				__( 'Choose a date to email its RSVPs.', 'gatherpress' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		$response = array(
 			'success' => Email::get_instance()->send_emails(
 				intval( $params['post_id'] ),
 				$params['send'],
 				$params['message'] ?? '',
-				$params['subject'] ?? ''
+				$params['subject'] ?? '',
+				$params['recurrence_id'] ?? null
 			),
 		);
 
@@ -606,6 +925,8 @@ final class Rest_Api {
 	 * it returns relevant information, including the updated status, guest count, and responses.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Saves the RSVP for the requested date of a repeating event, and names that date in the response.
+	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -626,8 +947,9 @@ final class Rest_Api {
 		$status          = sanitize_key( $params['status'] );
 		$guests          = intval( $params['guests'] ?? $params['gatherpress_rsvp_guests'] ?? 0 );
 		$anonymous       = intval( $params['anonymous'] ?? $params['gatherpress_rsvp_anonymous'] ?? 0 );
+		$date            = $this->show_requested_date( $post_id, $request );
 		$event           = new Event( $post_id );
-		$rsvp            = new Rsvp( $post_id );
+		$rsvp            = new Rsvp( $post_id, $date );
 
 		// If managing user is adding someone to an event.
 		$is_managing_other = false;
@@ -686,14 +1008,24 @@ final class Rest_Api {
 				$guests = 0;
 			}
 
+			$requested   = $status;
 			$user_record = $this->save_in_order( $rsvp, $user_identifier, $params, $status, $anonymous, $guests );
 			$status      = $user_record['status'];
 			$guests      = $user_record['guests'];
 			$anonymous   = (int) $user_record['anonymous'];
 
-			if ( in_array( $status, Status::values(), true ) ) {
-				$success = true;
+			// The save follows a date a schedule change moved meanwhile, so the response reads that date's RSVPs.
+			if ( null !== $date ) {
+				$rsvp = new Rsvp( $post_id, Occurrence_Link::get_instance()->current_id( $post_id, $date ) );
 			}
+
+			// A failed save and a removal both return the default record, which names no event,
+			// so a removal succeeded when the person no longer has an RSVP.
+			$removed = Status::NO_STATUS->value === $requested
+				&& $rsvp->has_date()
+				&& null === $rsvp->get( $user_identifier );
+			$saved   = 0 !== (int) $user_record['post_id'] || $removed;
+			$success = in_array( $status, Status::values(), true ) && $saved;
 		}
 
 		// A magic-link token arrives in the body, not the URL, so pass its email along.
@@ -702,7 +1034,7 @@ final class Rest_Api {
 		// A token authorizes the RSVP change, not the roster: a caller who cannot
 		// read the attendee list gets the counts the block needs, as on the RSVP form route.
 		$responses = Event::can_read_rsvps( $post_id )
-			? $rsvp->responses()
+			? $this->roster_for_viewer( $rsvp->responses(), $post_id )
 			: $this->rsvp_response_counts( $rsvp->responses() );
 
 		$response = array(
@@ -715,7 +1047,38 @@ final class Rest_Api {
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
 		);
 
-		return new WP_REST_Response( $response );
+		return new WP_REST_Response( $this->with_date_label( $response, $event, $post_id, $date ) );
+	}
+
+	/**
+	 * Name the date an RSVP was saved for, so the announcement can say it.
+	 *
+	 * Two dates of one repeating event can share a page. The label is the
+	 * saved occurrence's start, read from the occurrence rather than its key,
+	 * since a moved occurrence can keep its key, and a schedule change during
+	 * the request can move the RSVP to another key.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $response The RSVP response.
+	 * @param Event                $event    The event.
+	 * @param int                  $post_id  The event post ID.
+	 * @param string|null          $date     The date asked for, or null for an event whose RSVPs aren't kept per date.
+	 *
+	 * @return array<string, mixed> The response, with `date_label` after a save for a date: the start, or null when
+	 *                              no occurrence has the key or the label is empty.
+	 */
+	protected function with_date_label( array $response, Event $event, int $post_id, ?string $date ): array {
+		if ( null === $date || true !== $response['success'] ) {
+			return $response;
+		}
+
+		$key   = Occurrence_Link::get_instance()->current_id( $post_id, $date );
+		$label = (string) $event->occurrences()->find( $key )?->label();
+
+		$response['date_label'] = '' === $label ? null : $label;
+
+		return $response;
 	}
 
 	/**
@@ -728,6 +1091,8 @@ final class Rest_Api {
 	 * interactivity and styling.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Renders the requested date's RSVPs of a repeating event.
+	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request The REST API request object containing parameters:
 	 *                                 - post_id (int): The ID of the post associated with the RSVP.
@@ -769,9 +1134,10 @@ final class Rest_Api {
 			);
 		}
 
+		$date       = $this->show_requested_date( $post_id, $request );
 		$status     = $params['status'];
 		$block_data = json_decode( $params['block_data'], true );
-		$rsvp       = new Rsvp( $post_id );
+		$rsvp       = new Rsvp( $post_id, $date );
 		$responses  = $rsvp->responses();
 		$content    = '';
 		// @todo set this up...
@@ -792,7 +1158,7 @@ final class Rest_Api {
 		$response = array(
 			'success'   => $success,
 			'content'   => $content,
-			'responses' => $responses,
+			'responses' => $this->roster_for_viewer( $responses, $post_id ),
 		);
 
 		return new WP_REST_Response( $response );
@@ -805,6 +1171,8 @@ final class Rest_Api {
 	 * using the centralized Rsvp\Form class for consistency.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Saves the RSVP for the requested date of a repeating event. The success body leaves out
+	 *               `comment_id`.
 	 *
 	 * @param WP_REST_Request $request The REST API request object.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -855,18 +1223,26 @@ final class Rest_Api {
 			}
 		}
 
+		$date = $this->show_requested_date( (int) $data['post_id'], $request, Occurrence_Link::FORM_FIELD );
+
 		// Pre-flight: bail with a structured error before processing if the
-		// event is not viewable, its password hasn't been entered, open RSVP is
-		// disabled or the event has already passed. The password check is the
-		// one wp-comments-post.php makes, which process_rsvp() skips.
+		// event is not viewable, its password hasn't been entered, the date
+		// asked for went away, open RSVP is disabled or the event has already
+		// passed. The password check is the one wp-comments-post.php makes,
+		// which process_rsvp() skips.
 		$event = new Event( $data['post_id'] );
-		$rsvp  = new Rsvp( $data['post_id'] );
+		$rsvp  = new Rsvp( $data['post_id'], $date );
 		$bail  = null;
 
 		if ( ! Event::is_viewable( $data['post_id'] ) ) {
 			$bail = array( __( 'Event not found.', 'gatherpress' ), 404 );
 		} elseif ( post_password_required( $data['post_id'] ) ) {
 			$bail = array( __( 'Enter the event password to RSVP.', 'gatherpress' ), 403 );
+		} elseif ( ! $rsvp->has_date() ) {
+			$bail = array(
+				__( 'That date is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
+				409,
+			);
 		} elseif ( ! $rsvp->is_enabled() ) {
 			$bail = array( __( 'RSVP is disabled for this event.', 'gatherpress' ), 403 );
 		} elseif ( ! $rsvp->allows_open_rsvp() ) {
@@ -901,14 +1277,14 @@ final class Rest_Api {
 		$result = Form::get_instance()->process_rsvp( $data );
 
 		// One trailing return covers both the success and error shapes — the
-		// success body carries comment_id + responses, the error body just
-		// the message and the upstream error_code.
+		// success body carries the response counts, the error body just the
+		// message and the upstream error_code. The success body does not name
+		// the RSVP, so a repeat submission gets the same answer as a first one.
 		if ( $result['success'] ) {
 			$response = array(
-				'success'    => true,
-				'message'    => $result['message'],
-				'comment_id' => $result['comment_id'],
-				'responses'  => $this->rsvp_response_counts( $rsvp->responses() ),
+				'success'   => true,
+				'message'   => $result['message'],
+				'responses' => $this->rsvp_response_counts( $rsvp->responses() ),
 			);
 			$status   = 200;
 		} else {
@@ -936,6 +1312,8 @@ final class Rest_Api {
 	 * type declares RSVP support before returning response data.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Returns the requested date's RSVPs of a repeating event.
+	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
 	 *
 	 * @param WP_REST_Request $request REST API request object containing post_id parameter.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -953,10 +1331,12 @@ final class Rest_Api {
 		$success   = false;
 		$responses = array();
 
+		$date = $this->show_requested_date( $post_id, $request );
+
 		if ( post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
 			$success   = true;
-			$rsvp      = new Rsvp( $post_id );
-			$responses = $rsvp->responses();
+			$rsvp      = new Rsvp( $post_id, $date );
+			$responses = $this->roster_for_viewer( $rsvp->responses(), $post_id );
 		}
 
 		$response = array(

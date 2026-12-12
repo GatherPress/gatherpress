@@ -15,6 +15,7 @@ use GatherPress\Core\Rsvp\Flag\Check_In;
 use GatherPress\Core\Rsvp\Flag\Setup;
 use GatherPress\Tests\Base as Base_Unit_Test;
 use PMC\Unit_Test\Utility;
+use WP_REST_Request;
 
 /**
  * Class Test_Setup.
@@ -136,6 +137,17 @@ class Test_Setup extends Base_Unit_Test {
 		$this->assertFalse(
 			get_taxonomy( Base::TAXONOMY )->rewrite,
 			'Failed to assert that the RSVP flag taxonomy registers no rewrite rules.'
+		);
+
+		// Nothing reads the flags over REST, so core lists no routes for them.
+		$this->assertFalse(
+			get_taxonomy( Base::TAXONOMY )->show_in_rest,
+			'Failed to assert that the RSVP flag taxonomy is not in REST.'
+		);
+		$this->assertArrayNotHasKey(
+			Base::TAXONOMY,
+			rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/taxonomies' ) )->get_data(),
+			'The taxonomy list leaves out the RSVP flags.'
 		);
 	}
 

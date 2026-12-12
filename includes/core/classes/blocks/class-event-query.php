@@ -14,11 +14,15 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
+use WP_Post;
 use WP_Query;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Class responsible for managing the "Event Query" block,
@@ -149,6 +153,37 @@ final class Event_Query {
 			sprintf( 'rest_%s_collection_params', $post_type ),
 			array( $this, 'rest_collection_params' )
 		);
+		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 2 );
+	}
+
+	/**
+	 * Adds the date a row of a list of each date stands for, so the editor's Event Query can show it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @param WP_Post          $post     The event, with its row's date when the list has one per date.
+	 *
+	 * @return WP_REST_Response The response, with `gatherpress_occurrence` for a dated row.
+	 */
+	public function rest_prepare_occurrence( WP_REST_Response $response, WP_Post $post ): WP_REST_Response {
+		$occurrence = Current_Occurrence::from_post( $post );
+
+		if ( null === $occurrence ) {
+			return $response;
+		}
+
+		$data                           = (array) $response->get_data();
+		$data['gatherpress_occurrence'] = array(
+			'recurrence_id' => $occurrence['recurrence_id'],
+			'start'         => $occurrence['datetime_start'],
+			'end'           => $occurrence['datetime_end'],
+			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
+			'timezone'      => $occurrence['timezone'],
+		);
+		$response->set_data( $data );
+
+		return $response;
 	}
 
 	/**
@@ -493,6 +528,11 @@ final class Event_Query {
 			$query_args['include_unfinished'] = $block_query['include_unfinished'];
 		}
 
+		// Each date where the list shows them, unless the block shows each repeating event once.
+		if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
+			$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+		}
+
 		// The date range filters on the event date, which this method only
 		// handles for event-supporting loops.
 		$date_query = $this->get_date_query( $block_query );
@@ -579,6 +619,7 @@ final class Event_Query {
 	 * Filters WP_Query arguments when querying posts via the REST API.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Passes `gatherpress_occurrences` through.
 	 *
 	 * @param array<string, mixed> $args    Array of arguments for WP_Query.
 	 * @param WP_REST_Request      $request The REST API request object.
@@ -615,6 +656,12 @@ final class Event_Query {
 		$include_unfinished = $request->get_param( 'include_unfinished' );
 		if ( null !== $include_unfinished ) {
 			$custom_args['include_unfinished'] = $include_unfinished;
+		}
+
+		// The editor preview lists each date only when the block asks, as the front end does.
+		$occurrences = $request->get_param( Query::OCCURRENCES_PARAM );
+		if ( null !== $occurrences ) {
+			$custom_args[ Query::OCCURRENCES_PARAM ] = (bool) $occurrences;
 		}
 
 		$custom_args['orderby'] = $request->get_param( 'orderby' );
@@ -669,6 +716,7 @@ final class Event_Query {
 	 * Override the allowed items.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Adds `gatherpress_occurrences`.
 	 *
 	 * @see https://developer.wordpress.org/reference/classes/wp_rest_posts_controller/get_collection_params/
 	 *
@@ -691,6 +739,12 @@ final class Event_Query {
 
 		$query_params['include_unfinished'] = array(
 			'description' => __( 'Whether to include events that have started but not finished', 'gatherpress' ),
+			'type'        => 'integer',
+			'enum'        => array( 0, 1 ),
+		);
+
+		$query_params[ Query::OCCURRENCES_PARAM ] = array(
+			'description' => __( 'Whether to list a repeating event once per date', 'gatherpress' ),
 			'type'        => 'integer',
 			'enum'        => array( 0, 1 ),
 		);
@@ -785,6 +839,11 @@ final class Event_Query {
 			// Pass through include_unfinished setting.
 			if ( isset( $block_query['include_unfinished'] ) ) {
 				$query_args['include_unfinished'] = $block_query['include_unfinished'];
+			}
+
+			// Each date where the list shows them, unless the block shows each repeating event once.
+			if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
+				$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
 			}
 
 			// Pass through GatherPress-specific ordering.

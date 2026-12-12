@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Calendar\External;
 use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -2562,5 +2563,71 @@ class Test_Setup extends Base {
 			unregister_taxonomy( '_gp_test_production' );
 			unregister_post_type( 'gp_test_production' );
 		}
+	}
+
+	/**
+	 * A published weekly series that started two weeks ago, with the date index ready.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function running_series(): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => 'gatherpress_event',
+				'post_status' => 'draft',
+			)
+		);
+		$start   = new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A series that started already is in the feed with its next date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ical_list
+	 *
+	 * @return void
+	 */
+	public function test_get_ical_list_gives_a_series_its_next_date(): void {
+		$post_id = $this->running_series();
+		$utc     = new \DateTimeZone( 'UTC' );
+		$next    = ( new Event( $post_id ) )->occurrences()->primary()->start->setTimezone( $utc );
+		$first   = new \DateTimeImmutable( 'today -14 days 19:00', new \DateTimeZone( 'America/New_York' ) );
+
+		$this->go_to( home_url( '/' ) );
+
+		$list = Setup::get_instance()->get_ical_list();
+
+		$this->assertStringContainsString( 'DTSTART:' . $next->format( 'Ymd\\THis\\Z' ), $list );
+		$this->assertStringNotContainsString(
+			'DTSTART:' . $first->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
+			$list,
+			'Not its first date.'
+		);
 	}
 }
