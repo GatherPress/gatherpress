@@ -63,16 +63,19 @@ abstract class Post_Type extends Base {
 	 * Remove the current site's posts of this type.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Takes another post type, for one that only exists alongside this one.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
+	 * @param string|null $post_type The post type to remove, or null for this task's.
+	 *
 	 * @return void
 	 */
-	protected function remove_posts(): void {
+	protected function remove_posts( ?string $post_type = null ): void {
 		global $wpdb;
 
-		$post_type = $this->post_type();
-		$counts    = $this->count_published_relationships( $post_type );
+		$post_type ??= $this->post_type();
+		$counts      = $this->count_published_relationships( $post_type );
 
 		// Comment meta for every comment on a post that is about to go.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.

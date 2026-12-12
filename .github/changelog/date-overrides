@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Store per-date overrides for repeating events, so one date can have its own title, content, venue and meta while inheriting the rest from the series.
