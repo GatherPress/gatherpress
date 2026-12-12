@@ -385,7 +385,8 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
 - **Read request input through `Utility::get_http_input()`**, not `$_GET`, `$_POST` or `$_COOKIE`. It wraps `filter_input()`, sanitizes the value (`sanitize_text_field()` unless you pass a sanitizer), and returns `''` for a missing or non-string value. Tests fake input through the `gatherpress_pre_get_http_input` filter, using `set_url_params()` / `set_post_params()` in the test `Base`, rather than writing to superglobals. For a value that can arrive by GET or POST, which is what `$_REQUEST` covered, use `Utility::get_request_input()`: it reads POST first, then GET.
     - ✅ Good: `$tab = Utility::get_http_input( INPUT_GET, 'tab', 'sanitize_key' );`
     - ❌ Bad: `$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';`
-    - Read the superglobal directly only where the helper cannot work, and say why in a short comment: `$_SERVER` (`INPUT_SERVER` is unreliable under FastCGI, and `filter_input()` misses runtime changes), array values such as bulk-action IDs, and loops over every key.
+    - For `$_SERVER`, use `Utility::get_server_input()`, such as `Utility::get_server_input( 'REQUEST_METHOD' )`. It reads the superglobal, because `INPUT_SERVER` is unreliable under FastCGI and `filter_input()` misses runtime changes, so tests can set `$_SERVER` directly.
+    - Read the superglobal directly only where neither helper can work, and say why in a short comment: array values such as bulk-action IDs, and loops over every key.
 - **Method organization**: Place related methods in logically grouped classes (e.g., form-related methods in `Rsvp_Form`)
 - **Singleton pattern**: Many GatherPress classes use the Singleton trait - check if a class has `use Singleton;`
     - **Singleton classes** (Blocks, Settings, Setup classes): Use `ClassName::get_instance()`

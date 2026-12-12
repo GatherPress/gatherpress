@@ -4,7 +4,7 @@
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 return array (
-  'version' => '0.37.1',
+  'version' => '0.37.2',
   'leads' => 
   array (
     0 => 
@@ -91,7 +91,7 @@ return array (
     4 => 
     array (
       'id' => 23409562,
-      'name' => 'matthewneilcowan',
+      'name' => 'Matthew Cowan',
       'link' => 'https://profiles.wordpress.org/matthewneilcowan/',
       'slug' => 'matthewneilcowan',
       'avatar_urls' => 

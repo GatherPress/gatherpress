@@ -2857,14 +2857,9 @@ class Test_Rsvp_Form extends Base {
 	 * @return void
 	 */
 	public function test_process_form_field_attributes_skips_non_numeric_limit(): void {
-		// Create an event without setting max guest limit meta.
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type'   => Event::POST_TYPE,
-				'post_status' => 'publish',
-			)
-		);
-		// Explicitly do not set gatherpress_guest_limit meta.
+		// A post whose type has no registered guest limit, so the meta reads as unset. An event's reads as the
+		// site's default limit.
+		$post_id = $this->factory->post->create( array( 'post_status' => 'publish' ) );
 
 		// Mock block content with guest count input field.
 		$block_content = '<div class="wp-block-gatherpress-form-field">

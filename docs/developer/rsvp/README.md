@@ -386,6 +386,24 @@ per-event `gatherpress_enable_open_rsvp` post meta (unset means enabled).
 `Rsvp::allows_open_rsvp()` resolves both; when it returns false the RSVP Form
 block renders nothing and form or REST submissions are rejected with a 403.
 
+Since 0.37.2 both ways of sending the form (the `rsvp-form` REST endpoint and the
+post to `wp-comments-post.php`) give the same answer for every submission. A
+submission from an address that already has an RSVP for the event
+saves nothing new and gets the same status, message and redirect as a first
+one. When the RSVP has no working link, because its link has expired or was
+never issued, the address gets the confirmation email again, with a new
+24-hour link. While a link still works, nothing is sent, and the link and any
+session opened with it keep working. No email goes out for an RSVP made with
+a site account, or for one that is neither pending nor approved. The REST
+success body is `success`, `message` and `responses`; it no longer carries
+`comment_id`. Both ways have the comment form's 15-second limit
+(`comment_flood_filter`), counted per IP across every submission, repeats and
+logged-in users included, so the wait tells nothing about an address. A
+submission that comes too soon gets a 429. Moderators are not limited. Only a
+logged-in user's own email address links the RSVP to their account; any other
+address keeps the typed name and no account, even when a site account has that
+address.
+
 ## Custom fields and the form schema
 
 An RSVP Form can carry fields beyond name and email: dietary needs, a t-shirt size, an accessibility request. Those are defined with Form Field blocks inside the form, and what a submission is validated against is not the blocks themselves but a **schema stored in post meta**.

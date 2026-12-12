@@ -60,12 +60,14 @@ final class Setup {
 	 * Register the taxonomy that holds RSVP flags.
 	 *
 	 * @since 0.36.0
+	 * @since 0.37.2 Leaves the taxonomy out of the REST API.
 	 *
 	 * @return void
 	 */
 	public function register_taxonomy(): void {
 		// No register_taxonomy_for_object_type() here (#1639): core requires a
-		// post type object and returns false for 'comment'.
+		// post type object and returns false for 'comment'. Not in REST: flags
+		// are read in PHP and changed through the check-in route.
 		register_taxonomy(
 			Base::TAXONOMY,
 			'comment',
@@ -78,7 +80,7 @@ final class Setup {
 				'query_var'          => true,
 				'publicly_queryable' => false,
 				'rewrite'            => false,
-				'show_in_rest'       => true,
+				'show_in_rest'       => false,
 			)
 		);
 	}

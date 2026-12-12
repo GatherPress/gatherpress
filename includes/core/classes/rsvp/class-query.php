@@ -18,6 +18,9 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
 use WP_Comment;
 use WP_Comment_Query;
+use WP_Error;
+use WP_REST_Comments_Controller;
+use WP_REST_Request;
 use WP_REST_Response;
 use WP_Tax_Query;
 
@@ -53,6 +56,7 @@ final class Query {
 	 * This method adds hooks for different purposes as needed.
 	 *
 	 * @since 0.34.0
+	 * @since 0.37.2 Answers the comment route for an RSVP as for a missing comment.
 	 *
 	 * @return void
 	 */
@@ -62,6 +66,7 @@ final class Query {
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key_by_tax_query' ) );
 		add_filter( 'get_comment', array( $this, 'prepare_rsvp_comment' ) );
 		add_filter( 'rest_prepare_comment', array( $this, 'mask_anonymous_rsvp_rest_author' ), 10, 2 );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'hide_rsvp_from_comment_route' ), 10, 3 );
 	}
 
 	/**
@@ -338,5 +343,62 @@ final class Query {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Answer the core comment route for an RSVP as for a comment that does not exist.
+	 *
+	 * The comment lists already leave RSVPs out (see
+	 * `exclude_rsvp_from_comment_query()`), but the single-comment route only
+	 * checks that the event can be read. Whoever does not manage RSVPs, cannot
+	 * edit the comment and did not write the RSVP gets the same 404 core gives
+	 * for an unknown ID, on read, update and delete alike, so the route reads
+	 * the same for an RSVP as for an ID with no comment.
+	 *
+	 * This runs before the controller's own checks rather than on
+	 * `rest_prepare_comment`, so the answer is core's 404 and not a response
+	 * built from the comment, and every way into the route goes through it:
+	 * a direct request, an embedded link and a batch request.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param mixed                $response Result to send to the client; null unless an earlier step set it.
+	 * @param array<string, mixed> $handler  Route handler used for the request.
+	 * @param WP_REST_Request      $request  Request used to generate the response.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return mixed The result unchanged, or the error core returns for an unknown comment ID.
+	 */
+	public function hide_rsvp_from_comment_route( $response, array $handler, WP_REST_Request $request ) {
+		$callback = $handler['callback'] ?? null;
+
+		// Only the comment item handlers, and only when no earlier step has already answered.
+		if (
+			is_wp_error( $response )
+			|| ! is_array( $callback )
+			|| ! ( $callback[0] ?? null ) instanceof WP_REST_Comments_Controller
+			|| ! in_array( $callback[1] ?? '', array( 'get_item', 'update_item', 'delete_item' ), true )
+		) {
+			return $response;
+		}
+
+		$comment = get_comment( (int) $request['id'] );
+		$user_id = get_current_user_id();
+
+		if (
+			! $comment instanceof WP_Comment
+			|| ! Rsvp::is_comment_type( $comment )
+			|| current_user_can( Rsvp::CAPABILITY )
+			|| current_user_can( 'edit_comment', (int) $comment->comment_ID )
+			|| ( 0 !== $user_id && (int) $comment->user_id === $user_id )
+		) {
+			return $response;
+		}
+
+		return new WP_Error(
+			'rest_comment_invalid_id',
+			__( 'Invalid comment ID.', 'default' ),
+			array( 'status' => 404 )
+		);
 	}
 }

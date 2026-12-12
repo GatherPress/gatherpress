@@ -15,7 +15,9 @@ We release patches for security vulnerabilities only for the current version:
 
 **Please do not report security vulnerabilities through public GitHub issues.**
 
-If you discover a security vulnerability within GatherPress, please send an email to [plugin@gatherpress.org](mailto:plugin@gatherpress.org). All security vulnerabilities will be promptly addressed.
+If you discover a security vulnerability within GatherPress, please [report it privately on GitHub](https://github.com/GatherPress/gatherpress/security/advisories/new). Only you and the maintainers can see the report, and we work through the fix with you there.
+
+If you can't use GitHub, send an email to [plugin@gatherpress.org](mailto:plugin@gatherpress.org) instead. All security vulnerabilities will be promptly addressed.
 
 ### What to Include
 

@@ -202,7 +202,7 @@ export const getNonce = ( () => {
 		}
 
 		noncePromise = fetch( gatherPressState.eventApiUrl + '/nonce', {
-			method: 'GET',
+			method: 'POST',
 			credentials: 'same-origin',
 		} )
 			.then( ( response ) => response.json() )
