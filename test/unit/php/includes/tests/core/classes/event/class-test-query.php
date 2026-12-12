@@ -4782,6 +4782,10 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_one_row_list_shows_a_date_within_its_window(): void {
+		// A date window is read in the site's time. In UTC, a date on the evening before
+		// the month can already fall inside it, so the site shares the events' timezone.
+		update_option( 'timezone_string', 'America/New_York' );
+
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 		$shown   = static fn( WP_Query $query ): string => substr(
@@ -4927,6 +4931,10 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_one_row_list_of_every_event_shows_a_date_within_its_window(): void {
+		// A date window is read in the site's time. In UTC, a date on the evening before
+		// the month can already fall inside it, so the site shares the events' timezone.
+		update_option( 'timezone_string', 'America/New_York' );
+
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 		$list    = static fn( array $args ): WP_Query => new WP_Query(
