@@ -9,9 +9,11 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Email;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -181,6 +183,68 @@ class Test_Email extends Base {
 			$compose( 0 )['subject'],
 			'Without an event the subject falls back to a generic name.'
 		);
+	}
+
+	/**
+	 * A repeating event's confirmation shows the RSVP's date, and its link goes to that date's page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compose_confirmation_email
+	 * @covers ::confirmation_email
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date
+	 *
+	 * @return void
+	 */
+	public function test_confirmation_email_for_a_date(): void {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_title'  => 'Weekly meetup',
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$comment_id = (int) $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_type'         => Rsvp::COMMENT_TYPE,
+				'comment_author_email' => 'pat@example.test',
+				'comment_approved'     => 0,
+			)
+		);
+
+		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
+
+		$email = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'compose_confirmation_email',
+			array( array(), array( 'comment_id' => $comment_id ) )
+		);
+
+		$this->assertStringContainsString( 'January 12, 2099', $email['body'] );
+		$this->assertStringContainsString( '20990112T190000', $email['body'] );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date shown is put back.' );
 	}
 
 	/**

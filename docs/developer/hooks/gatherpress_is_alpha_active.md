@@ -23,7 +23,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-setup.php:526](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-setup.php#L526)
+- [includes/core/classes/class-setup.php:533](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-setup.php#L533)
 ```php
 apply_filters( 'gatherpress_is_alpha_active', defined( 'GATHERPRESS_ALPHA_VERSION' ) )
 ```

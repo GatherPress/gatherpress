@@ -25,7 +25,7 @@ add_filter(
 ## Parameters
 
 - *`array<string,`* `mixed>` $query_args  Arguments to be passed to WP_Query.
-- `$get_params` Other variable names: `array<string, mixed> $block_query The block's query attribute, or the`, `$attrs`, `$block_query`
+- `$get_params` Other variable names: `array<string, mixed> $block_query The block's query attribute, or the`, `$attrs`, `$block_query`, `$request_params`
 - *`bool`* `$inherited` Whether the Query Loop inherits the main query.
 - ``
 
@@ -41,7 +41,7 @@ apply_filters(
 		)
 ```
 
-- [includes/core/classes/blocks/class-event-query.php:217](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L217)
+- [includes/core/classes/blocks/class-event-query.php:253](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L253)
 ```php
 apply_filters(
 				'gatherpress_query_loop_vars',
@@ -51,7 +51,7 @@ apply_filters(
 			)
 ```
 
-- [includes/core/classes/blocks/class-event-query.php:352](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L352)
+- [includes/core/classes/blocks/class-event-query.php:473](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L473)
 ```php
 apply_filters(
 			'gatherpress_query_loop_vars',
@@ -61,17 +61,17 @@ apply_filters(
 		)
 ```
 
-- [includes/core/classes/blocks/class-event-query.php:546](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L546)
+- [includes/core/classes/blocks/class-event-query.php:693](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L693)
 ```php
 apply_filters(
 			'gatherpress_query_loop_vars',
 			$custom_args,
-			$request->get_params(),
+			$request_params,
 			false,
 		)
 ```
 
-- [includes/core/classes/blocks/class-calendar-query.php:491](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-query.php#L491)
+- [includes/core/classes/blocks/class-calendar-query.php:566](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-query.php#L566)
 ```php
 apply_filters( 'gatherpress_query_loop_vars', $query_args, $block_query, false )
 ```

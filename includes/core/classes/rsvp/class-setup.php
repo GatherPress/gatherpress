@@ -14,6 +14,8 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
@@ -28,6 +30,7 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Block_Type_Registry;
 use WP_Comment;
+use WP_Post;
 
 /**
  * Handles setup tasks related to RSVP functionality.
@@ -47,6 +50,14 @@ final class Setup {
 	 * Enforces a single instance of this class.
 	 */
 	use Singleton;
+
+	/**
+	 * The field the button on a magic link's page sends to confirm the RSVP.
+	 *
+	 * @since 0.37.2
+	 * @var string
+	 */
+	public const CONFIRM_FIELD = 'gatherpress_rsvp_confirm';
 
 	/**
 	 * The RSVP list table instance.
@@ -79,6 +90,7 @@ final class Setup {
 	 * Setup. Each subclass is a singleton, so repeat calls are safe.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Instantiates Occurrence_Link.
 	 *
 	 * @return void
 	 */
@@ -90,6 +102,7 @@ final class Setup {
 		Flag_Setup::get_instance();
 		Flag_Rest_Api::get_instance();
 		Form::get_instance();
+		Occurrence_Link::get_instance();
 		Query::get_instance();
 		Provider_Registry::get_instance();
 	}
@@ -144,12 +157,15 @@ final class Setup {
 	 * specifically for comments.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves both taxonomies out of the REST API.
 	 *
 	 * @return void
 	 */
 	public function register_taxonomy(): void {
 		// No register_taxonomy_for_object_type() here (#1639): core requires a
-		// post type object and returns false for 'comment'.
+		// post type object and returns false for 'comment'. Neither taxonomy is
+		// in REST: GatherPress reads them in PHP only, and the RSVP routes
+		// report each response's status themselves.
 		register_taxonomy(
 			Status::TAXONOMY,
 			'comment',
@@ -162,7 +178,7 @@ final class Setup {
 				'query_var'          => true,
 				'publicly_queryable' => false,
 				'rewrite'            => false,
-				'show_in_rest'       => true,
+				'show_in_rest'       => false,
 			)
 		);
 
@@ -178,7 +194,7 @@ final class Setup {
 				'query_var'          => true,
 				'publicly_queryable' => false,
 				'rewrite'            => false,
-				'show_in_rest'       => true,
+				'show_in_rest'       => false,
 			)
 		);
 	}
@@ -301,9 +317,11 @@ final class Setup {
 	 * Keeps a newly approved RSVP within the event's capacity.
 	 *
 	 * Covers every way a pending RSVP gets approved: the email link, the
-	 * comments screen, and code or REST requests that approve comments.
+	 * comments screen, and code or REST requests that approve comments. For
+	 * a repeating event, the capacity is the RSVP's date's.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Checks the RSVP's own date of a repeating event.
 	 *
 	 * @param string     $new_status The new comment status.
 	 * @param string     $old_status The old comment status.
@@ -320,16 +338,26 @@ final class Setup {
 			return;
 		}
 
-		( new Rsvp( (int) $comment->comment_post_ID ) )->enforce_capacity( (int) $comment->comment_ID );
+		$comment_id = (int) $comment->comment_ID;
+		$post_id    = (int) $comment->comment_post_ID;
+		$link       = Occurrence_Link::get_instance();
+		$date       = $link->date_of( $comment_id );
+
+		// A date taken off the schedule has no capacity, and another date's mustn't decide.
+		if ( null === $date || $link->has_date( $post_id, $date ) ) {
+			( new Rsvp( $post_id, $date ) )->enforce_capacity( $comment_id );
+		}
 	}
 
 	/**
 	 * Process the waiting list for an event after it has been saved.
 	 *
 	 * Checks if the saved post is an event and not an autosave,
-	 * then processes any waiting list entries if applicable.
+	 * then processes any waiting list entries if applicable, on each date
+	 * with RSVPs that hasn't ended for a repeating event.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Processes each date of a repeating event.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -340,9 +368,25 @@ final class Setup {
 			return;
 		}
 
-		$rsvp = new Rsvp( $post_id );
+		$dates = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
 
-		$rsvp->check_waiting_list();
+		if ( ! $dates ) {
+			( new Rsvp( $post_id ) )->check_waiting_list();
+
+			return;
+		}
+
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+
+		foreach ( $dates as $date ) {
+			$occurrence = $occurrences->find( $date );
+
+			// A date that has ended, or that the schedule no longer has, keeps its waiting list.
+			if ( $occurrence && $occurrence->end > $now ) {
+				( new Rsvp( $post_id, $date ) )->check_waiting_list();
+			}
+		}
 	}
 
 	/**
@@ -569,6 +613,7 @@ final class Setup {
 				'post_id'     => $rsvp_table->get_filtered_post_id(),
 				'responses'   => $rsvp_table->get_filtered_responses(),
 				'check_in'    => Check_In_Controls::get_filtered(),
+				'date'        => $rsvp_table->get_filtered_recurrence_id(),
 			),
 			true
 		);
@@ -730,15 +775,22 @@ final class Setup {
 	/**
 	 * Turn a magic link into a browser session.
 	 *
-	 * A valid token in the URL approves its RSVP, moves into a session cookie
-	 * for that event, and comes off the URL with a redirect, so it isn't left
-	 * in the address bar or browser history.
+	 * A valid token in the URL moves into a session cookie for that event,
+	 * and comes off the URL with a redirect, so it isn't left in the address
+	 * bar or browser history.
+	 *
+	 * An RSVP still waiting for confirmation is confirmed only by the button
+	 * on the page the link opens. Mail scanners, link checkers and browser
+	 * prefetches open links in emails before anyone reads them, but none of
+	 * them presses a button, so only the person who got the email confirms.
 	 *
 	 * Any request carrying a session cookie also queues `nocache_headers()`
 	 * onto `send_headers`, since the page shows that person's RSVP (#1626).
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
+	 * @since TBD    Confirms a waiting RSVP only when the person presses the button the link opens,
+	 *               and does nothing for an RSVP marked as spam or trashed.
 	 *
 	 * @return void
 	 */
@@ -749,12 +801,21 @@ final class Setup {
 
 		$rsvp_token = Token::from_url_parameter();
 		$post       = $rsvp_token?->get_post();
+		$status     = (string) $rsvp_token?->get_comment()?->comment_approved;
 
-		if ( ! $rsvp_token || ! $post ) {
+		// A link does nothing for an RSVP a moderator marked as spam or trashed.
+		if ( ! $rsvp_token || ! $post || ! in_array( $status, array( '0', '1' ), true ) ) {
 			return;
 		}
 
-		$rsvp_token->approve_comment();
+		// An RSVP already confirmed only needs the session.
+		if ( '0' === $status ) {
+			if ( ! $this->is_confirm_request() ) {
+				$this->show_confirm_page( $post );
+			}
+
+			$rsvp_token->approve_comment();
+		}
 
 		// The cookie and redirect need headers, which the PHPUnit runner has
 		// always sent by now.
@@ -766,8 +827,59 @@ final class Setup {
 		// @codeCoverageIgnoreStart
 		nocache_headers();
 		setcookie( Token::get_cookie_name( $post->ID ), $rsvp_token->get_token_string(), Token::get_cookie_options() );
-		wp_safe_redirect( (string) get_permalink( $post ) );
+		// 303, so the browser does not send the confirmation again on reload.
+		wp_safe_redirect( (string) get_permalink( $post ), 303 );
 		exit;
 		// @codeCoverageIgnoreEnd
+	}
+
+	/**
+	 * Whether the request is the press of the confirm button.
+	 *
+	 * A POST with the button's field. Nothing that only opens, checks or
+	 * preloads a link sends one.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return bool True when the person pressed the confirm button.
+	 */
+	public function is_confirm_request(): bool {
+		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
+			&& '1' === Utility::get_http_input( INPUT_POST, self::CONFIRM_FIELD );
+	}
+
+	/**
+	 * Show the page with the button that confirms an RSVP, and stop.
+	 *
+	 * The form posts back to the link it was opened from, so the token, and
+	 * any date in the URL, come with it. `wp_die()` sends the page with
+	 * no-cache headers and `noindex`, whatever the request method.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event the RSVP is for.
+	 *
+	 * @return void
+	 */
+	private function show_confirm_page( WP_Post $post ): void {
+		$message = sprintf(
+			'<p>%1$s</p><form method="post"><input type="hidden" name="%2$s" value="1" />'
+				. '<p><button type="submit" class="button button-large">%3$s</button></p></form>',
+			esc_html(
+				sprintf(
+					/* translators: %s: Event title. */
+					__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
+					wp_strip_all_tags( get_the_title( $post ) )
+				)
+			),
+			esc_attr( self::CONFIRM_FIELD ),
+			esc_html__( 'Confirm RSVP', 'gatherpress' )
+		);
+
+		wp_die(
+			$message, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
+			esc_html__( 'Confirm your RSVP', 'gatherpress' ),
+			array( 'response' => 200 )
+		);
 	}
 }

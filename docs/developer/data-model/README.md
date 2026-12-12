@@ -25,7 +25,7 @@ Two are public. The rest are internal plumbing, hidden from the UI, and are pref
 | `_gatherpress_rsvp_provider` | RSVP comments | No | How the person was identified. One term per provider class |
 | `_gatherpress_rsvp_flag` | RSVP comments | No | Yes/no markers such as `checked-in` and `no-show` |
 
-The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a comment. [The RSVP docs](../rsvp/README.md) cover that in full.
+The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a comment. [The RSVP docs](../rsvp/README.md) cover that in full. None of the three is in the REST API: GatherPress reads them in PHP, and its own routes report each response's status.
 
 `_gatherpress_venue` is not venue-specific machinery. It is produced by the `gatherpress-shadow-source` support, which keeps one hidden term per published post of a given type, in lockstep with its slug and title. Any post type can declare it (productions, organizers, sponsors) and get the same event-tagging behavior. The leading underscore on a term slug (`_my-venue`) is what distinguishes a real shadow term from a sentinel like `online-event`.
 
@@ -40,6 +40,7 @@ The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a com
 | `gatherpress_datetime_start_gmt`, `gatherpress_datetime_end_gmt` | UTC equivalents |
 | `gatherpress_timezone`, `gatherpress_show_timezone` | The event's zone, and whether to print it |
 | `gatherpress_is_all_day` | All-day events skip the time entirely |
+| `gatherpress_rule` | Repeat rules, one meta row per rule. See [Repeat rules](#repeat-rules) |
 | `gatherpress_enable_rsvp` | Whether RSVPs are open |
 | `gatherpress_enable_anonymous_rsvp` | Whether a person may hide their name |
 | `gatherpress_enable_open_rsvp` | Whether logged-out visitors may RSVP by email |
@@ -96,7 +97,7 @@ Admin list tables also store per-user screen options under the usual `{$screen}_
 
 ## The events table
 
-GatherPress creates exactly one table, `{$wpdb->prefix}gatherpress_events`, in `Setup::create_tables()` via `dbDelta()`:
+GatherPress creates `{$wpdb->prefix}gatherpress_events` in `Setup::create_tables()` via `dbDelta()`, along with the [date index](#the-date-index):
 
 ```sql
 CREATE TABLE {$prefix}gatherpress_events (
@@ -124,6 +125,193 @@ The GMT columns are what queries sort and filter on. The local columns exist for
 
 On multisite the table is per-site: every site in the network gets its own.
 
+## The date index
+
+`{$wpdb->prefix}gatherpress_occurrence_index` holds one row per occurrence of every event: one row for an event without rules, and one per date for a repeating event. It exists so queries can join on an event's dates like any other row. `Event\Occurrence_Index` owns it.
+
+```sql
+CREATE TABLE {$prefix}gatherpress_occurrence_index (
+    post_id            bigint(20) unsigned NOT NULL default '0',
+    recurrence_id      varchar(15) NOT NULL default '',
+    datetime_start     datetime NOT NULL default '0000-00-00 00:00:00',
+    datetime_start_gmt datetime NOT NULL default '0000-00-00 00:00:00',
+    datetime_end       datetime NOT NULL default '0000-00-00 00:00:00',
+    datetime_end_gmt   datetime NOT NULL default '0000-00-00 00:00:00',
+    timezone           varchar(64) NOT NULL default '',
+    PRIMARY KEY  (post_id,recurrence_id,datetime_start_gmt),
+    KEY datetime_start_gmt (datetime_start_gmt),
+    KEY datetime_end_gmt (datetime_end_gmt)
+);
+```
+
+**It is a cache.** The rules and the saved dates are the source of truth, and any event's rows can be rebuilt from them. Nothing keys on a row: per-date pages and RSVPs find a date by its event and key through `Occurrences::find()`, so a date beyond the index still works.
+
+**It stays small.** Rows hold dates only, never post content. Past rows are kept, since they are history. Future rows reach only as far as the horizon, 12 months by default (filter `gatherpress_event_occurrence_index_horizon`), so an open-ended series never fills the table. The local columns are in each occurrence's own timezone, named in `timezone`.
+
+**It keeps itself current:**
+
+- Saving an event's dates rebuilds its rows, and every rule write saves the dates. A published event with rules rebuilds from today on, since its past can't change.
+- Rule meta written directly, such as by an import, rebuilds the event at the end of the request.
+- Deleting an event deletes its rows.
+- A deleted rule, including one removed from every event at once by `delete_post_meta_by_key()`, rebuilds its event at the end of the request.
+- A daily cron moves published repeating events' rows forward with the horizon, 50 events per run, adding only the dates after each event's last row.
+
+**Each site starts its own build on its first request** after updating, not on an admin visit: one statement copies every event in from `gatherpress_events`, then cron expands the events with rules 50 at a time, so no viewer waits for it. `Occurrence_Index::is_ready()` says whether a site's index is built, and queries use it only once it is. The index only caches what the rules and the events table say, so a failed write to it marks it unready and the next request builds it again from empty. The table is dropped when a site is deleted and on uninstall.
+
+Its state lives in four options: `gatherpress_occurrence_index_schema` (the schema version, set once a build is published), `gatherpress_occurrence_index_build` (the last event a running build has expanded), `gatherpress_occurrence_index_lock` (the build lock) and `gatherpress_occurrence_index_stale` (set when a write fails). Two cron actions do the work: `gatherpress_event_occurrence_index_build` runs each batch of a build, and `gatherpress_event_occurrence_index_extend` runs daily, and again for each following batch with the post ID it starts after.
+
+### Queries list each date
+
+Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per date: upcoming and past lists, the month and date filters, and the calendar. Pagination counts dates. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each date, and a query grouped by post, such as one filtering by several terms, is grouped by date too. Rows that start at the same moment are ordered by post and date key, in the list's direction.
+
+A query joins the events table when it lists upcoming or past events or filters by event dates. An event query without either, such as a Query Loop listing every event, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
+
+An Event Query block lists each date as any other list does, unless its **Show Repeating Events Once** option is on, which saves `gatherpress_occurrences` as `0` in the block's `query` attribute. A block without the setting leaves the query's default alone. The editor preview sends REST the value the page uses, so it lists what the page does.
+
+The calendar counts entries, each post or date, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and date and loads each post once. An event calendar that reads the date index lists its entries earliest first, so a view past the limit loses its last dates. Any other calendar, including an event calendar before the index is built, keeps its Query block's order.
+
+These stay one row per event:
+
+- Queries for IDs (`fields => ids`), since duplicate IDs carry no dates. Reminders, the iCal feed, abilities and `Event\Query::get_events_list()` query IDs.
+- The admin, REST and AJAX requests, feeds (every query while one is served), and an event's own page.
+- Queries for every event at once (`posts_per_page => -1` or `nopaging`), since a row per date of every series can run out of memory.
+- Any query that sets `gatherpress_occurrences` to false (or `0`). Setting it to true (or `1`) turns the index on where it would otherwise be off, including for a query of every event.
+
+A one-row-per-event list still reads its upcoming or past filter, its month filter and its date window from the index, since the events table holds only a series' first date: an event is upcoming while any of its dates is, and past once any of them is, so a running series appears in both, and it is in a month or window when any of its dates overlaps it. Upcoming orders by each event's next date and past by its latest, and each row carries that date as its `gatherpress_occurrence_*` properties, so the Event Date block shows the date the list is about rather than a series' first. A list of every event filtered by a month or date window shows each event's earliest date in it. Events that show the same date are ordered by ID, so pages don't repeat or skip one. The admin's Upcoming and Past counts match.
+
+Until a site's index is built, queries keep using `gatherpress_events`.
+
+**Each row knows its date.** A row selects its date as `gatherpress_occurrence_*` properties on the post. While the loop's global `$post` is that row, `Event::get_datetime()` and `Event::is_all_day()` return that date, so the Event Date and Add to Calendar blocks show it. A nested Query Loop block doesn't disturb that, since WordPress restores the global `$post` after each dynamic block renders. A nested loop run outside a block, such as in a PHP template, ends with `wp_reset_postdata()`, which puts back the main query's post rather than the outer loop's row. `$post` stays that post, but `Event::get_datetime()` for the outer loop's event still returns the row's date, which `Current_Occurrence` keeps for each running loop. `Event::get_saved_datetime()` always returns the saved dates, the series' first date. `Event\Current_Occurrence` reads the row and lets the calendar, which renders entries from plain posts, set an entry's date while it renders.
+
+## Occurrences
+
+An event post is a series, and an occurrence is one of its dates. Without repeat rules, an event is a series of one. `Event::occurrences()` returns the event's `Event\Occurrences`, which is where code asks for its dates:
+
+- `in_range( $from, $to )` returns the `Event\Occurrence` objects that overlap a range, in start order.
+- `find( $recurrence_id )` returns one occurrence by its key, or `null`.
+- `on_day( $day )` returns the first occurrence that starts on a date in the event's timezone, or `null`.
+- `primary()` returns the series' primary occurrence, the one it shows by default: the first that has not ended, preferring one that is not canceled, or the last when all have ended.
+- The static `Occurrences::recurrence_id( $start, $is_all_day )` builds a key: the local start as `Ymd\THis` (the RFC 5545 `RECURRENCE-ID` form), or the local date as `Ymd` for an all-day occurrence.
+
+Each occurrence carries its series post ID, its key, its start and end in the event's timezone, whether it lasts all day, and its status (an event status slug, so `is_canceled()` works per date). Today the one occurrence is read from the event's saved dates, in the event's own timezone rather than a viewer's preference, and takes the event's status. The `gatherpress_event_occurrences`, `gatherpress_event_occurrence_by_key` and `gatherpress_event_primary_occurrence` filters let repeat rules supply more dates without callers changing.
+
+### Repeat rules
+
+An event can have `gatherpress_rule` meta: one row per rule, read through `Event::rules()`. Once an event has at least one valid rule, its valid rules decide its dates and the event's saved datetimes are not read for occurrences. A rule with no `rrule` supplies just its one date. An event without valid rules is a series of one, as above.
+
+```php
+array(
+	'change_id'  => 'b9e2…',                 // the schedule change that created the rule
+	'starts_on'  => '2026-12-11',             // local date, always a date of the series
+	'ends_on'    => null,                     // local date, inclusive; null means open-ended
+	'rrule'      => 'FREQ=MONTHLY;BYDAY=2FR', // the date pattern only; null means only starts_on
+	'is_all_day' => false,
+	'times'      => array( '20:00' ),         // local times of day; empty when all day
+	'timezone'   => 'America/New_York',
+	'duration'   => 120,                      // minutes; whole days of 1440 when all day
+)
+```
+
+`rrule` supports a strict subset of RFC 5545, listed in `Rules::FREQUENCIES` and `Rules::WEEKDAYS`:
+
+- `FREQ`: `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`, with an optional `INTERVAL` up to 1000. A yearly rule from February 29 has dates only in leap years, so it skips 2100
+- `BYDAY`: for `WEEKLY`, one or more weekdays. For `MONTHLY`, one ordinal weekday, `1` to `4` or `-1` for the last, such as `2FR`
+- `BYMONTHDAY`: for `MONTHLY`, `1` to `31`. A month without that day is skipped
+- `WKST`: the weekday a week starts on, `MO` when left out. It changes a weekly rule's dates only when the `INTERVAL` is more than 1: `FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO` from Sunday, November 29, 2026 gives November 29 and December 7 with `WKST=MO`, and November 29 and 30 with `WKST=SU`. With `BYDAY=MO` alone, the first Monday is December 7 with `WKST=MO` and November 30 with `WKST=SU`
+
+A rule ends on `ends_on`, so `UNTIL` and `COUNT` are not accepted, and an occurrence lasts at most 366 days. A rule has at most 24 times of day, a limit the `gatherpress_event_rule_max_times` filter can change. A part the pattern leaves out comes from `starts_on`: a weekly rule repeats on its weekday, a monthly one on its day of the month. A row that isn't a valid rule, or whose pattern can never produce a date after `starts_on`, is left out. `Rule::rrule()` returns the pattern in one canonical form.
+
+Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one date never shifts the dates after it. A time in a spring-forward gap starts after the gap, and its key uses that shifted start. An all-day occurrence ends at 23:59:59 local on its last day.
+
+#### Writing rules
+
+Rules change only through three methods on `Event::rules()`, each returning `true` or a `WP_Error` that says why the change was refused:
+
+- `replace( $rows, $before_publish = false )` replaces every rule. It is for drafts and events that haven't started, and refuses a published or private event that is under way (`is_under_way()`): its saved start has passed, its rules' first date has started, or a rule starts before today. `$before_publish` is for a caller that decided before the same request published the event, such as a REST save that publishes it, so the new status doesn't count.
+- `change_from( $date, $rows, $seed = null )` changes the schedule from a local `Y-m-d` date on. Rules with dates from `$date` on end the day before it, a rule that starts on or after `$date` is removed, and the new rules must start on or after it. An event without rules keeps its saved date as a rule of that one date, and the change is refused if that date can't be a rule, such as one lasting longer than 366 days. `$seed`, from `seed_rows()` read before the request saved new dates, keeps that date as it was then. On a published or private event, `$date` must be after today in the event's timezone and in every rule's, so no date that has happened, or is happening today, changes. Changing a single date, such as cancelling tonight's, waits for the exceptions table.
+- `stop( $date, $seed = null )` ends every rule the day before `$date`. A change before the event's first date that adds no rules is refused, since it would leave the event without dates.
+
+Each write holds a lock on the event's rules and reads them from the database once it has it, so two writes at once run in turn. A write that can't get the lock returns `gatherpress_rules_busy`. `locked()` runs a caller's own check and write under the same lock, and `refusal_for( $rows, $date, $seed )` runs the write's final check without writing, so a caller can refuse before it saves anything else.
+
+Every write also refuses rules in different timezones whose dates overlap. A key is a local date and time, so two of their dates could share one, and a key is a date's link and its RSVPs' identity. A change into another timezone ends the old rules the day before the new ones start, so it is allowed, unless a skipped local hour moves the old rules' last showtime onto a key the new rules use.
+
+```php
+$result = $event->rules()->change_from(
+	'2027-03-01',
+	array(
+		array(
+			'starts_on' => '2027-03-04',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+			'times'     => array( '19:00' ),
+			'timezone'  => 'America/New_York',
+			'duration'  => 90,
+		),
+	)
+);
+```
+
+The new rows are validated, stored in canonical form, and share one new `change_id` with the rules the change ends, so a change records what it started and what it stopped. Rows that aren't valid rules, such as one written by a later version, are kept as they were, and a rule the change keeps keeps any keys this version doesn't know. An event has at most 100 rules, a limit the `gatherpress_event_rule_max_count` filter can change, and a write that would leave more is refused.
+
+After every write, the event's saved datetimes, timezone, all-day flag and the editor's `gatherpress_datetime` move to the series' first occurrence, so the next save of the event keeps them. Lists, calendars, the event page and the editor still read those, so they show a series by its first date, and treat it as past once that date has passed, until dates are expanded in `WP_Query`. Changing the date of an event that has rules but hasn't started moves its rules with it, from any client: a REST save that sends new `gatherpress_datetime` without `gatherpress_repeat` sends the saved pattern for it, so the rules start on the new date at its time and length. A pattern's day that came from the first date, such as a weekly pattern on its weekday or a monthly one on its day, moves to the new date's; a day picked apart from it stays. That holds for a pattern a save sends with new dates too: a weekly pattern on Monday sent with a start moved from a Monday to a Wednesday repeats on Wednesdays. Turning all day on or off is a date change too. A started series' first date is fixed, so its dates stay on it, and a schedule the field reports as not `showable`, or one whose rules have all ended, is left as it is.
+
+#### Through REST: `gatherpress_repeat`
+
+Every event post type has a `gatherpress_repeat` REST field, which the editor reads with the post and saves with its Save button.
+
+Reading it describes the schedule as one pattern:
+
+- `pattern`: the first rule with dates from tomorrow on, the first date an edit can change. When every rule is history, the last one.
+- `scheduled`: a second such rule, starting after the first ends, such as a change from next month.
+- `ended`: whether every rule is history.
+- `showable`: whether one pattern can show the schedule. It's false for more than two live rules, two that run at once, several times of day, or a rule in another timezone than the event.
+
+Each pattern has `starts_on`, `ends_on`, `frequency`, `interval`, `weekdays`, `month_day`, `ordinal_weekday`, `times`, `duration`, `is_all_day` and `timezone`. A password-protected event hides it like its dates.
+
+Writing it takes `{ "pattern": { … } | null, "from": "Y-m-d", "scheduled": null }`. A bare `null` is rejected; `{ "pattern": null }` stops the event repeating. A pattern has `frequency`, and optionally `interval`, `weekdays`, `month_day` or `ordinal_weekday`, `ends_on`, `times` and `duration`. The field's REST schema checks each key's type and range, so a value such as `"interval": 0` or a time of `25:00` is refused with `rest_invalid_param`. When a schedule is created or replaced, the rule always takes its time of day and length from the event's dates (`meta.gatherpress_datetime`, in the same request or saved), and `times` and `duration` are ignored, so send the dates to set them. `times` and `duration` only override the event's dates in a change to a started event. A value without a `pattern` key is refused.
+
+- An event that wasn't both published and started before the request gets its rules replaced, starting on its start date, so a first publish keeps the dates entered.
+- A published event that has started changes from `from`, tomorrow in its timezone by default. A new weekly or monthly pattern must name its days, and a yearly one keeps the series' anniversary. The new rule starts on its first matching date on or after `from`, so every other Thursday from a Saturday starts on the next Thursday.
+- A weekly rule's week start (`WKST`) comes from the event's existing weekly rule, so a schedule keeps its dates when the site's "Week Starts On" setting changes. A new weekly schedule takes that setting.
+- A pattern equal to the current rule changes nothing. Bringing its end date earlier ends it there, and extending or clearing the end continues its cycle, so every other week stays aligned.
+- A scheduled change is kept through an edit to the current pattern, whether `scheduled` is left out or sent back as read, on an event that has started or not. Only `null` removes it. While a change is scheduled, the current rule ends the day before the change date. A read reports the series' end as the pattern's `ends_on` instead, the scheduled change's end, when the current pattern has no date between its end and the change, so removing the change keeps the series going.
+- An event without the editor's `gatherpress_datetime`, such as one imported, uses its saved dates.
+- A date stays the same occurrence when a schedule change gives it a new date or time. After each change to a published series, dates both schedules have keep their IDs, and each date only the old schedule had carries over to the nearest date only the new schedule has that falls between the old schedule's dates on either side of it and that no other dropped date took. A dropped date without one keeps its RSVPs, so a schedule with fewer or more dates doesn't move RSVPs weeks away, and no date is carried onto one the old schedule had. A date is only taken as dropped if the new schedule no longer has it, even past the dates compared; the rest keep their RSVPs on the dropped date. The old ID becomes an alias of the new one in `gatherpress_date_aliases` post meta, kept one step from the current ID, and `gatherpress_event_dates_carried` fires with the mapping. RSVPs move with their occurrence. When the new schedule has fewer dates, the old ones past its end carry nowhere and become removed dates. `Event\Date_Aliases` does this on `gatherpress_event_rules_written`, which fires after every rules write.
+- Rules in different timezones whose dates overlap are refused, as described above. A schedule change ends one rule before the next starts, so it can still move a series to a new timezone.
+- A schedule change and what follows its dates, the aliases and the RSVPs' date links, are one write: they run in a savepoint, inside a transaction of their own unless the request already has one (`Event\Schedule_Transaction`), and if anything can't follow, through the `gatherpress_event_rules_written` and `gatherpress_event_dates_carried` filters returning `false` or a `WP_Error`, all of it is undone and the save fails with `gatherpress_rules_not_carried`. A transaction that can't begin, or whose end can't be confirmed, fails the save with `gatherpress_rules_not_saved`.
+- An RSVP to a date of a repeating event takes the rules lock before the RSVP lock, as everything that takes both does, and saves to its date as a schedule change left it, so a change can't move the date between the RSVP's check and its save.
+- Two saves at once write in turn, holding a lock on the event's rules. A save whose plan was made before another save changed the rules fails with `gatherpress_repeat_changed` (409) rather than undoing that save, so the author reloads and tries again. On SQLite, such as WordPress Playground, the database has no named locks, so rule writes run without one, as RSVP status changes do.
+- A save that changes no rules keeps the saved dates on the series' first date, and whether a series has started is read from its rules as well as its saved dates.
+- Once a published series' first date has started, its saved dates always stay on that date. A request that sends new dates (`meta.gatherpress_datetime`) can't move them, so change the schedule instead.
+- Publishing a draft whose saved start has passed replaces its rules as a draft would, since the decision is made before the save publishes it.
+
+The save is checked on `rest_pre_insert_{post_type}`, before anything is saved, so a schedule that can't be written fails the request with `gatherpress_invalid_repeat` and leaves the post as it was. That includes a change or replacement that would leave more rules than `gatherpress_event_rule_max_count` allows, and any save to a schedule the field reports as not `showable`, since a save could only drop the rules it can't show. `{ "pattern": null }` needs no dates, so it stops repeating even when the event has none. A write that fails after that check, such as `gatherpress_rules_busy` while another save holds the rules or `gatherpress_repeat_changed`, comes after WordPress has saved the post, so the request's other changes are already saved. A client should reload the event before retrying. Such an error is a 409 when reloading can resolve it (a busy lock, past dates, or `gatherpress_repeat_changed`), a 500 when the write failed, and a 400 otherwise. Autosaves don't carry the field, and rules aren't revisioned, so a preview or a restored revision doesn't change the schedule.
+
+Direct writes of `gatherpress_rule` through `add_post_meta()`, `update_post_meta()` and `delete_post_meta()` are refused. Writes to a revision, `delete_post_meta_by_key()`, and imports that set `WP_IMPORTING`, such as the WordPress Importer, are let through, and the `gatherpress_event_rule_meta_write_allowed` filter can allow others. The meta is read-only through REST. So a copy made by a duplicate-post plugin, which writes meta with `add_post_meta()`, gets no rules: it's a single event on the original's first date.
+
+### A page for each date
+
+Each date of a repeating event has a URL: the event's link plus the date's recurrence ID, `/event/<slug>/<Ymd\THis>/`, or `/event/<slug>/<Ymd>/` for an all-day date, the form events.wordpress.org already publishes. Without pretty permalinks it's a `gatherpress_occurrence` query arg. The page is the event's page showing that date: its post carries the date as a joined row does, so `Event\Current_Occurrence` reads it, and its canonical is the date's URL. A loop's own rows still show their dates, so a Query Loop of the same series on a date page shows each row's date. A bookmarked date a schedule change carried over redirects, with a 302, to the same occurrence's new page, and RSVP requests naming an old ID act on the occurrence it became. Lists and the calendar link each repeating row to its date's page, since `post_type_link` adds the current date's ID. An event without rules keeps its plain link. A date page whose date has ended is `noindex`, as Meetup does for past events, so search shows the dates still to come; the page still loads for links and bookmarks.
+
+- An ID the series has loads that date, an all-day `<Ymd>` one included.
+- An ID the series doesn't have, whose day still has a date, goes to that day's first date with a 302, without a notice. That covers a `<Ymd>` URL for a date with a time, and a full ID whose time moved on the same day. Not a 301, since browsers keep those and a time change can be undone.
+- Any other ID the series no longer has, within its dates, goes to the next date with a 302, or to the series page when no date follows. The `gatherpress_removed` arg makes the page say the bookmarked date is no longer on the schedule.
+- A malformed ID, or one outside the series' dates, is a 404.
+
+Nothing is stored for this, so the notice can't say when or why a date was removed. Recorded aliases, the per-date calendar endpoints, and listing a day's several showtimes are still to come.
+
+### Showing how an event repeats
+
+`Event\Repeat_Summary` describes a repeating event's rule as a sentence: `Repeat_Summary::for_event( $event )?->sentence()` gives one such as "Every 2 weeks on Monday and Friday, until March 1, 2027." It describes the rule of the date being shown, on a date's page or a list's row, and says nothing when no repeating rule makes that date, such as a one-off first date. Otherwise it describes the rule running today, otherwise the last one. Its strings match the editor's `summarize()` in `src/helpers/repeat.js`, so they share translations.
+
+- The Event Date block shows it under the date by default. Setting its `showRepeat` attribute to `false` hides it. In a calendar's day cells, where every cell would repeat it, it's hidden unless the block sets `showRepeat` to `true`; the entry's modal shows it.
+- The admin event list marks a repeating event "Repeating" after its title, shows the sentence under its date, and has a Repeating view beside Upcoming and Past. The view is the `gatherpress_repeating` query var, kept when the list is searched or filtered, and lists events with a repeating rule, including a series that has stopped repeating.
+
+## RSVP dates
+
+`{prefix}gatherpress_occurrence_comments` links an RSVP to the date of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first date. A new RSVP whose row can't be written is deleted and reported as not saved, rather than kept on the first date, and an RSVP form or request naming a date the event no longer has is refused, including any date for an event that has stopped repeating since the page loaded; the form's field is `gatherpress_recurrence_id`, so it can't share a custom field's name. A date asked for that the event doesn't have isn't swapped for another, and while the table isn't there every date's RSVPs are refused rather than kept on the first date. Each site creates the table on its first request, and waits an hour before trying again after a failed attempt. Schedule changes keep the rows on their dates while RSVPs are turned off. See [RSVPs per date of a repeating event](../rsvp/README.md#rsvps-per-date-of-a-repeating-event).
+
+A series can't stop repeating, as with `{ "pattern": null }`, while a date after its first has RSVPs: its rules are refused with `gatherpress_rules_dated_rsvps`, since every date's RSVPs would then count for the one date left. `Rsvp\Occurrence_Link` refuses it through the `gatherpress_event_rules_refusal` filter, which `Event\Rules` applies to every write.
+
 ## REST endpoints
 
 Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST_NAMESPACE`.
@@ -135,7 +323,7 @@ Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST
 | `/event/rsvp-status-html` | POST | Someone who can read that event's responses |
 | `/event/rsvp-responses` | GET | Someone who can read that event's responses |
 | `/event/email` | POST | Someone who can send that event's notifications |
-| `/event/nonce` | GET | Same-origin requests only |
+| `/event/nonce` | POST | Same-origin requests only |
 | `/venue/{id}/regenerate-map` | POST | Someone who can edit that venue |
 | `/geocode` | GET | `edit_posts` |
 | `/geocode/search` | GET | `edit_posts` |
@@ -146,8 +334,11 @@ A few notes for anyone calling these:
 - **`/event/rsvp` also takes a plain HTML form.** The RSVP block posts one when JavaScript is unavailable. It sends guests and anonymity as `gatherpress_rsvp_guests` and `gatherpress_rsvp_anonymous`, the block's own field names, and a `gatherpress_redirect` URL on the site. With that URL, the endpoint answers with a 303 back to it instead of JSON, adding `gatherpress_rsvp_error=<event ID>` when the RSVP was not saved, including when the nonce was stale.
 - **`/event/nonce` is same-origin only**, checked with `Utility::is_same_origin_request()`. It exists so cached front-end pages can fetch a fresh nonce; it is not a general-purpose token endpoint.
 - The event routes are registered from a single array in `Event\Rest_Api::get_event_routes()`. Adding one means adding an entry there, not another `register_rest_route()` call.
+- **Only someone who can edit the event or manage RSVPs gets full attendee records.** For everyone else, logged in or not, `/event/rsvp-responses`, `/event/rsvp-status-html` and `/event/rsvp` leave `comment_id`, `commentId`, `user_id`, `userId`, `timestamp`, `identifier` and `provider` out of each record (`Event\Rest_Api::roster_for_viewer()`), and keep what the attendee list shows and the counts. The editor's blocks, which read those fields, run for someone who can edit the event.
 
 GatherPress also extends core's own REST responses rather than replacing them: venue meta is exposed through `register_post_meta( ..., 'show_in_rest' => true )`, so the ordinary `/wp/v2/gatherpress_venue` endpoints already carry it.
+
+Core's comment routes treat RSVPs differently from other comments. The comment lists leave them out for everyone (`Rsvp\Query::exclude_rsvp_from_comment_query()`). `/wp/v2/comments/<id>` answers an RSVP with the same 404 it gives an unknown ID, on read, update and delete, unless the caller sent the RSVP, has `Rsvp::CAPABILITY` or can edit the comment (`Rsvp\Query::hide_rsvp_from_comment_route()`).
 
 ## See also
 

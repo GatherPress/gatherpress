@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Online_Event;
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 
 if ( ! isset( $attributes ) || ! is_array( $attributes ) ) {
 	return;
@@ -29,7 +30,7 @@ $gatherpress_current_post_id = ! empty( $block->context['postId'] )
 $gatherpress_is_event = post_type_supports( (string) get_post_type( $gatherpress_current_post_id ), Event::SUPPORT );
 
 // Get the link text from block attributes, default to "Online event".
-$gatherpress_link_text = $attributes['linkText'] ?? '';
+$gatherpress_link_text = Online_Event::get_instance()->limit_link_text( (string) ( $attributes['linkText'] ?? '' ) );
 if ( empty( $gatherpress_link_text ) ) {
 	$gatherpress_link_text = __( 'Online event', 'gatherpress' );
 }
@@ -55,10 +56,11 @@ $gatherpress_link_html = $gatherpress_has_link
 	? Online_Event::get_instance()->remove_tooltips( $gatherpress_link_text )
 	: $gatherpress_link_text;
 
+// With the date of a repeating event, since the link shows to that date's attendees.
 $gatherpress_context_json = wp_json_encode(
-	array(
-		'postId'   => $gatherpress_current_post_id,
-		'linkText' => wp_kses_post( $gatherpress_link_text ),
+	array_merge(
+		Occurrence_Link::get_instance()->context( $gatherpress_current_post_id ),
+		array( 'linkText' => wp_kses_post( $gatherpress_link_text ) )
 	),
 	JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 );

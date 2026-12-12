@@ -32,6 +32,7 @@ use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use stdClass;
 use WP_Post;
+use WP_REST_Meta_Fields;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -62,6 +63,7 @@ final class Meta {
 		'gatherpress_datetime_end',
 		'gatherpress_datetime_end_gmt',
 		'gatherpress_timezone',
+		Rules::META_KEY,
 		'geo_latitude',
 		'geo_longitude',
 		'geo_address',
@@ -92,6 +94,9 @@ final class Meta {
 		add_action( 'registered_post_type', array( $this, 'register' ) );
 		add_action( 'template_redirect', array( Geo_Sync::get_instance(), 'maybe_refresh_on_view' ) );
 		add_action( 'wp_after_insert_post', array( Geo_Sync::get_instance(), 'on_event_saved' ), 10, 2 );
+		add_filter( 'add_post_metadata', array( Rules::class, 'guard_write' ), 10, 3 );
+		add_filter( 'update_post_metadata', array( Rules::class, 'guard_write' ), 10, 3 );
+		add_filter( 'delete_post_metadata', array( Rules::class, 'guard_delete' ), 10, 5 );
 	}
 
 	/**
@@ -206,6 +211,36 @@ final class Meta {
 				'single'            => true,
 				'type'              => 'string',
 				'default'           => '',
+			),
+		);
+
+		// One row per repeat rule. Read-only until rules have a write API that
+		// keeps a schedule's past intact.
+		$event_date_meta[ Rules::META_KEY ] = array(
+			'auth_callback' => '__return_false',
+			'single'        => false,
+			'type'          => 'object',
+			'show_in_rest'  => array(
+				'prepare_callback' => array( $this, 'prepare_rule' ),
+				'schema'           => array(
+					'type'                 => 'object',
+					// WordPress defaults meta objects to no extra keys, which would turn
+					// a row with a key added later, such as a venue, into null.
+					'additionalProperties' => true,
+					'properties'           => array(
+						'change_id'  => array( 'type' => 'string' ),
+						'starts_on'  => array( 'type' => 'string' ),
+						'ends_on'    => array( 'type' => array( 'string', 'null' ) ),
+						'rrule'      => array( 'type' => array( 'string', 'null' ) ),
+						'is_all_day' => array( 'type' => 'boolean' ),
+						'times'      => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'string' ),
+						),
+						'timezone'   => array( 'type' => 'string' ),
+						'duration'   => array( 'type' => 'integer' ),
+					),
+				),
 			),
 		);
 
@@ -359,6 +394,7 @@ final class Meta {
 				'gatherpress_datetime_end',
 				'gatherpress_datetime_end_gmt',
 				'gatherpress_timezone',
+				Rules::META_KEY,
 			),
 			Geo_Sync::FIELDS
 		);
@@ -412,10 +448,34 @@ final class Meta {
 
 		foreach ( $keys as $key ) {
 			if ( array_key_exists( $key, $response->data['meta'] ?? array() ) ) {
-				$response->data['meta'][ $key ] = '';
+				// The rule key holds a list of rows, so it hides as an empty list.
+				$response->data['meta'][ $key ] = Rules::META_KEY === $key ? array() : '';
 			}
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Prepares one rule row for a REST response.
+	 *
+	 * A row that reads as a rule is shown in canonical form, so a stored value
+	 * the rule accepts, such as a numeric change ID, doesn't fail the schema.
+	 * Keys the schema doesn't list are kept.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $value   The stored row.
+	 * @param WP_REST_Request      $request The request.
+	 * @param array<string, mixed> $args    The meta key's REST arguments.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return mixed The row, or null if it doesn't fit the schema.
+	 */
+	public function prepare_rule( mixed $value, WP_REST_Request $request, array $args ): mixed {
+		$rule  = Rule::from_meta( $value );
+		$value = $rule ? array_merge( (array) $value, $rule->to_meta() ) : $value;
+
+		return WP_REST_Meta_Fields::prepare_value( $value, $request, $args );
 	}
 }

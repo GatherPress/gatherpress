@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
@@ -214,6 +215,7 @@ class Test_Storage extends Base {
 	 * All() hydrates every RSVP comment on the event.
 	 *
 	 * @covers ::all
+	 * @covers ::get_many
 	 *
 	 * @return void
 	 */
@@ -227,6 +229,152 @@ class Test_Storage extends Base {
 
 		$this->assertCount( 2, $states );
 		$this->assertContainsOnlyInstancesOf( State::class, $states );
+	}
+
+	/**
+	 * Get_many passes comment query args through, so callers can narrow the result.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 *
+	 * @return void
+	 */
+	public function test_get_many_applies_query_args(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$user_id = $this->factory->user->create();
+
+		$storage->save( $this->user_intent( $user_id, Status::ATTENDING ), null );
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::WAITING_LIST ), null );
+
+		$this->assertCount( 2, $storage->get_many( array( 'number' => 2 ) ), 'Args like number narrow the result.' );
+
+		$by_user = $storage->get_many( array( 'user_id' => $user_id ) );
+
+		$this->assertCount( 1, $by_user );
+		$this->assertSame( $user_id, (int) $by_user[0]->comment->user_id );
+	}
+
+	/**
+	 * The event and the approved status always apply, so caller args can't
+	 * read RSVPs outside this storage's scope.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 *
+	 * @return void
+	 */
+	public function test_get_many_scope_cannot_be_overridden(): void {
+		list( $event_id, $storage ) = $this->make_storage();
+		list( $other_id, $other )   = $this->make_storage();
+
+		$other->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		$held_user = $this->factory->user->create();
+		$pending   = $storage->save( $this->user_intent( $held_user, Status::ATTENDING ), null );
+		wp_set_comment_status( (int) $pending->comment->comment_ID, 'hold' );
+
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		$states = $storage->get_many(
+			array(
+				'post_id'            => $other_id,
+				'status'             => 'all',
+				'include_unapproved' => array( $held_user ),
+			)
+		);
+
+		$this->assertCount( 1, $states, 'Only the approved RSVP of this event is returned.' );
+		$this->assertSame( $event_id, (int) $states[0]->comment->comment_post_ID );
+	}
+
+	/**
+	 * Get_many returns nothing for a date the event doesn't have.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 * @covers ::has_date
+	 *
+	 * @return void
+	 */
+	public function test_get_many_without_a_date(): void {
+		list( $event_id, $storage ) = $this->make_storage();
+
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		$dateless = new Storage( $event_id, '20990112T190000' );
+
+		$this->assertFalse( $dateless->has_date() );
+		$this->assertSame( array(), $dateless->get_many() );
+	}
+
+	/**
+	 * Get_many returns states even when asked for a count or ids.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 *
+	 * @return void
+	 */
+	public function test_get_many_ignores_count_and_fields(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		foreach ( array( array( 'count' => true ), array( 'fields' => 'ids' ) ) as $args ) {
+			$states = $storage->get_many( $args );
+
+			$this->assertCount( 1, $states );
+			$this->assertContainsOnlyInstancesOf( State::class, $states );
+		}
+	}
+
+	/**
+	 * A date's storage reads only its date, whatever date the args ask for.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 *
+	 * @return void
+	 */
+	public function test_get_many_date_cannot_be_overridden(): void {
+		$event_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $event_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$first  = new Storage( $event_id, '20990105T190000' );
+		$second = new Storage( $event_id, '20990112T190000' );
+		$user   = $this->factory->user->create();
+
+		$first->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+		$second->save( $this->user_intent( $user, Status::ATTENDING ), null );
+
+		$states = $second->get_many( array( Occurrence_Link::QUERY_VAR => '20990105T190000' ) );
+
+		$this->assertCount( 1, $states, 'Only the second date is read.' );
+		$this->assertSame( $user, (int) $states[0]->comment->user_id );
 	}
 
 	/**

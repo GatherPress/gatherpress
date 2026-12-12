@@ -5,9 +5,11 @@ import { act, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 /**
- * A Leaflet stand-in that records the options each marker gets.
+ * A Leaflet stand-in that records the options each marker gets, and the
+ * content each marker's popup gets.
  */
 const mockMarker = jest.fn();
+const mockBindPopup = jest.fn();
 
 jest.mock( 'leaflet', () => {
 	const map = {
@@ -30,7 +32,7 @@ jest.mock( 'leaflet', () => {
 			tileLayer: jest.fn( () => layer ),
 			marker: ( latLng, options ) => {
 				mockMarker( latLng, options );
-				return { addTo: () => ( { bindPopup: jest.fn() } ) };
+				return { addTo: () => ( { bindPopup: mockBindPopup } ) };
 			},
 		},
 	};
@@ -110,5 +112,41 @@ describe( 'OpenStreetMap marker name', () => {
 		expect( mockMarker.mock.calls.at( -1 )[ 1 ].alt ).toBe(
 			'1600 Pennsylvania Avenue NW, Washington, DC 20500',
 		);
+	} );
+} );
+
+describe( 'OpenStreetMap popup', () => {
+	beforeEach( () => {
+		mockMarker.mockClear();
+		mockBindPopup.mockClear();
+	} );
+
+	it( 'shows the location as text', async () => {
+		const location = 'Smith & Sons <Unit 5>, 1 Main St';
+
+		await renderMap(
+			<OpenStreetMap
+				location={ location }
+				latitude="38.8976763"
+				longitude="-77.0365298"
+			/>,
+		);
+
+		expect( mockBindPopup ).toHaveBeenCalled();
+
+		const content = mockBindPopup.mock.calls.at( -1 )[ 0 ];
+
+		expect( content ).toBeInstanceOf( HTMLElement );
+		expect( content.textContent ).toBe( location );
+		expect( content.children ).toHaveLength( 0 );
+	} );
+
+	it( 'shows an empty popup when there is no location', async () => {
+		await renderMap(
+			<OpenStreetMap latitude="38.8976763" longitude="-77.0365298" />,
+		);
+
+		expect( mockBindPopup ).toHaveBeenCalled();
+		expect( mockBindPopup.mock.calls.at( -1 )[ 0 ].textContent ).toBe( '' );
 	} );
 } );

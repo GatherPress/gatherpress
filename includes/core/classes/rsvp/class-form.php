@@ -99,6 +99,14 @@ final class Form {
 	private bool $returned_submission_read = false;
 
 	/**
+	 * The RSVP a comment-form submission's address already has, or 0.
+	 *
+	 * @since 0.37.2
+	 * @var int
+	 */
+	private int $repeat_rsvp_id = 0;
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -121,17 +129,6 @@ final class Form {
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'initialize_rsvp_form_handling' ) );
 		add_filter( 'wp_headers', array( $this, 'prevent_caching_returned_submission' ) );
-	}
-
-	/**
-	 * Get the duplicate RSVP error message.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @return string The translated error message.
-	 */
-	private function get_duplicate_rsvp_message(): string {
-		return __( "You've already RSVP'd to this event.", 'gatherpress' );
 	}
 
 	/**
@@ -163,6 +160,8 @@ final class Form {
 	 * filters and actions to process them correctly as specialized comment objects.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event. No longer replaces core's duplicate comment
+	 *               message: a repeat RSVP never reaches core's duplicate check now.
 	 * @return void
 	 */
 	public function initialize_rsvp_form_handling(): void {
@@ -170,6 +169,9 @@ final class Form {
 		if ( ! $this->is_rsvp_form_submission() ) {
 			return;
 		}
+
+		// Comment handling starts after every post type is registered, unlike `init`.
+		add_action( 'pre_comment_on_post', array( Occurrence_Link::get_instance(), 'prepare_form_submission' ) );
 
 		add_filter( 'allow_empty_comment', '__return_true', PHP_INT_MAX );
 
@@ -180,14 +182,17 @@ final class Form {
 			array( $this, 'preprocess_rsvp_comment' )
 		);
 
+		// After core's own check at 10, which it adds when the comment is checked.
+		add_filter(
+			'wp_is_comment_flood',
+			array( $this, 'limit_by_ip' ),
+			11,
+			2
+		);
+
 		add_action(
 			'comment_post',
 			array( $this, 'handle_rsvp_comment_post' )
-		);
-
-		add_filter(
-			'comment_duplicate_message',
-			array( $this, 'get_duplicate_rsvp_message' )
 		);
 
 		add_filter(
@@ -201,10 +206,11 @@ final class Form {
 	/**
 	 * Process RSVP comment data during preprocessing.
 	 *
-	 * This method handles duplicate detection and prepares comment data
+	 * This method finds a repeat submission and prepares comment data
 	 * for WordPress's comment processing system.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    A repeat submission goes on to core's checks and gets the first submission's answer.
 	 *
 	 * @param array<string, mixed> $comment_data The comment data array.
 	 *
@@ -279,18 +285,6 @@ final class Form {
 			);
 		}
 
-		// Check for duplicate RSVP. The form is still on the page, so the
-		// submitter goes back to it rather than to an error page.
-		if ( $this->has_duplicate_rsvp( $post_id, $email ) ) {
-			$this->return_to_form( $post_id, array(), $this->get_duplicate_rsvp_message() );
-
-			wp_die(
-				esc_html( $this->get_duplicate_rsvp_message() ),
-				esc_html__( 'Duplicate RSVP', 'gatherpress' ),
-				409
-			);
-		}
-
 		// Validate custom fields before the comment is created. The `required`
 		// attribute in the markup is browser-side only, so anything submitting
 		// past the browser reaches this gate instead of storing an RSVP with
@@ -311,6 +305,17 @@ final class Form {
 				esc_html__( 'RSVP Incomplete', 'gatherpress' ),
 				400
 			);
+		}
+
+		// A repeat submission gets the same answer as a first one. Core's
+		// checks, the 15-second limit among them, still apply to it, so it
+		// is answered after them, at `pre_comment_approved`, and no second
+		// RSVP is saved.
+		$this->repeat_rsvp_id = $this->get_existing_rsvp_id( $post_id, $email );
+
+		if ( $this->repeat_rsvp_id ) {
+			add_filter( 'duplicate_comment_id', '__return_zero' );
+			add_filter( 'pre_comment_approved', array( $this, 'answer_repeat_submission' ), PHP_INT_MAX, 2 );
 		}
 
 		// Prepare comment data for WordPress processing.
@@ -344,6 +349,7 @@ final class Form {
 	 * after a successful RSVP comment creation.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event.
 	 *
 	 * @param int $comment_id The comment ID.
 	 *
@@ -377,6 +383,19 @@ final class Form {
 			}
 			// phpcs:enable WordPress.Security.NonceVerification.Missing
 
+			// An RSVP without its date would count toward the first date, so it isn't kept or confirmed.
+			if ( ! Occurrence_Link::get_instance()->link_to_shown_date( $comment_id ) ) {
+				wp_delete_comment( $comment_id, true );
+				wp_die(
+					esc_html__( 'Your RSVP could not be saved. Please try again.', 'gatherpress' ),
+					esc_html__( 'RSVP not saved', 'gatherpress' ),
+					array(
+						'response'  => 500,
+						'back_link' => true,
+					)
+				);
+			}
+
 			// Set RSVP status to attending.
 			wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY );
 
@@ -398,6 +417,7 @@ final class Form {
 	 * and preserve form anchors for better user experience.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Builds the URL with get_success_url().
 	 *
 	 * @param string     $location The original redirect location.
 	 * @param WP_Comment $comment  The comment object.
@@ -409,11 +429,26 @@ final class Form {
 			return $location;
 		}
 
+		$redirect_url = $this->get_success_url();
+
+		// Without the form's page, go to the event, as a repeat submission
+		// does. Core's comment link would name the new RSVP's ID.
+		return '' === $redirect_url ? (string) get_permalink( (int) $comment->comment_post_ID ) : $redirect_url;
+	}
+
+	/**
+	 * Gets the URL a successful comment-form submission goes to.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return string The page the form was on, marked as a success, or '' when that page is unknown.
+	 */
+	private function get_success_url(): string {
 		$form_id = Utility::get_http_input( INPUT_POST, 'gatherpress_rsvp_form_id' );
 		$referer = Utility::get_wp_referer();
 
 		if ( ! $referer ) {
-			return $location;
+			return '';
 		}
 
 		// A submission that succeeds after being sent back carries the earlier
@@ -430,6 +465,52 @@ final class Form {
 		}
 
 		return $redirect_url;
+	}
+
+	/**
+	 * Answers a repeat comment-form submission the way a first one is answered.
+	 *
+	 * Hooked to `pre_comment_approved` when the submitted address already has
+	 * an RSVP for the event and date. Core runs that filter after its own
+	 * checks, the 15-second limit among them, and before it saves the
+	 * comment. The address gets an email with a link to the RSVP it has, no
+	 * second RSVP is saved, and the submitter gets the cookies and redirect
+	 * that wp-comments-post.php gives a first submission.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $approved     The approval status from core's checks: 0, 1, another
+	 *                                           comment status, or a WP_Error.
+	 * @param array<string, mixed> $comment_data The submitted comment data.
+	 *
+	 * @return mixed The status unchanged, when there is no repeat or a check refused it.
+	 */
+	public function answer_repeat_submission( mixed $approved, array $comment_data ): mixed {
+		if ( ! $this->repeat_rsvp_id || is_wp_error( $approved ) ) {
+			return $approved;
+		}
+
+		$this->send_rsvp_link( $this->repeat_rsvp_id );
+
+		// The first submission's cookies are set from its own comment, which
+		// holds the typed name and address, as this one does. Core builds a
+		// WP_Comment from a plain object too, though the stubs ask for one.
+		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar -- PHPStan annotation.
+		// @phpstan-ignore-next-line
+		$comment = new WP_Comment( (object) wp_unslash( $comment_data ) );
+		$consent = '' !== Utility::get_http_input( INPUT_POST, 'wp-comment-cookies-consent' );
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's action.
+		do_action( 'set_comment_cookies', $comment, wp_get_current_user(), $consent );
+
+		$url = $this->get_success_url();
+
+		wp_safe_redirect( '' === $url ? (string) get_permalink( (int) $comment->comment_post_ID ) : $url );
+
+		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar -- PHPUnit annotation.
+		// @codeCoverageIgnoreStart
+		exit;
+		// @codeCoverageIgnoreEnd
 	}
 
 	/**
@@ -649,15 +730,17 @@ final class Form {
 	/**
 	 * Process an RSVP submission with the given data.
 	 *
-	 * Handles user authentication, duplicate detection, comment creation,
-	 * meta data processing, and confirmation email sending.
+	 * Handles user authentication, the 15-second limit, repeat submissions,
+	 * comment creation, meta data processing, and confirmation email sending.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Applies the comment form's 15-second limit, and answers a repeat submission as a first one.
 	 *
 	 * @param array<string, mixed> $data RSVP submission data containing post_id, author, email, and optional fields.
 	 *
 	 * @return array{success: bool, message: string, comment_id: int, error_code?: int, errors?: array<string, string>}
 	 *               Processing result. On a custom-field rejection, `errors` carries one message per failing field.
+	 *               `comment_id` is 0 when no RSVP was saved, a repeat submission included.
 	 */
 	public function process_rsvp( array $data ): array {
 		$post_id = intval( $data['post_id'] );
@@ -671,16 +754,6 @@ final class Form {
 				'message'    => __( 'Missing required fields.', 'gatherpress' ),
 				'comment_id' => 0,
 				'error_code' => 400,
-			);
-		}
-
-		// Check for duplicate RSVP.
-		if ( $this->has_duplicate_rsvp( $post_id, $email ) ) {
-			return array(
-				'success'    => false,
-				'message'    => $this->get_duplicate_rsvp_message(),
-				'comment_id' => 0,
-				'error_code' => 409,
 			);
 		}
 
@@ -712,6 +785,30 @@ final class Form {
 		// pre_comment_user_ip, pre_comment_user_agent, etc. for privacy.
 		$comment_data = wp_filter_comment( $comment_data );
 
+		// The comment form's 15-second limit. It comes before the repeat
+		// check, so a repeat submission and its email wait too.
+		if ( $this->is_flood( $comment_data ) ) {
+			return array(
+				'success'    => false,
+				'message'    => __(
+					'You are sending RSVPs too quickly. Please wait a moment and try again.',
+					'gatherpress'
+				),
+				'comment_id' => 0,
+				'error_code' => 429,
+			);
+		}
+
+		// A repeat submission gets the same answer as a first one, and the
+		// address gets an email with a link to the RSVP it already has.
+		$existing_id = $this->get_existing_rsvp_id( $post_id, $email );
+
+		if ( $existing_id ) {
+			$this->send_rsvp_link( $existing_id );
+
+			return $this->get_success_result( 0 );
+		}
+
 		// Insert the comment.
 		$comment_id_result = wp_insert_comment( $comment_data );
 
@@ -719,14 +816,166 @@ final class Form {
 	}
 
 	/**
+	 * Checks a submission against the comment form's 15-second limit.
+	 *
+	 * Runs the two hooks wp_allow_comment() runs, so core's own check, and
+	 * any a site adds, apply. The whole of wp_allow_comment() is not used,
+	 * since its duplicate check finds every empty RSVP alike.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param array<string, mixed> $comment_data The filtered comment data, slashed as wp_allow_comment() gets it.
+	 *
+	 * @return bool True when the submission comes too soon after the last one.
+	 */
+	private function is_flood( array $comment_data ): bool {
+		$ip    = (string) $comment_data['comment_author_IP'];
+		$email = (string) $comment_data['comment_author_email'];
+		$date  = current_time( 'mysql', true );
+
+		if ( $this->is_throttled( $ip ) ) {
+			return true;
+		}
+
+		// The IP was just checked and recorded. A form-encoded REST submission
+		// also attaches the comment form's IP limit, which would read that
+		// record and refuse the submission it was just made for.
+		remove_filter( 'wp_is_comment_flood', array( $this, 'limit_by_ip' ), 11 );
+
+		// Adds wp_check_comment_flood() to the filter below, as for a comment.
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's action, fired as wp_allow_comment() fires it.
+		do_action( 'check_comment_flood', $ip, $email, $date, true );
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's filter, applied as wp_allow_comment() applies it.
+		return (bool) apply_filters( 'wp_is_comment_flood', false, $ip, $email, $date, true );
+	}
+
+	/**
+	 * Adds the IP limit to core's flood check for the comment form.
+	 *
+	 * Every submission from an IP, first or repeat, waits out the limit after
+	 * the last one, so the wait tells nothing about an address. A repeat is
+	 * answered after this check, at `pre_comment_approved`, so it waits too.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param bool   $is_flood Whether core already found a flood.
+	 * @param string $ip       The submitter's IP address.
+	 *
+	 * @return bool True when the submission comes too soon.
+	 */
+	public function limit_by_ip( bool $is_flood, string $ip ): bool {
+		return $is_flood || $this->is_throttled( $ip );
+	}
+
+	/**
+	 * Checks an IP against the comment form's limit, counting every RSVP submission.
+	 *
+	 * Core's check counts saved comments, so a repeat submission, which saves
+	 * none, would not make the next one wait, and whether the next one waits
+	 * would tell whether an address has an RSVP. Core also checks a logged-in
+	 * user by account rather than IP, and RSVPs are saved without one. So
+	 * every submission from an IP is recorded here, whoever is logged in, and
+	 * core's `comment_flood_filter` decides whether the next comes too soon.
+	 * Moderators are not limited, as in core.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param string $ip The submitter's IP address.
+	 *
+	 * @return bool True when the submission comes too soon after the IP's last one.
+	 */
+	private function is_throttled( string $ip ): bool {
+		if ( '' === $ip || current_user_can( 'moderate_comments' ) ) {
+			return false;
+		}
+
+		$key  = 'gatherpress_rsvp_last_' . md5( $ip );
+		$last = (int) get_transient( $key );
+		$now  = time();
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's filter, applied as wp_check_comment_flood() applies it.
+		$flood = 0 < $last && (bool) apply_filters( 'comment_flood_filter', false, $last, $now );
+
+		// A refused submission does not start the wait again, as in core.
+		if ( ! $flood ) {
+			set_transient( $key, $now, HOUR_IN_SECONDS );
+		}
+
+		return $flood;
+	}
+
+	/**
+	 * Gets the submitter's IP address.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return string The IP address, or '' when the request has none.
+	 */
+	private function get_remote_ip(): string {
+		$remote_ip = Utility::get_server_input( 'REMOTE_ADDR' );
+
+		return rest_is_ip_address( $remote_ip ) ? $remote_ip : '';
+	}
+
+	/**
+	 * Sends the address of an existing RSVP a fresh link to it, when it has no working link.
+	 *
+	 * Uses the confirmation email, which issues a new 24-hour link when it
+	 * goes out. While the RSVP's link still works, nothing is sent, so the
+	 * link and any session opened with it keep working; a repeat sends a
+	 * link only once one was never issued or has expired. Until the queued
+	 * email goes out, Mailer keeps one job per RSVP. An RSVP made with a
+	 * site account sends nothing, since its member logs in to change it,
+	 * and nor does one a moderator removed (neither pending nor approved),
+	 * since the link would approve it again.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return void
+	 */
+	private function send_rsvp_link( int $comment_id ): void {
+		$comment = get_comment( $comment_id );
+
+		if (
+			$comment instanceof WP_Comment &&
+			0 === (int) $comment->user_id &&
+			in_array( $comment->comment_approved, array( '0', '1' ), true ) &&
+			'' === ( new Token( $comment_id ) )->get_token()
+		) {
+			Email::get_instance()->queue_confirmation( $comment_id );
+		}
+	}
+
+	/**
+	 * The answer a successful submission gets.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param int $comment_id The saved RSVP's comment ID, or 0 when none was saved.
+	 *
+	 * @return array{success: bool, message: string, comment_id: int} The result.
+	 */
+	private function get_success_result( int $comment_id ): array {
+		return array(
+			'success'    => true,
+			'message'    => __(
+				'Your RSVP has been submitted successfully! Please check your email for a confirmation link.',
+				'gatherpress'
+			),
+			'comment_id' => $comment_id,
+		);
+	}
+
+	/**
 	 * Check for duplicate RSVP by email or user ID.
 	 *
-	 * Uses direct SQL instead of WP_Comment_Query because we need OR logic
-	 * across different fields (email OR user_id) which isn't supported natively.
-	 * This prevents duplicate RSVPs when someone submits with an email that
-	 * belongs to an existing user who already RSVP'd.
+	 * Also finds the RSVP of an existing user whose email was submitted.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event. Reads the RSVP with get_existing_rsvp_id().
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address to check.
@@ -734,25 +983,51 @@ final class Form {
 	 * @return bool True if a duplicate RSVP exists, false otherwise.
 	 */
 	public function has_duplicate_rsvp( int $post_id, string $email ): bool {
+		return 0 < $this->get_existing_rsvp_id( $post_id, $email );
+	}
+
+	/**
+	 * Gets the RSVP an email address, or the account that has it, already has for an event and date.
+	 *
+	 * Uses direct SQL for the OR across the email and user ID, which
+	 * WP_Comment_Query does not support. An RSVP made without an account
+	 * comes first, since that is the one a link can be sent for.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $email   The email address.
+	 *
+	 * @return int The RSVP's comment ID, or 0 when there is none.
+	 */
+	private function get_existing_rsvp_id( int $post_id, string $email ): int {
 		global $wpdb;
 
 		$existing_user = get_user_by( 'email', $email );
+		$link          = Occurrence_Link::get_instance();
+		$date          = $link->resolve( $post_id );
+		$scope         = null === $date ? array(
+			'join'  => '',
+			'where' => '',
+		) : $link->scope_sql( $post_id, $date );
 
 		if ( $existing_user instanceof WP_User ) {
-			$query          = "SELECT COUNT(*) FROM {$wpdb->comments}
+			$query          = "SELECT {$wpdb->comments}.comment_ID FROM {$wpdb->comments}{$scope['join']}
 				WHERE comment_post_ID = %d AND comment_type = %s
-				AND (comment_author_email = %s OR user_id = %d)";
+				AND (comment_author_email = %s OR user_id = %d){$scope['where']}
+				ORDER BY user_id ASC, {$wpdb->comments}.comment_ID ASC LIMIT 1";
 			$prepare_values = array( $post_id, Rsvp::COMMENT_TYPE, $email, $existing_user->ID );
 		} else {
-			$query          = "SELECT COUNT(*) FROM {$wpdb->comments}
-				WHERE comment_post_ID = %d AND comment_type = %s AND comment_author_email = %s";
+			$query          = "SELECT {$wpdb->comments}.comment_ID FROM {$wpdb->comments}{$scope['join']}
+				WHERE comment_post_ID = %d AND comment_type = %s AND comment_author_email = %s{$scope['where']}
+				ORDER BY user_id ASC, {$wpdb->comments}.comment_ID ASC LIMIT 1";
 			$prepare_values = array( $post_id, Rsvp::COMMENT_TYPE, $email );
 		}
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.NoCaching
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
-		$count = $wpdb->get_var(
+		$comment_id = $wpdb->get_var(
 			$wpdb->prepare(
 				$query,
 				...$prepare_values
@@ -762,16 +1037,19 @@ final class Form {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.NoCaching
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
-		return (int) $count > 0;
+		return (int) $comment_id;
 	}
 
 	/**
 	 * Prepare comment data for insertion.
 	 *
 	 * Handles user authentication and sets appropriate author information
-	 * based on whether the user is logged in and email matches.
+	 * based on whether the user is logged in and email matches. As on the
+	 * comment form, only a logged-in user's own email takes their account;
+	 * any other email keeps the typed name and no account.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    An email a site account has no longer takes that account.
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $author  The author name.
@@ -804,13 +1082,10 @@ final class Form {
 		);
 
 		// Set remote IP if available.
-		// INPUT_SERVER is unreliable under FastCGI.
-		if ( ! empty( $_SERVER['REMOTE_ADDR'] ) ) {
-			$remote_ip = sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
+		$remote_ip = $this->get_remote_ip();
 
-			if ( rest_is_ip_address( $remote_ip ) ) {
-				$comment_data['comment_author_IP'] = $remote_ip;
-			}
+		if ( '' !== $remote_ip ) {
+			$comment_data['comment_author_IP'] = $remote_ip;
 		}
 
 		// Handle user authentication and author data.
@@ -821,22 +1096,10 @@ final class Form {
 			$comment_data['comment_author_email'] = $user->user_email;
 			$comment_data['comment_author_url']   = get_author_posts_url( $user->ID );
 		} else {
-			// Check if any user exists with this email.
-			$existing_user = get_user_by( 'email', $email );
-
-			if ( $existing_user instanceof WP_User ) {
-				// Associate with existing user account.
-				$comment_data['user_id']              = $existing_user->ID;
-				$comment_data['comment_author']       = $existing_user->display_name;
-				$comment_data['comment_author_email'] = $existing_user->user_email;
-				$comment_data['comment_author_url']   = get_author_posts_url( $existing_user->ID );
-			} else {
-				// No user found, create anonymous RSVP.
-				$comment_data['user_id']              = 0;
-				$comment_data['comment_author_url']   = '';
-				$comment_data['comment_author']       = $author;
-				$comment_data['comment_author_email'] = $email;
-			}
+			$comment_data['user_id']              = 0;
+			$comment_data['comment_author_url']   = '';
+			$comment_data['comment_author']       = $author;
+			$comment_data['comment_author_email'] = $email;
 		}
 
 		return $comment_data;
@@ -985,6 +1248,7 @@ final class Form {
 	 * On failure, returns an error response.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Handles the date of a repeating event. Builds the success answer with get_success_result().
 	 *
 	 * @param int|false            $comment_id_result The result from wp_insert_comment (comment ID or false).
 	 * @param array<string, mixed> $data              RSVP submission data.
@@ -992,8 +1256,15 @@ final class Form {
 	 * @return array{success: bool, message: string, comment_id: int, error_code?: int} Processing result.
 	 */
 	private function handle_rsvp_creation( $comment_id_result, array $data ): array {
-		// Handle failure case.
-		if ( ! $comment_id_result ) {
+		$comment_id = (int) $comment_id_result;
+		$linked     = $comment_id && Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
+
+		// An insert that failed, or an RSVP without its date, which would count toward the first date.
+		if ( ! $linked ) {
+			if ( $comment_id ) {
+				wp_delete_comment( $comment_id, true );
+			}
+
 			return array(
 				'success'    => false,
 				'message'    => __( 'Failed to create RSVP.', 'gatherpress' ),
@@ -1001,8 +1272,6 @@ final class Form {
 				'error_code' => 500,
 			);
 		}
-
-		$comment_id = (int) $comment_id_result;
 
 		// Set RSVP status to attending.
 		wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY );
@@ -1013,13 +1282,6 @@ final class Form {
 		// The email creates the token when it goes out.
 		Email::get_instance()->queue_confirmation( $comment_id );
 
-		return array(
-			'success'    => true,
-			'message'    => __(
-				'Your RSVP has been submitted successfully! Please check your email for a confirmation link.',
-				'gatherpress'
-			),
-			'comment_id' => $comment_id,
-		);
+		return $this->get_success_result( $comment_id );
 	}
 }

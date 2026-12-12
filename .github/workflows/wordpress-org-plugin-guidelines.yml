@@ -29,23 +29,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: latest
-          coverage: none
-          tools: wp-cli
-
-      - name: Install dist-archive-command
-        run: |
-          # shivammathur/setup-php stores a GitHub OAuth token in Composer's
-          # global auth config; wp-cli's bundled Composer rejects its format
-          # ("invalid characters"), breaking this install. dist-archive-command
-          # is public, so drop the token and install unauthenticated.
-          composer config --global --unset github-oauth.github.com 2>/dev/null || true
-          rm -f "$HOME/.config/composer/auth.json" "$HOME/.composer/auth.json" "$HOME/.wp-cli/packages/auth.json" 2>/dev/null || true
-          wp package install wp-cli/dist-archive-command:^2
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -56,21 +39,20 @@ jobs:
           # https://github.com/actions/setup-node#caching-global-packages-data
           cache: 'npm'
 
-      # Restoring the short lived node_modules cache
-      # to be used across all workflows running on the last commit.
-      # https://github.com/actions/cache/blob/main/caching-strategies.md#creating-a-short-lived-cache
+      # Restore node_modules, keyed by the Node version, lockfile and patches,
+      # so every commit with the same dependencies reuses one install.
       - uses: actions/cache/restore@v4
         id: node_modules-cache
         with:
           path: |
             ./node_modules
-          key: ${{ runner.os }}-node_modules-${{ github.sha }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
 
       - name: NPM install
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         run: npm ci
 
-      # Creating a short lived node_modules cache
+      # Save node_modules for later runs with the same dependencies.
       - uses: actions/cache/save@v4
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -79,12 +61,16 @@ jobs:
             ./node_modules
           key: ${{ steps.node_modules-cache.outputs.cache-primary-key }}
 
+      # The plugin directory is copied the way the WordPress.org deploy copies
+      # it (10up/action-wordpress-plugin-deploy runs rsync with .distignore),
+      # so Plugin Check sees exactly what ships. Copying needs nothing from the
+      # network, where installing wp-cli and dist-archive-command from GitHub
+      # anonymously hit its rate limit (#2703).
       - name: Build plugin
         run: |
           npm run build
-          wp dist-archive . ./gatherpress.zip
-          mkdir tmp-build
-          unzip gatherpress.zip -d tmp-build
+          mkdir -p "$RUNNER_TEMP/build/gatherpress"
+          rsync -rc --exclude-from=.distignore ./ "$RUNNER_TEMP/build/gatherpress/"
 
       # Run Plugin Check against a wp-env environment. We deliberately do NOT
       # use `uses: wordpress/plugin-check-action@…` or a fresh global
@@ -101,7 +87,7 @@ jobs:
       # initialized"). Revert to the upstream action once it ships a fix.
       - name: Export plugin paths
         run: |
-          PLUGIN_DIR=$(realpath "./tmp-build/gatherpress")
+          PLUGIN_DIR=$(realpath "$RUNNER_TEMP/build/gatherpress")
           echo "PLUGIN_DIR=$PLUGIN_DIR" >> "$GITHUB_ENV"
           echo "PLUGIN_SLUG=$(basename $PLUGIN_DIR)" >> "$GITHUB_ENV"
         shell: bash

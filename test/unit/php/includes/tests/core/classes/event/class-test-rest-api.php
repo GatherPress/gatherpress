@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Setup as Event_Setup;
@@ -16,11 +17,11 @@ use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Topic;
-use GatherPress\Core\Utility as GatherPress_Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PasswordHash;
@@ -38,6 +39,23 @@ use GatherPress\Core\Blocks\Rsvp_Template;
  * @coversDefaultClass \GatherPress\Core\Event\Rest_Api
  */
 class Test_Rest_Api extends Base {
+
+	/**
+	 * Fields a roster record leaves out for whoever cannot edit the event.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @var string[]
+	 */
+	private const VISITOR_HIDDEN_FIELDS = array(
+		'comment_id',
+		'commentId',
+		'user_id',
+		'userId',
+		'timestamp',
+		'identifier',
+		'provider',
+	);
 
 	/**
 	 * Enable open RSVP for all tests in this class so RSVP form submission paths are exercisable.
@@ -94,6 +112,12 @@ class Test_Rest_Api extends Base {
 				'name'     => 'rest_post_dispatch',
 				'priority' => 10,
 				'callback' => array( $instance, 'redirect_rsvp_form_submission' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'rest_request_after_callbacks',
+				'priority' => 10,
+				'callback' => array( $instance, 'restore_shown_dates' ),
 			),
 		);
 
@@ -349,6 +373,9 @@ class Test_Rest_Api extends Base {
 	 *
 	 * @covers ::get_event_routes
 	 * @covers ::email_route
+	 * @covers ::email_recurrence_id_arg
+	 * @covers ::email_dates_route
+	 * @covers ::email_route
 	 * @covers ::rsvp_route
 	 *
 	 * @return void
@@ -387,6 +414,8 @@ class Test_Rest_Api extends Base {
 			$routes[4]['args']['methods'],
 			'Failed to assert methods is GET.'
 		);
+		$this->assertSame( 'email-dates', $routes[6]['route'], 'Failed to assert route is email-dates.' );
+		$this->assertSame( WP_REST_Server::READABLE, $routes[6]['args']['methods'] );
 	}
 
 	/**
@@ -422,6 +451,150 @@ class Test_Rest_Api extends Base {
 		$response = $instance->email( $request );
 
 		$this->assertEquals( 1, $response->data['success'], 'Failed to assert that success was true.' );
+	}
+
+	/**
+	 * A change message without a stored change fails closed with a 409.
+	 *
+	 * @covers ::email
+	 *
+	 * @return void
+	 */
+	public function test_email_change_without_a_change(): void {
+		$instance = Rest_Api::get_instance();
+		$request  = new WP_REST_Request( 'POST' );
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+
+		$request->set_query_params(
+			array(
+				'post_id' => $event_id,
+				'message' => 'The time moved.',
+				'change'  => true,
+				'send'    => array(
+					'all'           => false,
+					'attending'     => true,
+					'waiting_list'  => true,
+					'not_attending' => false,
+				),
+			)
+		);
+
+		$response = $instance->email( $request );
+
+		$this->assertInstanceOf( WP_Error::class, $response );
+		$this->assertSame( 409, $response->get_error_data()['status'] );
+	}
+
+	/**
+	 * A change message written about an earlier change is refused, so the newer one isn't used up unsent.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::email
+	 *
+	 * @return void
+	 */
+	public function test_email_change_with_a_stale_token(): void {
+		$instance = Rest_Api::get_instance();
+		$request  = new WP_REST_Request( 'POST' );
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		)->get()->ID;
+
+		update_post_meta( $event_id, 'gatherpress_datetime_start', gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) );
+		update_post_meta(
+			$event_id,
+			Change::META_KEY,
+			array(
+				'keys'        => array( 'venue' ),
+				'before'      => array(),
+				'after'       => array(),
+				'show_notice' => true,
+			)
+		);
+
+		$request->set_query_params(
+			array(
+				'post_id'      => $event_id,
+				'change'       => true,
+				'change_token' => 'written-about-an-earlier-change',
+				'send'         => array( 'attending' => true ),
+			)
+		);
+
+		$response = $instance->email( $request );
+
+		$this->assertInstanceOf( WP_Error::class, $response );
+		$this->assertSame( 'gatherpress_logistics_change_updated', $response->get_error_code() );
+		$this->assertNotEmpty( get_post_meta( $event_id, Change::META_KEY, true ) );
+	}
+
+	/**
+	 * A change message with a stored change is queued through Event\Change.
+	 *
+	 * @covers ::email
+	 *
+	 * @return void
+	 */
+	public function test_email_change_with_a_change(): void {
+		$instance = Rest_Api::get_instance();
+		$request  = new WP_REST_Request( 'POST' );
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		)->get()->ID;
+
+		update_post_meta( $event_id, 'gatherpress_datetime_start', gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) );
+		update_post_meta(
+			$event_id,
+			Change::META_KEY,
+			array(
+				'keys'        => array( 'venue' ),
+				'before'      => array(),
+				'after'       => array(),
+				'show_notice' => true,
+			)
+		);
+
+		$request->set_query_params(
+			array(
+				'post_id' => $event_id,
+				'change'  => true,
+				'subject' => 'Book Club: The venue changed.',
+				'send'    => array(
+					'all'           => false,
+					'attending'     => true,
+					'waiting_list'  => true,
+					'not_attending' => false,
+				),
+			)
+		);
+
+		$captured = array();
+		$capture  = static function ( $event ) use ( &$captured ) {
+			if ( $event && Mailer::JOB_HOOK === $event->hook ) {
+				$captured = $event->args;
+			}
+
+			return $event;
+		};
+
+		add_filter( 'schedule_event', $capture );
+		$response = $instance->email( $request );
+		remove_filter( 'schedule_event', $capture );
+
+		$this->assertTrue( $response->data['success'] );
+		$this->assertSame( '', get_post_meta( $event_id, Change::META_KEY, true ), 'The change is used up.' );
+		$this->assertSame(
+			'Book Club: The venue changed.',
+			$captured[1]['subject'],
+			'Failed to assert the change message keeps the subject it was sent with.'
+		);
 	}
 
 	/**
@@ -591,6 +764,7 @@ class Test_Rest_Api extends Base {
 		$response = $instance->update_rsvp( $request );
 
 		$this->assertEquals( 0, $response->data['guests'] );
+		$this->assertArrayNotHasKey( 'date_label', $response->data, 'A one-off event names no date.' );
 		$this->assertSame(
 			$user_id,
 			$response->data['responses']['attending']['records'][0]['user_id'],
@@ -1100,10 +1274,16 @@ class Test_Rest_Api extends Base {
 		$data = $response->get_data();
 		$this->assertTrue( $data['success'] );
 		$this->assertStringContainsString( 'successfully', $data['message'] );
-		$this->assertGreaterThan( 0, $data['comment_id'] );
+		$this->assertSame(
+			array( 'success', 'message', 'responses' ),
+			array_keys( $data ),
+			'The answer should not name the RSVP, so a repeat can give the same one.'
+		);
+
+		$comment_id = $this->get_form_rsvp_id( $post_id, 'test@example.com' );
 
 		// Approve the comment since rsvp->get() now only finds approved comments.
-		wp_set_comment_status( $data['comment_id'], 'approve' );
+		wp_set_comment_status( $comment_id, 'approve' );
 
 		$rsvp      = new Rsvp( $post_id );
 		$rsvp_data = $rsvp->get( 'test@example.com' );
@@ -1111,7 +1291,6 @@ class Test_Rest_Api extends Base {
 		$this->assertNotEmpty( $rsvp_data['comment_id'] );
 
 		// Check email updates meta.
-		$comment_id    = $data['comment_id'];
 		$email_updates = get_comment_meta( $comment_id, 'gatherpress_event_updates_opt_in', true );
 		$this->assertEquals( '1', $email_updates );
 
@@ -1121,17 +1300,21 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * Tests handle_rsvp_form_submission with duplicate email.
+	 * Tests handle_rsvp_form_submission gives a repeat submission the first one's answer.
 	 *
-	 * Verifies that duplicate RSVP submissions are properly rejected
-	 * with appropriate error message.
+	 * Same status, same body. No second RSVP is saved. The address gets a
+	 * fresh link to the RSVP it has only once the earlier link has expired.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    A repeat submission gets the first submission's answer.
 	 * @covers ::handle_rsvp_form_submission
 	 *
 	 * @return void
 	 */
 	public function test_handle_rsvp_form_submission_duplicate(): void {
+		// Every submission here comes from one IP within seconds, which the limit would refuse.
+		add_filter( 'comment_flood_filter', '__return_false' );
+
 		$instance = Rest_Api::get_instance();
 		$post_id  = $this->factory()->post->create(
 			array(
@@ -1147,28 +1330,198 @@ class Test_Rest_Api extends Base {
 		);
 		$event->save_datetimes( $params );
 
-		// Create existing RSVP.
-		$this->factory()->comment->create(
+		$submit = static function ( string $email ) use ( $instance, $post_id ): \WP_REST_Response {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'comment_post_ID', $post_id );
+			$request->set_param( 'author', 'Test Author' );
+			$request->set_param( 'email', $email );
+
+			return $instance->handle_rsvp_form_submission( $request );
+		};
+
+		$first      = $submit( 'test@example.com' );
+		$comment_id = $this->get_form_rsvp_id( $post_id, 'test@example.com' );
+
+		$this->move_comment_back_a_minute( $comment_id );
+		$this->run_mail_jobs();
+
+		$job_args = array( Email::CONFIRMATION_TYPE, array( 'comment_id' => $comment_id ), Mailer::FIRST_BATCH );
+		$repeat   = $submit( 'test@example.com' );
+
+		$this->assertSame( 200, $first->get_status() );
+		$this->assertSame( $first->get_status(), $repeat->get_status(), 'A repeat should get the same status.' );
+		$this->assertSame( $first->get_data(), $repeat->get_data(), 'A repeat should get the same body.' );
+		$this->assertSame( 1, $this->count_form_rsvps( $post_id ), 'No second RSVP should be saved.' );
+		$this->assertFalse(
+			wp_next_scheduled( Mailer::JOB_HOOK, $job_args ),
+			'The link from the first email still works, so no email should go out.'
+		);
+
+		// Once that link has expired, the same answer comes with a fresh link.
+		update_comment_meta( $comment_id, '_gatherpress_rsvp_token_issued', time() - 25 * HOUR_IN_SECONDS );
+
+		$expired = $submit( 'test@example.com' );
+
+		$this->assertSame( $first->get_status(), $expired->get_status() );
+		$this->assertSame( $first->get_data(), $expired->get_data() );
+		$this->assertSame( 1, $this->count_form_rsvps( $post_id ) );
+		$this->assertNotFalse( wp_next_scheduled( Mailer::JOB_HOOK, $job_args ), 'A fresh link should go out.' );
+	}
+
+	/**
+	 * Tests handle_rsvp_form_submission holds submissions to the comment form's 15-second limit.
+	 *
+	 * @since 0.37.2
+	 * @covers ::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_form_submission_too_close_together(): void {
+		$instance = Rest_Api::get_instance();
+		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$submit   = static function ( string $email ) use ( $instance, $post_id ): \WP_REST_Response {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'comment_post_ID', $post_id );
+			$request->set_param( 'author', 'Test Author' );
+			$request->set_param( 'email', $email );
+
+			return $instance->handle_rsvp_form_submission( $request );
+		};
+
+		$this->assertSame( 200, $submit( 'one@example.com' )->get_status() );
+		$this->run_mail_jobs();
+
+		$response = $submit( 'two@example.com' );
+
+		$this->assertSame( 429, $response->get_status() );
+		$this->assertFalse( $response->get_data()['success'] );
+		$this->assertNotEmpty( $response->get_data()['message'] );
+		$this->assertSame( 1, $this->count_form_rsvps( $post_id ), 'No RSVP should be saved.' );
+		$this->assertSame(
+			array(),
+			array_filter( (array) _get_cron_array(), static fn( $hooks ) => isset( $hooks[ Mailer::JOB_HOOK ] ) ),
+			'No email should be queued.'
+		);
+
+		// Someone who moderates comments is not held to it, as on the comment form.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( 200, $submit( 'three@example.com' )->get_status() );
+		$this->assertSame( 2, $this->count_form_rsvps( $post_id ) );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * Tests handle_rsvp_form_submission keeps the typed name for an address a site account has.
+	 *
+	 * Only a logged-in user's own address takes their account, as on the comment form.
+	 *
+	 * @since 0.37.2
+	 * @covers ::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_form_submission_keeps_typed_name_for_account_email(): void {
+		$instance = Rest_Api::get_instance();
+		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->factory()->user->create(
 			array(
-				'comment_post_ID'      => $post_id,
-				'comment_type'         => 'gatherpress_rsvp',
-				'comment_author'       => 'Existing Author',
-				'comment_author_email' => 'test@example.com',
+				'user_email'   => 'editor@example.test',
+				'display_name' => 'Editor Person',
+				'role'         => 'editor',
 			)
 		);
 
 		$request = new WP_REST_Request( 'POST' );
 		$request->set_param( 'comment_post_ID', $post_id );
-		$request->set_param( 'author', 'Test Author' );
-		$request->set_param( 'email', 'test@example.com' );
+		$request->set_param( 'author', 'Typed Name' );
+		$request->set_param( 'email', 'editor@example.test' );
 
-		$response = $instance->handle_rsvp_form_submission( $request );
+		$this->assertSame( 200, $instance->handle_rsvp_form_submission( $request )->get_status() );
 
-		$this->assertEquals( 409, $response->get_status() );
+		$comment = get_comment( $this->get_form_rsvp_id( $post_id, 'editor@example.test' ) );
 
-		$data = $response->get_data();
-		$this->assertFalse( $data['success'] );
-		$this->assertStringContainsString( "You've already RSVP'd", $data['message'] );
+		$this->assertSame( '0', $comment->user_id, 'The RSVP should not take the account.' );
+		$this->assertSame( 'Typed Name', $comment->comment_author );
+		$this->assertSame( 'editor@example.test', $comment->comment_author_email );
+		$this->assertSame( '', $comment->comment_author_url );
+	}
+
+	/**
+	 * Gets the ID of the RSVP an event has for an email address, in any state.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $email   The email address.
+	 *
+	 * @return int The comment ID, or 0 when there is none.
+	 */
+	private function get_form_rsvp_id( int $post_id, string $email ): int {
+		global $wpdb;
+
+		// Comment queries leave RSVPs out, so this reads the table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT comment_ID FROM {$wpdb->comments}
+				WHERE comment_post_ID = %d AND comment_type = %s AND comment_author_email = %s
+				ORDER BY comment_ID ASC LIMIT 1",
+				$post_id,
+				Rsvp::COMMENT_TYPE,
+				$email
+			)
+		);
+	}
+
+	/**
+	 * Counts an event's RSVPs, in any state.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return int The number of RSVPs.
+	 */
+	private function count_form_rsvps( int $post_id ): int {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->comments} WHERE comment_post_ID = %d AND comment_type = %s",
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+	}
+
+	/**
+	 * Moves a comment's date back a minute, past the 15-second limit of the comment form.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param int $comment_id The comment ID.
+	 *
+	 * @return void
+	 */
+	private function move_comment_back_a_minute( int $comment_id ): void {
+		global $wpdb;
+
+		$minute_ago = time() - MINUTE_IN_SECONDS;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->update(
+			$wpdb->comments,
+			array(
+				'comment_date'     => get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $minute_ago ) ),
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $minute_ago ),
+			),
+			array( 'comment_ID' => $comment_id )
+		);
+		clean_comment_cache( $comment_id );
 	}
 
 	/**
@@ -1210,10 +1563,11 @@ class Test_Rest_Api extends Base {
 
 		$data = $response->get_data();
 		$this->assertTrue( $data['success'] );
-		$this->assertGreaterThan( 0, $data['comment_id'] );
+
+		$comment_id = $this->get_form_rsvp_id( $post_id, 'user@example.com' );
 
 		// Approve the comment since rsvp->get() now only finds approved comments.
-		wp_set_comment_status( $data['comment_id'], 'approve' );
+		wp_set_comment_status( $comment_id, 'approve' );
 
 		$rsvp      = new Rsvp( $post_id );
 		$rsvp_data = $rsvp->get( $user_id );
@@ -2039,10 +2393,38 @@ class Test_Rest_Api extends Base {
 		$this->assertArrayHasKey( 'methods', $route['args'] );
 		$this->assertArrayHasKey( 'callback', $route['args'] );
 		$this->assertSame(
-			array( GatherPress_Utility::class, 'is_same_origin_request' ),
+			array( Rest_Api::class, 'can_read_nonce' ),
 			$route['args']['permission_callback'],
 			'Failed to assert the nonce route only answers the site\'s own origin.'
 		);
+		$this->assertSame(
+			WP_REST_Server::CREATABLE,
+			$route['args']['methods'],
+			'Failed to assert the nonce route answers POST.'
+		);
+	}
+
+	/**
+	 * The nonce route answers POST and no other method, so no cache stores a nonce.
+	 *
+	 * @covers ::nonce_route
+	 *
+	 * @return void
+	 */
+	public function test_nonce_route_answers_post_only(): void {
+		Rest_Api::get_instance()->register_endpoints();
+
+		$user_id = $this->factory->user->create();
+		wp_set_current_user( $user_id );
+
+		$path = sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE );
+		$get  = rest_do_request( new WP_REST_Request( 'GET', $path ) );
+		$post = rest_do_request( new WP_REST_Request( 'POST', $path ) );
+
+		$this->assertSame( 404, $get->get_status(), 'Failed to assert GET is not a route.' );
+		$this->assertArrayNotHasKey( 'nonce', (array) $get->get_data(), 'Failed to assert GET gets no nonce.' );
+		$this->assertSame( 200, $post->get_status(), 'Failed to assert POST is answered.' );
+		$this->assertArrayHasKey( 'nonce', (array) $post->get_data(), 'Failed to assert POST gets a nonce.' );
 	}
 
 	/**
@@ -2091,7 +2473,7 @@ class Test_Rest_Api extends Base {
 	public function test_nonce_route_refuses_other_origins(): void {
 		Rest_Api::get_instance()->register_endpoints();
 
-		$request = new WP_REST_Request( 'GET', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
+		$request = new WP_REST_Request( 'POST', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
 
 		$without_origin = rest_do_request( $request )->get_status();
 
@@ -2115,6 +2497,72 @@ class Test_Rest_Api extends Base {
 			(array) $other_origin->get_data(),
 			'Failed to assert a request from another origin gets no nonce.'
 		);
+	}
+
+	/**
+	 * The nonce route never answers as JSONP, even to a GET that overrides its method to POST.
+	 *
+	 * @covers ::can_read_nonce
+	 * @covers ::nonce_route
+	 *
+	 * @return void
+	 */
+	public function test_nonce_route_refuses_jsonp(): void {
+		Rest_Api::get_instance()->register_endpoints();
+
+		$user_id = $this->factory->user->create();
+		wp_set_current_user( $user_id );
+
+		// A `<script>` tag sends GET; core turns `?_method=POST` into a POST.
+		$request = new WP_REST_Request( 'POST', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
+		$request->set_query_params(
+			array(
+				'_jsonp'  => 'cb',
+				'_method' => 'POST',
+			)
+		);
+
+		$response = rest_do_request( $request );
+
+		$this->assertContains(
+			$response->get_status(),
+			array( 401, 403 ),
+			'Failed to assert a JSONP request is refused.'
+		);
+		$this->assertArrayNotHasKey(
+			'nonce',
+			(array) $response->get_data(),
+			'Failed to assert a JSONP request gets no nonce.'
+		);
+	}
+
+	/**
+	 * Only a same-origin request without `_jsonp` may read the nonce.
+	 *
+	 * @covers ::can_read_nonce
+	 *
+	 * @return void
+	 */
+	public function test_can_read_nonce(): void {
+		$request = new WP_REST_Request( 'POST', sprintf( '/%s/event/nonce', GATHERPRESS_REST_NAMESPACE ) );
+
+		$this->assertTrue(
+			Rest_Api::can_read_nonce( $request ),
+			'Failed to assert a same-origin request may read the nonce.'
+		);
+
+		$request->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertFalse( Rest_Api::can_read_nonce( $request ), 'Failed to assert a JSONP request may not.' );
+
+		$request->set_query_params( array() );
+		$_SERVER['HTTP_ORIGIN'] = 'https://elsewhere.example';
+
+		$other_origin = Rest_Api::can_read_nonce( $request );
+
+		unset( $_SERVER['HTTP_ORIGIN'] );
+
+		$this->assertFalse( $other_origin, 'Failed to assert a request from another origin may not.' );
 	}
 
 	/**
@@ -3736,5 +4184,277 @@ class Test_Rest_Api extends Base {
 		$this->assertFalse(
 			Utility::invoke_hidden_method( $instance, 'is_valid_rsvp_identifier', array( 999999 ) )
 		);
+	}
+
+	/**
+	 * Make a published event with a member and an email RSVP.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @return int The event ID.
+	 */
+	private function make_event_with_roster(): int {
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$rsvp   = new Rsvp( $post_id );
+		$member = $rsvp->save( $this->factory->user->create(), 'attending', 0, 1 );
+		$email  = $rsvp->save( 'roster@example.test', 'not_attending', 0, 0 );
+
+		wp_set_comment_status( $member['comment_id'], 'approve' );
+		wp_set_comment_status( $email['comment_id'], 'approve' );
+
+		return $post_id;
+	}
+
+	/**
+	 * Assert that every record of a roster keeps or leaves out the visitor-hidden fields.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param array<string, array<string, mixed>> $responses The roster, keyed by status.
+	 * @param bool                                $hidden    Whether the fields are left out.
+	 * @param string                              $message   What is checked.
+	 *
+	 * @return void
+	 */
+	private function assert_roster_fields( array $responses, bool $hidden, string $message ): void {
+		$this->assertNotEmpty( $responses['all']['records'], $message . ': the roster has records.' );
+
+		foreach ( $responses as $status => $group ) {
+			foreach ( $group['records'] as $record ) {
+				foreach ( array( 'name', 'photo', 'profile', 'status', 'guests', 'anonymous' ) as $shown ) {
+					$this->assertArrayHasKey(
+						$shown,
+						$record,
+						sprintf( '%s: %s keeps %s.', $message, $status, $shown )
+					);
+				}
+
+				foreach ( self::VISITOR_HIDDEN_FIELDS as $field ) {
+					$this->assertSame(
+						! $hidden,
+						array_key_exists( $field, $record ),
+						sprintf( '%s: %s %s %s.', $message, $status, $hidden ? 'leaves out' : 'keeps', $field )
+					);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The roster route leaves out the record IDs, times and identity details
+	 * for a visitor and a subscriber, and keeps them for an editor.
+	 *
+	 * @covers ::rsvp_responses
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_responses_route_fields_for_visitors(): void {
+		$post_id = $this->make_event_with_roster();
+		$request = new WP_REST_Request( 'GET', '/gatherpress/v1/event/rsvp-responses' );
+		$request->set_query_params( array( 'post_id' => $post_id ) );
+
+		wp_set_current_user( 0 );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assert_roster_fields( $response->get_data()['data'], true, 'Logged out' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assert_roster_fields( rest_do_request( $request )->get_data()['data'], true, 'Subscriber' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+
+		$logged_in = rest_do_request( $request )->get_data()['data'];
+
+		$this->assert_roster_fields( $logged_in, false, 'Editor' );
+		$this->assertSame(
+			array_column( $logged_in, 'count' ),
+			array_column( $response->get_data()['data'], 'count' ),
+			'Both get the same counts.'
+		);
+	}
+
+	/**
+	 * The RSVP list the attendee blocks refresh from leaves out the same
+	 * fields for a visitor and a subscriber, and keeps them for an editor.
+	 *
+	 * @covers ::rsvp_status_html
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_fields_for_visitors(): void {
+		$post_id    = $this->make_event_with_roster();
+		$block_data = (string) wp_json_encode(
+			array(
+				'blockName'   => 'gatherpress/rsvp-template',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			)
+		);
+		$request    = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$request->set_body_params(
+			array(
+				'post_id'         => $post_id,
+				'status'          => 'attending',
+				'block_data'      => $block_data,
+				'block_signature' => Rsvp_Template::sign_template( $block_data, $post_id ),
+				'limit_enabled'   => false,
+				'limit'           => 10,
+			)
+		);
+
+		wp_set_current_user( 0 );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertStringContainsString(
+			'data-id="rsvp-',
+			$response->get_data()['content'],
+			'Logged out: the attendee list is still rendered.'
+		);
+		$this->assert_roster_fields( $response->get_data()['responses'], true, 'Logged out' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assert_roster_fields( rest_do_request( $request )->get_data()['responses'], true, 'Subscriber' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+
+		$logged_in = rest_do_request( $request )->get_data();
+
+		$this->assert_roster_fields( $logged_in['responses'], false, 'Editor' );
+		$this->assertSame(
+			$logged_in['content'],
+			$response->get_data()['content'],
+			'The attendee list renders the same for both.'
+		);
+	}
+
+	/**
+	 * A visitor who changes an RSVP through the link in their email gets the
+	 * roster without the same fields.
+	 *
+	 * @covers ::update_rsvp
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_fields_for_visitors(): void {
+		$post_id = $this->make_event_with_roster();
+		$guest   = ( new Rsvp( $post_id ) )->save( 'visitor@example.test', 'attending', 0, 0 );
+		$token   = new Token( $guest['comment_id'] );
+		$token->generate_token();
+
+		wp_set_current_user( 0 );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'status', 'not_attending' );
+		$this->set_rsvp_session_cookie( $post_id, sprintf( '%d_%s', $guest['comment_id'], $token->get_token() ) );
+
+		$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+		$this->assertTrue( $data['success'] );
+		$this->assert_roster_fields( $data['responses'], true, 'Logged out' );
+	}
+
+	/**
+	 * The helper leaves a roster as it is for someone who manages RSVPs or
+	 * can edit the event, keeps the counts, and takes the fields out of every
+	 * group for everyone else.
+	 *
+	 * @since 0.37.2
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_roster_for_viewer(): void {
+		$instance  = Rest_Api::get_instance();
+		$author    = $this->factory->user->create( array( 'role' => 'author' ) );
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_author' => $author,
+			)
+		);
+		$record    = array_fill_keys( self::VISITOR_HIDDEN_FIELDS, 1 ) + array(
+			'name'   => 'Name',
+			'status' => 'attending',
+		);
+		$roster    = array(
+			'all'       => array(
+				'records' => array( $record ),
+				'count'   => 3,
+			),
+			'attending' => array(
+				'records' => array( $record ),
+				'count'   => 3,
+			),
+		);
+		$stripped  = array(
+			'all'       => array(
+				'records' => array(
+					array(
+						'name'   => 'Name',
+						'status' => 'attending',
+					),
+				),
+				'count'   => 3,
+			),
+			'attending' => array(
+				'records' => array(
+					array(
+						'name'   => 'Name',
+						'status' => 'attending',
+					),
+				),
+				'count'   => 3,
+			),
+		);
+		$moderator = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		get_userdata( $moderator )->add_cap( Rsvp::CAPABILITY );
+
+		$cases = array(
+			'A visitor'                            => array( 0, $stripped ),
+			'A subscriber'                         => array(
+				$this->factory->user->create( array( 'role' => 'subscriber' ) ),
+				$stripped,
+			),
+			'Another event\'s author'              => array(
+				$this->factory->user->create( array( 'role' => 'author' ) ),
+				$stripped,
+			),
+			'The event\'s author, who can edit it' => array( $author, $roster ),
+			'Someone who manages RSVPs'            => array( $moderator, $roster ),
+		);
+
+		foreach ( $cases as $who => list( $user_id, $expected ) ) {
+			wp_set_current_user( $user_id );
+
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method( $instance, 'roster_for_viewer', array( $roster, $post_id ) ),
+				$who
+			);
+		}
 	}
 }

@@ -17,6 +17,9 @@ jest.mock( '@wordpress/components', () => ( {
 	SelectControl: ( { label } ) => (
 		<div data-testid="select-control">{ label }</div>
 	),
+	TextControl: ( { label } ) => (
+		<div data-testid="text-control">{ label }</div>
+	),
 	ToggleControl: ( { label, help, checked, onChange } ) => (
 		<div data-testid="toggle-control">
 			<span>{ label }</span>
@@ -147,6 +150,7 @@ import { isInFSETemplate, usePostTypeLabel } from '@src/helpers/editor';
  * Internal dependencies
  */
 import {
+	EventShowOnceControls,
 	EventQueryControlsSlotFill,
 	EventInheritedQueryControlsSlotFill,
 	HasEventsFilterControls,
@@ -934,6 +938,8 @@ describe( 'gatherpress.eventQueryControls', () => {
 		expect( seen ).toEqual( [
 			'listType',
 			'includeUnfinished',
+			'showOnce',
+			'dateRange',
 			'exclude',
 			'count',
 			'offset',
@@ -1226,5 +1232,80 @@ describe( 'shadow-source sync', () => {
 		);
 
 		expect( backfillCalls() ).toHaveLength( 1 );
+	} );
+} );
+
+describe( 'EventShowOnceControls', () => {
+	const toggle = () => screen.getByLabelText( 'Show Repeating Events Once' );
+
+	it( 'lists each date until the block shows repeating events once', () => {
+		const setAttributes = jest.fn();
+
+		render(
+			<EventShowOnceControls
+				attributes={ { query: { postType: 'gatherpress_event' } } }
+				setAttributes={ setAttributes }
+			/>,
+		);
+
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'false' );
+		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
+			'Lists repeating Events once for each date.',
+		);
+
+		fireEvent.click( toggle() );
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 },
+		} );
+	} );
+
+	it( 'turns it off again by removing the setting', () => {
+		const setAttributes = jest.fn();
+
+		render(
+			<EventShowOnceControls
+				attributes={ { query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 } } }
+				setAttributes={ setAttributes }
+			/>,
+		);
+
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
+			'Lists repeating Events once each, on their next date.',
+		);
+
+		fireEvent.click( toggle() );
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			query: { postType: 'gatherpress_event' },
+		} );
+	} );
+
+	it( 'shows on for a block saved with false, as the server reads it', () => {
+		render(
+			<EventShowOnceControls
+				attributes={ { query: { gatherpress_occurrences: false } } }
+				setAttributes={ jest.fn() }
+			/>,
+		);
+
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'true' );
+	} );
+
+	it( 'reads a block without a query as each date', () => {
+		const setAttributes = jest.fn();
+
+		render(
+			<EventShowOnceControls attributes={ {} } setAttributes={ setAttributes } />,
+		);
+
+		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'false' );
+
+		fireEvent.click( toggle() );
+
+		expect( setAttributes ).toHaveBeenCalledWith( {
+			query: { gatherpress_occurrences: 0 },
+		} );
 	} );
 } );

@@ -14,6 +14,7 @@
 * [Core concepts](./core-concepts.md)
 * [Getting started](getting-started.md)
 * [Creating and managing events](./creating-and-managing-events.md)
+* [Recurring events](./recurring-events.md)
 * [Topics](./topics.md)
 * [RSVP system](./rsvp-system.md)
 * [Emails](./emails.md)
