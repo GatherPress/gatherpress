@@ -61,6 +61,26 @@ function replaceBaseline( wrapper ) {
 }
 
 /**
+ * Build the popup of a venue's marker: its address, as plain text.
+ *
+ * Leaflet renders a string popup as HTML, so the address goes in as text.
+ *
+ * @since TBD
+ *
+ * @param {Document} doc     The wrapper's document.
+ * @param {string}   address The venue's address.
+ *
+ * @return {HTMLElement} The address.
+ */
+function createAddressPopup( doc, address ) {
+	const popup = doc.createElement( 'span' );
+
+	popup.textContent = address || '';
+
+	return popup;
+}
+
+/**
  * Build the popup of a marker that holds Query Loop events.
  *
  * @since TBD
@@ -314,11 +334,7 @@ function mountLeafletMap( wrapper, context, points ) {
 					alt: point.label || context.markerLabel || context.address,
 				} )
 					.addTo( map )
-					.bindPopup(
-						point.events
-							? createPopup( doc, point.events )
-							: context.address || '',
-					);
+					.bindPopup( point.events ? createPopup( doc, point.events ) : createAddressPopup( doc, context.address ) );
 			} );
 
 			// Leaflet reads the container's size at init time. When the wrapper

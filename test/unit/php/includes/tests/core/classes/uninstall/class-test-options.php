@@ -178,6 +178,7 @@ class Test_Options extends Base {
 		update_option( Occurrence_Index::LOCK_OPTION, '1', false );
 		update_option( Occurrence_Index::STALE_OPTION, '1', false );
 		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		update_option( Occurrence_Index::EXTEND_OPTION, array( 'after' => 1 ), true );
 
 		( new Options() )->run();
 
@@ -185,6 +186,7 @@ class Test_Options extends Base {
 		$this->assertFalse( get_option( Occurrence_Index::LOCK_OPTION ), 'The date index lock is removed.' );
 		$this->assertFalse( get_option( Occurrence_Index::STALE_OPTION ), 'The date index stale flag is removed.' );
 		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'The date index build cursor is removed.' );
+		$this->assertFalse( get_option( Occurrence_Index::EXTEND_OPTION ), 'The daily run note is removed.' );
 
 		$this->assertFalse(
 			get_option( Scheduler::OPTION_NAME ),

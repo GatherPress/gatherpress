@@ -172,6 +172,10 @@ const OpenStreetMap = ( props ) => {
 			popupAnchor: [ 0, -20 ],
 			shadowAnchor: [ 12, 20 ],
 		} );
+		// The popup shows the location as plain text.
+		const popup = mapRef.current.ownerDocument.createElement( 'span' );
+		popup.textContent = location || '';
+
 		// Leaflet renders the marker as a focusable `<img role="button">` and
 		// names it from `alt`, which defaults to "Marker". Outside the post
 		// editor (the Site Editor) the map is not inert, so name the marker
@@ -181,7 +185,7 @@ const OpenStreetMap = ( props ) => {
 			alt: markerLabel || location,
 		} )
 			.addTo( map )
-			.bindPopup( location );
+			.bindPopup( popup );
 
 		// Leaflet reads the container's size at init time. When the wrapper
 		// relies on CSS aspect-ratio (height derived from container width)

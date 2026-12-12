@@ -1,0 +1,57 @@
+# Recurring events
+
+A recurring event is one event with many dates, such as a user group that meets every other Thursday or a class every Monday and Wednesday. You write it once, and GatherPress lists, shows and takes RSVPs for each of its dates.
+
+## Make an event recurring
+
+1. Set the first date and time in **Event settings**, as for any event. The length of that first date is the length of every date.
+2. Open the **Repeat schedule** panel in the event's sidebar.
+3. Under **Repeats**, choose **Daily**, **Weekly**, **Monthly** or **Yearly**. **Does not repeat** turns it off.
+4. Set how often it repeats, such as every 2 weeks.
+5. For a weekly event, choose the days under **Repeats on**. For a monthly event, choose a day of the month, such as day 15, or a weekday, such as the second Friday.
+6. Under **Ends**, choose **Never**, or **On a date** and pick the last date.
+7. Save the event.
+
+The panel sums the schedule up in a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027."
+
+All day events can recur too.
+
+## Change a schedule that has started
+
+Once the first date has started, a change applies from a later date, and the dates before it stay as they were. A series that ends, or stops repeating, keeps the dates it already had.
+
+* **Changes apply from** is the first date the change affects. It is tomorrow by default.
+* **Time from then on** and **Length in minutes** set the time and length of the dates from then on.
+* A change set for a later date shows under the pattern until that date. **Cancel this scheduled change** removes it.
+* When the series has ended, the panel says so, with its last date.
+
+When a schedule change moves a date, its RSVPs move with it, and a bookmarked link to it leads to its new date.
+
+## Where each date shows
+
+* **A page for each date.** Each date has its own link, the event's link followed by the date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next date.
+* **Event lists and the calendar.** The Event Query block lists each date as its own entry, and the Event Calendar shows each date on its day. To list a recurring event once, on its next date, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
+* **The Event Date block** shows the repeat schedule under the date. Turn off **Show repeat schedule** in the block's settings to hide it.
+* **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view.
+
+## RSVPs for each date
+
+Each date takes its own RSVPs, so someone can attend one date and not another.
+
+* An RSVP on a date's page is for that date. On the event's own page, it is for the next date.
+* The attendee limit and the waiting list apply to each date separately.
+* Confirmation and waiting list emails name the date.
+* The **RSVPs** admin screen has an **Event date** column. Once the list is filtered to a recurring event, you can narrow it to one date.
+
+## Emails
+
+* **Reminders** go out before each date, to that date's attendees.
+* **Emails to attendees** are about one date. In the email dialog, choose the date under **Date**. A message to All Members needs no date.
+* **Changes to the event**, such as a new time or venue, prompt a notice offering to tell attendees. That message goes to the people with an RSVP to any date still to come, each once.
+
+See [Emails](./emails.md).
+
+## Good to know
+
+* A series with RSVPs on a date after its first can't stop repeating. Otherwise all of its RSVPs would count for the one date left.
+* A copy of the event made by a duplicate post plugin doesn't repeat. It is a single event on the original's first date.
