@@ -278,6 +278,10 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 			popupAnchor: [ 0, -20 ],
 			shadowAnchor: [ 12, 20 ],
 		} );
+		// The popup shows the address as plain text.
+		const popup = doc.createElement( 'span' );
+		popup.textContent = context.address || '';
+
 		// Leaflet renders the marker as a focusable `<img role="button">` and
 		// names it from `alt`, which defaults to "Marker". The server sends
 		// the venue name (or the address when the venue has no title).
@@ -286,7 +290,7 @@ function mountLeafletMap( wrapper, context, lat, lng ) {
 			alt: context.markerLabel || context.address,
 		} )
 			.addTo( map )
-			.bindPopup( context.address || '' );
+			.bindPopup( popup );
 
 		// Leaflet reads the container's size at init time. When the wrapper
 		// relies on CSS aspect-ratio (height derived from container width)
