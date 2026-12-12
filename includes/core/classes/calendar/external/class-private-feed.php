@@ -4,8 +4,8 @@
  *
  * This file defines the `Private_Feed` class, which gives every user a secret
  * calendar subscription URL. Calendar apps cannot log in, so the token in the
- * URL stands in for the login: a request to a token URL runs as the token's
- * owner, and the feed lists the private events that user can read.
+ * URL stands in for the login: the feed on a token URL is built as the token's
+ * owner, and lists the private events that user can read.
  *
  * @package GatherPress\Core\Calendar\External
  * @since TBD
@@ -26,13 +26,14 @@ use WP;
  * The URL, modeled on Google Calendar's private address, is
  * `/private/<user_id>-<token>/feed/ical`. Its rewrite rule maps onto the same
  * query vars as the public sitewide feed, so the existing endpoint, template
- * and cache handle the request. The only addition is the user: once WordPress
- * has matched the rule, the request runs as the token's owner. An unknown
- * token gets a 404. The token itself is kept by `Feed_Token`.
+ * and cache handle the request. The only addition is the user: the feed is
+ * built as the token's owner, while the rest of the request runs logged out.
+ * An unknown token gets a 404. The token itself is kept by `Feed_Token`.
  *
  * @since TBD
  */
 final class Private_Feed {
+
 	/**
 	 * Enforces a single instance of this class.
 	 */
@@ -55,6 +56,15 @@ final class Private_Feed {
 	 * @var string
 	 */
 	const PATH = 'private';
+
+	/**
+	 * The key's owner for this request, or 0 when it isn't a valid private feed request.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	private int $owner = 0;
 
 	/**
 	 * Class constructor.
@@ -152,21 +162,19 @@ final class Private_Feed {
 	}
 
 	/**
-	 * Run a private feed request as the key's owner.
+	 * Check a private feed request's key, and note its owner for the feed.
 	 *
-	 * Fires on `parse_request`, after WordPress matched the URL and before the
-	 * main query runs, so the events query and the feed cache see the user.
-	 *
-	 * From here on the request runs as that user, so for an Administrator's
-	 * key every later hook (`wp`, `template_redirect`, other plugins') runs as
-	 * an Administrator. That is intended, because the events query and the
-	 * cache decide what to list from the current user, and it is kept to this
-	 * one URL:
+	 * Fires on `parse_request`, after WordPress matched the URL. It logs nobody
+	 * in: the rest of the request, including every plugin's `wp` and
+	 * `template_redirect` handlers, runs as a logged-out visitor, and only the
+	 * feed itself is built as the owner, through `as_owner()`. So the key can
+	 * read the feed and nothing else:
 	 *
 	 * - The key counts only when the private feed rule matched. A key in the
-	 *   query string of any other URL is dropped and logs nobody in. On the
-	 *   private feed URL a missing or emptied key gets a 404, never the
-	 *   public feed.
+	 *   query string of any other URL is dropped. On the private feed URL a
+	 *   missing or emptied key gets a 404, never the public feed.
+	 * - Only GET and HEAD are served, since calendar apps send nothing else.
+	 *   Other methods get a 404.
 	 * - The resolved query must still be the sitewide iCal feed, and must not
 	 *   carry any query var that changes what WordPress loads. WordPress lets
 	 *   query string values replace the ones from the rule, so `?page_id=` or an
@@ -174,7 +182,7 @@ final class Private_Feed {
 	 *   as the key's owner. Such a request gets a 404. Query vars that other
 	 *   plugins add, such as a language, are left alone.
 	 *
-	 * Don't widen either check without keeping the login limited to the feed.
+	 * Don't widen these checks without keeping the owner limited to the feed.
 	 *
 	 * @since TBD
 	 *
@@ -183,7 +191,8 @@ final class Private_Feed {
 	 * @return void
 	 */
 	public function authenticate( WP $wp ): void {
-		$key = (string) ( $wp->query_vars[ self::QUERY_VAR ] ?? '' );
+		$key         = (string) ( $wp->query_vars[ self::QUERY_VAR ] ?? '' );
+		$this->owner = 0;
 
 		unset( $wp->query_vars[ self::QUERY_VAR ] );
 
@@ -191,7 +200,8 @@ final class Private_Feed {
 			return;
 		}
 
-		$user_id = $this->is_feed_query( $wp->query_vars )
+		$method  = strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) ) );
+		$user_id = in_array( $method, array( 'GET', 'HEAD' ), true ) && $this->is_feed_query( $wp->query_vars )
 			? Feed_Token::get_instance()->get_user_id_by_key( $key )
 			: 0;
 
@@ -201,7 +211,36 @@ final class Private_Feed {
 			return;
 		}
 
-		wp_set_current_user( $user_id );
+		$this->owner = $user_id;
+	}
+
+	/**
+	 * Run a callback as the private feed's owner, and switch back after.
+	 *
+	 * The events query, the feed cache and its headers decide what to list
+	 * from the current user, so the feed is built inside this. Outside a valid
+	 * private feed request the callback runs as the current user.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback What to run.
+	 *
+	 * @return mixed The callback's return value.
+	 */
+	public function as_owner( callable $callback ): mixed {
+		if ( 0 === $this->owner ) {
+			return $callback();
+		}
+
+		$previous = get_current_user_id();
+
+		wp_set_current_user( $this->owner );
+
+		try {
+			return $callback();
+		} finally {
+			wp_set_current_user( $previous );
+		}
 	}
 
 	/**
@@ -263,6 +302,8 @@ final class Private_Feed {
 	 * @return string The URL, or an empty string without pretty permalinks or for a user that doesn't exist.
 	 */
 	public function get_feed_url( int $user_id ): string {
+		global $wp_rewrite;
+
 		if ( $user_id <= 0 || ! get_option( 'permalink_structure' ) ) {
 			return '';
 		}
@@ -273,6 +314,9 @@ final class Private_Feed {
 			return '';
 		}
 
-		return home_url( user_trailingslashit( sprintf( '%s/%s/feed/%s', self::PATH, $key, Setup::ICAL_SLUG ) ) );
+		// The root is `index.php/` with index permalinks, as in `get_feed_link()`.
+		return home_url(
+			user_trailingslashit( sprintf( '%s%s/%s/feed/%s', $wp_rewrite->root, self::PATH, $key, Setup::ICAL_SLUG ) )
+		);
 	}
 }

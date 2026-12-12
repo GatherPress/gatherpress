@@ -39,6 +39,7 @@ use WP_User;
  * @since TBD
  */
 final class Feed_Token {
+
 	/**
 	 * Enforces a single instance of this class.
 	 */

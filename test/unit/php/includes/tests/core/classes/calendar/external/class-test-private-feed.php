@@ -59,6 +59,9 @@ class Test_Private_Feed extends Base {
 
 		wp_set_current_user( 0 );
 
+		// Forget the last request's owner.
+		Private_Feed::get_instance()->authenticate( new WP() );
+
 		if ( $wp_rewrite->permalink_structure !== $this->permalink_structure ) {
 			$wp_rewrite->set_permalink_structure( $this->permalink_structure );
 			$wp_rewrite->flush_rules();
@@ -81,6 +84,17 @@ class Test_Private_Feed extends Base {
 		Setup::get_instance()->register_endpoints();
 		Private_Feed::get_instance()->register_rules();
 		$wp_rewrite->flush_rules();
+	}
+
+	/**
+	 * The user a private feed is built as for the last request.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The user ID, or 0 for a logged-out visitor.
+	 */
+	private function owner(): int {
+		return Private_Feed::get_instance()->as_owner( 'get_current_user_id' );
 	}
 
 	/**
@@ -275,11 +289,12 @@ class Test_Private_Feed extends Base {
 	}
 
 	/**
-	 * A private feed URL runs as the key's owner.
+	 * A private feed URL builds its feed as the key's owner, and logs nobody in.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::authenticate
+	 * @covers ::as_owner
 	 *
 	 * @return void
 	 */
@@ -290,7 +305,9 @@ class Test_Private_Feed extends Base {
 
 		$instance->authenticate( $wp );
 
-		$this->assertSame( $user_id, get_current_user_id(), 'The request should run as the key owner.' );
+		$this->assertSame( 0, get_current_user_id(), 'The request should stay logged out.' );
+		$this->assertSame( $user_id, $this->owner(), 'The feed should be built as the key owner.' );
+		$this->assertSame( 0, get_current_user_id(), 'The user should switch back after the feed.' );
 		$this->assertArrayNotHasKey( Private_Feed::QUERY_VAR, $wp->query_vars, 'The key should leave the query.' );
 		$this->assertSame( 'ical', $wp->query_vars['feed'], 'The feed query should stay as it was.' );
 	}
@@ -310,7 +327,7 @@ class Test_Private_Feed extends Base {
 
 		Private_Feed::get_instance()->authenticate( $wp );
 
-		$this->assertSame( 0, get_current_user_id(), 'A key on another URL should log nobody in.' );
+		$this->assertSame( 0, $this->owner(), 'A key on another URL should have no owner.' );
 		$this->assertArrayNotHasKey( Private_Feed::QUERY_VAR, $wp->query_vars, 'The key should leave the query.' );
 	}
 
@@ -329,7 +346,7 @@ class Test_Private_Feed extends Base {
 
 		$instance->authenticate( $wp );
 
-		$this->assertSame( 0, get_current_user_id(), 'An unknown key should log nobody in.' );
+		$this->assertSame( 0, $this->owner(), 'An unknown key should have no owner.' );
 		$this->assertSame( array( 'error' => '404' ), $wp->query_vars, 'An unknown key should give a 404.' );
 	}
 
@@ -354,7 +371,7 @@ class Test_Private_Feed extends Base {
 
 			$instance->authenticate( $wp );
 
-			$this->assertSame( 0, get_current_user_id(), sprintf( 'A request with %s should log nobody in.', $label ) );
+			$this->assertSame( 0, $this->owner(), sprintf( 'A request with %s should have no owner.', $label ) );
 			$this->assertSame(
 				array( 'error' => '404' ),
 				$wp->query_vars,
@@ -415,7 +432,7 @@ class Test_Private_Feed extends Base {
 
 			$instance->authenticate( $wp );
 
-			$this->assertSame( 0, get_current_user_id(), sprintf( 'A query with %s should log nobody in.', $label ) );
+			$this->assertSame( 0, $this->owner(), sprintf( 'A query with %s should have no owner.', $label ) );
 			$this->assertSame(
 				array( 'error' => '404' ),
 				$wp->query_vars,
@@ -447,7 +464,7 @@ class Test_Private_Feed extends Base {
 
 		$instance->authenticate( $wp );
 
-		$this->assertSame( $user_id, get_current_user_id(), 'A plugin query var should not stop the login.' );
+		$this->assertSame( $user_id, $this->owner(), 'A plugin query var should not stop the feed.' );
 		$this->assertSame( 'hi', $wp->query_vars['lang'], 'The plugin query var should stay.' );
 	}
 
@@ -493,7 +510,87 @@ class Test_Private_Feed extends Base {
 		Private_Feed::get_instance()->authenticate( $wp );
 
 		$this->assertSame( array( 'feed' => 'ical' ), $wp->query_vars, 'The query should be untouched.' );
-		$this->assertSame( 0, get_current_user_id(), 'Nobody should be logged in.' );
+		$this->assertSame( 0, $this->owner(), 'There should be no owner.' );
+	}
+
+	/**
+	 * Only GET and HEAD are served on a private feed URL.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::authenticate
+	 *
+	 * @return void
+	 */
+	public function test_authenticate_refuses_other_methods(): void {
+		$instance = Private_Feed::get_instance();
+		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$key      = Feed_Token::get_instance()->get_key( $user_id );
+		$method   = $_SERVER['REQUEST_METHOD'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+
+		foreach ( array( 'POST', 'PUT', 'DELETE', 'PATCH' ) as $refused ) {
+			$_SERVER['REQUEST_METHOD'] = $refused;
+			$wp                        = $this->get_request( $instance->get_rule(), $key );
+
+			$instance->authenticate( $wp );
+
+			$this->assertSame( 0, $this->owner(), sprintf( 'A %s request should have no owner.', $refused ) );
+			$this->assertSame(
+				array( 'error' => '404' ),
+				$wp->query_vars,
+				sprintf( 'A %s request should give a 404.', $refused )
+			);
+		}
+
+		foreach ( array( 'GET', 'HEAD', 'get' ) as $allowed ) {
+			$_SERVER['REQUEST_METHOD'] = $allowed;
+
+			$instance->authenticate( $this->get_request( $instance->get_rule(), $key ) );
+
+			$this->assertSame( $user_id, $this->owner(), sprintf( 'A %s request should be served.', $allowed ) );
+		}
+
+		if ( null === $method ) {
+			unset( $_SERVER['REQUEST_METHOD'] );
+		} else {
+			$_SERVER['REQUEST_METHOD'] = $method;
+		}
+	}
+
+	/**
+	 * Outside a private feed request a callback runs as the current user, and
+	 * an exception still switches back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::as_owner
+	 *
+	 * @return void
+	 */
+	public function test_as_owner(): void {
+		$instance = Private_Feed::get_instance();
+		$editor   = $this->factory->user->create( array( 'role' => 'editor' ) );
+		$owner    = $this->factory->user->create();
+
+		wp_set_current_user( $editor );
+
+		$this->assertSame( $editor, $this->owner(), 'Without a private feed request the current user should stay.' );
+
+		$key = Feed_Token::get_instance()->get_key( $owner );
+
+		$instance->authenticate( $this->get_request( $instance->get_rule(), $key ) );
+
+		try {
+			$instance->as_owner(
+				static function (): void {
+					throw new \RuntimeException( 'Failed.' );
+				}
+			);
+		} catch ( \RuntimeException $exception ) {
+			$this->assertSame( 'Failed.', $exception->getMessage() );
+		}
+
+		$this->assertSame( $editor, get_current_user_id(), 'An exception should still switch back.' );
 	}
 
 	/**
@@ -521,12 +618,12 @@ class Test_Private_Feed extends Base {
 
 		$this->go_to( Private_Feed::get_instance()->get_feed_url( $admin ) );
 
-		$this->assertSame( $admin, get_current_user_id(), 'The private feed should run as its owner.' );
+		$this->assertSame( 0, get_current_user_id(), 'The private feed request should stay logged out.' );
 		$this->assertTrue( is_feed( Setup::ICAL_SLUG ), 'The private feed should be an iCal feed.' );
 		$this->assertTrue( Private_Feed::get_instance()->is_private_request(), 'The request should be private.' );
 		$this->assertStringContainsString(
 			'Private Board Meeting',
-			Setup::get_instance()->get_ics_body(),
+			Private_Feed::get_instance()->as_owner( array( Setup::get_instance(), 'get_ics_body' ) ),
 			'The owner\'s private feed should list the private event.'
 		);
 
@@ -571,7 +668,7 @@ class Test_Private_Feed extends Base {
 
 		$this->go_to( $url );
 
-		$this->assertSame( 0, get_current_user_id(), 'The changed request should log nobody in.' );
+		$this->assertSame( 0, $this->owner(), 'The changed request should have no owner.' );
 		$this->assertTrue( is_404(), 'The changed request should give a 404.' );
 		$this->assertNotSame( $page_id, get_queried_object_id(), 'The private page should not load.' );
 	}
@@ -599,10 +696,10 @@ class Test_Private_Feed extends Base {
 
 		$this->go_to( Private_Feed::get_instance()->get_feed_url( $subscriber ) );
 
-		$this->assertSame( $subscriber, get_current_user_id(), 'The private feed should run as its owner.' );
+		$this->assertSame( $subscriber, $this->owner(), 'The private feed should be built as its owner.' );
 		$this->assertStringNotContainsString(
 			'Private Board Meeting',
-			Setup::get_instance()->get_ics_body(),
+			Private_Feed::get_instance()->as_owner( array( Setup::get_instance(), 'get_ics_body' ) ),
 			'A Subscriber should not see a private event they cannot read.'
 		);
 	}
@@ -632,6 +729,14 @@ class Test_Private_Feed extends Base {
 			'Failed to assert the private feed URL.'
 		);
 		$this->assertSame( '', $instance->get_feed_url( 0 ), 'A logged-out visitor has no private feed URL.' );
+
+		$wp_rewrite->set_permalink_structure( '/index.php/%postname%/' );
+
+		$this->assertSame(
+			home_url( sprintf( '/index.php/private/%s/feed/ical/', Feed_Token::get_instance()->get_key( $user_id ) ) ),
+			$instance->get_feed_url( $user_id ),
+			'With index permalinks the URL should start with index.php, like core feed links.'
+		);
 		$this->assertSame( '', $instance->get_feed_url( PHP_INT_MAX ), 'A missing user has no private feed URL.' );
 	}
 }

@@ -9,10 +9,12 @@
 namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External\Cache;
+use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use WP;
 
 /**
  * Class Test_Cache.
@@ -92,9 +94,125 @@ class Test_Cache extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'mark_changed_for_terms' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'pre_get_lastpostmodified',
+				'priority' => 10,
+				'callback' => array( $instance, 'filter_last_post_modified' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * Core's feed headers use the calendar stamp on an iCal feed request, so a
+	 * changed private event isn't answered with a 304 before the feed runs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_last_post_modified
+	 *
+	 * @return void
+	 */
+	public function test_filter_last_post_modified(): void {
+		global $wp;
+
+		$instance = Cache::get_instance();
+		$original = $wp;
+		$stamp    = $instance->get_last_modified();
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp             = new WP();
+		$wp->query_vars = array(
+			'feed'           => Setup::ICAL_SLUG,
+			Setup::QUERY_VAR => Setup::ICAL_SLUG,
+		);
+
+		$this->assertSame( $stamp, get_lastpostmodified( 'GMT' ), 'An iCal feed request should get the stamp.' );
+		$this->assertSame( $stamp, $instance->filter_last_post_modified( false, 'gmt' ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'server' ), 'Only core\'s GMT lookup.' );
+
+		$wp->query_vars = array( 'feed' => 'rss2' );
+
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'Another feed is left alone.' );
+		$this->assertSame( 'x', $instance->filter_last_post_modified( 'x', 'gmt' ), 'A value from elsewhere stays.' );
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp = null;
+
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'No request should be left alone.' );
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp = $original;
+	}
+
+	/**
+	 * After a private event changes, a request with only `If-Modified-Since`
+	 * from before the change gets no 304 from core.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_last_post_modified
+	 *
+	 * @return void
+	 */
+	public function test_private_change_is_not_answered_by_core_with_a_304(): void {
+		global $wp, $wpdb;
+
+		$original = $wp;
+		$post_id  = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'private',
+			)
+		);
+
+		// Published posts last changed in 2020, and the client holds the feed from 2021.
+		$this->factory->post->create( array( 'post_status' => 'publish' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->query(
+			"UPDATE {$wpdb->posts} SET post_modified_gmt = '2020-06-01 00:00:00', post_date_gmt = '2020-06-01 00:00:00'
+			WHERE post_status = 'publish'"
+		);
+		wp_cache_flush();
+		update_option( Cache::LAST_MODIFIED_OPTION, '2021-01-01 00:00:00', false );
+
+		$since = strtotime( '2021-01-01 00:00:00 GMT' );
+
+		// The private edit moves the stamp but no published post.
+		wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => 'Moved',
+			)
+		);
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp             = new WP();
+		$wp->query_vars = array(
+			'feed'           => Setup::ICAL_SLUG,
+			Setup::QUERY_VAR => Setup::ICAL_SLUG,
+		);
+
+		$this->assertGreaterThan(
+			$since,
+			strtotime( get_lastpostmodified( 'GMT' ) . ' GMT' ),
+			'Core should see a change newer than the client copy, so it sends no 304.'
+		);
+
+		// Any other request gets core's own value, which only published posts move.
+		$wp->query_vars = array( 'feed' => 'rss2' );
+		wp_cache_flush();
+
+		$this->assertLessThanOrEqual(
+			$since,
+			(int) strtotime( (string) get_lastpostmodified( 'GMT' ) . ' GMT' ),
+			'Without the stamp core would see no change and send a 304.'
+		);
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp = $original;
 	}
 
 	/**

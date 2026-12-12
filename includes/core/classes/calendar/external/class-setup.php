@@ -1088,31 +1088,38 @@ final class Setup {
 		// @codeCoverageIgnoreStart
 		ob_start();
 
-		// Prepare the filename.
-		$filename = $this->generate_ics_filename();
+		// A private feed is built as its owner, since the events, the cache and
+		// its headers depend on the user. Everything else stays logged out.
+		list( $ics_content, $not_modified ) = Private_Feed::get_instance()->as_owner(
+			function (): array {
+				// Prepare the filename.
+				$filename = $this->generate_ics_filename();
 
-		// Build the iCalendar content before the headers now, because the ETag
-		// is a hash of the body. The body is plain text per RFC 5545 (not
-		// HTML), so HTML-sanitizers like `wp_kses_post()` are the wrong tool
-		// here — they would encode `&` into `&amp;` and produce broken .ics
-		// files. The TEXT-property values inside are already escaped at build
-		// time via `External::escape_ical_text()` / sanitized via
-		// `sanitize_text_field()`.
-		$ics_content   = $this->get_ics_body();
-		$etag          = $this->get_etag( $ics_content );
-		$last_modified = Cache::get_instance()->get_last_modified();
+				// Build the iCalendar content before the headers now, because the ETag
+				// is a hash of the body. The body is plain text per RFC 5545 (not
+				// HTML), so HTML-sanitizers like `wp_kses_post()` are the wrong tool
+				// here — they would encode `&` into `&amp;` and produce broken .ics
+				// files. The TEXT-property values inside are already escaped at build
+				// time via `External::escape_ical_text()` / sanitized via
+				// `sanitize_text_field()`.
+				$ics_content   = $this->get_ics_body();
+				$etag          = $this->get_etag( $ics_content );
+				$last_modified = Cache::get_instance()->get_last_modified();
+
+				$this->send_ics_headers( $filename, $etag, $last_modified );
+
+				return array( $ics_content, $this->is_not_modified( $etag, $last_modified ) );
+			}
+		);
 
 		// A subscribed client that already holds this exact calendar gets a
 		// validator response instead of the payload.
-		if ( $this->is_not_modified( $etag, $last_modified ) ) {
+		if ( $not_modified ) {
 			ob_end_clean();
-			$this->send_ics_headers( $filename, $etag, $last_modified );
 			status_header( 304 );
 
 			exit();
 		}
-
-		$this->send_ics_headers( $filename, $etag, $last_modified );
 
 		// Send the file size in the header.
 		header( 'Content-Length: ' . strlen( $ics_content ) );
