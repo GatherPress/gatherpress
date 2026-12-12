@@ -15,6 +15,8 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import EVENT_CARD_WITH_RSVP_TEMPLATE from './templates/event-card-with-rsvp';
+import EVENT_COVER_GRID_TEMPLATE from './templates/event-cover-grid';
+import EVENT_LIST_COMPACT_TEMPLATE from './templates/event-list-compact';
 
 /**
  * Default `core/query` attributes for the Event Query Loop variation. Mirrors
@@ -63,17 +65,24 @@ function templateToBlocks( template ) {
  * the editor doesn't flag the inserted content as malformed.
  *
  * @param {Object} props
- * @param {string} props.name        Pattern slug, e.g. `gatherpress/event-card-with-rsvp`.
- * @param {string} props.title       Human-readable title shown in the modal.
- * @param {string} props.description Sentence summary shown alongside the preview.
- * @param {Array}  props.template    Inner template tuples (post-template + pagination + no-results).
+ * @param {string} props.name              Pattern slug, e.g. `gatherpress/event-card-with-rsvp`.
+ * @param {string} props.title             Human-readable title shown in the modal.
+ * @param {string} props.description       Sentence summary shown alongside the preview.
+ * @param {Array}  props.template          Inner template tuples (post-template + pagination + no-results).
+ * @param {Object} [props.queryAttributes] Extra `core/query` attributes for this pattern, e.g. `align`.
  *
  * @return {Object} Pattern descriptor in the shape `__experimentalBlockPatterns` accepts.
  */
-function buildPattern( { name, title, description, template } ) {
+function buildPattern( {
+	name,
+	title,
+	description,
+	template,
+	queryAttributes = {},
+} ) {
 	const queryBlock = createBlock(
 		'core/query',
-		QUERY_ATTRIBUTES,
+		{ ...QUERY_ATTRIBUTES, ...queryAttributes },
 		templateToBlocks( template ),
 	);
 
@@ -129,6 +138,25 @@ domReady( () => {
 				'gatherpress',
 			),
 			template: EVENT_CARD_WITH_RSVP_TEMPLATE,
+		} ),
+		buildPattern( {
+			name: 'gatherpress/event-list-compact',
+			title: __( 'Compact Event List', 'gatherpress' ),
+			description: __(
+				'One row per event with the start date, start time, and title.',
+				'gatherpress',
+			),
+			template: EVENT_LIST_COMPACT_TEMPLATE,
+		} ),
+		buildPattern( {
+			name: 'gatherpress/event-cover-grid',
+			title: __( 'Event Cover Grid', 'gatherpress' ),
+			description: __(
+				'Grid of cards with the featured image as background, showing the date, topics, title, and venue.',
+				'gatherpress',
+			),
+			template: EVENT_COVER_GRID_TEMPLATE,
+			queryAttributes: { align: 'wide' },
 		} ),
 	];
 

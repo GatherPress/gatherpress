@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+The Event Query block's "Choose" modal offers two more starter patterns: a Compact Event List with one row per event, and an Event Cover Grid of cards with the featured image as background.
