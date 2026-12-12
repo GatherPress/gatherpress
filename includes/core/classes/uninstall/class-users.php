@@ -84,8 +84,8 @@ final class Users extends Base {
 	 * Remove the plugin's user meta.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Removes the private calendar feed's token secret first, and keeps the
-	 *               token versions if it stays.
+	 * @since TBD    Removes the private calendar feed's token secret on every network first,
+	 *               and keeps the token versions if one stays.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -94,12 +94,22 @@ final class Users extends Base {
 	protected function uninstall_network(): void {
 		global $wpdb;
 
-		// The secret goes first: the token versions only go once it's gone, or a
-		// reinstall would sign version 0 with the old secret and bring replaced
-		// feed addresses back.
-		$secret_gone = delete_site_option( Feed_Token::SECRET_OPTION )
-			|| false === get_site_option( Feed_Token::SECRET_OPTION );
-		$meta_keys   = $secret_gone
+		// The secret goes first, on every network, since the token versions are
+		// shared by all of them: the versions only go once every secret is gone,
+		// or a reinstall would sign version 0 with an old secret and bring
+		// replaced feed addresses back.
+		$networks    = is_multisite()
+			? array_map( 'intval', (array) get_networks( array( 'fields' => 'ids' ) ) )
+			: array( get_current_network_id() );
+		$secret_gone = true;
+
+		foreach ( $networks as $network_id ) {
+			$secret_gone = ( delete_network_option( $network_id, Feed_Token::SECRET_OPTION )
+				|| false === get_network_option( $network_id, Feed_Token::SECRET_OPTION ) )
+				&& $secret_gone;
+		}
+
+		$meta_keys = $secret_gone
 			? self::meta_keys()
 			: array_diff( self::meta_keys(), array( Feed_Token::VERSION_META ) );
 

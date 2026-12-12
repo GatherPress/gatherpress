@@ -820,10 +820,17 @@ class Test_Private_Feed extends Base {
 				$_SERVER['HTTP_IF_NONE_MATCH'] ?? null, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 				'The feed should get If-None-Match back.'
 			);
-			$this->assertFalse(
-				Setup::get_instance()->prepare_ics_response()[1],
-				'Core\'s ETag is not the body\'s, so the feed should be sent.'
-			);
+			list( $body, $not_modified ) = Setup::get_instance()->prepare_ics_response();
+
+			$this->assertFalse( $not_modified, 'Core\'s ETag is not the body\'s, so the feed should be sent.' );
+
+			// The body's own ETag goes through the same hold-back and gets the 304.
+			$_SERVER['HTTP_IF_NONE_MATCH'] = Setup::get_instance()->get_etag( $body );
+
+			$this->go_to( $instance->get_feed_url( $admin ) );
+
+			$this->assertSame( array(), $at_core, 'No validator should reach core.' );
+			$this->assertTrue( Setup::get_instance()->prepare_ics_response()[1], 'The body\'s ETag should get a 304.' );
 		} finally {
 			remove_filter( 'wp_headers', $guard );
 			remove_action( 'send_headers', array( $instance, 'restore_if_none_match' ) );

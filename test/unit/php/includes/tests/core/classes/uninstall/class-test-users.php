@@ -178,6 +178,47 @@ class Test_Users extends Base {
 	}
 
 	/**
+	 * On a multi-network install, every network's token secret goes before the
+	 * shared token versions do.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 *
+	 * @covers ::uninstall_network
+	 *
+	 * @return void
+	 */
+	public function test_removes_every_networks_secret(): void {
+		global $wpdb;
+
+		$user_id = $this->make_user();
+		$other   = $this->factory()->network->create();
+
+		update_network_option( get_current_network_id(), Feed_Token::SECRET_OPTION, 'main' );
+		update_network_option( $other, Feed_Token::SECRET_OPTION, 'other' );
+
+		Utility::invoke_hidden_method( new Users(), 'uninstall_network' );
+
+		$this->assertFalse( get_network_option( get_current_network_id(), Feed_Token::SECRET_OPTION ) );
+		$this->assertFalse(
+			get_network_option( $other, Feed_Token::SECRET_OPTION ),
+			'Another network\'s secret should go too.'
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows.
+		$rows = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s",
+				$user_id,
+				Feed_Token::VERSION_META
+			)
+		);
+
+		$this->assertSame( 0, $rows, 'With every secret gone, the versions go.' );
+	}
+
+	/**
 	 * Preferences survive when the task was never opted in to.
 	 *
 	 * @covers ::applies

@@ -250,6 +250,19 @@ class Test_Feed_Token extends Base {
 		Test_Utility::invoke_hidden_method( Feed_Token::get_instance(), 'add_secret', array( 'only' ) );
 
 		$this->assertSame( 'only', get_site_option( Feed_Token::SECRET_OPTION ), 'A missing secret should be stored.' );
+
+		// Without the lock, as when another request holds it too long, nothing is stored.
+		delete_site_option( Feed_Token::SECRET_OPTION );
+
+		$no_lock = static function ( string $query ): string {
+			return str_contains( $query, 'GET_LOCK' ) ? 'SELECT 0' : $query;
+		};
+
+		add_filter( 'query', $no_lock );
+		Test_Utility::invoke_hidden_method( Feed_Token::get_instance(), 'add_secret', array( 'unlocked' ) );
+		remove_filter( 'query', $no_lock );
+
+		$this->assertFalse( get_site_option( Feed_Token::SECRET_OPTION ), 'Without the lock, nothing is stored.' );
 	}
 
 	/**

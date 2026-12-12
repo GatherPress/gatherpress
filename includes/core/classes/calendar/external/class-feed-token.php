@@ -342,8 +342,10 @@ final class Feed_Token {
 	 * table has no unique key, so two first uses at once could each keep a
 	 * secret of their own. On a single site, the options table's unique key
 	 * makes the insert keep the first secret. On a network, a database lock
-	 * makes the check and the insert one step. The cache is then cleared so
-	 * this request reads the stored secret, as every later request will.
+	 * makes the check and the insert one step, and without the lock nothing
+	 * is stored: no address is issued then, and a later request tries again.
+	 * The cache is then cleared so this request reads the stored secret, as
+	 * every later request will.
 	 *
 	 * @since TBD
 	 *
@@ -358,10 +360,16 @@ final class Feed_Token {
 
 		if ( is_multisite() ) {
 			$network_id = get_current_network_id();
-			$lock       = sprintf( '%s%d_%s', $wpdb->base_prefix, $network_id, self::SECRET_OPTION );
+			// Locks are server-wide and their names at most 64 characters.
+			$lock = 'gatherpress_' . md5( $wpdb->dbname . $wpdb->base_prefix . $network_id . self::SECRET_OPTION );
 
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery -- A locked insert; the cache is cleared below.
 			$locked = '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $lock ) );
+
+			if ( ! $locked ) {
+				return;
+			}
+
 			$stored = $wpdb->get_var(
 				$wpdb->prepare(
 					'SELECT meta_id FROM %i WHERE site_id = %d AND meta_key = %s LIMIT 1',
@@ -382,9 +390,7 @@ final class Feed_Token {
 				);
 			}
 
-			if ( $locked ) {
-				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $lock ) );
-			}
+			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $lock ) );
 			// phpcs:enable
 
 			wp_cache_delete( $network_id . ':' . self::SECRET_OPTION, 'site-options' );
