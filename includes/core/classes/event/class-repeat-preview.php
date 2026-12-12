@@ -148,9 +148,9 @@ final class Repeat_Preview {
 			return $plan;
 		}
 
-		$next = $this->next_rules( $post_id, $plan );
+		$new = $this->next_rules( $post_id, $plan );
 
-		return is_wp_error( $next ) ? $next : new WP_REST_Response( $this->changes( $post_id, $plan, $next, $request ) );
+		return is_wp_error( $new ) ? $new : new WP_REST_Response( $this->changes( $post_id, $plan, $new, $request ) );
 	}
 
 	/**

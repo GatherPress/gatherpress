@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use DateTimeImmutable;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -83,6 +84,33 @@ class Test_Date_Aliases extends Base {
 		$this->assertSame( $post_id, $carried[0] );
 		$this->assertSame( '20990119T180000', $carried[1]['20990119T190000'] );
 		$this->assertSame( '20990105T190000', $carried[2], 'The first date before the change.' );
+	}
+
+	/**
+	 * Schedules compared from a date list their dates from that date on, and pair a date with its new time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 *
+	 * @return void
+	 */
+	public function test_compare_from_a_date(): void {
+		$post_id  = $this->series();
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$next     = array( Rule::from_meta( $this->row( array( 'times' => array( '18:00' ) ) ) ) );
+		$compared = Date_Aliases::get_instance()->compare(
+			$post_id,
+			$previous,
+			$next,
+			'2099-01-19',
+			static fn(): bool => true
+		);
+
+		$this->assertSame( '20990119T190000', $compared['before'][0]->recurrence_id, 'No date before the change.' );
+		$this->assertSame( '20990119T180000', $compared['after'][0]->recurrence_id );
+		$this->assertSame( '20990119T180000', $compared['map']['20990119T190000'] );
+		$this->assertArrayNotHasKey( '20990112T190000', $compared['map'] );
 	}
 
 	/**
