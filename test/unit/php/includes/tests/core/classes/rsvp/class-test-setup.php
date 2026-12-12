@@ -758,7 +758,7 @@ class Test_Setup extends Base {
 	/**
 	 * A link does nothing for an RSVP a moderator marked as spam or trashed, even on the button.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::handle_rsvp_token
 	 * @dataProvider data_moderated_statuses
 	 *
@@ -781,7 +781,7 @@ class Test_Setup extends Base {
 	/**
 	 * Statuses a moderator can give an RSVP that a link must not undo.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return array<string, array{0: string}>
 	 */

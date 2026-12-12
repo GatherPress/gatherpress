@@ -1117,7 +1117,7 @@ final class Utility {
 	 * exact class matches, preventing false positives from substring matches.
 	 *
 	 * @since 0.33.0
-	 * @since 0.37.2    Takes any value. Only a string can hold classes.
+	 * @since 0.37.2 Takes any value. Only a string can hold classes.
 	 *
 	 * @param mixed  $class_string The CSS class string to search in. `WP_HTML_Tag_Processor` hands back
 	 *                             `true` for a valueless `class` attribute, and a block's `className`

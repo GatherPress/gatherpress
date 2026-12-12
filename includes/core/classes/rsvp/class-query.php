@@ -56,7 +56,7 @@ final class Query {
 	 * This method adds hooks for different purposes as needed.
 	 *
 	 * @since 0.34.0
-	 * @since 0.37.2    Answers the comment route for an RSVP as for a missing comment.
+	 * @since 0.37.2 Answers the comment route for an RSVP as for a missing comment.
 	 *
 	 * @return void
 	 */

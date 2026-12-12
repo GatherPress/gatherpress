@@ -823,7 +823,7 @@ class Test_Rest_Api extends Base {
 	 * fresh link to the RSVP it has only once the earlier link has expired.
 	 *
 	 * @since 0.34.0
-	 * @since 0.37.2    A repeat submission gets the first submission's answer.
+	 * @since 0.37.2 A repeat submission gets the first submission's answer.
 	 * @covers ::handle_rsvp_form_submission
 	 *
 	 * @return void

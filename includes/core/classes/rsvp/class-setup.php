@@ -153,7 +153,7 @@ final class Setup {
 	 * specifically for comments.
 	 *
 	 * @since 0.34.0
-	 * @since 0.37.2    Leaves both taxonomies out of the REST API.
+	 * @since 0.37.2 Leaves both taxonomies out of the REST API.
 	 *
 	 * @return void
 	 */

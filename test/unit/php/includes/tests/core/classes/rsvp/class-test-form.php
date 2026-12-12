@@ -4878,7 +4878,7 @@ class Test_Form extends Base {
 	 * Its POST fields make initialize_rsvp_form_handling() attach the comment
 	 * form's limit too, which must not read the record process_rsvp() just made.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::process_rsvp
 	 * @covers ::is_flood
 	 *

@@ -260,7 +260,7 @@ final class Rsvp {
 	 * - `disabled`: no meta is written.
 	 *
 	 * @since 0.34.0
-	 * @since 0.37.2    Tells unset meta from its registered default.
+	 * @since 0.37.2 Tells unset meta from its registered default.
 	 *
 	 * @return void
 	 */
@@ -640,7 +640,7 @@ final class Rsvp {
 	 * to disabled.
 	 *
 	 * @since 0.35.0
-	 * @since 0.37.2    Tells unset meta from its registered default.
+	 * @since 0.37.2 Tells unset meta from its registered default.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -675,7 +675,7 @@ final class Rsvp {
 	 * An unset meta is treated as enabled (the default).
 	 *
 	 * @since 0.35.0
-	 * @since 0.37.2    Tells unset meta from its registered default.
+	 * @since 0.37.2 Tells unset meta from its registered default.
 	 *
 	 * @return bool True if Open RSVP is enabled for this event, false otherwise.
 	 */

@@ -1362,7 +1362,7 @@ class Test_Query extends Base {
 	 * does not exist, unless the caller manages RSVPs, can edit the comment,
 	 * or wrote the RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::hide_rsvp_from_comment_route
 	 *
 	 * @return void
@@ -1480,7 +1480,7 @@ class Test_Query extends Base {
 	/**
 	 * A comment that is not an RSVP reads as it always has.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::hide_rsvp_from_comment_route
 	 *
 	 * @return void
@@ -1507,7 +1507,7 @@ class Test_Query extends Base {
 	 * The check leaves alone a request it does not apply to, and an error an
 	 * earlier step already returned.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::hide_rsvp_from_comment_route
 	 *
 	 * @return void
@@ -1589,7 +1589,7 @@ class Test_Query extends Base {
 	 * The comment list does not return RSVPs to a visitor, whichever way the
 	 * request names them.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::exclude_rsvp_from_comment_query
 	 *
 	 * @return void
