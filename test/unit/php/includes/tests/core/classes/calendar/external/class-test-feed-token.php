@@ -95,10 +95,12 @@ class Test_Feed_Token extends Base {
 		$token    = $instance->get_token( $user_id );
 
 		$this->assertMatchesRegularExpression( '/^[0-9a-f]{32}$/', $token, 'The token should be 32 hex digits.' );
+		$key = wp_salt( 'auth' ) . get_site_option( Feed_Token::SECRET_OPTION );
+
 		$this->assertSame(
-			substr( hash_hmac( 'sha256', $user_id . '|0', wp_salt( 'auth' ) ), 0, 32 ),
+			substr( hash_hmac( 'sha256', $user_id . '|0', $key ), 0, 32 ),
 			$token,
-			'The token should be the HMAC of the user ID and version 0.'
+			'The token should be the HMAC of the user ID and version 0, keyed by the salt and the secret.'
 		);
 		$this->assertSame( $token, $instance->get_token( $user_id ), 'The token should be the same between calls.' );
 		$this->assertSame(
@@ -184,6 +186,36 @@ class Test_Feed_Token extends Base {
 	}
 
 	/**
+	 * A new secret, as after an uninstall, ends every address, so a replaced one can't come back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_token
+	 * @covers ::get_secret
+	 *
+	 * @return void
+	 */
+	public function test_get_token_uses_the_secret(): void {
+		$instance = Feed_Token::get_instance();
+		$user_id  = $this->factory->user->create();
+		$leaked   = $instance->get_key( $user_id );
+
+		$this->assertNotSame(
+			'',
+			(string) get_site_option( Feed_Token::SECRET_OPTION ),
+			'A secret should be created on first use.'
+		);
+
+		// The user replaces the leaked address, then the plugin is uninstalled and installed again.
+		$instance->regenerate( $user_id );
+		delete_user_meta( $user_id, Feed_Token::VERSION_META );
+		delete_site_option( Feed_Token::SECRET_OPTION );
+
+		$this->assertNotSame( $leaked, $instance->get_key( $user_id ), 'The leaked address should stay dead.' );
+		$this->assertSame( 0, $instance->get_user_id_by_key( $leaked ), 'The leaked address should lead nowhere.' );
+	}
+
+	/**
 	 * Two first replacements at once can each add a row; the highest one counts.
 	 *
 	 * @since TBD
@@ -262,8 +294,13 @@ class Test_Feed_Token extends Base {
 
 		$instance->save_profile_fields( $user_id );
 
+		$other = new \WP_Error();
+		$instance->add_profile_errors( $other, true, (object) array( 'ID' => $user_id + 1 ) );
+
+		$this->assertFalse( $other->has_errors(), 'Another user\'s save should not get the error.' );
+
 		$errors = new \WP_Error();
-		$instance->add_profile_errors( $errors );
+		$instance->add_profile_errors( $errors, true, (object) array( 'ID' => $user_id ) );
 
 		$this->assertSame(
 			array( 'gatherpress_calendar_token_not_replaced' ),
@@ -272,11 +309,28 @@ class Test_Feed_Token extends Base {
 		);
 
 		$errors = new \WP_Error();
-		$instance->add_profile_errors( $errors );
+		$instance->add_profile_errors( $errors, true, (object) array( 'ID' => $user_id ) );
 
 		$this->assertFalse( $errors->has_errors(), 'The error should be shown once.' );
 
 		remove_filter( 'add_user_metadata', $refuse );
+
+		// A later replacement whose update fails is reported the same way.
+		$instance->regenerate( $user_id );
+
+		$refuse_update = static function ( $check, $object_id, $meta_key ) {
+			return Feed_Token::VERSION_META === $meta_key ? false : $check;
+		};
+
+		add_filter( 'update_user_metadata', $refuse_update, 10, 3 );
+
+		$this->assertInstanceOf(
+			\WP_Error::class,
+			$instance->regenerate( $user_id ),
+			'A failed update should be an error too.'
+		);
+
+		remove_filter( 'update_user_metadata', $refuse_update );
 	}
 
 	/**

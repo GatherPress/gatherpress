@@ -56,6 +56,18 @@ final class Feed_Token {
 	const VERSION_META = 'gatherpress_calendar_token_version';
 
 	/**
+	 * Network option holding a random secret the tokens are signed with.
+	 *
+	 * The version alone is no secret, so without this an uninstall that
+	 * drops the versions would bring every replaced address back.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const SECRET_OPTION = 'gatherpress_calendar_token_secret';
+
+	/**
 	 * Length of a token, in characters.
 	 *
 	 * @since TBD
@@ -74,13 +86,13 @@ final class Feed_Token {
 	const REGENERATE_FIELD = 'gatherpress_regenerate_calendar_token';
 
 	/**
-	 * Why the token couldn't be replaced on this profile save, if it couldn't.
+	 * Why a user's token couldn't be replaced on this profile save, by user ID.
 	 *
 	 * @since TBD
 	 *
-	 * @var WP_Error|null
+	 * @var array<int, WP_Error>
 	 */
-	private ?WP_Error $save_error = null;
+	private array $save_errors = array();
 
 	/**
 	 * Class constructor.
@@ -105,7 +117,7 @@ final class Feed_Token {
 		add_action( 'edit_user_profile', array( $this, 'profile_fields' ), 11 );
 		add_action( 'personal_options_update', array( $this, 'save_profile_fields' ) );
 		add_action( 'edit_user_profile_update', array( $this, 'save_profile_fields' ) );
-		add_action( 'user_profile_update_errors', array( $this, 'add_profile_errors' ) );
+		add_action( 'user_profile_update_errors', array( $this, 'add_profile_errors' ), 10, 3 );
 	}
 
 	/**
@@ -123,7 +135,8 @@ final class Feed_Token {
 		}
 
 		$version = $this->get_version( $user_id );
-		$hash    = hash_hmac( 'sha256', sprintf( '%d|%d', $user_id, $version ), wp_salt( 'auth' ) );
+		$key     = wp_salt( 'auth' ) . $this->get_secret();
+		$hash    = hash_hmac( 'sha256', sprintf( '%d|%d', $user_id, $version ), $key );
 
 		return substr( $hash, 0, self::TOKEN_LENGTH );
 	}
@@ -254,7 +267,7 @@ final class Feed_Token {
 		$result = $this->regenerate( $user_id );
 
 		if ( $result instanceof WP_Error ) {
-			$this->save_error = $result;
+			$this->save_errors[ $user_id ] = $result;
 		}
 	}
 
@@ -267,17 +280,44 @@ final class Feed_Token {
 	 * @since TBD
 	 *
 	 * @param WP_Error $errors The profile screen's errors.
+	 * @param bool     $update Whether an existing user is being updated.
+	 * @param object   $user   The user being saved.
 	 *
 	 * @return void
 	 */
-	public function add_profile_errors( WP_Error $errors ): void {
-		if ( null === $this->save_error ) {
+	public function add_profile_errors( WP_Error $errors, bool $update, object $user ): void {
+		$user_id = (int) ( $user->ID ?? 0 );
+
+		if ( ! $update || ! isset( $this->save_errors[ $user_id ] ) ) {
 			return;
 		}
 
-		$errors->merge_from( $this->save_error );
+		$errors->merge_from( $this->save_errors[ $user_id ] );
 
-		$this->save_error = null;
+		unset( $this->save_errors[ $user_id ] );
+	}
+
+	/**
+	 * The random secret the tokens are signed with, created on first use.
+	 *
+	 * It is network-wide, like the user meta that holds the versions, so one
+	 * address still works on every site the user belongs to.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The secret.
+	 */
+	private function get_secret(): string {
+		$secret = (string) get_site_option( self::SECRET_OPTION, '' );
+
+		if ( '' === $secret ) {
+			add_site_option( self::SECRET_OPTION, wp_generate_password( 64, true, true ) );
+
+			// Another request may have added one first: theirs counts.
+			$secret = (string) get_site_option( self::SECRET_OPTION, '' );
+		}
+
+		return $secret;
 	}
 
 	/**

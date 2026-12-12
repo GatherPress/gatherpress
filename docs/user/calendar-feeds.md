@@ -81,7 +81,7 @@ To give logged-in visitors their address, add a link with `#gatherpress-calendar
 
 The address works like a password: anyone who has it can read that user's feed. To stop an address that has been shared by mistake, open the user's profile, tick **Replace the private feed address when saving** under **Calendar Subscription**, and save. Calendars subscribed with the old address stop updating, and the link gives the new address from then on.
 
-The address is calculated from the site's security keys and salts (in `wp-config.php`). Changing them replaces every user's address, the same way it logs everyone out, so subscribed calendars stop updating until they are subscribed again with the new address.
+The address is calculated from the site's security keys and salts (in `wp-config.php`) and a random secret GatherPress stores. Changing the keys and salts replaces every user's address, the same way it logs everyone out, so subscribed calendars stop updating until they are subscribed again with the new address. Removing GatherPress's user data when uninstalling replaces every address too. Changing a user's password does not replace their address.
 
 On a multisite network, the user's key (the part of the address after `private/`) is the same on every site they belong to, but each site has its own address, and each site's feed lists only the events the user can view on that site. To follow several sites, get the link on each site and subscribe to each one.
 

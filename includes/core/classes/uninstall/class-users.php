@@ -84,6 +84,7 @@ final class Users extends Base {
 	 * Remove the plugin's user meta.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Removes the private calendar feed's token secret.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -115,5 +116,8 @@ final class Users extends Base {
 				'manage%' . $wpdb->esc_like( 'gatherpress' ) . '%columnshidden'
 			)
 		);
+
+		// With the token versions gone, a new secret keeps replaced feed addresses dead.
+		delete_site_option( Feed_Token::SECRET_OPTION );
 	}
 }

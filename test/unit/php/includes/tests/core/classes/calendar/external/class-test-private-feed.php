@@ -690,24 +690,26 @@ class Test_Private_Feed extends Base {
 		$this->assertFalse( $not_modified, 'A client without a copy should get the feed.' );
 		$this->assertSame( 0, get_current_user_id(), 'The request should be logged out again after the response.' );
 
-		$_SERVER['HTTP_IF_NONE_MATCH'] = $setup->get_etag( $body );
+		try {
+			$_SERVER['HTTP_IF_NONE_MATCH'] = $setup->get_etag( $body );
 
-		$this->assertTrue( $setup->prepare_ics_response()[1], 'A client holding this body should get a 304.' );
+			$this->assertTrue( $setup->prepare_ics_response()[1], 'A client holding this body should get a 304.' );
 
-		unset( $_SERVER['HTTP_IF_NONE_MATCH'] );
-		$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
+			unset( $_SERVER['HTTP_IF_NONE_MATCH'] );
+			$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
 
-		$this->assertFalse( $setup->prepare_ics_response()[1], 'A date alone should not confirm a private feed.' );
+			$this->assertFalse( $setup->prepare_ics_response()[1], 'A date alone should not confirm a private feed.' );
 
-		// Core's own date check would exit during go_to(), so the header waits until after.
-		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
-		$this->go_to( home_url( '/feed/ical/' ) );
-		$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
+			// Core's own date check would exit during go_to(), so the header waits until after.
+			unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+			$this->go_to( home_url( '/feed/ical/' ) );
+			$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
 
-		$this->assertTrue( $setup->prepare_ics_response()[1], 'A date should still confirm the public feed.' );
-
-		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
-		header_remove();
+			$this->assertTrue( $setup->prepare_ics_response()[1], 'A date should still confirm the public feed.' );
+		} finally {
+			unset( $_SERVER['HTTP_IF_NONE_MATCH'], $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+			header_remove();
+		}
 	}
 
 	/**

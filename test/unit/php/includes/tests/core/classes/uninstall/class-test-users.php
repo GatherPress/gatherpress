@@ -168,7 +168,14 @@ class Test_Users extends Base {
 
 		$user_id = $this->make_user();
 
+		update_site_option( Feed_Token::SECRET_OPTION, 'stored' );
+
 		( new Users() )->run();
+
+		$this->assertFalse(
+			get_site_option( Feed_Token::SECRET_OPTION ),
+			'The token secret goes with the versions, so replaced addresses stay dead.'
+		);
 
 		// Assert against the rows, not through get_user_meta(): the task
 		// deletes with SQL, so the object cache still holds the meta until
