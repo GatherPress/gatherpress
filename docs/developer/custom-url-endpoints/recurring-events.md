@@ -1,13 +1,16 @@
 # Recurring events in iCal output
 
 > [!NOTE]
-> This is a design reference. GatherPress does not support recurring events yet
-> ([#80](https://github.com/GatherPress/gatherpress/issues/80)). Nothing on this
-> page ships today. It records how recurring events are being built in core and
-> how a recurring series should look in the iCal download and the subscribable
-> feeds, so the current generator does not make that harder.
+> GatherPress events can repeat
+> ([#80](https://github.com/GatherPress/gatherpress/issues/80)). The iCal
+> download and the subscribable feeds give a repeating event as one date, its
+> next. This page describes how recurring events work and the shape a series
+> takes in iCal.
+> [#2729](https://github.com/GatherPress/gatherpress/issues/2729) changes the
+> iCal output to this shape and adds per-date calendar links. Update this page
+> when it is merged.
 
-## How recurring events are being built
+## How recurring events work
 
 The model comes from the design discussion on
 [#2602](https://github.com/GatherPress/gatherpress/pull/2602#issuecomment-6731427102)
@@ -16,8 +19,8 @@ and the
 The requirements from events.wordpress.org, which runs the
 `gatherpress-recurring-events` plugin (`gpre`) today, are tracked on
 [#80](https://github.com/GatherPress/gatherpress/issues/80#issuecomment-6916759622).
-Storage formats and table names are not settled, so this page describes the
-model, not the schema.
+Code should read dates through the occurrence API below, not the tables, so
+table names stay internal.
 
 ### Vocabulary
 
@@ -27,11 +30,11 @@ model, not the schema.
 - **Occurrence**: one date of a series, which is what people RSVP to. A one-off
   event is a series of one.
 - **Occurrence key** (`recurrence_id`): the local start in the event's timezone,
-  as `Ymd\THis`, or the local date as `Ymd` for an all-day event. This is the
-  form events.wordpress.org already uses in URLs such as
-  `/event/<slug>/20260904T150000/`. **A key never changes once it exists.** When
-  one date moves, it keeps its original key and records the new time, which is
-  what `RECURRENCE-ID` means in iCalendar.
+  as `Ymd\THis`, or the local date as `Ymd` for an all-day event
+  (`Occurrences::recurrence_id()`). This is the form events.wordpress.org
+  already uses in URLs such as `/event/<slug>/20260904T150000/`. **A key never
+  changes once it exists**, so a date keeps its URL and its RSVPs. A key is
+  what `RECURRENCE-ID` holds in iCalendar.
 
 ### Rules
 
@@ -39,66 +42,76 @@ A series has one or more rules. Each rule has:
 
 - a start date and an optional end date (local dates, the end inclusive)
 - a date pattern in `RRULE` form, or none for a single date
-- one or more times of day
+- one or more times of day, or all day
 - a timezone
 - a duration
-- optionally a venue
 
 Times of day are kept apart from the `RRULE`, because one `RRULE` cannot say
 "4:00 PM, 6:30 PM and 9:15 PM": `BYHOUR` and `BYMINUTE` produce every
 combination of the two. The timezone belongs to the rule, not the series, so a
 series can change timezone from a given date on.
 
-**A schedule change never rewrites the past.** "From here on" ends the current
-rules on a date and adds new ones. Rules are otherwise never edited.
+Rules are post meta on the series, `gatherpress_rule`, one meta row per rule,
+so they travel in WXR exports. The meta is read-only in the REST API. The
+editor reads and saves the schedule through the `gatherpress_repeat` REST
+field, and code writes rules only through `Rules::replace()`, `change_from()`
+and `stop()`. Direct meta writes are refused.
 
-The direction is to store rules as post meta on the series, one meta row per
-rule, so they travel in WXR exports and reach the editor through
-`register_meta()`. The meta key and format are not settled.
+**A schedule change never rewrites the past.** Once a published series has
+started, a change ends the current rules on a date and adds new ones, so past
+dates keep the rules that produced them.
 
-### Occurrences
+### Dates and the index
 
-Dates are worked out from the rules for whatever range is being asked for. They
-are not stored one row per date. An occurrence is only stored when it has
-something of its own:
+Dates are worked out from the rules. For queries,
+`{prefix}gatherpress_occurrence_index` keeps one row per date of every event:
+past dates as history, and future dates up to 12 months ahead, so an
+open-ended series never fills the table. The index is a cache. It can be
+rebuilt from the rules at any time, and nothing keys on its rows. Event
+queries, the calendar and the upcoming and past lists join it, so a repeating
+event is listed once per date.
 
-- a cancellation
-- an override (an edited copy of that one date)
-- an extra date the rules do not produce
-- a moved date, which keeps its original key and holds the new time
+The event's own saved dates, and its row in `gatherpress_events`, stay on the
+series' first date.
 
-The `gatherpress_events` table keeps one row per series. For a recurring series
-it holds the span: the start of the first occurrence and the end of the last,
-with a far-future end for an open-ended series. Queries keep finding series
-through that table, then the dates inside the requested range are expanded in
-PHP.
+The rules are the whole schedule. A single date can't be canceled, moved or
+edited on its own, and an occurrence is canceled when its event is.
+
+### Per-date pages
+
+Each date has its own URL, the event's link plus the key, such as
+`/event/weekly-meetup/20261218T190000/`. A date-only URL goes to that day's
+date, and the plain event URL shows the series' next date. Lists and the
+calendar link each date to its own page.
 
 ### RSVPs
 
-RSVPs stay comments. A join table links an RSVP comment to its
-`(series, recurrence_id)`. A one-off has no join row, so existing RSVPs need no
+RSVPs stay comments. For a repeating event,
+`{prefix}gatherpress_occurrence_comments` links an RSVP comment to its
+`recurrence_id`, so someone can attend one date and not another. An RSVP
+without a row belongs to the series' first date, so existing RSVPs need no
 migration, and someone can RSVP a year out with nothing stored but the RSVP.
 
 ### The occurrence API
 
-Code reads dates through a PHP API, not the tables, so table names stay
-internal. [#2612](https://github.com/GatherPress/gatherpress/pull/2612) adds the
-first part, where every event is a series of one: `Event::occurrences()` returns
-an `Occurrences` object with `in_range()`, `find()`, `on_day()` and `primary()`,
-and each `Occurrence` has its series ID, key, start and end, whether it is all
-day, and whether it is canceled.
-[#2602](https://github.com/GatherPress/gatherpress/pull/2602) adds the
-`gatherpress_event_datetimes_saved` action, which fires when an event's dates
-are saved. Rule read and write, and a current occurrence for per-date work, come
-later. The iCal generator should read dates through this API.
+`Event::occurrences()` returns an `Occurrences` object with `in_range()`,
+`starting_in()`, `find()`, `on_day()` and `primary()`, the date the series
+shows by default: its next one, or its last once all have ended. Each
+`Occurrence` has its series ID, key, start and end, whether it is all day, and
+whether it is canceled. `Event::rules()` returns the series' `Rules`.
+
+`Current_Occurrence` holds the date a loop row stands for, so the date blocks
+show that date, and `Current_Occurrence::with()` runs code as of a given date.
+The `gatherpress_event_datetimes_saved` action fires when an event's dates are
+saved. The iCal generator should read dates through this API.
 
 ### Moving off `gpre`
 
-`gpre` is live on events.wordpress.org, so core has to be an upgrade path from
-it. Its keys and URLs are already in the form above, including the per-date
-`/ical/`, `/google-calendar/`, `/outlook/` and `/yahoo-calendar/` endpoints, so
-nothing published needs to change. Core runs safely while `gpre` is active, and
-the migration keeps `gpre`'s tables under new names until the result is checked.
+`gpre` is live on events.wordpress.org. Core uses its occurrence keys, its
+per-date URLs and the same RSVP table name and schema, so published links and
+RSVPs keep working. `gpre` also serves per-date `/ical/`, `/google-calendar/`,
+`/outlook/` and `/yahoo-calendar/` endpoints. Core's calendar endpoints are per
+event.
 
 ## The iCal shape
 
@@ -112,19 +125,18 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | A rule's date pattern | `RRULE` | One per `VEVENT`. A single-date rule has none. |
 | A rule's time of day | `DTSTART` | Local time with the rule's `TZID`, on the first date the rule produces. |
 | A rule's end date | `UNTIL` in the `RRULE` | In UTC, at the end of the last date. An open-ended rule has no `UNTIL`. |
-| A canceled occurrence | `EXDATE` | One per canceled date, comma separated on one line. |
-| A moved or overridden occurrence | A second `VEVENT` with `RECURRENCE-ID` | Same `UID` as its rule's `VEVENT`. `RECURRENCE-ID` is the original key, the new time goes in `DTSTART`. |
-| An extra date | `RDATE`, or its own `VEVENT` | Not decided. |
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past dates in subscribed calendars do not change. |
+| One date on its own | `RECURRENCE-ID` | The date's key, with the series' `UID`, as in a per-date download. |
 
-Because a moved date keeps its key, its `RECURRENCE-ID` is always the date it
-replaces, as the RFC requires.
+A single date can't be changed apart from its series. If that is added, a
+canceled date maps to `EXDATE`, and a moved or edited date to a second `VEVENT`
+with the series' `UID` and its original key as `RECURRENCE-ID`.
 
 ### Example
 
-A meetup every Tuesday and Thursday at 7pm in New York, six times, starting
-Tuesday 27 October 2026. The Thursday on 5 November is canceled. US clocks go
-back on 1 November, so the series crosses a daylight saving change.
+A meetup every Tuesday and Thursday at 7pm in New York, from Tuesday 27 October
+to Thursday 12 November 2026. US clocks go back on 1 November, so the series
+crosses a daylight saving change.
 
 ```text
 BEGIN:VCALENDAR
@@ -156,15 +168,14 @@ DTSTAMP:20261020T120000Z
 LAST-MODIFIED:20261020T120000Z
 SEQUENCE:214660800
 SUMMARY:Downtown Meetup
-RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=6
-EXDATE;TZID=America/New_York:20261105T190000
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261113T045959Z
 UID:gatherpress_123
 END:VEVENT
 END:VCALENDAR
 ```
 
-The calendar app shows 27 and 29 October, then 3, 10 and 12 November, all at
-7pm local time. `COUNT` includes the canceled date, so six dates become five.
+The calendar app shows 27 and 29 October, then 3, 5, 10 and 12 November, all at
+7pm local time. `UNTIL` is the end of 12 November in New York, written in UTC.
 The 3 November date is at 00:00 UTC on 4 November, an hour later in UTC than the
 October dates. That is correct, and it only works because the start is written
 in local time with a `TZID`.
@@ -204,22 +215,23 @@ These come from RFC 5545. Each one is easy to break by accident.
 
 ## What the current generator needs
 
-The iCal output today comes from
+The iCal output comes from
 [`External::get_ical_event_string()`](../../../includes/core/classes/calendar/external/class-external.php)
 for one event, and
 [`Setup::get_ical_list()`](../../../includes/core/classes/calendar/external/class-setup.php)
-plus `Setup::get_ical_wrap()` for feeds. It emits one `VEVENT` per event. That
-is right for single events, but these parts assume one event is one date:
+plus `Setup::get_ical_wrap()` for feeds. It emits one `VEVENT` per event, for
+one date. That is right for single events, but these parts assume one event is
+one date:
 
-| Today | What recurrence needs |
+| Now | What a series needs |
 |---|---|
 | Timed events are written in UTC: `DTSTART:20261027T230000Z`. | A named-timezone event writes `DTSTART;TZID=...` in local time. Single events land at the same moment either way, so this can change for every event, not only recurring ones. |
-| An event timezone can be a fixed offset, stored as `+05:30` once #2602 lands. | A fixed offset has no tz-database name to put in `TZID`, so such an event keeps the UTC form, where `BYDAY` is worked out in UTC and can land on the wrong local weekday near midnight. A rule must use a named timezone, and the editor should not allow a repeat pattern on a fixed offset. |
+| An event's or a rule's timezone can be a fixed offset, such as `+05:30`. | A fixed offset has no tz-database name to put in `TZID`, so such a series keeps the UTC form, where `BYDAY` is worked out in UTC and can land on the wrong local weekday near midnight. A repeating series should use a named timezone. |
 | `get_ical_wrap()` writes `VERSION`, `PRODID` and the events. | It also writes one `VTIMEZONE` per `TZID` found in the events. |
-| `get_ical_event_string()` returns one `VEVENT` built from the event's own dates. | It returns one `VEVENT` per rule and time of day, plus one per moved or overridden occurrence, with dates from the occurrence API. |
-| `SEQUENCE` is read from `post_modified_gmt`. | Canceling or moving a date changes the output but may not change the post, so `SEQUENCE` must also move when an occurrence changes. Otherwise subscribed calendars keep showing the old date. |
-| Feeds list events with `event_list_type` set to `upcoming`, which looks at the event's row in `gatherpress_events`. | That row holds the series span, so a series stays in the feed while it has dates to come. The query does not need to change. |
-| The per-event download is the whole series. | events.wordpress.org already serves a file per date (`/event/<slug>/<Ymd\THis>/ical/`). That file needs `RECURRENCE-ID`, or a calendar app may treat it as replacing the whole series, which is what `gpre`'s per-date file risks today by reusing the series `UID` without one. |
+| `get_ical_event_string()` returns one `VEVENT` for the event's current date: the date set with `Current_Occurrence`, or its saved dates. | It returns one `VEVENT` per rule and time of day, with dates from the rules and the occurrence API. |
+| `SEQUENCE` is read from `post_modified_gmt`. | A rule written in code may not change the post, so `SEQUENCE` must also move when the rules change. Otherwise subscribed calendars keep showing the old dates. |
+| Feeds list each upcoming event once and give a series its next date, through `Current_Occurrence::with()` and `primary()`. | Each series gives its rule `VEVENT`s in place of the next date. The query does not need to change. |
+| The calendar endpoints are per event. | Each date's page gets its own endpoints, as `gpre` serves (`/event/<slug>/<Ymd\THis>/ical/`). That file needs `RECURRENCE-ID`, or a calendar app may treat it as replacing the whole series, which is what `gpre`'s per-date file risks by reusing the series `UID` without one. |
 | The Google and Yahoo links carry one date. | They cannot carry a rule. They keep sending one date, the occurrence's, and the iCal and Outlook downloads carry the series. |
 
 ### Extension points
@@ -227,7 +239,7 @@ is right for single events, but these parts assume one event is one date:
 Keep the signature of `get_ical_event_string()` as it is. The `External` object
 already holds the event, so it can read the rules and occurrences itself.
 
-When the recurrence lines land, add one filter over the finished list of
+With the rule lines, add one filter over the finished list of
 `VEVENT` property lines, so a companion plugin can add, change or remove lines
 without copying the method. Under the
 [hook naming convention](../hooks-naming-convention.md) it belongs to the
@@ -249,11 +261,10 @@ narrower and does not follow the convention.
 
 ## Open questions
 
-These are open on #80 and change parts of the output:
+These change parts of the output and are open for #2729:
 
 - **The `UID` form for a series with several rules or times.** It has to stay
   the same for as long as the rule exists.
-- **Extra dates.** An `RDATE` on the rule's `VEVENT`, or a `VEVENT` of their own.
 - **Downloading one date of a series.** A file holding only a `RECURRENCE-ID`
   component, with no series beside it, is handled differently by different
   calendar apps. Test it before relying on it.
@@ -267,5 +278,6 @@ These are open on #80 and change parts of the output:
 - [#2602: Datetimes-saved action and timezone normalization](https://github.com/GatherPress/gatherpress/pull/2602), with the design discussion
 - [#2612: Occurrence API](https://github.com/GatherPress/gatherpress/pull/2612)
 - [#1684: Reserve ICS shape for future RRULE support](https://github.com/GatherPress/gatherpress/issues/1684)
+- [#2729: Per-date calendar links and iCal export for repeating events](https://github.com/GatherPress/gatherpress/issues/2729)
 - [RFC 5545: Internet Calendaring and Scheduling (iCalendar)](https://www.rfc-editor.org/rfc/rfc5545)
 - [Custom URL endpoints](README.md)
