@@ -16,9 +16,6 @@ The model comes from the design discussion on
 [#2602](https://github.com/GatherPress/gatherpress/pull/2602#issuecomment-6731427102)
 and the
 [reply to it](https://github.com/GatherPress/gatherpress/pull/2602#issuecomment-6742119503).
-The requirements from events.wordpress.org, which runs the
-`gatherpress-recurring-events` plugin (`gpre`) today, are tracked on
-[#80](https://github.com/GatherPress/gatherpress/issues/80#issuecomment-6916759622).
 Code should read dates through the occurrence API below, not the tables, so
 table names stay internal.
 
@@ -31,11 +28,11 @@ table names stay internal.
   event is a series of one.
 - **Occurrence key** (`recurrence_id`): the local start in the event's timezone,
   as `Ymd\THis`, or the local date as `Ymd` for an all-day event
-  (`Occurrences::recurrence_id()`). This is the form events.wordpress.org
-  already uses in URLs such as `/event/<slug>/20260904T150000/`. A key is
-  stable while the schedule is. When a schedule change moves a date, the old
-  key is kept as an alias that redirects to the new one, and its RSVPs follow.
-  A key is what `RECURRENCE-ID` holds in iCalendar.
+  (`Occurrences::recurrence_id()`), as in a date's URL such as
+  `/event/<slug>/20260904T150000/`. A key is stable while the schedule is.
+  When a schedule change moves a date, the old key is kept as an alias that
+  redirects to the new one, and its RSVPs follow. A key is what
+  `RECURRENCE-ID` holds in iCalendar.
 
 ### Rules
 
@@ -110,14 +107,6 @@ whether it is canceled. `Event::rules()` returns the series' `Rules`.
 show that date, and `Current_Occurrence::with()` runs code as of a given date.
 The `gatherpress_event_datetimes_saved` action fires when an event's dates are
 saved. The iCal generator should read dates through this API.
-
-### Moving off `gpre`
-
-`gpre` is live on events.wordpress.org. Core uses its occurrence keys, its
-per-date URLs and the same RSVP table name and schema, so published links and
-RSVPs keep working. `gpre` also serves per-date `/ical/`, `/google-calendar/`,
-`/outlook/` and `/yahoo-calendar/` endpoints. Core's calendar endpoints are per
-event.
 
 ## The iCal shape
 
@@ -238,7 +227,7 @@ one date:
 | `get_ical_event_string()` returns one `VEVENT` for the event's current date: the date set with `Current_Occurrence`, or its saved dates. | It returns one `VEVENT` per rule and time of day, with dates from the rules and the occurrence API. |
 | `SEQUENCE` is read from `post_modified_gmt`. | A rule written in code may not change the post, so `SEQUENCE` must also move when the rules change. Otherwise subscribed calendars keep showing the old dates. |
 | Feeds list each upcoming event once and give a series its next date, through `Current_Occurrence::with()` and `primary()`. | Each series gives its rule `VEVENT`s in place of the next date. The query does not need to change. |
-| The calendar endpoints are per event. | Each date's page gets its own endpoints, as `gpre` serves (`/event/<slug>/<Ymd\THis>/ical/`). That file needs `RECURRENCE-ID`, or a calendar app may treat it as replacing the whole series, which is what `gpre`'s per-date file risks by reusing the series `UID` without one. |
+| The calendar endpoints are per event. | Each date's page gets its own endpoints, such as `/event/<slug>/<Ymd\THis>/ical/`. That file needs `RECURRENCE-ID`, or a calendar app may treat it as replacing the whole series. |
 | The Google and Yahoo links carry one date. | They cannot carry a rule. They keep sending one date, the occurrence's, and the iCal and Outlook downloads carry the series. |
 
 ### Extension points
