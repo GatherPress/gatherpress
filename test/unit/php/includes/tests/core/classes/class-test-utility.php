@@ -859,6 +859,29 @@ class Test_Utility extends Base {
 	}
 
 	/**
+	 * A timezone PHP knows is kept, normalized; one it does not know becomes the site's.
+	 *
+	 * @covers ::get_known_timezone_string
+	 *
+	 * @return void
+	 */
+	public function test_get_known_timezone_string(): void {
+		$saved = get_option( 'timezone_string' );
+
+		update_option( 'timezone_string', 'Europe/Paris' );
+
+		$known   = Utility::get_known_timezone_string( 'America/New_York' );
+		$offset  = Utility::get_known_timezone_string( 'UTC+5' );
+		$unknown = Utility::get_known_timezone_string( 'Mars/Olympus' );
+
+		update_option( 'timezone_string', $saved );
+
+		$this->assertSame( 'America/New_York', $known );
+		$this->assertSame( '+05:00', $offset );
+		$this->assertSame( 'Europe/Paris', $unknown );
+	}
+
+	/**
 	 * Coverage for get_system_timezone method.
 	 *
 	 * @dataProvider data_get_system_timezone
@@ -1313,6 +1336,34 @@ class Test_Utility extends Base {
 	}
 
 	/**
+	 * A value that is not a string holds no classes.
+	 *
+	 * A block's `className` attribute can hold any JSON value, so the check
+	 * must answer for every type rather than stop at its signature.
+	 *
+	 * @covers ::has_css_class
+	 *
+	 * @return void
+	 */
+	public function test_has_css_class_with_values_that_are_not_strings(): void {
+		$values = array(
+			'list'   => array( 'gatherpress-target' ),
+			'object' => (object) array( 'class' => 'gatherpress-target' ),
+			'number' => 42,
+			'true'   => true,
+			'false'  => false,
+			'null'   => null,
+		);
+
+		foreach ( $values as $label => $value ) {
+			$this->assertFalse(
+				Utility::has_css_class( $value, 'gatherpress-target' ),
+				sprintf( 'Failed to assert a %s holds no classes.', $label )
+			);
+		}
+	}
+
+	/**
 	 * Tests get_http_input method with various sanitizers.
 	 *
 	 * @since 0.33.0
@@ -1466,6 +1517,45 @@ class Test_Utility extends Base {
 
 		// Clean up.
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
+	}
+
+	/**
+	 * Tests get_server_input reads, sanitizes and defaults $_SERVER values.
+	 *
+	 * @since TBD
+	 * @covers ::get_server_input
+	 *
+	 * @return void
+	 */
+	public function test_get_server_input(): void {
+		$saved = $_SERVER;
+
+		$_SERVER['HTTP_SEC_PURPOSE'] = ' prefetch<b> ';
+		$_SERVER['HTTP_X_TEST']      = 'It\\\'s';
+		$_SERVER['HTTP_X_ARRAY']     = array( 'prefetch' );
+		unset( $_SERVER['HTTP_X_MISSING'] );
+
+		try {
+			$this->assertSame(
+				'prefetch',
+				Utility::get_server_input( 'HTTP_SEC_PURPOSE' ),
+				'Sanitized as text by default.'
+			);
+			$this->assertSame(
+				'PREFETCH<B>',
+				Utility::get_server_input( 'HTTP_SEC_PURPOSE', static fn( $v ) => strtoupper( trim( $v ) ) ),
+				'A given sanitizer is used.'
+			);
+			$this->assertSame( "It's", Utility::get_server_input( 'HTTP_X_TEST' ), 'The value is unslashed.' );
+			$this->assertSame(
+				'',
+				Utility::get_server_input( 'HTTP_X_ARRAY' ),
+				'A value that is not a string is empty.'
+			);
+			$this->assertSame( '', Utility::get_server_input( 'HTTP_X_MISSING' ), 'A missing value is empty.' );
+		} finally {
+			$_SERVER = $saved;
+		}
 	}
 
 	/**

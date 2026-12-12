@@ -26,9 +26,11 @@ jest.mock(
 );
 
 /**
- * A Leaflet stand-in that records the options each marker gets.
+ * A Leaflet stand-in that records the options each marker gets, and the
+ * content each marker's popup gets.
  */
 const mockMarker = jest.fn();
+const mockBindPopup = jest.fn();
 
 jest.mock( 'leaflet', () => {
 	const map = {
@@ -50,7 +52,7 @@ jest.mock( 'leaflet', () => {
 			tileLayer: jest.fn( () => layer ),
 			marker: ( latLng, options ) => {
 				mockMarker( latLng, options );
-				return { addTo: () => ( { bindPopup: jest.fn() } ) };
+				return { addTo: () => ( { bindPopup: mockBindPopup } ) };
 			},
 		},
 	};
@@ -128,5 +130,26 @@ describe( 'venue-map Leaflet marker name', () => {
 		expect( mockMarker.mock.calls[ 0 ][ 1 ].alt ).toBe(
 			'1600 Pennsylvania Avenue NW, Washington, DC 20500',
 		);
+	} );
+} );
+
+describe( 'venue-map Leaflet popup', () => {
+	beforeEach( () => {
+		mockMarker.mockClear();
+		mockBindPopup.mockClear();
+	} );
+
+	it( 'shows the address as text', async () => {
+		const address = 'Smith & Sons <Unit 5>, 1 Main St';
+
+		await mountMap( { address } );
+
+		expect( mockBindPopup ).toHaveBeenCalledTimes( 1 );
+
+		const content = mockBindPopup.mock.calls[ 0 ][ 0 ];
+
+		expect( content ).toBeInstanceOf( HTMLElement );
+		expect( content.textContent ).toBe( address );
+		expect( content.children ).toHaveLength( 0 );
 	} );
 } );

@@ -171,6 +171,11 @@ final class General_Block {
 	public function process_venue_detail_field( string $block_content, array $block ): string {
 		$class_name = $block['attrs']['className'] ?? '';
 
+		// Only a string can hold classes; a block can save any JSON value here.
+		if ( ! is_string( $class_name ) ) {
+			return $block_content;
+		}
+
 		// Bail when the block isn't tagged with a recognized venue field
 		// suffix — anything outside the allow-list stays as-is.
 		if ( ! preg_match( '/gatherpress--has-venue-([a-z-]+)/', $class_name, $matches )

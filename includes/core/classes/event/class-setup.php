@@ -950,7 +950,7 @@ final class Setup {
 		$data = get_post_meta( $post_id, 'gatherpress_datetime', true );
 
 		if ( ! empty( $data ) ) {
-			$this->write_datetimes( $post_id, json_decode( (string) $data, true ) ?? array() );
+			$this->write_datetimes( $post_id, $this->decode_datetime_payload( $data ) );
 
 			return;
 		}
@@ -995,6 +995,36 @@ final class Setup {
 	}
 
 	/**
+	 * Read the saved `gatherpress_datetime` JSON as a datetime payload.
+	 *
+	 * Each part is kept only when it is text. Anything else, including JSON
+	 * that is not an object, reads as empty, so the event falls back to its
+	 * defaults rather than to the stored value.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $data The stored meta value.
+	 *
+	 * @return array{dateTimeStart: string, dateTimeEnd: string, timezone: string} Datetime payload.
+	 */
+	protected function decode_datetime_payload( mixed $data ): array {
+		$decoded = is_string( $data ) ? json_decode( $data, true ) : null;
+		$decoded = is_array( $decoded ) ? $decoded : array();
+		$payload = array();
+
+		foreach ( array( 'dateTimeStart', 'dateTimeEnd', 'timezone' ) as $key ) {
+			$payload[ $key ] = is_string( $decoded[ $key ] ?? null ) ? $decoded[ $key ] : '';
+		}
+
+		/**
+		 * The three keys, each a string.
+		 *
+		 * @var array{dateTimeStart: string, dateTimeEnd: string, timezone: string} $payload
+		 */
+		return $payload;
+	}
+
+	/**
 	 * Resolve every post that finished its save without a stored datetime.
 	 *
 	 * Runs on shutdown, so the meta `resolve_datetime_payload()` reads is
@@ -1036,7 +1066,7 @@ final class Setup {
 		$data = get_post_meta( $post_id, 'gatherpress_datetime', true );
 
 		if ( ! empty( $data ) ) {
-			return json_decode( (string) $data, true ) ?? array();
+			return $this->decode_datetime_payload( $data );
 		}
 
 		// Only the individual keys arrived, which is what copying meta key by

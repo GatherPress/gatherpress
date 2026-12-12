@@ -401,6 +401,24 @@ per-event `gatherpress_enable_open_rsvp` post meta (unset means enabled).
 `Rsvp::allows_open_rsvp()` resolves both; when it returns false the RSVP Form
 block renders nothing and form or REST submissions are rejected with a 403.
 
+Since 0.37.2 both ways of sending the form (the `rsvp-form` REST endpoint and the
+post to `wp-comments-post.php`) give the same answer for every submission. A
+submission from an address that already has an RSVP for the event and date
+saves nothing new and gets the same status, message and redirect as a first
+one. When the RSVP has no working link, because its link has expired or was
+never issued, the address gets the confirmation email again, with a new
+24-hour link. While a link still works, nothing is sent, and the link and any
+session opened with it keep working. No email goes out for an RSVP made with
+a site account, or for one that is neither pending nor approved. The REST
+success body is `success`, `message` and `responses`; it no longer carries
+`comment_id`. Both ways have the comment form's 15-second limit
+(`comment_flood_filter`), counted per IP across every submission, repeats and
+logged-in users included, so the wait tells nothing about an address. A
+submission that comes too soon gets a 429. Moderators are not limited. Only a
+logged-in user's own email address links the RSVP to their account; any other
+address keeps the typed name and no account, even when a site account has that
+address.
+
 ## Visibility and anonymous RSVPs
 
 Who can see what about a responder comes down to one capability,
@@ -420,6 +438,16 @@ Without the capability, a viewer gets:
   `get_comment()` reader still gets the stored `user_id`.
 - **Response identified only by email**: name "Attendee" and no identifier, so
   the address is not published.
+- **The core comment route**: `/wp/v2/comments/<id>` answers an RSVP with the
+  404 core gives an unknown ID, on read, update and delete, unless the viewer
+  has the capability, sent the RSVP, or can edit the comment
+  (`Rsvp\Query::hide_rsvp_from_comment_route()`). The event's author can edit
+  its comments, so they still read RSVPs there, masked as above.
+- **The RSVP routes**: unless the viewer can edit the event or has the
+  capability, the `rsvp-responses`, `rsvp-status-html` and `rsvp` routes
+  leave the comment and user IDs, the response time, the provider and the
+  identifier out of each record (`Event\Rest_Api::roster_for_viewer()`).
+  The attendee list on the page needs none of them.
 
 Avatars for RSVPs are resolved by core, because GatherPress adds
 `gatherpress_rsvp` to the `get_avatar_comment_types` filter. An avatar another
