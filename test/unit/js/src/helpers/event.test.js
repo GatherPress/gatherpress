@@ -22,6 +22,7 @@ import { dispatch } from '@wordpress/data';
 // Mock WordPress modules before importing internal dependencies.
 jest.mock( '@wordpress/data', () => ( {
 	select: jest.fn(),
+	subscribe: jest.fn(),
 	useSelect: jest.fn( ( cb ) => cb( jest.requireMock( '@wordpress/data' ).select ) ),
 	dispatch: jest.fn().mockReturnValue( {
 		removeNotice: jest.fn(),
@@ -42,6 +43,8 @@ afterEach( () => {
 import {
 	hasEventPast,
 	hasEventPastNotice,
+	lastDateEnd,
+	watchEventPast,
 	isPostTypeSupporting,
 	usePostTypeSupports,
 	useIsPostTypeLoaded,
@@ -1338,6 +1341,197 @@ describe( 'findEventPostById', () => {
 		};
 
 		expect( findEventPostById( selectFunc, 123 ) ).toBeNull();
+	} );
+} );
+
+describe( 'hasEventPast for a recurring event', () => {
+	const pastEnd = moment().subtract( 1, 'days' ).format( dateTimeDatabaseFormat );
+
+	/**
+	 * Mock an event whose first date ended yesterday, with a saved repeat schedule.
+	 *
+	 * @since TBD
+	 *
+	 * @param {Object|undefined} repeat The saved `gatherpress_repeat` value.
+	 */
+	const mockSeries = ( repeat ) => {
+		require( '@wordpress/data' ).select.mockImplementation( ( store ) => {
+			if ( 'gatherpress/datetime' === store ) {
+				return {
+					getDateTimeEnd: () => pastEnd,
+					getTimezone: () => 'America/New_York',
+				};
+			}
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: () => 'gatherpress_event',
+					getCurrentPostAttribute: ( key ) =>
+						'gatherpress_repeat' === key ? repeat : undefined,
+				};
+			}
+			if ( 'core' === store ) {
+				return { getPostType: mockGetPostType };
+			}
+			return {};
+		} );
+	};
+
+	it( 'has not passed while its schedule has dates to come', () => {
+		mockSeries( { pattern: { frequency: 'weekly' }, ended: false } );
+
+		expect( hasEventPast() ).toBe( false );
+	} );
+
+	it( 'has passed once its schedule ended', () => {
+		mockSeries( { pattern: { frequency: 'weekly' }, ended: true } );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'goes by its date when it does not repeat', () => {
+		mockSeries( { pattern: null, ended: false } );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'goes by its date when the schedule is hidden', () => {
+		mockSeries( null );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'has not passed on the day of its last date, until that date ends', () => {
+		const later = moment().add( 2, 'hours' );
+
+		mockSeries( {
+			pattern: {
+				ends_on: later.format( 'YYYY-MM-DD' ),
+				times: [ later.format( 'HH:mm' ) ],
+				duration: 60,
+				timezone: moment.tz.guess(),
+			},
+			ended: true,
+		} );
+
+		expect( hasEventPast() ).toBe( false );
+	} );
+
+	it( 'has passed once its last date ended, even while the saved schedule says it has not', () => {
+		mockSeries( {
+			pattern: { ends_on: '2020-01-06', times: [ '19:00' ], duration: 60, timezone: 'UTC' },
+			ended: false,
+		} );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'has passed once its last date ended', () => {
+		mockSeries( {
+			pattern: { ends_on: '2020-01-06', times: [ '19:00' ], duration: 60, timezone: 'UTC' },
+			ended: true,
+		} );
+
+		expect( hasEventPast() ).toBe( true );
+	} );
+
+	it( 'goes by its date without the editor store', () => {
+		require( '@wordpress/data' ).select.mockImplementation( ( store ) => {
+			if ( 'gatherpress/datetime' === store ) {
+				return {
+					getDateTimeEnd: () => pastEnd,
+					getTimezone: () => 'America/New_York',
+				};
+			}
+			return undefined;
+		} );
+
+		expect( hasEventPast() ).toBe( false );
+	} );
+} );
+
+describe( 'lastDateEnd', () => {
+	beforeEach( () => {
+		require( '@wordpress/data' ).select.mockImplementation( ( store ) =>
+			'gatherpress/datetime' === store
+				? { getTimezone: () => 'America/New_York' }
+				: {},
+		);
+	} );
+
+	it( 'is null for a schedule without an end date', () => {
+		expect( lastDateEnd( { ends_on: null } ) ).toBeNull();
+		expect( lastDateEnd( undefined ) ).toBeNull();
+	} );
+
+	it( 'ends at the latest time of day plus the length', () => {
+		const end = lastDateEnd( {
+			ends_on: '2027-01-11',
+			times: [ '19:00', '09:30' ],
+			duration: 90,
+			timezone: 'UTC',
+		} );
+
+		expect( end.toISOString() ).toBe( '2027-01-11T20:30:00.000Z' );
+	} );
+
+	it( 'ends at the end of the day for an all-day schedule', () => {
+		const end = lastDateEnd( {
+			ends_on: '2027-01-11',
+			is_all_day: true,
+			times: [],
+			duration: 1440,
+			timezone: 'UTC',
+		} );
+
+		expect( end.toISOString() ).toBe( '2027-01-12T00:00:00.000Z' );
+	} );
+
+	it( 'falls back to midnight, no length, and the event timezone', () => {
+		const end = lastDateEnd( { ends_on: '2027-01-11' } );
+
+		expect( end.toISOString() ).toBe( '2027-01-11T05:00:00.000Z' );
+	} );
+} );
+
+describe( 'watchEventPast', () => {
+	it( 'refreshes the notice only when the saved schedule changes', () => {
+		const data = require( '@wordpress/data' );
+		let repeat = { pattern: null, ended: false };
+
+		data.select.mockImplementation( ( store ) => {
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: () => 'gatherpress_event',
+					getCurrentPostAttribute: () => repeat,
+				};
+			}
+			if ( 'gatherpress/datetime' === store ) {
+				return {
+					getDateTimeEnd: () => moment().add( 1, 'days' ).format( dateTimeDatabaseFormat ),
+					getTimezone: () => 'America/New_York',
+				};
+			}
+			if ( 'core' === store ) {
+				return { getPostType: mockGetPostType };
+			}
+			return {};
+		} );
+
+		const unsubscribe = jest.fn();
+		data.subscribe.mockReturnValue( unsubscribe );
+
+		expect( watchEventPast() ).toBe( unsubscribe );
+
+		const listener = data.subscribe.mock.calls[ 0 ][ 0 ];
+		const { removeNotice } = data.dispatch( 'core/notices' );
+
+		removeNotice.mockClear();
+		listener();
+		expect( removeNotice ).not.toHaveBeenCalled();
+
+		repeat = { pattern: { frequency: 'weekly' }, ended: false };
+		listener();
+		expect( removeNotice ).toHaveBeenCalledWith( 'gatherpress_event_past' );
 	} );
 } );
 
