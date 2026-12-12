@@ -682,19 +682,21 @@ final class Rest_Api {
 			'required'          => false,
 			'type'              => 'string',
 			'validate_callback' => static function ( $value, WP_REST_Request $request ) use ( $post_param ): bool {
+				if ( ! is_string( $value ) ) {
+					return false;
+				}
+
 				$post_id = (int) $request->get_param( $post_param );
 				$link    = Occurrence_Link::get_instance();
 
 				// Without access the request is refused anyway, and the date must not tell it anything.
 				if ( ! Event::can_read_rsvps( $post_id ) && ! Token::from_cookie( $post_id ) ) {
-					return is_string( $value );
+					return true;
 				}
 
 				// An occurrence's old ID, from a page left open across a schedule change, still names it.
-				$known = $link->applies_to( $post_id )
-					&& $link->has_date( $post_id, $link->current_id( $post_id, (string) $value ) );
-
-				return is_string( $value ) && $known;
+				return $link->applies_to( $post_id )
+					&& $link->has_date( $post_id, $link->current_id( $post_id, $value ) );
 			},
 		);
 	}
@@ -1142,8 +1144,8 @@ final class Rest_Api {
 		$content    = '';
 		// @todo set this up...
 		$args = array(
-			'limit_enabled' => (bool) $params['limit_enabled'],
-			'limit'         => (int) $params['limit'],
+			'limit_enabled' => (bool) ( $params['limit_enabled'] ?? false ),
+			'limit'         => (int) ( $params['limit'] ?? 0 ),
 		);
 
 		if ( ! empty( $responses[ $status ] ) ) {
