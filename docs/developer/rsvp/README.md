@@ -401,7 +401,7 @@ per-event `gatherpress_enable_open_rsvp` post meta (unset means enabled).
 `Rsvp::allows_open_rsvp()` resolves both; when it returns false the RSVP Form
 block renders nothing and form or REST submissions are rejected with a 403.
 
-Since TBD both ways of sending the form (the `rsvp-form` REST endpoint and the
+Since 0.37.2 both ways of sending the form (the `rsvp-form` REST endpoint and the
 post to `wp-comments-post.php`) give the same answer for every submission. A
 submission from an address that already has an RSVP for the event and date
 saves nothing new and gets the same status, message and redirect as a first
