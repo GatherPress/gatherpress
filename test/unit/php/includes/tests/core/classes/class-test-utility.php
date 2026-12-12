@@ -1522,7 +1522,7 @@ class Test_Utility extends Base {
 	/**
 	 * Tests get_server_input reads, sanitizes and defaults $_SERVER values.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @covers ::get_server_input
 	 *
 	 * @return void

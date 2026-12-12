@@ -360,7 +360,7 @@ final class Query {
 	 * built from the comment, and every way into the route goes through it:
 	 * a direct request, an embedded link and a batch request.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param mixed                $response Result to send to the client; null unless an earlier step set it.
 	 * @param array<string, mixed> $handler  Route handler used for the request.

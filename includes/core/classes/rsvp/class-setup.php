@@ -54,7 +54,7 @@ final class Setup {
 	/**
 	 * The field the button on a magic link's page sends to confirm the RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 * @var string
 	 */
 	public const CONFIRM_FIELD = 'gatherpress_rsvp_confirm';
@@ -839,7 +839,7 @@ final class Setup {
 	 * A POST with the button's field. Nothing that only opens, checks or
 	 * preloads a link sends one.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @return bool True when the person pressed the confirm button.
 	 */

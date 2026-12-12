@@ -1001,7 +1001,7 @@ final class Setup {
 	 * that is not an object, reads as empty, so the event falls back to its
 	 * defaults rather than to the stored value.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param mixed $data The stored meta value.
 	 *

@@ -956,7 +956,7 @@ final class Utility {
 	 * does not know as a timezone falls back to the site's timezone, so the
 	 * result always works with `new DateTimeZone()`.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param string $timezone Raw timezone string.
 	 *
@@ -1235,7 +1235,7 @@ final class Utility {
 	 * Reads the superglobal rather than using `filter_input( INPUT_SERVER )`,
 	 * which is unreliable under FastCGI and misses values changed at runtime.
 	 *
-	 * @since TBD
+	 * @since 0.37.2
 	 *
 	 * @param string        $key       The `$_SERVER` key, such as `REQUEST_METHOD` or `HTTP_SEC_PURPOSE`.
 	 * @param callable|null $sanitizer Sanitization function to apply. Defaults to sanitize_text_field.
