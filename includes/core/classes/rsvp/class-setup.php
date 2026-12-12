@@ -756,7 +756,8 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
-	 * @since 0.37.2    Confirms a waiting RSVP only when the person presses the button the link opens.
+	 * @since 0.37.2 Confirms a waiting RSVP only when the person presses the button the link opens,
+	 *               and does nothing for an RSVP marked as spam or trashed.
 	 *
 	 * @return void
 	 */
@@ -767,13 +768,15 @@ final class Setup {
 
 		$rsvp_token = Token::from_url_parameter();
 		$post       = $rsvp_token?->get_post();
+		$status     = (string) $rsvp_token?->get_comment()?->comment_approved;
 
-		if ( ! $rsvp_token || ! $post ) {
+		// A link does nothing for an RSVP a moderator marked as spam or trashed.
+		if ( ! $rsvp_token || ! $post || ! in_array( $status, array( '0', '1' ), true ) ) {
 			return;
 		}
 
 		// An RSVP already confirmed only needs the session.
-		if ( '1' !== (string) $rsvp_token->get_comment()?->comment_approved ) {
+		if ( '0' === $status ) {
 			if ( ! $this->is_confirm_request() ) {
 				$this->show_confirm_page( $post );
 			}

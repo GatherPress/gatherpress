@@ -820,6 +820,11 @@ final class Form {
 			return true;
 		}
 
+		// The IP was just checked and recorded. A form-encoded REST submission
+		// also attaches the comment form's IP limit, which would read that
+		// record and refuse the submission it was just made for.
+		remove_filter( 'wp_is_comment_flood', array( $this, 'limit_by_ip' ), 11 );
+
 		// Adds wp_check_comment_flood() to the filter below, as for a comment.
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's action, fired as wp_allow_comment() fires it.
 		do_action( 'check_comment_flood', $ip, $email, $date, true );
@@ -891,10 +896,7 @@ final class Form {
 	 * @return string The IP address, or '' when the request has none.
 	 */
 	private function get_remote_ip(): string {
-		// INPUT_SERVER is unreliable under FastCGI.
-		$remote_ip = isset( $_SERVER['REMOTE_ADDR'] )
-			? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) )
-			: '';
+		$remote_ip = Utility::get_server_input( 'REMOTE_ADDR' );
 
 		return rest_is_ip_address( $remote_ip ) ? $remote_ip : '';
 	}

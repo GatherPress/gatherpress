@@ -756,6 +756,43 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A link does nothing for an RSVP a moderator marked as spam or trashed, even on the button.
+	 *
+	 * @since TBD
+	 * @covers ::handle_rsvp_token
+	 * @dataProvider data_moderated_statuses
+	 *
+	 * @param string $status The status the moderator gave the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_leaves_a_moderated_rsvp( string $status ): void {
+		$comment_id = $this->prepare_magic_link();
+
+		wp_set_comment_status( $comment_id, $status );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler(), 'No confirm page.' );
+		$this->assertSame( $status, get_comment( $comment_id )->comment_approved, 'The status stays.' );
+	}
+
+	/**
+	 * Statuses a moderator can give an RSVP that a link must not undo.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_moderated_statuses(): array {
+		return array(
+			'spam'  => array( 'spam' ),
+			'trash' => array( 'trash' ),
+		);
+	}
+
+	/**
 	 * Only a POST with the button's field is a press of the button.
 	 *
 	 * @since 0.37.2

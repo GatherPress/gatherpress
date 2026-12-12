@@ -365,6 +365,9 @@ class Test_Form extends Base {
 	 * @return void
 	 */
 	public function test_process_rsvp_repeats_after_expiry_send_one_link(): void {
+		// Every submission here comes from one IP within seconds, which the limit would refuse.
+		add_filter( 'comment_flood_filter', '__return_false' );
+
 		$post_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$existing_id = $this->create_earlier_rsvp( $post_id, 'late@example.com' );
 		$data        = array(
@@ -389,8 +392,14 @@ class Test_Form extends Base {
 		update_comment_meta( $existing_id, '_gatherpress_rsvp_token_issued', time() - 25 * HOUR_IN_SECONDS );
 
 		// Before the email goes out, the RSVP still has no working link.
-		Form::get_instance()->process_rsvp( $data );
-		Form::get_instance()->process_rsvp( $data );
+		$this->assertTrue(
+			Form::get_instance()->process_rsvp( $data )['success'],
+			'The first repeat should be answered.'
+		);
+		$this->assertTrue(
+			Form::get_instance()->process_rsvp( $data )['success'],
+			'The second repeat should be answered.'
+		);
 
 		$this->assertSame( 1, $jobs(), 'Two repeats before the email goes out should queue one email.' );
 
@@ -399,7 +408,10 @@ class Test_Form extends Base {
 
 		$this->assertNotSame( '', $token_string, 'The email should issue a working link.' );
 
-		Form::get_instance()->process_rsvp( $data );
+		$this->assertTrue(
+			Form::get_instance()->process_rsvp( $data )['success'],
+			'The repeat with a working link should be answered.'
+		);
 
 		$this->assertSame( 0, $jobs(), 'Once the link works, a repeat should queue nothing.' );
 		$this->assertSame( $token_string, ( new Token( $existing_id ) )->get_token_string() );
@@ -4842,6 +4854,57 @@ class Test_Form extends Base {
 
 		$_SERVER['REMOTE_ADDR'] = '203.0.113.10';
 		$instance               = Form::get_instance();
+		$results                = array();
+
+		foreach ( array( 'one@example.org', 'two@example.org' ) as $email ) {
+			$results[] = $instance->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Sam',
+					'email'   => $email,
+				)
+			);
+		}
+
+		unset( $_SERVER['REMOTE_ADDR'] );
+
+		$this->assertTrue( $results[0]['success'], 'Failed to assert the first submission is saved.' );
+		$this->assertSame( 429, $results[1]['error_code'] ?? 0, 'Failed to assert the second address waits.' );
+	}
+
+	/**
+	 * A form-encoded REST submission is limited once, not refused by its own record.
+	 *
+	 * Its POST fields make initialize_rsvp_form_handling() attach the comment
+	 * form's limit too, which must not read the record process_rsvp() just made.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::is_flood
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_limits_a_form_encoded_submission_once(): void {
+		$post_id  = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$instance = Form::get_instance();
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$this->set_post_params(
+			array(
+				'comment_post_ID'          => (string) $post_id,
+				'gatherpress_rsvp_form_id' => 'gatherpress_rsvp_' . $post_id,
+			)
+		);
+		$instance->initialize_rsvp_form_handling();
+
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.13';
 		$results                = array();
 
 		foreach ( array( 'one@example.org', 'two@example.org' ) as $email ) {
