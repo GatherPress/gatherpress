@@ -34,6 +34,11 @@ jest.mock( '@wordpress/data', () => {
 
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
+// The preview asks the server, and has tests of its own; here only what it's given matters.
+jest.mock( '@src/components/RepeatSchedule/Preview', () => ( { value } ) => (
+	<output data-testid="repeat-preview">{ JSON.stringify( value ) }</output>
+) );
+
 jest.mock( '@wordpress/components', () => {
 	const mockReact = jest.requireActual( 'react' );
 
@@ -300,6 +305,23 @@ describe( 'RepeatSchedule component', () => {
 
 		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: '' } } );
 		expect( lastSaved() ).toEqual( { pattern: null } );
+	} );
+
+	it( 'previews an unsaved change, and nothing without one or with an end before the first date', () => {
+		const edited = { pattern: { ...weekly, interval: 2 } };
+
+		mockEditor( { saved: { pattern: weekly, showable: true } } );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( JSON.stringify( edited ) );
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited: { pattern: { ...weekly, ends_on: '2099-01-01' } } } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
 	} );
 
 	it( 'leaves a draft\'s pattern to the server when its dates change', () => {

@@ -104,27 +104,12 @@ final class Date_Aliases {
 			return $carried;
 		}
 
-		$utc   = new DateTimeZone( 'UTC' );
-		$start = new DateTimeImmutable( 'now', $utc );
-		$keep  = static fn( Occurrence $occurrence ): bool => $occurrence->start >= $start;
-
-		// A change from a date takes that local date's dates, in any timezone.
-		if ( null !== $from ) {
-			$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
-			$start  = ( new DateTimeImmutable( $from, $utc ) )->modify( $offset );
-			$keep   = static fn( Occurrence $date ): bool => $date->start->format( Rule::DATE_FORMAT ) >= $from;
-		}
-
-		$event  = new Event( $post_id );
-		$before = self::upcoming( $previous, $post_id, $start, $keep );
-		$after  = self::upcoming( $event->rules()->all(), $post_id, $start, $keep );
-		$last   = end( $before );
-		$beyond = $last ? self::first_after( $previous, $post_id, $last->start ) : null;
+		$event = new Event( $post_id );
+		$dates = $event->occurrences();
 
 		// A date past the end of the new list may still be on the schedule, so only one it doesn't have moves.
-		$dates = $event->occurrences();
-		$gone  = static fn( Occurrence $date ): bool => null === $dates->find( $date->recurrence_id );
-		$map   = self::pair( $before, $after, $beyond, $gone );
+		$gone = static fn( Occurrence $date ): bool => null === $dates->find( $date->recurrence_id );
+		$map  = $this->compare( $post_id, $previous, $event->rules()->all(), $from, $gone )['map'];
 
 		$published = in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true );
 
@@ -152,6 +137,49 @@ final class Date_Aliases {
 			$post_id,
 			$map,
 			self::first_id( $previous, $post_id )
+		);
+	}
+
+	/**
+	 * Compare two schedules' upcoming dates, and pair the dates only the old one has with those only the new one has.
+	 *
+	 * What `carry()` does after a write, without writing, so the editor can
+	 * show a change's dates before it is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id  The event post ID.
+	 * @param Rule[]      $previous The schedule before the change.
+	 * @param Rule[]      $next     The schedule after the change.
+	 * @param string|null $from     The first local date the change applies to, or null for a whole schedule.
+	 * @param callable    $gone     Whether a date of the old schedule missing from the new list is gone from the
+	 *                              new schedule too, given the date.
+	 *
+	 * @return array<string, mixed> The dates each schedule has from the change on, as `before` and `after`, and
+	 *                              each carried date's old ID to its new one, as `map`.
+	 * @phpstan-return array{before: Occurrence[], after: Occurrence[], map: array<string, string>}
+	 */
+	public function compare( int $post_id, array $previous, array $next, ?string $from, callable $gone ): array {
+		$utc   = new DateTimeZone( 'UTC' );
+		$start = new DateTimeImmutable( 'now', $utc );
+		$keep  = static fn( Occurrence $occurrence ): bool => $occurrence->start >= $start;
+
+		// A change from a date takes that local date's dates, in any timezone.
+		if ( null !== $from ) {
+			$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
+			$start  = ( new DateTimeImmutable( $from, $utc ) )->modify( $offset );
+			$keep   = static fn( Occurrence $date ): bool => $date->start->format( Rule::DATE_FORMAT ) >= $from;
+		}
+
+		$before = self::upcoming( $previous, $post_id, $start, $keep );
+		$after  = self::upcoming( $next, $post_id, $start, $keep );
+		$last   = end( $before );
+		$beyond = $last ? self::first_after( $previous, $post_id, $last->start ) : null;
+
+		return array(
+			'before' => $before,
+			'after'  => $after,
+			'map'    => self::pair( $before, $after, $beyond, $gone ),
 		);
 	}
 
