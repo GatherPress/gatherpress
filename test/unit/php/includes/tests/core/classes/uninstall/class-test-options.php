@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Lookahead;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Settings\Network;
@@ -179,6 +180,7 @@ class Test_Options extends Base {
 		update_option( Occurrence_Index::STALE_OPTION, '1', false );
 		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
 		update_option( Occurrence_Index::EXTEND_OPTION, array( 'after' => 1 ), true );
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, '2099-01-01 00:00:00', false );
 
 		( new Options() )->run();
 
@@ -187,6 +189,7 @@ class Test_Options extends Base {
 		$this->assertFalse( get_option( Occurrence_Index::STALE_OPTION ), 'The date index stale flag is removed.' );
 		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'The date index build cursor is removed.' );
 		$this->assertFalse( get_option( Occurrence_Index::EXTEND_OPTION ), 'The daily run note is removed.' );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'The browse-ahead note is removed.' );
 
 		$this->assertFalse(
 			get_option( Scheduler::OPTION_NAME ),

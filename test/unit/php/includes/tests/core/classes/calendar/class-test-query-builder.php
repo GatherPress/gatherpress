@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Calendar;
 
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Lookahead;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
@@ -398,6 +399,72 @@ class Test_Query_Builder extends Base {
 		$ids = ( new Query_Builder( $block, $range ) )->get_post_ids();
 
 		$this->assertCount( 1, array_keys( $ids, $post_id, true ), 'Its ID once.' );
+	}
+
+	/**
+	 * A calendar more than the index horizon ahead still lists each date of a repeating event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_entries
+	 *
+	 * @return void
+	 */
+	public function test_get_entries_past_the_index_horizon(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$month   = new \DateTimeImmutable( 'first day of +18 months', new \DateTimeZone( 'UTC' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '+1 day' ) ),
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '12:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->assertGreaterThan(
+			Occurrence_Index::get_instance()->horizon(),
+			$month,
+			'The month is past the horizon.'
+		);
+
+		$range   = Date_Range::from_attributes(
+			array(
+				'selectedDate' => $month->format( 'Y-m-d' ),
+				'viewType'     => 'month',
+			)
+		);
+		$entries = ( new Query_Builder( $this->get_block( array( 'postType' => Event::POST_TYPE ) ), $range ) )
+			->get_entries();
+		$days    = array_map(
+			static fn( array $entry ): string => substr( $entry['occurrence']['datetime_start'], 0, 10 ),
+			array_values( array_filter( $entries, static fn( array $entry ): bool => $post_id === $entry['post_id'] ) )
+		);
+		$expect  = array();
+
+		for ( $day = $range->start->setTime( 0, 0 ); $day <= $range->end; $day = $day->modify( '+1 day' ) ) {
+			$expect[] = $day->format( 'Y-m-d' );
+		}
+
+		$this->assertSame( $expect, $days, 'A daily event fills the range, as it does within the horizon.' );
 	}
 
 	/**
