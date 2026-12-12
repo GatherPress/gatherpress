@@ -137,6 +137,47 @@ class Test_Users extends Base {
 	}
 
 	/**
+	 * When the token secret can't be removed, the token versions stay, so a
+	 * reinstall can't bring replaced feed addresses back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_network
+	 *
+	 * @return void
+	 */
+	public function test_keeps_token_versions_when_the_secret_stays(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_USERS );
+
+		$user_id = $this->make_user();
+		$stuck   = static function (): string {
+			return 'stuck';
+		};
+
+		add_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
+
+		( new Users() )->run();
+
+		remove_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
+
+		$count = static function ( string $meta_key ) use ( $wpdb, $user_id ): int {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows.
+			return (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s",
+					$user_id,
+					$meta_key
+				)
+			);
+		};
+
+		$this->assertSame( 1, $count( Feed_Token::VERSION_META ), 'The token version should stay.' );
+		$this->assertSame( 0, $count( 'gatherpress_timezone' ), 'The other preferences should still go.' );
+	}
+
+	/**
 	 * Preferences survive when the task was never opted in to.
 	 *
 	 * @covers ::applies

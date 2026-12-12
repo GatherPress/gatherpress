@@ -127,16 +127,19 @@ final class Feed_Token {
 	 *
 	 * @param int $user_id User ID.
 	 *
-	 * @return string The token, or an empty string for a user that doesn't exist.
+	 * @return string The token, or an empty string for a user that doesn't exist or
+	 *                when the secret couldn't be stored, since a token signed without
+	 *                it would stop working once the secret is stored.
 	 */
 	public function get_token( int $user_id ): string {
-		if ( ! get_userdata( $user_id ) instanceof WP_User ) {
+		$secret = get_userdata( $user_id ) instanceof WP_User ? $this->get_secret() : '';
+
+		if ( '' === $secret ) {
 			return '';
 		}
 
 		$version = $this->get_version( $user_id );
-		$key     = wp_salt( 'auth' ) . $this->get_secret();
-		$hash    = hash_hmac( 'sha256', sprintf( '%d|%d', $user_id, $version ), $key );
+		$hash    = hash_hmac( 'sha256', sprintf( '%d|%d', $user_id, $version ), wp_salt( 'auth' ) . $secret );
 
 		return substr( $hash, 0, self::TOKEN_LENGTH );
 	}
@@ -151,7 +154,7 @@ final class Feed_Token {
 	 *
 	 * @param int $user_id User ID.
 	 *
-	 * @return string|WP_Error The new token, or an error when the version couldn't be saved.
+	 * @return string|WP_Error The new token, or an error when the version or the secret couldn't be saved.
 	 */
 	public function regenerate( int $user_id ): string|WP_Error {
 		$current = $this->get_version( $user_id );
@@ -169,14 +172,13 @@ final class Feed_Token {
 			wp_cache_delete( $user_id, 'user_meta' );
 
 			if ( $this->get_version( $user_id ) <= $current ) {
-				return new WP_Error(
-					'gatherpress_calendar_token_not_replaced',
-					__( 'The calendar subscription address could not be replaced. Please try again.', 'gatherpress' )
-				);
+				return $this->not_replaced();
 			}
 		}
 
-		return $this->get_token( $user_id );
+		$token = $this->get_token( $user_id );
+
+		return '' === $token ? $this->not_replaced() : $token;
 	}
 
 	/**
@@ -298,6 +300,20 @@ final class Feed_Token {
 	}
 
 	/**
+	 * The error for a token that couldn't be replaced.
+	 *
+	 * @since TBD
+	 *
+	 * @return WP_Error The error.
+	 */
+	private function not_replaced(): WP_Error {
+		return new WP_Error(
+			'gatherpress_calendar_token_not_replaced',
+			__( 'The calendar subscription address could not be replaced. Please try again.', 'gatherpress' )
+		);
+	}
+
+	/**
 	 * The random secret the tokens are signed with, created on first use.
 	 *
 	 * It is network-wide, like the user meta that holds the versions, so one
@@ -324,9 +340,10 @@ final class Feed_Token {
 	 *
 	 * `add_option()` overwrites a row it believes is missing, and the network
 	 * table has no unique key, so two first uses at once could each keep a
-	 * secret of their own. The insert here keeps the first secret, and the
-	 * cache is cleared so this request reads the stored one, as every later
-	 * request will.
+	 * secret of their own. On a single site, the options table's unique key
+	 * makes the insert keep the first secret. On a network, a database lock
+	 * makes the check and the insert one step. The cache is then cleared so
+	 * this request reads the stored secret, as every later request will.
 	 *
 	 * @since TBD
 	 *
@@ -341,21 +358,34 @@ final class Feed_Token {
 
 		if ( is_multisite() ) {
 			$network_id = get_current_network_id();
+			$lock       = sprintf( '%s%d_%s', $wpdb->base_prefix, $network_id, self::SECRET_OPTION );
 
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A guarded insert; the cache is cleared below.
-			$wpdb->query(
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery -- A locked insert; the cache is cleared below.
+			$locked = '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $lock ) );
+			$stored = $wpdb->get_var(
 				$wpdb->prepare(
-					'INSERT INTO %i (site_id, meta_key, meta_value) SELECT %d, %s, %s FROM DUAL
-					WHERE NOT EXISTS ( SELECT 1 FROM %i WHERE site_id = %d AND meta_key = %s )',
-					$wpdb->sitemeta,
-					$network_id,
-					self::SECRET_OPTION,
-					$secret,
+					'SELECT meta_id FROM %i WHERE site_id = %d AND meta_key = %s LIMIT 1',
 					$wpdb->sitemeta,
 					$network_id,
 					self::SECRET_OPTION
 				)
 			);
+
+			if ( null === $stored ) {
+				$wpdb->insert(
+					$wpdb->sitemeta,
+					array(
+						'site_id'    => $network_id,
+						'meta_key'   => self::SECRET_OPTION,
+						'meta_value' => $secret,
+					)
+				);
+			}
+
+			if ( $locked ) {
+				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $lock ) );
+			}
+			// phpcs:enable
 
 			wp_cache_delete( $network_id . ':' . self::SECRET_OPTION, 'site-options' );
 			wp_cache_delete( $network_id . ':notoptions', 'site-options' );

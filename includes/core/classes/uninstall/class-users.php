@@ -84,7 +84,8 @@ final class Users extends Base {
 	 * Remove the plugin's user meta.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Removes the private calendar feed's token secret.
+	 * @since TBD    Removes the private calendar feed's token secret first, and keeps the
+	 *               token versions if it stays.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -93,7 +94,16 @@ final class Users extends Base {
 	protected function uninstall_network(): void {
 		global $wpdb;
 
-		foreach ( self::meta_keys() as $meta_key ) {
+		// The secret goes first: the token versions only go once it's gone, or a
+		// reinstall would sign version 0 with the old secret and bring replaced
+		// feed addresses back.
+		$secret_gone = delete_site_option( Feed_Token::SECRET_OPTION )
+			|| false === get_site_option( Feed_Token::SECRET_OPTION );
+		$meta_keys   = $secret_gone
+			? self::meta_keys()
+			: array_diff( self::meta_keys(), array( Feed_Token::VERSION_META ) );
+
+		foreach ( $meta_keys as $meta_key ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 			$wpdb->query(
 				$wpdb->prepare(
@@ -116,8 +126,5 @@ final class Users extends Base {
 				'manage%' . $wpdb->esc_like( 'gatherpress' ) . '%columnshidden'
 			)
 		);
-
-		// With the token versions gone, a new secret keeps replaced feed addresses dead.
-		delete_site_option( Feed_Token::SECRET_OPTION );
 	}
 }

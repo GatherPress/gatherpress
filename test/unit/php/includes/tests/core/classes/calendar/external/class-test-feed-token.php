@@ -244,6 +244,41 @@ class Test_Feed_Token extends Base {
 	 */
 	public function test_add_secret_keeps_the_first_on_a_network(): void {
 		$this->assert_secret_kept();
+
+		delete_site_option( Feed_Token::SECRET_OPTION );
+
+		Test_Utility::invoke_hidden_method( Feed_Token::get_instance(), 'add_secret', array( 'only' ) );
+
+		$this->assertSame( 'only', get_site_option( Feed_Token::SECRET_OPTION ), 'A missing secret should be stored.' );
+	}
+
+	/**
+	 * Without a stored secret no address is issued, since one signed without
+	 * it would stop working once a secret is stored.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_token
+	 * @covers ::get_key
+	 * @covers ::regenerate
+	 * @covers ::not_replaced
+	 *
+	 * @return void
+	 */
+	public function test_no_token_without_a_secret(): void {
+		$instance = Feed_Token::get_instance();
+		$user_id  = $this->factory->user->create();
+		$unstored = static function (): string {
+			return '';
+		};
+
+		add_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $unstored );
+
+		$this->assertSame( '', $instance->get_token( $user_id ), 'No token should be issued.' );
+		$this->assertSame( '', $instance->get_key( $user_id ), 'No address should be issued.' );
+		$this->assertInstanceOf( \WP_Error::class, $instance->regenerate( $user_id ), 'Replacing should be an error.' );
+
+		remove_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $unstored );
 	}
 
 	/**
@@ -291,6 +326,19 @@ class Test_Feed_Token extends Base {
 		wp_cache_flush();
 
 		$this->assertSame( 'first', get_site_option( Feed_Token::SECRET_OPTION ), 'The first should stay stored.' );
+
+		if ( is_multisite() ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows.
+			$rows = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM {$wpdb->sitemeta} WHERE site_id = %d AND meta_key = %s",
+					get_current_network_id(),
+					Feed_Token::SECRET_OPTION
+				)
+			);
+
+			$this->assertSame( 1, $rows, 'The network should hold one secret.' );
+		}
 	}
 
 	/**
@@ -377,13 +425,20 @@ class Test_Feed_Token extends Base {
 
 		$this->assertFalse( $other->has_errors(), 'Another user\'s save should not get the error.' );
 
+		$skipped = new \WP_Error();
+		$instance->add_profile_errors( $skipped, false, (object) array( 'ID' => $user_id ) );
+		$instance->add_profile_errors( $skipped, true, (object) array() );
+		$instance->add_profile_errors( $skipped );
+
+		$this->assertFalse( $skipped->has_errors(), 'A new user, or a user without an ID, should not get the error.' );
+
 		$errors = new \WP_Error();
 		$instance->add_profile_errors( $errors, true, (object) array( 'ID' => $user_id ) );
 
 		$this->assertSame(
 			array( 'gatherpress_calendar_token_not_replaced' ),
 			$errors->get_error_codes(),
-			'The profile screen should show the error.'
+			'The update should still get the pending error.'
 		);
 
 		$errors = new \WP_Error();
