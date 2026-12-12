@@ -77,6 +77,21 @@ const VenueInformation = () => {
 		address && initialLat && initialLng && ! manualCoordinates ? address : null,
 	);
 
+	// The address the stored coordinates were found or set for. Unlike
+	// geocodedAddressRef, it is not reset when manual coordinates turn off, so
+	// a failed lookup can tell whether the coordinates still fit the address.
+	const coordinatesAddressRef = useRef(
+		initialLat && initialLng ? address : null,
+	);
+	const hasCoordinatesRef = useRef( false );
+
+	hasCoordinatesRef.current = Boolean( initialLat || initialLng );
+
+	// Coordinates set by hand belong to the address they were set with.
+	if ( manualCoordinates ) {
+		coordinatesAddressRef.current = address;
+	}
+
 	// Initialize venue store with saved lat/long values on mount only.
 	// After initialization, getData manages the store directly for live updates.
 	useEffect( () => {
@@ -118,6 +133,7 @@ const VenueInformation = () => {
 					gatherpress_longitude: '',
 				} );
 				geocodedAddressRef.current = currentAddress;
+				coordinatesAddressRef.current = currentAddress;
 				return;
 			}
 
@@ -132,16 +148,43 @@ const VenueInformation = () => {
 				return;
 			}
 
-			// A failed lookup keeps the stored coordinates, like the server-side geocode.
 			if ( error ) {
-				createErrorNotice( geocodeFailedMessage( unavailable ), {
-					id: GEOCODE_NOTICE_ID,
-					type: 'snackbar',
-				} );
+				// A failed lookup keeps coordinates that belong to this address,
+				// like the server-side geocode. Coordinates of an earlier address
+				// would put the map somewhere else, so they are removed, and the
+				// address is looked up again the next time the editor opens.
+				const keptCoordinates =
+					currentAddress === coordinatesAddressRef.current;
+
+				if ( ! keptCoordinates && hasCoordinatesRef.current ) {
+					updateVenueLatitude( null );
+					updateVenueLongitude( null );
+					updateVenueField( {
+						gatherpress_latitude: '',
+						gatherpress_longitude: '',
+					} );
+
+					// No address owns coordinates now, so changing back to the
+					// earlier address looks it up again.
+					geocodedAddressRef.current = null;
+					coordinatesAddressRef.current = null;
+				}
+
+				createErrorNotice(
+					geocodeFailedMessage(
+						unavailable,
+						keptCoordinates && hasCoordinatesRef.current,
+					),
+					{
+						id: GEOCODE_NOTICE_ID,
+						type: 'snackbar',
+					},
+				);
 				return;
 			}
 
 			geocodedAddressRef.current = currentAddress;
+			coordinatesAddressRef.current = currentAddress;
 
 			updateVenueLatitude( latitude || null );
 			updateVenueLongitude( longitude || null );

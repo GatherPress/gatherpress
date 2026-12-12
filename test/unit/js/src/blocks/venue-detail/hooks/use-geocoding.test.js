@@ -20,8 +20,9 @@ jest.mock( '@wordpress/compose', () => ( {
  */
 jest.mock( '@src/helpers/geocoding', () => ( {
 	GEOCODE_NOTICE_ID: 'gatherpress_geocode_failed',
-	geocodeFailedMessage: ( unavailable ) =>
-		unavailable ? 'Geocode unavailable.' : 'Geocode failed.',
+	geocodeFailedMessage: ( unavailable, keptCoordinates = true ) =>
+		( unavailable ? 'Geocode unavailable.' : 'Geocode failed.' ) +
+		( keptCoordinates ? '' : ' No location.' ),
 	geocodeAddress: jest.fn( () =>
 		Promise.resolve( { latitude: '1', longitude: '2', error: null } ),
 	),
@@ -109,11 +110,11 @@ test( 'geocodes a changed address', async () => {
 	expect( venueStore.updateVenueLatitude ).toHaveBeenCalledWith( '1' );
 } );
 
-test( 'keeps the coordinates and shows a notice when the lookup fails', async () => {
+test( 'removes the coordinates of the earlier address when the lookup fails', async () => {
 	geocodeAddress.mockResolvedValueOnce( {
 		latitude: '',
 		longitude: '',
-		error: 'Geocoding request failed.',
+		error: 'Could not find location.',
 	} );
 
 	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true } );
@@ -122,9 +123,13 @@ test( 'keeps the coordinates and shows a notice when the lookup fails', async ()
 		rerender( { value: '2 Main St', coordinates: true } );
 	} );
 
-	expect( updateVenueField ).not.toHaveBeenCalled();
-	expect( venueStore.updateVenueLatitude ).not.toHaveBeenCalled();
-	expect( notices.createErrorNotice ).toHaveBeenCalledWith( 'Geocode failed.', {
+	expect( updateVenueField ).toHaveBeenCalledWith( {
+		gatherpress_latitude: '',
+		gatherpress_longitude: '',
+	} );
+	expect( venueStore.updateVenueLatitude ).toHaveBeenCalledWith( null );
+	expect( venueStore.updateVenueLongitude ).toHaveBeenCalledWith( null );
+	expect( notices.createErrorNotice ).toHaveBeenCalledWith( 'Geocode failed. No location.', {
 		id: 'gatherpress_geocode_failed',
 		type: 'snackbar',
 	} );
@@ -144,6 +149,79 @@ test( 'shows the outage notice when the location service is unavailable', async 
 		rerender( { value: '2 Main St', coordinates: true } );
 	} );
 
+	expect( notices.createErrorNotice ).toHaveBeenCalledWith( 'Geocode unavailable. No location.', {
+		id: 'gatherpress_geocode_failed',
+		type: 'snackbar',
+	} );
+} );
+
+test( 'leaves the meta alone when the lookup for an address without coordinates fails', async () => {
+	geocodeAddress.mockResolvedValueOnce( {
+		latitude: '',
+		longitude: '',
+		error: 'Geocoding request failed.',
+		unavailable: true,
+	} );
+
+	await renderGeocoding( { value: '1 Main St', coordinates: false } );
+
+	expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( venueStore.updateVenueLatitude ).not.toHaveBeenCalled();
+	expect( notices.createErrorNotice ).toHaveBeenCalledWith( 'Geocode unavailable. No location.', {
+		id: 'gatherpress_geocode_failed',
+		type: 'snackbar',
+	} );
+} );
+
+test( 'looks up the earlier address again after its coordinates were removed', async () => {
+	geocodeAddress.mockResolvedValueOnce( {
+		latitude: '',
+		longitude: '',
+		error: 'Could not find location.',
+	} );
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true } );
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '1 Main St', coordinates: false } );
+	} );
+
+	expect( geocodeAddress ).toHaveBeenLastCalledWith( '1 Main St' );
+	expect( updateVenueField ).toHaveBeenLastCalledWith( {
+		gatherpress_latitude: '1',
+		gatherpress_longitude: '2',
+	} );
+} );
+
+test( 'keeps the coordinates when the lookup fails for the address they were set with', async () => {
+	const { rerender } = await renderGeocoding( {
+		value: '1 Main St',
+		coordinates: true,
+		enabled: false,
+	} );
+
+	geocodeAddress.mockResolvedValueOnce( {
+		latitude: '',
+		longitude: '',
+		error: 'Geocoding request failed.',
+		unavailable: true,
+	} );
+
+	// The coordinates were set by hand for a new address while geocoding was off.
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, enabled: false } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, enabled: true } );
+	} );
+
+	expect( geocodeAddress ).toHaveBeenCalledWith( '2 Main St' );
 	expect( updateVenueField ).not.toHaveBeenCalled();
 	expect( notices.createErrorNotice ).toHaveBeenCalledWith( 'Geocode unavailable.', {
 		id: 'gatherpress_geocode_failed',
