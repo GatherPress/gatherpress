@@ -160,21 +160,6 @@ class Test_Cache extends Base {
 
 		$this->assertSame( 'x', $instance->filter_last_post_modified( 'x', 'gmt' ), 'A value from elsewhere stays.' );
 
-		$wp->query_vars   = array(
-			'feed'           => Setup::ICAL_SLUG,
-			Setup::QUERY_VAR => Setup::ICAL_SLUG,
-		);
-		$wp->matched_rule = Private_Feed::get_instance()->get_rule();
-
-		update_option( Cache::LAST_MODIFIED_OPTION, '2020-01-01 00:00:00', false );
-
-		$this->assertEqualsWithDelta(
-			time(),
-			strtotime( $instance->filter_last_post_modified( false, 'gmt' ) . ' GMT' ),
-			5,
-			'A private feed should get the current time, so core never answers it by date.'
-		);
-
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wp = null;
 
@@ -765,6 +750,34 @@ class Test_Cache extends Base {
 		);
 
 		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * A private feed's address belongs to one user, so its response is
+	 * private even when it lists only public events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_cacheability
+	 *
+	 * @return void
+	 */
+	public function test_get_cacheability_for_a_private_feed(): void {
+		global $wp;
+
+		$instance = Cache::get_instance();
+		$original = $wp;
+
+		$this->assertSame( 'public', $instance->get_cacheability(), 'An anonymous viewer gets a public calendar.' );
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp               = new WP();
+		$wp->matched_rule = Private_Feed::get_instance()->get_rule();
+
+		$this->assertSame( 'private', $instance->get_cacheability(), 'A private feed request is private.' );
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp = $original;
 	}
 
 	/**

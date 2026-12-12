@@ -713,6 +713,60 @@ class Test_Private_Feed extends Base {
 	}
 
 	/**
+	 * A date alone never gets a private feed a 304 from core, even a future one
+	 * sent before WordPress handles the request.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::authenticate
+	 *
+	 * @return void
+	 */
+	public function test_private_feed_drops_if_modified_since(): void {
+		$this->use_pretty_permalinks();
+
+		$instance = Private_Feed::get_instance();
+		$admin    = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$future   = gmdate( 'D, d M Y H:i:s', strtotime( '+1 year' ) ) . ' GMT';
+
+		// Core's date check would answer 304 and exit, so a header that reaches it fails the test instead.
+		$guard = static function ( array $headers ): array {
+			if ( isset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) ) {
+				throw new \RuntimeException( 'If-Modified-Since reached WP::send_headers().' );
+			}
+
+			return $headers;
+		};
+
+		add_filter( 'wp_headers', $guard );
+
+		try {
+			$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
+
+			$this->go_to( $instance->get_feed_url( $admin ) );
+
+			$this->assertSame( $admin, $this->owner(), 'The private feed should be served.' );
+			$this->assertFalse(
+				Setup::get_instance()->prepare_ics_response()[1],
+				'A date alone should not give a 304.'
+			);
+		} finally {
+			remove_filter( 'wp_headers', $guard );
+			unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+			header_remove();
+		}
+
+		// Any other request keeps the header.
+		$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
+
+		$instance->authenticate( $this->get_request( 'another/rule/?$', '' ) );
+
+		$this->assertArrayHasKey( 'HTTP_IF_MODIFIED_SINCE', $_SERVER, 'Another URL should keep its header.' );
+
+		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+	}
+
+	/**
 	 * Query string values can't turn a private feed URL into another page.
 	 *
 	 * @since TBD

@@ -182,6 +182,10 @@ final class Private_Feed {
 	 *   missing or emptied key gets a 404, never the public feed.
 	 * - Only GET and HEAD are served, since calendar apps send nothing else.
 	 *   Other methods get a 404.
+	 * - `If-Modified-Since` is dropped. The feed also changes with its owner's
+	 *   access, which no date follows, and `WP::send_headers()` would answer
+	 *   a date alone with a 304 before the feed runs. `If-None-Match` stays,
+	 *   since the feed's entity tag is a hash of its body.
 	 * - The resolved query must still be the sitewide iCal feed, and must not
 	 *   carry any query var that changes what WordPress loads. WordPress lets
 	 *   query string values replace the ones from the rule, so `?page_id=` or an
@@ -219,6 +223,8 @@ final class Private_Feed {
 		}
 
 		$this->owner = $user_id;
+
+		unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
 	}
 
 	/**
