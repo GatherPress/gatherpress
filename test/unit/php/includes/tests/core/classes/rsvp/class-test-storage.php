@@ -287,6 +287,26 @@ class Test_Storage extends Base {
 	}
 
 	/**
+	 * Get_many returns nothing for a date the event doesn't have.
+	 *
+	 * @since TBD
+	 * @covers ::get_many
+	 * @covers ::has_date
+	 *
+	 * @return void
+	 */
+	public function test_get_many_without_a_date(): void {
+		list( $event_id, $storage ) = $this->make_storage();
+
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		$dateless = new Storage( $event_id, '20990112T190000' );
+
+		$this->assertFalse( $dateless->has_date() );
+		$this->assertSame( array(), $dateless->get_many() );
+	}
+
+	/**
 	 * Hydration bails on non-RSVP comments and on comments whose identity
 	 * cannot be resolved.
 	 *
