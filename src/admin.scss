@@ -25,28 +25,59 @@
 
 // The fixed table layout gives each column without a width the same share, which
 // squeezes the attendee and leaves the short columns too wide. Below 783px core
-// stacks the table, so the widths apply only above it.
+// stacks the table, so the widths apply only above it. The attendee column is the
+// one left without a width: it can't be hidden in Screen Options, so it always
+// takes the space that is left, including what a hidden column frees up.
 @media screen and (width > 782px) {
 	.wp-list-table.rsvps {
-		.column-attendee {
-			width: 25%;
+		.column-event {
+			width: 20%;
 		}
 
-		.column-response {
-			width: 8rem;
-		}
-
-		.column-type {
-			width: 6rem;
-		}
-
-		.column-approved {
+		.column-response,
+		.column-approved,
+		.column-date {
 			width: 7rem;
 		}
 
-		.column-checked_in,
-		.column-date {
+		.column-type {
+			width: 5rem;
+		}
+
+		.column-occurrence {
+			width: 9rem;
+		}
+
+		.column-checked_in {
 			width: 10rem;
+		}
+	}
+}
+
+// Below 1600px the fixed widths above leave too little for the attendee and event
+// columns, so share the table out in percentages instead. Type keeps a fixed width
+// so "GatherPress" doesn't break across lines.
+@media screen and (width > 782px) and (width < 1600px) {
+	.wp-list-table.rsvps {
+		.column-event {
+			width: 16%;
+		}
+
+		.column-response {
+			width: 9%;
+		}
+
+		.column-occurrence {
+			width: 11%;
+		}
+
+		.column-approved,
+		.column-date {
+			width: 8%;
+		}
+
+		.column-checked_in {
+			width: 12%;
 		}
 	}
 }
