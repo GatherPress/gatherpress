@@ -176,8 +176,13 @@ class Test_Users extends Base {
 			remove_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
 		}
 
-		$this->assertCount( 1, $warnings, 'The kept versions should be reported.' );
-		$this->assertStringContainsString( 'token versions were kept', $warnings[0] );
+		// wp_trigger_error() reports only under WP_DEBUG.
+		if ( WP_DEBUG ) {
+			$this->assertCount( 1, $warnings, 'The kept versions should be reported.' );
+			$this->assertStringContainsString( 'token versions were kept', $warnings[0] );
+		} else {
+			$this->assertSame( array(), $warnings, 'Without WP_DEBUG nothing is raised.' );
+		}
 
 		$count = static function ( string $meta_key ) use ( $wpdb, $user_id ): int {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows.
