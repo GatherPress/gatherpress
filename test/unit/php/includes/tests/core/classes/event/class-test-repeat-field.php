@@ -1581,6 +1581,20 @@ class Test_Repeat_Field extends Base {
 				),
 				'2026-12-29T02:00:00+00:00',
 			),
+			// An earlier rule that runs longer ends the series.
+			'earlier rule ends latest'      => array(
+				array(
+					$this->rule_row( '2026-11-02', array( 'ends_on' => '2027-01-25' ) ),
+					$this->rule_row(
+						'2026-11-04',
+						array(
+							'rrule'   => 'FREQ=WEEKLY;BYDAY=WE',
+							'ends_on' => '2026-12-02',
+						)
+					),
+				),
+				'2027-01-26T01:30:00+00:00',
+			),
 			'open ended'                    => array(
 				array(
 					$this->rule_row( '2026-11-02', array( 'ends_on' => '2026-12-20' ) ),

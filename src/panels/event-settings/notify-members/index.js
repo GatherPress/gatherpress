@@ -10,7 +10,6 @@ import { useState, useEffect } from '@wordpress/element';
  * Internal dependencies
  */
 import { hasEventPast, usePostTypeSupports } from '../../../helpers/event';
-import { REPEAT_FIELD } from '../../../helpers/repeat';
 
 /**
  * A panel component for notifying members about an event update.
@@ -32,24 +31,22 @@ const NotifyMembersPanel = () => {
 	// to email and would render a button that opens an empty-recipient modal.
 	const supportsRsvp = usePostTypeSupports( 'gatherpress-rsvp' );
 
-	const { currentStatus, repeat, isSaving, isDirty } = useSelect( ( select ) => {
+	const { currentStatus, isPast, isSaving, isDirty } = useSelect( ( select ) => {
 		const editorSelect = select( 'core/editor' );
 
 		return {
 			currentStatus: editorSelect.getEditedPostAttribute( 'status' ),
-			// The saved schedule decides whether a recurring event has passed,
-			// so a save that changes it shows or hides the panel.
-			repeat: editorSelect.getCurrentPostAttribute( REPEAT_FIELD ),
+			// Read on every store change, so a save that changes the schedule, or
+			// a series' last date ending in an editor left open, shows or hides the panel.
+			isPast: hasEventPast(),
 			isSaving: editorSelect.isSavingPost(),
 			isDirty: editorSelect.isEditedPostDirty(),
 		};
 	}, [] );
 
 	useEffect( () => {
-		const isPostPublished = 'publish' === currentStatus && ! hasEventPast();
-
-		setShowNotifyPanel( isPostPublished && supportsRsvp );
-	}, [ currentStatus, supportsRsvp, repeat ] );
+		setShowNotifyPanel( 'publish' === currentStatus && ! isPast && supportsRsvp );
+	}, [ currentStatus, isPast, supportsRsvp ] );
 
 	return (
 		showNotifyPanel && (

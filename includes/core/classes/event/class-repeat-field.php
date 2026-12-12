@@ -366,7 +366,7 @@ final class Repeat_Field {
 	 * @param Event $event The event.
 	 *
 	 * @return array{pattern: array<string, mixed>|null, scheduled: array<string, mixed>|null, ended: bool,
-	 *     showable: bool} The schedule.
+	 *     showable: bool, last_end: string|null} The schedule.
 	 */
 	protected function describe_schedule( Event $event ): array {
 		$groups    = $this->planner->grouped( $event );

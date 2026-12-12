@@ -13,7 +13,6 @@ import { hasEventPast } from '@src/helpers/event';
 
 const editor = {
 	status: 'publish',
-	repeat: null,
 };
 
 jest.mock( '@wordpress/data', () => ( {
@@ -24,7 +23,6 @@ jest.mock( '@wordpress/data', () => ( {
 				? { isSaving: () => false }
 				: {
 					getEditedPostAttribute: () => editor.status,
-					getCurrentPostAttribute: () => editor.repeat,
 					isSavingPost: () => false,
 					isEditedPostDirty: () => false,
 				},
@@ -35,8 +33,6 @@ jest.mock( '@wordpress/components', () => ( {
 	Button: ( { children } ) => <button>{ children }</button>,
 } ) );
 
-jest.mock( '@src/helpers/repeat', () => ( { REPEAT_FIELD: 'gatherpress_repeat' } ) );
-
 jest.mock( '@src/helpers/event', () => ( {
 	hasEventPast: jest.fn(),
 	usePostTypeSupports: () => true,
@@ -45,10 +41,9 @@ jest.mock( '@src/helpers/event', () => ( {
 describe( 'NotifyMembersPanel', () => {
 	beforeEach( () => {
 		editor.status = 'publish';
-		editor.repeat = null;
 	} );
 
-	it( 'shows and hides as a save changes the schedule, without remounting', () => {
+	it( 'shows and hides as the event starts or stops counting as past, without remounting', () => {
 		// A past one-off event.
 		hasEventPast.mockReturnValue( true );
 
@@ -57,14 +52,12 @@ describe( 'NotifyMembersPanel', () => {
 		expect( screen.queryByText( 'Send an event update via email' ) ).not.toBeInTheDocument();
 
 		// A save makes it repeat with dates to come.
-		editor.repeat = { pattern: { frequency: 'weekly' }, ended: false };
 		hasEventPast.mockReturnValue( false );
 		rerender( <NotifyMembersPanel /> );
 
 		expect( screen.getByText( 'Send an event update via email' ) ).toBeInTheDocument();
 
 		// A save stops it repeating, so it goes by its past date again.
-		editor.repeat = { pattern: null, ended: false };
 		hasEventPast.mockReturnValue( true );
 		rerender( <NotifyMembersPanel /> );
 
