@@ -1,0 +1,653 @@
+<?php
+/**
+ * Edits one date of a repeating event in the block editor.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Core\Event;
+
+// Exit if accessed directly.
+defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Utility;
+use GatherPress\Core\Validate;
+use stdClass;
+use WP_Admin_Bar;
+use WP_Post;
+use WP_Post_Type;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+/**
+ * Class Date_Editor.
+ *
+ * Opens a date's override in the block editor. The editor starts from what
+ * the date shows: the override's own title, content, excerpt and featured
+ * image where it sets them, and the event's everywhere else. Saving keeps
+ * only what differs from the event, so a field left as the event has it
+ * keeps following the event.
+ *
+ * Whoever can edit the event can edit, view and remove its dates'
+ * overrides. An override is only created for a date the event has, through
+ * the **Edit this date** link on the date's page.
+ *
+ * @since TBD
+ */
+final class Date_Editor {
+
+	/**
+	 * Enforces a single instance of this class.
+	 */
+	use Singleton;
+
+	/**
+	 * The `admin-post.php` action, and nonce action, that opens a date in the editor.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const ACTION = 'gatherpress_edit_date';
+
+	/**
+	 * REST field on an override describing the date and the event it belongs to.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const REST_FIELD = 'gatherpress_series';
+
+	/**
+	 * The post fields a date can set, as `wp_insert_post()` names them, keyed by the REST field showing them.
+	 *
+	 * @since TBD
+	 * @var array<string, string>
+	 */
+	const FIELDS = array(
+		'title'   => 'post_title',
+		'content' => 'post_content',
+		'excerpt' => 'post_excerpt',
+	);
+
+	/**
+	 * Meta key of a post's featured image.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const THUMBNAIL_KEY = '_thumbnail_id';
+
+	/**
+	 * How many dates the event editor's date search offers at once.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const LIMIT = 20;
+
+	/**
+	 * What each override shows in this request's preview, by post ID: the previewer's version, or null.
+	 *
+	 * @since TBD
+	 * @var array<int, WP_Post|null>
+	 */
+	protected array $shown = array();
+
+	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 */
+	protected function __construct() {
+		$this->setup_hooks();
+	}
+
+	/**
+	 * Register the link, the handler that opens a date, and the editor's reads and saves.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function setup_hooks(): void {
+		$post_type = Date_Overrides::POST_TYPE;
+
+		add_action( 'admin_post_' . self::ACTION, array( $this, 'open' ) );
+		// After core's Edit link at 80, so this one sits beside it.
+		add_action( 'admin_bar_menu', array( $this, 'admin_bar' ), 81 );
+		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
+		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
+		add_action( 'rest_api_init', array( $this, 'register_route' ) );
+		add_filter( "rest_prepare_{$post_type}", array( $this, 'prefill' ), 10, 3 );
+		add_filter( "rest_{$post_type}_trashable", '__return_false' );
+		add_filter( 'is_post_type_viewable', array( $this, 'viewable' ), 10, 2 );
+		add_filter( 'post_type_link', array( $this, 'date_link' ), 10, 2 );
+		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
+		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ) );
+	}
+
+	/**
+	 * The link that opens one date of an event in the editor.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series_id     The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return string The URL, with a nonce, not yet escaped for output.
+	 */
+	public static function link( int $series_id, string $recurrence_id ): string {
+		return add_query_arg(
+			array(
+				'action'   => self::ACTION,
+				'post'     => $series_id,
+				'date'     => $recurrence_id,
+				'_wpnonce' => wp_create_nonce( self::ACTION ),
+			),
+			admin_url( 'admin-post.php' )
+		);
+	}
+
+	/**
+	 * Open a date in the editor, creating its override if it has none.
+	 *
+	 * Hooked to `admin_post_gatherpress_edit_date`.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function open(): void {
+		$series_id     = (int) Utility::get_http_input( INPUT_GET, 'post' );
+		$recurrence_id = Utility::get_http_input( INPUT_GET, 'date' );
+
+		if ( ! wp_verify_nonce( Utility::get_http_input( INPUT_GET, '_wpnonce' ), self::ACTION )
+			|| ! current_user_can( 'edit_post', $series_id )
+		) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to edit this date.', 'gatherpress' ), 403 );
+		}
+
+		// A new override starts as a draft, so the date changes only once it's published.
+		$override_id = Date_Overrides::get_instance()->save( $series_id, $recurrence_id, Date_Overrides::DRAFT );
+
+		if ( is_wp_error( $override_id ) ) {
+			wp_die( esc_html( $override_id->get_error_message() ), 404 );
+		}
+
+		wp_safe_redirect( (string) get_edit_post_link( $override_id, 'raw' ) );
+		Utility::safe_exit();
+	}
+
+	/**
+	 * Add **Edit this date** to the admin bar on a date's page.
+	 *
+	 * Hooked to `admin_bar_menu`. Only on the page of one date, not on the
+	 * event's plain URL, which shows whichever date is next.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Admin_Bar $admin_bar The admin bar.
+	 *
+	 * @return void
+	 */
+	public function admin_bar( WP_Admin_Bar $admin_bar ): void {
+		$post = is_singular() && '' !== (string) get_query_var( Date_Pages::QUERY_VAR ) ? get_queried_object() : null;
+		$date = $post instanceof WP_Post ? Current_Occurrence::from_post( $post ) : null;
+
+		if ( ! $post instanceof WP_Post || null === $date || ! current_user_can( 'edit_post', $post->ID ) ) {
+			return;
+		}
+
+		$admin_bar->add_node(
+			array(
+				'id'    => 'gatherpress-edit-date',
+				'title' => __( 'Edit this date', 'gatherpress' ),
+				'href'  => self::link( $post->ID, $date['recurrence_id'] ),
+			)
+		);
+	}
+
+	/**
+	 * Let whoever can edit an event edit, view and remove its dates' overrides.
+	 *
+	 * Hooked to `map_meta_cap`. Removing an override only puts the date back
+	 * to following the event, so it takes the right to edit the event, not to
+	 * delete it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $caps    The capabilities required.
+	 * @param string   $cap     The capability checked.
+	 * @param int      $user_id The user ID.
+	 * @param mixed[]  $args    The arguments, the post ID first.
+	 *
+	 * @return string[] The event's capabilities for an override, or the capabilities.
+	 */
+	public function map_meta_cap( array $caps, string $cap, int $user_id, array $args ): array {
+		$mapped = array(
+			'edit_post'   => 'edit_post',
+			'delete_post' => 'edit_post',
+			'read_post'   => 'read_post',
+		);
+		$series = isset( $mapped[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
+
+		return $series ? map_meta_cap( $mapped[ $cap ], $user_id, $series->ID ) : $caps;
+	}
+
+	/**
+	 * What a date shows of its override.
+	 *
+	 * A published override, and nothing for a draft, except in a preview of
+	 * the date by someone who can edit it. A preview shows the override
+	 * whatever its status, with the previewer's unsaved title, content and
+	 * excerpt when the editor autosaved them.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $override The override.
+	 *
+	 * @return WP_Post|null The override to show, or null to show the series.
+	 */
+	public function shown( WP_Post $override ): ?WP_Post {
+		$published = Date_Overrides::STATUS === $override->post_status ? $override : null;
+
+		// Outside a preview, nothing more to check, so the many reads on a page stay cheap.
+		if ( ! is_preview() ) {
+			return $published;
+		}
+
+		if ( ! array_key_exists( $override->ID, $this->shown ) ) {
+			$this->shown[ $override->ID ] = current_user_can( 'edit_post', $override->ID )
+				? self::with_autosave( $override )
+				: $published;
+		}
+
+		return $this->shown[ $override->ID ];
+	}
+
+	/**
+	 * Show the editor's Preview button for overrides.
+	 *
+	 * Hooked to `is_post_type_viewable`. An override has no page of its own,
+	 * but it links to its date's page, where a preview shows it.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool         $is_viewable Whether the post type is viewable.
+	 * @param WP_Post_Type $post_type   The post type.
+	 *
+	 * @return bool True for the override post type.
+	 */
+	public function viewable( bool $is_viewable, WP_Post_Type $post_type ): bool {
+		return Date_Overrides::POST_TYPE === $post_type->name || $is_viewable;
+	}
+
+	/**
+	 * Link an override to its date's page.
+	 *
+	 * Hooked to `post_type_link`. The editor's View and Preview links read it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string  $link The link.
+	 * @param WP_Post $post The post.
+	 *
+	 * @return string The date's page for an override, or the link.
+	 */
+	public function date_link( string $link, WP_Post $post ): string {
+		$series = self::series_of( $post );
+
+		if ( ! $series ) {
+			return $link;
+		}
+
+		// The slug is the recurrence ID in lowercase.
+		return Date_Pages::url( (string) get_permalink( $series ), strtoupper( $post->post_name ) );
+	}
+
+	/**
+	 * Register the REST field describing an override's date and event.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function register_rest_field(): void {
+		register_rest_field(
+			Date_Overrides::POST_TYPE,
+			self::REST_FIELD,
+			array(
+				'get_callback' => array( $this, 'describe' ),
+				'schema'       => array(
+					'description' => __( 'The date this override is for, and its event.', 'gatherpress' ),
+					'type'        => array( 'object', 'null' ),
+					'context'     => array( 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+	}
+
+	/**
+	 * The date an override is for, and its event.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The override's REST data.
+	 *
+	 * @return array<string, mixed>|null The event's ID, title and edit link, and the date's
+	 *                                   recurrence ID, label and URL, or null when the event no longer has the date.
+	 */
+	public function describe( array $data ): ?array {
+		$override = get_post( (int) ( $data['id'] ?? 0 ) );
+		$series   = self::series_of( $override );
+
+		if ( ! $override || ! $series ) {
+			return null;
+		}
+
+		// The slug is the recurrence ID in lowercase.
+		$date = ( new Event( $series->ID ) )->occurrences()->find( strtoupper( $override->post_name ) );
+
+		if ( ! $date ) {
+			return null;
+		}
+
+		return array(
+			'id'            => $series->ID,
+			'title'         => get_the_title( $series ),
+			'edit_link'     => (string) get_edit_post_link( $series->ID, 'raw' ),
+			'recurrence_id' => $date->recurrence_id,
+			'date'          => self::label( $date ),
+			'url'           => Date_Pages::url( (string) get_permalink( $series ), $date->recurrence_id ),
+		);
+	}
+
+	/**
+	 * Register the route the event editor searches the dates to come with.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function register_route(): void {
+		register_rest_route(
+			GATHERPRESS_REST_NAMESPACE . '/event',
+			'/dates',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'dates' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
+					Event::edit_capability(),
+					(int) $request['post_id']
+				),
+				'args'                => array(
+					'post_id' => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'search'  => array(
+						'type'    => 'string',
+						'default' => '',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * A repeating event's dates to come that match a search, each with the link that edits it.
+	 *
+	 * A date matches when its label contains the search, ignoring case,
+	 * accents and the kind of dash, as the editor's combobox matches its
+	 * options. Without a search, the next dates. Dates that have ended are
+	 * left out, and so is everything for an event that doesn't repeat, which
+	 * has no page per date.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The request, with the event's `post_id` and the `search`.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The `dates`, at most `LIMIT`, in date order, each with its `override`
+	 *                          status: `publish`, `draft`, or null.
+	 */
+	public function dates( WP_REST_Request $request ): WP_REST_Response {
+		$series_id = (int) $request['post_id'];
+		$search    = self::normalize( (string) $request['search'] );
+		$event     = new Event( $series_id );
+		$now       = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		// The first date not yet ended, or the last date once all have.
+		$next = $event->rules()->all() ? $event->occurrences()->primary() : null;
+		// Dates that overlap from now on, those to come and one under way, over ten years from
+		// the next, so a series that starts years ahead still lists its dates.
+		$upcoming  = $next && $next->end > $now
+			? $event->occurrences()->in_range( $now, $next->start->modify( '+10 years' ) )
+			: array();
+		$matches   = '' === $search
+			? $upcoming
+			: array_filter(
+				$upcoming,
+				static fn( Occurrence $date ): bool => str_contains( self::normalize( self::label( $date ) ), $search )
+			);
+		$permalink = (string) get_permalink( $series_id );
+		$overrides = Date_Overrides::get_instance();
+		$dates     = array();
+
+		foreach ( array_slice( $matches, 0, self::LIMIT ) as $date ) {
+			$dates[] = array(
+				'recurrence_id' => $date->recurrence_id,
+				'date'          => self::label( $date ),
+				'url'           => Date_Pages::url( $permalink, $date->recurrence_id ),
+				'edit_link'     => self::link( $series_id, $date->recurrence_id ),
+				'override'      => self::status_of( $overrides->find( $series_id, $date->recurrence_id ) ),
+			);
+		}
+
+		return new WP_REST_Response( array( 'dates' => $dates ) );
+	}
+
+	/**
+	 * Start the editor from what the date shows.
+	 *
+	 * Hooked to `rest_prepare_gatherpress_date`. In the edit context, a
+	 * title, content, excerpt or featured image the override doesn't set is
+	 * the event's. A published override, stored as `inherit`, reads as
+	 * `publish`, so the editor offers to update it or switch it to a draft.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @param WP_Post          $post     The override.
+	 * @param WP_REST_Request  $request  The request.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The response, with the event's values filled in.
+	 */
+	public function prefill( WP_REST_Response $response, WP_Post $post, WP_REST_Request $request ): WP_REST_Response {
+		$series = self::series_of( $post );
+
+		if ( 'edit' !== $request['context'] || ! $series ) {
+			return $response;
+		}
+
+		$data           = $response->get_data();
+		$data['status'] = self::status_of( $post );
+
+		foreach ( self::FIELDS as $field => $column ) {
+			if ( isset( $data[ $field ]['raw'] ) && '' === $data[ $field ]['raw'] ) {
+				$data[ $field ]['raw'] = $series->{$column};
+			}
+		}
+
+		if ( isset( $data['featured_media'] ) && ! $data['featured_media'] ) {
+			$data['featured_media'] = (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true );
+		}
+
+		$response->set_data( $data );
+
+		return $response;
+	}
+
+	/**
+	 * Save only what a date changes from its event, and keep it with its date.
+	 *
+	 * Hooked to `rest_pre_insert_gatherpress_date`, so it applies to edits in
+	 * the editor, not to code such as `Date_Overrides::carry()` that moves an
+	 * override with its date. A title, content or excerpt the same as the
+	 * event's is saved empty, so the date keeps following the event. Publishing
+	 * stores the `inherit` status, and any other status sent, such as pending
+	 * review, stores a draft. The parent and slug sent are dropped, so the
+	 * override stays with its date.
+	 *
+	 * @since TBD
+	 *
+	 * @param stdClass $prepared_post The override as the request would save it.
+	 *
+	 * @return stdClass The override to save.
+	 */
+	public function keep_changes( stdClass $prepared_post ): stdClass {
+		unset( $prepared_post->post_parent, $prepared_post->post_name );
+
+		if ( isset( $prepared_post->post_status ) ) {
+			$prepared_post->post_status = 'publish' === $prepared_post->post_status
+				? Date_Overrides::STATUS
+				: Date_Overrides::DRAFT;
+		}
+
+		$series = self::series_of( get_post( (int) ( $prepared_post->ID ?? 0 ) ) );
+
+		if ( ! $series ) {
+			return $prepared_post;
+		}
+
+		foreach ( self::FIELDS as $column ) {
+			if ( isset( $prepared_post->{$column} ) && $prepared_post->{$column} === $series->{$column} ) {
+				$prepared_post->{$column} = '';
+			}
+		}
+
+		return $prepared_post;
+	}
+
+	/**
+	 * Keep a featured image only when it differs from the event's.
+	 *
+	 * Hooked to `rest_after_insert_gatherpress_date`, after the REST API sets
+	 * the image the editor sent, which is the event's when the organizer left it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The override.
+	 *
+	 * @return void
+	 */
+	public function keep_thumbnail_change( WP_Post $post ): void {
+		$own = (int) get_post_meta( $post->ID, self::THUMBNAIL_KEY, true );
+
+		if ( $own && (int) get_post_meta( $post->post_parent, self::THUMBNAIL_KEY, true ) === $own ) {
+			delete_post_meta( $post->ID, self::THUMBNAIL_KEY );
+		}
+	}
+
+	/**
+	 * The event an override belongs to.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|null $post The post, if any.
+	 *
+	 * @return WP_Post|null The event, or null when the post isn't an override or has no event.
+	 */
+	protected static function series_of( ?WP_Post $post ): ?WP_Post {
+		// A parent of 0 would make get_post() return the global post.
+		$is_override = $post && Date_Overrides::POST_TYPE === $post->post_type && $post->post_parent;
+
+		return $is_override ? get_post( $post->post_parent ) : null;
+	}
+
+	/**
+	 * A date as the editor shows it, in the event's timezone and the site's formats.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $date The date.
+	 *
+	 * @return string The date, with its time unless it lasts all day.
+	 */
+	protected static function label( Occurrence $date ): string {
+		$format = $date->is_all_day
+			? get_option( 'date_format' )
+			: sprintf(
+				/* translators: 1: Date format, 2: time format. */
+				_x( '%1$s %2$s', 'date and time format', 'gatherpress' ),
+				get_option( 'date_format' ),
+				get_option( 'time_format' )
+			);
+
+		return (string) wp_date( $format, $date->start->getTimestamp(), $date->start->getTimezone() );
+	}
+
+	/**
+	 * Text as the editor's combobox compares it: without accents, in lowercase, with every dash a hyphen.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $text The text.
+	 *
+	 * @return string The text, normalized.
+	 */
+	protected static function normalize( string $text ): string {
+		$dashes = '/[\x{007e}\x{00ad}\x{2053}\x{207b}\x{208b}\x{2212}\p{Pd}]/u';
+
+		return (string) preg_replace( $dashes, '-', mb_strtolower( remove_accents( trim( $text ) ) ) );
+	}
+
+	/**
+	 * An override with the current user's autosaved title, content and excerpt, if the editor saved any.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $override The override.
+	 *
+	 * @return WP_Post The override, or a copy of it with the autosaved fields.
+	 */
+	protected static function with_autosave( WP_Post $override ): WP_Post {
+		$autosave = wp_get_post_autosave( $override->ID, get_current_user_id() );
+
+		if ( ! $autosave ) {
+			return $override;
+		}
+
+		$fields = $override->to_array();
+
+		foreach ( self::FIELDS as $column ) {
+			$fields[ $column ] = $autosave->{$column};
+		}
+
+		return new WP_Post( (object) $fields );
+	}
+
+	/**
+	 * An override's status as the editor names it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|null $override The override, if any.
+	 *
+	 * @return string|null `publish`, `draft`, or null without an override.
+	 */
+	protected static function status_of( ?WP_Post $override ): ?string {
+		if ( ! $override ) {
+			return null;
+		}
+
+		return Date_Overrides::STATUS === $override->post_status ? 'publish' : $override->post_status;
+	}
+}

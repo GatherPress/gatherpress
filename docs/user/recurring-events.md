@@ -34,6 +34,24 @@ When a schedule change moves a date, its RSVPs move with it, and a bookmarked li
 * **The Event Date block** shows the repeat schedule under the date. Turn off **Show repeat schedule** in the block's settings to hide it.
 * **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view.
 
+## Edit one date
+
+Give one date its own title, description, excerpt or featured image, for example a guest speaker one week. Everything you don't change stays the same as the event's.
+
+1. Open the date in the editor. Either:
+   * in the event's **Repeat schedule** panel, search for the date under **Edit one date**, choose it, and click **Edit date**; or
+   * on the date's page, click **Edit this date** in the admin bar.
+2. The editor opens with the event's title, description, excerpt and featured image. Change what this date needs.
+3. Click **Preview** to see the date's page with your changes, then **Publish**.
+
+A date's changes start as a draft. Until you publish them, the date's page shows the event's details. To take a date's changes down without losing them, click **Switch to draft**.
+
+Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
+
+To go back to the event's details, open the date and, in the **This date** panel, click **Use the event's details**. To change every date, click **Edit all dates of this event**.
+
+A date can't yet have its own venue or online event link.
+
 ## RSVPs for each date
 
 Each date takes its own RSVPs, so someone can attend one date and not another.

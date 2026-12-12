@@ -27,9 +27,11 @@ use WP_Term;
  *
  * An override is a child of its series, named by the date's recurrence ID.
  * Its post type doesn't declare event dates, so it never gets a row in the
- * events table or the date index, and its `inherit` status keeps it out of
- * term counts. It moves with its date when a schedule change carries the
- * date over, and goes when its series is deleted.
+ * events table or the date index. A published override has the `inherit`
+ * status and a draft the `draft` status, neither of which term counts
+ * include. Only a published override changes what its date shows, except in
+ * a preview. It moves with its date when a schedule change carries the date
+ * over, and goes when its series is deleted.
  *
  * @since TBD
  */
@@ -49,12 +51,23 @@ final class Date_Overrides {
 	const POST_TYPE = 'gatherpress_date';
 
 	/**
-	 * The status every override has, as revisions do, since an override is only data for its series.
+	 * The status of a published override, whose changes its date shows.
+	 *
+	 * `inherit`, as revisions have, rather than `publish`, since an override
+	 * is only data for its series: it keeps the override out of term counts.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
 	const STATUS = 'inherit';
+
+	/**
+	 * The status of a draft override, whose date shows its series' details until it is published.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const DRAFT = 'draft';
 
 	/**
 	 * Cache group holding, for each series by post ID, the dates looked up so far and their override IDs, 0 for none.
@@ -135,7 +148,8 @@ final class Date_Overrides {
 	/**
 	 * Register the override post type.
 	 *
-	 * Not public and not listed anywhere: an override is only read through its series.
+	 * Not public and not listed anywhere: an override is only read through its
+	 * series, and edited from the date's page.
 	 *
 	 * @since TBD
 	 *
@@ -150,6 +164,13 @@ final class Date_Overrides {
 					'singular_name' => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
 				),
 				'public'       => false,
+				// Edited in the block editor, opened from the date's page rather than from a menu.
+				'show_ui'      => true,
+				'show_in_menu' => false,
+				'show_in_rest' => true,
+				'map_meta_cap' => true,
+				// Only created for a date its event has, by Date_Editor::open().
+				'capabilities' => array( 'create_posts' => 'do_not_allow' ),
 				// Hierarchical so a slug only has to be unique among its series' overrides.
 				'hierarchical' => true,
 				'rewrite'      => false,
@@ -207,7 +228,8 @@ final class Date_Overrides {
 	 *
 	 * @param WP_Post|int $post The event post, or its ID. A post carrying a date, as a list row does, shows that date.
 	 *
-	 * @return WP_Post|null The override, or null when no date is shown or the date has none.
+	 * @return WP_Post|null The override, or null when no date is shown or the date has no published
+	 *                      override. A preview shows a draft, and the previewer's unsaved changes.
 	 */
 	public function current( WP_Post|int $post ): ?WP_Post {
 		$post_id = $post instanceof WP_Post ? $post->ID : $post;
@@ -220,7 +242,9 @@ final class Date_Overrides {
 		$date = ( $post instanceof WP_Post ? Current_Occurrence::from_post( $post ) : null )
 			?? Current_Occurrence::get_instance()->get( $post_id );
 
-		return null === $date ? null : $this->find( $post_id, $date['recurrence_id'] );
+		$override = null === $date ? null : $this->find( $post_id, $date['recurrence_id'] );
+
+		return $override ? Date_Editor::get_instance()->shown( $override ) : null;
 	}
 
 	/**
@@ -234,10 +258,12 @@ final class Date_Overrides {
 	 *
 	 * @param int    $series_id     The event post ID.
 	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $status        The status a new override gets: `STATUS` to publish it, or `DRAFT`.
+	 *                              An existing override keeps its own.
 	 *
 	 * @return int|WP_Error The override's post ID, or why it couldn't be created.
 	 */
-	public function save( int $series_id, string $recurrence_id ): int|WP_Error {
+	public function save( int $series_id, string $recurrence_id, string $status = self::STATUS ): int|WP_Error {
 		$existing = $this->find( $series_id, $recurrence_id );
 
 		if ( $existing ) {
@@ -257,7 +283,7 @@ final class Date_Overrides {
 		return wp_insert_post(
 			array(
 				'post_type'   => self::POST_TYPE,
-				'post_status' => self::STATUS,
+				'post_status' => self::DRAFT === $status ? self::DRAFT : self::STATUS,
 				'post_parent' => $series_id,
 				'post_name'   => strtolower( $recurrence_id ),
 				'post_author' => (int) get_post_field( 'post_author', $series_id ),
@@ -302,7 +328,7 @@ final class Date_Overrides {
 		$ids = get_posts(
 			array(
 				'post_type'      => self::POST_TYPE,
-				'post_status'    => self::STATUS,
+				'post_status'    => array( self::STATUS, self::DRAFT ),
 				'post_parent'    => $series_id,
 				'name'           => $key,
 				'posts_per_page' => 1,
@@ -407,7 +433,7 @@ final class Date_Overrides {
 			$ids = get_posts(
 				array(
 					'post_type'      => self::POST_TYPE,
-					'post_status'    => self::STATUS,
+					'post_status'    => array( self::STATUS, self::DRAFT ),
 					'post_parent'    => $post_id,
 					'posts_per_page' => self::DELETE_BATCH,
 					'fields'         => 'ids',
