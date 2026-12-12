@@ -156,11 +156,28 @@ class Test_Users extends Base {
 			return 'stuck';
 		};
 
+		$warnings = array();
+
 		add_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Records the warning the task raises.
+		set_error_handler(
+			static function ( int $errno, string $message ) use ( &$warnings ): bool {
+				$warnings[] = $message;
 
-		( new Users() )->run();
+				return true;
+			},
+			E_USER_WARNING
+		);
 
-		remove_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
+		try {
+			( new Users() )->run();
+		} finally {
+			restore_error_handler();
+			remove_filter( 'pre_site_option_' . Feed_Token::SECRET_OPTION, $stuck );
+		}
+
+		$this->assertCount( 1, $warnings, 'The kept versions should be reported.' );
+		$this->assertStringContainsString( 'token versions were kept', $warnings[0] );
 
 		$count = static function ( string $meta_key ) use ( $wpdb, $user_id ): int {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows.

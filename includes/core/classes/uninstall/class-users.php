@@ -85,7 +85,7 @@ final class Users extends Base {
 	 *
 	 * @since 0.36.0
 	 * @since TBD    Removes the private calendar feed's token secret on every network first,
-	 *               and keeps the token versions if one stays.
+	 *               and keeps the token versions, with a warning, if one stays.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -112,6 +112,14 @@ final class Users extends Base {
 		$meta_keys = $secret_gone
 			? self::meta_keys()
 			: array_diff( self::meta_keys(), array( Feed_Token::VERSION_META ) );
+
+		if ( ! $secret_gone ) {
+			wp_trigger_error(
+				__METHOD__,
+				'The private calendar feed secret could not be removed, so the token versions were kept.',
+				E_USER_WARNING
+			);
+		}
 
 		foreach ( $meta_keys as $meta_key ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
