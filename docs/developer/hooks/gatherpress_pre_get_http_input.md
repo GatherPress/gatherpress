@@ -33,7 +33,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-utility.php:1148](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L1148)
+- [includes/core/classes/class-utility.php:1176](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L1176)
 ```php
 apply_filters( 'gatherpress_pre_get_http_input', null, $type, $var_name )
 ```
