@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-GatherPress's block filters skip a saved `className` that is not text.
