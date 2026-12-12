@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat_Field;
+use GatherPress\Core\Event\Repeat_Preview;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -89,6 +90,7 @@ class Test_Setup extends Base {
 			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
 			Reminder::class           => array( Reminder::SWEEP_ACTION, 'sweep' ),
 			Repeat_Field::class       => array( 'rest_api_init', 'register' ),
+			Repeat_Preview::class     => array( 'rest_api_init', 'register' ),
 			Rest_Api::class           => array( 'rest_api_init', 'register_endpoints' ),
 			Scheduler::class          => array( 'transition_post_status', 'handle_transition_post_status' ),
 		);

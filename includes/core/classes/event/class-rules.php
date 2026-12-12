@@ -271,6 +271,27 @@ final class Rules {
 	 * @return WP_Error|null The reason, or null when the rows can be saved.
 	 */
 	public function refusal_for( array $rows, ?string $date = null, ?array $seed = null ): ?WP_Error {
+		$rows = $this->rows_after( $rows, $date, $seed );
+
+		return is_wp_error( $rows ) ? $rows : $this->refusal( $rows );
+	}
+
+	/**
+	 * The rows a change or replacement would leave, without writing them.
+	 *
+	 * The current rules ended before the change date, then the new ones, as
+	 * `change_from()` writes them, or only the new ones for a replacement.
+	 * The rows have no change ID, since none is made until the write.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed>      $rows The new rules, as meta rows.
+	 * @param string|null            $date The change date, as `Y-m-d`, or null for a replacement.
+	 * @param array<int, mixed>|null $seed The saved date as a rule, as for `change_from()`.
+	 *
+	 * @return array<int, array<string, mixed>>|WP_Error The rows, in canonical form, or the first problem found.
+	 */
+	public function rows_after( array $rows, ?string $date = null, ?array $seed = null ): array|WP_Error {
 		$from = null === $date ? null : self::parse_date( $date );
 		$rows = $this->prepare( $rows, '', $from );
 		$kept = $from ? $this->end_before( $from, '', $seed ) : array();
@@ -279,7 +300,7 @@ final class Rules {
 			return is_wp_error( $rows ) ? $rows : $kept;
 		}
 
-		return $this->refusal( array_merge( $kept, $rows ) );
+		return array_merge( $kept, $rows );
 	}
 
 	/**

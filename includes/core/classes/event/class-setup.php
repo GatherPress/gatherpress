@@ -105,6 +105,7 @@ final class Setup {
 		Query::get_instance();
 		Reminder::get_instance();
 		Repeat_Field::get_instance();
+		Repeat_Preview::get_instance();
 		Rest_Api::get_instance();
 		Scheduler::get_instance();
 	}
