@@ -274,6 +274,7 @@ final class Mailer {
 	 * Send an email to a single recipient.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keeps backslashes in the subject, and removes line breaks from it.
 	 *
 	 * @param string             $email   Recipient email address.
 	 * @param string             $subject Email subject line.
@@ -283,9 +284,15 @@ final class Mailer {
 	 * @return bool True when WordPress accepted the email for sending.
 	 */
 	private function deliver( string $email, string $subject, string $body, array $headers = array() ): bool {
-		// Subject lines arrive from translators and filters, so decode entities
-		// and strip the slashes WordPress adds on input before handing them off.
-		$subject = stripslashes_deep( html_entity_decode( $subject, ENT_QUOTES, 'UTF-8' ) );
+		// A subject is a plain-text header, so decode the entities that
+		// `get_the_title()` and `sanitize_text_field()` add. It is not slashed:
+		// the REST API unslashes its input, so stripping slashes here would drop
+		// backslashes the subject really has.
+		$subject = html_entity_decode( $subject, ENT_QUOTES, 'UTF-8' );
+
+		// A decoded `&#10;` or `&#13;` is a line break, which a mailer that
+		// replaces PHPMailer might put in the header as it is.
+		$subject = str_replace( array( "\r", "\n" ), '', $subject );
 
 		return wp_mail( $email, $subject, $body, $headers );
 	}
