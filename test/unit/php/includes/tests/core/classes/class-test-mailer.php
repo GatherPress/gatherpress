@@ -882,6 +882,122 @@ class Test_Mailer extends Base {
 	}
 
 	/**
+	 * Check that queuing a registered type fires gatherpress_email_queued.
+	 *
+	 * @covers ::queue
+	 *
+	 * @return void
+	 */
+	public function test_queue_fires_queued_action(): void {
+		$type    = $this->register_type();
+		$payload = array( 'message' => 'Hello' );
+		$fired   = array();
+
+		$record = static function ( string $type, array $payload ) use ( &$fired ): void {
+			$fired[] = array( $type, $payload );
+		};
+
+		add_action( 'gatherpress_email_queued', $record, 10, 2 );
+
+		Mailer::get_instance()->queue( $type, $payload );
+		Mailer::get_instance()->queue( 'gatherpress_unknown_type', $payload );
+
+		remove_action( 'gatherpress_email_queued', $record );
+
+		$this->assertSame( array( array( $type, $payload ) ), $fired, 'Only the queued email should fire.' );
+	}
+
+	/**
+	 * Check that a job fires one action per batch, and one more after the last batch.
+	 *
+	 * @covers ::process_job
+	 *
+	 * @return void
+	 */
+	public function test_process_job_fires_batch_and_completed_actions(): void {
+		$users   = $this->factory->user->create_many( 2 );
+		$payload = array( 'message' => 'Hi' );
+		$batches = array();
+		$done    = array();
+		$next    = array(
+			'source'  => 'users',
+			'last_id' => $users[0],
+		);
+
+		$batch = static function ( string $type, array $payload, int $sent, array $cursor ) use ( &$batches ): void {
+			$batches[] = array( $sent, $cursor );
+		};
+
+		$complete = static function ( string $type, array $payload ) use ( &$done ): void {
+			$done[] = array( $type, $payload );
+		};
+
+		add_filter( 'gatherpress_email_batch_size', array( $this, 'one_per_batch' ) );
+		add_action( 'gatherpress_email_batch_sent', $batch, 10, 4 );
+		add_action( 'gatherpress_email_completed', $complete, 10, 2 );
+
+		$type = $this->register_type(
+			array( 'users' => static fn(): array => array( 'include' => $users ) )
+		);
+
+		Mailer::get_instance()->process_job( $type, $payload );
+
+		$this->assertSame( array( array( 1, Mailer::FIRST_BATCH ) ), $batches );
+		$this->assertEmpty( $done, 'The email is not complete while a batch is still queued.' );
+
+		Mailer::get_instance()->process_job( $type, $payload, $next );
+
+		remove_action( 'gatherpress_email_batch_sent', $batch );
+		remove_action( 'gatherpress_email_completed', $complete );
+
+		$this->assertSame( array( array( 1, Mailer::FIRST_BATCH ), array( 1, $next ) ), $batches );
+		$this->assertSame( array( array( $type, $payload ) ), $done );
+	}
+
+	/**
+	 * Check that the batch action counts only the emails sent after the consent check.
+	 *
+	 * @covers ::process_job
+	 *
+	 * @return void
+	 */
+	public function test_process_job_batch_action_counts_delivered_emails(): void {
+		$users = $this->factory->user->create_many( 2 );
+		$sent  = array();
+
+		$batch = static function ( string $type, array $payload, int $count ) use ( &$sent ): void {
+			$sent[] = $count;
+		};
+
+		update_user_meta( $users[1], 'gatherpress_event_updates_opt_in', '0' );
+		add_action( 'gatherpress_email_batch_sent', $batch, 10, 3 );
+
+		$type = $this->register_type(
+			array( 'users' => static fn(): array => array( 'include' => $users ) )
+		);
+
+		Mailer::get_instance()->process_job( $type, array() );
+
+		remove_action( 'gatherpress_email_batch_sent', $batch );
+
+		$this->assertSame( array( 1 ), $sent, 'The opted-out user should not be counted.' );
+	}
+
+	/**
+	 * Check that a job for an unknown type fires none of the email actions.
+	 *
+	 * @covers ::process_job
+	 *
+	 * @return void
+	 */
+	public function test_process_job_unknown_type_fires_no_actions(): void {
+		Mailer::get_instance()->process_job( 'gatherpress_unknown_type', array() );
+
+		$this->assertSame( 0, did_action( 'gatherpress_email_batch_sent' ) );
+		$this->assertSame( 0, did_action( 'gatherpress_email_completed' ) );
+	}
+
+	/**
 	 * Check that count() walks every batch and only counts recipients who consent.
 	 *
 	 * @covers ::count
