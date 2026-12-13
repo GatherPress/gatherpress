@@ -60,10 +60,13 @@ const Edit = ( {
 		updateVenueField,
 		! isEditingCurrentPost && ! venueMeta.gatherpress_manual_coordinates,
 		Boolean( venueMeta.gatherpress_latitude && venueMeta.gatherpress_longitude ),
-		venuePostId,
-		// The address key arrives with the venue's record; an edit made in a
-		// sibling block before then holds only its own key.
-		'gatherpress_address' in venueMeta,
+		{
+			venueId: venuePostId,
+			// The address key arrives with the venue's record; an edit made in a
+			// sibling block before then holds only its own key.
+			isLoaded: 'gatherpress_address' in venueMeta,
+			hasAnyCoordinate: Boolean( venueMeta.gatherpress_latitude || venueMeta.gatherpress_longitude ),
+		},
 	);
 
 	// Handle Enter key block insertion.

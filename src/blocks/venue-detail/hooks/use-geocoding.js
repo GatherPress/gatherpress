@@ -31,14 +31,17 @@ import {
  * context where the lock-and-unlock pairing is correct.
  *
  * @since 0.34.0
+ * @since TBD Takes the venue's ID, whether it has loaded, and whether it has any coordinate.
  *
- * @param {string}   fieldType        - The type of field (only 'address' triggers geocoding).
- * @param {string}   fieldValue       - The current field value.
- * @param {Function} updateVenueField - Function to update venue meta fields.
- * @param {boolean}  [enabled=true]   - When false, the hook skips firing geocode requests. Callers pass false in contexts where another component (e.g. the VenueInformation sidebar panel) already geocodes the same address, to avoid double requests, and when the venue sets its coordinates by hand.
- * @param {boolean}  [hasCoordinates] - Whether the venue already has saved coordinates. A saved address with coordinates is not geocoded again on load.
- * @param {number}   [venueId]        - The venue's post ID. A different venue's address is its own saved address, not an edit.
- * @param {boolean}  [isLoaded]       - Whether the venue's meta has loaded, so an empty address is its saved one.
+ * @param {string}   fieldType                  - The type of field (only 'address' triggers geocoding).
+ * @param {string}   fieldValue                 - The current field value.
+ * @param {Function} updateVenueField           - Function to update venue meta fields.
+ * @param {boolean}  [enabled=true]             - When false, the hook skips firing geocode requests. Callers pass false in contexts where another component (e.g. the VenueInformation sidebar panel) already geocodes the same address, to avoid double requests, and when the venue sets its coordinates by hand.
+ * @param {boolean}  [hasCoordinates]           - Whether the venue already has saved coordinates. A saved address with coordinates is not geocoded again on load.
+ * @param {Object}   [options]                  - More about the venue.
+ * @param {number}   [options.venueId]          - The venue's post ID. A different venue's address is its own saved address, not an edit.
+ * @param {boolean}  [options.isLoaded]         - Whether the venue's meta has loaded, so an empty address is its saved one.
+ * @param {boolean}  [options.hasAnyCoordinate] - Whether the venue has a latitude or a longitude, even without the other, which removing coordinates clears.
  *
  * @return {void}
  */
@@ -48,8 +51,7 @@ export function useGeocoding(
 	updateVenueField,
 	enabled = true,
 	hasCoordinates = false,
-	venueId = 0,
-	isLoaded = false,
+	{ venueId = 0, isLoaded = false, hasAnyCoordinate = hasCoordinates } = {},
 ) {
 	// Get dispatch functions for venue store.
 	const { updateVenueLatitude, updateVenueLongitude } =
@@ -67,16 +69,29 @@ export function useGeocoding(
 	const coordinatesAddressRef = useRef( null );
 	const hasCoordinatesRef = useRef( hasCoordinates );
 	hasCoordinatesRef.current = hasCoordinates;
+	const hasAnyCoordinateRef = useRef( hasAnyCoordinate );
+	hasAnyCoordinateRef.current = hasAnyCoordinate;
 
-	// The block stays mounted when an event switches venues, so a new venue
-	// starts over: its address is its saved one, with its own coordinates.
+	// The block stays mounted when an event switches venues. A venue seen for
+	// the first time starts over, with its saved address and coordinates; one
+	// seen before gets back what was known about it, so an address edited there
+	// is still not the one its coordinates belong to.
 	const venueRef = useRef( venueId );
+	const venuesRef = useRef( new Map() );
 
 	if ( venueId !== venueRef.current ) {
+		venuesRef.current.set( venueRef.current, {
+			seen: seenSavedAddressRef.current,
+			geocoded: geocodedAddressRef.current,
+			coordinates: coordinatesAddressRef.current,
+		} );
+
+		const known = venuesRef.current.get( venueId );
+
 		venueRef.current = venueId;
-		seenSavedAddressRef.current = false;
-		geocodedAddressRef.current = null;
-		coordinatesAddressRef.current = null;
+		seenSavedAddressRef.current = known?.seen ?? false;
+		geocodedAddressRef.current = known?.geocoded ?? null;
+		coordinatesAddressRef.current = known?.coordinates ?? null;
 	}
 
 	// Taken once the venue has loaded, or when an address first shows up, so a
@@ -125,9 +140,9 @@ export function useGeocoding(
 
 		// If address is empty, clear lat/long, once the venue has loaded: before
 		// that the address is empty only because nothing has been read yet. With
-		// no coordinates there is nothing to clear, so the venue isn't edited.
+		// no coordinate at all there is nothing to clear, so the venue isn't edited.
 		if ( ! address ) {
-			if ( ! seenSavedAddressRef.current || ! hasCoordinatesRef.current ) {
+			if ( ! seenSavedAddressRef.current || ! hasAnyCoordinateRef.current ) {
 				return;
 			}
 
@@ -160,7 +175,7 @@ export function useGeocoding(
 			// address is looked up again the next time the editor opens.
 			const keptCoordinates = address === coordinatesAddressRef.current;
 
-			if ( ! keptCoordinates && hasCoordinatesRef.current ) {
+			if ( ! keptCoordinates && hasAnyCoordinateRef.current ) {
 				updateVenueLatitude( null );
 				updateVenueLongitude( null );
 				updateVenueField( {

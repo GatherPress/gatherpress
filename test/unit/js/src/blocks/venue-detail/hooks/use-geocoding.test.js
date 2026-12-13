@@ -72,8 +72,12 @@ const renderGeocoding = async ( props ) => {
 
 	await act( async () => {
 		result = renderHook(
-			( { value, coordinates, enabled = true, venue = 1, loaded = false } ) =>
-				useGeocoding( 'address', value, updateVenueField, enabled, coordinates, venue, loaded ),
+			( { value, coordinates, enabled = true, venue = 1, loaded = false, anyCoordinate = coordinates } ) =>
+				useGeocoding( 'address', value, updateVenueField, enabled, coordinates, {
+					venueId: venue,
+					isLoaded: loaded,
+					hasAnyCoordinate: anyCoordinate,
+				} ),
 			{ initialProps: props },
 		);
 	} );
@@ -484,4 +488,84 @@ test( 'leaves a loaded venue without an address or coordinates unedited', async 
 
 	expect( updateVenueField ).not.toHaveBeenCalled();
 	expect( geocodeAddress ).not.toHaveBeenCalled();
+} );
+
+test( 'looks up an address edited on a venue again after switching away and back', async () => {
+	// The lookup for the edited address never finishes before the switch.
+	geocodeAddress.mockReturnValueOnce( new Promise( () => {} ) );
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, venue: 1 } );
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, venue: 1 } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '9 Other St', coordinates: true, venue: 2 } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, venue: 1 } );
+	} );
+
+	// The coordinates still belong to 1 Main St, so 2 Main St is looked up again.
+	expect( geocodeAddress ).toHaveBeenCalledTimes( 2 );
+	expect( geocodeAddress ).toHaveBeenLastCalledWith( '2 Main St' );
+	expect( updateVenueField ).toHaveBeenCalledWith( {
+		gatherpress_latitude: '1',
+		gatherpress_longitude: '2',
+	} );
+} );
+
+test( 'clears a lone coordinate when the address is emptied', async () => {
+	const { rerender } = await renderGeocoding( {
+		value: '1 Main St',
+		coordinates: false,
+		anyCoordinate: true,
+		loaded: true,
+	} );
+
+	geocodeAddress.mockClear();
+	updateVenueField.mockClear();
+
+	await act( async () => {
+		rerender( { value: '', coordinates: false, anyCoordinate: true, loaded: true } );
+	} );
+
+	expect( updateVenueField ).toHaveBeenCalledWith( {
+		gatherpress_latitude: '',
+		gatherpress_longitude: '',
+	} );
+} );
+
+test.each( [
+	[ 'succeeds', { latitude: '3', longitude: '4', error: null } ],
+	[ 'fails', { latitude: '', longitude: '', error: 'Unavailable.', unavailable: true } ],
+] )( 'ignores a lookup for the earlier venue that %s after a switch', async ( label, response ) => {
+	let resolveGeocode;
+
+	geocodeAddress.mockReturnValueOnce(
+		new Promise( ( resolve ) => {
+			resolveGeocode = resolve;
+		} ),
+	);
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, venue: 1 } );
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, venue: 1 } );
+	} );
+
+	// Another saved venue at the same address, with its own coordinates.
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, venue: 2 } );
+	} );
+
+	await act( async () => {
+		resolveGeocode( response );
+	} );
+
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( venueStore.updateVenueLatitude ).not.toHaveBeenCalled();
+	expect( notices.createErrorNotice ).not.toHaveBeenCalled();
 } );
