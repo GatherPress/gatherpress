@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+Comment: Test-only change. The e2e helper that creates an event with an RSVP block now uses the admin and editor fixtures from @wordpress/e2e-test-utils-playwright.
+
