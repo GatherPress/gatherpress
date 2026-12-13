@@ -1,6 +1,6 @@
 <?php
 /**
- * Venue map provider registry.
+ * Static map provider registry.
  *
  * Singleton registry that owns the provider instances backing the static
  * map pipeline. Built-in providers (OSM and Google) are registered
@@ -8,20 +8,20 @@
  * hook; companion plugins hook the `gatherpress_register_static_map_providers`
  * action (fired on `init` priority 0) to register their own providers on top.
  *
- * @package GatherPress\Core\Venue\Map
+ * @package GatherPress\Core\Map
  * @since 0.34.0
  */
 
-namespace GatherPress\Core\Venue\Map;
+namespace GatherPress\Core\Map;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Map\Provider\Base as Map_Provider;
+use GatherPress\Core\Map\Provider\Google;
+use GatherPress\Core\Map\Provider\OSM;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
-use GatherPress\Core\Venue\Map\Provider\Base as Map_Provider;
-use GatherPress\Core\Venue\Map\Provider\Google;
-use GatherPress\Core\Venue\Map\Provider\OSM;
 
 /**
  * Class Manager.
@@ -32,7 +32,7 @@ use GatherPress\Core\Venue\Map\Provider\OSM;
  * `register()` on the passed Manager instance — same pattern as RSVP types.
  *
  * The active provider is resolved from the `map_platform` setting at
- * `Settings → Venues → Maps`. If that setting points at a slug that no
+ * `Settings → Maps`. If that setting points at a slug that no
  * registered provider claims, the manager logs a `_doing_it_wrong()` and
  * falls back to OSM so the front end keeps rendering.
  *
@@ -257,7 +257,7 @@ final class Manager {
 	 */
 	public function do_register_action(): void {
 		/**
-		 * Fires when venue map providers are being registered.
+		 * Fires when static map providers are being registered.
 		 *
 		 * Fires on `init` priority 0 — after all plugins have loaded but
 		 * before any default-priority `init` listener observes the

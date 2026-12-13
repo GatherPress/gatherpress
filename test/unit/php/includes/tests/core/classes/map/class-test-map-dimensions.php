@@ -2,7 +2,7 @@
 /**
  * Unit tests for the venue-map dimension helpers and render sizing.
  *
- * Covers the static attribute readers on GatherPress\Core\Venue\Map\Dimensions
+ * Covers the static attribute readers on GatherPress\Core\Map\Dimensions
  * (`get_dimension_value`, `parse_px_dimension`, `to_css_dimension`) and
  * the wrapper sizing rules the block's render.php emits from them. The
  * render tests use venues without coordinates so the template takes the
@@ -13,18 +13,18 @@
  * @since 0.35.0
  */
 
-namespace GatherPress\Tests\Core\Venue\Map;
+namespace GatherPress\Tests\Core\Map;
 
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map;
-use GatherPress\Core\Venue\Map\Dimensions;
+use GatherPress\Core\Map\Dimensions;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 
 /**
  * Class Test_Map_Dimensions.
  *
- * @coversDefaultClass \GatherPress\Core\Venue\Map\Dimensions
+ * @coversDefaultClass \GatherPress\Core\Map\Dimensions
  */
 class Test_Map_Dimensions extends Base {
 
@@ -34,7 +34,7 @@ class Test_Map_Dimensions extends Base {
 	 * @return void
 	 */
 	public function tearDown(): void {
-		Settings::get_instance()->set( 'venue_map_height', '' );
+		Settings::get_instance()->set( 'map_height', '' );
 
 		parent::tearDown();
 	}
@@ -269,7 +269,7 @@ class Test_Map_Dimensions extends Base {
 	 * @return void
 	 */
 	public function test_render_falls_back_to_site_default_height(): void {
-		Settings::get_instance()->set( 'venue_map_height', 400 );
+		Settings::get_instance()->set( 'map_height', 400 );
 
 		$venue_id = $this->create_venue_without_coordinates();
 
@@ -295,7 +295,7 @@ class Test_Map_Dimensions extends Base {
 	 * @return void
 	 */
 	public function test_render_block_height_beats_site_default(): void {
-		Settings::get_instance()->set( 'venue_map_height', 400 );
+		Settings::get_instance()->set( 'map_height', 400 );
 
 		$venue_id = $this->create_venue_without_coordinates();
 

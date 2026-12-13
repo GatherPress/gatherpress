@@ -10,8 +10,10 @@ namespace GatherPress\Tests\Core\Blocks;
 
 use DateTime;
 use GatherPress\Core\Blocks\Map;
-use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event;
+use GatherPress\Core\Map\Options;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -804,6 +806,12 @@ class Test_Map extends Base {
 				'callback' => array( $instance, 'open_loop' ),
 			),
 			array(
+				'type'     => 'filter',
+				'name'     => 'block_type_metadata',
+				'priority' => 10,
+				'callback' => array( $instance, 'apply_block_attribute_defaults' ),
+			),
+			array(
 				'type'     => 'action',
 				'name'     => 'rest_api_init',
 				'priority' => 10,
@@ -1302,5 +1310,274 @@ class Test_Map extends Base {
 			array_keys( Utility::get_hidden_property( $instance, 'selections' ) )
 		);
 		$this->assertSame( array(), Utility::get_hidden_property( $instance, 'open_loops' ) );
+	}
+
+	/**
+	 * Coverage for apply_block_attribute_defaults — overrides the Map
+	 * block.json defaults with user-chosen Settings values.
+	 *
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_overrides_venue_map(): void {
+		$instance = Map::get_instance();
+		$settings = Settings::get_instance();
+
+		$settings->set( 'map_render_mode', 'static' );
+		$settings->set( 'map_zoom', 12 );
+		$settings->set( 'map_height', 450 );
+		$settings->set( 'map_scale', 'contain' );
+		$settings->set( 'map_type', 'satellite' );
+
+		$metadata = array(
+			'name'       => 'gatherpress/map',
+			'attributes' => array(
+				'renderMode' => array(
+					'type'    => 'string',
+					'default' => 'interactive',
+				),
+				'zoom'       => array(
+					'type'    => 'number',
+					'default' => 18,
+				),
+				'height'     => array(
+					'type'    => 'number',
+					'default' => 300,
+				),
+				'scale'      => array(
+					'type'    => 'string',
+					'default' => 'cover',
+				),
+				'type'       => array(
+					'type'    => 'string',
+					'default' => 'roadmap',
+				),
+			),
+		);
+
+		$result = $instance->apply_block_attribute_defaults( $metadata );
+
+		$this->assertSame( 'static', $result['attributes']['renderMode']['default'] );
+		$this->assertSame( 12, $result['attributes']['zoom']['default'] );
+		$this->assertSame(
+			300,
+			$result['attributes']['height']['default'],
+			'Height is style-driven (style.dimensions) — the Settings default must not stamp an attribute default.'
+		);
+		$this->assertSame( 'contain', $result['attributes']['scale']['default'] );
+		$this->assertSame( 'satellite', $result['attributes']['type']['default'] );
+	}
+
+	/**
+	 * A valid aspect ratio from Settings becomes the block attribute default.
+	 *
+	 * @since   0.36.0
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_uses_a_valid_aspect_ratio(): void {
+		$instance = Map::get_instance();
+
+		Settings::get_instance()->set( 'map_aspect_ratio', '16/9' );
+
+		$metadata = array(
+			'name'       => 'gatherpress/map',
+			'attributes' => array(
+				'aspectRatio' => array(
+					'type'    => 'string',
+					'default' => '4/3',
+				),
+			),
+		);
+
+		$result = $instance->apply_block_attribute_defaults( $metadata );
+
+		$this->assertSame(
+			'16/9',
+			$result['attributes']['aspectRatio']['default'],
+			'Failed to assert a valid aspect ratio reaches the block default.'
+		);
+	}
+
+	/**
+	 * An unparsable aspect ratio falls through to the block.json default.
+	 *
+	 * @since   0.36.0
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_rejects_an_invalid_aspect_ratio(): void {
+		$instance = Map::get_instance();
+
+		Settings::get_instance()->set( 'map_aspect_ratio', 'not-a-ratio' );
+
+		$metadata = array(
+			'name'       => 'gatherpress/map',
+			'attributes' => array(
+				'aspectRatio' => array(
+					'type'    => 'string',
+					'default' => '4/3',
+				),
+			),
+		);
+
+		$result = $instance->apply_block_attribute_defaults( $metadata );
+
+		$this->assertSame(
+			'4/3',
+			$result['attributes']['aspectRatio']['default'],
+			'Failed to assert an unparsable ratio leaves the block default alone.'
+		);
+	}
+
+	/**
+	 * A scale value outside the allow-list falls through — the block.json
+	 * default stays in place. Guards against a stale or hand-edited Settings
+	 * row smuggling an unexpected CSS keyword into `object-fit`.
+	 *
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_rejects_invalid_scale(): void {
+		$instance = Map::get_instance();
+		$settings = Settings::get_instance();
+
+		$settings->set( 'map_scale', 'none' );
+
+		$metadata = array(
+			'name'       => 'gatherpress/map',
+			'attributes' => array(
+				'scale' => array(
+					'type'    => 'string',
+					'default' => 'cover',
+				),
+			),
+		);
+
+		$result = $instance->apply_block_attribute_defaults( $metadata );
+
+		$this->assertSame(
+			'cover',
+			$result['attributes']['scale']['default'],
+			'Block.json default sticks when Settings carries an invalid scale value.'
+		);
+	}
+
+	/**
+	 * Unrelated block metadata passes through untouched.
+	 *
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_ignores_other_blocks(): void {
+		$instance = Map::get_instance();
+		$metadata = array(
+			'name'       => 'core/paragraph',
+			'attributes' => array(
+				'content' => array(
+					'type'    => 'string',
+					'default' => '',
+				),
+			),
+		);
+
+		$this->assertSame( $metadata, $instance->apply_block_attribute_defaults( $metadata ) );
+	}
+
+	/**
+	 * Empty / zero settings values (e.g. a never-written row) must leave the
+	 * block.json default alone rather than stamping on garbage.
+	 *
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_skips_empty_settings(): void {
+		$instance = Map::get_instance();
+		$settings = Settings::get_instance();
+
+		$settings->set( 'map_render_mode', '' );
+		$settings->set( 'map_zoom', 0 );
+		$settings->set( 'map_height', '' );
+		$settings->set( 'map_type', '' );
+
+		$metadata = array(
+			'name'       => 'gatherpress/map',
+			'attributes' => array(
+				'renderMode' => array(
+					'type'    => 'string',
+					'default' => 'interactive',
+				),
+				'zoom'       => array(
+					'type'    => 'number',
+					'default' => 18,
+				),
+				'height'     => array(
+					'type'    => 'number',
+					'default' => 300,
+				),
+				'type'       => array(
+					'type'    => 'string',
+					'default' => 'roadmap',
+				),
+			),
+		);
+
+		$result = $instance->apply_block_attribute_defaults( $metadata );
+
+		$this->assertSame( 'interactive', $result['attributes']['renderMode']['default'] );
+		$this->assertSame( 18, $result['attributes']['zoom']['default'] );
+		$this->assertSame( 300, $result['attributes']['height']['default'] );
+		$this->assertSame( 'roadmap', $result['attributes']['type']['default'] );
+	}
+
+	/**
+	 * Saved settings that are set but invalid leave the block.json defaults alone.
+	 *
+	 * Empty values read as the settings' defaults, so these are values that
+	 * reach the validators as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_rejects_invalid_settings(): void {
+		$instance = Map::get_instance();
+		$settings = Settings::get_instance();
+
+		$settings->set( 'map_render_mode', '0' );
+		$settings->set( 'map_zoom', Options::ZOOM_MAX + 1 );
+		$settings->set( 'map_type', 'none' );
+
+		$metadata = array(
+			'name'       => 'gatherpress/map',
+			'attributes' => array(
+				'renderMode' => array(
+					'type'    => 'string',
+					'default' => 'static',
+				),
+				'zoom'       => array(
+					'type'    => 'number',
+					'default' => 12,
+				),
+				'type'       => array(
+					'type'    => 'string',
+					'default' => 'satellite',
+				),
+			),
+		);
+
+		$result = $instance->apply_block_attribute_defaults( $metadata );
+
+		$this->assertSame( 'static', $result['attributes']['renderMode']['default'] );
+		$this->assertSame( 12, $result['attributes']['zoom']['default'] );
+		$this->assertSame( 'satellite', $result['attributes']['type']['default'] );
 	}
 }

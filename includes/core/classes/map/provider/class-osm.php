@@ -1,6 +1,6 @@
 <?php
 /**
- * OpenStreetMap-backed venue map provider.
+ * OpenStreetMap-backed static map provider.
  *
  * Renders static maps by fetching CartoDB-served OSM basemap tiles
  * (`{z}/{x}/{y}.png`), compositing them into a single canvas centered on
@@ -9,18 +9,18 @@
  * road lines come from native higher-detail tiles rather than upscaled
  * 1× pixels.
  *
- * @package GatherPress\Core\Venue\Map\Provider
+ * @package GatherPress\Core\Map\Provider
  * @since 0.34.0
  */
 
-namespace GatherPress\Core\Venue\Map\Provider;
+namespace GatherPress\Core\Map\Provider;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Map\Carto;
+use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
-use GatherPress\Core\Venue\Map\Carto;
-use GatherPress\Core\Venue\Map;
 use GdImage;
 use Throwable;
 
@@ -116,7 +116,7 @@ final class OSM extends Base {
 	}
 
 	/**
-	 * Human-readable label shown in the Settings → Venues → Maps platform
+	 * Human-readable label shown in the Settings → Maps platform
 	 * dropdown.
 	 *
 	 * @since 0.34.0
@@ -170,7 +170,7 @@ final class OSM extends Base {
 		// Coerce unsupported densities back to 1. Allowing, say, density=3
 		// with `(int) log(3, 2) === 1` would paint a 3×-sized canvas using
 		// only 2× tiles — a cheap upscale that wastes disk for no gain.
-		if ( ! in_array( $density, Map::SUPPORTED_DENSITIES, true ) ) {
+		if ( ! in_array( $density, Options::SUPPORTED_DENSITIES, true ) ) {
 			$density = 1;
 		}
 
@@ -178,7 +178,7 @@ final class OSM extends Base {
 
 		// CARTO serves raster tiles only up to its own limit, so a CARTO map
 		// renders at that zoom at most, as the interactive map does.
-		$max_zoom = Carto::is_tile_url( $tiles ) ? Carto::ZOOM_MAX : Map::ZOOM_MAX;
+		$max_zoom = Carto::is_tile_url( $tiles ) ? Carto::ZOOM_MAX : Options::ZOOM_MAX;
 		$zoom     = min( $zoom, $max_zoom );
 
 		// Tile zoom climbs with density so the retina variant renders true

@@ -1,6 +1,6 @@
 <?php
 /**
- * Base contract for venue-map provider strategies.
+ * Base contract for static map provider strategies.
  *
  * A provider is the swappable bit of the static-map pipeline: given a
  * coordinate plus dimensions, it returns a finished GD image (already
@@ -10,11 +10,11 @@
  * the orchestrator and works the same regardless of which provider is
  * active.
  *
- * @package GatherPress\Core\Venue\Map\Provider
+ * @package GatherPress\Core\Map\Provider
  * @since 0.34.0
  */
 
-namespace GatherPress\Core\Venue\Map\Provider;
+namespace GatherPress\Core\Map\Provider;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
@@ -24,7 +24,7 @@ use GdImage;
 /**
  * Class Base.
  *
- * Abstract parent of every venue-map provider. Concrete subclasses
+ * Abstract parent of every static map provider. Concrete subclasses
  * implement `get_slug()` and `render()`; everything else has sensible
  * defaults so a minimal "roadmap-only, no attribution" provider compiles
  * with three method bodies.
@@ -47,7 +47,7 @@ abstract class Base {
 	abstract public function get_slug(): string;
 
 	/**
-	 * Human-readable label shown in the Settings → Venues → Maps platform
+	 * Human-readable label shown in the Settings → Maps platform
 	 * dropdown. Translator-facing — wrap in `__()`.
 	 *
 	 * @since 0.34.0

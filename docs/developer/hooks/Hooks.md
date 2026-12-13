@@ -100,7 +100,7 @@
 
 ## class-manager.php
 
-- [`gatherpress_register_static_map_providers`](gatherpress_register_static_map_providers.md) Fires when venue map providers are being registered.
+- [`gatherpress_register_static_map_providers`](gatherpress_register_static_map_providers.md) Fires when static map providers are being registered.
 
 ## class-map.php
 

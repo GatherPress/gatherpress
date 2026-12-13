@@ -33,7 +33,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-settings.php:1159](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-settings.php#L1159)
+- [includes/core/classes/class-settings.php:1162](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-settings.php#L1162)
 ```php
 apply_filters(
 			'gatherpress_network_is_option_inherited',

@@ -58,7 +58,7 @@ const HEIGHT_MAX = 4000;
 const DEFAULT_HEIGHT = 300;
 
 // Presets for the aspect-ratio dropdown. The first entry matches the
-// server-side `Venue\Map::DEFAULT_ASPECT_RATIO` (2/1) so freshly inserted
+// server-side `Map\Options::DEFAULT_ASPECT_RATIO` (2/1) so freshly inserted
 // blocks keep the behavior that shipped in the first round of static maps.
 const ASPECT_RATIO_PRESETS = [
 	{ label: __( 'Landscape - 2:1', 'gatherpress' ), value: '2/1' },
@@ -70,7 +70,7 @@ const ASPECT_RATIO_PRESETS = [
 ];
 
 // Allow-list for the `scale` block attribute — mirrors
-// `Venue\Map::SCALE_OPTIONS` so JS and PHP can't drift. The Scale
+// `Map\Options::SCALE_OPTIONS` so JS and PHP can't drift. The Scale
 // SelectControl options are derived from this list; the guard that
 // hides the control when render mode is interactive reads from it too.
 const SCALE_OPTIONS = [ 'cover', 'contain', 'fill' ];
@@ -82,7 +82,7 @@ const SCALE_LABELS = {
 };
 
 /**
- * Normalize a Settings → Venues default dimension into a usable value.
+ * Normalize a Settings → Maps default dimension into a usable value.
  *
  * The settings store pixel integers ('' or 0 meaning "not set"). Returns
  * the positive pixel count, or undefined so the caller's fallback chain
@@ -207,10 +207,10 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// only stored dimension (style.dimensions.height via core's dimensions
 	// support, serialization skipped so this block owns its own output).
 	// An unset height falls back to the site-wide default from Settings →
-	// Venues; unset there too means the aspect ratio shapes the block.
+	// Maps; unset there too means the aspect ratio shapes the block.
 	const heightValue =
 		getDimensionValue( attributes, 'height' ) ??
-		toSiteDefaultDimension( getFromSettings( 'venueMapHeight' ) );
+		toSiteDefaultDimension( getFromSettings( 'mapHeight' ) );
 	const heightPx = parsePxDimension( heightValue );
 	const blockProps = useBlockProps();
 
@@ -340,7 +340,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// and the "has value" check on the Scale ToolsPanelItem mirror what
 	// apply_block_attribute_defaults() stamps on the block. Fall back to
 	// SCALE_DEFAULT if Settings carries anything outside the allow-list.
-	const rawSiteScale = getFromSettings( 'venueMapScale' );
+	const rawSiteScale = getFromSettings( 'mapScale' );
 	const siteScaleDefault = SCALE_OPTIONS.includes( rawSiteScale )
 		? rawSiteScale
 		: SCALE_DEFAULT;
