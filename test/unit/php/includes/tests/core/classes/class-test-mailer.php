@@ -276,7 +276,7 @@ class Test_Mailer extends Base {
 			'deliver',
 			array(
 				'recipient@example.test',
-				'Tom &amp; Jerry&#8217;s update',
+				'Tom &amp; Jerry&#8217;s &#039;big&#039; update&#13;&#10;Bcc: someone@example.test',
 				'<p>Message</p>',
 				array( 'Content-Type: text/html; charset=UTF-8' ),
 			)
@@ -285,7 +285,7 @@ class Test_Mailer extends Base {
 		remove_all_filters( 'pre_wp_mail' );
 
 		$this->assertTrue( $result );
-		$this->assertSame( 'Tom & Jerry’s update', $captured['subject'] );
+		$this->assertSame( 'Tom & Jerry’s \'big\' updateBcc: someone@example.test', $captured['subject'] );
 		$this->assertSame( array( 'Content-Type: text/html; charset=UTF-8' ), $captured['headers'] );
 	}
 
