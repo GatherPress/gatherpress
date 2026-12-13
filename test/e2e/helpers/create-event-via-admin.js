@@ -1,97 +1,49 @@
 /**
- * Playwright helper to create a GatherPress event with RSVP block via WordPress admin.
+ * Playwright helper to create a GatherPress event with an RSVP block through the block editor.
  *
  * This creates events through the WordPress admin UI, which ensures they're
  * properly accessible via HTTP (unlike wp-cli created posts which sometimes
  * have permalink/cache issues).
  *
- * @param {import('@playwright/test').Page} page - Playwright page object.
+ * `admin.createNewPost()` turns off the editor's welcome guide, so the
+ * "Welcome to the editor" modal no longer blocks the editor.
+ *
+ * Usage, with the fixtures from `@wordpress/e2e-test-utils-playwright`:
+ *
+ *     const { test } = require( '@wordpress/e2e-test-utils-playwright' );
+ *
+ *     test( 'RSVP', async ( { admin } ) => {
+ *         const eventUrl = await createEventWithRSVP( admin );
+ *     } );
+ *
+ * @param {import('@wordpress/e2e-test-utils-playwright').Admin} admin           Admin utils, with `admin.editor` attached.
+ * @param {Object}                                                [options]       Optional settings.
+ * @param {string}                                                [options.title] Event title.
  *
  * @return {Promise<string>} The event URL.
  */
-async function createEventWithRSVP( page ) {
-	const adminUrl = 'http://localhost:8889/wp-admin';
+async function createEventWithRSVP(
+	admin,
+	{ title = 'E2E Test Event with RSVP' } = {},
+) {
+	const { editor } = admin;
 
-	// Navigate to new event page.
-	await page.goto( `${ adminUrl }/post-new.php?post_type=gatherpress_event` );
-	await page.waitForLoadState( 'load' );
+	await admin.createNewPost( {
+		postType: 'gatherpress_event',
+		title,
+		showWelcomeGuide: false,
+	} );
 
-	// The welcome guide is turned off in global-setup.js.
+	await editor.insertBlock( { name: 'gatherpress/rsvp' } );
 
-	// Wait for editor to be ready.
-	await page.waitForSelector( '.edit-post-layout, .editor-styles-wrapper' );
+	const postId = await editor.publishPost();
 
-	// Set event title.
-	const titleSelector = '.editor-post-title__input, [aria-label="Add title"]';
-	await page.waitForSelector( titleSelector );
-	await page.fill( titleSelector, 'E2E Test Event with RSVP' );
-
-	// Set event datetime (7 days in the future).
-	const futureDate = new Date();
-	futureDate.setDate( futureDate.getDate() + 7 );
-
-	// Look for GatherPress datetime controls in the sidebar.
-	// First, ensure the event settings panel is open.
-	const eventSettingsButton = page.locator( 'button:has-text("Event settings")' );
-	if ( 0 < await eventSettingsButton.count() ) {
-		const isExpanded = await eventSettingsButton.getAttribute( 'aria-expanded' );
-		if ( 'true' !== isExpanded ) {
-			await eventSettingsButton.click();
-		}
+	if ( ! postId ) {
+		throw new Error( 'Could not determine the event ID after publishing.' );
 	}
 
-	// Add RSVP block to the event.
-	// Click the "Add block" button in the editor.
-	await page.click( '.edit-post-header-toolbar__inserter-toggle, [aria-label="Toggle block inserter"]' );
-
-	// Search for the RSVP block.
-	const searchInput = page.locator( '.block-editor-inserter__search-input, .block-editor-inserter__search input' );
-	await searchInput.fill( 'rsvp' );
-
-	// Click the RSVP block option.
-	const rsvpBlockOption = page.locator( '.block-editor-block-types-list__item:has-text("RSVP"), button:has-text("RSVP")' ).first();
-	await rsvpBlockOption.click();
-
-	// Wait a moment for the block to be inserted.
-	await page.waitForTimeout( 1000 );
-
-	// Publish the event.
-	// Click the publish button in the header.
-	const publishButton = page.locator( '.editor-post-publish-panel__toggle, button:has-text("Publish")' ).first();
-	await publishButton.click();
-
-	// Wait for the publish panel to open, then click the final publish button.
-	const finalPublishButton = page.locator( '.editor-post-publish-button, button:has-text("Publish"):visible' ).last();
-	await finalPublishButton.click();
-
-	// Wait for the publish confirmation.
-	await page.waitForSelector( '.components-snackbar, .post-publish-panel__postpublish' );
-
-	// Get the event URL from the post publish panel or from the current page.
-	let eventUrl;
-
-	// Try to get the URL from the view post link.
-	const viewPostLink = page.locator( 'a:has-text("View Event"), a:has-text("View Post")' ).first();
-	if ( 0 < await viewPostLink.count() ) {
-		eventUrl = await viewPostLink.getAttribute( 'href' );
-	} else {
-		// Fallback: get the post ID from the URL and construct the event URL.
-		const currentUrl = page.url();
-		const postIdMatch = currentUrl.match( /post=(\d+)/ );
-		if ( postIdMatch ) {
-			const postId = postIdMatch[ 1 ];
-			eventUrl = `http://localhost:8889/?p=${ postId }`;
-		}
-	}
-
-	if ( ! eventUrl ) {
-		throw new Error( 'Could not determine event URL after publishing' );
-	}
-
-	// eslint-disable-next-line no-console
-	console.log( `Created event via admin UI: ${ eventUrl }` );
-
-	return eventUrl;
+	// Query-string format works regardless of permalink settings.
+	return `${ new URL( admin.page.url() ).origin }/?p=${ postId }`;
 }
 
 module.exports = { createEventWithRSVP };
