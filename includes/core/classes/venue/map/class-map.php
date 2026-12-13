@@ -29,7 +29,8 @@ namespace GatherPress\Core\Venue\Map;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use GatherPress\Core\Blocks\Map as Map_Block;
+use GatherPress\Core\Map\Manager;
+use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup;
@@ -74,50 +75,49 @@ final class Map {
 	use Singleton;
 
 	/**
-	 * Default `renderMode` attribute for the Map block.
+	 * See {@see Options::DEFAULT_RENDER_MODE}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var string
 	 */
-	const DEFAULT_RENDER_MODE = 'interactive';
+	const DEFAULT_RENDER_MODE = Options::DEFAULT_RENDER_MODE;
 
 	/**
-	 * Default zoom level. Used by the generator and the block.
+	 * See {@see Options::DEFAULT_ZOOM}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var int
 	 */
-	const DEFAULT_ZOOM = 16;
+	const DEFAULT_ZOOM = Options::DEFAULT_ZOOM;
 
 	/**
-	 * Default height (in pixels). Used by the generator and the block.
+	 * See {@see Options::DEFAULT_HEIGHT}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var int
 	 */
-	const DEFAULT_HEIGHT = 300;
+	const DEFAULT_HEIGHT = Options::DEFAULT_HEIGHT;
 
 	/**
-	 * Bounds for the zoom level.
-	 *
-	 * Matches what the block's editor RangeControl exposes. Enforced
-	 * server-side as well so a filter override, hand-edited block attribute,
-	 * or bad Settings row can't drive the generator to render a useless
-	 * world-view (zoom 0) or crash out on a value the tile provider won't
-	 * serve (zoom 30).
+	 * See {@see Options::ZOOM_MIN}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var int
 	 */
-	const ZOOM_MIN = 1;
+	const ZOOM_MIN = Options::ZOOM_MIN;
 
 	/**
-	 * See self::ZOOM_MIN.
+	 * See {@see Options::ZOOM_MAX}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var int
 	 */
-	const ZOOM_MAX = 20;
+	const ZOOM_MAX = Options::ZOOM_MAX;
 
 	/**
 	 * Bounds for the pixel height. Mirrors the block's RangeControl so
@@ -160,84 +160,67 @@ final class Map {
 	const WIDTH_MAX = 4000;
 
 	/**
-	 * Default aspect ratio string used when the block's `aspectRatio`
-	 * attribute is empty or unparsable. Format matches the CSS
-	 * `aspect-ratio` property so the same value can drive the server-side
-	 * width derivation and the client-side CSS on the interactive wrapper.
+	 * See {@see Options::DEFAULT_ASPECT_RATIO}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var string
 	 */
-	const DEFAULT_ASPECT_RATIO = '2/1';
+	const DEFAULT_ASPECT_RATIO = Options::DEFAULT_ASPECT_RATIO;
 
 	/**
-	 * Default `scale` (CSS `object-fit`) applied to the static map image.
-	 * `cover` crops the PNG to fill the wrapper without distortion — same
-	 * behavior the block shipped with before the attribute was exposed.
+	 * See {@see Options::DEFAULT_SCALE}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var string
 	 */
-	const DEFAULT_SCALE = 'cover';
+	const DEFAULT_SCALE = Options::DEFAULT_SCALE;
 
 	/**
-	 * Allow-listed values for the `scale` block attribute — mirrors the
-	 * three `object-fit` keywords the block's Inspector exposes. Any other
-	 * value falls back to `DEFAULT_SCALE` at render time so a hand-edited
-	 * block attribute can't smuggle arbitrary CSS into the inline style.
+	 * See {@see Options::SCALE_OPTIONS}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var string[]
 	 */
-	const SCALE_OPTIONS = array( 'cover', 'contain', 'fill' );
+	const SCALE_OPTIONS = Options::SCALE_OPTIONS;
 
 	/**
-	 * Anchored regex matching a CSS-style aspect-ratio value (e.g. `16/9`
-	 * or `4:3`). Used by both the REST `aspect_ratio` validator and the
-	 * render template so the two can never drift apart. Requires at least
-	 * one non-zero digit on each side so a degenerate `0/9` / `9/0` — which
-	 * CSS would treat as `auto` — can't slip through.
+	 * See {@see Options::ASPECT_RATIO_PATTERN}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var string
 	 */
-	const ASPECT_RATIO_PATTERN = '#\A\s*[1-9][0-9]*\s*[/:]\s*[1-9][0-9]*\s*\z#';
+	const ASPECT_RATIO_PATTERN = Options::ASPECT_RATIO_PATTERN;
 
 	/**
-	 * Default `type` attribute for the Map block.
-	 *
-	 * Google Maps–specific (roadmap / satellite / hybrid / terrain). The OSM
-	 * provider only renders `roadmap`; future Google provider will respect
-	 * the full set per `Provider\Base::supports_map_type()`.
+	 * See {@see Options::DEFAULT_MAP_TYPE}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var string
 	 */
-	const DEFAULT_MAP_TYPE = 'roadmap';
+	const DEFAULT_MAP_TYPE = Options::DEFAULT_MAP_TYPE;
 
 	/**
-	 * Pixel-density multiplier for the retina (2×) static-map variant.
-	 *
-	 * Drives the `@{density}x` filename suffix and the second pass through
-	 * the active provider's `render()` for retina variants. Providers that
-	 * can't satisfy a given (zoom, density) combo return null and the
-	 * orchestrator drops the 2× variant for that combo.
+	 * See {@see Options::RETINA_DENSITY}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var int
 	 */
-	const RETINA_DENSITY = 2;
+	const RETINA_DENSITY = Options::RETINA_DENSITY;
 
 	/**
-	 * Densities the orchestrator asks providers to render at. Only
-	 * power-of-two values give a whole-number tile-zoom offset for tile-
-	 * based providers (OSM); other providers (Google) ignore the
-	 * constraint and just pass through to `scale={n}`.
+	 * See {@see Options::SUPPORTED_DENSITIES}.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Defined by `Options`.
 	 * @var int[]
 	 */
-	const SUPPORTED_DENSITIES = array( 1, self::RETINA_DENSITY );
+	const SUPPORTED_DENSITIES = Options::SUPPORTED_DENSITIES;
 
 	/**
 	 * PNG aspect ratio (width ÷ height).
@@ -327,7 +310,6 @@ final class Map {
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_generate' ), 11 );
 		add_action( 'before_delete_post', array( $this, 'maybe_delete_stored_image' ), 10, 2 );
 		add_action( 'deleted_post', array( $this, 'maybe_delete_stored_image' ), 10, 2 );
-		add_filter( 'block_type_metadata', array( $this, 'apply_block_attribute_defaults' ) );
 		// React to provider changes so a `map_platform` switch schedules
 		// the same prewarm pass that runs on theme switches.
 		add_action( 'update_option_gatherpress_settings', array( $this, 'maybe_handle_settings_change' ), 10, 2 );
@@ -369,93 +351,6 @@ final class Map {
 		if ( class_exists( Prewarm::class ) ) {
 			Prewarm::get_instance()->schedule_full_sweep();
 		}
-	}
-
-	/**
-	 * Override the Map block's attribute defaults with user-chosen values
-	 * from Settings → Venues → Maps.
-	 *
-	 * Runs once per block registration. Because Gutenberg only consults the
-	 * defaults when an attribute isn't present on a saved block, this affects
-	 * newly inserted blocks and preserves explicit customizations on existing
-	 * ones — changing the setting won't retroactively rewrite old content.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param array<string, mixed> $metadata Parsed `block.json` metadata for the block being registered.
-	 *
-	 * @return array<string, mixed> The metadata array, potentially with updated attribute defaults.
-	 */
-	public function apply_block_attribute_defaults( array $metadata ): array {
-		if ( Map_Block::BLOCK_NAME !== ( $metadata['name'] ?? '' ) ) {
-			return $metadata;
-		}
-
-		$settings = Settings::get_instance();
-
-		// Height is absent on purpose: it lives in the block's
-		// `style.dimensions` (core dimensions support), which has no
-		// attribute default to stamp — the Settings value reaches rendering
-		// through the dimension-resolution paths instead (render.php and
-		// the editor's getFromSettings channel). Width has no default at
-		// all: the block always fills its container.
-		$defaults = array(
-			'renderMode'  => (string) $settings->get( 'venue_map_render_mode' ),
-			'zoom'        => (int) $settings->get( 'venue_map_zoom' ),
-			'aspectRatio' => (string) $settings->get( 'venue_map_aspect_ratio' ),
-			'scale'       => (string) $settings->get( 'venue_map_scale' ),
-			'type'        => (string) $settings->get( 'venue_map_type' ),
-		);
-
-		// Per-attribute validators so a never-written Settings row (empty
-		// strings, zero ints) or a value that's since become invalid (e.g.
-		// an out-of-range zoom left over from before the clamp was added)
-		// falls through to the block.json default rather than stamping on
-		// garbage. A blanket `'' === $v || 0 === $v` guard was too loose —
-		// it would have accepted e.g. `renderMode = '0'`. All closures are
-		// static because none of them capture `$this`.
-		$validators = array(
-			'renderMode'  => static function ( $value ): bool {
-				return in_array( $value, array( 'interactive', 'static' ), true );
-			},
-			'zoom'        => static function ( $value ): bool {
-				return is_int( $value )
-					&& $value >= self::ZOOM_MIN
-					&& $value <= self::ZOOM_MAX;
-			},
-			'aspectRatio' => function ( $value ): bool {
-				return is_string( $value )
-					&& null !== $this->parse_aspect_ratio( $value );
-			},
-			'scale'       => static function ( $value ): bool {
-				return in_array( $value, self::SCALE_OPTIONS, true );
-			},
-			'type'        => static function ( $value ): bool {
-				return in_array(
-					$value,
-					array( 'roadmap', 'satellite', 'hybrid', 'terrain' ),
-					true
-				);
-			},
-		);
-
-		// Iterate $validators (the authoritative list) rather than $defaults,
-		// so adding a new key to $defaults without a matching validator just
-		// falls through instead of triggering an undefined-offset warning.
-		// The reverse case (validator without default) is guarded by the
-		// static shape of $defaults above — PHPStan treats the array literal
-		// as a fixed key set.
-		foreach ( $validators as $attr => $validator ) {
-			if ( ! $validator( $defaults[ $attr ] ) ) {
-				continue;
-			}
-
-			if ( isset( $metadata['attributes'][ $attr ] ) ) {
-				$metadata['attributes'][ $attr ]['default'] = $defaults[ $attr ];
-			}
-		}
-
-		return $metadata;
 	}
 
 	/**
@@ -1901,24 +1796,14 @@ final class Map {
 	 * input so callers can fall back to the default.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Done by `Options::parse_aspect_ratio()`.
 	 *
 	 * @param string $ratio Raw aspect-ratio string.
 	 *
 	 * @return float|null
 	 */
 	protected function parse_aspect_ratio( string $ratio ): ?float {
-		if ( ! preg_match( '#\A(\d+)\s*[/:]\s*(\d+)\z#', trim( $ratio ), $matches ) ) {
-			return null;
-		}
-
-		$numerator   = (int) $matches[1];
-		$denominator = (int) $matches[2];
-
-		if ( $numerator <= 0 || $denominator <= 0 ) {
-			return null;
-		}
-
-		return $numerator / $denominator;
+		return Options::parse_aspect_ratio( $ratio );
 	}
 
 	/**

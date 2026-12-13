@@ -1,23 +1,23 @@
 <?php
 /**
- * Google Static Maps venue map provider.
+ * Google Static Maps provider.
  *
  * Renders static maps by requesting a single PNG from the Google Static
  * Maps API (`maps.googleapis.com/maps/api/staticmap`) and decoding the
  * response into a GD image. Unlike the OSM provider (XYZ tile fetch +
  * compositing), one HTTP call returns a finished, marker-stamped image.
  *
- * @package GatherPress\Core\Venue\Map\Provider
+ * @package GatherPress\Core\Map\Provider
  * @since 0.35.0
  */
 
-namespace GatherPress\Core\Venue\Map\Provider;
+namespace GatherPress\Core\Map\Provider;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
-use GatherPress\Core\Venue\Map;
 use GdImage;
 use Throwable;
 
@@ -109,7 +109,7 @@ final class Google extends Base {
 
 		// Coerce unsupported densities back to 1. Google's `scale` only
 		// accepts 1, 2, or 4 (premium); mirror the OSM provider guard.
-		if ( ! in_array( $density, Map::SUPPORTED_DENSITIES, true ) ) {
+		if ( ! in_array( $density, Options::SUPPORTED_DENSITIES, true ) ) {
 			$density = 1;
 		}
 

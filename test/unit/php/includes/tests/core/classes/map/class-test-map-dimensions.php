@@ -2,7 +2,7 @@
 /**
  * Unit tests for the venue-map dimension helpers and render sizing.
  *
- * Covers the static attribute readers on GatherPress\Core\Venue\Map\Dimensions
+ * Covers the static attribute readers on GatherPress\Core\Map\Dimensions
  * (`get_dimension_value`, `parse_px_dimension`, `to_css_dimension`) and
  * the wrapper sizing rules the block's render.php emits from them. The
  * render tests use venues without coordinates so the template takes the
@@ -13,18 +13,18 @@
  * @since 0.35.0
  */
 
-namespace GatherPress\Tests\Core\Venue\Map;
+namespace GatherPress\Tests\Core\Map;
 
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map;
-use GatherPress\Core\Venue\Map\Dimensions;
+use GatherPress\Core\Map\Dimensions;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 
 /**
  * Class Test_Map_Dimensions.
  *
- * @coversDefaultClass \GatherPress\Core\Venue\Map\Dimensions
+ * @coversDefaultClass \GatherPress\Core\Map\Dimensions
  */
 class Test_Map_Dimensions extends Base {
 

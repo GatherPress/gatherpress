@@ -40,9 +40,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Map as Map_Block;
+use GatherPress\Core\Map\Dimensions;
+use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map;
-use GatherPress\Core\Venue\Map\Dimensions;
 use GatherPress\Core\Venue\Setup;
 
 if ( ! isset( $attributes ) || ! is_array( $attributes ) ) {
@@ -69,11 +70,11 @@ if ( $gatherpress_is_query ? ! $gatherpress_markers : '' === $gatherpress_addres
 }
 
 $gatherpress_render_mode = ! $gatherpress_is_query
-	&& 'static' === ( $attributes['renderMode'] ?? Map::DEFAULT_RENDER_MODE )
+	&& 'static' === ( $attributes['renderMode'] ?? Options::DEFAULT_RENDER_MODE )
 	? 'static'
 	: 'interactive';
-$gatherpress_zoom        = (int) ( $attributes['zoom'] ?? Map::DEFAULT_ZOOM );
-$gatherpress_ratio       = (string) ( $attributes['aspectRatio'] ?? Map::DEFAULT_ASPECT_RATIO );
+$gatherpress_zoom        = (int) ( $attributes['zoom'] ?? Options::DEFAULT_ZOOM );
+$gatherpress_ratio       = (string) ( $attributes['aspectRatio'] ?? Options::DEFAULT_ASPECT_RATIO );
 
 // The height value as authored (style.dimensions CSS string), falling
 // back to the site-wide default from Settings → Venues (a pixel integer;
@@ -91,12 +92,12 @@ $gatherpress_raw_height     = Dimensions::parse_px_dimension( $gatherpress_heigh
 // (a hand-edited block attr, a filter that mutates the value, a migration
 // miss) falls back to `cover` so the inline style stays safe and
 // predictable.
-$gatherpress_scale_candidate = (string) ( $attributes['scale'] ?? Map::DEFAULT_SCALE );
-$gatherpress_scale           = in_array( $gatherpress_scale_candidate, Map::SCALE_OPTIONS, true )
+$gatherpress_scale_candidate = (string) ( $attributes['scale'] ?? Options::DEFAULT_SCALE );
+$gatherpress_scale           = in_array( $gatherpress_scale_candidate, Options::SCALE_OPTIONS, true )
 	? $gatherpress_scale_candidate
-	: Map::DEFAULT_SCALE;
+	: Options::DEFAULT_SCALE;
 
-$gatherpress_map_type = (string) ( $attributes['type'] ?? Map::DEFAULT_MAP_TYPE );
+$gatherpress_map_type = (string) ( $attributes['type'] ?? Options::DEFAULT_MAP_TYPE );
 
 $gatherpress_static_map_descriptor = $gatherpress_is_query ? null : Map::get_instance()->get_descriptor_for_post(
 	$gatherpress_post_id,
@@ -159,14 +160,14 @@ if ( ! $gatherpress_has_height_css ) {
 	// REST validator so the two can never drift apart.
 	$gatherpress_ratio_candidate = '' !== $gatherpress_ratio
 		? $gatherpress_ratio
-		: Map::DEFAULT_ASPECT_RATIO;
+		: Options::DEFAULT_ASPECT_RATIO;
 	$gatherpress_ratio_is_valid  = (bool) preg_match(
-		Map::ASPECT_RATIO_PATTERN,
+		Options::ASPECT_RATIO_PATTERN,
 		$gatherpress_ratio_candidate
 	);
 	$gatherpress_styles[]        = sprintf(
 		'aspect-ratio:%s',
-		$gatherpress_ratio_is_valid ? $gatherpress_ratio_candidate : Map::DEFAULT_ASPECT_RATIO
+		$gatherpress_ratio_is_valid ? $gatherpress_ratio_candidate : Options::DEFAULT_ASPECT_RATIO
 	);
 }
 
@@ -225,8 +226,8 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 		'markerLabel'        => $gatherpress_marker_label,
 		'latitude'           => (string) ( $gatherpress_venue_meta['latitude'] ?? '' ),
 		'longitude'          => (string) ( $gatherpress_venue_meta['longitude'] ?? '' ),
-		'mapZoomLevel'       => $attributes['zoom'] ?? Map::DEFAULT_ZOOM,
-		'mapType'            => $attributes['type'] ?? Map::DEFAULT_MAP_TYPE,
+		'mapZoomLevel'       => $attributes['zoom'] ?? Options::DEFAULT_ZOOM,
+		'mapType'            => $attributes['type'] ?? Options::DEFAULT_MAP_TYPE,
 		'mapPlatform'        => $gatherpress_map_platform,
 		'pluginUrl'          => GATHERPRESS_CORE_URL,
 		'googleMapsApiKey'   => (string) Settings::get_instance()->get( 'google_maps_api_key' ),
