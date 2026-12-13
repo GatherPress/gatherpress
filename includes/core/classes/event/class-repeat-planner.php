@@ -253,7 +253,7 @@ final class Repeat_Planner {
 	}
 
 	/**
-	 * Whether the editor can show a rule: one time of day, in the event's timezone.
+	 * Whether the editor can show a rule: in the event's timezone, with any number of times of day.
 	 *
 	 * @since TBD
 	 *
@@ -263,16 +263,17 @@ final class Repeat_Planner {
 	 * @return bool True if the editor can show it.
 	 */
 	protected function shows_rule( Rule $rule, Event $event ): bool {
-		return count( $rule->times ) <= 1
-			&& $rule->timezone->getName() === $this->event_timezone( $event )->getName();
+		return $rule->timezone->getName() === $this->event_timezone( $event )->getName();
 	}
 
 	/**
 	 * Plan replacing the rules of an event that hasn't started.
 	 *
-	 * The rule takes its time and length from the event's dates in the
-	 * request, ignoring any in the pattern, so it always matches them. A
-	 * scheduled change is kept unless the request sets `scheduled` to null.
+	 * The rule takes its first time and its length from the event's dates in
+	 * the request, so it always matches them. A pattern with several times
+	 * keeps the later ones: its earliest is the event's start, as saved or as
+	 * the request moves it, and the others must come after it on the same day.
+	 * A scheduled change is kept unless the request sets `scheduled` to null.
 	 *
 	 * @since TBD
 	 *
@@ -287,8 +288,14 @@ final class Repeat_Planner {
 		$rows    = array();
 
 		if ( null !== $pattern ) {
-			// The event's own dates give the time and length; those in the pattern are only for a change.
-			$pattern = array_diff_key( $pattern, array_flip( array( 'times', 'duration' ) ) );
+			$times = $this->first_day_times( $pattern, $dates );
+
+			if ( is_wp_error( $times ) ) {
+				return $times;
+			}
+
+			// The event's own dates give the first time and the length; the pattern's length is only for a change.
+			$pattern = array_diff_key( $pattern, array_flip( array( 'times', 'duration' ) ) ) + $times;
 			$saved   = $post_id ? ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] : '';
 
 			// A day the pattern took from the first date moves with it.
@@ -323,6 +330,46 @@ final class Repeat_Planner {
 			'before_publish' => ! $post_id
 				|| ! in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true ),
 		);
+	}
+
+	/**
+	 * The times of day for an unstarted event's rule: its start time, then the pattern's later times.
+	 *
+	 * The pattern's earliest time stands for the event's start, which the
+	 * request may have moved, so it is replaced by the start time. The rest
+	 * are kept, and must come after the start, so the event's saved start
+	 * stays its first date.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $pattern The pattern.
+	 * @param array<string, mixed> $dates   The event's dates in the request.
+	 *
+	 * @return array<string, string[]>|WP_Error The `times` to merge into the pattern (none for one time or all
+	 *     day), or why the times can't be used.
+	 */
+	protected function first_day_times( array $pattern, array $dates ): array|WP_Error {
+		$times = is_array( $pattern['times'] ?? null ) ? array_map( 'strval', $pattern['times'] ) : array();
+
+		if ( $dates['is_all_day'] || count( $times ) < 2 ) {
+			return array();
+		}
+
+		sort( $times );
+
+		$start = $dates['start']->format( 'H:i' );
+		$later = array_values( array_unique( array_slice( $times, 1 ) ) );
+
+		if ( array_filter( $later, static fn( string $time ): bool => $time <= $start ) ) {
+			return $this->error(
+				__(
+					"The event's other times of day must be later than its start time. Change one or the other.",
+					'gatherpress'
+				)
+			);
+		}
+
+		return array( 'times' => array_merge( array( $start ), $later ) );
 	}
 
 	/**

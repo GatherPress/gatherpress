@@ -20,10 +20,13 @@ import {
 	formatDate,
 	hasStarted,
 	intervalLabel,
+	laterTimes,
+	laterTimesAreValid,
 	listOf,
 	matchingChoice,
 	monthlyChoices,
 	monthlyLabel,
+	nextTime,
 	onOrdinalWeekday,
 	onWeekday,
 	summarize,
@@ -253,6 +256,33 @@ describe( 'repeat helpers', () => {
 			from: '2027-01-01',
 			scheduled: null,
 		} );
+
+		// Several times stay, for the server to put the start time first; the length still doesn't.
+		expect( toRequest( { ...timed, times: [ '18:00', '21:00' ] } ) ).toEqual( {
+			pattern: { frequency: 'DAILY', times: [ '18:00', '21:00' ] },
+		} );
+	} );
+
+	it( 'reads and checks the times of day after the first', () => {
+		expect( laterTimes( null ) ).toEqual( [] );
+		expect( laterTimes( { times: [ '18:00' ] } ) ).toEqual( [] );
+		// In the order given, so a field being typed in doesn't move.
+		expect( laterTimes( { times: [ '18:00', '21:15', '19:30' ] } ) ).toEqual( [ '21:15', '19:30' ] );
+
+		expect( laterTimesAreValid( '18:00', [] ) ).toBe( true );
+		expect( laterTimesAreValid( '18:00', [ '21:15', '19:30' ] ) ).toBe( true );
+		expect( laterTimesAreValid( '18:00', [ '18:00' ] ) ).toBe( false );
+		expect( laterTimesAreValid( '18:00', [ '17:00' ] ) ).toBe( false );
+		expect( laterTimesAreValid( '18:00', [ '20:00', '20:00' ] ) ).toBe( false );
+		expect( laterTimesAreValid( '18:00', [ '' ] ) ).toBe( false );
+	} );
+
+	it( 'offers a new time an hour after the latest, while the day has room', () => {
+		expect( nextTime( [ '18:00' ] ) ).toBe( '19:00' );
+		expect( nextTime( [ '18:00', '21:15', '19:30' ] ) ).toBe( '22:15' );
+		expect( nextTime( [ '09:05', '' ] ) ).toBe( '10:05' );
+		expect( nextTime( [ '22:59' ] ) ).toBe( '23:59' );
+		expect( nextTime( [ '23:00' ] ) ).toBeNull();
 	} );
 
 	it( 'tells whether the edited event is a started series', () => {

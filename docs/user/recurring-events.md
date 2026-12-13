@@ -10,7 +10,8 @@ A recurring event is one event with many dates, such as a user group that meets 
 4. Set how often it repeats, such as every 2 weeks.
 5. For a weekly event, choose the days under **Repeats on**. For a monthly event, choose a day of the month, such as day 15, or a weekday, such as the second Friday.
 6. Under **Ends**, choose **Never**, or **On a date** and pick the last date.
-7. Save the event.
+7. For more than one time a day, such as showtimes at 4:00 PM, 6:30 PM and 9:15 PM, use **Add a time** under **Other times of day**. The event's start time is the first time, and each other time must be later. Every date gets every time, each with the same length.
+8. Save the event.
 
 The panel sums the schedule up in a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027."
 
@@ -21,7 +22,7 @@ All day events can recur too.
 Once the first date has started, a change applies from a later date, and the dates before it stay as they were. A series that ends, or stops repeating, keeps the dates it already had.
 
 * **Changes apply from** is the first date the change affects. It is tomorrow by default.
-* **Time from then on** and **Length in minutes** set the time and length of the dates from then on.
+* **Time from then on** and **Length in minutes** set the first time and the length of the dates from then on. **Other times of day** sets the later times.
 * A change set for a later date shows under the pattern until that date. **Cancel this scheduled change** removes it.
 * When the series has ended, the panel says so, with its last date.
 
@@ -29,7 +30,7 @@ When a schedule change moves a date, its RSVPs move with it, and a bookmarked li
 
 ## Where each date shows
 
-* **A page for each date.** Each date has its own link, the event's link followed by the date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next date.
+* **A page for each date.** Each date has its own link, the event's link followed by the date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next date. A link with only the day, such as `/event/book-club/20270111/`, goes to that day's date; when the day has several times, it shows the first and lists every time, each linking to its own page.
 * **Event lists and the calendar.** The Event Query block lists each date as its own entry, and the Event Calendar shows each date on its day. To list a recurring event once, on its next date, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
 * **The Event Date block** shows the repeat schedule under the date. Turn off **Show repeat schedule** in the block's settings to hide it.
 * **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view.

@@ -26,6 +26,8 @@ use WP_Post;
  * date, and lists and the calendar link each date there.
  *
  * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date.
+ *   When the day has several times, it shows the first and lists them all,
+ *   each linking to its own page.
  * - A key the series no longer has, within its dates, redirects: to the same
  *   day's date when only the time moved, or to the next date, with a notice
  *   saying the bookmarked date is no longer on the schedule.
@@ -86,6 +88,23 @@ final class Date_Pages {
 	protected ?WP_Post $base = null;
 
 	/**
+	 * The dates of the day a date-only URL names, when it has several times.
+	 *
+	 * @since TBD
+	 *
+	 * @var Occurrence[]
+	 */
+	protected array $day_dates = array();
+
+	/**
+	 * Whether the list of a day's times has been added to this page's content.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	protected bool $listed = false;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -108,6 +127,7 @@ final class Date_Pages {
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
+		add_filter( 'the_content', array( $this, 'add_day_times' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
 	}
 
@@ -268,9 +288,10 @@ final class Date_Pages {
 	 * @return void
 	 */
 	public function resolve(): void {
-		$key        = (string) get_query_var( self::QUERY_VAR );
-		$post       = is_singular() ? get_queried_object() : null;
-		$this->base = null;
+		$key             = (string) get_query_var( self::QUERY_VAR );
+		$post            = is_singular() ? get_queried_object() : null;
+		$this->base      = null;
+		$this->day_dates = array();
 
 		// A protected event's date URLs all show the password form, so they don't reveal its schedule.
 		if (
@@ -288,8 +309,15 @@ final class Date_Pages {
 		}
 
 		$event      = new Event( $post->ID );
-		$valid      = null !== $this->day_of( $key );
-		$occurrence = $valid ? $event->occurrences()->find( $key ) : null;
+		$day        = $this->day_of( $key );
+		$occurrence = $day ? $event->occurrences()->find( $key ) : null;
+		// A date-only URL for a day with several times shows the first and lists them all.
+		$day_dates = $day && ! $occurrence && 8 === strlen( $key ) ? $this->all_on( $event, $day ) : array();
+
+		if ( count( $day_dates ) > 1 ) {
+			$this->day_dates = $day_dates;
+			$occurrence      = $day_dates[0];
+		}
 
 		// The page's post carries the date as a joined row does, so a loop's own rows still show theirs.
 		if ( $occurrence ) {
@@ -385,6 +413,61 @@ final class Date_Pages {
 	}
 
 	/**
+	 * List a day's times above the content, on a date-only URL for a day with several.
+	 *
+	 * Hooked to `the_content`. Each time links to its own date page. Only on
+	 * the event the URL names, once.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $content The content.
+	 *
+	 * @return string The content, with the list first when the page has one.
+	 */
+	public function add_day_times( string $content ): string {
+		$first   = $this->day_dates[0] ?? null;
+		$post_id = get_queried_object_id();
+
+		if ( $this->listed || ! $first || $first->series_post_id !== $post_id || get_the_ID() !== $post_id ) {
+			return $content;
+		}
+
+		$this->listed = true;
+
+		// The plain link: on a date page `get_permalink()` carries the shown date's key.
+		remove_filter( 'post_type_link', array( $this, 'link' ) );
+		$base = (string) get_permalink( $post_id );
+		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
+
+		$time_format = (string) get_option( 'time_format' );
+		$items       = '';
+
+		foreach ( $this->day_dates as $occurrence ) {
+			$start  = $occurrence->start;
+			$items .= sprintf(
+				'<li><a href="%s">%s</a></li>',
+				esc_url( self::url( $base, $occurrence->recurrence_id ) ),
+				esc_html( (string) wp_date( $time_format, $start->getTimestamp(), $start->getTimezone() ) )
+			);
+		}
+
+		$day = (string) wp_date(
+			(string) get_option( 'date_format' ),
+			$first->start->getTimestamp(),
+			$first->start->getTimezone()
+		);
+		/* translators: %s: A date. */
+		$label = sprintf( __( 'Times on %s', 'gatherpress' ), $day );
+
+		return sprintf(
+			'<nav class="gatherpress-day-times" aria-label="%1$s"><p>%2$s</p><ul>%3$s</ul></nav>',
+			esc_attr( $label ),
+			esc_html( $label ),
+			$items
+		) . $content;
+	}
+
+	/**
 	 * Keep a date page out of search once its date has ended.
 	 *
 	 * Hooked to `wp_robots`. The page still loads, and its links are still followed.
@@ -443,16 +526,31 @@ final class Date_Pages {
 	 * @return Occurrence|null The date, or null if the day has none.
 	 */
 	protected function first_on( Event $event, DateTimeImmutable $day ): ?Occurrence {
+		return $this->all_on( $event, $day )[0] ?? null;
+	}
+
+	/**
+	 * The event's dates on a local day, in start order.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $day   The day, at midnight UTC.
+	 *
+	 * @return Occurrence[] The dates, none if the day has none.
+	 */
+	protected function all_on( Event $event, DateTimeImmutable $day ): array {
 		// A day's local dates start within a day either side of it in UTC.
 		$candidates = $event->occurrences()->starting_in( $day->modify( '-1 day' ), $day->modify( '+2 days' ) );
 
-		foreach ( $candidates as $occurrence ) {
-			if ( $occurrence->start->format( 'Ymd' ) === $day->format( 'Ymd' ) ) {
-				return $occurrence;
-			}
-		}
+		$ymd = $day->format( 'Ymd' );
 
-		return null;
+		return array_values(
+			array_filter(
+				$candidates,
+				static fn( Occurrence $occurrence ): bool => $occurrence->start->format( 'Ymd' ) === $ymd
+			)
+		);
 	}
 
 	/**

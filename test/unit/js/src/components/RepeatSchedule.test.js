@@ -54,6 +54,7 @@ jest.mock( '@wordpress/components', () => {
 			label,
 			onClick,
 			isPressed,
+			disabled,
 			'aria-label': ariaLabel,
 			'aria-describedby': describedBy,
 		} ) => (
@@ -62,6 +63,8 @@ jest.mock( '@wordpress/components', () => {
 				aria-label={ label ?? ariaLabel }
 				aria-describedby={ describedBy }
 				aria-pressed={ isPressed }
+				// As core's `accessibleWhenDisabled`: still focusable, marked disabled.
+				aria-disabled={ disabled || undefined }
 				onClick={ onClick }
 			>
 				{ icon }
@@ -110,8 +113,22 @@ jest.mock( '@wordpress/components', () => {
 				) ) }
 			</select>
 		) ),
-		TextControl: ( { label, value, type, onChange } ) => (
-			<input aria-label={ label } type={ type } value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
+		TextControl: ( {
+			label,
+			value,
+			type,
+			onChange,
+			'aria-invalid': invalid,
+			'aria-describedby': describedBy,
+		} ) => (
+			<input
+				aria-label={ label }
+				aria-invalid={ invalid }
+				aria-describedby={ describedBy }
+				type={ type }
+				value={ value }
+				onChange={ ( e ) => onChange( e.target.value ) }
+			/>
 		),
 		__experimentalHStack: ( { children, role, 'aria-label': label } ) => (
 			<div role={ role } aria-label={ label }>
@@ -467,6 +484,78 @@ describe( 'RepeatSchedule component', () => {
 
 		fireEvent.change( applyFrom.getByLabelText( 'Pick a date' ), { target: { value: '2000-01-01' } } );
 		expect( lastSaved().from ).toBe( tomorrow );
+	} );
+
+	it( 'adds, changes and removes a draft\'s other times of day', () => {
+		mockEditor( { saved: { pattern: { ...weekly, times: [ '19:00', '21:00' ] }, showable: true } } );
+		render( <RepeatSchedule /> );
+
+		const times = within( screen.getByRole( 'group', { name: 'Other times of day' } ) );
+
+		expect( times.getByLabelText( 'Time 2' ) ).toHaveValue( '21:00' );
+		expect( times.getByText( 'Each date gets every time, with the same length.' ) ).toBeInTheDocument();
+		expect( mockLock ).not.toHaveBeenCalledWith( 'gatherpress-repeat-times' );
+
+		// A new time comes an hour after the latest; the server puts the start time first.
+		fireEvent.click( times.getByRole( 'button', { name: 'Add a time' } ) );
+		expect( lastSaved() ).toEqual( {
+			pattern: expect.objectContaining( { times: [ '19:00', '21:00', '22:00' ] } ),
+		} );
+		expect( lastSaved().pattern ).not.toHaveProperty( 'duration' );
+
+		fireEvent.change( times.getByLabelText( 'Time 2' ), { target: { value: '20:15' } } );
+		expect( lastSaved().pattern.times ).toEqual( [ '19:00', '20:15' ] );
+
+		// With one time left, the event's start gives it, as before.
+		fireEvent.click( times.getByRole( 'button', { name: 'Remove time 2' } ) );
+		expect( lastSaved().pattern ).not.toHaveProperty( 'times' );
+		expect( speak ).toHaveBeenCalledWith( 'Time removed. Save the event to apply it.' );
+	} );
+
+	it( 'refuses other times that aren\'t after the start time, and locks saving', () => {
+		// The start moved past a later time.
+		mockEditor( {
+			saved: { pattern: { ...weekly, times: [ '19:00', '21:00' ] }, showable: true },
+			start: '2099-01-05 21:30:00',
+		} );
+		render( <RepeatSchedule /> );
+
+		const error = 'Each time must be later than the first time and different from the others.';
+
+		expect( screen.getByText( error ) ).toBeInTheDocument();
+		expect( screen.getByLabelText( 'Time 2' ) ).toHaveAttribute( 'aria-invalid', 'true' );
+		expect( mockLock ).toHaveBeenCalledWith( 'gatherpress-repeat-times' );
+		expect( speak ).toHaveBeenCalledWith( error, 'assertive' );
+	} );
+
+	it( 'offers no new time once the latest is 23:00, and no other times all day', () => {
+		mockEditor( { saved: { pattern: { ...weekly, times: [ '19:00', '23:00' ] }, showable: true } } );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		expect( screen.getByRole( 'button', { name: 'Add a time' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+
+		mockEditor( { saved: { pattern: { ...weekly, times: [] }, showable: true }, isAllDay: true } );
+		rerender( <RepeatSchedule /> );
+
+		expect( screen.queryByRole( 'group', { name: 'Other times of day' } ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps a started change\'s other times when its first time changes', () => {
+		mockEditor( {
+			saved: { pattern: { ...weekly, times: [ '19:00', '21:00' ] }, showable: true },
+			status: 'publish',
+			json: past,
+		} );
+		render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Time from then on' ), { target: { value: '18:00' } } );
+		expect( lastSaved() ).toEqual( {
+			pattern: expect.objectContaining( { times: [ '18:00', '21:00' ] } ),
+			from: tomorrow,
+		} );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Add a time' } ) );
+		expect( lastSaved().pattern.times ).toEqual( [ '19:00', '21:00', '22:00' ] );
 	} );
 
 	it( 'moves a change date left from before midnight to tomorrow', () => {

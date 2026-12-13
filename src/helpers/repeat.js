@@ -574,8 +574,9 @@ export function hasStarted( status, savedJson ) {
 /**
  * The field's value to save for an edited pattern.
  *
- * Without a change date, the event's own dates give the rule's time and
- * length, so the pattern's are left out.
+ * Without a change date, the event's own dates give the rule's first time
+ * and length, so the pattern's length is left out, and its times too unless
+ * there are several.
  *
  * @since TBD
  *
@@ -591,8 +592,12 @@ export function toRequest( pattern, { from = null, cancel = false } = {} ) {
 
 	if ( pattern && ! from ) {
 		next = { ...pattern };
-		delete next.times;
 		delete next.duration;
+
+		// Several times are kept: the server replaces the earliest with the event's start time.
+		if ( 2 > ( next.times?.length ?? 0 ) ) {
+			delete next.times;
+		}
 	}
 
 	return {
@@ -627,4 +632,56 @@ export function useIsStartedSeries() {
 			)
 		);
 	}, [] );
+}
+
+/**
+ * A pattern's times of day after the first.
+ *
+ * The server saves the times in order, so the first is the earliest. Edited
+ * times keep the order they were typed in, so a field doesn't move while it
+ * has focus; the server sorts them on save.
+ *
+ * @since TBD
+ *
+ * @param {Object|null} pattern The pattern.
+ *
+ * @return {string[]} The later times, as `HH:mm`.
+ */
+export function laterTimes( pattern ) {
+	return ( pattern?.times ?? [] ).slice( 1 );
+}
+
+/**
+ * The time a new time of day starts at: an hour after the latest, if the day has room.
+ *
+ * @since TBD
+ *
+ * @param {string[]} times The times, as `HH:mm`.
+ *
+ * @return {string|null} The new time, or null when the latest is 23:00 or later.
+ */
+export function nextTime( times ) {
+	const latest = [ ...times ].filter( Boolean ).sort().at( -1 ) ?? '00:00';
+
+	if ( '23:00' <= latest ) {
+		return null;
+	}
+
+	const [ hours, minutes ] = latest.split( ':' ).map( ( part ) => parseInt( part, 10 ) || 0 );
+
+	return `${ String( hours + 1 ).padStart( 2, '0' ) }:${ String( minutes ).padStart( 2, '0' ) }`;
+}
+
+/**
+ * Whether later times are each after the first and all different.
+ *
+ * @since TBD
+ *
+ * @param {string}   first The first time, as `HH:mm`.
+ * @param {string[]} later The later times.
+ *
+ * @return {boolean} True when they can be saved.
+ */
+export function laterTimesAreValid( first, later ) {
+	return later.every( ( time ) => Boolean( time ) && time > first ) && new Set( later ).size === later.length;
 }

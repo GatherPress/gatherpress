@@ -40,13 +40,21 @@ A series has one or more rules. Each rule has:
 
 - a start date and an optional end date (local dates, the end inclusive)
 - a date pattern in `RRULE` form, or none for a single date
-- one or more times of day, or all day (the editor sets one time)
+- one or more times of day, or all day
 - a timezone
 - a duration
 
 Times of day are kept apart from the `RRULE`, because one `RRULE` cannot say
 "4:00 PM, 6:30 PM and 9:15 PM": `BYHOUR` and `BYMINUTE` produce every
-combination of the two. The timezone belongs to the rule, not the series, so a
+combination of the two. Every time of a rule has the rule's one duration.
+
+In the editor, the event's start time is the rule's first time, and the
+**Other times of day** in the Repeat schedule panel are the rest, each later
+than the start. Through the `gatherpress_repeat` field, a pattern with several
+`times` for an event that hasn't started keeps the later ones and replaces the
+earliest with the event's start time, so the saved start stays the first date.
+A time that isn't later than the start is refused. A change to a started
+series takes its `times` as sent. The timezone belongs to the rule, not the series, so a
 series can change timezone from a given date on.
 
 Rules are post meta on the series, `gatherpress_rule`, one meta row per rule,
