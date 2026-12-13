@@ -61,8 +61,9 @@ const Edit = ( {
 		! isEditingCurrentPost && ! venueMeta.gatherpress_manual_coordinates,
 		Boolean( venueMeta.gatherpress_latitude && venueMeta.gatherpress_longitude ),
 		venuePostId,
-		// The meta is empty until the venue loads, then holds every registered key.
-		0 < Object.keys( venueMeta ).length,
+		// The address key arrives with the venue's record; an edit made in a
+		// sibling block before then holds only its own key.
+		'gatherpress_address' in venueMeta,
 	);
 
 	// Handle Enter key block insertion.
