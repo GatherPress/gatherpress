@@ -8,9 +8,16 @@
 
 namespace GatherPress\Tests\Core\Map;
 
+use GatherPress\Core\Map\Carto;
+use GatherPress\Core\Map\Dimensions;
+use GatherPress\Core\Map\Manager;
 use GatherPress\Core\Map\Options;
+use GatherPress\Core\Map\Provider\Base as Base_Provider;
+use GatherPress\Core\Map\Provider\Google;
+use GatherPress\Core\Map\Provider\OSM;
 use GatherPress\Core\Venue\Map\Map;
 use GatherPress\Tests\Base;
+use ReflectionClass;
 
 /**
  * Class Test_Options.
@@ -49,5 +56,37 @@ class Test_Options extends Base {
 		$this->assertSame( Options::ZOOM_MAX, Map::ZOOM_MAX );
 		$this->assertSame( Options::DEFAULT_ASPECT_RATIO, Map::DEFAULT_ASPECT_RATIO );
 		$this->assertSame( Options::SUPPORTED_DENSITIES, Map::SUPPORTED_DENSITIES );
+	}
+
+	/**
+	 * The classes that moved out of the venue subsystem keep their former names until 0.39.0, with a notice.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_former_class_names_are_deprecated(): void {
+		$moved = array(
+			'GatherPress\Core\Venue\Map\Carto'           => Carto::class,
+			'GatherPress\Core\Venue\Map\Dimensions'      => Dimensions::class,
+			'GatherPress\Core\Venue\Map\Manager'         => Manager::class,
+			'GatherPress\Core\Venue\Map\Provider\Base'   => Base_Provider::class,
+			'GatherPress\Core\Venue\Map\Provider\Google' => Google::class,
+			'GatherPress\Core\Venue\Map\Provider\OSM'    => OSM::class,
+		);
+
+		foreach ( array_keys( $moved ) as $former ) {
+			$this->setExpectedDeprecated( $former );
+		}
+
+		foreach ( $moved as $former => $current ) {
+			$this->assertTrue( class_exists( $former ), $former );
+			$this->assertSame( $current, ( new ReflectionClass( $former ) )->getName() );
+		}
+
+		// A provider written against the former base class is still a provider.
+		$this->assertTrue( is_a( OSM::class, 'GatherPress\Core\Venue\Map\Provider\Base', true ) );
 	}
 }

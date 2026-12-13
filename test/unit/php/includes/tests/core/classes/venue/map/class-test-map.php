@@ -12,15 +12,18 @@
 
 namespace GatherPress\Tests\Core\Venue\Map;
 
-use GatherPress\Core\Settings;
-use GatherPress\Core\Venue\Map;
+use GatherPress\Core\Event;
 use GatherPress\Core\Map\Manager;
+use GatherPress\Core\Map\Provider\Base as Map_Provider;
+use GatherPress\Core\Settings;
+use GatherPress\Core\Venue\Map\Prewarm;
 use GatherPress\Core\Venue\Map\Saved_Image;
+use GatherPress\Core\Venue\Map;
 use GatherPress\Core\Venue\Setup;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
-use PMC\Unit_Test\Utility;
 use GdImage;
+use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Map.
@@ -1595,7 +1598,7 @@ class Test_Map extends Base {
 
 		$event = $this->mock->post(
 			array(
-				'post_type' => \GatherPress\Core\Event::POST_TYPE,
+				'post_type' => Event::POST_TYPE,
 				'post_name' => 'event-for-url-helper',
 			)
 		)->get();
@@ -1612,7 +1615,7 @@ class Test_Map extends Base {
 
 		$this->assertSame(
 			$descriptor['url'],
-			$instance->get_url_for_post( $event->ID, \GatherPress\Core\Event::POST_TYPE )
+			$instance->get_url_for_post( $event->ID, Event::POST_TYPE )
 		);
 	}
 
@@ -1864,7 +1867,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_zoom(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_zoom', 13 );
 		$this->assertSame(
@@ -1895,7 +1898,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_zoom_clamps_out_of_range_values(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_zoom', 0 );
 		$too_high = static function () {
@@ -1931,7 +1934,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_height_clamps_out_of_range_values(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_height', 0 );
 		$too_big = static function () {
@@ -1956,7 +1959,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_height(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_height', 450 );
 		$this->assertSame(
@@ -2854,7 +2857,7 @@ class Test_Map extends Base {
 
 		$event = $this->mock->post(
 			array(
-				'post_type' => \GatherPress\Core\Event::POST_TYPE,
+				'post_type' => Event::POST_TYPE,
 				'post_name' => 'event-for-descriptor-helper',
 			)
 		)->get();
@@ -2868,7 +2871,7 @@ class Test_Map extends Base {
 		$instance->maybe_generate( $venue->ID );
 
 		$expected = $instance->get_stored_descriptor( $venue->ID );
-		$actual   = $instance->get_descriptor_for_post( $event->ID, \GatherPress\Core\Event::POST_TYPE );
+		$actual   = $instance->get_descriptor_for_post( $event->ID, Event::POST_TYPE );
 
 		$this->assertIsArray( $actual );
 		$this->assertSame( $expected['url'], $actual['url'] );
@@ -3018,7 +3021,7 @@ class Test_Map extends Base {
 		$instance->maybe_handle_settings_change( $settings, $settings );
 
 		$this->assertFalse(
-			(bool) wp_next_scheduled( \GatherPress\Core\Venue\Map\Prewarm::CRON_ACTION ),
+			(bool) wp_next_scheduled( Prewarm::CRON_ACTION ),
 			'No warm jobs should be scheduled when the platform did not change.'
 		);
 	}
@@ -3040,7 +3043,7 @@ class Test_Map extends Base {
 		$instance->maybe_handle_settings_change( false, null );
 
 		$this->assertFalse(
-			(bool) wp_next_scheduled( \GatherPress\Core\Venue\Map\Prewarm::CRON_ACTION ),
+			(bool) wp_next_scheduled( Prewarm::CRON_ACTION ),
 			'Non-array inputs must not schedule prewarm jobs.'
 		);
 	}
@@ -3055,7 +3058,7 @@ class Test_Map extends Base {
 	 * @return void
 	 */
 	public function test_maybe_handle_settings_change_schedules_deferred_sweep(): void {
-		wp_clear_scheduled_hook( \GatherPress\Core\Venue\Map\Prewarm::FULL_SWEEP_ACTION );
+		wp_clear_scheduled_hook( Prewarm::FULL_SWEEP_ACTION );
 
 		$instance = Map::get_instance();
 
@@ -3065,11 +3068,11 @@ class Test_Map extends Base {
 		);
 
 		$this->assertNotFalse(
-			wp_next_scheduled( \GatherPress\Core\Venue\Map\Prewarm::FULL_SWEEP_ACTION ),
+			wp_next_scheduled( Prewarm::FULL_SWEEP_ACTION ),
 			'Platform change must defer the rescan via the FULL_SWEEP_ACTION cron.'
 		);
 
-		wp_clear_scheduled_hook( \GatherPress\Core\Venue\Map\Prewarm::FULL_SWEEP_ACTION );
+		wp_clear_scheduled_hook( Prewarm::FULL_SWEEP_ACTION );
 	}
 
 	/**
@@ -3910,10 +3913,10 @@ class Test_Map extends Base {
 	 *
 	 * @param string $slug Slug to advertise via `get_slug()`.
 	 *
-	 * @return \GatherPress\Core\Map\Provider\Base
+	 * @return Map_Provider
 	 */
-	private function make_null_provider( string $slug ): \GatherPress\Core\Map\Provider\Base {
-		return new class( $slug ) extends \GatherPress\Core\Map\Provider\Base {
+	private function make_null_provider( string $slug ): Map_Provider {
+		return new class( $slug ) extends Map_Provider {
 			/**
 			 * Slug captured from the constructor.
 			 *

@@ -12,6 +12,7 @@
  *
  * @package GatherPress\Core
  * @since 0.34.0
+ * @since TBD Maps the map classes that moved from `Venue\Map` to `Map`, with a deprecation notice.
  */
 
 // Exit if accessed directly.
@@ -27,6 +28,24 @@ spl_autoload_register(
 			'GatherPress\\Core\\Venue'              => 'GatherPress\\Core\\Venue\\Venue',
 			'GatherPress\\Core\\Venue\\Map'         => 'GatherPress\\Core\\Venue\\Map\\Map',
 		);
+
+		// Map classes that moved from Venue\Map to Map in 0.38.0, as they don't
+		// depend on venues. Remove in 0.39.0.
+		$deprecated = array(
+			'GatherPress\\Core\\Venue\\Map\\Carto'         => 'GatherPress\\Core\\Map\\Carto',
+			'GatherPress\\Core\\Venue\\Map\\Dimensions'    => 'GatherPress\\Core\\Map\\Dimensions',
+			'GatherPress\\Core\\Venue\\Map\\Manager'       => 'GatherPress\\Core\\Map\\Manager',
+			'GatherPress\\Core\\Venue\\Map\\Provider\\Base' => 'GatherPress\\Core\\Map\\Provider\\Base',
+			'GatherPress\\Core\\Venue\\Map\\Provider\\Google' => 'GatherPress\\Core\\Map\\Provider\\Google',
+			'GatherPress\\Core\\Venue\\Map\\Provider\\OSM' => 'GatherPress\\Core\\Map\\Provider\\OSM',
+		);
+
+		if ( isset( $deprecated[ $class_string ] ) ) {
+			_deprecated_class( $class_string, '0.38.0', $deprecated[ $class_string ] );
+			class_alias( $deprecated[ $class_string ], $class_string );
+
+			return;
+		}
 
 		if ( ! isset( $aliases[ $class_string ] ) ) {
 			return;

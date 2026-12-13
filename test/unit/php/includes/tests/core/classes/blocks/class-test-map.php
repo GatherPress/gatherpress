@@ -10,8 +10,9 @@ namespace GatherPress\Tests\Core\Blocks;
 
 use DateTime;
 use GatherPress\Core\Blocks\Map;
-use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -1320,7 +1321,7 @@ class Test_Map extends Base {
 	 */
 	public function test_apply_block_attribute_defaults_overrides_venue_map(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_render_mode', 'static' );
 		$settings->set( 'venue_map_zoom', 12 );
@@ -1378,7 +1379,7 @@ class Test_Map extends Base {
 	public function test_apply_block_attribute_defaults_uses_a_valid_aspect_ratio(): void {
 		$instance = Map::get_instance();
 
-		\GatherPress\Core\Settings::get_instance()->set( 'venue_map_aspect_ratio', '16/9' );
+		Settings::get_instance()->set( 'venue_map_aspect_ratio', '16/9' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',
@@ -1410,7 +1411,7 @@ class Test_Map extends Base {
 	public function test_apply_block_attribute_defaults_rejects_an_invalid_aspect_ratio(): void {
 		$instance = Map::get_instance();
 
-		\GatherPress\Core\Settings::get_instance()->set( 'venue_map_aspect_ratio', 'not-a-ratio' );
+		Settings::get_instance()->set( 'venue_map_aspect_ratio', 'not-a-ratio' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',
@@ -1442,7 +1443,7 @@ class Test_Map extends Base {
 	 */
 	public function test_apply_block_attribute_defaults_rejects_invalid_scale(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_scale', 'none' );
 
@@ -1497,7 +1498,7 @@ class Test_Map extends Base {
 	 */
 	public function test_apply_block_attribute_defaults_skips_empty_settings(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_render_mode', '' );
 		$settings->set( 'venue_map_zoom', 0 );
