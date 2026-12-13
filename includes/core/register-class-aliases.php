@@ -40,9 +40,16 @@ spl_autoload_register(
 			'GatherPress\\Core\\Venue\\Map\\Provider\\OSM' => 'GatherPress\\Core\\Map\\Provider\\OSM',
 		);
 
-		if ( isset( $deprecated[ $class_string ] ) ) {
-			_deprecated_class( $class_string, '0.38.0', $deprecated[ $class_string ] );
-			class_alias( $deprecated[ $class_string ], $class_string );
+		// Class names are case-insensitive, and the autoloader found these by
+		// lowercased path before they moved, so match them in any case.
+		$by_lowercase = array_change_key_case( $deprecated );
+		$lowercase    = strtolower( $class_string );
+
+		if ( isset( $by_lowercase[ $lowercase ] ) ) {
+			$current = $by_lowercase[ $lowercase ];
+
+			_deprecated_class( (string) array_search( $current, $deprecated, true ), '0.38.0', $current );
+			class_alias( $current, $class_string );
 
 			return;
 		}

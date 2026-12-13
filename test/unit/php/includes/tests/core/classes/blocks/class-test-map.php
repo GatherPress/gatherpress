@@ -12,6 +12,7 @@ use DateTime;
 use GatherPress\Core\Blocks\Map;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event;
+use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
@@ -1533,5 +1534,50 @@ class Test_Map extends Base {
 		$this->assertSame( 18, $result['attributes']['zoom']['default'] );
 		$this->assertSame( 300, $result['attributes']['height']['default'] );
 		$this->assertSame( 'roadmap', $result['attributes']['type']['default'] );
+	}
+
+	/**
+	 * Saved settings that are set but invalid leave the block.json defaults alone.
+	 *
+	 * Empty values read as the settings' defaults, so these are values that
+	 * reach the validators as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply_block_attribute_defaults
+	 *
+	 * @return void
+	 */
+	public function test_apply_block_attribute_defaults_rejects_invalid_settings(): void {
+		$instance = Map::get_instance();
+		$settings = Settings::get_instance();
+
+		$settings->set( 'venue_map_render_mode', '0' );
+		$settings->set( 'venue_map_zoom', Options::ZOOM_MAX + 1 );
+		$settings->set( 'venue_map_type', 'none' );
+
+		$metadata = array(
+			'name'       => 'gatherpress/map',
+			'attributes' => array(
+				'renderMode' => array(
+					'type'    => 'string',
+					'default' => 'static',
+				),
+				'zoom'       => array(
+					'type'    => 'number',
+					'default' => 12,
+				),
+				'type'       => array(
+					'type'    => 'string',
+					'default' => 'satellite',
+				),
+			),
+		);
+
+		$result = $instance->apply_block_attribute_defaults( $metadata );
+
+		$this->assertSame( 'static', $result['attributes']['renderMode']['default'] );
+		$this->assertSame( 12, $result['attributes']['zoom']['default'] );
+		$this->assertSame( 'satellite', $result['attributes']['type']['default'] );
 	}
 }

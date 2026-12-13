@@ -59,7 +59,7 @@ class Test_Options extends Base {
 	}
 
 	/**
-	 * The classes that moved out of the venue subsystem keep their former names until 0.39.0, with a notice.
+	 * The moved classes keep their former names, in any case, until 0.39.0, with a notice.
 	 *
 	 * @since TBD
 	 *
@@ -81,8 +81,10 @@ class Test_Options extends Base {
 			$this->setExpectedDeprecated( $former );
 		}
 
+		// The first reference to each uses other casing, as class names are
+		// case-insensitive; this test is the only place that names them.
 		foreach ( $moved as $former => $current ) {
-			$this->assertTrue( class_exists( $former ), $former );
+			$this->assertTrue( class_exists( strtolower( $former ) ), $former );
 			$this->assertSame( $current, ( new ReflectionClass( $former ) )->getName() );
 		}
 
