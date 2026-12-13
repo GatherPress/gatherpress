@@ -12,6 +12,7 @@ namespace GatherPress\Core\Blocks;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Calendar\Query_Builder;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -154,9 +155,12 @@ final class Map {
 			$attrs['namespace'] = (string) $request['namespace'];
 		}
 
-		// There's no main query to inherit here, so the loop's own query is
-		// mapped, as the editor previews it.
+		// There's no main query to inherit here, so the loop's own query is mapped.
 		$attrs['query']['inherit'] = false;
+
+		// Unless the loop says, a page lists each date of a repeating event, which
+		// a REST request doesn't, so the editor's map asks for it.
+		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= true;
 
 		// The Event Query Loop sets up its query vars as the loop starts to render.
 		Event_Query::get_instance()->pre_render_block(

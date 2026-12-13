@@ -917,4 +917,91 @@ class Test_Map extends Base {
 			'Another filter already answered.'
 		);
 	}
+
+	/**
+	 * The editor maps a page of dates, as the front end lists them, not a page of events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_markers
+	 *
+	 * @return void
+	 */
+	public function test_rest_markers_map_a_page_of_dates(): void {
+		$venue  = $this->make_venue();
+		$series = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_title'  => 'Weekly',
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '+1 day' ) ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+		wp_set_object_terms( $series, $venue, Venue::TAXONOMY );
+
+		$later = $this->make_event( 'Later', $venue );
+		$start = new DateTime( '+30 days' );
+
+		( new Event( $later ) )->save_datetimes(
+			array(
+				'datetime_start' => $start->format( 'Y-m-d H:i:s' ),
+				'datetime_end'   => $start->modify( '+1 hour' )->format( 'Y-m-d H:i:s' ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		Occurrence_Index::get_instance()->maybe_install();
+
+		$query = array(
+			'postType'                => 'gatherpress_event',
+			'perPage'                 => 2,
+			'order'                   => 'asc',
+			'orderBy'                 => 'datetime',
+			'gatherpress_event_query' => 'upcoming',
+		);
+		$body  = array(
+			'query'     => $query,
+			'queryId'   => 51,
+			'namespace' => 'gatherpress-event-query',
+		);
+
+		// Like the REST request the editor makes, this isn't a page request.
+		set_current_screen( 'edit-page' );
+
+		try {
+			// The series' first two dates fill the page.
+			$this->assertSame(
+				array( 'Weekly' ),
+				wp_list_pluck( $this->request_markers( 'editor', $body )->get_data()[0]['events'], 'title' )
+			);
+
+			// A loop set to show each event once maps both.
+			$body['query']['gatherpress_occurrences'] = false;
+
+			$this->assertEqualsCanonicalizing(
+				array( 'Weekly', 'Later' ),
+				wp_list_pluck( $this->request_markers( 'editor', $body )->get_data()[0]['events'], 'title' )
+			);
+		} finally {
+			set_current_screen( 'front' );
+		}
+	}
 }
