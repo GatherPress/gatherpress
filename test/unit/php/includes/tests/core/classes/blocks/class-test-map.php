@@ -27,6 +27,19 @@ use WP_REST_Response;
 class Test_Map extends Base {
 
 	/**
+	 * Forgets the random picks a test stored on the singleton.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Map::get_instance(), 'selections', array() );
+
+		parent::tear_down();
+	}
+
+	/**
 	 * Creates a venue with coordinates.
 	 *
 	 * @param string $latitude  The venue's latitude.
@@ -1076,5 +1089,53 @@ class Test_Map extends Base {
 
 		$this->assertContains( 'Post 1', $listed[1], 'The sticky post is listed first.' );
 		$this->assertEqualsCanonicalizing( $listed[1], $mapped );
+	}
+
+	/**
+	 * Without a setting, a loop lists each date where it filters by date, as the page does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::lists_each_date
+	 *
+	 * @return void
+	 */
+	public function test_lists_each_date(): void {
+		$lists_each_date = static fn( array $query ): bool => Utility::invoke_hidden_method(
+			Map::get_instance(),
+			'lists_each_date',
+			array( $query )
+		);
+
+		$this->assertTrue( $lists_each_date( array() ), 'Upcoming, by default.' );
+		$this->assertTrue( $lists_each_date( array( 'gatherpress_event_query' => 'upcoming' ) ) );
+		$this->assertTrue( $lists_each_date( array( 'gatherpress_event_query' => 'past' ) ) );
+		$this->assertFalse( $lists_each_date( array( 'gatherpress_event_query' => 'all' ) ) );
+		$this->assertTrue(
+			$lists_each_date(
+				array(
+					'gatherpress_event_query' => 'all',
+					'gatherpress_date_range'  => 'this_month',
+				)
+			)
+		);
+		$this->assertTrue(
+			$lists_each_date(
+				array(
+					'gatherpress_event_query' => 'all',
+					'gatherpress_date_range'  => 'custom',
+					'gatherpress_date_after'  => '2026-01-01',
+				)
+			)
+		);
+		$this->assertFalse(
+			$lists_each_date(
+				array(
+					'gatherpress_event_query' => 'all',
+					'gatherpress_date_range'  => 'custom',
+				)
+			),
+			'A custom range without dates filters nothing.'
+		);
 	}
 }

@@ -159,15 +159,9 @@ final class Map {
 		// There's no main query to inherit here, so the loop's own query is mapped.
 		$attrs['query']['inherit'] = false;
 
-		// Unless the loop says, a page lists each date of a repeating event where it
-		// filters by date, as upcoming, past and date range loops do. A REST request
-		// doesn't, so the editor's map says which.
-		if ( ! isset( $attrs['query'][ Query::OCCURRENCES_PARAM ] ) ) {
-			$type = $attrs['query']['gatherpress_event_query'] ?? 'upcoming';
-
-			$attrs['query'][ Query::OCCURRENCES_PARAM ] = in_array( $type, array( 'upcoming', 'past' ), true )
-				|| array() !== Event_Query::get_instance()->get_date_query( $attrs['query'] );
-		}
+		// Unless the loop says, a page lists a repeating event once or for each date
+		// on its own, which a REST request doesn't, so the editor's map says which.
+		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= self::lists_each_date( $attrs['query'] );
 
 		// The Event Query Loop sets up its query vars as the loop starts to render.
 		Event_Query::get_instance()->pre_render_block(
@@ -525,6 +519,25 @@ final class Map {
 			'found_posts'   => (int) $query->found_posts,
 			'max_num_pages' => (int) $query->max_num_pages,
 		);
+	}
+
+	/**
+	 * Whether a page lists each date of a repeating event for a loop that doesn't say.
+	 *
+	 * It does where it filters by date: upcoming and past loops, and loops with
+	 * a date range. Matches `listsEachDate()` in the editor.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $query The Query Loop's query attribute.
+	 *
+	 * @return bool True for a row per date.
+	 */
+	private static function lists_each_date( array $query ): bool {
+		$type = $query['gatherpress_event_query'] ?? 'upcoming';
+
+		return in_array( $type, array( 'upcoming', 'past' ), true )
+			|| array() !== Event_Query::get_instance()->get_date_query( $query );
 	}
 
 	/**
