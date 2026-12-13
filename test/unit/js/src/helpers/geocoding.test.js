@@ -52,6 +52,12 @@ describe( 'Geocoding helpers', () => {
 		expect( geocodeFailedMessage( true ) ).toBe(
 			'The location service is unavailable, so the venue keeps its saved map location. Try again later.',
 		);
+		expect( geocodeFailedMessage( false, false ) ).toBe(
+			'The address could not be located, so the venue has no map location. Check the address, or set the coordinates manually.',
+		);
+		expect( geocodeFailedMessage( true, false ) ).toBe(
+			'The location service is unavailable, so the venue has no map location for this address yet. It is looked up again the next time the venue is opened in the editor.',
+		);
 	} );
 
 	it( 'exports address search min length aligned with PHP', () => {

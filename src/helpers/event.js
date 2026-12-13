@@ -6,7 +6,7 @@ import moment from 'moment';
 /**
  * WordPress dependencies
  */
-import { dispatch, select, useSelect } from '@wordpress/data';
+import { dispatch, select, subscribe, useSelect } from '@wordpress/data';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
@@ -16,6 +16,7 @@ import { createMomentWithTimezone, getTimezone } from './datetime';
 import { getPostTypeLabel } from './editor';
 import { getVenueTaxonomy, getVenuePostType, getOnlineEventTermId } from './venue';
 import { findPublishedPostBySupport } from './post';
+import { REPEAT_FIELD } from './repeat';
 
 /**
  * Opacity value for disabled form fields and elements.
@@ -400,11 +401,26 @@ export function hasValidEventId( selectFuncOrPostId = null, maybePostId = null, 
  * Check if the event has already passed.
  *
  * This function compares the current time with the end time of the event
- * to determine if the event has already taken place.
+ * to determine if the event has already taken place. A recurring event
+ * keeps its first date's end once that date passes, so it has passed only
+ * once its saved schedule's last date has ended, as the server works it out.
+ *
+ * @since 0.27.0
+ * @since TBD A recurring event has passed only once its schedule's last date has ended.
  *
  * @return {boolean} True if the event has passed; false otherwise.
  */
 export function hasEventPast() {
+	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
+
+	if ( repeat?.pattern ) {
+		// By when its last date ends, a moment that stays right in an editor left
+		// open, unlike `ended`, which was worked out when the schedule was read.
+		if ( repeat.last_end ? moment( repeat.last_end ).isAfter( moment() ) : ! repeat.ended ) {
+			return false;
+		}
+	}
+
 	const timezone = getTimezone();
 	const dateTimeEnd = createMomentWithTimezone(
 		select( 'gatherpress/datetime' )?.getDateTimeEnd?.() ?? '',
@@ -462,6 +478,30 @@ export function hasEventPastNotice() {
 			},
 		);
 	}
+}
+
+/**
+ * Show or clear the past-event notice again whenever the event starts or stops counting as past.
+ *
+ * The date fields refresh the notice when the dates change, but a save that
+ * only changes how the event repeats changes whether it has passed too. Only
+ * a change of answer refreshes it, so the notice isn't announced again.
+ *
+ * @since TBD
+ *
+ * @return {Function} Stops watching.
+ */
+export function watchEventPast() {
+	let past = hasEventPast();
+
+	return subscribe( () => {
+		const next = hasEventPast();
+
+		if ( next !== past ) {
+			past = next;
+			hasEventPastNotice();
+		}
+	} );
 }
 
 /**
