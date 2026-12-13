@@ -73,7 +73,7 @@ import {
  * Internal dependencies
  */
 import { loadGoogleMapsApi } from '@src/helpers/google-maps-api';
-import '@src/blocks/venue-map/view';
+import '@src/blocks/map/view';
 
 const markers = [
 	{
@@ -99,7 +99,7 @@ async function init( context ) {
 
 	getElement.mockReturnValue( { ref } );
 	getContext.mockReturnValue( { markers, mapZoomLevel: 16, ...context } );
-	cleanup = stores[ 'gatherpress/venue-map' ].callbacks.init();
+	cleanup = stores[ 'gatherpress/map' ].callbacks.init();
 
 	for ( let i = 0; 10 > i; i++ ) {
 		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
@@ -108,7 +108,7 @@ async function init( context ) {
 	return ref;
 }
 
-describe( 'venue-map with Query Loop events', () => {
+describe( 'map with Query Loop events', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 		mockPopups.length = 0;
@@ -170,7 +170,7 @@ describe( 'venue-map with Query Loop events', () => {
 
 		getElement.mockReturnValue( { ref } );
 		getContext.mockReturnValue( { markers, mapZoomLevel: 16, mapPlatform: 'osm' } );
-		stores[ 'gatherpress/venue-map' ].callbacks.init()();
+		stores[ 'gatherpress/map' ].callbacks.init()();
 
 		for ( let i = 0; 10 > i; i++ ) {
 			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );

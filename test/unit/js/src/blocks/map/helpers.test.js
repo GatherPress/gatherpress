@@ -61,7 +61,7 @@ import {
 	pickDescriptorForCombo,
 	resolveDimensions,
 	usePlaceholderPolling,
-} from '@src/blocks/venue-map/helpers';
+} from '@src/blocks/map/helpers';
 
 describe( 'RegenerateMapButton', () => {
 	const defaultProps = {

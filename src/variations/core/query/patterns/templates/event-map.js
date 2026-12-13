@@ -18,7 +18,7 @@ import { QUERY_PAGINATION_VARIATION } from '../../../query-pagination';
  * @since TBD
  */
 const EVENT_MAP_TEMPLATE = [
-	[ 'gatherpress/venue-map', { showQueryEvents: true } ],
+	[ 'gatherpress/map', { showQueryEvents: true } ],
 	[
 		'core/post-template',
 		{

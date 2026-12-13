@@ -99,7 +99,7 @@ class Test_Venues extends Base {
 			'Failed to assert google_maps_api_key uses text field.'
 		);
 
-		// New block-default settings feed the venue-map block.json defaults
+		// New block-default settings feed the Map block.json defaults
 		// via Venue\Map::apply_block_attribute_defaults().
 		foreach ( array(
 			'venue_map_render_mode' => 'interactive',

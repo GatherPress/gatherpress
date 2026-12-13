@@ -1,6 +1,6 @@
 <?php
 /**
- * Collects the markers of a Venue Map that shows the events of a Query Loop.
+ * The Map block: a venue on a map, or, as the Event Map, the events of a Query Loop.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -24,16 +24,25 @@ use WP_REST_Response;
 use WP_REST_Server;
 
 /**
- * Class Venue_Map.
+ * Class Map.
  *
  * @since TBD
  */
-final class Venue_Map {
+final class Map {
 
 	/**
 	 * Enforces a single instance of this class.
 	 */
 	use Singleton;
+
+	/**
+	 * Constant representing the Block Name.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const BLOCK_NAME = 'gatherpress/map';
 
 	/**
 	 * Query var that marks a Query Loop's list query, so its posts can be read back.
@@ -42,7 +51,16 @@ final class Venue_Map {
 	 *
 	 * @var string
 	 */
-	const LIST_QUERY_VAR = 'gatherpress_venue_map_list';
+	const LIST_QUERY_VAR = 'gatherpress_map_list';
+
+	/**
+	 * The most posts the editor's markers endpoint maps at once.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const MAX_PER_PAGE = 100;
 
 	/**
 	 * The posts a map picked for a randomly ordered loop, by loop and page.
@@ -95,7 +113,7 @@ final class Venue_Map {
 	public function register_endpoints(): void {
 		register_rest_route(
 			GATHERPRESS_REST_NAMESPACE,
-			'/venue-map/markers',
+			'/map/markers',
 			array(
 				// POST carries the loop's query as JSON, keeping its types.
 				'methods'             => WP_REST_Server::CREATABLE,
@@ -130,7 +148,7 @@ final class Venue_Map {
 	 * @return WP_REST_Response The markers.
 	 */
 	public function rest_markers( WP_REST_Request $request ): WP_REST_Response {
-		$query    = (array) $request['query'];
+		$query    = self::sanitize_query( (array) $request['query'] );
 		$query_id = (int) $request['queryId'];
 		$attrs    = array(
 			'queryId' => $query_id,
@@ -159,7 +177,7 @@ final class Venue_Map {
 
 		$block = new WP_Block(
 			array(
-				'blockName'    => 'gatherpress/venue-map',
+				'blockName'    => self::BLOCK_NAME,
 				'attrs'        => array( 'showQueryEvents' => true ),
 				'innerBlocks'  => array(),
 				'innerHTML'    => '',
@@ -262,7 +280,7 @@ final class Venue_Map {
 	 * @return array<string, mixed> The query vars.
 	 */
 	public function share_random_selection( array $query, WP_Block $block, int $page = 1 ): array {
-		if ( 'rand' !== ( $query['orderby'] ?? '' ) || 'core/post-template' !== $block->name ) {
+		if ( ! self::is_random( $query ) || 'core/post-template' !== $block->name ) {
 			return $query;
 		}
 
@@ -325,9 +343,14 @@ final class Venue_Map {
 			$page = Query_Builder::get_requested_page( $block->context['queryId'] ?? null );
 			$key  = self::selection_key( $block, $page );
 
-			// A list already shown at random gives the map its posts.
+			// A list already shown at random gives the map its posts, and a second map
+			// in the loop shows what the first one picked.
 			if ( isset( $this->list_selections[ $key ] ) ) {
 				return array_values( array_unique( $this->list_selections[ $key ] ) );
+			}
+
+			if ( isset( $this->map_selections[ $key ] ) ) {
+				return $this->map_selections[ $key ];
 			}
 
 			$vars  = build_query_vars_from_query_block( $block, $page );
@@ -344,7 +367,7 @@ final class Venue_Map {
 
 		$ids = array_values( $ids );
 
-		if ( isset( $key, $vars ) && 'rand' === ( $vars['orderby'] ?? '' ) ) {
+		if ( isset( $key, $vars ) && self::is_random( $vars ) ) {
 			$this->map_selections[ $key ] = $ids;
 		}
 
@@ -379,7 +402,7 @@ final class Venue_Map {
 
 			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
 				if ( $venue_setup->is_venue_term_slug( $term->slug ) ) {
-					$names[ ltrim( $term->slug, '_' ) ] = true;
+					$names[ ltrim( $term->slug, '_' ) ]                       = true;
 					$types[ $venue_setup->get_venue_post_type( $post_type ) ] = true;
 				}
 			}
@@ -402,7 +425,51 @@ final class Venue_Map {
 	}
 
 	/**
+	 * Keeps the editor's Query Loop query to values the loop's own query accepts.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $query The Query Loop's query attribute.
+	 *
+	 * @return array<string, mixed> The query, with bad values dropped and the page size capped.
+	 */
+	private static function sanitize_query( array $query ): array {
+		foreach ( array( 'order', 'orderBy', 'postType' ) as $key ) {
+			if ( isset( $query[ $key ] ) && ! is_string( $query[ $key ] ) ) {
+				unset( $query[ $key ] );
+			}
+		}
+
+		// Each event's location may be brought up to date, so a page stays small.
+		if ( isset( $query['perPage'] ) ) {
+			$query['perPage'] = min( self::MAX_PER_PAGE, max( 1, (int) $query['perPage'] ) );
+		}
+
+		return $query;
+	}
+
+	/**
+	 * Whether query vars order the posts at random.
+	 *
+	 * The Event Query Loop passes the order as a list, `array( 'rand' )`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $vars Query vars.
+	 *
+	 * @return bool
+	 */
+	private static function is_random( array $vars ): bool {
+		$orderby = (array) ( $vars['orderby'] ?? '' );
+
+		return in_array( 'rand', $orderby, true ) || isset( $orderby['rand'] );
+	}
+
+	/**
 	 * The key a loop's page is known by.
+	 *
+	 * Loops can share a query ID, as in a template and the content it shows, so
+	 * the key includes the loop's query too.
 	 *
 	 * @since TBD
 	 *
@@ -412,6 +479,11 @@ final class Venue_Map {
 	 * @return string The key.
 	 */
 	private static function selection_key( WP_Block $block, int $page ): string {
-		return sprintf( '%s:%d', (string) ( $block->context['queryId'] ?? '' ), $page );
+		return sprintf(
+			'%s:%s:%d',
+			(string) ( $block->context['queryId'] ?? '' ),
+			md5( (string) wp_json_encode( $block->context['query'] ?? array() ) ),
+			$page
+		);
 	}
 }

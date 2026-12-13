@@ -3,14 +3,14 @@
  * Background warmer for the venue-map static PNG cache.
  *
  * Scans FSE templates, template parts, and event post content for
- * `gatherpress/venue-map` blocks, collects every distinct (zoom, width,
+ * `gatherpress/map` blocks, collects every distinct (zoom, width,
  * height, aspectRatio) combo they request, and enqueues per-venue cron
  * jobs that drive {@see Map::warm()}. The goal is to keep the first
  * render of a venue page instant — once the venue has been saved, every
  * combo the site's templates reference has a PNG on disk before any
  * front-end request arrives.
  *
- * Why not rely on render-time fallback alone: when a `venue-map` block
+ * Why not rely on render-time fallback alone: when a `map` block
  * sits inside a Single Venue FSE template, no editor pass ever knows
  * which venue it will ultimately render for, so there's no natural moment
  * when a user could click "Regenerate Map". Prewarming bridges that gap
@@ -28,6 +28,7 @@ namespace GatherPress\Core\Venue\Map;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Map as Map_Block;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -36,7 +37,7 @@ use WP_Post;
 /**
  * Class Prewarm.
  *
- * Scans templates + events for venue-map combos, enqueues cron jobs to
+ * Scans templates + events for map combos, enqueues cron jobs to
  * warm each (venue, combo) via {@see Map::warm()}.
  *
  * @since 0.34.0
@@ -72,9 +73,10 @@ final class Prewarm {
 	 * Block name this class watches for.
 	 *
 	 * @since 0.34.0
+	 * @since TBD The Map block's name.
 	 * @var string
 	 */
-	const BLOCK_NAME = 'gatherpress/venue-map';
+	const BLOCK_NAME = Map_Block::BLOCK_NAME;
 
 	/**
 	 * Batch size for paginated post scans — small enough that a single
@@ -207,7 +209,7 @@ final class Prewarm {
 	 * Venues, FSE templates, and template parts each pull a different slice
 	 * of the (venue, combo) grid; events and any other `gatherpress-venue`-
 	 * carrying post type also contribute combos via their own embedded
-	 * venue-map blocks.
+	 * Map blocks.
 	 *
 	 * @since 0.34.0
 	 *
@@ -235,7 +237,7 @@ final class Prewarm {
 		} elseif ( post_type_supports( $post->post_type, Venue::SUPPORT ) ) {
 			$this->enqueue_for_venue( $post_id );
 		} elseif ( post_type_supports( $post->post_type, Venue::ASSIGNMENT_SUPPORT ) ) {
-			// Event post types (or any post type that carries venue-map inside
+			// Event post types (or any post type that carries a Map block inside
 			// a gatherpress/venue parent). Collect combos from the post's own
 			// content, but enqueue those combos against the associated venue,
 			// not against the event post itself.
@@ -426,7 +428,7 @@ final class Prewarm {
 	}
 
 	/**
-	 * Aggregate combos from every source the site renders venue-map blocks in:
+	 * Aggregate combos from every source the site renders Map blocks in:
 	 * DB templates, DB template parts, theme file templates, theme file
 	 * template parts, and the content of every post whose type supports
 	 * `gatherpress-venue`.
@@ -559,7 +561,7 @@ final class Prewarm {
 	}
 
 	/**
-	 * Recurse through a parsed block tree and collect venue-map combos.
+	 * Recurse through a parsed block tree and collect map combos.
 	 *
 	 * @since 0.34.0
 	 *

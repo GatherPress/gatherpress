@@ -1,6 +1,6 @@
 <?php
 /**
- * Class handles unit tests for GatherPress\Core\Blocks\Venue_Map.
+ * Class handles unit tests for GatherPress\Core\Blocks\Map.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -9,20 +9,21 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use DateTime;
-use GatherPress\Core\Blocks\Venue_Map;
+use GatherPress\Core\Blocks\Map;
 use GatherPress\Core\Event;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_REST_Request;
 use WP_REST_Response;
 
 /**
- * Class Test_Venue_Map.
+ * Class Test_Map.
  *
- * @coversDefaultClass \GatherPress\Core\Blocks\Venue_Map
+ * @coversDefaultClass \GatherPress\Core\Blocks\Map
  */
-class Test_Venue_Map extends Base {
+class Test_Map extends Base {
 
 	/**
 	 * Creates a venue with coordinates.
@@ -83,7 +84,7 @@ class Test_Venue_Map extends Base {
 	private function make_block( array $query ): WP_Block {
 		return new WP_Block(
 			array(
-				'blockName' => 'gatherpress/venue-map',
+				'blockName' => 'gatherpress/map',
 				'attrs'     => array( 'showQueryEvents' => true ),
 			),
 			array(
@@ -109,7 +110,7 @@ class Test_Venue_Map extends Base {
 		$this->make_event( 'Secret', $venue, 'password' );
 		$this->make_event( 'Nowhere' );
 
-		$markers = Venue_Map::get_markers(
+		$markers = Map::get_markers(
 			$this->make_block(
 				array(
 					'postType' => 'gatherpress_event',
@@ -143,7 +144,7 @@ class Test_Venue_Map extends Base {
 		);
 
 		$this->make_event( 'One', $venue );
-		$this->assertCount( 1, Venue_Map::get_markers( $block ) );
+		$this->assertCount( 1, Map::get_markers( $block ) );
 
 		$venue_post = get_page_by_path( ltrim( $venue, '_' ), OBJECT, 'gatherpress_venue' );
 
@@ -154,7 +155,7 @@ class Test_Venue_Map extends Base {
 			)
 		);
 
-		$this->assertSame( array(), Venue_Map::get_markers( $block ) );
+		$this->assertSame( array(), Map::get_markers( $block ) );
 	}
 
 	/**
@@ -170,7 +171,7 @@ class Test_Venue_Map extends Base {
 
 		$this->go_to( get_permalink( $event_id ) );
 
-		$markers = Venue_Map::get_markers( $this->make_block( array( 'inherit' => true ) ) );
+		$markers = Map::get_markers( $this->make_block( array( 'inherit' => true ) ) );
 
 		$this->assertSame( 'Main', $markers[0]['label'] );
 	}
@@ -188,11 +189,11 @@ class Test_Venue_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":1,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
 			. '<div class="wp-block-query">'
-			. '<!-- wp:gatherpress/venue-map {"showQueryEvents":true,"renderMode":"static"} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryEvents":true,"renderMode":"static"} /-->'
 			. '</div><!-- /wp:query -->'
 		);
 
-		$this->assertStringContainsString( 'gatherpress-venue-map--interactive', $html );
+		$this->assertStringContainsString( 'gatherpress-map--interactive', $html );
 		$this->assertStringContainsString( 'hidden="hidden"', $html );
 		$this->assertStringContainsString( 'data-wp-key=', $html );
 		$this->assertStringContainsString( 'Mapped Meetup', $html );
@@ -212,11 +213,11 @@ class Test_Venue_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":1,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
 			. '<div class="wp-block-query">'
-			. '<!-- wp:gatherpress/venue-map {"showQueryEvents":true} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
 			. '</div><!-- /wp:query -->'
 		);
 
-		$this->assertStringNotContainsString( 'gatherpress-venue-map', $html );
+		$this->assertStringNotContainsString( 'gatherpress-map', $html );
 	}
 
 	/**
@@ -241,7 +242,7 @@ class Test_Venue_Map extends Base {
 			update_post_meta( $post_id, 'geo_public', 1 );
 		}
 
-		$markers = Venue_Map::get_markers(
+		$markers = Map::get_markers(
 			$this->make_block(
 				array(
 					'postType' => 'post',
@@ -281,7 +282,7 @@ class Test_Venue_Map extends Base {
 
 		$this->set_url_params( array( 'query-1-page' => '2' ) );
 
-		$markers = Venue_Map::get_markers( $block );
+		$markers = Map::get_markers( $block );
 
 		$this->assertCount( 1, $markers[0]['events'] );
 		$this->assertNotSame( 'Alpha', $markers[0]['label'] );
@@ -306,10 +307,11 @@ class Test_Venue_Map extends Base {
 		}
 
 		$loop = static fn( string $inner, int $query_id ): string => do_blocks(
-			'<!-- wp:query {"queryId":' . $query_id . ',"query":{"postType":"gatherpress_event","perPage":2,"inherit":false,"orderBy":"rand"}} -->'
+			'<!-- wp:query {"queryId":' . $query_id . ',"query":{"postType":"gatherpress_event","perPage":2,'
+			. '"inherit":false,"orderBy":"rand"}} -->'
 			. '<div class="wp-block-query">' . $inner . '</div><!-- /wp:query -->'
 		);
-		$map  = '<!-- wp:gatherpress/venue-map {"showQueryEvents":true,"renderMode":"static"} /-->';
+		$map  = '<!-- wp:gatherpress/map {"showQueryEvents":true,"renderMode":"static"} /-->';
 		$list = '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->';
 
 		foreach ( array(
@@ -347,7 +349,7 @@ class Test_Venue_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":4,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
 			. '<div class="wp-block-query">'
-			. '<!-- wp:gatherpress/venue-map {"showQueryEvents":true,"renderMode":"static"} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryEvents":true,"renderMode":"static"} /-->'
 			. '</div><!-- /wp:query -->'
 		);
 
@@ -383,7 +385,7 @@ class Test_Venue_Map extends Base {
 		}
 
 		// The first render stores each event's location; the next one only reads.
-		Venue_Map::get_markers( $block );
+		Map::get_markers( $block );
 		wp_cache_flush();
 
 		$queries = array();
@@ -394,7 +396,7 @@ class Test_Venue_Map extends Base {
 		};
 
 		add_filter( 'query', $record );
-		$markers = Venue_Map::get_markers( $block );
+		$markers = Map::get_markers( $block );
 		remove_filter( 'query', $record );
 
 		$one_post = preg_grep( '/WHERE ID = \d+/', $queries );
@@ -418,7 +420,7 @@ class Test_Venue_Map extends Base {
 	private function request_markers( string $role, array $body ): WP_REST_Response {
 		wp_set_current_user( $this->factory->user->create( array( 'role' => $role ) ) );
 
-		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/venue-map/markers' );
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/map/markers' );
 		$request->set_header( 'content-type', 'application/json' );
 		$request->set_body( (string) wp_json_encode( $body ) );
 
@@ -490,5 +492,171 @@ class Test_Venue_Map extends Base {
 
 		$this->assertSame( 403, $this->request_markers( 'subscriber', $body )->get_status() );
 		$this->assertSame( 400, $this->request_markers( 'editor', array() )->get_status() );
+	}
+
+	/**
+	 * The event titles a rendered loop lists, and those each of its maps marks.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $html The rendered loop.
+	 *
+	 * @return array{listed: string[], mapped: array<int, string[]>}
+	 */
+	private function read_loop( string $html ): array {
+		preg_match_all( '/<h2[^>]*>(Event \d+)<\/h2>/', $html, $listed );
+		preg_match_all( '/data-wp-context="([^"]*)"/', $html, $contexts );
+
+		$mapped = array();
+
+		foreach ( $contexts[1] as $context ) {
+			$markers  = json_decode( html_entity_decode( $context ), true )['markers'] ?? array();
+			$mapped[] = wp_list_pluck( $markers[0]['events'] ?? array(), 'title' );
+		}
+
+		return array(
+			'listed' => $listed[1],
+			'mapped' => $mapped,
+		);
+	}
+
+	/**
+	 * An Event Query Loop at random shares its pick too, though it passes the order as a list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::share_random_selection
+	 * @covers ::get_post_ids
+	 * @covers ::is_random
+	 *
+	 * @return void
+	 */
+	public function test_random_event_query_loop_shares_its_selection(): void {
+		$venue = $this->make_venue();
+
+		for ( $i = 1; 20 >= $i; $i++ ) {
+			$this->make_event( 'Event ' . $i, $venue );
+		}
+
+		$map  = '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->';
+		$list = '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->';
+
+		// Several runs, so matching by chance can't pass the test.
+		foreach ( array( 11, 12, 13, 14 ) as $query_id ) {
+			$inner = 0 === $query_id % 2 ? $map . $list : $list . $map;
+			$loop  = $this->read_loop(
+				do_blocks(
+					'<!-- wp:query {"queryId":' . $query_id . ',"namespace":"gatherpress-event-query",'
+					. '"query":{"postType":"gatherpress_event","perPage":2,"inherit":false,"orderBy":"rand",'
+					. '"gatherpress_event_query":"upcoming"}} -->'
+					. '<div class="wp-block-query">' . $inner . '</div><!-- /wp:query -->'
+				)
+			);
+
+			$this->assertCount( 2, $loop['listed'] );
+			$this->assertEqualsCanonicalizing( $loop['listed'], $loop['mapped'][0] );
+		}
+	}
+
+	/**
+	 * Two maps in a random loop show the same posts as each other and the list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_post_ids
+	 *
+	 * @return void
+	 */
+	public function test_two_maps_in_a_random_loop_show_the_same_posts(): void {
+		$venue = $this->make_venue();
+
+		for ( $i = 1; 20 >= $i; $i++ ) {
+			$this->make_event( 'Event ' . $i, $venue );
+		}
+
+		$map  = '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->';
+		$loop = $this->read_loop(
+			do_blocks(
+				'<!-- wp:query {"queryId":21,"query":{"postType":"gatherpress_event","perPage":2,'
+				. '"inherit":false,"orderBy":"rand"}} -->'
+				. '<div class="wp-block-query">' . $map . $map
+				. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+				. '</div><!-- /wp:query -->'
+			)
+		);
+
+		$this->assertCount( 2, $loop['mapped'] );
+		$this->assertSame( $loop['mapped'][0], $loop['mapped'][1] );
+		$this->assertEqualsCanonicalizing( $loop['listed'], $loop['mapped'][0] );
+	}
+
+	/**
+	 * Loops sharing a query ID keep their own picks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::selection_key
+	 *
+	 * @return void
+	 */
+	public function test_random_loops_sharing_a_query_id_keep_their_own_posts(): void {
+		$venue = $this->make_venue();
+
+		for ( $i = 1; 4 >= $i; $i++ ) {
+			$this->make_event( 'Event ' . $i, $venue );
+			$this->mock->post( array( 'post_title' => 'Post ' . $i ) )->get();
+		}
+
+		$html = do_blocks(
+			'<!-- wp:query {"queryId":0,"query":{"postType":"gatherpress_event","perPage":2,"inherit":false,'
+			. '"orderBy":"rand"}} -->'
+			. '<div class="wp-block-query"><!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --></div><!-- /wp:query -->'
+			. '<!-- wp:query {"queryId":0,"query":{"postType":"post","perPage":3,"inherit":false,'
+			. '"orderBy":"rand"}} -->'
+			. '<div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --></div><!-- /wp:query -->'
+		);
+
+		preg_match_all( '/<h2[^>]*>(Post \d+)<\/h2>/', $html, $posts );
+
+		$this->assertCount( 3, $posts[1], 'The second loop lists its own posts.' );
+	}
+
+	/**
+	 * The editor's query drops values the loop's query can't take, and caps the page size.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sanitize_query
+	 * @covers ::rest_markers
+	 *
+	 * @return void
+	 */
+	public function test_rest_markers_drop_bad_values_and_cap_the_page(): void {
+		$this->make_event( 'Mapped', $this->make_venue() );
+
+		$response = $this->request_markers(
+			'editor',
+			array(
+				'query' => array(
+					'postType' => 'gatherpress_event',
+					'order'    => array( 'asc' ),
+					'orderBy'  => array( 'title' ),
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertCount( 1, $response->get_data() );
+
+		$sanitize = static fn( array $query ): array => Utility::invoke_hidden_method(
+			Map::get_instance(),
+			'sanitize_query',
+			array( $query )
+		);
+
+		$this->assertSame( array( 'perPage' => Map::MAX_PER_PAGE ), $sanitize( array( 'perPage' => 5000 ) ) );
+		$this->assertSame( array( 'perPage' => 1 ), $sanitize( array( 'perPage' => -3 ) ) );
+		$this->assertSame( array( 'postType' => 'post' ), $sanitize( array( 'postType' => 'post' ) ) );
 	}
 }

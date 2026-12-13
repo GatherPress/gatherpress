@@ -111,7 +111,7 @@ const REQUIRED_BLOCKS = [
 	'core/query-pagination',
 	'core/query-no-results',
 	'gatherpress/event-date',
-	'gatherpress/venue-map',
+	'gatherpress/map',
 ];
 
 const allBlocksRegistered = () =>

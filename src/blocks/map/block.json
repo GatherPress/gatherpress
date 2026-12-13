@@ -1,7 +1,7 @@
 {
 	"$schema": "https://schemas.wp.org/trunk/block.json",
 	"apiVersion": 3,
-	"name": "gatherpress/venue-map",
+	"name": "gatherpress/map",
 	"version": "1.0.0",
 	"title": "Map",
 	"category": "gatherpress",
@@ -53,6 +53,24 @@
 			"default": ""
 		}
 	},
+	"variations": [
+		{
+			"name": "venue",
+			"title": "Venue Map",
+			"description": "Display a map for the venue location.",
+			"attributes": { "showQueryEvents": false },
+			"isActive": ["showQueryEvents"],
+			"scope": ["block"]
+		},
+		{
+			"name": "query-events",
+			"title": "Event Map",
+			"description": "Show the events of a Query Loop on one map.",
+			"attributes": { "showQueryEvents": true },
+			"isActive": ["showQueryEvents"],
+			"scope": ["block"]
+		}
+	],
 	"supports": {
 		"align": ["left", "center", "right", "wide", "full"],
 		"html": false,

@@ -344,7 +344,13 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	const siteScaleDefault = SCALE_OPTIONS.includes( rawSiteScale )
 		? rawSiteScale
 		: SCALE_DEFAULT;
-	const showMapTypeControl = 'google' === mapPlatform;
+	// The Event Map is always interactive: its events change, so no saved image fits.
+	const isStaticMode = ! isQuery && 'static' === renderMode;
+	const isKeylessInteractiveGoogle =
+		! isStaticMode && '' === googleMapsApiKey.trim();
+	// Without a key, the Event Map shows its pins on Leaflet, which has one map type.
+	const showMapTypeControl =
+		'google' === mapPlatform && ! ( isQuery && isKeylessInteractiveGoogle );
 
 	// Full list of map types for Google. With an API key, interactive mode
 	// runs on the Maps JavaScript API and supports all four types — same as
@@ -361,9 +367,6 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	const KEYLESS_UNSUPPORTED_GOOGLE_MAP_TYPES = new Set(
 		GOOGLE_KEYLESS_UNSUPPORTED_MAP_TYPE_SLUGS,
 	);
-
-	const isKeylessInteractiveGoogle =
-		'static' !== renderMode && '' === googleMapsApiKey.trim();
 
 	let googleMapTypeSelectOptions = GOOGLE_MAP_TYPE_OPTIONS_ALL;
 	if ( isKeylessInteractiveGoogle ) {
@@ -443,8 +446,6 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 		comboKey,
 		mapPlatform || 'osm',
 	);
-	// The Event Map is always interactive: its events change, so no saved image fits.
-	const isStaticMode = ! isQuery && 'static' === renderMode;
 	const markers = useQueryMarkers( clientId, isQuery );
 	const staticMapUrl = staticMapDescriptor?.url || '';
 	const showStaticImage =
@@ -580,7 +581,9 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// What an Event Map shows while it has no map to show.
 	let queryPlaceholder = __( 'Map of the events in this Query Loop.', 'gatherpress' );
 
-	if ( markers && ! markers.length ) {
+	if ( false === markers ) {
+		queryPlaceholder = __( 'The events could not be loaded.', 'gatherpress' );
+	} else if ( markers && ! markers.length ) {
 		queryPlaceholder = __(
 			'No events in this Query Loop have a location to map.',
 			'gatherpress',
@@ -591,11 +594,11 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 		<>
 			{ showStaticImage && (
 				<div
-					className="gatherpress-venue-map gatherpress-venue-map--static"
+					className="gatherpress-map gatherpress-map--static"
 					style={ previewStyle }
 				>
 					<img
-						className="gatherpress-venue-map__image"
+						className="gatherpress-map__image"
 						src={ staticMapUrl }
 						alt={
 							address
@@ -612,15 +615,15 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 			) }
 			{ showStaticPlaceholder && (
 				<div
-					className="gatherpress-venue-map gatherpress-venue-map--static"
+					className="gatherpress-map gatherpress-map--static"
 					style={ previewStyle }
 				>
-					<div className="gatherpress-venue-map__placeholder">
+					<div className="gatherpress-map__placeholder">
 						{ ! address && isInFSETemplate() && (
 							<Icon
 								icon={ mapMarker }
 								size={ 48 }
-								className="gatherpress-venue-map__placeholder-icon"
+								className="gatherpress-map__placeholder-icon"
 							/>
 						) }
 						{ ! address &&
@@ -666,13 +669,13 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 			) }
 			{ ! isStaticMode && isQuery && (
 				<div
-					className="gatherpress-venue-map gatherpress-venue-map--interactive"
+					className="gatherpress-map gatherpress-map--interactive"
 					style={ { ...previewStyle, position: 'relative' } }
 				>
 					{ markers?.length ? (
 						<QueryMap markers={ markers } zoom={ zoom } type={ type } />
 					) : (
-						<div className="gatherpress-venue-map__placeholder">
+						<div className="gatherpress-map__placeholder">
 							{ queryPlaceholder }
 						</div>
 					) }
@@ -680,7 +683,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 			) }
 			{ ! isStaticMode && ! isQuery && (
 				<div
-					className="gatherpress-venue-map gatherpress-venue-map--interactive"
+					className="gatherpress-map gatherpress-map--interactive"
 					style={ previewStyle }
 				>
 					<MapEmbed
@@ -997,7 +1000,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
  * @param {string}  clientId The map block's client ID.
  * @param {boolean} enabled  Whether the block maps the loop's events.
  *
- * @return {Array|null} The markers, or null while they load.
+ * @return {Array|null|false} The markers, null while they load, or false when they fail to.
  */
 const useQueryMarkers = ( clientId, enabled ) => {
 	const loop = useSelect(
@@ -1023,7 +1026,7 @@ const useQueryMarkers = ( clientId, enabled ) => {
 		// Wait for a pause, so typing in the loop's filters fetches once.
 		const timer = setTimeout( () => {
 			apiFetch( {
-				path: '/gatherpress/v1/venue-map/markers',
+				path: '/gatherpress/v1/map/markers',
 				method: 'POST',
 				data: { query, queryId: queryId || 0, namespace: namespace || '' },
 				signal: controller.signal,
@@ -1031,7 +1034,7 @@ const useQueryMarkers = ( clientId, enabled ) => {
 				.then( setMarkers )
 				.catch( ( error ) => {
 					if ( 'AbortError' !== error?.name ) {
-						setMarkers( [] );
+						setMarkers( false );
 					}
 				} );
 		}, 300 );
@@ -1068,6 +1071,10 @@ const QueryMap = ( { markers, zoom, type } ) => {
 
 	useEffect( () => {
 		const wrapper = ref.current;
+
+		// A failed load hides the wrapper, so a retry starts it out shown.
+		wrapper.hidden = false;
+
 		const dispose = mountMap( wrapper, {
 			markers,
 			mapZoomLevel: zoom,

@@ -14,7 +14,7 @@ import { getFromSettings } from '../helpers/editor-settings';
  * MapEmbed component for GatherPress.
  *
  * This component is used to embed a Google Map with specified location,
- * zoom level, and map type. The embed fills its wrapper — the venue-map
+ * zoom level, and map type. The embed fills its wrapper — the map
  * wrapper is the single source of size.
  *
  * @since 0.27.0

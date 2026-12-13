@@ -22,7 +22,7 @@ import {
  * Create the fill-parent container the map (or iframe) mounts into,
  * replacing the wrapper's static baseline.
  *
- * @param {HTMLElement} wrapper The venue-map block wrapper.
+ * @param {HTMLElement} wrapper The map block wrapper.
  *
  * @return {HTMLElement} The mounted container.
  */
@@ -100,7 +100,7 @@ function createPopup( doc, events ) {
  *
  * @since TBD Returns a function that takes the map down.
  *
- * @param {HTMLElement} wrapper The venue-map block wrapper.
+ * @param {HTMLElement} wrapper The map block wrapper.
  * @param {Object}      context The block's Interactivity API context.
  * @param {Object[]}    points  Places to mark, each with `lat` and `lng`.
  *
@@ -218,7 +218,7 @@ function mountGoogleMap( wrapper, context, points ) {
  *
  * @since TBD Returns a function that takes the map down.
  *
- * @param {HTMLElement} wrapper The venue-map block wrapper.
+ * @param {HTMLElement} wrapper The map block wrapper.
  * @param {Object}      context The block's Interactivity API context.
  * @param {Object[]}    points  Places to mark, each with `lat` and `lng`.
  *
@@ -305,7 +305,7 @@ function mountLeafletMap( wrapper, context, points ) {
 			// loaded — a few stray edge-tile errors on an otherwise-working
 			// basemap shouldn't trip the message (#1731).
 			const errorEl = doc.createElement( 'output' );
-			errorEl.className = 'gatherpress-venue-map__tile-error';
+			errorEl.className = 'gatherpress-map__tile-error';
 			errorEl.textContent = i18n.tileError || '';
 			errorEl.style.cssText =
 				'position:absolute;inset:0;display:none;align-items:flex-start;' +
@@ -418,7 +418,7 @@ function getPoints( context ) {
  *
  * @since TBD
  *
- * @param {HTMLElement} wrapper The venue-map block wrapper.
+ * @param {HTMLElement} wrapper The map block wrapper.
  * @param {Object}      context The map's settings, strings, and places.
  *
  * @return {Function|null} Takes the map down, or null when there is nothing to map.

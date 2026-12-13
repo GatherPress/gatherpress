@@ -42,7 +42,7 @@ describe( 'Event Query Loop patterns', () => {
 
 		expect( query.name ).toBe( 'core/query' );
 		expect( query.innerBlocks.map( ( { name } ) => name ) ).toEqual( [
-			'gatherpress/venue-map',
+			'gatherpress/map',
 			'core/post-template',
 			'core/query-pagination',
 			'core/query-no-results',

@@ -29,7 +29,7 @@ import { mountMap } from './mount';
  * mount with vanilla DOM + Leaflet / Google APIs rather than React.
  */
 
-store( 'gatherpress/venue-map', {
+store( 'gatherpress/map', {
 	callbacks: {
 		init() {
 			const { ref } = getElement();

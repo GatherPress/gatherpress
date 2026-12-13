@@ -64,7 +64,7 @@ class Test_Map_Dimensions extends Base {
 	}
 
 	/**
-	 * Render the venue-map block in the context of the given venue.
+	 * Render the Map block in the context of the given venue.
 	 *
 	 * @since 0.35.0
 	 *
@@ -77,8 +77,8 @@ class Test_Map_Dimensions extends Base {
 		$this->go_to( get_permalink( $venue_id ) );
 
 		$block_comment = '' !== $attributes_json
-			? sprintf( '<!-- wp:gatherpress/venue-map %s /-->', $attributes_json )
-			: '<!-- wp:gatherpress/venue-map /-->';
+			? sprintf( '<!-- wp:gatherpress/map %s /-->', $attributes_json )
+			: '<!-- wp:gatherpress/map /-->';
 
 		return do_blocks( $block_comment );
 	}

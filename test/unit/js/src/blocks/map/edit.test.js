@@ -95,7 +95,7 @@ jest.mock( '@wordpress/element', () => ( {
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-jest.mock( '@src/blocks/venue-map/mount', () => ( { mountMap: jest.fn() } ) );
+jest.mock( '@src/blocks/map/mount', () => ( { mountMap: jest.fn() } ) );
 
 jest.mock( '@wordpress/block-editor', () => ( {
 	BlockControls: ( { children } ) => <div>{ children }</div>,
@@ -188,7 +188,7 @@ jest.mock( '@src/supports/block-guard', () => ( {
 	useIsBlockSealed: jest.fn( () => false ),
 } ) );
 
-jest.mock( '@src/blocks/venue-map/helpers', () => ( {
+jest.mock( '@src/blocks/map/helpers', () => ( {
 	RegenerateMapButton: () => null,
 	buildComboKey: jest.fn(
 		( zoom, width, height, mapType = 'roadmap' ) =>
@@ -200,9 +200,9 @@ jest.mock( '@src/blocks/venue-map/helpers', () => ( {
 	usePlaceholderPolling: jest.fn(),
 	// Pure attribute readers — use the real implementations so the mocked
 	// Edit derives dimensions exactly like production code.
-	parsePxDimension: jest.requireActual( '@src/blocks/venue-map/helpers' )
+	parsePxDimension: jest.requireActual( '@src/blocks/map/helpers' )
 		.parsePxDimension,
-	getDimensionValue: jest.requireActual( '@src/blocks/venue-map/helpers' )
+	getDimensionValue: jest.requireActual( '@src/blocks/map/helpers' )
 		.getDimensionValue,
 } ) );
 
@@ -210,11 +210,11 @@ jest.mock( '@src/blocks/venue-map/helpers', () => ( {
  * Internal dependencies
  */
 import { useEffect as mockedUseEffect } from '@wordpress/element';
-import Edit from '@src/blocks/venue-map/edit';
+import Edit from '@src/blocks/map/edit';
 import { getFromSettings } from '@src/helpers/editor-settings';
 import { useDispatch } from '@wordpress/data';
 import apiFetch from '@wordpress/api-fetch';
-import { mountMap } from '@src/blocks/venue-map/mount';
+import { mountMap } from '@src/blocks/map/mount';
 import { isVenuePostType } from '@src/helpers/venue';
 
 const DEFAULT_ATTRIBUTES = {
@@ -232,7 +232,7 @@ const DEFAULT_ATTRIBUTES = {
 	rel: '',
 };
 
-describe( 'venue-map Edit useSelect selector stability', () => {
+describe( 'map Edit useSelect selector stability', () => {
 	beforeEach( () => {
 		capturedVenueStateSelector = null;
 		jest.clearAllMocks();
@@ -445,7 +445,7 @@ describe( 'venue-map Edit useSelect selector stability', () => {
 	} );
 } );
 
-describe( 'venue-map Edit venue name for the map marker', () => {
+describe( 'map Edit venue name for the map marker', () => {
 	/**
 	 * Builds a select mock for a venue with the given title.
 	 *
@@ -545,7 +545,7 @@ describe( 'venue-map Edit venue name for the map marker', () => {
 	} );
 } );
 
-describe( 'venue-map Edit Google map type control', () => {
+describe( 'map Edit Google map type control', () => {
 	/**
 	 * Settings mock for a Google-platform site.
 	 *
@@ -751,7 +751,7 @@ describe( 'venue-map Edit Google map type control', () => {
 	} );
 } );
 
-describe( 'venue-map Edit sizing', () => {
+describe( 'map Edit sizing', () => {
 	beforeEach( () => {
 		capturedVenueStateSelector = null;
 		capturedResizableProps = null;
@@ -854,7 +854,7 @@ describe( 'venue-map Edit sizing', () => {
 	} );
 } );
 
-describe( 'venue-map Edit inside a Query Loop', () => {
+describe( 'map Edit inside a Query Loop', () => {
 	const loop = {
 		query: { postType: 'gatherpress_event', perPage: 5 },
 		queryId: 3,
@@ -941,8 +941,8 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 		expect( setAttributes ).toHaveBeenCalledWith( { showQueryEvents: true } );
 
 		// A saved static mode doesn't apply: the map of events is interactive.
-		expect( container.querySelector( '.gatherpress-venue-map--interactive' ) ).not.toBeNull();
-		expect( container.querySelector( '.gatherpress-venue-map--static' ) ).toBeNull();
+		expect( container.querySelector( '.gatherpress-map--interactive' ) ).not.toBeNull();
+		expect( container.querySelector( '.gatherpress-map--static' ) ).toBeNull();
 		expect( container.textContent ).toContain( 'Map of the events in this Query Loop.' );
 		expect( capturedResizableProps ).not.toBeNull();
 		expect( mockSelectControlProps.map( ( { label } ) => label ) ).not.toContain(
@@ -980,7 +980,7 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 
 		expect( apiFetch ).toHaveBeenCalledWith(
 			expect.objectContaining( {
-				path: '/gatherpress/v1/venue-map/markers',
+				path: '/gatherpress/v1/map/markers',
 				method: 'POST',
 				data: loop,
 			} ),
@@ -992,10 +992,14 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 		const mount = mockedUseEffect.mock.calls
 			.filter( ( [ , deps ] ) => deps?.[ 0 ] === markers )
 			.at( -1 )[ 0 ];
+		container.querySelector( '.gatherpress-map--interactive > div' ).hidden = true;
+
 		const cleanup = mount();
 		const [ wrapper, context ] = mountMap.mock.calls[ 0 ];
 
 		expect( container.contains( wrapper ) ).toBe( true );
+		// Shown, even after an earlier load failed and hid it.
+		expect( wrapper.hidden ).toBe( false );
 		// Outside the post editor (the Site Editor) the map takes clicks.
 		expect( wrapper.hasAttribute( 'inert' ) ).toBe( false );
 		expect( context ).toMatchObject( {
@@ -1025,6 +1029,29 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 		expect( container.querySelector( '[inert]' ) ).not.toBeNull();
 	} );
 
+	it( 'offers the map type on Google with a key, but not without, where Leaflet shows the pins', () => {
+		getFromSettings.mockImplementation( ( key ) => ( 'mapPlatform' === key ? 'google' : null ) );
+
+		renderInLoop();
+
+		expect( mockSelectControlProps.map( ( { label } ) => label ) ).not.toContain( 'Map type' );
+
+		mockSelectControlProps = [];
+		getFromSettings.mockImplementation( ( key ) => ( {
+			mapPlatform: 'google',
+			googleMapsApiKey: 'key',
+		}[ key ] ?? null ) );
+
+		renderInLoop( { renderMode: 'static', type: 'hybrid' } );
+
+		const mapType = mockSelectControlProps.find( ( { label } ) => 'Map type' === label );
+
+		// All four types, as the Event Map is interactive whatever its saved render mode.
+		expect( mapType.options ).toHaveLength( 4 );
+
+		getFromSettings.mockImplementation( () => null );
+	} );
+
 	it( 'says when no event has a location, or the markers fail to load', async () => {
 		apiFetch.mockResolvedValueOnce( [] );
 
@@ -1042,9 +1069,7 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 		await act( async () => jest.advanceTimersByTime( 300 ) );
 
 		expect( mountMap ).not.toHaveBeenCalled();
-		expect( container.textContent ).toContain(
-			'No events in this Query Loop have a location to map.',
-		);
+		expect( container.textContent ).toContain( 'The events could not be loaded.' );
 	} );
 
 	it( 'drops a fetch the loop has moved on from', async () => {
