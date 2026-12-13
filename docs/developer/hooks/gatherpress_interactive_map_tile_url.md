@@ -21,7 +21,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-settings.php:282](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-settings.php#L282)
+- [includes/core/classes/class-settings.php:285](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-settings.php#L285)
 ```php
 apply_filters( 'gatherpress_interactive_map_tile_url', $default )
 ```

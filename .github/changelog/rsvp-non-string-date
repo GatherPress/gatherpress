@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The RSVP endpoints return a 400 without a PHP warning when a date of a repeating event is sent as something other than text, and the RSVP list request no longer warns when its optional limit is left out.

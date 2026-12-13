@@ -1,13 +1,14 @@
 # Add to Calendar block
 
-Gives visitors a way to put the event into their own calendar. It renders as a dropdown labeled **Add to calendar** with four choices:
+Gives visitors a way to put the event into their own calendar. It renders as a dropdown labeled **Add to calendar** with these choices:
 
 - **Google Calendar**, which opens Google Calendar with the event prefilled
 - **iCal**, which downloads an `.ics` file
 - **Outlook**, the same `.ics` file, named so Outlook picks it up
 - **Yahoo Calendar**, which opens Yahoo Calendar with the event prefilled
+- **Subscribe to all events**, shown only to logged-in viewers, which subscribes their calendar app to their own [private feed](../calendar-feeds.md#private-events): every event they can view, private events included
 
-Google and Yahoo open in a new tab. iCal and Outlook download a file the visitor's calendar application opens.
+Google and Yahoo open in a new tab. iCal and Outlook download a file the visitor's calendar application opens. People without an account, and logged-out viewers, see the first four choices only.
 
 ## Settings
 
@@ -15,13 +16,17 @@ There are none, and that is deliberate. The block reads the event's date, time, 
 
 ## Editing it
 
-The block is built from a dropdown with four items inside it, and those inner blocks are ordinary blocks. Double-click into the block and you can rename the button, reword an entry, reorder them, or delete a service your members do not use.
+The block is built from a dropdown with five items inside it, and those inner blocks are ordinary blocks. Double-click into the block and you can rename the button, reword an entry, reorder them, or delete a service your members do not use.
 
 If you change the wording, only the visible text changes. The link behind each entry keeps working, because it is generated from the event rather than typed in.
 
 ## Where it appears
 
 It is added to the event template automatically, so a new event usually has one already. You can also insert it yourself anywhere on an event, or inside an [Event Query](./event-query.md) block so every event in a list carries its own.
+
+Blocks added before the **Subscribe to all events** item existed keep the items they were saved with. To offer it there, add an item and set its link to `#gatherpress-calendar-subscribe-private-url`. To stop offering it, delete the item.
+
+The private feed address belongs to the viewer who sees it, so a page with this block should not be cached for logged-in viewers. Most page caches already skip them; see [Private events](../calendar-feeds.md#private-events).
 
 ## Downloading versus subscribing
 

@@ -24,7 +24,7 @@ const ADDRESS_SEARCH_MIN_QUERY_LENGTH_FALLBACK = 3;
  *
  * Address changes debounce for a second before hitting Photon. If the user
  * saves inside that window, the post persists a new address with stale
- * lat/long — and the venue-map generator then bakes a PNG at the wrong
+ * lat/long — and the static map generator then bakes a PNG at the wrong
  * coords until a second save fires. Callers pass this lock name to
  * `lockPostSaving` / `unlockPostSaving` on `core/editor` so the Save button
  * stays disabled until geocoding resolves.
@@ -47,11 +47,28 @@ export const GEOCODE_NOTICE_ID = 'gatherpress_geocode_failed';
  *
  * @since 0.37.0
  *
- * @param {boolean} unavailable Whether the geocoding service could not be reached.
+ * @param {boolean} unavailable       Whether the geocoding service could not be reached.
+ * @param {boolean} [keptCoordinates] Whether the venue kept its coordinates. False when they
+ *                                    were removed because they belonged to an earlier address.
+ *                                    Added in TBD.
  *
  * @return {string} The translated message.
  */
-export function geocodeFailedMessage( unavailable = false ) {
+export function geocodeFailedMessage( unavailable = false, keptCoordinates = true ) {
+	if ( ! keptCoordinates ) {
+		if ( unavailable ) {
+			return __(
+				'The location service is unavailable, so the venue has no map location for this address yet. It is looked up again the next time the venue is opened in the editor.',
+				'gatherpress',
+			);
+		}
+
+		return __(
+			'The address could not be located, so the venue has no map location. Check the address, or set the coordinates manually.',
+			'gatherpress',
+		);
+	}
+
 	if ( unavailable ) {
 		return __(
 			'The location service is unavailable, so the venue keeps its saved map location. Try again later.',

@@ -96,22 +96,24 @@ There is no WordPress global style in the chain here, because the standard palet
 
 The messages take their size from the text around them rather than from this property. Set a font size on the field or on the form to change it.
 
-### Venue map
+### Map
 
-Applies to the interactive (Leaflet) map. Static maps are server-rendered images and are not affected.
+Applies to the interactive (Leaflet) map, as the Venue Map and the Query Loop Map. Static maps are server-rendered images and are not affected.
+
+Before the Map block was renamed, these properties were named `--gatherpress--venue-map--*`, and the block's classes `gatherpress-venue-map*` and `wp-block-gatherpress-venue-map`. Until 0.39.0, the old custom properties still apply and the map's front-end markup also carries the old class names (the editor uses only the new ones); update theme CSS to the new names.
 
 | Property | Falls back to |
 | --- | --- |
-| `--gatherpress--venue-map--attribution-link-color` | `--wp--preset--color--primary`, then `#0073aa` |
-| `--gatherpress--venue-map--marker-filter` | `none` |
+| `--gatherpress--map--attribution-link-color` | `--wp--preset--color--primary`, then `#0073aa` |
+| `--gatherpress--map--marker-filter` | `none` |
 
-`--gatherpress--venue-map--marker-filter` is **not a color**. The map marker is one of Leaflet's raster images, so the value has to be a valid CSS [`filter`](https://developer.mozilla.org/en-US/docs/Web/CSS/filter) list. Setting a color here does nothing.
+`--gatherpress--map--marker-filter` is **not a color**. The map marker is one of Leaflet's raster images, so the value has to be a valid CSS [`filter`](https://developer.mozilla.org/en-US/docs/Web/CSS/filter) list. Setting a color here does nothing.
 
 To tint the default marker toward a theme color, combine `brightness(0) saturate(100%)` (which flattens the image to black) with hue and saturation adjustments:
 
 ```css
 :root {
-	--gatherpress--venue-map--marker-filter: brightness(0) saturate(100%) invert(28%)
+	--gatherpress--map--marker-filter: brightness(0) saturate(100%) invert(28%)
 		sepia(96%) saturate(1720%) hue-rotate(196deg);
 }
 ```

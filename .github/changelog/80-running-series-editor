@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+In the editor, a recurring event whose first date has passed is no longer treated as past while its schedule has dates to come. The "Send an event update via email" panel stays available, and the "Event has already passed" notice no longer shows.

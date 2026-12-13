@@ -1,0 +1,6 @@
+Significance: minor
+Type: added
+
+The Venue Map block is now the Map block (`gatherpress/map`). Inside a Venue block it's the Venue Map, and placed directly in a Query Loop it's the new Query Loop Map, which shows what the loop lists, such as its events, on one interactive map, in the editor too. Pick the "Event Map" design of the Event Query Loop to get the map with the event list below it.
+
+Run the GatherPress Alpha migration to rename saved Venue Map blocks. Until 0.39.0, the old `gatherpress/venue-map` block keeps working, the map's front-end markup also carries the old `gatherpress-venue-map*` CSS classes, and the `--gatherpress--venue-map--*` custom properties still apply; update theme templates and CSS to the new names before then.

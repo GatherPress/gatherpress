@@ -15,6 +15,8 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeZone;
+use Exception;
 use WP_HTML_Tag_Processor;
 
 /**
@@ -948,6 +950,31 @@ final class Utility {
 	}
 
 	/**
+	 * Get a timezone string that PHP knows.
+	 *
+	 * Normalizes the value as `normalize_timezone_string()` does. A name PHP
+	 * does not know as a timezone falls back to the site's timezone, so the
+	 * result always works with `new DateTimeZone()`.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param string $timezone Raw timezone string.
+	 *
+	 * @return string A timezone string that `DateTimeZone` accepts.
+	 */
+	public static function get_known_timezone_string( string $timezone ): string {
+		$timezone = self::normalize_timezone_string( $timezone );
+
+		try {
+			new DateTimeZone( $timezone );
+		} catch ( Exception $e ) {
+			$timezone = self::normalize_timezone_string( wp_timezone_string() );
+		}
+
+		return $timezone;
+	}
+
+	/**
 	 * Retrieve the login URL for an event.
 	 *
 	 * This method generates and returns the URL for logging in or accessing event-specific content.
@@ -1090,15 +1117,16 @@ final class Utility {
 	 * exact class matches, preventing false positives from substring matches.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Takes any value. Only a string can hold classes.
 	 *
-	 * @param string|bool|null $class_string The CSS class string to search in. `WP_HTML_Tag_Processor`
-	 *                                       hands back `true` for a valueless `class` attribute, which
-	 *                                       carries no classes.
-	 * @param string           $target_class The specific class to search for.
+	 * @param mixed  $class_string The CSS class string to search in. `WP_HTML_Tag_Processor` hands back
+	 *                             `true` for a valueless `class` attribute, and a block's `className`
+	 *                             attribute can hold any JSON value. Neither carries classes.
+	 * @param string $target_class The specific class to search for.
 	 *
 	 * @return bool True if the target class is found, false otherwise.
 	 */
-	public static function has_css_class( string|bool|null $class_string, string $target_class ): bool {
+	public static function has_css_class( mixed $class_string, string $target_class ): bool {
 		if ( ! is_string( $class_string ) || empty( $class_string ) || empty( $target_class ) ) {
 			return false;
 		}
@@ -1199,6 +1227,30 @@ final class Utility {
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Get a value from `$_SERVER`, such as the request method or a request header.
+	 *
+	 * Reads the superglobal rather than using `filter_input( INPUT_SERVER )`,
+	 * which is unreliable under FastCGI and misses values changed at runtime.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param string        $key       The `$_SERVER` key, such as `REQUEST_METHOD` or `HTTP_SEC_PURPOSE`.
+	 * @param callable|null $sanitizer Sanitization function to apply. Defaults to sanitize_text_field.
+	 *
+	 * @return string Sanitized value, or an empty string when it is missing or not a string.
+	 */
+	public static function get_server_input( string $key, ?callable $sanitizer = null ): string {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized below.
+		$value = isset( $_SERVER[ $key ] ) ? wp_unslash( $_SERVER[ $key ] ) : '';
+
+		if ( ! is_string( $value ) ) {
+			return '';
+		}
+
+		return (string) call_user_func( $sanitizer ?? 'sanitize_text_field', $value );
 	}
 
 	/**

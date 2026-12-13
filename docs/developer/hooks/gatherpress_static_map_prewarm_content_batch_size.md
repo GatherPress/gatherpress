@@ -21,7 +21,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/map/class-prewarm.php:156](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-prewarm.php#L156)
+- [includes/core/classes/venue/map/class-prewarm.php:168](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-prewarm.php#L168)
 ```php
 apply_filters(
 			'gatherpress_static_map_prewarm_content_batch_size',

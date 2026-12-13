@@ -143,7 +143,7 @@ const VENUE_DETAILS = [
 			],
 		],
 	],
-	[ 'gatherpress/venue-map' ],
+	[ 'gatherpress/map' ],
 ];
 
 // Template variants for the Venue Details with Map pattern. Both share the
