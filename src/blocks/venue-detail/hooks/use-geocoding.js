@@ -38,6 +38,7 @@ import {
  * @param {boolean}  [enabled=true]   - When false, the hook skips firing geocode requests. Callers pass false in contexts where another component (e.g. the VenueInformation sidebar panel) already geocodes the same address, to avoid double requests, and when the venue sets its coordinates by hand.
  * @param {boolean}  [hasCoordinates] - Whether the venue already has saved coordinates. A saved address with coordinates is not geocoded again on load.
  * @param {number}   [venueId]        - The venue's post ID. A different venue's address is its own saved address, not an edit.
+ * @param {boolean}  [isLoaded]       - Whether the venue's meta has loaded, so an empty address is its saved one.
  *
  * @return {void}
  */
@@ -48,6 +49,7 @@ export function useGeocoding(
 	enabled = true,
 	hasCoordinates = false,
 	venueId = 0,
+	isLoaded = false,
 ) {
 	// Get dispatch functions for venue store.
 	const { updateVenueLatitude, updateVenueLongitude } =
@@ -77,7 +79,9 @@ export function useGeocoding(
 		coordinatesAddressRef.current = null;
 	}
 
-	if ( ! seenSavedAddressRef.current && 'address' === fieldType && fieldValue ) {
+	// Taken once the venue has loaded, or when an address first shows up, so a
+	// saved empty address is told apart from one that hasn't been read yet.
+	if ( ! seenSavedAddressRef.current && 'address' === fieldType && ( fieldValue || isLoaded ) ) {
 		seenSavedAddressRef.current = true;
 		geocodedAddressRef.current = hasCoordinates ? fieldValue : null;
 		coordinatesAddressRef.current = hasCoordinates ? fieldValue : null;
@@ -120,9 +124,10 @@ export function useGeocoding(
 		}
 
 		// If address is empty, clear lat/long, once the venue has loaded: before
-		// that the address is empty only because nothing has been read yet.
+		// that the address is empty only because nothing has been read yet. With
+		// no coordinates there is nothing to clear, so the venue isn't edited.
 		if ( ! address ) {
-			if ( ! seenSavedAddressRef.current ) {
+			if ( ! seenSavedAddressRef.current || ! hasCoordinatesRef.current ) {
 				return;
 			}
 

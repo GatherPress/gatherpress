@@ -72,8 +72,8 @@ const renderGeocoding = async ( props ) => {
 
 	await act( async () => {
 		result = renderHook(
-			( { value, coordinates, enabled = true, venue = 1 } ) =>
-				useGeocoding( 'address', value, updateVenueField, enabled, coordinates, venue ),
+			( { value, coordinates, enabled = true, venue = 1, loaded = false } ) =>
+				useGeocoding( 'address', value, updateVenueField, enabled, coordinates, venue, loaded ),
 			{ initialProps: props },
 		);
 	} );
@@ -463,4 +463,25 @@ test( 'looks up a switched venue\'s address when it has no coordinates', async (
 		gatherpress_latitude: '1',
 		gatherpress_longitude: '2',
 	} );
+} );
+
+test( 'takes a loaded venue\'s empty address as its saved one', async () => {
+	// Saved with coordinates and no address.
+	const { rerender } = await renderGeocoding( { value: '', coordinates: true, loaded: true } );
+
+	expect( updateVenueField ).not.toHaveBeenCalled();
+
+	// A whole address pasted in at once is looked up, not taken as owning the coordinates.
+	await act( async () => {
+		rerender( { value: '1 Main St', coordinates: true, loaded: true } );
+	} );
+
+	expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
+} );
+
+test( 'leaves a loaded venue without an address or coordinates unedited', async () => {
+	await renderGeocoding( { value: '', coordinates: false, loaded: true } );
+
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( geocodeAddress ).not.toHaveBeenCalled();
 } );
