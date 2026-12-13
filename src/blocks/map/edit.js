@@ -1112,10 +1112,11 @@ const QueryMap = ( { markers, zoom, type } ) => {
 };
 
 /**
- * Edit component for the Venue Map block.
+ * Edit component for the Map block.
  *
  * Where the block sits decides what it shows: directly in a Query Loop it maps
- * the loop's events, anywhere else it maps one venue.
+ * the loop's posts, as the Query Loop Map, and anywhere else one venue, as the
+ * Venue Map.
  *
  * @since TBD
  *

@@ -785,6 +785,18 @@ class Test_Map extends Base {
 				'callback' => array( $instance, 'record_list_selection' ),
 			),
 			array(
+				'type'     => 'filter',
+				'name'     => 'render_block_core/query',
+				'priority' => 10,
+				'callback' => array( $instance, 'forget_random_selection' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'render_block_data',
+				'priority' => 10,
+				'callback' => array( $instance, 'follow_placement' ),
+			),
+			array(
 				'type'     => 'action',
 				'name'     => 'rest_api_init',
 				'priority' => 10,
@@ -887,16 +899,16 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * The same random loop shown twice, list first, shows the same rows each time.
+	 * A random loop's pick lasts while the loop renders: shown again, or with no map, it picks anew.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::reuse_random_selection
-	 * @covers ::record_list_selection
+	 * @covers ::forget_random_selection
+	 * @covers ::loop_key
 	 *
 	 * @return void
 	 */
-	public function test_random_loop_shown_twice_shows_the_same_posts(): void {
+	public function test_random_loop_forgets_its_pick_once_rendered(): void {
 		$venue = $this->make_venue();
 
 		for ( $i = 1; 20 >= $i; $i++ ) {
@@ -910,10 +922,62 @@ class Test_Map extends Base {
 			. '</div><!-- /wp:query -->';
 		$read = $this->read_loop( do_blocks( $loop . $loop ) );
 
+		// Each loop's map shows its own list.
 		$this->assertCount( 4, $read['listed'] );
-		$this->assertSame( array_slice( $read['listed'], 0, 2 ), array_slice( $read['listed'], 2 ) );
-		$this->assertSame( $read['mapped'][0], $read['mapped'][1] );
 		$this->assertEqualsCanonicalizing( array_slice( $read['listed'], 0, 2 ), $read['mapped'][0] );
+		$this->assertEqualsCanonicalizing( array_slice( $read['listed'], 2 ), $read['mapped'][1] );
+
+		// Nothing is kept for the next loop to repeat.
+		$this->assertSame( array(), Utility::get_hidden_property( Map::get_instance(), 'selections' ) );
+
+		// A loop without a map, such as one inside another loop's post template, too.
+		do_blocks(
+			'<!-- wp:query {"queryId":42,"query":{"postType":"gatherpress_event","perPage":2,'
+			. '"inherit":false,"orderBy":"rand"}} --><div class="wp-block-query">'
+			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+			. '</div><!-- /wp:query -->'
+		);
+
+		$this->assertSame( array(), Utility::get_hidden_property( Map::get_instance(), 'selections' ) );
+	}
+
+	/**
+	 * Where the block sits decides which map it is, as in the editor, whatever was saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::follow_placement
+	 *
+	 * @return void
+	 */
+	public function test_follow_placement(): void {
+		$this->make_event( 'Mapped Meetup', $this->make_venue() );
+
+		// Written by hand, without the attribute, directly in a Query Loop.
+		$html = do_blocks(
+			'<!-- wp:query {"queryId":71,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
+			. '<div class="wp-block-query"><!-- wp:gatherpress/map /--></div><!-- /wp:query -->'
+		);
+
+		$this->assertStringContainsString( 'Mapped Meetup', $html, 'It maps the loop.' );
+
+		$instance = Map::get_instance();
+		$parent   = new WP_Block( array( 'blockName' => 'gatherpress/venue' ) );
+		$map      = array(
+			'blockName' => Map::BLOCK_NAME,
+			'attrs'     => array( 'showQueryEvents' => true ),
+		);
+
+		$this->assertFalse(
+			$instance->follow_placement( $map, $map, $parent )['attrs']['showQueryEvents'],
+			'Outside a Query Loop it is the Venue Map.'
+		);
+		$this->assertFalse( $instance->follow_placement( $map, $map )['attrs']['showQueryEvents'] );
+		$this->assertSame(
+			array( 'blockName' => 'core/paragraph' ),
+			$instance->follow_placement( array( 'blockName' => 'core/paragraph' ), array() ),
+			'Other blocks are left alone.'
+		);
 	}
 
 	/**

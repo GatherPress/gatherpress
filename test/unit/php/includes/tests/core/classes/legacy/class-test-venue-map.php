@@ -16,6 +16,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Legacy\Venue_Map;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
+use WP_Block;
 use WP_Block_Type_Registry;
 
 /**
@@ -55,6 +56,12 @@ class Test_Venue_Map extends Base {
 				'name'     => 'render_block_gatherpress/venue-map',
 				'priority' => 10,
 				'callback' => array( $instance, 'add_old_classes' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'render_block_data',
+				'priority' => 10,
+				'callback' => array( $instance, 'follow_placement' ),
 			),
 		);
 
@@ -185,5 +192,33 @@ class Test_Venue_Map extends Base {
 		$this->assertSame( '', Venue_Map::get_instance()->add_old_classes( '' ) );
 		// Another filter may hand over null.
 		$this->assertSame( '', Venue_Map::get_instance()->add_old_classes( null ) );
+	}
+
+	/**
+	 * The old block follows its place as the Map block does, and keeps its name.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::follow_placement
+	 *
+	 * @return void
+	 */
+	public function test_follow_placement(): void {
+		$instance = Venue_Map::get_instance();
+		$query    = new WP_Block( array( 'blockName' => 'core/query' ) );
+		$old      = array(
+			'blockName' => Venue_Map::BLOCK_NAME,
+			'attrs'     => array(),
+		);
+
+		$placed = $instance->follow_placement( $old, $old, $query );
+
+		$this->assertSame( Venue_Map::BLOCK_NAME, $placed['blockName'] );
+		$this->assertTrue( $placed['attrs']['showQueryEvents'] );
+		$this->assertFalse( $instance->follow_placement( $old, $old )['attrs']['showQueryEvents'] );
+		$this->assertSame(
+			array( 'blockName' => 'core/paragraph' ),
+			$instance->follow_placement( array( 'blockName' => 'core/paragraph' ), array() )
+		);
 	}
 }

@@ -378,11 +378,15 @@ function mountLeafletMap( wrapper, context, points ) {
 		} )
 		.catch( () => {
 			// Leaflet failed to load, or the map failed partway: take down
-			// whatever was made. The server-rendered static baseline is
-			// still in place, so the block degrades to the static map image.
-			// Query Loop events have no image, so hide the empty box again.
+			// whatever was made. Where the server-rendered static image is still
+			// in place, the block shows it; with nothing left to show, as for
+			// Query Loop events, which have no image, the box is hidden again.
 			dispose();
-			wrapper.hidden = Boolean( context.markers );
+			wrapper.hidden =
+				Boolean( context.markers ) ||
+				! wrapper.querySelector(
+					'.gatherpress-map__image, .gatherpress-map__placeholder',
+				);
 		} );
 
 	return dispose;

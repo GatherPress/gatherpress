@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Map;
 use GatherPress\Core\Traits\Singleton;
+use WP_Block;
 use WP_Block_Type_Registry;
 use WP_HTML_Tag_Processor;
 
@@ -79,6 +80,7 @@ final class Venue_Map {
 		add_action( 'init', array( $this, 'register_block' ), 12 );
 		add_filter( 'render_block_' . Map::BLOCK_NAME, array( $this, 'add_old_classes' ) );
 		add_filter( 'render_block_' . self::BLOCK_NAME, array( $this, 'add_old_classes' ) );
+		add_filter( 'render_block_data', array( $this, 'follow_placement' ), 10, 3 );
 	}
 
 	/**
@@ -106,6 +108,35 @@ final class Venue_Map {
 		$args['uses_context'] = $map->get_uses_context();
 
 		register_block_type( self::BLOCK_NAME, $args );
+	}
+
+	/**
+	 * Makes the old block follow its place as the Map block does.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $parsed_block The block being rendered.
+	 * @param array<string, mixed> $source_block The block as parsed.
+	 * @param WP_Block|null        $parent_block The block it sits in, if any.
+	 *
+	 * @return array<string, mixed> The block.
+	 */
+	public function follow_placement(
+		array $parsed_block,
+		array $source_block,
+		?WP_Block $parent_block = null
+	): array {
+		if ( self::BLOCK_NAME !== ( $parsed_block['blockName'] ?? null ) ) {
+			return $parsed_block;
+		}
+
+		$parsed_block['blockName'] = Map::BLOCK_NAME;
+
+		$parsed_block = Map::get_instance()->follow_placement( $parsed_block, $source_block, $parent_block );
+
+		$parsed_block['blockName'] = self::BLOCK_NAME;
+
+		return $parsed_block;
 	}
 
 	/**

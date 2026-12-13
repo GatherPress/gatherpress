@@ -97,6 +97,8 @@ final class Map {
 		add_filter( 'posts_pre_query', array( $this, 'reuse_random_selection' ), 10, 2 );
 		// The posts as listed, after WP_Query adds sticky posts.
 		add_filter( 'the_posts', array( $this, 'record_list_selection' ), 10, 2 );
+		add_filter( 'render_block_core/query', array( $this, 'forget_random_selection' ), 10, 3 );
+		add_filter( 'render_block_data', array( $this, 'follow_placement' ), 10, 3 );
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
 	}
 
@@ -339,6 +341,63 @@ final class Map {
 	}
 
 	/**
+	 * Forgets what a randomly ordered loop picked once the loop has rendered.
+	 *
+	 * The map and the list of one loop share a pick; another loop, even the same
+	 * one shown again, picks its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|mixed         $block_content The rendered Query Loop.
+	 * @param array<string, mixed> $parsed_block The parsed Query Loop.
+	 * @param WP_Block             $block         The Query Loop.
+	 *
+	 * @return string|mixed The Query Loop, unchanged.
+	 */
+	public function forget_random_selection( $block_content, array $parsed_block, WP_Block $block ) {
+		unset( $parsed_block );
+
+		$prefix = self::loop_key( $block->attributes['queryId'] ?? '', $block->attributes['query'] ?? array() );
+
+		foreach ( array_keys( $this->selections ) as $key ) {
+			if ( str_starts_with( $key, $prefix ) ) {
+				unset( $this->selections[ $key ] );
+			}
+		}
+
+		return $block_content;
+	}
+
+	/**
+	 * Makes a Map block placed directly in a Query Loop the Query Loop Map, and any other the Venue Map.
+	 *
+	 * The editor sets `showQueryEvents` from where the block sits, without
+	 * saving it, so markup written by hand renders as the editor shows it.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $parsed_block The block being rendered.
+	 * @param array<string, mixed> $source_block The block as parsed.
+	 * @param WP_Block|null        $parent_block The block it sits in, if any.
+	 *
+	 * @return array<string, mixed> The block, with `showQueryEvents` following its place.
+	 */
+	public function follow_placement(
+		array $parsed_block,
+		array $source_block,
+		?WP_Block $parent_block = null
+	): array {
+		unset( $source_block );
+
+		if ( self::BLOCK_NAME === ( $parsed_block['blockName'] ?? null ) ) {
+			$parsed_block['attrs']['showQueryEvents'] = $parent_block instanceof WP_Block
+				&& 'core/query' === $parent_block->name;
+		}
+
+		return $parsed_block;
+	}
+
+	/**
 	 * Gets the IDs of the posts the post template of the Query Loop lists.
 	 *
 	 * @since TBD
@@ -571,11 +630,20 @@ final class Map {
 	 * @return string The key.
 	 */
 	private static function selection_key( WP_Block $block, int $page ): string {
-		return sprintf(
-			'%s:%s:%d',
-			(string) ( $block->context['queryId'] ?? '' ),
-			md5( (string) wp_json_encode( $block->context['query'] ?? array() ) ),
-			$page
-		);
+		return self::loop_key( $block->context['queryId'] ?? '', $block->context['query'] ?? array() ) . $page;
+	}
+
+	/**
+	 * The start of the keys of a loop's pages.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $query_id The loop's query ID.
+	 * @param mixed $query    The loop's query.
+	 *
+	 * @return string The key's start.
+	 */
+	private static function loop_key( $query_id, $query ): string {
+		return sprintf( '%s:%s:', (string) $query_id, md5( (string) wp_json_encode( $query ) ) );
 	}
 }

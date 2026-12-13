@@ -439,4 +439,50 @@ describe( 'map mount details', () => {
 		expect( ref.dataset.gatherpressMapMounted ).toBeUndefined();
 		expect( ref.hidden ).toBe( true );
 	} );
+
+	it( 'keeps a venue map\'s static image when Leaflet fails, and hides an empty box', async () => {
+		mockMap.setView.mockImplementationOnce( () => {
+			throw new Error( 'Leaflet failed.' );
+		} );
+
+		document.body.innerHTML =
+			'<div id="map"><img class="gatherpress-map__image" alt="" /></div>';
+		const ref = document.getElementById( 'map' );
+
+		getElement.mockReturnValue( { ref } );
+		getContext.mockReturnValue( { latitude: '52.5', longitude: '13.4', mapZoomLevel: 16, mapPlatform: 'osm' } );
+		stores[ 'gatherpress/map' ].callbacks.init();
+
+		for ( let i = 0; 10 > i; i++ ) {
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		}
+
+		// The image went when the map started, so the box has nothing left to show.
+		expect( ref.querySelector( '.gatherpress-map__image' ) ).toBeNull();
+		expect( ref.hidden ).toBe( true );
+	} );
+
+	it( 'keeps showing a venue map\'s static image when Leaflet doesn\'t load', async () => {
+		jest.resetModules();
+		jest.doMock( '@src/helpers/leaflet', () => ( {
+			loadLeaflet: () => Promise.reject( new Error( 'Offline.' ) ),
+		} ) );
+
+		const { mountMap } = require( '@src/blocks/map/mount' );
+
+		document.body.innerHTML =
+			'<div id="map"><img class="gatherpress-map__image" alt="" /></div>';
+		const ref = document.getElementById( 'map' );
+
+		mountMap( ref, { latitude: '52.5', longitude: '13.4', mapPlatform: 'osm' } );
+
+		for ( let i = 0; 10 > i; i++ ) {
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		}
+
+		expect( ref.querySelector( '.gatherpress-map__image' ) ).not.toBeNull();
+		expect( ref.hidden ).toBe( false );
+
+		jest.dontMock( '@src/helpers/leaflet' );
+	} );
 } );
