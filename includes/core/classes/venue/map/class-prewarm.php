@@ -579,18 +579,21 @@ final class Prewarm {
 	 * Recurse through a parsed block tree and collect map combos.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Takes the name of the blocks' parent.
 	 *
-	 * @param array<int, array<string, mixed>> $blocks Parsed blocks.
+	 * @param array<int, array<string, mixed>> $blocks      Parsed blocks.
+	 * @param string                           $parent_name The name of the block they sit in, if any.
 	 *
 	 * @return array<int, array{zoom:int,width:int,height:int,aspect_ratio:string}>
 	 */
-	protected function walk_blocks_for_combos( array $blocks ): array {
+	protected function walk_blocks_for_combos( array $blocks, string $parent_name = '' ): array {
 		$combos = array();
 
 		foreach ( $blocks as $block ) {
-			// A map of Query Loop events has no static image to warm.
+			// A map placed directly in a Query Loop is the Query Loop Map, as it
+			// renders, which has no static image to warm.
 			$is_venue_map = in_array( $block['blockName'] ?? null, self::BLOCK_NAMES, true )
-				&& empty( $block['attrs']['showQueryEvents'] );
+				&& 'core/query' !== $parent_name;
 
 			if ( $is_venue_map ) {
 				$combos[] = $this->extract_block_combo( (array) ( $block['attrs'] ?? array() ) );
@@ -599,7 +602,7 @@ final class Prewarm {
 			if ( ! empty( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] ) ) {
 				$combos = array_merge(
 					$combos,
-					$this->walk_blocks_for_combos( $block['innerBlocks'] )
+					$this->walk_blocks_for_combos( $block['innerBlocks'], (string) ( $block['blockName'] ?? '' ) )
 				);
 			}
 		}

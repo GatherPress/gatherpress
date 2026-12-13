@@ -148,7 +148,8 @@ class Test_Prewarm extends Base {
 			'collect_combos_from_content',
 			array(
 				'<!-- wp:gatherpress/venue-map {"zoom":12,"height":300,"aspectRatio":"2/1"} /-->'
-				. '<!-- wp:gatherpress/venue-map {"showQueryEvents":true} /-->',
+				. '<!-- wp:query --><div class="wp-block-query"><!-- wp:gatherpress/venue-map {"zoom":15} /--></div>'
+				. '<!-- /wp:query -->',
 			)
 		);
 
@@ -1484,27 +1485,48 @@ class Test_Prewarm extends Base {
 	}
 
 	/**
-	 * A map of Query Loop events has no static image to warm.
+	 * A map placed directly in a Query Loop has no static image to warm, as it renders, whatever was saved.
+	 *
+	 * @since TBD Follows where the map sits.
 	 *
 	 * @covers ::walk_blocks_for_combos
 	 *
 	 * @return void
 	 */
 	public function test_walk_blocks_for_combos_skips_query_event_maps(): void {
-		$this->assertSame(
-			array(),
-			Utility::invoke_hidden_method(
-				Prewarm::get_instance(),
-				'walk_blocks_for_combos',
+		$combos = Utility::invoke_hidden_method(
+			Prewarm::get_instance(),
+			'walk_blocks_for_combos',
+			array(
 				array(
 					array(
-						array(
-							'blockName' => 'gatherpress/map',
-							'attrs'     => array( 'showQueryEvents' => true ),
+						'blockName'   => 'core/query',
+						'attrs'       => array(),
+						'innerBlocks' => array(
+							array(
+								'blockName' => 'gatherpress/map',
+								'attrs'     => array( 'zoom' => 12 ),
+							),
 						),
 					),
-				)
+					array(
+						'blockName'   => 'gatherpress/venue',
+						'attrs'       => array(),
+						'innerBlocks' => array(
+							array(
+								'blockName' => 'gatherpress/map',
+								'attrs'     => array(
+									'zoom'            => 14,
+									'showQueryEvents' => true,
+								),
+							),
+						),
+					),
+				),
 			)
 		);
+
+		// Only the map in the Venue block, which renders as the Venue Map.
+		$this->assertSame( array( 14 ), wp_list_pluck( $combos, 'zoom' ) );
 	}
 }
