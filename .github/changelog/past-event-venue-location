@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An event that was already over when it was created, such as an imported one, now gets its venue's map location the first time it is viewed. Past events that already have a location keep it.

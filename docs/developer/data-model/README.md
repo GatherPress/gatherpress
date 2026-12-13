@@ -25,7 +25,7 @@ Two are public. The rest are internal plumbing, hidden from the UI, and are pref
 | `_gatherpress_rsvp_provider` | RSVP comments | No | How the person was identified. One term per provider class |
 | `_gatherpress_rsvp_flag` | RSVP comments | No | Yes/no markers such as `checked-in` and `no-show` |
 
-The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a comment. [The RSVP docs](../rsvp/README.md) cover that in full.
+The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a comment. [The RSVP docs](../rsvp/README.md) cover that in full. None of the three is in the REST API: GatherPress reads them in PHP, and its own routes report each response's status.
 
 `_gatherpress_venue` is not venue-specific machinery. It is produced by the `gatherpress-shadow-source` support, which keeps one hidden term per published post of a given type, in lockstep with its slug and title. Any post type can declare it (productions, organizers, sponsors) and get the same event-tagging behavior. The leading underscore on a term slug (`_my-venue`) is what distinguishes a real shadow term from a sentinel like `online-event`.
 
@@ -323,7 +323,7 @@ Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST
 | `/event/rsvp-status-html` | POST | Someone who can read that event's responses |
 | `/event/rsvp-responses` | GET | Someone who can read that event's responses |
 | `/event/email` | POST | Someone who can send that event's notifications |
-| `/event/nonce` | GET | Same-origin requests only |
+| `/event/nonce` | POST | Same-origin requests only |
 | `/venue/{id}/regenerate-map` | POST | Someone who can edit that venue |
 | `/geocode` | GET | `edit_posts` |
 | `/geocode/search` | GET | `edit_posts` |
@@ -334,8 +334,11 @@ A few notes for anyone calling these:
 - **`/event/rsvp` also takes a plain HTML form.** The RSVP block posts one when JavaScript is unavailable. It sends guests and anonymity as `gatherpress_rsvp_guests` and `gatherpress_rsvp_anonymous`, the block's own field names, and a `gatherpress_redirect` URL on the site. With that URL, the endpoint answers with a 303 back to it instead of JSON, adding `gatherpress_rsvp_error=<event ID>` when the RSVP was not saved, including when the nonce was stale.
 - **`/event/nonce` is same-origin only**, checked with `Utility::is_same_origin_request()`. It exists so cached front-end pages can fetch a fresh nonce; it is not a general-purpose token endpoint.
 - The event routes are registered from a single array in `Event\Rest_Api::get_event_routes()`. Adding one means adding an entry there, not another `register_rest_route()` call.
+- **Only someone who can edit the event or manage RSVPs gets full attendee records.** For everyone else, logged in or not, `/event/rsvp-responses`, `/event/rsvp-status-html` and `/event/rsvp` leave `comment_id`, `commentId`, `user_id`, `userId`, `timestamp`, `identifier` and `provider` out of each record (`Event\Rest_Api::roster_for_viewer()`), and keep what the attendee list shows and the counts. The editor's blocks, which read those fields, run for someone who can edit the event.
 
 GatherPress also extends core's own REST responses rather than replacing them: venue meta is exposed through `register_post_meta( ..., 'show_in_rest' => true )`, so the ordinary `/wp/v2/gatherpress_venue` endpoints already carry it.
+
+Core's comment routes treat RSVPs differently from other comments. The comment lists leave them out for everyone (`Rsvp\Query::exclude_rsvp_from_comment_query()`). `/wp/v2/comments/<id>` answers an RSVP with the same 404 it gives an unknown ID, on read, update and delete, unless the caller sent the RSVP, has `Rsvp::CAPABILITY` or can edit the comment (`Rsvp\Query::hide_rsvp_from_comment_route()`).
 
 ## See also
 

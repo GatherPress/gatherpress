@@ -4789,7 +4789,13 @@ class Test_Query extends Base {
 			0,
 			7
 		);
-		$window  = new WP_Query(
+		// A date window is in site time, so a 7pm New York date on a month's
+		// last day falls in the next month there.
+		$in_site_time = static fn( WP_Query $query ): string => get_date_from_gmt(
+			(string) Current_Occurrence::from_post( $query->posts[0] )['datetime_start_gmt'],
+			'Y-m'
+		);
+		$window       = new WP_Query(
 			array(
 				'post_type'              => Event::POST_TYPE,
 				'post__in'               => array( $post_id ),
@@ -4805,7 +4811,11 @@ class Test_Query extends Base {
 		);
 
 		$this->assertCount( 1, $window->posts );
-		$this->assertSame( $later->format( 'Y-m' ), $shown( $window ), 'The date in the window, not the next one.' );
+		$this->assertSame(
+			$later->format( 'Y-m' ),
+			$in_site_time( $window ),
+			'The date in the window, not the next one.'
+		);
 
 		$this->mock->user( true, 'admin' );
 		set_current_screen( 'edit-gatherpress_event' );
@@ -4952,9 +4962,14 @@ class Test_Query extends Base {
 		);
 
 		$this->assertCount( 1, $window->posts );
+		// A date window is in site time, so a 7pm New York date on a month's
+		// last day falls in the next month there.
 		$this->assertSame(
 			$later->format( 'Y-m' ),
-			substr( (string) Current_Occurrence::from_post( $window->posts[0] )['datetime_start'], 0, 7 ),
+			get_date_from_gmt(
+				(string) Current_Occurrence::from_post( $window->posts[0] )['datetime_start_gmt'],
+				'Y-m'
+			),
 			'The date in the window, not the first one.'
 		);
 

@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeZone;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
 use WP_Error;
@@ -284,6 +285,15 @@ final class Repeat_Field {
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
+				'last_end'  => array(
+					'description' => __(
+						'When the series\' last date ends, in UTC, or null when it has no end.',
+						'gatherpress'
+					),
+					'type'        => array( 'string', 'null' ),
+					'format'      => 'date-time',
+					'readonly'    => true,
+				),
 			),
 		);
 	}
@@ -356,7 +366,7 @@ final class Repeat_Field {
 	 * @param Event $event The event.
 	 *
 	 * @return array{pattern: array<string, mixed>|null, scheduled: array<string, mixed>|null, ended: bool,
-	 *     showable: bool} The schedule.
+	 *     showable: bool, last_end: string|null} The schedule.
 	 */
 	protected function describe_schedule( Event $event ): array {
 		$groups    = $this->planner->grouped( $event );
@@ -375,7 +385,44 @@ final class Repeat_Field {
 			'scheduled' => $this->describe( $scheduled ),
 			'ended'     => null === $current && null !== $last,
 			'showable'  => $this->planner->is_showable( $event ),
+			'last_end'  => $this->last_end( $event ),
 		);
+	}
+
+	/**
+	 * When an event's last date ends, from its rules.
+	 *
+	 * The rules work out the last date themselves, so an end date that isn't
+	 * one of the pattern's days, an all-day length in calendar days, and a
+	 * scheduled change all count as they do on the site.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 *
+	 * @return string|null The end, as an RFC 3339 date-time in UTC, or null when a rule never ends or none has dates.
+	 */
+	protected function last_end( Event $event ): ?string {
+		$post_id = (int) ( $event->post->ID ?? 0 );
+		$status  = ( new Status( $post_id ) )->get();
+		$ends    = array();
+
+		foreach ( $event->rules()->all() as $rule ) {
+			if ( null === $rule->ends_on ) {
+				return null;
+			}
+
+			// Past the end date by more than a date can last there, so its last date has ended.
+			$margin = $rule->duration + 2 * DAY_IN_SECONDS / MINUTE_IN_SECONDS;
+			$after  = $rule->ends_on->modify( sprintf( '+%d minutes', $margin ) );
+			$last   = $rule->previous_occurrence( $after, $post_id, $status );
+
+			if ( null !== $last ) {
+				$ends[] = $last->end;
+			}
+		}
+
+		return $ends ? max( $ends )->setTimezone( new DateTimeZone( 'UTC' ) )->format( DATE_ATOM ) : null;
 	}
 
 	/**
