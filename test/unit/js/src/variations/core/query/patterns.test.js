@@ -1,8 +1,8 @@
 /**
  * Tests for the Event Query Loop starter patterns shown in the "Choose" modal.
  *
- * Covers #1805: besides "Event Card with RSVP", the chooser offers the
- * "Compact Event List" and "Event Cover Grid" patterns, each built on the
+ * Covers #1805: besides "Event Card with RSVP" and "Event Map", the chooser
+ * offers the "Compact Event List" and "Event Cover Grid" patterns, each built on the
  * variation's own query attributes with GatherPress pagination and
  * no-results blocks.
  */
@@ -86,6 +86,7 @@ const BLOCKS = [
 	'core/query-pagination-previous',
 	'core/separator',
 	'gatherpress/event-date',
+	'gatherpress/map',
 	'gatherpress/online-event',
 	'gatherpress/online-event-link',
 	'gatherpress/rsvp',
@@ -235,10 +236,11 @@ describe( 'Event Query Loop starter patterns', () => {
 				.__experimentalBlockPatterns || [];
 	} );
 
-	it( 'injects all three patterns into the editor settings', () => {
+	it( 'injects every pattern into the editor settings', () => {
 		expect( select( blockEditorStore ).getUpdateCount() ).toBe( 1 );
 		expect( patterns.map( ( p ) => p.name ) ).toEqual( [
 			'gatherpress/event-card-with-rsvp',
+			'gatherpress/event-map',
 			'gatherpress/event-list-compact',
 			'gatherpress/event-cover-grid',
 		] );
