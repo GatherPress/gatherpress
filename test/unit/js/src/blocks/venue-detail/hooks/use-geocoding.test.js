@@ -669,3 +669,32 @@ test( 'looks up a revisited venue\'s address again when its coordinates were los
 
 	expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
 } );
+
+test( 'clears an earlier address\'s lone coordinate when the changed address can\'t be looked up', async () => {
+	geocodeAddress.mockResolvedValue( {
+		latitude: '',
+		longitude: '',
+		error: 'Could not find location.',
+	} );
+
+	const { rerender } = await renderGeocoding( {
+		value: '1 Main St',
+		coordinates: false,
+		anyCoordinate: true,
+		values: '1,',
+		loaded: true,
+	} );
+
+	updateVenueField.mockClear();
+
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: false, anyCoordinate: true, values: '1,', loaded: true } );
+	} );
+
+	expect( updateVenueField ).toHaveBeenCalledWith( {
+		gatherpress_latitude: '',
+		gatherpress_longitude: '',
+	} );
+	expect( venueStore.updateVenueLatitude ).toHaveBeenCalledWith( null );
+	expect( venueStore.updateVenueLongitude ).toHaveBeenCalledWith( null );
+} );

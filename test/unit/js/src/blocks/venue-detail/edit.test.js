@@ -111,4 +111,18 @@ describe( 'Venue Detail edit', () => {
 			coordinates: '1,2',
 		} );
 	} );
+
+	it( 'counts a lone longitude as a coordinate, but not as a pair', () => {
+		useVenueData.mockReturnValue(
+			venueData( 12, { gatherpress_address: '1 Main St', gatherpress_longitude: '2' } ),
+		);
+		render( edit() );
+
+		expect( useGeocoding ).toHaveBeenLastCalledWith( 'address', '1 Main St', expect.any( Function ), true, false, {
+			venueId: 12,
+			isLoaded: true,
+			hasAnyCoordinate: true,
+			coordinates: ',2',
+		} );
+	} );
 } );
