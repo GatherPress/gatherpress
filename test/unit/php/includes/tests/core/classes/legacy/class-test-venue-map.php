@@ -73,29 +73,43 @@ class Test_Venue_Map extends Base {
 	public function test_register_block(): void {
 		$registry = WP_Block_Type_Registry::get_instance();
 		$map      = $registry->get_registered( Map::BLOCK_NAME );
-		$old      = $registry->get_registered( Venue_Map::BLOCK_NAME );
+		$original = $registry->get_registered( Venue_Map::BLOCK_NAME );
 
-		$this->assertNotNull( $old );
-		$this->assertSame( $map->attributes, $old->attributes );
-		$this->assertSame( $map->parent, $old->parent );
-		$this->assertSame( $map->uses_context, $old->uses_context );
-		$this->assertSame( $map->render_callback, $old->render_callback );
-		$this->assertSame( $map->view_script_module_ids, $old->view_script_module_ids );
-		$this->assertFalse( $old->supports['inserter'] );
+		try {
+			// Registered again from scratch, as on init.
+			$registry->unregister( Venue_Map::BLOCK_NAME );
+			Venue_Map::get_instance()->register_block();
 
-		// Registered once, and not at all without the Map block.
-		Venue_Map::get_instance()->register_block();
+			$old = $registry->get_registered( Venue_Map::BLOCK_NAME );
 
-		$this->assertSame( $old, $registry->get_registered( Venue_Map::BLOCK_NAME ) );
+			$this->assertNotNull( $old );
+			$this->assertSame( $map->attributes, $old->attributes );
+			$this->assertSame( $map->parent, $old->parent );
+			$this->assertSame( $map->get_uses_context(), $old->get_uses_context() );
+			$this->assertSame( $map->render_callback, $old->render_callback );
+			$this->assertSame( $map->editor_script_handles, $old->editor_script_handles );
+			$this->assertSame( $map->view_script_module_ids, $old->view_script_module_ids );
+			$this->assertFalse( $old->supports['inserter'] );
 
-		$registry->unregister( Venue_Map::BLOCK_NAME );
-		$registry->unregister( Map::BLOCK_NAME );
-		Venue_Map::get_instance()->register_block();
+			// Registered once, and not at all without the Map block.
+			Venue_Map::get_instance()->register_block();
 
-		$this->assertFalse( $registry->is_registered( Venue_Map::BLOCK_NAME ) );
+			$this->assertSame( $old, $registry->get_registered( Venue_Map::BLOCK_NAME ) );
 
-		$registry->register( $map );
-		$registry->register( $old );
+			$registry->unregister( Venue_Map::BLOCK_NAME );
+			$registry->unregister( Map::BLOCK_NAME );
+			Venue_Map::get_instance()->register_block();
+
+			$this->assertFalse( $registry->is_registered( Venue_Map::BLOCK_NAME ) );
+		} finally {
+			foreach ( array( $map, $original ) as $block_type ) {
+				if ( $registry->is_registered( $block_type->name ) ) {
+					$registry->unregister( $block_type->name );
+				}
+
+				$registry->register( $block_type );
+			}
+		}
 	}
 
 	/**
@@ -169,5 +183,7 @@ class Test_Venue_Map extends Base {
 			$html
 		);
 		$this->assertSame( '', Venue_Map::get_instance()->add_old_classes( '' ) );
+		// Another filter may hand over null.
+		$this->assertSame( '', Venue_Map::get_instance()->add_old_classes( null ) );
 	}
 }

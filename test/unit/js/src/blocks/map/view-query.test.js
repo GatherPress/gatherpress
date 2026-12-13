@@ -164,6 +164,37 @@ describe( 'map with Query Loop events', () => {
 		expect( ref.dataset.gatherpressMapMounted ).toBeUndefined();
 	} );
 
+	it( 'cancels the pending frame and stops watching the size when taken down', async () => {
+		const observers = [];
+		const frames = [];
+
+		global.ResizeObserver = jest.fn( function ResizeObserver( callback ) {
+			this.callback = callback;
+			this.observe = jest.fn();
+			this.disconnect = jest.fn();
+			observers.push( this );
+		} );
+		jest.spyOn( window, 'requestAnimationFrame' ).mockImplementation( ( callback ) => frames.push( callback ) );
+		jest.spyOn( window, 'cancelAnimationFrame' ).mockImplementation( () => {} );
+
+		const ref = await init( { mapPlatform: 'osm' } );
+
+		expect( observers ).toHaveLength( 1 );
+		expect( observers[ 0 ].observe ).toHaveBeenCalled();
+		// Shown with both class names until 0.39.0, hidden until tiles fail.
+		expect( ref.querySelector( '.gatherpress-map__tile-error.gatherpress-venue-map__tile-error' ) ).not.toBeNull();
+
+		cleanup();
+
+		expect( observers[ 0 ].disconnect ).toHaveBeenCalled();
+		expect( window.cancelAnimationFrame ).toHaveBeenCalledWith( frames.length );
+		expect( mockMap.invalidateSize ).not.toHaveBeenCalled();
+
+		delete global.ResizeObserver;
+		window.requestAnimationFrame.mockRestore();
+		window.cancelAnimationFrame.mockRestore();
+	} );
+
 	it( 'mounts nothing once removed before Leaflet loads', async () => {
 		document.body.innerHTML = '<div id="map" hidden></div>';
 		const ref = document.getElementById( 'map' );

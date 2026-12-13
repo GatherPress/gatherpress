@@ -63,22 +63,16 @@ final class Map {
 	const MAX_PER_PAGE = 100;
 
 	/**
-	 * The posts a map picked for a randomly ordered loop, by loop and page.
+	 * What a randomly ordered loop picked, by loop and page: the rows and how many pages there are.
+	 *
+	 * The rows are the query's own, so an event listed once for each date keeps
+	 * the dates that were picked.
 	 *
 	 * @since TBD
 	 *
-	 * @var array<string, int[]>
+	 * @var array<string, array{posts: WP_Post[], found_posts: int, max_num_pages: int}>
 	 */
-	private array $map_selections = array();
-
-	/**
-	 * The posts a randomly ordered loop's list showed, by loop and page.
-	 *
-	 * @since TBD
-	 *
-	 * @var array<string, int[]>
-	 */
-	private array $list_selections = array();
+	private array $selections = array();
 
 	/**
 	 * Class constructor.
@@ -99,7 +93,8 @@ final class Map {
 	protected function setup_hooks(): void {
 		// After Event_Query's filter at 10, which sets the loop's own query vars.
 		add_filter( 'query_loop_block_query_vars', array( $this, 'share_random_selection' ), 20, 3 );
-		add_filter( 'the_posts', array( $this, 'record_list_selection' ), 10, 2 );
+		add_filter( 'posts_pre_query', array( $this, 'reuse_random_selection' ), 10, 2 );
+		add_filter( 'posts_results', array( $this, 'record_list_selection' ), 10, 2 );
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
 	}
 
@@ -265,11 +260,11 @@ final class Map {
 	}
 
 	/**
-	 * Gives a randomly ordered loop's list the posts its map picked, or marks the list to be read back.
+	 * Marks a randomly ordered loop's list, so it can share what the loop picked.
 	 *
 	 * Random order picks again on every query, so the map and the list would
-	 * show different posts. Whichever of the two runs first picks, and the
-	 * other follows. The loop's pagination queries are left as they are.
+	 * show different posts. Whichever query runs first picks, and the others
+	 * show the same rows. The loop's pagination queries are left as they are.
 	 *
 	 * @since TBD
 	 *
@@ -280,46 +275,51 @@ final class Map {
 	 * @return array<string, mixed> The query vars.
 	 */
 	public function share_random_selection( array $query, WP_Block $block, int $page = 1 ): array {
-		if ( ! self::is_random( $query ) || 'core/post-template' !== $block->name ) {
-			return $query;
+		if ( self::is_random( $query ) && 'core/post-template' === $block->name ) {
+			$query[ self::LIST_QUERY_VAR ] = self::selection_key( $block, $page );
 		}
-
-		$key = self::selection_key( $block, $page );
-
-		if ( ! isset( $this->map_selections[ $key ] ) ) {
-			$query[ self::LIST_QUERY_VAR ] = $key;
-
-			return $query;
-		}
-
-		// The page's posts are already picked, so the list shows them in the same order.
-		$query['post__in'] = $this->map_selections[ $key ] ? $this->map_selections[ $key ] : array( 0 );
-		$query['orderby']  = 'post__in';
-		$query['paged']    = 1;
-
-		unset( $query['offset'] );
 
 		return $query;
 	}
 
 	/**
-	 * Records the posts a randomly ordered loop's list showed, for a map rendered after it.
+	 * Gives a randomly ordered loop's list the rows the loop already picked.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post[]|int[]|mixed $posts The posts found.
-	 * @param WP_Query              $query The query.
+	 * @param WP_Post[]|int[]|null $posts The posts, or null to run the query.
+	 * @param WP_Query             $query The query.
 	 *
-	 * @return WP_Post[]|int[]|mixed The posts, unchanged.
+	 * @return WP_Post[]|int[]|null The picked rows, or the posts unchanged.
+	 */
+	public function reuse_random_selection( $posts, WP_Query $query ) {
+		$key = $query->get( self::LIST_QUERY_VAR );
+
+		if ( null !== $posts || ! is_string( $key ) || ! isset( $this->selections[ $key ] ) ) {
+			return $posts;
+		}
+
+		$query->found_posts   = $this->selections[ $key ]['found_posts'];
+		$query->max_num_pages = $this->selections[ $key ]['max_num_pages'];
+
+		return $this->selections[ $key ]['posts'];
+	}
+
+	/**
+	 * Records the rows a randomly ordered loop's list picked, for the loop's maps and other lists.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post[]|mixed $posts The posts found.
+	 * @param WP_Query        $query The query.
+	 *
+	 * @return WP_Post[]|mixed The posts, unchanged.
 	 */
 	public function record_list_selection( $posts, WP_Query $query ) {
 		$key = $query->get( self::LIST_QUERY_VAR );
 
 		if ( is_array( $posts ) && is_string( $key ) && '' !== $key ) {
-			$this->list_selections[ $key ] ??= array_map(
-				static fn( $post ): int => $post instanceof WP_Post ? $post->ID : (int) $post,
-				$posts
-			);
+			$this->selections[ $key ] ??= self::selection_of( $posts, $query );
 		}
 
 		return $posts;
@@ -343,18 +343,18 @@ final class Map {
 			$page = Query_Builder::get_requested_page( $block->context['queryId'] ?? null );
 			$key  = self::selection_key( $block, $page );
 
-			// A list already shown at random gives the map its posts, and a second map
-			// in the loop shows what the first one picked.
-			if ( isset( $this->list_selections[ $key ] ) ) {
-				return array_values( array_unique( $this->list_selections[ $key ] ) );
-			}
+			if ( isset( $this->selections[ $key ] ) ) {
+				// What a list or another map picked at random.
+				$posts = $this->selections[ $key ]['posts'];
+			} else {
+				$vars  = build_query_vars_from_query_block( $block, $page );
+				$query = new WP_Query( $vars );
+				$posts = $query->posts;
 
-			if ( isset( $this->map_selections[ $key ] ) ) {
-				return $this->map_selections[ $key ];
+				if ( self::is_random( $vars ) ) {
+					$this->selections[ $key ] = self::selection_of( $posts, $query );
+				}
 			}
-
-			$vars  = build_query_vars_from_query_block( $block, $page );
-			$posts = ( new WP_Query( $vars ) )->posts;
 		}
 
 		$ids = array();
@@ -365,13 +365,7 @@ final class Map {
 			}
 		}
 
-		$ids = array_values( $ids );
-
-		if ( isset( $key, $vars ) && self::is_random( $vars ) ) {
-			$this->map_selections[ $key ] = $ids;
-		}
-
-		return $ids;
+		return array_values( $ids );
 	}
 
 	/**
@@ -443,6 +437,8 @@ final class Map {
 			'gatherpress_event_query' => 'is_string',
 			'exclude'                 => 'is_array',
 			'parents'                 => 'is_array',
+			'categoryIds'             => 'is_array',
+			'tagIds'                  => 'is_array',
 			'taxQuery'                => 'is_array',
 		);
 
@@ -452,11 +448,64 @@ final class Map {
 			}
 		}
 
+		if ( isset( $query['taxQuery'] ) ) {
+			$query['taxQuery'] = self::sanitize_tax_query( $query['taxQuery'] );
+		}
+
+		// Core reads the offset only with a page size, which the loop didn't set.
+		if ( ! isset( $query['perPage'] ) ) {
+			unset( $query['offset'] );
+		}
+
 		// Each event's location may be brought up to date, so a page stays small.
 		$per_page         = (int) ( $query['perPage'] ?? get_option( 'posts_per_page' ) );
 		$query['perPage'] = min( self::MAX_PER_PAGE, max( 1, $per_page ) );
 
 		return $query;
+	}
+
+	/**
+	 * Keeps the taxonomies of a Query Loop's tax query to those with a list of terms.
+	 *
+	 * Handles both shapes core reads: terms by taxonomy, and the same under
+	 * `include` and `exclude`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $tax_query The tax query.
+	 *
+	 * @return array<string, mixed> The tax query, without term lists that aren't lists.
+	 */
+	private static function sanitize_tax_query( array $tax_query ): array {
+		foreach ( $tax_query as $key => $terms ) {
+			if ( ! is_array( $terms ) ) {
+				unset( $tax_query[ $key ] );
+			} elseif ( 'include' === $key || 'exclude' === $key ) {
+				$tax_query[ $key ] = array_filter( $terms, 'is_array' );
+			}
+		}
+
+		return $tax_query;
+	}
+
+	/**
+	 * A query's rows and page counts, to share with the rest of its loop.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed> $posts The rows.
+	 * @param WP_Query          $query The query.
+	 *
+	 * @return array{posts: WP_Post[], found_posts: int, max_num_pages: int}
+	 */
+	private static function selection_of( array $posts, WP_Query $query ): array {
+		$rows = array_filter( $posts, static fn( $post ): bool => $post instanceof WP_Post );
+
+		return array(
+			'posts'         => array_values( $rows ),
+			'found_posts'   => (int) $query->found_posts,
+			'max_num_pages' => (int) $query->max_num_pages,
+		);
 	}
 
 	/**

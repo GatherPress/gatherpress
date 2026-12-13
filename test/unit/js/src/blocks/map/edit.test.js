@@ -904,10 +904,17 @@ describe( 'map Edit inside a Query Loop', () => {
 	 *
 	 * @return {Function} The effect's cleanup.
 	 */
-	const runFetch = () =>
-		mockedUseEffect.mock.calls
-			.filter( ( [ , deps ] ) => deps?.[ 0 ] === loop.query )
-			.at( -1 )[ 0 ]();
+	const runFetch = () => {
+		let cleanup;
+
+		act( () => {
+			cleanup = mockedUseEffect.mock.calls
+				.filter( ( [ , deps ] ) => deps?.[ 0 ] === loop.query )
+				.at( -1 )[ 0 ]();
+		} );
+
+		return cleanup;
+	};
 
 	beforeEach( () => {
 		mockedUseEffect.mockClear();
@@ -1070,6 +1077,22 @@ describe( 'map Edit inside a Query Loop', () => {
 
 		expect( mountMap ).not.toHaveBeenCalled();
 		expect( container.textContent ).toContain( 'The events could not be loaded.' );
+	} );
+
+	it( 'goes back to waiting when the loop changes, rather than keep the old pins', async () => {
+		apiFetch.mockResolvedValueOnce( markers );
+
+		const { container } = renderInLoop();
+
+		runFetch();
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+
+		expect( container.textContent ).not.toContain( 'Map of the events in this Query Loop.' );
+
+		apiFetch.mockReturnValueOnce( new Promise( () => {} ) );
+		runFetch();
+
+		expect( container.textContent ).toContain( 'Map of the events in this Query Loop.' );
 	} );
 
 	it( 'drops a fetch the loop has moved on from', async () => {

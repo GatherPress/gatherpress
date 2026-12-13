@@ -15,6 +15,8 @@ import metadata from '@src/blocks/map/block.json';
 
 const mockReplaceBlocks = jest.fn();
 const mockMarkNotPersistent = jest.fn();
+let mockCanReplace = true;
+let mockDispatch = {};
 
 jest.mock( '@wordpress/blocks', () => ( {
 	createBlock: jest.fn( ( name, attributes ) => ( { name, attributes } ) ),
@@ -24,10 +26,13 @@ jest.mock( '@wordpress/blocks', () => ( {
 jest.mock( '@wordpress/block-editor', () => ( { store: 'core/block-editor' } ) );
 
 jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( {
-		replaceBlocks: mockReplaceBlocks,
-		__unstableMarkNextChangeAsNotPersistent: mockMarkNotPersistent,
-	} ),
+	useDispatch: () => mockDispatch,
+	useSelect: ( selector ) =>
+		selector( () => ( {
+			canInsertBlockType: ( name, root ) =>
+				mockCanReplace && 'gatherpress/map' === name && 'root' === root,
+			getBlockRootClientId: () => 'root',
+		} ) ),
 } ) );
 
 // Effects run as soon as the component renders.
@@ -78,16 +83,38 @@ describe( 'Map registration', () => {
 		expect( settings.save() ).toBeNull();
 
 		const props = { clientId: 'old', attributes: { zoom: 12 } };
+
+		mockDispatch = {
+			replaceBlocks: mockReplaceBlocks,
+			__unstableMarkNextChangeAsNotPersistent: mockMarkNotPersistent,
+		};
+
 		const element = settings.edit( props );
 
-		expect( mockMarkNotPersistent ).toHaveBeenCalled();
+		expect( mockMarkNotPersistent ).toHaveBeenCalledTimes( 1 );
 		expect( mockReplaceBlocks ).toHaveBeenCalledWith( 'old', {
 			name: 'gatherpress/map',
 			attributes: { zoom: 12 },
 		} );
-
-		// Where the editor keeps the old block, it still shows the map.
 		expect( element.type ).toBe( mockEdit );
 		expect( element.props ).toEqual( props );
+
+		// Without the undo marker, it still replaces.
+		mockDispatch = { replaceBlocks: mockReplaceBlocks };
+		settings.edit( props );
+
+		expect( mockReplaceBlocks ).toHaveBeenCalledTimes( 2 );
+
+		// Where the editor won't take the Map block, it keeps the old one and shows
+		// the map, and leaves the next edit its undo step.
+		mockCanReplace = false;
+		mockDispatch = {
+			replaceBlocks: mockReplaceBlocks,
+			__unstableMarkNextChangeAsNotPersistent: mockMarkNotPersistent,
+		};
+
+		expect( settings.edit( props ).type ).toBe( mockEdit );
+		expect( mockReplaceBlocks ).toHaveBeenCalledTimes( 2 );
+		expect( mockMarkNotPersistent ).toHaveBeenCalledTimes( 1 );
 	} );
 } );

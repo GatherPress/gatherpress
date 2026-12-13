@@ -1017,6 +1017,9 @@ const useQueryMarkers = ( clientId, enabled ) => {
 	const { query, queryId, namespace } = loop || {};
 
 	useEffect( () => {
+		// The last query's pins don't belong to this one.
+		setMarkers( null );
+
 		if ( ! query ) {
 			return;
 		}

@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Blocks;
 use DateTime;
 use GatherPress\Core\Blocks\Map;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -98,6 +99,7 @@ class Test_Map extends Base {
 	 * Events at one venue share a marker; events without a public location are left out.
 	 *
 	 * @covers ::get_markers
+	 * @covers ::prime_venues
 	 * @covers ::get_post_ids
 	 *
 	 * @return void
@@ -204,6 +206,7 @@ class Test_Map extends Base {
 	 * Without located events the block renders nothing.
 	 *
 	 * @covers ::get_markers
+	 * @covers ::prime_venues
 	 *
 	 * @return void
 	 */
@@ -226,6 +229,7 @@ class Test_Map extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_markers
+	 * @covers ::prime_venues
 	 *
 	 * @return void
 	 */
@@ -629,6 +633,7 @@ class Test_Map extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::sanitize_query
+	 * @covers ::sanitize_tax_query
 	 * @covers ::rest_markers
 	 *
 	 * @return void
@@ -645,6 +650,8 @@ class Test_Map extends Base {
 					'orderBy'                 => array( 'title' ),
 					'exclude'                 => '12',
 					'gatherpress_event_query' => array( 'upcoming' ),
+					'categoryIds'             => '5',
+					'taxQuery'                => array( 'category' => 'bad' ),
 				),
 			)
 		);
@@ -661,6 +668,51 @@ class Test_Map extends Base {
 		$this->assertSame( array( 'perPage' => Map::MAX_PER_PAGE ), $sanitize( array( 'perPage' => 5000 ) ) );
 		$this->assertSame( array( 'perPage' => 1 ), $sanitize( array( 'perPage' => -3 ) ) );
 
+		$this->assertSame(
+			array(
+				'search'   => 'hall',
+				'sticky'   => 'exclude',
+				'parents'  => array( 4 ),
+				'taxQuery' => array(
+					'category' => array( 5 ),
+					'include'  => array( 'post_tag' => array( 6 ) ),
+				),
+				'perPage'  => 10,
+			),
+			$sanitize(
+				array(
+					'search'   => 'hall',
+					'sticky'   => 'exclude',
+					'parents'  => array( 4 ),
+					'taxQuery' => array(
+						'category' => array( 5 ),
+						'post_tag' => 'bad',
+						'include'  => array(
+							'post_tag' => array( 6 ),
+							'category' => 'bad',
+						),
+						'exclude'  => 'bad',
+					),
+					'perPage'  => 10,
+				)
+			)
+		);
+		$this->assertSame(
+			array( 'perPage' => (int) get_option( 'posts_per_page' ) ),
+			$sanitize(
+				array(
+					'search'      => array( 'hall' ),
+					'sticky'      => true,
+					'parents'     => 4,
+					'categoryIds' => '5',
+					'tagIds'      => 6,
+					'taxQuery'    => 'bad',
+					'offset'      => 3,
+				)
+			),
+			'Values of the wrong type go, and an offset without a page size too.'
+		);
+
 		// Without a page size, the site's own is used, within the cap.
 		update_option( 'posts_per_page', 500 );
 
@@ -676,6 +728,193 @@ class Test_Map extends Base {
 					'exclude'  => array( 3 ),
 				)
 			)
+		);
+	}
+
+	/**
+	 * The hooks are set up.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Map::get_instance();
+		$hooks    = array(
+			array(
+				'type'     => 'filter',
+				'name'     => 'query_loop_block_query_vars',
+				'priority' => 20,
+				'callback' => array( $instance, 'share_random_selection' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'posts_pre_query',
+				'priority' => 10,
+				'callback' => array( $instance, 'reuse_random_selection' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'posts_results',
+				'priority' => 10,
+				'callback' => array( $instance, 'record_list_selection' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'rest_api_init',
+				'priority' => 10,
+				'callback' => array( $instance, 'register_endpoints' ),
+			),
+		);
+
+		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * A random loop listing each date of repeating events shows the map's exact rows, dates included.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::share_random_selection
+	 * @covers ::reuse_random_selection
+	 * @covers ::record_list_selection
+	 * @covers ::selection_of
+	 * @covers ::get_post_ids
+	 *
+	 * @return void
+	 */
+	public function test_random_loop_of_dates_shares_its_rows(): void {
+		$venue = $this->make_venue();
+
+		foreach ( array( 'MO', 'TH' ) as $day ) {
+			$event_id = $this->factory->post->create(
+				array(
+					'post_type'   => Event::POST_TYPE,
+					'post_title'  => 'Event ' . $day,
+					'post_status' => 'draft',
+				)
+			);
+
+			( new Event( $event_id ) )->rules()->replace(
+				array(
+					array(
+						'starts_on' => gmdate( 'Y-m-d', strtotime( '+7 days' ) ),
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=' . $day,
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+					),
+				)
+			);
+			wp_update_post(
+				array(
+					'ID'          => $event_id,
+					'post_status' => 'publish',
+				)
+			);
+			wp_set_object_terms( $event_id, $venue, Venue::TAXONOMY );
+		}
+
+		// Built, so the loop can list each date.
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		Occurrence_Index::get_instance()->maybe_install();
+
+		$this->assertTrue( Occurrence_Index::get_instance()->is_ready() );
+
+		$rows   = array();
+		$record = static function ( $posts, $query ) use ( &$rows ) {
+			if ( Event::POST_TYPE === $query->get( 'post_type' ) && $posts ) {
+				$rows[] = array(
+					'list' => '' !== (string) $query->get( Map::LIST_QUERY_VAR ),
+					'rows' => array_map(
+						static fn( $post ): string => $post->ID . '@'
+							. ( $post->gatherpress_occurrence_datetime_start_gmt ?? '' ),
+						$posts
+					),
+				);
+			}
+
+			return $posts;
+		};
+
+		add_filter( 'posts_results', $record, 20, 2 );
+
+		$html = do_blocks(
+			'<!-- wp:query {"queryId":31,"namespace":"gatherpress-event-query","query":{"postType":"gatherpress_event",'
+			. '"perPage":4,"inherit":false,"orderBy":"rand","gatherpress_event_query":"upcoming",'
+			. '"gatherpress_occurrences":1}} --><div class="wp-block-query">'
+			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+			. '</div><!-- /wp:query -->'
+		);
+
+		remove_filter( 'posts_results', $record, 20 );
+
+		$map  = array_values( wp_list_filter( $rows, array( 'list' => false ) ) )[0]['rows'];
+		$list = array_values( wp_list_filter( $rows, array( 'list' => true ) ) )[0]['rows'];
+
+		$this->assertCount( 4, $map, 'A page of dates.' );
+		$this->assertStringNotContainsString( '@,', implode( ',', $map ) . ',', 'Each row has its date.' );
+		$this->assertSame( $map, $list, 'The list shows the dates the map picked.' );
+		$this->assertCount( 2, array_unique( array_map( 'intval', $map ) ), 'Both events, one with several dates.' );
+		$this->assertStringContainsString( 'Event MO', $html );
+	}
+
+	/**
+	 * The same random loop shown twice, list first, shows the same rows each time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::reuse_random_selection
+	 * @covers ::record_list_selection
+	 *
+	 * @return void
+	 */
+	public function test_random_loop_shown_twice_shows_the_same_posts(): void {
+		$venue = $this->make_venue();
+
+		for ( $i = 1; 20 >= $i; $i++ ) {
+			$this->make_event( 'Event ' . $i, $venue );
+		}
+
+		$loop = '<!-- wp:query {"queryId":41,"query":{"postType":"gatherpress_event","perPage":2,'
+			. '"inherit":false,"orderBy":"rand"}} --><div class="wp-block-query">'
+			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '</div><!-- /wp:query -->';
+		$read = $this->read_loop( do_blocks( $loop . $loop ) );
+
+		$this->assertCount( 4, $read['listed'] );
+		$this->assertSame( array_slice( $read['listed'], 0, 2 ), array_slice( $read['listed'], 2 ) );
+		$this->assertSame( $read['mapped'][0], $read['mapped'][1] );
+		$this->assertEqualsCanonicalizing( array_slice( $read['listed'], 0, 2 ), $read['mapped'][0] );
+	}
+
+	/**
+	 * The selection filters pass along what they don't handle.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::reuse_random_selection
+	 * @covers ::record_list_selection
+	 *
+	 * @return void
+	 */
+	public function test_selection_filters_pass_other_values_through(): void {
+		$instance = Map::get_instance();
+		$query    = new \WP_Query();
+
+		$query->set( Map::LIST_QUERY_VAR, 'unknown:key:1' );
+
+		$this->assertNull( $instance->record_list_selection( null, $query ) );
+		$this->assertNull( $instance->reuse_random_selection( null, $query ), 'Nothing picked for this key yet.' );
+		$this->assertSame(
+			array( 7 ),
+			$instance->reuse_random_selection( array( 7 ), $query ),
+			'Another filter already answered.'
 		);
 	}
 }
