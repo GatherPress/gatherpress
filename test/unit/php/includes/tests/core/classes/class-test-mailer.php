@@ -884,6 +884,8 @@ class Test_Mailer extends Base {
 	/**
 	 * Check that queuing a registered type fires gatherpress_email_queued.
 	 *
+	 * @since TBD
+	 *
 	 * @covers ::queue
 	 *
 	 * @return void
@@ -909,6 +911,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Check that a job fires one action per batch, and one more after the last batch.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::process_job
 	 *
@@ -969,6 +973,8 @@ class Test_Mailer extends Base {
 	/**
 	 * Check that the batch action counts only the emails sent after the consent check.
 	 *
+	 * @since TBD
+	 *
 	 * @covers ::process_job
 	 *
 	 * @return void
@@ -997,6 +1003,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Check that a job for an unknown type fires none of the email actions.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::process_job
 	 *
