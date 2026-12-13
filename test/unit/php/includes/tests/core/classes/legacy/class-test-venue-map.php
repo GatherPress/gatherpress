@@ -130,8 +130,19 @@ class Test_Venue_Map extends Base {
 			. '<!-- /wp:query -->'
 		);
 
-		foreach ( array( 'wp-block-gatherpress-venue-map', 'wp-block-gatherpress-map', 'gatherpress-map', 'gatherpress-venue-map', 'gatherpress-map--interactive', 'gatherpress-venue-map--interactive' ) as $class_name ) {
-			$this->assertMatchesRegularExpression( '/class="[^"]*\b' . preg_quote( $class_name, '/' ) . '(?=[\s"])/', $html, $class_name );
+		$class_names = array(
+			'wp-block-gatherpress-venue-map',
+			'wp-block-gatherpress-map',
+			'gatherpress-map',
+			'gatherpress-venue-map',
+			'gatherpress-map--interactive',
+			'gatherpress-venue-map--interactive',
+		);
+
+		foreach ( $class_names as $class_name ) {
+			$pattern = '/class="[^"]*\b' . preg_quote( $class_name, '/' ) . '(?=[\s"])/';
+
+			$this->assertMatchesRegularExpression( $pattern, $html, $class_name );
 		}
 	}
 
@@ -151,8 +162,10 @@ class Test_Venue_Map extends Base {
 		);
 
 		$this->assertSame(
-			'<div class="wp-block-gatherpress-map gatherpress-map gatherpress-map--static alignwide wp-block-gatherpress-venue-map gatherpress-venue-map gatherpress-venue-map--static">'
-			. '<img class="gatherpress-map__image gatherpress-venue-map__image" /><small class="gatherpress-mapping"></small></div>',
+			'<div class="wp-block-gatherpress-map gatherpress-map gatherpress-map--static alignwide'
+			. ' wp-block-gatherpress-venue-map gatherpress-venue-map gatherpress-venue-map--static">'
+			. '<img class="gatherpress-map__image gatherpress-venue-map__image" />'
+			. '<small class="gatherpress-mapping"></small></div>',
 			$html
 		);
 		$this->assertSame( '', Venue_Map::get_instance()->add_old_classes( '' ) );

@@ -614,7 +614,8 @@ class Test_Map extends Base {
 			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --></div><!-- /wp:query -->'
 			. '<!-- wp:query {"queryId":0,"query":{"postType":"post","perPage":3,"inherit":false,'
 			. '"orderBy":"rand"}} -->'
-			. '<div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --></div><!-- /wp:query -->'
+			. '<div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+			. '</div><!-- /wp:query -->'
 		);
 
 		preg_match_all( '/<h2[^>]*>(Post \d+)<\/h2>/', $html, $posts );

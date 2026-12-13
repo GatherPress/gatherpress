@@ -124,7 +124,6 @@ final class Venue_Map {
 
 		while ( $tags->next_tag() ) {
 			$classes = $tags->get_attribute( 'class' );
-
 			$classes = is_string( $classes ) ? preg_split( '/\s+/', trim( $classes ) ) : false;
 
 			foreach ( $classes ? $classes : array() as $class_name ) {
@@ -133,8 +132,11 @@ final class Venue_Map {
 				}
 
 				foreach ( self::CLASS_PREFIXES as $new => $old ) {
-					if ( $class_name === $new || str_starts_with( $class_name, $new . '_' ) || str_starts_with( $class_name, $new . '-' ) ) {
-						$tags->add_class( $old . substr( $class_name, strlen( $new ) ) );
+					$suffix = substr( $class_name, strlen( $new ) );
+
+					// The class itself, or one of its elements (__) or modifiers (--).
+					if ( str_starts_with( $class_name, $new ) && in_array( substr( $suffix, 0, 1 ), array( '', '_', '-' ), true ) ) {
+						$tags->add_class( $old . $suffix );
 						break;
 					}
 				}
