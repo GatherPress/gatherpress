@@ -311,7 +311,7 @@ class Test_Settings extends Base {
 			'mapTileUrl',
 			'mapTileAttribution',
 			'datetimeSeparator',
-			'venuesMapsSettingsUrl',
+			'mapsSettingsUrl',
 		);
 
 		foreach ( $expected_config_keys as $key ) {
@@ -3294,14 +3294,14 @@ class Test_Settings extends Base {
 		update_option(
 			Settings::OPTION_NAME,
 			array(
-				'map_platform'          => 'google',
-				'venue_map_render_mode' => 'interactive',
+				'map_platform'    => 'google',
+				'map_render_mode' => 'interactive',
 			)
 		);
 
 		$matching_conditions = array(
-			'map_platform'          => 'google',
-			'venue_map_render_mode' => 'interactive',
+			'map_platform'    => 'google',
+			'map_render_mode' => 'interactive',
 		);
 		$this->assertTrue(
 			Utility::invoke_hidden_method(
@@ -3313,8 +3313,8 @@ class Test_Settings extends Base {
 
 		// Flip one key out of band — overall result must drop to false.
 		$mixed_conditions = array(
-			'map_platform'          => 'google',
-			'venue_map_render_mode' => 'static',
+			'map_platform'    => 'google',
+			'map_render_mode' => 'static',
 		);
 		$this->assertFalse(
 			Utility::invoke_hidden_method(

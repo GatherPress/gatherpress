@@ -116,7 +116,7 @@ final class OSM extends Base {
 	}
 
 	/**
-	 * Human-readable label shown in the Settings → Venues → Maps platform
+	 * Human-readable label shown in the Settings → Maps platform
 	 * dropdown.
 	 *
 	 * @since 0.34.0

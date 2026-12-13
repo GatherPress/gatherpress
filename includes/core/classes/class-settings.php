@@ -168,6 +168,7 @@ class Settings {
 	protected function instantiate_classes(): void {
 		Settings\Credits::get_instance();
 		Settings\Events::get_instance();
+		Settings\Maps::get_instance();
 		Settings\Network::get_instance();
 		Settings\Roles::get_instance();
 		Settings\Rsvp::get_instance();
@@ -234,22 +235,22 @@ class Settings {
 		$settings['gatherpress']['config'] = array_merge(
 			$settings['gatherpress']['config'] ?? array(),
 			array(
-				'nonTimeFormatChars'    => Utility::non_time_format_chars(),
-				'timeFormatChars'       => Utility::time_format_chars(),
-				'dateFormatChoices'     => Utility::date_format_choices(),
-				'timeFormatChoices'     => Utility::time_format_choices(),
-				'timezoneChoices'       => Utility::timezone_choices(),
-				'siteTimezone'          => Utility::get_system_timezone(),
-				'pluginUrl'             => GATHERPRESS_CORE_URL,
-				'homeUrl'               => get_home_url(),
-				'mapTileUrl'            => self::get_map_tile_url(),
-				'mapTileAttribution'    => self::get_map_tile_attribution(),
-				'datetimeSeparator'     => Event::get_datetime_separator(),
-				'venuesMapsSettingsUrl' => admin_url(
+				'nonTimeFormatChars' => Utility::non_time_format_chars(),
+				'timeFormatChars'    => Utility::time_format_chars(),
+				'dateFormatChoices'  => Utility::date_format_choices(),
+				'timeFormatChoices'  => Utility::time_format_choices(),
+				'timezoneChoices'    => Utility::timezone_choices(),
+				'siteTimezone'       => Utility::get_system_timezone(),
+				'pluginUrl'          => GATHERPRESS_CORE_URL,
+				'homeUrl'            => get_home_url(),
+				'mapTileUrl'         => self::get_map_tile_url(),
+				'mapTileAttribution' => self::get_map_tile_attribution(),
+				'datetimeSeparator'  => Event::get_datetime_separator(),
+				'mapsSettingsUrl'    => admin_url(
 					sprintf(
 						'edit.php?post_type=%s&page=%s',
 						Event::POST_TYPE,
-						sprintf( 'gatherpress_event_page_%s', Utility::prefix_key( 'venues_settings' ) )
+						sprintf( 'gatherpress_event_page_%s', Utility::prefix_key( 'maps_settings' ) )
 					)
 				),
 			)

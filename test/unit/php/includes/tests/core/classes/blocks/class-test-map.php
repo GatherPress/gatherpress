@@ -1324,11 +1324,11 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_render_mode', 'static' );
-		$settings->set( 'venue_map_zoom', 12 );
-		$settings->set( 'venue_map_height', 450 );
-		$settings->set( 'venue_map_scale', 'contain' );
-		$settings->set( 'venue_map_type', 'satellite' );
+		$settings->set( 'map_render_mode', 'static' );
+		$settings->set( 'map_zoom', 12 );
+		$settings->set( 'map_height', 450 );
+		$settings->set( 'map_scale', 'contain' );
+		$settings->set( 'map_type', 'satellite' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',
@@ -1380,7 +1380,7 @@ class Test_Map extends Base {
 	public function test_apply_block_attribute_defaults_uses_a_valid_aspect_ratio(): void {
 		$instance = Map::get_instance();
 
-		Settings::get_instance()->set( 'venue_map_aspect_ratio', '16/9' );
+		Settings::get_instance()->set( 'map_aspect_ratio', '16/9' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',
@@ -1412,7 +1412,7 @@ class Test_Map extends Base {
 	public function test_apply_block_attribute_defaults_rejects_an_invalid_aspect_ratio(): void {
 		$instance = Map::get_instance();
 
-		Settings::get_instance()->set( 'venue_map_aspect_ratio', 'not-a-ratio' );
+		Settings::get_instance()->set( 'map_aspect_ratio', 'not-a-ratio' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',
@@ -1446,7 +1446,7 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_scale', 'none' );
+		$settings->set( 'map_scale', 'none' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',
@@ -1501,10 +1501,10 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_render_mode', '' );
-		$settings->set( 'venue_map_zoom', 0 );
-		$settings->set( 'venue_map_height', '' );
-		$settings->set( 'venue_map_type', '' );
+		$settings->set( 'map_render_mode', '' );
+		$settings->set( 'map_zoom', 0 );
+		$settings->set( 'map_height', '' );
+		$settings->set( 'map_type', '' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',
@@ -1552,9 +1552,9 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_render_mode', '0' );
-		$settings->set( 'venue_map_zoom', Options::ZOOM_MAX + 1 );
-		$settings->set( 'venue_map_type', 'none' );
+		$settings->set( 'map_render_mode', '0' );
+		$settings->set( 'map_zoom', Options::ZOOM_MAX + 1 );
+		$settings->set( 'map_type', 'none' );
 
 		$metadata = array(
 			'name'       => 'gatherpress/map',

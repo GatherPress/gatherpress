@@ -82,7 +82,7 @@ const SCALE_LABELS = {
 };
 
 /**
- * Normalize a Settings → Venues default dimension into a usable value.
+ * Normalize a Settings → Maps default dimension into a usable value.
  *
  * The settings store pixel integers ('' or 0 meaning "not set"). Returns
  * the positive pixel count, or undefined so the caller's fallback chain
@@ -210,7 +210,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// Venues; unset there too means the aspect ratio shapes the block.
 	const heightValue =
 		getDimensionValue( attributes, 'height' ) ??
-		toSiteDefaultDimension( getFromSettings( 'venueMapHeight' ) );
+		toSiteDefaultDimension( getFromSettings( 'mapHeight' ) );
 	const heightPx = parsePxDimension( heightValue );
 	const blockProps = useBlockProps();
 
@@ -340,7 +340,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// and the "has value" check on the Scale ToolsPanelItem mirror what
 	// apply_block_attribute_defaults() stamps on the block. Fall back to
 	// SCALE_DEFAULT if Settings carries anything outside the allow-list.
-	const rawSiteScale = getFromSettings( 'venueMapScale' );
+	const rawSiteScale = getFromSettings( 'mapScale' );
 	const siteScaleDefault = SCALE_OPTIONS.includes( rawSiteScale )
 		? rawSiteScale
 		: SCALE_DEFAULT;
