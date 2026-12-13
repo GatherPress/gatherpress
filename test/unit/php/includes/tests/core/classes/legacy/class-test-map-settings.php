@@ -23,6 +23,19 @@ use GatherPress\Tests\Base;
 class Test_Map_Settings extends Base {
 
 	/**
+	 * Clears the network config cache, a static that WordPress doesn't reset between tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Network::flush_config_cache();
+
+		parent::tear_down();
+	}
+
+	/**
 	 * The hooks are set up.
 	 *
 	 * @since TBD
@@ -203,7 +216,7 @@ class Test_Map_Settings extends Base {
 	}
 
 	/**
-	 * Settings under their old keys are renamed, and a value under the new key wins.
+	 * Settings under their old keys are renamed, and a new key that's present wins, even empty.
 	 *
 	 * @since TBD
 	 *
@@ -216,7 +229,7 @@ class Test_Map_Settings extends Base {
 			array(
 				'map_platform' => 'osm',
 				'map_scale'    => 'fill',
-				'map_height'   => 480,
+				'map_height'   => '',
 				'map_zoom'     => 12,
 			),
 			Map_Settings::rename_old_keys(
@@ -243,23 +256,69 @@ class Test_Map_Settings extends Base {
 	 */
 	public function test_import_renames_old_keys(): void {
 		$settings = Settings::get_instance();
-		$data     = array( 'settings' => array( 'venue_map_zoom' => 12 ) );
+		$data     = array(
+			'settings' => array(
+				'venue_map_zoom'   => 12,
+				'venue_map_height' => 480,
+				'map_height'       => '',
+			),
+		);
 
 		$this->assertSame( array(), $settings->validate_import( $data )['unknown'] );
 
 		$result = $settings->import_settings( $data );
 
-		$this->assertSame( array( 'map_zoom' ), $result['imported'] );
+		$this->assertEqualsCanonicalizing( array( 'map_zoom', 'map_height' ), $result['imported'] );
 		$this->assertSame( array(), $result['skipped'] );
 		$this->assertSame( 12, $settings->get( 'map_zoom' ) );
+		$this->assertSame( '', $settings->get( 'map_height' ), 'Failed to assert an explicit Auto height wins.' );
 
 		delete_option( Settings::OPTION_NAME );
+	}
+
+	/**
+	 * An export from a site that hasn't saved since the rename names the settings only by their new keys.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rename_old_keys
+	 *
+	 * @return void
+	 */
+	public function test_export_uses_new_keys(): void {
+		$this->store_old_settings( array( 'venue_map_zoom' => 15 ) );
+
+		$this->assertSame( array( 'map_zoom' => 15 ), Settings::get_instance()->export_settings()['settings'] );
+	}
+
+	/**
+	 * On multisite, saving the network's settings drops the old keys.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 *
+	 * @covers ::drop_old_keys
+	 *
+	 * @return void
+	 */
+	public function test_network_save_drops_old_keys(): void {
+		$this->store_old_settings( array( 'venue_map_zoom' => 12 ), 'network' );
+
+		update_site_option( Settings::OPTION_NAME, get_site_option( Settings::OPTION_NAME ) );
+
+		$saved = get_site_option( Settings::OPTION_NAME );
+
+		$this->assertSame( 12, $saved['map_zoom'] );
+		$this->assertArrayNotHasKey( 'venue_map_zoom', $saved );
 	}
 
 	/**
 	 * On multisite, a network value inherited under its old key is read under its new key.
 	 *
 	 * @since TBD
+	 *
+	 * @group multisite
 	 *
 	 * @covers ::read_old_keys
 	 * @covers ::inherit_new_keys
@@ -283,11 +342,6 @@ class Test_Map_Settings extends Base {
 		Network::flush_config_cache();
 
 		$this->assertSame( 12, Settings::get_instance()->get( 'map_zoom' ) );
-
-		delete_site_option( Settings::OPTION_NAME );
-		delete_site_option( Network::OPTION_NAME );
-		delete_option( Settings::OPTION_NAME );
-		Network::flush_config_cache();
 	}
 
 	/**
@@ -301,10 +355,11 @@ class Test_Map_Settings extends Base {
 	 * @return void
 	 */
 	private function store_old_settings( array $settings, string $scope = 'blog' ): void {
-		$instance = Map_Settings::get_instance();
-		$hook     = 'network' === $scope ? 'pre_update_site_option_' : 'pre_update_option_';
+		$instance   = Map_Settings::get_instance();
+		$hook       = ( 'network' === $scope ? 'pre_update_site_option_' : 'pre_update_option_' ) . Settings::OPTION_NAME;
+		$registered = false !== has_filter( $hook, array( $instance, 'drop_old_keys' ) );
 
-		remove_filter( $hook . Settings::OPTION_NAME, array( $instance, 'drop_old_keys' ) );
+		remove_filter( $hook, array( $instance, 'drop_old_keys' ) );
 
 		if ( 'network' === $scope ) {
 			update_site_option( Settings::OPTION_NAME, $settings );
@@ -312,6 +367,8 @@ class Test_Map_Settings extends Base {
 			update_option( Settings::OPTION_NAME, $settings );
 		}
 
-		add_filter( $hook . Settings::OPTION_NAME, array( $instance, 'drop_old_keys' ) );
+		if ( $registered ) {
+			add_filter( $hook, array( $instance, 'drop_old_keys' ) );
+		}
 	}
 }

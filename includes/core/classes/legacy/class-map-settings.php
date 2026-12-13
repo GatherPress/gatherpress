@@ -77,7 +77,8 @@ final class Map_Settings {
 	/**
 	 * Renames the old keys in a set of settings, as in an imported export.
 	 *
-	 * A value under the new key wins, and the old keys are dropped.
+	 * A new key that's present wins, even empty, as an empty height means
+	 * Auto. The old keys are dropped.
 	 *
 	 * @since TBD
 	 *
@@ -91,7 +92,7 @@ final class Map_Settings {
 				continue;
 			}
 
-			if ( ! isset( $settings[ $new ] ) || '' === $settings[ $new ] ) {
+			if ( ! array_key_exists( $new, $settings ) ) {
 				$settings[ $new ] = $settings[ $old ];
 			}
 

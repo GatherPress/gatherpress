@@ -211,6 +211,7 @@ class Settings {
 	 * - getFromConfig( key ) for infrastructure values.
 	 *
 	 * @since 0.34.0
+	 * @since TBD The Maps settings URL is `mapsSettingsUrl` and names the Maps page.
 	 *
 	 * @param array<string, mixed> $settings The block editor settings array.
 	 *
@@ -1414,6 +1415,7 @@ class Settings {
 	 * along with version metadata.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Exports map settings saved under their old names under the new ones.
 	 *
 	 * @param string $scope Storage scope: 'blog' (default) or 'network'.
 	 *                      'network' reads the network-wide site option,
@@ -1426,7 +1428,8 @@ class Settings {
 			'exported_at' => current_time( 'c' ),
 			'scope'       => $scope,
 			'settings'    => array_diff_key(
-				$this->read_stored_options( $scope ),
+				// Remove in 0.39.0, keeping the read.
+				Map_Settings::rename_old_keys( $this->read_stored_options( $scope ) ),
 				array_flip( $this->get_non_exportable_keys() )
 			),
 		);
@@ -1493,6 +1496,7 @@ class Settings {
 	 * would change if the import were applied.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Map settings under their old names count under the new ones.
 	 *
 	 * @param array<string, mixed> $data  The parsed import data.
 	 * @param string               $scope Storage scope: 'blog' (default) or 'network'.
@@ -1566,6 +1570,7 @@ class Settings {
 	 * merge (preserves existing) and replace (overwrites all) modes.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Imports map settings under their old names under the new ones.
 	 *
 	 * @param array<string, mixed> $data  The parsed import data.
 	 * @param string               $mode  Import mode: 'merge' or 'replace'.

@@ -67,8 +67,9 @@ final class Venues extends Base {
 	 * Get the priority for displaying the venues settings page.
 	 *
 	 * Priority 1 places Venues immediately after Events (PHP_INT_MIN) and
-	 * before Rsvp (priority 2), so the tabs flow content → venue →
-	 * RSVP rather than relying on class-setup.php registration order.
+	 * before Maps (priority 2) and RSVP (priority 3), so the tabs flow
+	 * content → venue → maps → RSVP rather than relying on class-setup.php
+	 * registration order.
 	 *
 	 * @since 0.34.0
 	 *
@@ -82,6 +83,7 @@ final class Venues extends Base {
 	 * Get sections and options for the Venues settings page.
 	 *
 	 * @since 0.34.0
+	 * @since TBD The map settings moved to the Maps page.
 	 *
 	 * @return array<string, SettingsSection> An array of sections and options for the Venues settings page.
 	 */
