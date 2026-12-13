@@ -14,10 +14,14 @@ import { useEffect } from '@wordpress/element';
 /**
  * Internal dependencies
  */
+import Edit from './edit';
 import metadata from './block.json';
 
 /**
  * Edit component of the old Venue Map block: turns it into the Map block.
+ *
+ * Where the editor doesn't allow that, as in a preview or a locked template,
+ * the block stays as it is and shows the map as the Map block does.
  *
  * @since TBD
  *
@@ -25,9 +29,10 @@ import metadata from './block.json';
  * @param {string} props.clientId   The block's client ID.
  * @param {Object} props.attributes The block's attributes.
  *
- * @return {null} Nothing, as the block is replaced right away.
+ * @return {JSX.Element} The map.
  */
-export const LegacyEdit = ( { clientId, attributes } ) => {
+export const LegacyEdit = ( props ) => {
+	const { clientId, attributes } = props;
 	const { replaceBlocks, __unstableMarkNextChangeAsNotPersistent } =
 		useDispatch( blockEditorStore );
 
@@ -37,14 +42,12 @@ export const LegacyEdit = ( { clientId, attributes } ) => {
 		replaceBlocks( clientId, createBlock( metadata.name, attributes ) );
 	}, [] ); // eslint-disable-line react-hooks/exhaustive-deps
 
-	return null;
+	return <Edit { ...props } />;
 };
 
+// The rest of the block, including attributes with the site's map defaults and
+// the hidden inserter entry, comes from its server registration.
 registerBlockType( 'gatherpress/venue-map', {
-	title: metadata.title,
-	category: metadata.category,
-	attributes: metadata.attributes,
-	supports: { ...metadata.supports, inserter: false },
 	edit: LegacyEdit,
 	save: () => null,
 } );

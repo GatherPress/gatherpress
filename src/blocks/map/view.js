@@ -9,7 +9,7 @@ import { store, getContext, getElement } from '@wordpress/interactivity';
 import { mountMap } from './mount';
 
 /**
- * Venue-map frontend mount, Interactivity API edition.
+ * Map frontend mount, Interactivity API edition.
  *
  * Interactive wrappers carry `data-wp-init="callbacks.init"`, whose callback
  * runs whenever the element enters the DOM — on the initial page load *and*

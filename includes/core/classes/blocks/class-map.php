@@ -307,15 +307,15 @@ final class Map {
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post[]|int[] $posts The posts found.
-	 * @param WP_Query        $query The query.
+	 * @param WP_Post[]|int[]|mixed $posts The posts found.
+	 * @param WP_Query              $query The query.
 	 *
-	 * @return WP_Post[]|int[] The posts, unchanged.
+	 * @return WP_Post[]|int[]|mixed The posts, unchanged.
 	 */
-	public function record_list_selection( array $posts, WP_Query $query ): array {
+	public function record_list_selection( $posts, WP_Query $query ) {
 		$key = $query->get( self::LIST_QUERY_VAR );
 
-		if ( is_string( $key ) && '' !== $key ) {
+		if ( is_array( $posts ) && is_string( $key ) && '' !== $key ) {
 			$this->list_selections[ $key ] ??= array_map(
 				static fn( $post ): int => $post instanceof WP_Post ? $post->ID : (int) $post,
 				$posts
@@ -431,19 +431,30 @@ final class Map {
 	 *
 	 * @param array<string, mixed> $query The Query Loop's query attribute.
 	 *
-	 * @return array<string, mixed> The query, with bad values dropped and the page size capped.
+	 * @return array<string, mixed> The query, with values of the wrong type dropped and the page size capped.
 	 */
 	private static function sanitize_query( array $query ): array {
-		foreach ( array( 'order', 'orderBy', 'postType' ) as $key ) {
-			if ( isset( $query[ $key ] ) && ! is_string( $query[ $key ] ) ) {
+		$types = array(
+			'order'                   => 'is_string',
+			'orderBy'                 => 'is_string',
+			'postType'                => 'is_string',
+			'search'                  => 'is_string',
+			'sticky'                  => 'is_string',
+			'gatherpress_event_query' => 'is_string',
+			'exclude'                 => 'is_array',
+			'parents'                 => 'is_array',
+			'taxQuery'                => 'is_array',
+		);
+
+		foreach ( $types as $key => $is_type ) {
+			if ( isset( $query[ $key ] ) && ! $is_type( $query[ $key ] ) ) {
 				unset( $query[ $key ] );
 			}
 		}
 
 		// Each event's location may be brought up to date, so a page stays small.
-		if ( isset( $query['perPage'] ) ) {
-			$query['perPage'] = min( self::MAX_PER_PAGE, max( 1, (int) $query['perPage'] ) );
-		}
+		$per_page         = (int) ( $query['perPage'] ?? get_option( 'posts_per_page' ) );
+		$query['perPage'] = min( self::MAX_PER_PAGE, max( 1, $per_page ) );
 
 		return $query;
 	}

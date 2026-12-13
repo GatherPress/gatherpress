@@ -29,6 +29,7 @@ namespace GatherPress\Core\Venue\Map;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Map as Map_Block;
+use GatherPress\Core\Legacy\Venue_Map as Legacy_Venue_Map;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -77,6 +78,15 @@ final class Prewarm {
 	 * @var string
 	 */
 	const BLOCK_NAME = Map_Block::BLOCK_NAME;
+
+	/**
+	 * The block names to warm: the Map block's, and until 0.39.0 its old one,
+	 * which content keeps until it's migrated.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	const BLOCK_NAMES = array( self::BLOCK_NAME, Legacy_Venue_Map::BLOCK_NAME );
 
 	/**
 	 * Batch size for paginated post scans — small enough that a single
@@ -551,7 +561,12 @@ final class Prewarm {
 	 * @return array<int, array{zoom:int,width:int,height:int,aspect_ratio:string}>
 	 */
 	protected function collect_combos_from_content( string $content ): array {
-		if ( '' === $content || ! str_contains( $content, self::BLOCK_NAME ) ) {
+		$has_map = array_filter(
+			self::BLOCK_NAMES,
+			static fn( string $name ): bool => str_contains( $content, $name )
+		);
+
+		if ( ! $has_map ) {
 			return array();
 		}
 
@@ -574,7 +589,10 @@ final class Prewarm {
 
 		foreach ( $blocks as $block ) {
 			// A map of Query Loop events has no static image to warm.
-			if ( ( $block['blockName'] ?? null ) === self::BLOCK_NAME && empty( $block['attrs']['showQueryEvents'] ) ) {
+			$is_venue_map = in_array( $block['blockName'] ?? null, self::BLOCK_NAMES, true )
+				&& empty( $block['attrs']['showQueryEvents'] );
+
+			if ( $is_venue_map ) {
 				$combos[] = $this->extract_block_combo( (array) ( $block['attrs'] ?? array() ) );
 			}
 

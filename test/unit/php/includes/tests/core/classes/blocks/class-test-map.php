@@ -640,9 +640,11 @@ class Test_Map extends Base {
 			'editor',
 			array(
 				'query' => array(
-					'postType' => 'gatherpress_event',
-					'order'    => array( 'asc' ),
-					'orderBy'  => array( 'title' ),
+					'postType'                => 'gatherpress_event',
+					'order'                   => array( 'asc' ),
+					'orderBy'                 => array( 'title' ),
+					'exclude'                 => '12',
+					'gatherpress_event_query' => array( 'upcoming' ),
 				),
 			)
 		);
@@ -658,6 +660,22 @@ class Test_Map extends Base {
 
 		$this->assertSame( array( 'perPage' => Map::MAX_PER_PAGE ), $sanitize( array( 'perPage' => 5000 ) ) );
 		$this->assertSame( array( 'perPage' => 1 ), $sanitize( array( 'perPage' => -3 ) ) );
-		$this->assertSame( array( 'postType' => 'post' ), $sanitize( array( 'postType' => 'post' ) ) );
+
+		// Without a page size, the site's own is used, within the cap.
+		update_option( 'posts_per_page', 500 );
+
+		$this->assertSame(
+			array(
+				'postType' => 'post',
+				'exclude'  => array( 3 ),
+				'perPage'  => Map::MAX_PER_PAGE,
+			),
+			$sanitize(
+				array(
+					'postType' => 'post',
+					'exclude'  => array( 3 ),
+				)
+			)
+		);
 	}
 }

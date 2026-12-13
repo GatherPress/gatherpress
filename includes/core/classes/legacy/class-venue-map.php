@@ -115,12 +115,12 @@ final class Venue_Map {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $block_content The rendered block.
+	 * @param string|mixed $block_content The rendered block.
 	 *
 	 * @return string The block, with the old class names added.
 	 */
-	public function add_old_classes( string $block_content ): string {
-		$tags = new WP_HTML_Tag_Processor( $block_content );
+	public function add_old_classes( $block_content ): string {
+		$tags = new WP_HTML_Tag_Processor( (string) $block_content );
 
 		while ( $tags->next_tag() ) {
 			$classes = $tags->get_attribute( 'class' );
@@ -135,7 +135,10 @@ final class Venue_Map {
 					$suffix = substr( $class_name, strlen( $new ) );
 
 					// The class itself, or one of its elements (__) or modifiers (--).
-					if ( str_starts_with( $class_name, $new ) && in_array( substr( $suffix, 0, 1 ), array( '', '_', '-' ), true ) ) {
+					$is_match = str_starts_with( $class_name, $new )
+						&& in_array( substr( $suffix, 0, 1 ), array( '', '_', '-' ), true );
+
+					if ( $is_match ) {
 						$tags->add_class( $old . $suffix );
 						break;
 					}

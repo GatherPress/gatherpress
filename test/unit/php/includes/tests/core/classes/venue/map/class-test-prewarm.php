@@ -133,6 +133,29 @@ class Test_Prewarm extends Base {
 	}
 
 	/**
+	 * A block still saved under the old Venue Map name is warmed too, until 0.39.0.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_combos_from_content
+	 * @covers ::walk_blocks_for_combos
+	 *
+	 * @return void
+	 */
+	public function test_collect_combos_from_content_reads_the_old_block_name(): void {
+		$result = Utility::invoke_hidden_method(
+			Prewarm::get_instance(),
+			'collect_combos_from_content',
+			array(
+				'<!-- wp:gatherpress/venue-map {"zoom":12,"height":300,"aspectRatio":"2/1"} /-->'
+				. '<!-- wp:gatherpress/venue-map {"showQueryEvents":true} /-->',
+			)
+		);
+
+		$this->assertSame( array( 12 ), wp_list_pluck( $result, 'zoom' ), 'Only the old Venue Map, not an Event Map.' );
+	}
+
+	/**
 	 * A single venue-map block in content produces its attributes as a combo.
 	 *
 	 * @covers ::collect_combos_from_content

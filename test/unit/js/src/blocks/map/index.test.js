@@ -35,7 +35,9 @@ jest.mock( '@wordpress/element', () => ( { useEffect: ( effect ) => effect() } )
 
 jest.mock( 'leaflet/dist/leaflet.css', () => ( {} ), { virtual: true } );
 jest.mock( 'leaflet-gesture-handling/dist/leaflet-gesture-handling.css', () => ( {} ), { virtual: true } );
-jest.mock( '@src/blocks/map/edit', () => () => null );
+const mockEdit = () => null;
+
+jest.mock( '@src/blocks/map/edit', () => mockEdit );
 jest.mock( '@src/blocks/map/style.scss', () => ( {} ), { virtual: true } );
 
 require( '@src/blocks/map' );
@@ -64,22 +66,28 @@ describe( 'Map registration', () => {
 		] );
 	} );
 
-	it( 'keeps the old Venue Map block, hidden, turning into the Map block when opened', () => {
+	it( 'keeps the old Venue Map block, turning into the Map block when opened', () => {
 		const [ , settings ] = registerBlockType.mock.calls.find(
 			( [ name ] ) => 'gatherpress/venue-map' === name,
 		);
 
-		expect( settings.supports.inserter ).toBe( false );
-		expect( settings.attributes ).toBe( metadata.attributes );
+		// Its attributes, with the site's map defaults, and its hidden inserter
+		// entry come from the server registration.
+		expect( settings ).not.toHaveProperty( 'attributes' );
+		expect( settings ).not.toHaveProperty( 'supports' );
 		expect( settings.save() ).toBeNull();
 
-		const attributes = { zoom: 12 };
+		const props = { clientId: 'old', attributes: { zoom: 12 } };
+		const element = settings.edit( props );
 
-		expect( settings.edit( { clientId: 'old', attributes } ) ).toBeNull();
 		expect( mockMarkNotPersistent ).toHaveBeenCalled();
 		expect( mockReplaceBlocks ).toHaveBeenCalledWith( 'old', {
 			name: 'gatherpress/map',
-			attributes,
+			attributes: { zoom: 12 },
 		} );
+
+		// Where the editor keeps the old block, it still shows the map.
+		expect( element.type ).toBe( mockEdit );
+		expect( element.props ).toEqual( props );
 	} );
 } );

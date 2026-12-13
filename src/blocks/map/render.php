@@ -1,6 +1,6 @@
 <?php
 /**
- * Render Venue Map block.
+ * Render the Map block, as the Venue Map or the Event Map.
  *
  * Emits the pre-rendered static map as the baseline (no JavaScript required).
  * When `renderMode === 'interactive'` the wrapper also carries Interactivity
