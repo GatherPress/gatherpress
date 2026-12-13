@@ -326,7 +326,7 @@ final class Event_Query {
 	 *
 	 * @return array<string, int|string|bool> A `date_query` clause, or an empty array when no range is set.
 	 */
-	protected function get_date_query( array $params, ?DateTimeImmutable $now = null ): array {
+	public function get_date_query( array $params, ?DateTimeImmutable $now = null ): array {
 		$now  = $now ?? current_datetime();
 		$next = $now->modify( 'first day of next month' );
 

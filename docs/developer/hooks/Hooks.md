@@ -67,6 +67,13 @@
 - [`gatherpress_event_feed_content`](gatherpress_event_feed_content.md) Filters the event content in feeds.
 - [`gatherpress_event_feed_excerpt`](gatherpress_event_feed_excerpt.md) Filters the event excerpt in feeds.
 
+## class-form.php
+
+- [`check_comment_flood`](check_comment_flood.md)
+- [`comment_flood_filter`](comment_flood_filter.md)
+- [`set_comment_cookies`](set_comment_cookies.md)
+- [`wp_is_comment_flood`](wp_is_comment_flood.md)
+
 ## class-geocoding.php
 
 - [`gatherpress_async_geocode_delay`](gatherpress_async_geocode_delay.md) Filters the delay between an address-change save and the cron firing.
@@ -86,14 +93,17 @@
 
 ## class-mailer.php
 
+- [`gatherpress_email_batch_sent`](gatherpress_email_batch_sent.md) Fires after one batch of a GatherPress email is sent.
 - [`gatherpress_email_batch_size`](gatherpress_email_batch_size.md) Filters how many recipients one GatherPress mail job sends to.
+- [`gatherpress_email_completed`](gatherpress_email_completed.md) Fires after the last batch of a GatherPress email is sent.
 - [`gatherpress_email_pre_enqueue_job`](gatherpress_email_pre_enqueue_job.md) Filters the mail enqueue call to take over scheduling.
+- [`gatherpress_email_queued`](gatherpress_email_queued.md) Fires after a GatherPress email is queued.
 - [`gatherpress_email_recipient_consent`](gatherpress_email_recipient_consent.md) Filters whether a recipient consents to a GatherPress email.
 - [`gatherpress_email_recipients`](gatherpress_email_recipients.md) Filters one batch of recipients of a GatherPress email.
 
 ## class-manager.php
 
-- [`gatherpress_register_static_map_providers`](gatherpress_register_static_map_providers.md) Fires when venue map providers are being registered.
+- [`gatherpress_register_static_map_providers`](gatherpress_register_static_map_providers.md) Fires when static map providers are being registered.
 
 ## class-map.php
 

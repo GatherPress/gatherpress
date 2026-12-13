@@ -4782,6 +4782,11 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_one_row_list_shows_a_date_within_its_window(): void {
+		// A date window is read in site time and matches a date that overlaps it. In UTC,
+		// a 7pm New York date can start before the month and end in it, so the site uses
+		// the events' timezone, where no date crosses midnight.
+		update_option( 'timezone_string', 'America/New_York' );
+
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 		$shown   = static fn( WP_Query $query ): string => substr(
@@ -4789,7 +4794,12 @@ class Test_Query extends Base {
 			0,
 			7
 		);
-		$window  = new WP_Query(
+		// The month the date starts in, in site time.
+		$in_site_time = static fn( WP_Query $query ): string => get_date_from_gmt(
+			(string) Current_Occurrence::from_post( $query->posts[0] )['datetime_start_gmt'],
+			'Y-m'
+		);
+		$window       = new WP_Query(
 			array(
 				'post_type'              => Event::POST_TYPE,
 				'post__in'               => array( $post_id ),
@@ -4805,7 +4815,11 @@ class Test_Query extends Base {
 		);
 
 		$this->assertCount( 1, $window->posts );
-		$this->assertSame( $later->format( 'Y-m' ), $shown( $window ), 'The date in the window, not the next one.' );
+		$this->assertSame(
+			$later->format( 'Y-m' ),
+			$in_site_time( $window ),
+			'The date in the window, not the next one.'
+		);
 
 		$this->mock->user( true, 'admin' );
 		set_current_screen( 'edit-gatherpress_event' );
@@ -4927,6 +4941,11 @@ class Test_Query extends Base {
 	 * @return void
 	 */
 	public function test_one_row_list_of_every_event_shows_a_date_within_its_window(): void {
+		// A date window is read in site time and matches a date that overlaps it. In UTC,
+		// a 7pm New York date can start before the month and end in it, so the site uses
+		// the events' timezone, where no date crosses midnight.
+		update_option( 'timezone_string', 'America/New_York' );
+
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 		$list    = static fn( array $args ): WP_Query => new WP_Query(
@@ -4952,9 +4971,13 @@ class Test_Query extends Base {
 		);
 
 		$this->assertCount( 1, $window->posts );
+		// The month the date starts in, in site time.
 		$this->assertSame(
 			$later->format( 'Y-m' ),
-			substr( (string) Current_Occurrence::from_post( $window->posts[0] )['datetime_start'], 0, 7 ),
+			get_date_from_gmt(
+				(string) Current_Occurrence::from_post( $window->posts[0] )['datetime_start_gmt'],
+				'Y-m'
+			),
 			'The date in the window, not the first one.'
 		);
 
