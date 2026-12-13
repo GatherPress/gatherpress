@@ -1059,6 +1059,12 @@ const useQueryMarkers = ( clientId, enabled ) => {
  */
 const QueryMap = ( { markers, zoom, type } ) => {
 	const ref = useRef();
+	// As for the Venue Map, the post editor's map takes no clicks or focus,
+	// so clicking it selects the block.
+	const isPostEditor = useSelect(
+		( select ) => Boolean( select( 'core/edit-post' ) ),
+		[],
+	);
 
 	useEffect( () => {
 		const wrapper = ref.current;
@@ -1086,7 +1092,13 @@ const QueryMap = ( { markers, zoom, type } ) => {
 		};
 	}, [ markers, zoom, type ] );
 
-	return <div ref={ ref } style={ { position: 'absolute', inset: 0 } } />;
+	return (
+		<div
+			ref={ ref }
+			style={ { position: 'absolute', inset: 0 } }
+			{ ...( isPostEditor && { inert: '' } ) }
+		/>
+	);
 };
 
 /**

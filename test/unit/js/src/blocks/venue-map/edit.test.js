@@ -860,8 +860,13 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 		queryId: 3,
 		namespace: 'gatherpress-event-query',
 	};
-	const querySelect = ( storeName ) =>
-		'core/block-editor' === storeName
+	// The Site Editor, which has no core/edit-post store.
+	const querySelect = ( storeName ) => {
+		if ( 'core/edit-post' === storeName ) {
+			return undefined;
+		}
+
+		return 'core/block-editor' === storeName
 			? {
 				getBlockRootClientId: () => 'parent',
 				getBlockName: () => 'core/query',
@@ -869,6 +874,7 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 				getBlockParentsByBlockName: () => [],
 			}
 			: noVenueMockSelect( storeName );
+	};
 	const markers = [ { latitude: 52.5, longitude: 13.4, label: 'One', events: [] } ];
 
 	/**
@@ -990,6 +996,8 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 		const [ wrapper, context ] = mountMap.mock.calls[ 0 ];
 
 		expect( container.contains( wrapper ) ).toBe( true );
+		// Outside the post editor (the Site Editor) the map takes clicks.
+		expect( wrapper.hasAttribute( 'inert' ) ).toBe( false );
 		expect( context ).toMatchObject( {
 			markers,
 			mapZoomLevel: 12,
@@ -1002,6 +1010,19 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 
 		expect( dispose ).toHaveBeenCalled();
 		expect( wrapper.childNodes ).toHaveLength( 0 );
+	} );
+
+	it( 'keeps the map from taking clicks in the post editor, so a click selects the block', async () => {
+		const select = querySelect;
+		mockSelect = ( storeName ) => ( 'core/edit-post' === storeName ? {} : select( storeName ) );
+		apiFetch.mockResolvedValue( markers );
+
+		const { container } = renderInLoop();
+
+		runFetch();
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+
+		expect( container.querySelector( '[inert]' ) ).not.toBeNull();
 	} );
 
 	it( 'says when no event has a location, or the markers fail to load', async () => {
