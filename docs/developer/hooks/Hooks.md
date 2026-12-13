@@ -93,8 +93,11 @@
 
 ## class-mailer.php
 
+- [`gatherpress_email_batch_sent`](gatherpress_email_batch_sent.md) Fires after one batch of a GatherPress email is sent.
 - [`gatherpress_email_batch_size`](gatherpress_email_batch_size.md) Filters how many recipients one GatherPress mail job sends to.
+- [`gatherpress_email_completed`](gatherpress_email_completed.md) Fires after the last batch of a GatherPress email is sent.
 - [`gatherpress_email_pre_enqueue_job`](gatherpress_email_pre_enqueue_job.md) Filters the mail enqueue call to take over scheduling.
+- [`gatherpress_email_queued`](gatherpress_email_queued.md) Fires after a GatherPress email is queued.
 - [`gatherpress_email_recipient_consent`](gatherpress_email_recipient_consent.md) Filters whether a recipient consents to a GatherPress email.
 - [`gatherpress_email_recipients`](gatherpress_email_recipients.md) Filters one batch of recipients of a GatherPress email.
 
