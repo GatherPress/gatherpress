@@ -2129,12 +2129,12 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertTrue( $attending['success'] );
 		$this->assertSame( 1, $attending['responses']['attending']['count'] );
 		$this->assertStringContainsString(
-			sprintf( 'data-id="rsvp-%d"', $only_later['comment_id'] ),
+			sprintf( 'data-id="%s"', Rsvp_Template::get_row_id( $only_later['comment_id'] ) ),
 			$attending['content'],
 			'Failed to assert the later date\'s attendee is in its HTML.'
 		);
 		$this->assertStringNotContainsString(
-			sprintf( 'data-id="rsvp-%d"', $first_date['comment_id'] ),
+			sprintf( 'data-id="%s"', Rsvp_Template::get_row_id( $first_date['comment_id'] ) ),
 			$attending['content'],
 			'Failed to assert the first date\'s attendee does not leak into the later date.'
 		);
@@ -2147,7 +2147,7 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 200, $code );
 		$this->assertSame( 1, $not_attending['responses']['not_attending']['count'] );
 		$this->assertStringContainsString(
-			sprintf( 'data-id="rsvp-%d"', $later_date['comment_id'] ),
+			sprintf( 'data-id="%s"', Rsvp_Template::get_row_id( $later_date['comment_id'] ) ),
 			$not_attending['content'],
 			'Failed to assert the later date\'s own answer is in its HTML.'
 		);
@@ -2160,12 +2160,12 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertSame( 200, $code );
 		$this->assertSame( 1, $first_list['responses']['attending']['count'] );
 		$this->assertStringContainsString(
-			sprintf( 'data-id="rsvp-%d"', $first_date['comment_id'] ),
+			sprintf( 'data-id="%s"', Rsvp_Template::get_row_id( $first_date['comment_id'] ) ),
 			$first_list['content'],
 			'Failed to assert the first date\'s attendee is in its HTML.'
 		);
 		$this->assertStringNotContainsString(
-			sprintf( 'data-id="rsvp-%d"', $only_later['comment_id'] ),
+			sprintf( 'data-id="%s"', Rsvp_Template::get_row_id( $only_later['comment_id'] ) ),
 			$first_list['content'],
 			'Failed to assert the later date\'s attendee does not leak into the first date.'
 		);
