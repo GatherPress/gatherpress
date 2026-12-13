@@ -852,6 +852,52 @@ describe( 'map Edit sizing', () => {
 
 		expect( useBlockProps ).toHaveBeenCalledWith();
 	} );
+
+	it( 'sizes the box from the site default height when no height is stored', () => {
+		getFromSettings.mockImplementation( ( key ) =>
+			'mapHeight' === key ? 320 : null,
+		);
+
+		render(
+			<Edit
+				attributes={ DEFAULT_ATTRIBUTES }
+				setAttributes={ jest.fn() }
+				context={ {} }
+				clientId=""
+			/>,
+		);
+
+		getFromSettings.mockImplementation( () => null );
+
+		expect( capturedResizableProps.size ).toEqual( {
+			width: 'auto',
+			height: 320,
+		} );
+	} );
+
+	it( 'shows the site default scale when the block has none', () => {
+		mockSelectControlProps = [];
+		getFromSettings.mockImplementation( ( key ) =>
+			'mapScale' === key ? 'contain' : null,
+		);
+
+		render(
+			<Edit
+				attributes={ { ...DEFAULT_ATTRIBUTES, scale: undefined } }
+				setAttributes={ jest.fn() }
+				context={ {} }
+				clientId=""
+			/>,
+		);
+
+		getFromSettings.mockImplementation( () => null );
+
+		const scaleControl = mockSelectControlProps.find(
+			( props ) => 'Scale' === props.label,
+		);
+
+		expect( scaleControl.value ).toBe( 'contain' );
+	} );
 } );
 
 describe( 'map Edit inside a Query Loop', () => {

@@ -1869,14 +1869,14 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_zoom', 13 );
+		$settings->set( 'map_zoom', 13 );
 		$this->assertSame(
 			13,
 			Utility::invoke_hidden_method( $instance, 'get_zoom' ),
 			'Should prefer the stored Settings value.'
 		);
 
-		$settings->set( 'venue_map_zoom', 0 );
+		$settings->set( 'map_zoom', 0 );
 		$this->assertSame(
 			Map::DEFAULT_ZOOM,
 			Utility::invoke_hidden_method( $instance, 'get_zoom' ),
@@ -1900,7 +1900,7 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_zoom', 0 );
+		$settings->set( 'map_zoom', 0 );
 		$too_high = static function () {
 			return 99;
 		};
@@ -1936,7 +1936,7 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_height', 0 );
+		$settings->set( 'map_height', 0 );
 		$too_big = static function () {
 			return 9999;
 		};
@@ -1961,14 +1961,14 @@ class Test_Map extends Base {
 		$instance = Map::get_instance();
 		$settings = Settings::get_instance();
 
-		$settings->set( 'venue_map_height', 450 );
+		$settings->set( 'map_height', 450 );
 		$this->assertSame(
 			450,
 			Utility::invoke_hidden_method( $instance, 'get_height' ),
 			'Should prefer the stored Settings value.'
 		);
 
-		$settings->set( 'venue_map_height', 0 );
+		$settings->set( 'map_height', 0 );
 		$this->assertSame(
 			Map::DEFAULT_HEIGHT,
 			Utility::invoke_hidden_method( $instance, 'get_height' ),
@@ -2020,7 +2020,7 @@ class Test_Map extends Base {
 		$this->assertSame( 'terrain', $instance->normalize_map_type( 'terrain' ) );
 		$this->assertSame( 'roadmap', $instance->normalize_map_type( 'bogus' ) );
 
-		$settings->set( 'venue_map_type', 'satellite' );
+		$settings->set( 'map_type', 'satellite' );
 		$this->assertSame( 'satellite', $instance->normalize_map_type( '' ) );
 	}
 
