@@ -120,7 +120,7 @@ final class Map {
 
 	/**
 	 * Override the Map block's attribute defaults with user-chosen values
-	 * from Settings → Venues → Maps.
+	 * from Settings → Maps.
 	 *
 	 * Runs once per block registration. Because Gutenberg only consults the
 	 * defaults when an attribute isn't present on a saved block, this affects
@@ -148,11 +148,11 @@ final class Map {
 		// the editor's getFromSettings channel). Width has no default at
 		// all: the block always fills its container.
 		$defaults = array(
-			'renderMode'  => (string) $settings->get( 'venue_map_render_mode' ),
-			'zoom'        => (int) $settings->get( 'venue_map_zoom' ),
-			'aspectRatio' => (string) $settings->get( 'venue_map_aspect_ratio' ),
-			'scale'       => (string) $settings->get( 'venue_map_scale' ),
-			'type'        => (string) $settings->get( 'venue_map_type' ),
+			'renderMode'  => (string) $settings->get( 'map_render_mode' ),
+			'zoom'        => (int) $settings->get( 'map_zoom' ),
+			'aspectRatio' => (string) $settings->get( 'map_aspect_ratio' ),
+			'scale'       => (string) $settings->get( 'map_scale' ),
+			'type'        => (string) $settings->get( 'map_type' ),
 		);
 
 		// Per-attribute validators so a never-written Settings row (empty

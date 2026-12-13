@@ -47,7 +47,7 @@ abstract class Base {
 	abstract public function get_slug(): string;
 
 	/**
-	 * Human-readable label shown in the Settings → Venues → Maps platform
+	 * Human-readable label shown in the Settings → Maps platform
 	 * dropdown. Translator-facing — wrap in `__()`.
 	 *
 	 * @since 0.34.0

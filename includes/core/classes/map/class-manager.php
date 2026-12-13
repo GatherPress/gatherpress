@@ -32,7 +32,7 @@ use GatherPress\Core\Traits\Singleton;
  * `register()` on the passed Manager instance — same pattern as RSVP types.
  *
  * The active provider is resolved from the `map_platform` setting at
- * `Settings → Venues → Maps`. If that setting points at a slug that no
+ * `Settings → Maps`. If that setting points at a slug that no
  * registered provider claims, the manager logs a `_doing_it_wrong()` and
  * falls back to OSM so the front end keeps rendering.
  *

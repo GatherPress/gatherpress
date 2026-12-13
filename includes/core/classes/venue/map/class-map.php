@@ -1673,7 +1673,7 @@ final class Map {
 	 * @return int
 	 */
 	protected function get_zoom(): int {
-		$setting = (int) Settings::get_instance()->get( 'venue_map_zoom' );
+		$setting = (int) Settings::get_instance()->get( 'map_zoom' );
 		$default = $setting > 0 ? $setting : self::DEFAULT_ZOOM;
 
 		/**
@@ -1703,7 +1703,7 @@ final class Map {
 	 * @return int
 	 */
 	protected function get_height(): int {
-		$setting = (int) Settings::get_instance()->get( 'venue_map_height' );
+		$setting = (int) Settings::get_instance()->get( 'map_height' );
 		$default = $setting > 0 ? $setting : self::DEFAULT_HEIGHT;
 
 		/**
@@ -1739,7 +1739,7 @@ final class Map {
 		$map_type = strtolower( trim( $map_type ) );
 
 		if ( '' === $map_type ) {
-			$map_type = (string) Settings::get_instance()->get( 'venue_map_type' );
+			$map_type = (string) Settings::get_instance()->get( 'map_type' );
 		}
 
 		if ( ! in_array( $map_type, array( 'roadmap', 'satellite', 'hybrid', 'terrain' ), true ) ) {

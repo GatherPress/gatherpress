@@ -86,7 +86,7 @@ class Test_Rsvp extends Base {
 		$instance = Rsvp::get_instance();
 		$priority = Utility::invoke_hidden_method( $instance, 'get_priority' );
 
-		$this->assertEquals( 2, $priority, 'Failed to assert correct priority.' );
+		$this->assertEquals( 3, $priority, 'Failed to assert correct priority.' );
 	}
 
 	/**
