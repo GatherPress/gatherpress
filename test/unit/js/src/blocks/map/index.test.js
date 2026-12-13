@@ -62,7 +62,7 @@ describe( 'Map registration', () => {
 				scope: [ 'block' ],
 			} ),
 			expect.objectContaining( {
-				name: 'query-events',
+				name: 'query-loop',
 				title: 'Query Loop Map',
 				attributes: { showQueryEvents: true },
 				isActive: [ 'showQueryEvents' ],

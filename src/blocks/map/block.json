@@ -63,7 +63,7 @@
 			"scope": ["block"]
 		},
 		{
-			"name": "query-events",
+			"name": "query-loop",
 			"title": "Query Loop Map",
 			"description": "Show the posts of a Query Loop, such as events, on one map.",
 			"attributes": { "showQueryEvents": true },
