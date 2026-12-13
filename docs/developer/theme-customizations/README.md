@@ -100,8 +100,6 @@ The messages take their size from the text around them rather than from this pro
 
 Applies to the interactive (Leaflet) map, as the Venue Map and the Query Loop Map. Static maps are server-rendered images and are not affected.
 
-Before the Map block was renamed, these properties were named `--gatherpress--venue-map--*`, and the block's classes `gatherpress-venue-map*` and `wp-block-gatherpress-venue-map`. Until 0.39.0, the old custom properties still apply and the map's front-end markup also carries the old class names (the editor uses only the new ones); update theme CSS to the new names.
-
 | Property | Falls back to |
 | --- | --- |
 | `--gatherpress--map--attribution-link-color` | `--wp--preset--color--primary`, then `#0073aa` |

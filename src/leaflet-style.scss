@@ -11,22 +11,16 @@
  * filter list rather than a color. The default keeps Leaflet's existing
  * marker appearance; themes can provide a filter that matches their palette
  * without replacing marker assets.
- *
- * The `--gatherpress--venue-map--*` names they had before the Map block was
- * renamed still work as fallbacks. Remove them in 0.39.0.
  */
 
 .gatherpress-map {
 	--gatherpress-map-attribution-link-color: var(
 		--gatherpress--map--attribution-link-color,
-		var(
-			--gatherpress--venue-map--attribution-link-color,
-			var(--wp--preset--color--primary, #0073aa)
-		)
+		var(--wp--preset--color--primary, #0073aa)
 	);
 	--gatherpress-map-marker-filter: var(
 		--gatherpress--map--marker-filter,
-		var(--gatherpress--venue-map--marker-filter, none)
+		none
 	);
 
 	.leaflet-control-attribution a {

@@ -1,0 +1,4 @@
+Significance: minor
+Type: removed
+
+Remove the old `gatherpress/venue-map` block name, the `gatherpress-venue-map*` CSS class names, and the `--gatherpress--venue-map--*` custom properties, kept since 0.38.0 when the block became the Map block (`gatherpress/map`). Run the GatherPress Alpha 0.38.0 migration, and update theme templates and CSS to the new names.

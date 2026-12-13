@@ -229,8 +229,8 @@ describe( 'map of a Query Loop\'s posts', () => {
 		expect( frames.size ).toBe( 1 );
 		expect( observers ).toHaveLength( 1 );
 		expect( observers[ 0 ].observe ).toHaveBeenCalled();
-		// Shown with both class names until 0.39.0, hidden until tiles fail.
-		expect( ref.querySelector( '.gatherpress-map__tile-error.gatherpress-venue-map__tile-error' ) ).not.toBeNull();
+		// Hidden until tiles fail.
+		expect( ref.querySelector( '.gatherpress-map__tile-error' ) ).not.toBeNull();
 
 		cleanup();
 
