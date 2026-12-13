@@ -356,7 +356,8 @@ class Test_Map_Settings extends Base {
 	 */
 	private function store_old_settings( array $settings, string $scope = 'blog' ): void {
 		$instance   = Map_Settings::get_instance();
-		$hook       = ( 'network' === $scope ? 'pre_update_site_option_' : 'pre_update_option_' ) . Settings::OPTION_NAME;
+		$prefix     = 'network' === $scope ? 'pre_update_site_option_' : 'pre_update_option_';
+		$hook       = $prefix . Settings::OPTION_NAME;
 		$registered = false !== has_filter( $hook, array( $instance, 'drop_old_keys' ) );
 
 		remove_filter( $hook, array( $instance, 'drop_old_keys' ) );
