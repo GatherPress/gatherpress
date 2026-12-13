@@ -1,6 +1,6 @@
 <?php
 /**
- * The Map block: a venue on a map, or, as the Event Map, the events of a Query Loop.
+ * The Map block: a venue on a map, or, as the Query Loop Map, the posts of a Query Loop.
  *
  * @package GatherPress\Core
  * @since TBD

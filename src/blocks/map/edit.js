@@ -176,7 +176,7 @@ const buildExternalMapUrl = ( destination, latitude, longitude, zoom ) => {
 const toPlainTitle = ( title ) => stripHTML( title || '' ).trim();
 
 /**
- * Edit component of the map, for both the Venue Map and the Event Map.
+ * Edit component of the map, for both the Venue Map and the Query Loop Map.
  *
  * @since 0.34.0
  * @since TBD Maps the events of the surrounding Query Loop when `isQuery` is set.
@@ -240,7 +240,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 				select( 'core/editor' )?.getCurrentPostType() ||
 				'';
 
-			// The Event Map shows no venue of its own.
+			// The Query Loop Map shows no venue of its own.
 			if ( isQuery || ! effectiveVenuePostId ) {
 				return {
 					isEditingThisVenue: false,
@@ -344,11 +344,11 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	const siteScaleDefault = SCALE_OPTIONS.includes( rawSiteScale )
 		? rawSiteScale
 		: SCALE_DEFAULT;
-	// The Event Map is always interactive: its events change, so no saved image fits.
+	// The Query Loop Map is always interactive: its posts change, so no saved image fits.
 	const isStaticMode = ! isQuery && 'static' === renderMode;
 	const isKeylessInteractiveGoogle =
 		! isStaticMode && '' === googleMapsApiKey.trim();
-	// Without a key, the Event Map shows its pins on Leaflet, which has one map type.
+	// Without a key, the Query Loop Map shows its pins on Leaflet, which has one map type.
 	const showMapTypeControl =
 		'google' === mapPlatform && ! ( isQuery && isKeylessInteractiveGoogle );
 
@@ -578,7 +578,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	};
 	const previewStyle = isParentGuarded ? wrapperStyle : boxedStyle;
 
-	// What an Event Map shows while it has no map to show.
+	// What a Query Loop Map shows while it has no map to show.
 	let queryPlaceholder = __( 'Map of the events in this Query Loop.', 'gatherpress' );
 
 	if ( false === markers ) {

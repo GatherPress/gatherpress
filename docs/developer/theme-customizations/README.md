@@ -98,7 +98,7 @@ The messages take their size from the text around them rather than from this pro
 
 ### Map
 
-Applies to the interactive (Leaflet) map, as the Venue Map and the Event Map. Static maps are server-rendered images and are not affected.
+Applies to the interactive (Leaflet) map, as the Venue Map and the Query Loop Map. Static maps are server-rendered images and are not affected.
 
 Before the Map block was renamed, these properties were named `--gatherpress--venue-map--*`, and the block's classes `gatherpress-venue-map*` and `wp-block-gatherpress-venue-map`. The old names keep working until 0.39.0; update theme CSS to the new ones.
 

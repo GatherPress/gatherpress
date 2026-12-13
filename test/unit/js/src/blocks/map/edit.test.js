@@ -1053,7 +1053,7 @@ describe( 'map Edit inside a Query Loop', () => {
 
 		const mapType = mockSelectControlProps.find( ( { label } ) => 'Map type' === label );
 
-		// All four types, as the Event Map is interactive whatever its saved render mode.
+		// All four types, as the Query Loop Map is interactive whatever its saved render mode.
 		expect( mapType.options ).toHaveLength( 4 );
 
 		getFromSettings.mockImplementation( () => null );
