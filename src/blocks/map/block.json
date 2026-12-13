@@ -10,7 +10,7 @@
 	"parent": ["gatherpress/venue", "core/query"],
 	"usesContext": ["postId", "postType", "queryId", "query"],
 	"attributes": {
-		"showQueryEvents": {
+		"showQueryLoop": {
 			"type": "boolean",
 			"default": false
 		},
@@ -58,16 +58,16 @@
 			"name": "venue",
 			"title": "Venue Map",
 			"description": "Display a map for the venue location.",
-			"attributes": { "showQueryEvents": false },
-			"isActive": ["showQueryEvents"],
+			"attributes": { "showQueryLoop": false },
+			"isActive": ["showQueryLoop"],
 			"scope": ["block"]
 		},
 		{
 			"name": "query-loop",
 			"title": "Query Loop Map",
 			"description": "Show the posts of a Query Loop, such as events, on one map.",
-			"attributes": { "showQueryEvents": true },
-			"isActive": ["showQueryEvents"],
+			"attributes": { "showQueryLoop": true },
+			"isActive": ["showQueryLoop"],
 			"scope": ["block"]
 		}
 	],

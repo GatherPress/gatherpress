@@ -17,7 +17,7 @@ import { mountMap } from './mount';
  * markup. That is the property the previous `domReady` viewScript lacked:
  * maps on page 2+ of a client-side-navigated loop never mounted (#2009).
  *
- * A map of Query Loop events carries `markers` in its context and plots them
+ * A map of a Query Loop's posts carries `markers` in its context and plots them
  * all. Every other map plots the one venue.
  *
  * Static-mode wrappers carry no directives and stay zero-JS; every wrapper

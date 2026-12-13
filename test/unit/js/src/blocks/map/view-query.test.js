@@ -164,7 +164,7 @@ async function init( context ) {
 	return ref;
 }
 
-describe( 'map with Query Loop events', () => {
+describe( 'map of a Query Loop\'s posts', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 		mockPopups.length = 0;
@@ -377,12 +377,12 @@ describe( 'map mount details', () => {
 	it( 'names the map region, and shows the tile error only until a tile loads', async () => {
 		const ref = await init( {
 			mapPlatform: 'osm',
-			i18n: { mapLabel: 'Map of events', tileError: 'Tiles failed.' },
+			i18n: { mapLabel: 'Map of the listed posts', tileError: 'Tiles failed.' },
 		} );
 		const region = ref.querySelector( '[role="region"]' );
 		const error = ref.querySelector( '.gatherpress-map__tile-error' );
 
-		expect( region.getAttribute( 'aria-label' ) ).toBe( 'Map of events' );
+		expect( region.getAttribute( 'aria-label' ) ).toBe( 'Map of the listed posts' );
 
 		mockTileHandlers.tileerror();
 
@@ -482,6 +482,20 @@ describe( 'map mount details', () => {
 
 		expect( ref.querySelector( '.gatherpress-map__image' ) ).not.toBeNull();
 		expect( ref.hidden ).toBe( false );
+
+		// The same for the "being prepared" placeholder.
+		document.body.innerHTML =
+			'<div id="map"><div class="gatherpress-map__placeholder">Soon.</div></div>';
+		const prepared = document.getElementById( 'map' );
+
+		mountMap( prepared, { latitude: '52.5', longitude: '13.4', mapPlatform: 'osm' } );
+
+		for ( let i = 0; 10 > i; i++ ) {
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		}
+
+		expect( prepared.querySelector( '.gatherpress-map__placeholder' ) ).not.toBeNull();
+		expect( prepared.hidden ).toBe( false );
 
 		jest.dontMock( '@src/helpers/leaflet' );
 	} );

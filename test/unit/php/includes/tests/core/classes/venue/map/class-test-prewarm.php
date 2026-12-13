@@ -1516,8 +1516,8 @@ class Test_Prewarm extends Base {
 							array(
 								'blockName' => 'gatherpress/map',
 								'attrs'     => array(
-									'zoom'            => 14,
-									'showQueryEvents' => true,
+									'zoom'          => 14,
+									'showQueryLoop' => true,
 								),
 							),
 						),

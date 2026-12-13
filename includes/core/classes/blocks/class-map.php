@@ -76,6 +76,18 @@ final class Map {
 	private array $selections = array();
 
 	/**
+	 * The Query Loops rendering now, by object ID, with the start of their keys.
+	 *
+	 * A loop nested in another can share its key, so a pick is forgotten only
+	 * once no loop with that key is still rendering.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, string>
+	 */
+	private array $open_loops = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -99,6 +111,7 @@ final class Map {
 		add_filter( 'the_posts', array( $this, 'record_list_selection' ), 10, 2 );
 		add_filter( 'render_block_core/query', array( $this, 'forget_random_selection' ), 10, 3 );
 		add_filter( 'render_block_data', array( $this, 'follow_placement' ), 10, 3 );
+		add_filter( 'render_block_data', array( $this, 'open_loop' ), 10, 3 );
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
 	}
 
@@ -180,7 +193,7 @@ final class Map {
 		$block = new WP_Block(
 			array(
 				'blockName'    => self::BLOCK_NAME,
-				'attrs'        => array( 'showQueryEvents' => true ),
+				'attrs'        => array( 'showQueryLoop' => true ),
 				'innerBlocks'  => array(),
 				'innerHTML'    => '',
 				'innerContent' => array(),
@@ -355,9 +368,14 @@ final class Map {
 	 * @return string|mixed The Query Loop, unchanged.
 	 */
 	public function forget_random_selection( $block_content, array $parsed_block, WP_Block $block ) {
-		unset( $parsed_block );
+		unset( $parsed_block, $this->open_loops[ spl_object_id( $block ) ] );
 
 		$prefix = self::loop_key( $block->attributes['queryId'] ?? '', $block->attributes['query'] ?? array() );
+
+		// An outer loop with the same key is still rendering, and keeps its pick.
+		if ( in_array( $prefix, $this->open_loops, true ) ) {
+			return $block_content;
+		}
 
 		foreach ( array_keys( $this->selections ) as $key ) {
 			if ( str_starts_with( $key, $prefix ) ) {
@@ -369,9 +387,33 @@ final class Map {
 	}
 
 	/**
+	 * Notes a Query Loop as rendering when the first of its blocks renders.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $parsed_block The block being rendered.
+	 * @param array<string, mixed> $source_block The block as parsed.
+	 * @param WP_Block|null        $parent_block The block it sits in, if any.
+	 *
+	 * @return array<string, mixed> The block, unchanged.
+	 */
+	public function open_loop( array $parsed_block, array $source_block, ?WP_Block $parent_block = null ): array {
+		unset( $source_block );
+
+		if ( $parent_block instanceof WP_Block && 'core/query' === $parent_block->name ) {
+			$this->open_loops[ spl_object_id( $parent_block ) ] ??= self::loop_key(
+				$parent_block->attributes['queryId'] ?? '',
+				$parent_block->attributes['query'] ?? array()
+			);
+		}
+
+		return $parsed_block;
+	}
+
+	/**
 	 * Makes a Map block placed directly in a Query Loop the Query Loop Map, and any other the Venue Map.
 	 *
-	 * The editor sets `showQueryEvents` from where the block sits, without
+	 * The editor sets `showQueryLoop` from where the block sits, without
 	 * saving it, so markup written by hand renders as the editor shows it.
 	 *
 	 * @since TBD
@@ -380,7 +422,7 @@ final class Map {
 	 * @param array<string, mixed> $source_block The block as parsed.
 	 * @param WP_Block|null        $parent_block The block it sits in, if any.
 	 *
-	 * @return array<string, mixed> The block, with `showQueryEvents` following its place.
+	 * @return array<string, mixed> The block, with `showQueryLoop` following its place.
 	 */
 	public function follow_placement(
 		array $parsed_block,
@@ -390,7 +432,7 @@ final class Map {
 		unset( $source_block );
 
 		if ( self::BLOCK_NAME === ( $parsed_block['blockName'] ?? null ) ) {
-			$parsed_block['attrs']['showQueryEvents'] = $parent_block instanceof WP_Block
+			$parsed_block['attrs']['showQueryLoop'] = $parent_block instanceof WP_Block
 				&& 'core/query' === $parent_block->name;
 		}
 

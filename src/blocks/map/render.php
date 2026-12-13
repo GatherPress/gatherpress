@@ -12,8 +12,8 @@
  * short placeholder surfaces the "map coming soon" state in place of the
  * image.
  *
- * With `showQueryEvents`, set when the block sits directly in a Query Loop,
- * the map plots the loop's events instead. That mode is interactive only: the
+ * With `showQueryLoop`, set when the block sits directly in a Query Loop,
+ * the map plots the loop's posts instead. That mode is interactive only: the
  * post template below it is the list for people without JavaScript.
  *
  * The wrapper sizing model: width always comes from the container (and
@@ -49,14 +49,14 @@ if ( ! isset( $attributes ) || ! is_array( $attributes ) ) {
 	return;
 }
 
-$gatherpress_is_query = ! empty( $attributes['showQueryEvents'] ) && isset( $block->context['query'] );
+$gatherpress_is_query = ! empty( $attributes['showQueryLoop'] ) && isset( $block->context['query'] );
 $gatherpress_markers  = $gatherpress_is_query ? Map_Block::get_markers( $block ) : array();
 
 $gatherpress_post_id     = (int) get_the_ID();
 $gatherpress_post_type   = (string) get_post_type();
 $gatherpress_venue_setup = Setup::get_instance();
 
-// A map of the loop's events shows only their markers, which leave out what
+// A map of the loop's posts shows only their markers, which leave out what
 // isn't public. The current post's venue isn't shown, so it isn't read either.
 $gatherpress_venue_meta = $gatherpress_is_query
 	? array()
@@ -252,7 +252,7 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 		);
 
 		$gatherpress_block_context['markers']          = $gatherpress_markers;
-		$gatherpress_block_context['i18n']['mapLabel'] = __( 'Map of events', 'gatherpress' );
+		$gatherpress_block_context['i18n']['mapLabel'] = __( 'Map of the listed posts', 'gatherpress' );
 
 		// Hidden until the script runs, so there is no empty box without it. The key
 		// remounts the map when pagination changes which events it shows.

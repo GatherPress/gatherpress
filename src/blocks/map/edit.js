@@ -579,13 +579,13 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	const previewStyle = isParentGuarded ? wrapperStyle : boxedStyle;
 
 	// What a Query Loop Map shows while it has no map to show.
-	let queryPlaceholder = __( 'Map of the events in this Query Loop.', 'gatherpress' );
+	let queryPlaceholder = __( 'Map of what this Query Loop lists.', 'gatherpress' );
 
 	if ( false === markers ) {
 		queryPlaceholder = __( 'The events could not be loaded.', 'gatherpress' );
 	} else if ( markers && ! markers.length ) {
 		queryPlaceholder = __(
-			'No events in this Query Loop have a location to map.',
+			'Nothing this Query Loop lists has a location to map.',
 			'gatherpress',
 		);
 	}
@@ -998,7 +998,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
  * @since TBD
  *
  * @param {string}  clientId The map block's client ID.
- * @param {boolean} enabled  Whether the block maps the loop's events.
+ * @param {boolean} enabled  Whether the block maps what the loop lists.
  *
  * @return {Array|null|false} The markers, null while they load, or false when they fail to.
  */
@@ -1092,7 +1092,7 @@ const QueryMap = ( { markers, zoom, type } ) => {
 				gestureScroll: __( 'Use ctrl + scroll to zoom the map', 'gatherpress' ),
 				gestureScrollMac: __( 'Use ⌘ + scroll to zoom the map', 'gatherpress' ),
 				tileError: __( 'Map could not be loaded. Please try again later.', 'gatherpress' ),
-				mapLabel: __( 'Map of events', 'gatherpress' ),
+				mapLabel: __( 'Map of the listed posts', 'gatherpress' ),
 			},
 		} );
 
@@ -1126,7 +1126,7 @@ const QueryMap = ( { markers, zoom, type } ) => {
  */
 const Edit = ( props ) => {
 	const { attributes, setAttributes, clientId } = props;
-	const { showQueryEvents } = attributes;
+	const { showQueryLoop } = attributes;
 
 	const isInQuery = useSelect(
 		( select ) => {
@@ -1146,11 +1146,11 @@ const Edit = ( props ) => {
 		useDispatch( 'core/block-editor' );
 
 	useEffect( () => {
-		if ( isInQuery !== Boolean( showQueryEvents ) ) {
+		if ( isInQuery !== Boolean( showQueryLoop ) ) {
 			markNotPersistent?.();
-			setAttributes( { showQueryEvents: isInQuery } );
+			setAttributes( { showQueryLoop: isInQuery } );
 		}
-	}, [ isInQuery, showQueryEvents, setAttributes, markNotPersistent ] );
+	}, [ isInQuery, showQueryLoop, setAttributes, markNotPersistent ] );
 
 	return <MapEdit { ...props } isQuery={ isInQuery } />;
 };

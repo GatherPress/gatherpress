@@ -147,7 +147,7 @@ class Test_Venue_Map extends Base {
 
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":1,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
-			. '<div class="wp-block-query"><!-- wp:gatherpress/venue-map {"showQueryEvents":true} /--></div>'
+			. '<div class="wp-block-query"><!-- wp:gatherpress/venue-map {"showQueryLoop":true} /--></div>'
 			. '<!-- /wp:query -->'
 		);
 
@@ -214,8 +214,8 @@ class Test_Venue_Map extends Base {
 		$placed = $instance->follow_placement( $old, $old, $query );
 
 		$this->assertSame( Venue_Map::BLOCK_NAME, $placed['blockName'] );
-		$this->assertTrue( $placed['attrs']['showQueryEvents'] );
-		$this->assertFalse( $instance->follow_placement( $old, $old )['attrs']['showQueryEvents'] );
+		$this->assertTrue( $placed['attrs']['showQueryLoop'] );
+		$this->assertFalse( $instance->follow_placement( $old, $old )['attrs']['showQueryLoop'] );
 		$this->assertSame(
 			array( 'blockName' => 'core/paragraph' ),
 			$instance->follow_placement( array( 'blockName' => 'core/paragraph' ), array() )

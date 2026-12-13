@@ -890,7 +890,7 @@ describe( 'map Edit inside a Query Loop', () => {
 	const renderInLoop = ( attributes = {}, setAttributes = jest.fn() ) =>
 		render(
 			<Edit
-				attributes={ { ...DEFAULT_ATTRIBUTES, showQueryEvents: true, ...attributes } }
+				attributes={ { ...DEFAULT_ATTRIBUTES, showQueryLoop: true, ...attributes } }
 				setAttributes={ setAttributes }
 				context={ {} }
 				clientId="map"
@@ -936,7 +936,7 @@ describe( 'map Edit inside a Query Loop', () => {
 		const setAttributes = jest.fn();
 		const { container } = renderInLoop(
 			{
-				showQueryEvents: false,
+				showQueryLoop: false,
 				renderMode: 'static',
 				style: { dimensions: { height: '400px' }, color: { text: 'red' } },
 			},
@@ -945,12 +945,12 @@ describe( 'map Edit inside a Query Loop', () => {
 
 		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
 
-		expect( setAttributes ).toHaveBeenCalledWith( { showQueryEvents: true } );
+		expect( setAttributes ).toHaveBeenCalledWith( { showQueryLoop: true } );
 
 		// A saved static mode doesn't apply: the map of events is interactive.
 		expect( container.querySelector( '.gatherpress-map--interactive' ) ).not.toBeNull();
 		expect( container.querySelector( '.gatherpress-map--static' ) ).toBeNull();
-		expect( container.textContent ).toContain( 'Map of the events in this Query Loop.' );
+		expect( container.textContent ).toContain( 'Map of what this Query Loop lists.' );
 		expect( capturedResizableProps ).not.toBeNull();
 		expect( mockSelectControlProps.map( ( { label } ) => label ) ).not.toContain(
 			'Render mode',
@@ -1013,7 +1013,7 @@ describe( 'map Edit inside a Query Loop', () => {
 			markers,
 			mapZoomLevel: 12,
 			mapType: 'satellite',
-			i18n: { mapLabel: 'Map of events' },
+			i18n: { mapLabel: 'Map of the listed posts' },
 		} );
 
 		wrapper.append( document.createElement( 'span' ) );
@@ -1068,7 +1068,7 @@ describe( 'map Edit inside a Query Loop', () => {
 		await act( async () => jest.advanceTimersByTime( 300 ) );
 
 		expect( container.textContent ).toContain(
-			'No events in this Query Loop have a location to map.',
+			'Nothing this Query Loop lists has a location to map.',
 		);
 
 		apiFetch.mockRejectedValueOnce( new Error( 'Offline.' ) );
@@ -1087,12 +1087,12 @@ describe( 'map Edit inside a Query Loop', () => {
 		runFetch();
 		await act( async () => jest.advanceTimersByTime( 300 ) );
 
-		expect( container.textContent ).not.toContain( 'Map of the events in this Query Loop.' );
+		expect( container.textContent ).not.toContain( 'Map of what this Query Loop lists.' );
 
 		apiFetch.mockReturnValueOnce( new Promise( () => {} ) );
 		runFetch();
 
-		expect( container.textContent ).toContain( 'Map of the events in this Query Loop.' );
+		expect( container.textContent ).toContain( 'Map of what this Query Loop lists.' );
 	} );
 
 	it( 'drops a fetch the loop has moved on from', async () => {
@@ -1116,7 +1116,7 @@ describe( 'map Edit inside a Query Loop', () => {
 		await act( async () => cleanup() );
 
 		expect( apiFetch.mock.calls[ 0 ][ 0 ].signal.aborted ).toBe( true );
-		expect( container.textContent ).toContain( 'Map of the events in this Query Loop.' );
+		expect( container.textContent ).toContain( 'Map of what this Query Loop lists.' );
 	} );
 
 	it( 'fetches nothing outside a Query Loop', () => {
@@ -1147,7 +1147,7 @@ describe( 'map Edit inside a Query Loop', () => {
 
 		render(
 			<Edit
-				attributes={ { showQueryEvents: true, zoom: 16 } }
+				attributes={ { showQueryLoop: true, zoom: 16 } }
 				setAttributes={ setAttributes }
 				context={ {} }
 				clientId="map"
@@ -1157,7 +1157,7 @@ describe( 'map Edit inside a Query Loop', () => {
 		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
 
 		expect( setAttributes ).toHaveBeenCalledWith( {
-			showQueryEvents: false,
+			showQueryLoop: false,
 		} );
 	} );
 
@@ -1181,7 +1181,7 @@ describe( 'map Edit inside a Query Loop', () => {
 		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
 
 		expect( markNotPersistent ).toHaveBeenCalledTimes( 1 );
-		expect( setAttributes ).toHaveBeenCalledWith( { showQueryEvents: false } );
+		expect( setAttributes ).toHaveBeenCalledWith( { showQueryLoop: false } );
 
 		useDispatch.mockImplementation( () => ( {} ) );
 	} );

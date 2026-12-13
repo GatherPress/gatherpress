@@ -35,6 +35,7 @@ class Test_Map extends Base {
 	 */
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Map::get_instance(), 'selections', array() );
+		Utility::set_and_get_hidden_property( Map::get_instance(), 'open_loops', array() );
 
 		parent::tear_down();
 	}
@@ -102,7 +103,7 @@ class Test_Map extends Base {
 		return new WP_Block(
 			array(
 				'blockName' => 'gatherpress/map',
-				'attrs'     => array( 'showQueryEvents' => true ),
+				'attrs'     => array( 'showQueryLoop' => true ),
 			),
 			array(
 				'query'   => $query,
@@ -207,7 +208,7 @@ class Test_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":1,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
 			. '<div class="wp-block-query">'
-			. '<!-- wp:gatherpress/map {"showQueryEvents":true,"renderMode":"static"} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryLoop":true,"renderMode":"static"} /-->'
 			. '</div><!-- /wp:query -->'
 		);
 
@@ -232,7 +233,7 @@ class Test_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":1,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
 			. '<div class="wp-block-query">'
-			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->'
 			. '</div><!-- /wp:query -->'
 		);
 
@@ -333,7 +334,7 @@ class Test_Map extends Base {
 			. '"inherit":false,"orderBy":"rand"}} -->'
 			. '<div class="wp-block-query">' . $inner . '</div><!-- /wp:query -->'
 		);
-		$map  = '<!-- wp:gatherpress/map {"showQueryEvents":true,"renderMode":"static"} /-->';
+		$map  = '<!-- wp:gatherpress/map {"showQueryLoop":true,"renderMode":"static"} /-->';
 		$list = '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->';
 
 		foreach ( array(
@@ -353,7 +354,7 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * A map of the loop's events leaves the current post's venue out of its context.
+	 * A map of the loop's posts leaves the current post's venue out of its context.
 	 *
 	 * @since TBD
 	 *
@@ -371,7 +372,7 @@ class Test_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":4,"query":{"postType":"gatherpress_event","perPage":5,"inherit":false}} -->'
 			. '<div class="wp-block-query">'
-			. '<!-- wp:gatherpress/map {"showQueryEvents":true,"renderMode":"static"} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryLoop":true,"renderMode":"static"} /-->'
 			. '</div><!-- /wp:query -->'
 		);
 
@@ -560,7 +561,7 @@ class Test_Map extends Base {
 			$this->make_event( 'Event ' . $i, $venue );
 		}
 
-		$map  = '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->';
+		$map  = '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->';
 		$list = '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->';
 
 		// Several runs, so matching by chance can't pass the test.
@@ -596,7 +597,7 @@ class Test_Map extends Base {
 			$this->make_event( 'Event ' . $i, $venue );
 		}
 
-		$map  = '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->';
+		$map  = '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->';
 		$loop = $this->read_loop(
 			do_blocks(
 				'<!-- wp:query {"queryId":21,"query":{"postType":"gatherpress_event","perPage":2,'
@@ -632,7 +633,7 @@ class Test_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":0,"query":{"postType":"gatherpress_event","perPage":2,"inherit":false,'
 			. '"orderBy":"rand"}} -->'
-			. '<div class="wp-block-query"><!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '<div class="wp-block-query"><!-- wp:gatherpress/map {"showQueryLoop":true} /-->'
 			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --></div><!-- /wp:query -->'
 			. '<!-- wp:query {"queryId":0,"query":{"postType":"post","perPage":3,"inherit":false,'
 			. '"orderBy":"rand"}} -->'
@@ -797,6 +798,12 @@ class Test_Map extends Base {
 				'callback' => array( $instance, 'follow_placement' ),
 			),
 			array(
+				'type'     => 'filter',
+				'name'     => 'render_block_data',
+				'priority' => 10,
+				'callback' => array( $instance, 'open_loop' ),
+			),
+			array(
 				'type'     => 'action',
 				'name'     => 'rest_api_init',
 				'priority' => 10,
@@ -880,7 +887,7 @@ class Test_Map extends Base {
 			'<!-- wp:query {"queryId":31,"namespace":"gatherpress-event-query","query":{"postType":"gatherpress_event",'
 			. '"perPage":4,"inherit":false,"orderBy":"rand","gatherpress_event_query":"upcoming",'
 			. '"gatherpress_occurrences":1}} --><div class="wp-block-query">'
-			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->'
 			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
 			. '</div><!-- /wp:query -->'
 		);
@@ -918,7 +925,7 @@ class Test_Map extends Base {
 		$loop = '<!-- wp:query {"queryId":41,"query":{"postType":"gatherpress_event","perPage":2,'
 			. '"inherit":false,"orderBy":"rand"}} --><div class="wp-block-query">'
 			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
-			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->'
 			. '</div><!-- /wp:query -->';
 		$read = $this->read_loop( do_blocks( $loop . $loop ) );
 
@@ -965,14 +972,14 @@ class Test_Map extends Base {
 		$parent   = new WP_Block( array( 'blockName' => 'gatherpress/venue' ) );
 		$map      = array(
 			'blockName' => Map::BLOCK_NAME,
-			'attrs'     => array( 'showQueryEvents' => true ),
+			'attrs'     => array( 'showQueryLoop' => true ),
 		);
 
 		$this->assertFalse(
-			$instance->follow_placement( $map, $map, $parent )['attrs']['showQueryEvents'],
+			$instance->follow_placement( $map, $map, $parent )['attrs']['showQueryLoop'],
 			'Outside a Query Loop it is the Venue Map.'
 		);
-		$this->assertFalse( $instance->follow_placement( $map, $map )['attrs']['showQueryEvents'] );
+		$this->assertFalse( $instance->follow_placement( $map, $map )['attrs']['showQueryLoop'] );
 		$this->assertSame(
 			array( 'blockName' => 'core/paragraph' ),
 			$instance->follow_placement( array( 'blockName' => 'core/paragraph' ), array() ),
@@ -1140,7 +1147,7 @@ class Test_Map extends Base {
 			'<!-- wp:query {"queryId":61,"query":{"postType":"post","perPage":2,"inherit":false,"orderBy":"rand",'
 			. '"sticky":""}} --><div class="wp-block-query">'
 			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
-			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->'
 			. '</div><!-- /wp:query -->'
 		);
 
@@ -1201,5 +1208,99 @@ class Test_Map extends Base {
 			),
 			'A custom range without dates filters nothing.'
 		);
+	}
+
+	/**
+	 * A loop nested in another with the same key leaves the outer loop's pick for its map.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::open_loop
+	 * @covers ::forget_random_selection
+	 *
+	 * @return void
+	 */
+	public function test_nested_loop_with_the_same_key_keeps_the_outer_pick(): void {
+		$venue = $this->make_venue();
+
+		for ( $i = 1; 20 >= $i; $i++ ) {
+			$this->make_event( 'Event ' . $i, $venue );
+		}
+
+		$attrs = '{"queryId":81,"query":{"postType":"gatherpress_event","perPage":2,"inherit":false,"orderBy":"rand"}}';
+		$read  = $this->read_loop(
+			do_blocks(
+				'<!-- wp:query ' . $attrs . ' --><div class="wp-block-query">'
+				. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+				. '<!-- wp:query ' . $attrs . ' --><div class="wp-block-query">'
+				. '<!-- wp:paragraph --><p>Inside</p><!-- /wp:paragraph --></div><!-- /wp:query -->'
+				. '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->'
+				. '</div><!-- /wp:query -->'
+			)
+		);
+
+		$this->assertEqualsCanonicalizing( $read['listed'], $read['mapped'][0] );
+		// Forgotten at the end.
+		$this->assertSame( array(), Utility::get_hidden_property( Map::get_instance(), 'selections' ) );
+		$this->assertSame( array(), Utility::get_hidden_property( Map::get_instance(), 'open_loops' ) );
+	}
+
+	/**
+	 * Finishing one loop forgets only that loop's picks, and only Query Loops are tracked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::forget_random_selection
+	 * @covers ::loop_key
+	 * @covers ::open_loop
+	 *
+	 * @return void
+	 */
+	public function test_forget_random_selection_keeps_other_loops(): void {
+		$instance = Map::get_instance();
+		$loop_key = static fn( $query_id, $query ): string => Utility::invoke_hidden_method(
+			$instance,
+			'loop_key',
+			array( $query_id, $query )
+		);
+		$query    = array( 'postType' => 'post' );
+
+		$this->assertSame( '3:' . md5( (string) wp_json_encode( $query ) ) . ':', $loop_key( 3, $query ) );
+
+		$picked = array(
+			'posts'         => array(),
+			'found_posts'   => 0,
+			'max_num_pages' => 0,
+		);
+
+		Utility::set_and_get_hidden_property(
+			$instance,
+			'selections',
+			array(
+				$loop_key( 3, $query ) . '1' => $picked,
+				$loop_key( 4, $query ) . '1' => $picked,
+			)
+		);
+
+		$block = new WP_Block(
+			array(
+				'blockName' => 'core/query',
+				'attrs'     => array(
+					'queryId' => 3,
+					'query'   => $query,
+				),
+			)
+		);
+
+		$instance->open_loop( array(), array(), $block );
+		$instance->open_loop( array(), array(), new WP_Block( array( 'blockName' => 'core/group' ) ) );
+
+		$this->assertCount( 1, Utility::get_hidden_property( $instance, 'open_loops' ), 'Only the Query Loop.' );
+		$this->assertSame( 'html', $instance->forget_random_selection( 'html', array(), $block ) );
+		$this->assertSame(
+			array( $loop_key( 4, $query ) . '1' ),
+			array_keys( Utility::get_hidden_property( $instance, 'selections' ) )
+		);
+		$this->assertSame( array(), Utility::get_hidden_property( $instance, 'open_loops' ) );
 	}
 }

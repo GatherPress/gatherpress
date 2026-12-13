@@ -64,7 +64,7 @@ function createAddressPopup( doc, address ) {
 }
 
 /**
- * Build the popup of a marker that holds Query Loop events.
+ * Build the popup of a marker that holds Query Loop posts.
  *
  * @since TBD
  *
@@ -136,7 +136,7 @@ function mountGoogleMap( wrapper, context, points ) {
 		disposeFallback();
 	};
 
-	// The embed iframe shows one pin, so Query Loop events fall back to Leaflet.
+	// The embed iframe shows one pin, so a Query Loop's posts fall back to Leaflet.
 	const fallback = context.markers
 		? () => {
 			disposeFallback = mountLeafletMap( wrapper, context, points );
@@ -380,7 +380,7 @@ function mountLeafletMap( wrapper, context, points ) {
 			// Leaflet failed to load, or the map failed partway: take down
 			// whatever was made. Where the server-rendered static image is still
 			// in place, the block shows it; with nothing left to show, as for
-			// Query Loop events, which have no image, the box is hidden again.
+			// a Query Loop's posts, which have no image, the box is hidden again.
 			dispose();
 			wrapper.hidden =
 				Boolean( context.markers ) ||

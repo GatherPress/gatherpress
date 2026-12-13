@@ -47,7 +47,7 @@ describe( 'Event Query Loop patterns', () => {
 			'core/query-pagination',
 			'core/query-no-results',
 		] );
-		expect( query.innerBlocks[ 0 ].attributes ).toEqual( { showQueryEvents: true } );
+		expect( query.innerBlocks[ 0 ].attributes ).toEqual( { showQueryLoop: true } );
 		expect( query.innerBlocks[ 1 ].innerBlocks.map( ( { name } ) => name ) ).toEqual( [
 			'gatherpress/event-date',
 			'core/post-title',
