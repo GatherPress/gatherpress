@@ -218,6 +218,30 @@ final class Rsvp extends Base {
 							'rsvp_mode' => array( 'not' => 'disabled' ),
 						),
 					),
+					'author_as_attendee'    => array(
+						'labels'      => array(
+							'name' => __( 'Author as Attendee', 'gatherpress' ),
+						),
+						'description' => sprintf(
+							/* translators: %s: Singular post type label, e.g. "Event". */
+							__( 'RSVP the author as attending when a %s is first published.', 'gatherpress' ),
+							Utility::post_type_label( 'singular_name', Event::POST_TYPE )
+						),
+						'field'       => array(
+							'label'   => sprintf(
+								/* translators: %s: Plural post type label, e.g. "Events". */
+								__( 'Add the author as an attendee of new %s.', 'gatherpress' ),
+								Utility::post_type_label( 'name', Event::POST_TYPE )
+							),
+							'type'    => 'checkbox',
+							'options' => array(
+								'default' => true,
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode' => array( 'not' => 'disabled' ),
+						),
+					),
 				),
 			),
 			'rsvp_notifications' => array(
