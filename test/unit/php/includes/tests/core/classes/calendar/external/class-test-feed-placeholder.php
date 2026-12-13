@@ -417,14 +417,34 @@ class Test_Feed_Placeholder extends Base {
 
 			$this->assertNotSame( '', $html, sprintf( 'The item with %s should stay.', $case ) );
 
+			// The private link is the last one in each case.
+			$links = 0;
+
 			while ( $tag->next_tag( array( 'tag_name' => 'a' ) ) ) {
-				if ( null !== $tag->get_attribute( Feed_Placeholder::UNRESOLVED_ATTRIBUTE ) ) {
-					$this->assertTrue(
-						$tag->get_attribute( 'hidden' ),
-						sprintf( 'The private link beside %s should be hidden.', $case )
-					);
-				}
+				++$links;
+				$tag->set_bookmark( 'last' );
 			}
+
+			$this->assertSame(
+				substr_count( $text, '<a ' ),
+				$links,
+				sprintf( 'The item with %s should keep its links.', $case )
+			);
+
+			$tag->seek( 'last' );
+
+			$this->assertNull(
+				$tag->get_attribute( 'href' ),
+				sprintf( 'The private link beside %s should lose its href.', $case )
+			);
+			$this->assertTrue(
+				$tag->get_attribute( Feed_Placeholder::UNRESOLVED_ATTRIBUTE ),
+				sprintf( 'The private link beside %s should be marked unresolved.', $case )
+			);
+			$this->assertTrue(
+				$tag->get_attribute( 'hidden' ),
+				sprintf( 'The private link beside %s should be hidden.', $case )
+			);
 		}
 
 		$this->assertStringContainsString(
