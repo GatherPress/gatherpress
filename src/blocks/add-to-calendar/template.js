@@ -73,6 +73,16 @@ const TEMPLATE = [
 							},
 						},
 					],
+					[
+						'gatherpress/dropdown-item',
+						{
+							// Only logged-in viewers see this item: it gives their own private feed.
+							text: `<a href="#gatherpress-calendar-subscribe-private-url" rel="noreferrer noopener nofollow">${ __( 'Subscribe to all events', 'gatherpress' ) }</a>`,
+							metadata: {
+								name: __( 'Private calendar feed', 'gatherpress' ),
+							},
+						},
+					],
 				],
 			],
 		],
