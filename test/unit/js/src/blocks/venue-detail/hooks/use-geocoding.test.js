@@ -72,11 +72,20 @@ const renderGeocoding = async ( props ) => {
 
 	await act( async () => {
 		result = renderHook(
-			( { value, coordinates, enabled = true, venue = 1, loaded = false, anyCoordinate = coordinates } ) =>
+			( {
+				value,
+				coordinates,
+				enabled = true,
+				venue = 1,
+				loaded = false,
+				anyCoordinate = coordinates,
+				values = coordinates ? '1,2' : ',',
+			} ) =>
 				useGeocoding( 'address', value, updateVenueField, enabled, coordinates, {
 					venueId: venue,
 					isLoaded: loaded,
 					hasAnyCoordinate: anyCoordinate,
+					coordinates: values,
 				} ),
 			{ initialProps: props },
 		);
@@ -620,4 +629,43 @@ test( 'keeps a lone coordinate when its saved address can\'t be looked up on loa
 
 	expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
 	expect( updateVenueField ).not.toHaveBeenCalled();
+} );
+
+test( 'starts over on a revisited venue whose coordinates were replaced since', async () => {
+	geocodeAddress.mockReturnValueOnce( new Promise( () => {} ) );
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, values: '1,2', venue: 1 } );
+
+	// Edited, with its lookup still running when another venue is shown.
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, values: '1,2', venue: 1 } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '9 Other St', coordinates: true, values: '7,8', venue: 2 } );
+	} );
+
+	geocodeAddress.mockClear();
+
+	// Back with coordinates found for 2 Main St meanwhile.
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, values: '3,4', venue: 1 } );
+	} );
+
+	expect( geocodeAddress ).not.toHaveBeenCalled();
+	expect( updateVenueField ).not.toHaveBeenCalled();
+} );
+
+test( 'looks up a revisited venue\'s address again when its coordinates were lost since', async () => {
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, values: '1,2', venue: 1 } );
+
+	await act( async () => {
+		rerender( { value: '9 Other St', coordinates: true, values: '7,8', venue: 2 } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '1 Main St', coordinates: false, values: ',', venue: 1 } );
+	} );
+
+	expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
 } );

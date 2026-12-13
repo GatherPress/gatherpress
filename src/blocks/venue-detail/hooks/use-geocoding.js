@@ -42,6 +42,7 @@ import {
  * @param {number}   [options.venueId]          - The venue's post ID. A different venue's address is its own saved address, not an edit.
  * @param {boolean}  [options.isLoaded]         - Whether the venue's meta has loaded, so an empty address is its saved one.
  * @param {boolean}  [options.hasAnyCoordinate] - Whether the venue has a latitude or a longitude, even without the other, which removing coordinates clears.
+ * @param {string}   [options.coordinates]      - The venue's coordinates as one value, such as "52.5,13.4", to tell when they change while another venue is shown.
  *
  * @return {void}
  */
@@ -51,7 +52,7 @@ export function useGeocoding(
 	updateVenueField,
 	enabled = true,
 	hasCoordinates = false,
-	{ venueId = 0, isLoaded = false, hasAnyCoordinate = hasCoordinates } = {},
+	{ venueId = 0, isLoaded = false, hasAnyCoordinate = hasCoordinates, coordinates = '' } = {},
 ) {
 	// Get dispatch functions for venue store.
 	const { updateVenueLatitude, updateVenueLongitude } =
@@ -80,32 +81,32 @@ export function useGeocoding(
 	// The block stays mounted when an event switches venues. A venue seen for
 	// the first time starts over, with its saved address and coordinates; one
 	// seen before gets back what was known about it, so an address edited there
-	// is still not the one its coordinates belong to. One that has gained
-	// coordinates since, as when a save geocoded it, starts over too.
+	// is still not the one its coordinates belong to. One whose coordinates
+	// changed since, as when a save geocoded it, starts over too.
 	const venueRef = useRef( venueId );
 	const venuesRef = useRef( new Map() );
-	const hadAnyCoordinateRef = useRef( hasAnyCoordinate );
+	const coordinatesRef = useRef( coordinates );
 
 	if ( venueId !== venueRef.current ) {
 		requestRef.current++;
 
 		venuesRef.current.set( venueRef.current, {
 			seen: seenSavedAddressRef.current,
-			geocoded: geocodedAddressRef.current,
-			coordinates: coordinatesAddressRef.current,
-			hadAnyCoordinate: hadAnyCoordinateRef.current,
+			geocodedAddress: geocodedAddressRef.current,
+			coordinatesAddress: coordinatesAddressRef.current,
+			coordinates: coordinatesRef.current,
 		} );
 
 		const stored = venuesRef.current.get( venueId );
-		const known = stored && ( stored.hadAnyCoordinate || ! hasAnyCoordinate ) ? stored : null;
+		const known = stored?.coordinates === coordinates ? stored : null;
 
 		venueRef.current = venueId;
 		seenSavedAddressRef.current = known?.seen ?? false;
-		geocodedAddressRef.current = known?.geocoded ?? null;
-		coordinatesAddressRef.current = known?.coordinates ?? null;
+		geocodedAddressRef.current = known?.geocodedAddress ?? null;
+		coordinatesAddressRef.current = known?.coordinatesAddress ?? null;
 	}
 
-	hadAnyCoordinateRef.current = hasAnyCoordinate;
+	coordinatesRef.current = coordinates;
 
 	// Taken once the venue has loaded, or when an address first shows up, so a
 	// saved empty address is told apart from one that hasn't been read yet. An

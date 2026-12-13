@@ -66,6 +66,7 @@ const Edit = ( {
 			// sibling block before then holds only its own key.
 			isLoaded: 'gatherpress_address' in venueMeta,
 			hasAnyCoordinate: Boolean( venueMeta.gatherpress_latitude || venueMeta.gatherpress_longitude ),
+			coordinates: `${ venueMeta.gatherpress_latitude ?? '' },${ venueMeta.gatherpress_longitude ?? '' }`,
 		},
 	);
 

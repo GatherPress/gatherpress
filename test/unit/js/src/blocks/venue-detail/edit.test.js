@@ -77,6 +77,7 @@ describe( 'Venue Detail edit', () => {
 			venueId: 12,
 			isLoaded: false,
 			hasAnyCoordinate: false,
+			coordinates: ',',
 		} );
 
 		// Loaded, with an empty saved address and only a latitude.
@@ -89,6 +90,7 @@ describe( 'Venue Detail edit', () => {
 			venueId: 12,
 			isLoaded: true,
 			hasAnyCoordinate: true,
+			coordinates: '1,',
 		} );
 
 		// Another venue, with both coordinates and coordinates set by hand.
@@ -106,6 +108,7 @@ describe( 'Venue Detail edit', () => {
 			venueId: 34,
 			isLoaded: true,
 			hasAnyCoordinate: true,
+			coordinates: '1,2',
 		} );
 	} );
 } );
