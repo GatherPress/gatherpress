@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Add an event's author as an attendee when the event is first published, with an RSVP setting to turn it off.
