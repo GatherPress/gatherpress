@@ -3,10 +3,10 @@
 	"apiVersion": 3,
 	"name": "gatherpress/venue-map",
 	"version": "1.0.0",
-	"title": "Venue Map",
+	"title": "Map",
 	"category": "gatherpress",
 	"icon": "location-alt",
-	"description": "Display a map for the venue location.",
+	"description": "Show a venue, or the events of a Query Loop, on a map.",
 	"parent": ["gatherpress/venue", "core/query"],
 	"usesContext": ["postId", "postType", "queryId", "query"],
 	"attributes": {

@@ -55,7 +55,12 @@ $gatherpress_markers  = $gatherpress_is_query ? Venue_Map::get_markers( $block )
 $gatherpress_post_id     = (int) get_the_ID();
 $gatherpress_post_type   = (string) get_post_type();
 $gatherpress_venue_setup = Setup::get_instance();
-$gatherpress_venue_meta  = $gatherpress_venue_setup->get_venue_meta( $gatherpress_post_id, $gatherpress_post_type );
+
+// A map of the loop's events shows only their markers, which leave out what
+// isn't public. The current post's venue isn't shown, so it isn't read either.
+$gatherpress_venue_meta = $gatherpress_is_query
+	? array()
+	: $gatherpress_venue_setup->get_venue_meta( $gatherpress_post_id, $gatherpress_post_type );
 
 $gatherpress_address = (string) ( $gatherpress_venue_meta['address'] ?? '' );
 
@@ -238,6 +243,14 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 	);
 
 	if ( $gatherpress_is_query ) {
+		// The markers take the place of the one venue.
+		unset(
+			$gatherpress_block_context['address'],
+			$gatherpress_block_context['markerLabel'],
+			$gatherpress_block_context['latitude'],
+			$gatherpress_block_context['longitude']
+		);
+
 		$gatherpress_block_context['markers']          = $gatherpress_markers;
 		$gatherpress_block_context['i18n']['mapLabel'] = __( 'Map of events', 'gatherpress' );
 

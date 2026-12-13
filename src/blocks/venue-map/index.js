@@ -18,7 +18,7 @@ import metadata from './block.json';
 import './style.scss';
 
 /**
- * Register the Venue Map block.
+ * Register the Map block.
  *
  * @since 0.33.0
  */
@@ -26,7 +26,18 @@ registerBlockType( metadata.name, {
 	edit,
 } );
 
-// The name the map goes by directly inside a Query Loop.
+// The map is named after what it shows, which follows from where it sits: in
+// a Venue block it maps the venue, directly in a Query Loop the loop's events.
+// The variations only name it, so the inserter offers the one Map block.
+registerBlockVariation( metadata.name, {
+	name: 'venue',
+	title: __( 'Venue Map', 'gatherpress' ),
+	description: __( 'Display a map for the venue location.', 'gatherpress' ),
+	attributes: { showQueryEvents: false },
+	isActive: [ 'showQueryEvents' ],
+	scope: [ 'block' ],
+} );
+
 registerBlockVariation( metadata.name, {
 	name: 'query-events',
 	title: __( 'Event Map', 'gatherpress' ),
@@ -36,4 +47,5 @@ registerBlockVariation( metadata.name, {
 	),
 	attributes: { showQueryEvents: true },
 	isActive: [ 'showQueryEvents' ],
+	scope: [ 'block' ],
 } );

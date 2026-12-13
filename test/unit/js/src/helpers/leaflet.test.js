@@ -73,4 +73,31 @@ describe( 'loadLeaflet', () => {
 			handler,
 		);
 	} );
+
+	it( 'tries again after a failed load, and keeps a successful one', async () => {
+		jest.resetModules();
+		let fail = true;
+		jest.doMock( 'leaflet', () => {
+			if ( fail ) {
+				throw new Error( 'Offline.' );
+			}
+
+			return { __esModule: true, default: { Map: { addInitHook: mockAddInitHook } } };
+		} );
+		jest.doMock( 'leaflet-gesture-handling', () => ( {
+			__esModule: true,
+			GestureHandling: function GestureHandling() {},
+		} ) );
+
+		const { loadLeaflet } = require( '@src/helpers/leaflet' );
+
+		await expect( loadLeaflet() ).rejects.toThrow( 'Offline.' );
+
+		fail = false;
+
+		const first = await loadLeaflet();
+
+		expect( await loadLeaflet() ).toBe( first );
+		expect( mockAddInitHook ).toHaveBeenCalledTimes( 1 );
+	} );
 } );

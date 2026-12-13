@@ -1,4 +1,4 @@
 Significance: minor
 Type: added
 
-Venue Map can now show all events of a Query Loop on one map. Pick the new "Event Map" design of the Event Query Loop to get the map with the event list below it.
+The Venue Map block is now the Map block. Inside a Venue block it's the Venue Map, and placed directly in a Query Loop it's the new Event Map, which shows all the loop's events on one interactive map, in the editor too. Pick the "Event Map" design of the Event Query Loop to get the map with the event list below it.

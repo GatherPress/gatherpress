@@ -32,6 +32,9 @@ let capturedResizableProps = null;
 // control's option list under different render-mode / API-key combos.
 let mockSelectControlProps = [];
 
+// The props of the latest RangeControl render, so the zoom callback can be called.
+let mockRangeControlProps = null;
+
 // A minimal select mock that puts the block into the early-bail path:
 // effectiveVenuePostId === 0 because both context.postId and
 // core/editor.getCurrentPostId() return falsy values.
@@ -86,8 +89,13 @@ jest.mock( '@wordpress/i18n', () => ( {
 
 jest.mock( '@wordpress/element', () => ( {
 	useEffect: jest.fn(),
+	useRef: jest.requireActual( 'react' ).useRef,
 	useState: jest.requireActual( 'react' ).useState,
 } ) );
+
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+
+jest.mock( '@src/blocks/venue-map/mount', () => ( { mountMap: jest.fn() } ) );
 
 jest.mock( '@wordpress/block-editor', () => ( {
 	BlockControls: ( { children } ) => <div>{ children }</div>,
@@ -105,7 +113,10 @@ jest.mock( '@wordpress/components', () => ( {
 	Flex: ( { children } ) => <div>{ children }</div>,
 	FlexItem: ( { children } ) => <div>{ children }</div>,
 	PanelBody: ( { children } ) => <div>{ children }</div>,
-	RangeControl: () => null,
+	RangeControl: ( props ) => {
+		mockRangeControlProps = props;
+		return null;
+	},
 	ResizableBox: ( props ) => {
 		capturedResizableProps = props;
 		return (
@@ -148,6 +159,7 @@ jest.mock( '@src/helpers/editor', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/editor-settings', () => ( {
+	getFromConfig: jest.fn( () => '' ),
 	getFromSettings: jest.fn( () => null ),
 } ) );
 
@@ -200,6 +212,9 @@ jest.mock( '@src/blocks/venue-map/helpers', () => ( {
 import { useEffect as mockedUseEffect } from '@wordpress/element';
 import Edit from '@src/blocks/venue-map/edit';
 import { getFromSettings } from '@src/helpers/editor-settings';
+import { useDispatch } from '@wordpress/data';
+import apiFetch from '@wordpress/api-fetch';
+import { mountMap } from '@src/blocks/venue-map/mount';
 import { isVenuePostType } from '@src/helpers/venue';
 
 const DEFAULT_ATTRIBUTES = {
@@ -840,47 +855,221 @@ describe( 'venue-map Edit sizing', () => {
 } );
 
 describe( 'venue-map Edit inside a Query Loop', () => {
+	const loop = {
+		query: { postType: 'gatherpress_event', perPage: 5 },
+		queryId: 3,
+		namespace: 'gatherpress-event-query',
+	};
 	const querySelect = ( storeName ) =>
 		'core/block-editor' === storeName
 			? {
 				getBlockRootClientId: () => 'parent',
 				getBlockName: () => 'core/query',
+				getBlockAttributes: () => loop,
+				getBlockParentsByBlockName: () => [],
 			}
 			: noVenueMockSelect( storeName );
+	const markers = [ { latitude: 52.5, longitude: 13.4, label: 'One', events: [] } ];
 
-	beforeEach( () => {
-		mockedUseEffect.mockClear();
-		mockSelectControlProps = [];
-		mockSelect = querySelect;
-	} );
-
-	afterEach( () => {
-		mockSelect = noVenueMockSelect;
-	} );
-
-	it( 'shows the query map placeholder and turns the mode on', () => {
-		const setAttributes = jest.fn();
-		const { container } = render(
+	/**
+	 * Render the map inside a Query Loop.
+	 *
+	 * @since TBD
+	 *
+	 * @param {Object}   attributes    Extra block attributes.
+	 * @param {Function} setAttributes The attribute setter.
+	 *
+	 * @return {Object} The render result.
+	 */
+	const renderInLoop = ( attributes = {}, setAttributes = jest.fn() ) =>
+		render(
 			<Edit
-				attributes={ { zoom: 16, aspectRatio: '2/1' } }
+				attributes={ { ...DEFAULT_ATTRIBUTES, showQueryEvents: true, ...attributes } }
 				setAttributes={ setAttributes }
 				context={ {} }
 				clientId="map"
 			/>,
 		);
 
+	/**
+	 * Run the effect that fetches the loop's markers, as React would.
+	 *
+	 * @since TBD
+	 *
+	 * @return {Function} The effect's cleanup.
+	 */
+	const runFetch = () =>
+		mockedUseEffect.mock.calls
+			.filter( ( [ , deps ] ) => deps?.[ 0 ] === loop.query )
+			.at( -1 )[ 0 ]();
+
+	beforeEach( () => {
+		mockedUseEffect.mockClear();
+		mockSelectControlProps = [];
+		mockRangeControlProps = null;
+		capturedResizableProps = null;
+		mockSelect = querySelect;
+		apiFetch.mockReset();
+		mountMap.mockReset();
+		jest.useFakeTimers();
+	} );
+
+	afterEach( () => {
+		mockSelect = noVenueMockSelect;
+		jest.useRealTimers();
+	} );
+
+	it( 'has the Venue Map controls, but no render mode, and turns the mode on', () => {
+		const setAttributes = jest.fn();
+		const { container } = renderInLoop(
+			{
+				showQueryEvents: false,
+				renderMode: 'static',
+				style: { dimensions: { height: '400px' }, color: { text: 'red' } },
+			},
+			setAttributes,
+		);
+
 		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
 
-		expect( container.textContent ).toContain(
-			'Map of the events in this Query Loop.',
+		expect( setAttributes ).toHaveBeenCalledWith( { showQueryEvents: true } );
+
+		// A saved static mode doesn't apply: the map of events is interactive.
+		expect( container.querySelector( '.gatherpress-venue-map--interactive' ) ).not.toBeNull();
+		expect( container.querySelector( '.gatherpress-venue-map--static' ) ).toBeNull();
+		expect( container.textContent ).toContain( 'Map of the events in this Query Loop.' );
+		expect( capturedResizableProps ).not.toBeNull();
+		expect( mockSelectControlProps.map( ( { label } ) => label ) ).not.toContain(
+			'Render mode',
 		);
+
+		mockRangeControlProps.onChange( 12 );
+
+		expect( setAttributes ).toHaveBeenCalledWith( { zoom: 12 } );
+
+		mockSelectControlProps
+			.find( ( { label } ) => 'Aspect ratio' === label )
+			.onChange( '16/9' );
+
 		expect( setAttributes ).toHaveBeenCalledWith( {
-			showQueryEvents: true,
+			aspectRatio: '16/9',
+			style: { dimensions: {}, color: { text: 'red' } },
+		} );
+	} );
+
+	it( 'fetches the loop markers after a pause, and mounts the map with them', async () => {
+		let resolve;
+		apiFetch.mockReturnValue( new Promise( ( done ) => ( resolve = done ) ) );
+		const dispose = jest.fn();
+		mountMap.mockReturnValue( dispose );
+
+		const { container } = renderInLoop( { zoom: 12, type: 'satellite' } );
+
+		runFetch();
+		jest.advanceTimersByTime( 299 );
+
+		expect( apiFetch ).not.toHaveBeenCalled();
+
+		jest.advanceTimersByTime( 1 );
+
+		expect( apiFetch ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				path: '/gatherpress/v1/venue-map/markers',
+				method: 'POST',
+				data: loop,
+			} ),
+		);
+
+		await act( async () => resolve( markers ) );
+
+		// The map's own effect mounts it into its container.
+		const mount = mockedUseEffect.mock.calls
+			.filter( ( [ , deps ] ) => deps?.[ 0 ] === markers )
+			.at( -1 )[ 0 ];
+		const cleanup = mount();
+		const [ wrapper, context ] = mountMap.mock.calls[ 0 ];
+
+		expect( container.contains( wrapper ) ).toBe( true );
+		expect( context ).toMatchObject( {
+			markers,
+			mapZoomLevel: 12,
+			mapType: 'satellite',
+			i18n: { mapLabel: 'Map of events' },
 		} );
 
-		mockSelectControlProps[ 0 ].onChange( '1/1' );
+		wrapper.append( document.createElement( 'span' ) );
+		cleanup();
 
-		expect( setAttributes ).toHaveBeenCalledWith( { aspectRatio: '1/1' } );
+		expect( dispose ).toHaveBeenCalled();
+		expect( wrapper.childNodes ).toHaveLength( 0 );
+	} );
+
+	it( 'says when no event has a location, or the markers fail to load', async () => {
+		apiFetch.mockResolvedValueOnce( [] );
+
+		const { container } = renderInLoop();
+
+		runFetch();
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+
+		expect( container.textContent ).toContain(
+			'No events in this Query Loop have a location to map.',
+		);
+
+		apiFetch.mockRejectedValueOnce( new Error( 'Offline.' ) );
+		runFetch();
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+
+		expect( mountMap ).not.toHaveBeenCalled();
+		expect( container.textContent ).toContain(
+			'No events in this Query Loop have a location to map.',
+		);
+	} );
+
+	it( 'drops a fetch the loop has moved on from', async () => {
+		const aborted = new Error( 'Aborted.' );
+		aborted.name = 'AbortError';
+		apiFetch.mockImplementation( ( { signal } ) =>
+			new Promise( ( done, fail ) => signal.addEventListener( 'abort', () => fail( aborted ) ) ),
+		);
+
+		const { container } = renderInLoop();
+
+		// Changed before the pause ends: nothing is fetched.
+		runFetch()();
+		jest.advanceTimersByTime( 300 );
+
+		expect( apiFetch ).not.toHaveBeenCalled();
+
+		// Changed while fetching: the request is dropped, and the map keeps waiting.
+		const cleanup = runFetch();
+		jest.advanceTimersByTime( 300 );
+		await act( async () => cleanup() );
+
+		expect( apiFetch.mock.calls[ 0 ][ 0 ].signal.aborted ).toBe( true );
+		expect( container.textContent ).toContain( 'Map of the events in this Query Loop.' );
+	} );
+
+	it( 'fetches nothing outside a Query Loop', () => {
+		mockSelect = noVenueMockSelect;
+
+		render(
+			<Edit
+				attributes={ DEFAULT_ATTRIBUTES }
+				setAttributes={ jest.fn() }
+				context={ {} }
+				clientId="map"
+			/>,
+		);
+
+		mockedUseEffect.mock.calls.forEach( ( [ effect, deps ] ) => {
+			if ( deps && undefined === deps[ 0 ] && 3 === deps.length ) {
+				effect();
+			}
+		} );
+		jest.advanceTimersByTime( 300 );
+
+		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
 	it( 'turns the mode off once moved out of the Query Loop', () => {
@@ -901,5 +1090,30 @@ describe( 'venue-map Edit inside a Query Loop', () => {
 		expect( setAttributes ).toHaveBeenCalledWith( {
 			showQueryEvents: false,
 		} );
+	} );
+
+	it( 'leaves the mode alone when it already matches, and never marks the sync as an edit', () => {
+		const markNotPersistent = jest.fn();
+		useDispatch.mockImplementation( () => ( {
+			__unstableMarkNextChangeAsNotPersistent: markNotPersistent,
+		} ) );
+		const setAttributes = jest.fn();
+
+		renderInLoop( {}, setAttributes );
+		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
+
+		expect( setAttributes ).not.toHaveBeenCalled();
+		expect( markNotPersistent ).not.toHaveBeenCalled();
+
+		// Out of the Query Loop the mode changes, as a change that isn't kept.
+		mockSelect = noVenueMockSelect;
+		mockedUseEffect.mockClear();
+		renderInLoop( {}, setAttributes );
+		mockedUseEffect.mock.calls[ 0 ][ 0 ]();
+
+		expect( markNotPersistent ).toHaveBeenCalledTimes( 1 );
+		expect( setAttributes ).toHaveBeenCalledWith( { showQueryEvents: false } );
+
+		useDispatch.mockImplementation( () => ( {} ) );
 	} );
 } );

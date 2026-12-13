@@ -13,10 +13,15 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Core\Venue\Venue;
 use WP_Block;
 use WP_Post;
 use WP_Query;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
 
 /**
  * Class Venue_Map.
@@ -24,6 +29,150 @@ use WP_Query;
  * @since TBD
  */
 final class Venue_Map {
+
+	/**
+	 * Enforces a single instance of this class.
+	 */
+	use Singleton;
+
+	/**
+	 * Query var that marks a Query Loop's list query, so its posts can be read back.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const LIST_QUERY_VAR = 'gatherpress_venue_map_list';
+
+	/**
+	 * The posts a map picked for a randomly ordered loop, by loop and page.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, int[]>
+	 */
+	private array $map_selections = array();
+
+	/**
+	 * The posts a randomly ordered loop's list showed, by loop and page.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, int[]>
+	 */
+	private array $list_selections = array();
+
+	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 */
+	protected function __construct() {
+		$this->setup_hooks();
+	}
+
+	/**
+	 * Set up hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function setup_hooks(): void {
+		// After Event_Query's filter at 10, which sets the loop's own query vars.
+		add_filter( 'query_loop_block_query_vars', array( $this, 'share_random_selection' ), 20, 3 );
+		add_filter( 'the_posts', array( $this, 'record_list_selection' ), 10, 2 );
+		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
+	}
+
+	/**
+	 * Registers the endpoint the editor reads a Query Loop map's markers from.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function register_endpoints(): void {
+		register_rest_route(
+			GATHERPRESS_REST_NAMESPACE,
+			'/venue-map/markers',
+			array(
+				// POST carries the loop's query as JSON, keeping its types.
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'rest_markers' ),
+				'permission_callback' => static fn(): bool => current_user_can( 'edit_posts' ),
+				'args'                => array(
+					'query'     => array(
+						'required' => true,
+						'type'     => 'object',
+					),
+					'queryId'   => array(
+						'type'    => 'integer',
+						'default' => 0,
+					),
+					'namespace' => array(
+						'type'    => 'string',
+						'default' => '',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Gets the markers of a Query Loop's first page, for the editor.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The request, with the Query Loop's attributes.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The markers.
+	 */
+	public function rest_markers( WP_REST_Request $request ): WP_REST_Response {
+		$query    = (array) $request['query'];
+		$query_id = (int) $request['queryId'];
+		$attrs    = array(
+			'queryId' => $query_id,
+			'query'   => $query,
+		);
+
+		if ( '' !== $request['namespace'] ) {
+			$attrs['namespace'] = (string) $request['namespace'];
+		}
+
+		// There's no main query to inherit here, so the loop's own query is
+		// mapped, as the editor previews it.
+		$attrs['query']['inherit'] = false;
+
+		// The Event Query Loop sets up its query vars as the loop starts to render.
+		Event_Query::get_instance()->pre_render_block(
+			null,
+			array(
+				'blockName'    => 'core/query',
+				'attrs'        => $attrs,
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		);
+
+		$block = new WP_Block(
+			array(
+				'blockName'    => 'gatherpress/venue-map',
+				'attrs'        => array( 'showQueryEvents' => true ),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			),
+			array(
+				'query'   => $attrs['query'],
+				'queryId' => $query_id,
+			)
+		);
+
+		return new WP_REST_Response( self::get_markers( $block ) );
+	}
 
 	/**
 	 * Gets the markers for the posts on the current page of the surrounding Query Loop.
@@ -37,9 +186,12 @@ final class Venue_Map {
 	 * @return list<array{latitude: float, longitude: float, label: string, events: list<array<string, string>>}>
 	 */
 	public static function get_markers( WP_Block $block ): array {
-		$markers = array();
+		$markers  = array();
+		$post_ids = self::get_instance()->get_post_ids( $block );
 
-		foreach ( self::get_post_ids( $block ) as $post_id ) {
+		self::prime_venues( $post_ids );
+
+		foreach ( $post_ids as $post_id ) {
 			// An event copies its venue's location lazily, so bring it up to date first.
 			if ( post_type_supports( (string) get_post_type( $post_id ), Venue::ASSIGNMENT_SUPPORT ) ) {
 				Geo_Sync::get_instance()->maybe_refresh( $post_id );
@@ -49,10 +201,13 @@ final class Venue_Map {
 			$longitude = get_post_meta( $post_id, 'geo_longitude', true );
 
 			// geo_public is 0 when the event or its venue is not public. Other posts may be
-			// geotagged by another tool, so a locked post is skipped on its own too.
+			// geotagged by another tool, so a locked post and an impossible location are
+			// skipped on their own too.
 			if ( post_password_required( $post_id )
 				|| ! is_numeric( $latitude )
 				|| ! is_numeric( $longitude )
+				|| 90 < abs( (float) $latitude )
+				|| 180 < abs( (float) $longitude )
 				|| 1 !== (int) get_post_meta( $post_id, 'geo_public', true )
 			) {
 				continue;
@@ -92,6 +247,67 @@ final class Venue_Map {
 	}
 
 	/**
+	 * Gives a randomly ordered loop's list the posts its map picked, or marks the list to be read back.
+	 *
+	 * Random order picks again on every query, so the map and the list would
+	 * show different posts. Whichever of the two runs first picks, and the
+	 * other follows. The loop's pagination queries are left as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $query The query vars for the block.
+	 * @param WP_Block             $block The block the query is for.
+	 * @param int                  $page  The loop's page.
+	 *
+	 * @return array<string, mixed> The query vars.
+	 */
+	public function share_random_selection( array $query, WP_Block $block, int $page = 1 ): array {
+		if ( 'rand' !== ( $query['orderby'] ?? '' ) || 'core/post-template' !== $block->name ) {
+			return $query;
+		}
+
+		$key = self::selection_key( $block, $page );
+
+		if ( ! isset( $this->map_selections[ $key ] ) ) {
+			$query[ self::LIST_QUERY_VAR ] = $key;
+
+			return $query;
+		}
+
+		// The page's posts are already picked, so the list shows them in the same order.
+		$query['post__in'] = $this->map_selections[ $key ] ? $this->map_selections[ $key ] : array( 0 );
+		$query['orderby']  = 'post__in';
+		$query['paged']    = 1;
+
+		unset( $query['offset'] );
+
+		return $query;
+	}
+
+	/**
+	 * Records the posts a randomly ordered loop's list showed, for a map rendered after it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post[]|int[] $posts The posts found.
+	 * @param WP_Query        $query The query.
+	 *
+	 * @return WP_Post[]|int[] The posts, unchanged.
+	 */
+	public function record_list_selection( array $posts, WP_Query $query ): array {
+		$key = $query->get( self::LIST_QUERY_VAR );
+
+		if ( is_string( $key ) && '' !== $key ) {
+			$this->list_selections[ $key ] ??= array_map(
+				static fn( $post ): int => $post instanceof WP_Post ? $post->ID : (int) $post,
+				$posts
+			);
+		}
+
+		return $posts;
+	}
+
+	/**
 	 * Gets the IDs of the posts the post template of the Query Loop lists.
 	 *
 	 * @since TBD
@@ -100,15 +316,22 @@ final class Venue_Map {
 	 *
 	 * @return int[] Post IDs, each once, however many dates a repeating event has.
 	 */
-	private static function get_post_ids( WP_Block $block ): array {
+	private function get_post_ids( WP_Block $block ): array {
 		global $wp_query;
 
 		if ( ! empty( $block->context['query']['inherit'] ) ) {
-			$posts = $wp_query->posts;
+			$posts = (array) $wp_query->posts;
 		} else {
-			$page  = Query_Builder::get_requested_page( $block->context['queryId'] ?? null );
-			$query = new WP_Query( build_query_vars_from_query_block( $block, $page ) );
-			$posts = $query->posts;
+			$page = Query_Builder::get_requested_page( $block->context['queryId'] ?? null );
+			$key  = self::selection_key( $block, $page );
+
+			// A list already shown at random gives the map its posts.
+			if ( isset( $this->list_selections[ $key ] ) ) {
+				return array_values( array_unique( $this->list_selections[ $key ] ) );
+			}
+
+			$vars  = build_query_vars_from_query_block( $block, $page );
+			$posts = ( new WP_Query( $vars ) )->posts;
 		}
 
 		$ids = array();
@@ -119,6 +342,76 @@ final class Venue_Map {
 			}
 		}
 
-		return array_values( $ids );
+		$ids = array_values( $ids );
+
+		if ( isset( $key, $vars ) && 'rand' === ( $vars['orderby'] ?? '' ) ) {
+			$this->map_selections[ $key ] = $ids;
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Loads the venues of the given events, and their meta, in one query.
+	 *
+	 * Bringing an event's location up to date reads its venue, so loading them
+	 * together leaves one lookup by name per venue instead of three.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $post_ids The post IDs.
+	 *
+	 * @return void
+	 */
+	private static function prime_venues( array $post_ids ): void {
+		$venue_setup = Venue_Setup::get_instance();
+		$names       = array();
+		$types       = array();
+
+		foreach ( $post_ids as $post_id ) {
+			$post_type = (string) get_post_type( $post_id );
+
+			if ( ! post_type_supports( $post_type, Venue::ASSIGNMENT_SUPPORT ) ) {
+				continue;
+			}
+
+			$terms = get_the_terms( $post_id, $venue_setup->taxonomy_for_event_post_type( $post_type ) );
+
+			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+				if ( $venue_setup->is_venue_term_slug( $term->slug ) ) {
+					$names[ ltrim( $term->slug, '_' ) ] = true;
+					$types[ $venue_setup->get_venue_post_type( $post_type ) ] = true;
+				}
+			}
+		}
+
+		if ( ! $names ) {
+			return;
+		}
+
+		new WP_Query(
+			array(
+				'post_type'           => array_keys( $types ),
+				'post_name__in'       => array_map( 'strval', array_keys( $names ) ),
+				'post_status'         => 'any',
+				'posts_per_page'      => count( $names ),
+				'no_found_rows'       => true,
+				'ignore_sticky_posts' => true,
+			)
+		);
+	}
+
+	/**
+	 * The key a loop's page is known by.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Block $block A block with the Query Loop context.
+	 * @param int      $page  The loop's page.
+	 *
+	 * @return string The key.
+	 */
+	private static function selection_key( WP_Block $block, int $page ): string {
+		return sprintf( '%s:%d', (string) ( $block->context['queryId'] ?? '' ), $page );
 	}
 }

@@ -42,7 +42,12 @@ export function loadLeaflet() {
 			);
 
 			return L;
-		} )();
+		} )().catch( ( error ) => {
+			// A failed download isn't kept, so a later map tries again.
+			leafletPromise = null;
+
+			throw error;
+		} );
 	}
 
 	return leafletPromise;

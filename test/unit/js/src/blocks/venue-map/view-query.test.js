@@ -25,7 +25,11 @@ const mockMap = {
 	setView: jest.fn(),
 	fitBounds: jest.fn(),
 	invalidateSize: jest.fn(),
+	remove: jest.fn(),
 };
+
+// The cleanup the last init() returned, which runs when the wrapper is removed.
+let cleanup;
 const mockPopups = [];
 
 jest.mock( 'leaflet', () => {
@@ -95,7 +99,7 @@ async function init( context ) {
 
 	getElement.mockReturnValue( { ref } );
 	getContext.mockReturnValue( { markers, mapZoomLevel: 16, ...context } );
-	stores[ 'gatherpress/venue-map' ].callbacks.init();
+	cleanup = stores[ 'gatherpress/venue-map' ].callbacks.init();
 
 	for ( let i = 0; 10 > i; i++ ) {
 		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
@@ -146,6 +150,75 @@ describe( 'venue-map with Query Loop events', () => {
 		const ref = await init( { mapPlatform: 'osm' } );
 
 		expect( ref.hidden ).toBe( true );
+		expect( mockMap.remove ).toHaveBeenCalled();
+	} );
+
+	it( 'takes the Leaflet map down when the wrapper is removed', async () => {
+		const ref = await init( { mapPlatform: 'osm' } );
+
+		expect( mockMap.remove ).not.toHaveBeenCalled();
+
+		cleanup();
+
+		expect( mockMap.remove ).toHaveBeenCalledTimes( 1 );
+		expect( ref.dataset.gatherpressMapMounted ).toBeUndefined();
+	} );
+
+	it( 'mounts nothing once removed before Leaflet loads', async () => {
+		document.body.innerHTML = '<div id="map" hidden></div>';
+		const ref = document.getElementById( 'map' );
+
+		getElement.mockReturnValue( { ref } );
+		getContext.mockReturnValue( { markers, mapZoomLevel: 16, mapPlatform: 'osm' } );
+		stores[ 'gatherpress/venue-map' ].callbacks.init()();
+
+		for ( let i = 0; 10 > i; i++ ) {
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		}
+
+		expect( mockPopups ).toHaveLength( 0 );
+	} );
+
+	it( 'mounts no Google map, nor its fallback, once removed mid-load', async () => {
+		const Map = jest.fn();
+		let resolve;
+		let reject;
+
+		loadGoogleMapsApi.mockReturnValueOnce( new Promise( ( yes ) => ( resolve = yes ) ) );
+		await init( { mapPlatform: 'google', googleMapsApiKey: 'test-key' } );
+		cleanup();
+		resolve( { Map } );
+
+		for ( let i = 0; 10 > i; i++ ) {
+			await new Promise( ( done ) => setTimeout( done, 0 ) );
+		}
+
+		expect( Map ).not.toHaveBeenCalled();
+
+		loadGoogleMapsApi.mockReturnValueOnce( new Promise( ( yes, no ) => ( reject = no ) ) );
+		await init( { mapPlatform: 'google', googleMapsApiKey: 'test-key' } );
+		cleanup();
+		reject( new Error( 'Blocked.' ) );
+
+		for ( let i = 0; 10 > i; i++ ) {
+			await new Promise( ( done ) => setTimeout( done, 0 ) );
+		}
+
+		expect( Map ).not.toHaveBeenCalled();
+		expect( mockPopups ).toHaveLength( 0 );
+	} );
+
+	it( 'uses Leaflet when the Google Maps API fails to load', async () => {
+		loadGoogleMapsApi.mockRejectedValue( new Error( 'Blocked.' ) );
+
+		await init( { mapPlatform: 'google', googleMapsApiKey: 'test-key' } );
+
+		expect( mockPopups ).toHaveLength( 2 );
+		expect( document.querySelector( 'iframe' ) ).toBeNull();
+
+		cleanup();
+
+		expect( mockMap.remove ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'puts every marker on a Google map', async () => {
@@ -175,5 +248,44 @@ describe( 'venue-map with Query Loop events', () => {
 		expect( maps.InfoWindow ).toHaveBeenCalledTimes( 2 );
 		expect( maps.Map.mock.instances[ 0 ].fitBounds ).toHaveBeenCalled();
 		expect( maps.Map.mock.instances[ 0 ].setZoom ).toHaveBeenCalledWith( 16 );
+	} );
+
+	it( 'centers one marker on a Google map, and keeps a zoom within the cap', async () => {
+		const maps = {
+			event: { addListenerOnce: ( map, name, cap ) => cap() },
+			Map: jest.fn( function Map() {
+				this.fitBounds = jest.fn();
+				this.getZoom = () => 12;
+				this.setZoom = jest.fn();
+			} ),
+			Marker: jest.fn( function Marker() {
+				this.setMap = jest.fn();
+				this.addListener = jest.fn();
+			} ),
+			LatLngBounds: jest.fn( function LatLngBounds() {
+				this.extend = jest.fn();
+			} ),
+			InfoWindow: jest.fn(),
+		};
+		loadGoogleMapsApi.mockResolvedValue( maps );
+
+		await init( {
+			mapPlatform: 'google',
+			googleMapsApiKey: 'test-key',
+			markers: [ markers[ 1 ] ],
+		} );
+
+		expect( maps.Map ).toHaveBeenCalledWith( expect.anything(), expect.objectContaining( {
+			center: { lat: 48.8, lng: 2.3 },
+			zoom: 16,
+		} ) );
+		expect( maps.LatLngBounds ).not.toHaveBeenCalled();
+		expect( maps.Map.mock.instances[ 0 ].fitBounds ).not.toHaveBeenCalled();
+
+		// Two markers fit in view at a zoom already within the cap stay there.
+		await init( { mapPlatform: 'google', googleMapsApiKey: 'test-key' } );
+
+		expect( maps.Map.mock.instances[ 1 ].fitBounds ).toHaveBeenCalled();
+		expect( maps.Map.mock.instances[ 1 ].setZoom ).not.toHaveBeenCalled();
 	} );
 } );
