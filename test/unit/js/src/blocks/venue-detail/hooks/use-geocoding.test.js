@@ -47,6 +47,12 @@ const updateVenueField = jest.fn();
 beforeEach( () => {
 	jest.clearAllMocks();
 
+	// A test's mockResolvedValue() would otherwise answer every later lookup.
+	geocodeAddress.mockReset();
+	geocodeAddress.mockImplementation( () =>
+		Promise.resolve( { latitude: '1', longitude: '2', error: null } ),
+	);
+
 	useDebounce.mockImplementation( ( callback ) => callback );
 
 	useDispatch.mockImplementation( ( store ) =>
@@ -426,5 +432,35 @@ test( 'keeps coordinates that belong to an address changed while geocoding was o
 	expect( notices.createErrorNotice ).toHaveBeenCalledWith( 'Geocode failed.', {
 		id: 'gatherpress_geocode_failed',
 		type: 'snackbar',
+	} );
+} );
+
+test( 'waits for a switched venue to load before treating its address as empty', async () => {
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, venue: 1 } );
+
+	// The new venue's meta hasn't loaded yet.
+	await act( async () => {
+		rerender( { value: '', coordinates: false, venue: 2 } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '9 Other St', coordinates: true, venue: 2 } );
+	} );
+
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( geocodeAddress ).not.toHaveBeenCalled();
+} );
+
+test( 'looks up a switched venue\'s address when it has no coordinates', async () => {
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, venue: 1 } );
+
+	await act( async () => {
+		rerender( { value: '9 Other St', coordinates: false, venue: 2 } );
+	} );
+
+	expect( geocodeAddress ).toHaveBeenCalledWith( '9 Other St' );
+	expect( updateVenueField ).toHaveBeenCalledWith( {
+		gatherpress_latitude: '1',
+		gatherpress_longitude: '2',
 	} );
 } );

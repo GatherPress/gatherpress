@@ -96,7 +96,8 @@ export function useGeocoding(
 	}
 
 	// Bumped whenever the address, the enabled state or the venue changes, so a
-	// lookup that finishes after any of them is ignored.
+	// lookup that finishes after any of them is ignored. A lookup dropped by a
+	// venue switch is made again by the server when the venue is saved.
 	const requestRef = useRef( 0 );
 
 	// A delayed call reads this when it runs, after geocoding may have turned off.
@@ -118,8 +119,13 @@ export function useGeocoding(
 			return;
 		}
 
-		// If address is empty, clear lat/long.
+		// If address is empty, clear lat/long, once the venue has loaded: before
+		// that the address is empty only because nothing has been read yet.
 		if ( ! address ) {
+			if ( ! seenSavedAddressRef.current ) {
+				return;
+			}
+
 			// Clear venue store for live preview.
 			updateVenueLatitude( '' );
 			updateVenueLongitude( '' );
