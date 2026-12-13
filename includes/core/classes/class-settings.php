@@ -15,6 +15,7 @@ namespace GatherPress\Core;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Legacy\Map_Settings;
 use GatherPress\Core\Map\Carto;
 use GatherPress\Core\Traits\Singleton;
 
@@ -250,7 +251,7 @@ class Settings {
 					sprintf(
 						'edit.php?post_type=%s&page=%s',
 						Event::POST_TYPE,
-						sprintf( 'gatherpress_event_page_%s', Utility::prefix_key( 'maps_settings' ) )
+						Utility::prefix_key( 'maps_settings' )
 					)
 				),
 			)
@@ -1515,6 +1516,9 @@ class Settings {
 			return $result;
 		}
 
+		// Remove in 0.39.0.
+		$data['settings'] = Map_Settings::rename_old_keys( $data['settings'] );
+
 		if ( isset( $data['version'] ) && GATHERPRESS_VERSION !== $data['version'] ) {
 			$result['warnings'][] = sprintf(
 				/* translators: 1: Export version, 2: Current version. */
@@ -1590,6 +1594,9 @@ class Settings {
 		$result['warnings']       = $validation['warnings'];
 		$result['skipped']        = $validation['unknown'];
 		$result['not_importable'] = $validation['not_importable'];
+
+		// Remove in 0.39.0.
+		$data['settings'] = Map_Settings::rename_old_keys( $data['settings'] );
 
 		$field_type_map = $this->build_field_type_map( $this->get_sub_pages() );
 		$sanitize       = $this->sanitize_page_settings( $field_type_map, $scope );

@@ -70,6 +70,35 @@ final class Map_Settings {
 		add_filter( 'option_' . Settings::OPTION_NAME, array( $this, 'read_old_keys' ) );
 		add_filter( 'site_option_' . Settings::OPTION_NAME, array( $this, 'read_old_keys' ) );
 		add_filter( 'site_option_' . Network::OPTION_NAME, array( $this, 'inherit_new_keys' ) );
+		add_filter( 'pre_update_option_' . Settings::OPTION_NAME, array( $this, 'drop_old_keys' ) );
+		add_filter( 'pre_update_site_option_' . Settings::OPTION_NAME, array( $this, 'drop_old_keys' ) );
+	}
+
+	/**
+	 * Renames the old keys in a set of settings, as in an imported export.
+	 *
+	 * A value under the new key wins, and the old keys are dropped.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $settings The settings.
+	 *
+	 * @return array<string, mixed> The settings under their new keys.
+	 */
+	public static function rename_old_keys( array $settings ): array {
+		foreach ( self::RENAMED as $new => $old ) {
+			if ( ! array_key_exists( $old, $settings ) ) {
+				continue;
+			}
+
+			if ( ! isset( $settings[ $new ] ) || '' === $settings[ $new ] ) {
+				$settings[ $new ] = $settings[ $old ];
+			}
+
+			unset( $settings[ $old ] );
+		}
+
+		return $settings;
 	}
 
 	/**
@@ -95,6 +124,31 @@ final class Map_Settings {
 			if ( ! $has_new && isset( $settings[ $old ] ) ) {
 				$settings[ $new ] = $settings[ $old ];
 			}
+		}
+
+		return $settings;
+	}
+
+	/**
+	 * Drops the old keys from settings being saved.
+	 *
+	 * The settings are saved from a read that already gave the old values to
+	 * their new keys, so a new key left out because it was reset to its
+	 * default stays reset instead of reading the old value again.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $settings The settings being saved.
+	 *
+	 * @return mixed The settings, without the old keys.
+	 */
+	public function drop_old_keys( $settings ) {
+		if ( ! is_array( $settings ) ) {
+			return $settings;
+		}
+
+		foreach ( self::RENAMED as $old ) {
+			unset( $settings[ $old ] );
 		}
 
 		return $settings;

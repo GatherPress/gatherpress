@@ -207,7 +207,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// only stored dimension (style.dimensions.height via core's dimensions
 	// support, serialization skipped so this block owns its own output).
 	// An unset height falls back to the site-wide default from Settings →
-	// Venues; unset there too means the aspect ratio shapes the block.
+	// Maps; unset there too means the aspect ratio shapes the block.
 	const heightValue =
 		getDimensionValue( attributes, 'height' ) ??
 		toSiteDefaultDimension( getFromSettings( 'mapHeight' ) );

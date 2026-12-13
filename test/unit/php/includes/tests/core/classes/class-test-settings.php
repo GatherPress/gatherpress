@@ -327,6 +327,12 @@ class Test_Settings extends Base {
 			);
 		}
 
+		$this->assertStringEndsWith(
+			'edit.php?post_type=gatherpress_event&page=gatherpress_maps_settings',
+			$settings['gatherpress']['config']['mapsSettingsUrl'],
+			'Failed to assert the Maps settings URL names the registered page.'
+		);
+
 		// Verify it preserves existing gatherpress keys.
 		$existing = array(
 			'gatherpress' => array(
