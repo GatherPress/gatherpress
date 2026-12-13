@@ -21,7 +21,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/map/class-map.php:1790](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-map.php#L1790)
+- [includes/core/classes/venue/map/class-map.php:1791](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-map.php#L1791)
 ```php
 apply_filters( 'gatherpress_map_zoom', $default )
 ```
