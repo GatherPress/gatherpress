@@ -767,7 +767,7 @@ class Test_Map extends Base {
 			),
 			array(
 				'type'     => 'filter',
-				'name'     => 'posts_results',
+				'name'     => 'the_posts',
 				'priority' => 10,
 				'callback' => array( $instance, 'record_list_selection' ),
 			),
@@ -926,6 +926,18 @@ class Test_Map extends Base {
 			$instance->reuse_random_selection( array( 7 ), $query ),
 			'Another filter already answered.'
 		);
+
+		// A picked key gives its rows to a list of posts, but not to one asking for IDs.
+		$post = $this->mock->post()->get();
+
+		$query->set( Map::LIST_QUERY_VAR, 'picked:key:1' );
+		$instance->record_list_selection( array( $post ), $query );
+
+		$this->assertSame( array( $post ), $instance->reuse_random_selection( null, $query ) );
+
+		$query->set( 'fields', 'ids' );
+
+		$this->assertNull( $instance->reuse_random_selection( null, $query ) );
 	}
 
 	/**
@@ -1003,7 +1015,16 @@ class Test_Map extends Base {
 				wp_list_pluck( $this->request_markers( 'editor', $body )->get_data()[0]['events'], 'title' )
 			);
 
-			// A loop set to show each event once maps both.
+			// A loop of all events, which doesn't filter by date, lists each event once, as the page does.
+			$body['query']['gatherpress_event_query'] = 'all';
+
+			$this->assertEqualsCanonicalizing(
+				array( 'Weekly', 'Later' ),
+				wp_list_pluck( $this->request_markers( 'editor', $body )->get_data()[0]['events'], 'title' )
+			);
+
+			// So does an upcoming loop set to show each event once.
+			$body['query']['gatherpress_event_query'] = 'upcoming';
 			$body['query']['gatherpress_occurrences'] = false;
 
 			$this->assertEqualsCanonicalizing(
@@ -1013,5 +1034,47 @@ class Test_Map extends Base {
 		} finally {
 			set_current_screen( 'front' );
 		}
+	}
+
+	/**
+	 * A random loop's sticky post, which WordPress adds to the list, is on the map too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record_list_selection
+	 * @covers ::get_post_ids
+	 *
+	 * @return void
+	 */
+	public function test_random_loop_maps_its_sticky_post(): void {
+		$ids = array();
+
+		for ( $i = 1; 30 >= $i; $i++ ) {
+			$ids[] = $this->mock->post( array( 'post_title' => 'Post ' . $i ) )->get()->ID;
+
+			update_post_meta( end( $ids ), 'geo_latitude', (string) ( 40 + $i / 10 ) );
+			update_post_meta( end( $ids ), 'geo_longitude', '13.4' );
+			update_post_meta( end( $ids ), 'geo_public', 1 );
+		}
+
+		stick_post( $ids[0] );
+
+		$html = do_blocks(
+			'<!-- wp:query {"queryId":61,"query":{"postType":"post","perPage":2,"inherit":false,"orderBy":"rand",'
+			. '"sticky":""}} --><div class="wp-block-query">'
+			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
+			. '<!-- wp:gatherpress/map {"showQueryEvents":true} /-->'
+			. '</div><!-- /wp:query -->'
+		);
+
+		unstick_post( $ids[0] );
+
+		preg_match_all( '/<h2[^>]*>(Post \d+)<\/h2>/', $html, $listed );
+		preg_match( '/data-wp-context="([^"]*)"/', $html, $context );
+
+		$mapped = wp_list_pluck( json_decode( html_entity_decode( $context[1] ), true )['markers'], 'label' );
+
+		$this->assertContains( 'Post 1', $listed[1], 'The sticky post is listed first.' );
+		$this->assertEqualsCanonicalizing( $listed[1], $mapped );
 	}
 }

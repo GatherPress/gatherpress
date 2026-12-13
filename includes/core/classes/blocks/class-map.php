@@ -95,7 +95,8 @@ final class Map {
 		// After Event_Query's filter at 10, which sets the loop's own query vars.
 		add_filter( 'query_loop_block_query_vars', array( $this, 'share_random_selection' ), 20, 3 );
 		add_filter( 'posts_pre_query', array( $this, 'reuse_random_selection' ), 10, 2 );
-		add_filter( 'posts_results', array( $this, 'record_list_selection' ), 10, 2 );
+		// The posts as listed, after WP_Query adds sticky posts.
+		add_filter( 'the_posts', array( $this, 'record_list_selection' ), 10, 2 );
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
 	}
 
@@ -158,9 +159,15 @@ final class Map {
 		// There's no main query to inherit here, so the loop's own query is mapped.
 		$attrs['query']['inherit'] = false;
 
-		// Unless the loop says, a page lists each date of a repeating event, which
-		// a REST request doesn't, so the editor's map asks for it.
-		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= true;
+		// Unless the loop says, a page lists each date of a repeating event where it
+		// filters by date, as upcoming, past and date range loops do. A REST request
+		// doesn't, so the editor's map says which.
+		if ( ! isset( $attrs['query'][ Query::OCCURRENCES_PARAM ] ) ) {
+			$type = $attrs['query']['gatherpress_event_query'] ?? 'upcoming';
+
+			$attrs['query'][ Query::OCCURRENCES_PARAM ] = in_array( $type, array( 'upcoming', 'past' ), true )
+				|| array() !== Event_Query::get_instance()->get_date_query( $attrs['query'] );
+		}
 
 		// The Event Query Loop sets up its query vars as the loop starts to render.
 		Event_Query::get_instance()->pre_render_block(
@@ -299,7 +306,15 @@ final class Map {
 	public function reuse_random_selection( $posts, WP_Query $query ) {
 		$key = $query->get( self::LIST_QUERY_VAR );
 
-		if ( null !== $posts || ! is_string( $key ) || ! isset( $this->selections[ $key ] ) ) {
+		// A list asking for IDs or other fields gets its own rows.
+		$fields = (string) $query->get( 'fields' );
+
+		$is_picked = null === $posts
+			&& is_string( $key )
+			&& isset( $this->selections[ $key ] )
+			&& in_array( $fields, array( '', 'all' ), true );
+
+		if ( ! $is_picked ) {
 			return $posts;
 		}
 
