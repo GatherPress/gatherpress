@@ -1,6 +1,6 @@
 <?php
 /**
- * Dimension attribute helpers for the venue-map block.
+ * Dimension attribute helpers for the Map block.
  *
  * As of 0.35.0 the block uses core's dimensions support: width and height
  * live in `style.dimensions` as CSS strings (the GatherPress Alpha
@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 /**
  * Class Dimensions.
  *
- * Stateless helpers for the venue-map block's dimension attributes.
+ * Stateless helpers for the Map block's dimension attributes.
  *
  * @since 0.35.0
  */

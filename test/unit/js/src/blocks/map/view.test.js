@@ -75,7 +75,7 @@ import {
 /**
  * Internal dependencies
  */
-import '@src/blocks/venue-map/view';
+import '@src/blocks/map/view';
 
 /**
  * Mounts a Leaflet map for the given context and waits for it.
@@ -86,10 +86,10 @@ import '@src/blocks/venue-map/view';
  */
 async function mountMap( context ) {
 	document.body.innerHTML =
-		'<div class="wp-block-gatherpress-venue-map"><img alt="" /></div>';
+		'<div class="wp-block-gatherpress-map"><img alt="" /></div>';
 
 	getElement.mockReturnValue( {
-		ref: document.querySelector( '.wp-block-gatherpress-venue-map' ),
+		ref: document.querySelector( '.wp-block-gatherpress-map' ),
 	} );
 	getContext.mockReturnValue( {
 		latitude: '38.8976763',
@@ -98,7 +98,7 @@ async function mountMap( context ) {
 		...context,
 	} );
 
-	stores[ 'gatherpress/venue-map' ].callbacks.init();
+	stores[ 'gatherpress/map' ].callbacks.init();
 
 	// Let the Leaflet loader promise and its `then` settle.
 	for ( let i = 0; 10 > i && 0 === mockMarker.mock.calls.length; i++ ) {
@@ -106,7 +106,7 @@ async function mountMap( context ) {
 	}
 }
 
-describe( 'venue-map Leaflet marker name', () => {
+describe( 'map Leaflet marker name', () => {
 	beforeEach( () => {
 		mockMarker.mockClear();
 	} );
@@ -133,7 +133,7 @@ describe( 'venue-map Leaflet marker name', () => {
 	} );
 } );
 
-describe( 'venue-map Leaflet popup', () => {
+describe( 'map Leaflet popup', () => {
 	beforeEach( () => {
 		mockMarker.mockClear();
 		mockBindPopup.mockClear();

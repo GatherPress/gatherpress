@@ -29,6 +29,7 @@ namespace GatherPress\Core\Venue\Map;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Map as Map_Block;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup;
@@ -73,7 +74,7 @@ final class Map {
 	use Singleton;
 
 	/**
-	 * Default `renderMode` attribute for the venue-map block.
+	 * Default `renderMode` attribute for the Map block.
 	 *
 	 * @since 0.34.0
 	 * @var string
@@ -203,7 +204,7 @@ final class Map {
 	const ASPECT_RATIO_PATTERN = '#\A\s*[1-9][0-9]*\s*[/:]\s*[1-9][0-9]*\s*\z#';
 
 	/**
-	 * Default `type` attribute for the venue-map block.
+	 * Default `type` attribute for the Map block.
 	 *
 	 * Google Maps–specific (roadmap / satellite / hybrid / terrain). The OSM
 	 * provider only renders `roadmap`; future Google provider will respect
@@ -371,7 +372,7 @@ final class Map {
 	}
 
 	/**
-	 * Override the venue-map block's attribute defaults with user-chosen values
+	 * Override the Map block's attribute defaults with user-chosen values
 	 * from Settings → Venues → Maps.
 	 *
 	 * Runs once per block registration. Because Gutenberg only consults the
@@ -386,7 +387,7 @@ final class Map {
 	 * @return array<string, mixed> The metadata array, potentially with updated attribute defaults.
 	 */
 	public function apply_block_attribute_defaults( array $metadata ): array {
-		if ( 'gatherpress/venue-map' !== ( $metadata['name'] ?? '' ) ) {
+		if ( Map_Block::BLOCK_NAME !== ( $metadata['name'] ?? '' ) ) {
 			return $metadata;
 		}
 
@@ -533,7 +534,7 @@ final class Map {
 		// already cached at so a content change (new address/coords) cascades
 		// to all cached variants — each preserving its own map type. For a
 		// fresh venue with nothing stored, seed the default combo that
-		// newly-inserted venue-map blocks will actually request — otherwise
+		// newly-inserted Map blocks will actually request — otherwise
 		// the editor falls back to the interactive preview on the very first
 		// save because the default cache entry is missing.
 		$combos = $this->get_cached_combos( $post_id );

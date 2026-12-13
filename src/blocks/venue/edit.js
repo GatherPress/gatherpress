@@ -321,7 +321,7 @@ const Edit = ( props ) => {
 	 *         name: 'my-plugin/map-only',
 	 *         title: __( 'Map only', 'my-plugin' ),
 	 *         description: __( '...', 'my-plugin' ),
-	 *         template: [ [ 'gatherpress/venue-map' ] ],
+	 *         template: [ [ 'gatherpress/map' ] ],
 	 *       } ];
 	 *     }
 	 *   );

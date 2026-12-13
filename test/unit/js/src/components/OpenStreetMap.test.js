@@ -150,3 +150,30 @@ describe( 'OpenStreetMap popup', () => {
 		expect( mockBindPopup.mock.calls.at( -1 )[ 0 ].textContent ).toBe( '' );
 	} );
 } );
+
+describe( 'OpenStreetMap tile error', () => {
+	beforeEach( () => {
+		mockMarker.mockClear();
+	} );
+
+	it( 'shows the tile error with its class names, the old one too until 0.39.0', async () => {
+		await renderMap(
+			<OpenStreetMap
+				location="1 Main Street"
+				latitude="52.5"
+				longitude="13.4"
+			/>,
+		);
+
+		const L = require( 'leaflet' ).default;
+		const layer = L.tileLayer.mock.results.at( -1 ).value;
+		const [ , onError ] = layer.on.mock.calls.findLast( ( [ name ] ) => 'tileerror' === name );
+
+		// No tile loaded yet, so the error shows.
+		await act( async () => onError() );
+
+		expect(
+			document.querySelector( '.gatherpress-map__tile-error.gatherpress-venue-map__tile-error' ),
+		).not.toBeNull();
+	} );
+} );

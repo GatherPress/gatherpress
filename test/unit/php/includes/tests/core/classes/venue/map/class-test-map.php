@@ -204,7 +204,7 @@ class Test_Map extends Base {
 		$settings->set( 'venue_map_type', 'satellite' );
 
 		$metadata = array(
-			'name'       => 'gatherpress/venue-map',
+			'name'       => 'gatherpress/map',
 			'attributes' => array(
 				'renderMode' => array(
 					'type'    => 'string',
@@ -256,7 +256,7 @@ class Test_Map extends Base {
 		\GatherPress\Core\Settings::get_instance()->set( 'venue_map_aspect_ratio', '16/9' );
 
 		$metadata = array(
-			'name'       => 'gatherpress/venue-map',
+			'name'       => 'gatherpress/map',
 			'attributes' => array(
 				'aspectRatio' => array(
 					'type'    => 'string',
@@ -288,7 +288,7 @@ class Test_Map extends Base {
 		\GatherPress\Core\Settings::get_instance()->set( 'venue_map_aspect_ratio', 'not-a-ratio' );
 
 		$metadata = array(
-			'name'       => 'gatherpress/venue-map',
+			'name'       => 'gatherpress/map',
 			'attributes' => array(
 				'aspectRatio' => array(
 					'type'    => 'string',
@@ -322,7 +322,7 @@ class Test_Map extends Base {
 		$settings->set( 'venue_map_scale', 'none' );
 
 		$metadata = array(
-			'name'       => 'gatherpress/venue-map',
+			'name'       => 'gatherpress/map',
 			'attributes' => array(
 				'scale' => array(
 					'type'    => 'string',
@@ -380,7 +380,7 @@ class Test_Map extends Base {
 		$settings->set( 'venue_map_type', '' );
 
 		$metadata = array(
-			'name'       => 'gatherpress/venue-map',
+			'name'       => 'gatherpress/map',
 			'attributes' => array(
 				'renderMode' => array(
 					'type'    => 'string',

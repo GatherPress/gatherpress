@@ -1,6 +1,6 @@
 <?php
 /**
- * Render Venue Map block.
+ * Render the Map block, as the Venue Map or the Query Loop Map.
  *
  * Emits the pre-rendered static map as the baseline (no JavaScript required).
  * When `renderMode === 'interactive'` the wrapper also carries Interactivity
@@ -11,6 +11,10 @@
  * coordinates yet — e.g. a brand new venue that hasn't been geocoded — a
  * short placeholder surfaces the "map coming soon" state in place of the
  * image.
+ *
+ * With `showQueryLoop`, set when the block sits directly in a Query Loop,
+ * the map plots the loop's posts instead. That mode is interactive only: the
+ * post template below it is the list for people without JavaScript.
  *
  * The wrapper sizing model: width always comes from the container (and
  * the block's alignment) — never from a stored value.
@@ -35,6 +39,7 @@
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Assets;
+use GatherPress\Core\Blocks\Map as Map_Block;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map;
 use GatherPress\Core\Venue\Map\Dimensions;
@@ -44,18 +49,27 @@ if ( ! isset( $attributes ) || ! is_array( $attributes ) ) {
 	return;
 }
 
+$gatherpress_is_query = ! empty( $attributes['showQueryLoop'] ) && isset( $block->context['query'] );
+$gatherpress_markers  = $gatherpress_is_query ? Map_Block::get_markers( $block ) : array();
+
 $gatherpress_post_id     = (int) get_the_ID();
 $gatherpress_post_type   = (string) get_post_type();
 $gatherpress_venue_setup = Setup::get_instance();
-$gatherpress_venue_meta  = $gatherpress_venue_setup->get_venue_meta( $gatherpress_post_id, $gatherpress_post_type );
+
+// A map of the loop's posts shows only their markers, which leave out what
+// isn't public. The current post's venue isn't shown, so it isn't read either.
+$gatherpress_venue_meta = $gatherpress_is_query
+	? array()
+	: $gatherpress_venue_setup->get_venue_meta( $gatherpress_post_id, $gatherpress_post_type );
 
 $gatherpress_address = (string) ( $gatherpress_venue_meta['address'] ?? '' );
 
-if ( '' === $gatherpress_address ) {
+if ( $gatherpress_is_query ? ! $gatherpress_markers : '' === $gatherpress_address ) {
 	return;
 }
 
-$gatherpress_render_mode = 'static' === ( $attributes['renderMode'] ?? Map::DEFAULT_RENDER_MODE )
+$gatherpress_render_mode = ! $gatherpress_is_query
+	&& 'static' === ( $attributes['renderMode'] ?? Map::DEFAULT_RENDER_MODE )
 	? 'static'
 	: 'interactive';
 $gatherpress_zoom        = (int) ( $attributes['zoom'] ?? Map::DEFAULT_ZOOM );
@@ -84,7 +98,7 @@ $gatherpress_scale           = in_array( $gatherpress_scale_candidate, Map::SCAL
 
 $gatherpress_map_type = (string) ( $attributes['type'] ?? Map::DEFAULT_MAP_TYPE );
 
-$gatherpress_static_map_descriptor = Map::get_instance()->get_descriptor_for_post(
+$gatherpress_static_map_descriptor = $gatherpress_is_query ? null : Map::get_instance()->get_descriptor_for_post(
 	$gatherpress_post_id,
 	$gatherpress_post_type,
 	$gatherpress_zoom,
@@ -105,7 +119,7 @@ $gatherpress_static_map_url_2x = null !== $gatherpress_static_map_descriptor
 // wrapper's children with a live Leaflet map (the `<img>` inside is a void
 // element that React can't mount into directly).
 $gatherpress_wrapper_attr_args = array(
-	'class'            => sprintf( 'gatherpress-venue-map gatherpress-venue-map--%s', $gatherpress_render_mode ),
+	'class'            => sprintf( 'gatherpress-map gatherpress-map--%s', $gatherpress_render_mode ),
 	'data-render-mode' => $gatherpress_render_mode,
 );
 
@@ -173,7 +187,9 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 	// mounts Leaflet), so the stylesheet ships exactly when the Leaflet path
 	// runs. Checking for 'osm' would desync the two on an unset or unexpected
 	// platform value -- Leaflet would still mount, just unstyled.
-	if ( 'google' !== $gatherpress_map_platform ) {
+	// Query events fall back to Leaflet when Google has no working API key,
+	// because the keyless embed can only show one pin.
+	if ( $gatherpress_is_query || 'google' !== $gatherpress_map_platform ) {
 		$gatherpress_leaflet_asset = Assets::get_instance()->get_asset_data( 'leaflet_style' );
 
 		wp_enqueue_style(
@@ -226,7 +242,25 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 		),
 	);
 
-	$gatherpress_wrapper_attr_args['data-wp-interactive'] = 'gatherpress/venue-map';
+	if ( $gatherpress_is_query ) {
+		// The markers take the place of the one venue.
+		unset(
+			$gatherpress_block_context['address'],
+			$gatherpress_block_context['markerLabel'],
+			$gatherpress_block_context['latitude'],
+			$gatherpress_block_context['longitude']
+		);
+
+		$gatherpress_block_context['markers']          = $gatherpress_markers;
+		$gatherpress_block_context['i18n']['mapLabel'] = __( 'Map of the listed posts', 'gatherpress' );
+
+		// Hidden until the script runs, so there is no empty box without it. The key
+		// remounts the map when pagination changes which events it shows.
+		$gatherpress_wrapper_attr_args['hidden']      = 'hidden';
+		$gatherpress_wrapper_attr_args['data-wp-key'] = md5( (string) wp_json_encode( $gatherpress_markers ) );
+	}
+
+	$gatherpress_wrapper_attr_args['data-wp-interactive'] = 'gatherpress/map';
 	$gatherpress_wrapper_attr_args['data-wp-init']        = 'callbacks.init';
 	$gatherpress_wrapper_attr_args['data-wp-context']     = (string) wp_json_encode( $gatherpress_block_context );
 }
@@ -270,7 +304,7 @@ if ( '' !== $gatherpress_static_map_url ) {
 	// an empty 2× URL.
 	if ( '' !== $gatherpress_static_map_url_2x ) {
 		printf(
-			'<img class="gatherpress-venue-map__image" src="%1$s" srcset="%1$s 1x, %2$s 2x" alt="%3$s" loading="lazy" style="object-fit:%4$s;" />',
+			'<img class="gatherpress-map__image" src="%1$s" srcset="%1$s 1x, %2$s 2x" alt="%3$s" loading="lazy" style="object-fit:%4$s;" />',
 			esc_url( $gatherpress_static_map_url ),
 			esc_url( $gatherpress_static_map_url_2x ),
 			esc_attr( $gatherpress_alt ),
@@ -278,7 +312,7 @@ if ( '' !== $gatherpress_static_map_url ) {
 		);
 	} else {
 		printf(
-			'<img class="gatherpress-venue-map__image" src="%s" alt="%s" loading="lazy" style="object-fit:%s;" />',
+			'<img class="gatherpress-map__image" src="%s" alt="%s" loading="lazy" style="object-fit:%s;" />',
 			esc_url( $gatherpress_static_map_url ),
 			esc_attr( $gatherpress_alt ),
 			esc_attr( $gatherpress_scale )
@@ -293,7 +327,7 @@ if ( '' !== $gatherpress_static_map_url ) {
 	// image is on display. Leaflet ships its own attribution control, so when
 	// the interactive map hydrates it replaces this caption entirely.
 	printf(
-		'<small class="gatherpress-venue-map__attribution">%s</small>',
+		'<small class="gatherpress-map__attribution">%s</small>',
 		wp_kses(
 			Settings::get_map_tile_attribution(),
 			array(
@@ -305,9 +339,9 @@ if ( '' !== $gatherpress_static_map_url ) {
 			)
 		)
 	);
-} else {
+} elseif ( ! $gatherpress_is_query ) {
 	printf(
-		'<div class="gatherpress-venue-map__placeholder">%s</div>',
+		'<div class="gatherpress-map__placeholder">%s</div>',
 		esc_html__( 'Map is being prepared, check back in a moment.', 'gatherpress' )
 	);
 }

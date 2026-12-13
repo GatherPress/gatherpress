@@ -1,15 +1,19 @@
 {
 	"$schema": "https://schemas.wp.org/trunk/block.json",
 	"apiVersion": 3,
-	"name": "gatherpress/venue-map",
+	"name": "gatherpress/map",
 	"version": "1.0.0",
-	"title": "Venue Map",
+	"title": "Map",
 	"category": "gatherpress",
 	"icon": "location-alt",
-	"description": "Display a map for the venue location.",
-	"parent": ["gatherpress/venue"],
-	"usesContext": ["postId", "postType", "queryId"],
+	"description": "Show locations on a map.",
+	"parent": ["gatherpress/venue", "core/query"],
+	"usesContext": ["postId", "postType", "queryId", "query"],
 	"attributes": {
+		"showQueryLoop": {
+			"type": "boolean",
+			"default": false
+		},
 		"zoom": {
 			"type": "number",
 			"default": 16
@@ -49,6 +53,24 @@
 			"default": ""
 		}
 	},
+	"variations": [
+		{
+			"name": "venue",
+			"title": "Venue Map",
+			"description": "Display a map for the venue location.",
+			"attributes": { "showQueryLoop": false },
+			"isActive": ["showQueryLoop"],
+			"scope": ["block"]
+		},
+		{
+			"name": "query-loop",
+			"title": "Query Loop Map",
+			"description": "Show the posts of a Query Loop, such as events, on one map.",
+			"attributes": { "showQueryLoop": true },
+			"isActive": ["showQueryLoop"],
+			"scope": ["block"]
+		}
+	],
 	"supports": {
 		"align": ["left", "center", "right", "wide", "full"],
 		"html": false,

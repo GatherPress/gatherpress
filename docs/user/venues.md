@@ -45,7 +45,7 @@ You can have an hybrid event with a physical venue and an online link. For this,
 
 ## Venue map
 
-Every venue with a real address ships with a map, rendered in one of two modes set on the Venue Map block:
+Every venue with a real address ships with a map. It's the **Map** block, which is named after what it shows: inside a Venue block it's the **Venue Map**, and placed directly in a Query Loop it's the **Query Loop Map**, which shows what the loop lists, such as its events (see [Event Query](blocks/event-query.md)). The Venue Map renders in one of two modes:
 
 - **Interactive**: a live, pan-and-zoom map powered by Leaflet (OpenStreetMap) or Google Maps, depending on the mapping platform you pick under `Settings > GatherPress > Venues > Maps`. Requires JavaScript on the visitor's side.
 - **Static image**: a pre-rendered PNG of the map, composited server-side from OpenStreetMap tiles on the first save and cached under `wp-content/uploads/gatherpress/static-maps/`. No JavaScript required, which makes it the right choice for email previews, reader modes, cached HTML, and visitors who block scripts. Attribution for OpenStreetMap and CartoDB is rendered alongside the image automatically.

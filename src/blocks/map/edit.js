@@ -1,6 +1,7 @@
 /**
  * WordPress dependencies
  */
+import apiFetch from '@wordpress/api-fetch';
 import { __ } from '@wordpress/i18n';
 import {
 	BlockControls,
@@ -20,10 +21,10 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToolsPanelItem as ToolsPanelItem,
 } from '@wordpress/components';
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 // eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 import { __unstableStripHTML as stripHTML } from '@wordpress/dom';
-import { useEffect } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { Icon, link as linkIcon, mapMarker } from '@wordpress/icons';
 
 /**
@@ -31,7 +32,8 @@ import { Icon, link as linkIcon, mapMarker } from '@wordpress/icons';
  */
 import { isVenuePostType } from '../../helpers/venue';
 import { isInFSETemplate } from '../../helpers/editor';
-import { getFromSettings } from '../../helpers/editor-settings';
+import { getFromConfig, getFromSettings } from '../../helpers/editor-settings';
+import { mountMap } from './mount';
 import MapEmbed from '../../components/MapEmbed';
 import {
 	GOOGLE_KEYLESS_UNSUPPORTED_MAP_TYPE_SLUGS,
@@ -98,6 +100,30 @@ const toSiteDefaultDimension = ( value ) => {
 	return Number.isInteger( parsed ) && 0 < parsed ? parsed : undefined;
 };
 
+/**
+ * The block's style with some `style.dimensions` values changed.
+ *
+ * @since TBD
+ *
+ * @param {Object|undefined} style   The block's `style` attribute.
+ * @param {Object}           changes Dimension values; `undefined` removes one.
+ *
+ * @return {Object} The new style, with its other fields kept.
+ */
+const withDimensions = ( style, changes ) => {
+	const dimensions = { ...( style?.dimensions ?? {} ) };
+
+	Object.entries( changes ).forEach( ( [ key, value ] ) => {
+		if ( undefined === value ) {
+			delete dimensions[ key ];
+		} else {
+			dimensions[ key ] = value;
+		}
+	} );
+
+	return { ...style, dimensions };
+};
+
 const LINK_DESTINATION_NONE = 'none';
 const LINK_DESTINATION_OPENSTREETMAP = 'openstreetmap';
 const LINK_DESTINATION_GOOGLE = 'google';
@@ -150,19 +176,21 @@ const buildExternalMapUrl = ( destination, latitude, longitude, zoom ) => {
 const toPlainTitle = ( title ) => stripHTML( title || '' ).trim();
 
 /**
- * Edit component for the Venue Map block.
+ * Edit component of the map, for both the Venue Map and the Query Loop Map.
  *
  * @since 0.34.0
+ * @since TBD Maps the events of the surrounding Query Loop when `isQuery` is set.
  *
  * @param {Object}   props               - Component properties.
  * @param {Object}   props.attributes    - Block attributes.
  * @param {Function} props.setAttributes - Function to set block attributes.
  * @param {string}   props.clientId      - The block's runtime client ID (used to find the parent venue block's guard state).
  * @param {Object}   props.context       - Block context.
+ * @param {boolean}  props.isQuery       - Whether the block maps the events of its Query Loop.
  *
  * @return {JSX.Element} The rendered React component.
  */
-const Edit = ( { attributes, setAttributes, context, clientId } ) => {
+const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) => {
 	const {
 		zoom,
 		type,
@@ -212,7 +240,8 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 				select( 'core/editor' )?.getCurrentPostType() ||
 				'';
 
-			if ( ! effectiveVenuePostId ) {
+			// The Query Loop Map shows no venue of its own.
+			if ( isQuery || ! effectiveVenuePostId ) {
 				return {
 					isEditingThisVenue: false,
 					venueMeta: EMPTY_META,
@@ -278,7 +307,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 				venueName: toPlainTitle( venuePost?.title ),
 			};
 		},
-		[ context?.postId, context?.postType ],
+		[ context?.postId, context?.postType, isQuery ],
 	);
 
 	const { storeLat, storeLng } = useSelect(
@@ -315,7 +344,13 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 	const siteScaleDefault = SCALE_OPTIONS.includes( rawSiteScale )
 		? rawSiteScale
 		: SCALE_DEFAULT;
-	const showMapTypeControl = 'google' === mapPlatform;
+	// The Query Loop Map is always interactive: its posts change, so no saved image fits.
+	const isStaticMode = ! isQuery && 'static' === renderMode;
+	const isKeylessInteractiveGoogle =
+		! isStaticMode && '' === googleMapsApiKey.trim();
+	// Without a key, the Query Loop Map shows its pins on Leaflet, which has one map type.
+	const showMapTypeControl =
+		'google' === mapPlatform && ! ( isQuery && isKeylessInteractiveGoogle );
 
 	// Full list of map types for Google. With an API key, interactive mode
 	// runs on the Maps JavaScript API and supports all four types — same as
@@ -332,9 +367,6 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 	const KEYLESS_UNSUPPORTED_GOOGLE_MAP_TYPES = new Set(
 		GOOGLE_KEYLESS_UNSUPPORTED_MAP_TYPE_SLUGS,
 	);
-
-	const isKeylessInteractiveGoogle =
-		'static' !== renderMode && '' === googleMapsApiKey.trim();
 
 	let googleMapTypeSelectOptions = GOOGLE_MAP_TYPE_OPTIONS_ALL;
 	if ( isKeylessInteractiveGoogle ) {
@@ -387,22 +419,9 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 	// Write dimensions to style.dimensions. `undefined` removes a
 	// dimension ("auto" — or the site default when one is configured).
 	const setDimensions = ( changes, extraAttributes = {} ) => {
-		const nextDimensions = { ...( attributes.style?.dimensions ?? {} ) };
-
-		Object.entries( changes ).forEach( ( [ key, value ] ) => {
-			if ( undefined === value ) {
-				delete nextDimensions[ key ];
-			} else {
-				nextDimensions[ key ] = value;
-			}
-		} );
-
 		setAttributes( {
 			...extraAttributes,
-			style: {
-				...attributes.style,
-				dimensions: nextDimensions,
-			},
+			style: withDimensions( attributes.style, changes ),
 		} );
 	};
 
@@ -427,8 +446,8 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		comboKey,
 		mapPlatform || 'osm',
 	);
+	const markers = useQueryMarkers( clientId, isQuery );
 	const staticMapUrl = staticMapDescriptor?.url || '';
-	const isStaticMode = 'static' === renderMode;
 	const showStaticImage =
 		isStaticMode && '' !== staticMapUrl && ! hasUnsavedMapInputs;
 	const showStaticPlaceholder = isStaticMode && ! showStaticImage;
@@ -559,15 +578,27 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 	};
 	const previewStyle = isParentGuarded ? wrapperStyle : boxedStyle;
 
+	// What a Query Loop Map shows while it has no map to show.
+	let queryPlaceholder = __( 'Map of what this Query Loop lists.', 'gatherpress' );
+
+	if ( false === markers ) {
+		queryPlaceholder = __( 'The events could not be loaded.', 'gatherpress' );
+	} else if ( markers && ! markers.length ) {
+		queryPlaceholder = __(
+			'Nothing this Query Loop lists has a location to map.',
+			'gatherpress',
+		);
+	}
+
 	const previewContent = (
 		<>
 			{ showStaticImage && (
 				<div
-					className="gatherpress-venue-map gatherpress-venue-map--static"
+					className="gatherpress-map gatherpress-map--static"
 					style={ previewStyle }
 				>
 					<img
-						className="gatherpress-venue-map__image"
+						className="gatherpress-map__image"
 						src={ staticMapUrl }
 						alt={
 							address
@@ -584,15 +615,15 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 			) }
 			{ showStaticPlaceholder && (
 				<div
-					className="gatherpress-venue-map gatherpress-venue-map--static"
+					className="gatherpress-map gatherpress-map--static"
 					style={ previewStyle }
 				>
-					<div className="gatherpress-venue-map__placeholder">
+					<div className="gatherpress-map__placeholder">
 						{ ! address && isInFSETemplate() && (
 							<Icon
 								icon={ mapMarker }
 								size={ 48 }
-								className="gatherpress-venue-map__placeholder-icon"
+								className="gatherpress-map__placeholder-icon"
 							/>
 						) }
 						{ ! address &&
@@ -636,9 +667,23 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 					</div>
 				</div>
 			) }
-			{ ! isStaticMode && (
+			{ ! isStaticMode && isQuery && (
 				<div
-					className="gatherpress-venue-map gatherpress-venue-map--interactive"
+					className="gatherpress-map gatherpress-map--interactive"
+					style={ { ...previewStyle, position: 'relative' } }
+				>
+					{ markers?.length ? (
+						<QueryMap markers={ markers } zoom={ zoom } type={ type } />
+					) : (
+						<div className="gatherpress-map__placeholder">
+							{ queryPlaceholder }
+						</div>
+					) }
+				</div>
+			) }
+			{ ! isStaticMode && ! isQuery && (
+				<div
+					className="gatherpress-map gatherpress-map--interactive"
 					style={ previewStyle }
 				>
 					<MapEmbed
@@ -659,24 +704,26 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		<>
 			<InspectorControls>
 				<PanelBody>
-					<SelectControl
-						__next40pxDefaultSize
-						label={ __( 'Render mode', 'gatherpress' ) }
-						value={ renderMode }
-						options={ [
-							{
-								label: __( 'Interactive', 'gatherpress' ),
-								value: 'interactive',
-							},
-							{
-								label: __( 'Static image', 'gatherpress' ),
-								value: 'static',
-							},
-						] }
-						onChange={ ( value ) =>
-							setAttributes( { renderMode: value } )
-						}
-					/>
+					{ ! isQuery && (
+						<SelectControl
+							__next40pxDefaultSize
+							label={ __( 'Render mode', 'gatherpress' ) }
+							value={ renderMode }
+							options={ [
+								{
+									label: __( 'Interactive', 'gatherpress' ),
+									value: 'interactive',
+								},
+								{
+									label: __( 'Static image', 'gatherpress' ),
+									value: 'static',
+								},
+							] }
+							onChange={ ( value ) =>
+								setAttributes( { renderMode: value } )
+							}
+						/>
+					) }
 					<RangeControl
 						__next40pxDefaultSize
 						label={ __( 'Zoom level', 'gatherpress' ) }
@@ -943,6 +990,169 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 			</div>
 		</>
 	);
+};
+
+/**
+ * The markers of the surrounding Query Loop's first page, as the frontend maps them.
+ *
+ * @since TBD
+ *
+ * @param {string}  clientId The map block's client ID.
+ * @param {boolean} enabled  Whether the block maps what the loop lists.
+ *
+ * @return {Array|null|false} The markers, null while they load, or false when they fail to.
+ */
+const useQueryMarkers = ( clientId, enabled ) => {
+	const loop = useSelect(
+		( select ) => {
+			const editor = select( 'core/block-editor' );
+
+			return enabled
+				? editor.getBlockAttributes( editor.getBlockRootClientId( clientId ) )
+				: null;
+		},
+		[ clientId, enabled ],
+	);
+	const [ markers, setMarkers ] = useState( null );
+	const { query, queryId, namespace } = loop || {};
+
+	useEffect( () => {
+		// The last query's pins don't belong to this one.
+		setMarkers( null );
+
+		if ( ! query ) {
+			return;
+		}
+
+		const controller = new AbortController();
+
+		// Wait for a pause, so typing in the loop's filters fetches once.
+		const timer = setTimeout( () => {
+			apiFetch( {
+				path: '/gatherpress/v1/map/markers',
+				method: 'POST',
+				data: { query, queryId: queryId || 0, namespace: namespace || '' },
+				signal: controller.signal,
+			} )
+				.then( setMarkers )
+				.catch( ( error ) => {
+					if ( 'AbortError' !== error?.name ) {
+						setMarkers( false );
+					}
+				} );
+		}, 300 );
+
+		return () => {
+			clearTimeout( timer );
+			controller.abort();
+		};
+	}, [ query, queryId, namespace ] );
+
+	return markers;
+};
+
+/**
+ * The map of the Query Loop's events, drawn as the frontend draws it.
+ *
+ * @since TBD
+ *
+ * @param {Object} props         Component properties.
+ * @param {Array}  props.markers The markers to map.
+ * @param {number} props.zoom    The closest the map zooms in.
+ * @param {string} props.type    The map type.
+ *
+ * @return {JSX.Element} The map's container.
+ */
+const QueryMap = ( { markers, zoom, type } ) => {
+	const ref = useRef();
+	// As for the Venue Map, the post editor's map takes no clicks or focus,
+	// so clicking it selects the block.
+	const isPostEditor = useSelect(
+		( select ) => Boolean( select( 'core/edit-post' ) ),
+		[],
+	);
+
+	useEffect( () => {
+		const wrapper = ref.current;
+
+		// A failed load hides the wrapper, so a retry starts it out shown.
+		wrapper.hidden = false;
+
+		const dispose = mountMap( wrapper, {
+			markers,
+			mapZoomLevel: zoom,
+			mapType: type,
+			mapPlatform: getFromSettings( 'mapPlatform' ),
+			googleMapsApiKey: getFromSettings( 'googleMapsApiKey' ) || '',
+			mapTileUrl: getFromConfig( 'mapTileUrl' ),
+			mapTileAttribution: getFromConfig( 'mapTileAttribution' ),
+			pluginUrl: getFromConfig( 'pluginUrl' ),
+			i18n: {
+				gestureTouch: __( 'Use two fingers to move the map', 'gatherpress' ),
+				gestureScroll: __( 'Use ctrl + scroll to zoom the map', 'gatherpress' ),
+				gestureScrollMac: __( 'Use ⌘ + scroll to zoom the map', 'gatherpress' ),
+				tileError: __( 'Map could not be loaded. Please try again later.', 'gatherpress' ),
+				mapLabel: __( 'Map of the listed posts', 'gatherpress' ),
+			},
+		} );
+
+		return () => {
+			dispose?.();
+			wrapper.replaceChildren();
+		};
+	}, [ markers, zoom, type ] );
+
+	return (
+		<div
+			ref={ ref }
+			style={ { position: 'absolute', inset: 0 } }
+			{ ...( isPostEditor && { inert: '' } ) }
+		/>
+	);
+};
+
+/**
+ * Edit component for the Map block.
+ *
+ * Where the block sits decides what it shows: directly in a Query Loop it maps
+ * the loop's posts, as the Query Loop Map, and anywhere else one venue, as the
+ * Venue Map.
+ *
+ * @since TBD
+ *
+ * @param {Object} props Component properties.
+ *
+ * @return {JSX.Element} The rendered React component.
+ */
+const Edit = ( props ) => {
+	const { attributes, setAttributes, clientId } = props;
+	const { showQueryLoop } = attributes;
+
+	const isInQuery = useSelect(
+		( select ) => {
+			const editor = select( 'core/block-editor' );
+			const parentId = editor?.getBlockRootClientId?.( clientId );
+
+			return parentId
+				? 'core/query' === editor.getBlockName( parentId )
+				: false;
+		},
+		[ clientId ],
+	);
+
+	// Following where the block sits isn't an edit, so it adds no undo step
+	// and doesn't mark the post changed.
+	const { __unstableMarkNextChangeAsNotPersistent: markNotPersistent } =
+		useDispatch( 'core/block-editor' );
+
+	useEffect( () => {
+		if ( isInQuery !== Boolean( showQueryLoop ) ) {
+			markNotPersistent?.();
+			setAttributes( { showQueryLoop: isInQuery } );
+		}
+	}, [ isInQuery, showQueryLoop, setAttributes, markNotPersistent ] );
+
+	return <MapEdit { ...props } isQuery={ isInQuery } />;
 };
 
 export default Edit;

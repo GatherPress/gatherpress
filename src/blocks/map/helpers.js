@@ -104,7 +104,7 @@ const postVenueMapDescriptors = async ( {
 };
 
 /**
- * Regenerate / Generate button for the venue-map block.
+ * Regenerate / Generate button for the Map block.
  *
  * Drives POST /{namespace}/venue/{id}/regenerate-map and refreshes the
  * venue's cached entity record so the editor preview picks up the fresh
@@ -418,7 +418,7 @@ export const POLL_INTERVAL_MS = 15000;
 export const MAX_POLLS = 20;
 
 /**
- * While the venue-map static placeholder is visible, lazily ensure the active
+ * While the map static placeholder is visible, lazily ensure the active
  * combo (when `combo` is set) and periodically invalidate the venue entity
  * record so background-generated descriptors surface in the editor.
  *

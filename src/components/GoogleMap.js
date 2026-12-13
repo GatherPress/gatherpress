@@ -18,7 +18,7 @@ import {
 /**
  * GoogleMap component for GatherPress.
  *
- * Renders the interactive Google map for the venue-map block. With a Google
+ * Renders the interactive Google map for the Map block. With a Google
  * Maps API key configured the map runs on the Maps JavaScript API — the only
  * Google surface that honors all four map types (roadmap, satellite, hybrid,
  * terrain). Without a key the component falls back to the keyless legacy
@@ -39,7 +39,7 @@ import {
  */
 
 /**
- * Canonical Google map types for the venue-map block: localized label, block
+ * Canonical Google map types for the Map block: localized label, block
  * attribute slug, and legacy keyless embed `t=` parameter letter.
  *
  * The slugs double as Maps JavaScript API `mapTypeId` values, so the keyed
@@ -84,7 +84,7 @@ export const GOOGLE_KEYLESS_UNSUPPORTED_MAP_TYPE_SLUGS = [
 ];
 
 // The type-normalization and embed-URL helpers moved to the framework-free
-// `helpers/map-embed.js` so the venue-map view module can share them; they are
+// `helpers/map-embed.js` so the map view module can share them; they are
 // re-exported here so existing imports keep working.
 export { getGoogleMapEmbedSrc, toGoogleMapType, toMapsEmbedApiMapType };
 
@@ -228,7 +228,7 @@ const GoogleMap = ( props ) => {
 		apiKey = '',
 	} = props;
 
-	// Fill the wrapper — the venue-map wrapper is the single source of
+	// Fill the wrapper — the map wrapper is the single source of
 	// size (explicit height or aspect ratio), matching OpenStreetMap.
 	const style = { border: 0, height: '100%', width: '100%' };
 
