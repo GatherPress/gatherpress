@@ -4,30 +4,36 @@
  * Themes can customize interactive OpenStreetMap maps with these CSS custom
  * properties:
  *
- *   --gatherpress--venue-map--attribution-link-color: #0073aa;
- *   --gatherpress--venue-map--marker-filter: brightness(0) saturate(100%);
+ *   --gatherpress--map--attribution-link-color: #0073aa;
+ *   --gatherpress--map--marker-filter: brightness(0) saturate(100%);
  *
  * The marker is Leaflet's raster image, so its value must be a valid CSS
  * filter list rather than a color. The default keeps Leaflet's existing
  * marker appearance; themes can provide a filter that matches their palette
  * without replacing marker assets.
+ *
+ * The `--gatherpress--venue-map--*` names they had before the Map block was
+ * renamed still work as fallbacks. Remove them in 0.39.0.
  */
 
-.gatherpress-venue-map {
-	--gatherpress-venue-map-attribution-link-color: var(
-		--gatherpress--venue-map--attribution-link-color,
-		var(--wp--preset--color--primary, #0073aa)
+.gatherpress-map {
+	--gatherpress-map-attribution-link-color: var(
+		--gatherpress--map--attribution-link-color,
+		var(
+			--gatherpress--venue-map--attribution-link-color,
+			var(--wp--preset--color--primary, #0073aa)
+		)
 	);
-	--gatherpress-venue-map-marker-filter: var(
-		--gatherpress--venue-map--marker-filter,
-		none
+	--gatherpress-map-marker-filter: var(
+		--gatherpress--map--marker-filter,
+		var(--gatherpress--venue-map--marker-filter, none)
 	);
 
 	.leaflet-control-attribution a {
-		color: var(--gatherpress-venue-map-attribution-link-color);
+		color: var(--gatherpress-map-attribution-link-color);
 	}
 
 	.leaflet-marker-icon {
-		filter: var(--gatherpress-venue-map-marker-filter);
+		filter: var(--gatherpress-map-marker-filter);
 	}
 }

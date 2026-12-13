@@ -31,21 +31,22 @@ const NotifyMembersPanel = () => {
 	// to email and would render a button that opens an empty-recipient modal.
 	const supportsRsvp = usePostTypeSupports( 'gatherpress-rsvp' );
 
-	const { currentStatus, isSaving, isDirty } = useSelect( ( select ) => {
+	const { currentStatus, isPast, isSaving, isDirty } = useSelect( ( select ) => {
 		const editorSelect = select( 'core/editor' );
 
 		return {
 			currentStatus: editorSelect.getEditedPostAttribute( 'status' ),
+			// Read on every store change, so a save that changes the schedule, or
+			// a series' last date ending in an editor left open, shows or hides the panel.
+			isPast: hasEventPast(),
 			isSaving: editorSelect.isSavingPost(),
 			isDirty: editorSelect.isEditedPostDirty(),
 		};
 	}, [] );
 
 	useEffect( () => {
-		const isPostPublished = 'publish' === currentStatus && ! hasEventPast();
-
-		setShowNotifyPanel( isPostPublished && supportsRsvp );
-	}, [ currentStatus, supportsRsvp ] );
+		setShowNotifyPanel( 'publish' === currentStatus && ! isPast && supportsRsvp );
+	}, [ currentStatus, isPast, supportsRsvp ] );
 
 	return (
 		showNotifyPanel && (

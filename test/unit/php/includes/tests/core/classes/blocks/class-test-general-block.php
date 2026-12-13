@@ -1507,4 +1507,44 @@ class Test_General_Block extends Base {
 			'Failed to assert a closer inside an attribute is passed over.'
 		);
 	}
+
+	/**
+	 * A block whose `className` is not a string renders unchanged.
+	 *
+	 * Block attributes are JSON, so a saved `className` can be a list or a
+	 * number. It holds no classes, so the block is left as it is.
+	 *
+	 * @covers ::process_login_block
+	 * @covers ::process_registration_block
+	 * @covers ::process_venue_detail_field
+	 * @covers ::convert_submit_button
+	 *
+	 * @return void
+	 */
+	public function test_class_name_that_is_not_a_string(): void {
+		$instance = General_Block::get_instance();
+		$content  = '<p class="x">Text</p>';
+
+		foreach ( array( array( 'gatherpress--has-login-url' ), 42 ) as $class_name ) {
+			$block = array(
+				'blockName' => 'core/paragraph',
+				'attrs'     => array( 'className' => $class_name ),
+			);
+
+			$this->assertSame( $content, $instance->process_login_block( $content, $block ) );
+			$this->assertSame( $content, $instance->process_registration_block( $content, $block ) );
+			$this->assertSame( $content, $instance->process_venue_detail_field( $content, $block ) );
+			$this->assertSame( $content, $instance->convert_submit_button( $content, $block ) );
+		}
+
+		$rendered = do_blocks(
+			'<!-- wp:paragraph {"className":["gatherpress--has-venue-address"]} --><p>Text</p><!-- /wp:paragraph -->'
+		);
+
+		$this->assertStringContainsString(
+			'Text',
+			$rendered,
+			'Failed to assert the block renders through every filter.'
+		);
+	}
 }

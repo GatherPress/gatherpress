@@ -26,7 +26,7 @@ Every pull request that ships a user-visible change should include a changelog e
 Three ways to add an entry:
 
 1. **Locally**. Run `composer changelog:add` and answer the prompts. The tool writes the file to `.github/changelog/` for you to commit.
-2. **Via PR description**. Check the "Automatically create a changelog entry from the details below" checkbox in the pull request template and fill in Significance, Type, and Message. CI parses those sections and creates the file on your branch (for fork PRs, CI posts a comment with the file content to commit manually).
+2. **Via PR description**. Check the "Automatically create a changelog entry from the details below" checkbox in the pull request template and fill in Significance, Type, and Message. CI parses those sections and creates the file on your branch. For PRs from a fork, the changelog check fails with the file's name and content, for you to commit; it passes once the file is pushed.
 3. **Skip the entry**, for changes that don't need a changelog line (e.g. CI tweaks, internal refactors, docs-only edits), add the `Skip Changelog` label to the PR.
 
 Draft PRs and PRs not targeting `develop` are exempt from the check.
@@ -41,11 +41,11 @@ Draft PRs and PRs not targeting `develop` are exempt from the check.
 
 ## 🏷️ Contributor Credits
 
-GatherPress credits contributors by their **WordPress.org username**, both on the in-plugin Credits screen and in the WordPress.org attribution. A [Props Bot](https://github.com/WordPress/props-bot-action) runs on every pull request and posts a maintained comment listing the PR's contributors (including authors of any linked issues), resolved to their wp.org usernames.
+GatherPress credits contributors by their **WordPress.org username**, both on the in-plugin Credits screen and in the WordPress.org attribution. A [Props Bot](https://github.com/WordPress/props-bot-action) runs on every pull request and posts a maintained comment listing the PR's contributors (including authors of any linked issues), resolved to their wp.org usernames. On a PR from a fork it runs when someone comments on the PR, rather than on each push.
 
 For the bot to resolve you correctly, **link your GitHub account on your [profiles.wordpress.org](https://profiles.wordpress.org/) profile**. If you don't have a WordPress.org account yet, create a free one at [login.wordpress.org/register](https://login.wordpress.org/register). Contributors who haven't linked their accounts won't resolve cleanly and may need to be credited by hand.
 
-Maintainers can force the bot to refresh its list by adding the `Props Bot` label to a pull request.
+Maintainers can force the bot to refresh its list by adding the `Props Bot` label to a pull request, or, on a PR from a fork, by leaving a comment.
 
 Crediting is automated from there: when a pull request merges into `develop`, the Credits Sync workflow reads the Props Bot comment and appends anyone not yet credited for the current release cycle to `.github/scripts/release/credits/unreleased.json`, via a small auto-merging PR. At the next version bump those names move into the release's credits file and appear on the in-plugin Credits screen. Contributors the bot couldn't resolve (no linked GitHub account) are skipped by the automation, so maintainers add them by hand to `unreleased.json` or the version's credits file.
 
