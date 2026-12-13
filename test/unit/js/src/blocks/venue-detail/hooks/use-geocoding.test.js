@@ -569,3 +569,55 @@ test.each( [
 	expect( venueStore.updateVenueLatitude ).not.toHaveBeenCalled();
 	expect( notices.createErrorNotice ).not.toHaveBeenCalled();
 } );
+
+test( 'starts over on a revisited venue that has gained coordinates since', async () => {
+	geocodeAddress.mockResolvedValue( {
+		latitude: '',
+		longitude: '',
+		error: 'Unavailable.',
+		unavailable: true,
+	} );
+
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, venue: 1 } );
+
+	// The edited address can't be looked up, so the earlier coordinates go.
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: false, venue: 1 } );
+	} );
+
+	await act( async () => {
+		rerender( { value: '9 Other St', coordinates: true, venue: 2 } );
+	} );
+
+	updateVenueField.mockClear();
+	geocodeAddress.mockClear();
+
+	// Saving the venue geocoded 2 Main St meanwhile.
+	await act( async () => {
+		rerender( { value: '2 Main St', coordinates: true, venue: 1 } );
+	} );
+
+	expect( geocodeAddress ).not.toHaveBeenCalled();
+	expect( updateVenueField ).not.toHaveBeenCalled();
+} );
+
+test( 'leaves a loaded venue with an empty address and a lone coordinate unedited', async () => {
+	await renderGeocoding( { value: '', coordinates: false, anyCoordinate: true, loaded: true } );
+
+	expect( updateVenueField ).not.toHaveBeenCalled();
+	expect( geocodeAddress ).not.toHaveBeenCalled();
+} );
+
+test( 'keeps a lone coordinate when its saved address can\'t be looked up on load', async () => {
+	geocodeAddress.mockResolvedValueOnce( {
+		latitude: '',
+		longitude: '',
+		error: 'Unavailable.',
+		unavailable: true,
+	} );
+
+	await renderGeocoding( { value: '1 Main St', coordinates: false, anyCoordinate: true, loaded: true } );
+
+	expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
+	expect( updateVenueField ).not.toHaveBeenCalled();
+} );

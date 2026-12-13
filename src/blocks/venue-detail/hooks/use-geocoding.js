@@ -72,21 +72,32 @@ export function useGeocoding(
 	const hasAnyCoordinateRef = useRef( hasAnyCoordinate );
 	hasAnyCoordinateRef.current = hasAnyCoordinate;
 
+	// Bumped whenever the address, the enabled state or the venue changes, so a
+	// lookup that finishes after any of them is ignored. A lookup dropped by a
+	// venue switch is made again by the server when the venue is saved.
+	const requestRef = useRef( 0 );
+
 	// The block stays mounted when an event switches venues. A venue seen for
 	// the first time starts over, with its saved address and coordinates; one
 	// seen before gets back what was known about it, so an address edited there
-	// is still not the one its coordinates belong to.
+	// is still not the one its coordinates belong to. One that has gained
+	// coordinates since, as when a save geocoded it, starts over too.
 	const venueRef = useRef( venueId );
 	const venuesRef = useRef( new Map() );
+	const hadAnyCoordinateRef = useRef( hasAnyCoordinate );
 
 	if ( venueId !== venueRef.current ) {
+		requestRef.current++;
+
 		venuesRef.current.set( venueRef.current, {
 			seen: seenSavedAddressRef.current,
 			geocoded: geocodedAddressRef.current,
 			coordinates: coordinatesAddressRef.current,
+			hadAnyCoordinate: hadAnyCoordinateRef.current,
 		} );
 
-		const known = venuesRef.current.get( venueId );
+		const stored = venuesRef.current.get( venueId );
+		const known = stored && ( stored.hadAnyCoordinate || ! hasAnyCoordinate ) ? stored : null;
 
 		venueRef.current = venueId;
 		seenSavedAddressRef.current = known?.seen ?? false;
@@ -94,12 +105,16 @@ export function useGeocoding(
 		coordinatesAddressRef.current = known?.coordinates ?? null;
 	}
 
+	hadAnyCoordinateRef.current = hasAnyCoordinate;
+
 	// Taken once the venue has loaded, or when an address first shows up, so a
-	// saved empty address is told apart from one that hasn't been read yet.
+	// saved empty address is told apart from one that hasn't been read yet. An
+	// empty one needs no lookup, and whatever coordinates the venue has, even
+	// one alone, belong to its saved address, so loading it edits nothing.
 	if ( ! seenSavedAddressRef.current && 'address' === fieldType && ( fieldValue || isLoaded ) ) {
 		seenSavedAddressRef.current = true;
-		geocodedAddressRef.current = hasCoordinates ? fieldValue : null;
-		coordinatesAddressRef.current = hasCoordinates ? fieldValue : null;
+		geocodedAddressRef.current = hasCoordinates || ! fieldValue ? fieldValue : null;
+		coordinatesAddressRef.current = hasAnyCoordinate ? fieldValue : null;
 	}
 
 	// While geocoding is off (coordinates set by hand, or another component
@@ -113,11 +128,6 @@ export function useGeocoding(
 	if ( 'address' === fieldType ) {
 		addressRef.current = fieldValue;
 	}
-
-	// Bumped whenever the address, the enabled state or the venue changes, so a
-	// lookup that finishes after any of them is ignored. A lookup dropped by a
-	// venue switch is made again by the server when the venue is saved.
-	const requestRef = useRef( 0 );
 
 	// A delayed call reads this when it runs, after geocoding may have turned off.
 	const enabledRef = useRef( enabled );
