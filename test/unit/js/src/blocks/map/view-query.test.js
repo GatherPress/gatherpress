@@ -31,6 +31,7 @@ const mockMap = {
 // The cleanup the last init() returned, which runs when the wrapper is removed.
 let cleanup;
 const mockPopups = [];
+const mockTileHandlers = {};
 
 jest.mock( 'leaflet', () => {
 	function DefaultIcon() {}
@@ -41,7 +42,10 @@ jest.mock( 'leaflet', () => {
 			Map: { addInitHook: jest.fn() },
 			Icon: { Default: DefaultIcon },
 			map: () => mockMap,
-			tileLayer: () => ( { on: jest.fn(), addTo: jest.fn() } ),
+			tileLayer: () => ( {
+				on: ( name, handler ) => ( mockTileHandlers[ name ] = handler ),
+				addTo: jest.fn(),
+			} ),
 			marker: () => ( {
 				addTo: () => ( {
 					bindPopup: ( popup ) => mockPopups.push( popup ),
@@ -318,5 +322,87 @@ describe( 'map with Query Loop events', () => {
 
 		expect( maps.Map.mock.instances[ 1 ].fitBounds ).toHaveBeenCalled();
 		expect( maps.Map.mock.instances[ 1 ].setZoom ).not.toHaveBeenCalled();
+	} );
+} );
+
+describe( 'map mount details', () => {
+	beforeEach( () => {
+		jest.clearAllMocks();
+		mockPopups.length = 0;
+	} );
+
+	it( 'names the map region, and shows the tile error only until a tile loads', async () => {
+		const ref = await init( {
+			mapPlatform: 'osm',
+			i18n: { mapLabel: 'Map of events', tileError: 'Tiles failed.' },
+		} );
+		const region = ref.querySelector( '[role="region"]' );
+		const error = ref.querySelector( '.gatherpress-map__tile-error' );
+
+		expect( region.getAttribute( 'aria-label' ) ).toBe( 'Map of events' );
+
+		mockTileHandlers.tileerror();
+
+		expect( error.style.display ).toBe( 'flex' );
+
+		mockTileHandlers.tileload();
+
+		expect( error.style.display ).toBe( 'none' );
+
+		// A stray error once tiles have loaded leaves the map shown.
+		mockTileHandlers.tileerror();
+
+		expect( error.style.display ).toBe( 'none' );
+	} );
+
+	it( 'fits the map again when its box changes, and stops once it is gone', async () => {
+		const observers = [];
+
+		global.ResizeObserver = jest.fn( function ResizeObserver( callback ) {
+			this.callback = callback;
+			this.observe = jest.fn();
+			this.disconnect = jest.fn();
+			observers.push( this );
+		} );
+
+		const ref = await init( { mapPlatform: 'osm' } );
+		const fits = () => mockMap.fitBounds.mock.calls.length;
+		const before = fits();
+
+		observers[ 0 ].callback();
+
+		expect( mockMap.invalidateSize ).toHaveBeenCalled();
+		expect( fits() ).toBe( before + 1 );
+
+		ref.replaceChildren();
+		observers[ 0 ].callback();
+
+		expect( observers[ 0 ].disconnect ).toHaveBeenCalled();
+		expect( fits() ).toBe( before + 1 );
+
+		delete global.ResizeObserver;
+	} );
+
+	it( 'embeds the keyless Google map for one venue', async () => {
+		const ref = await init( {
+			mapPlatform: 'google',
+			googleMapsApiKey: '',
+			markers: undefined,
+			latitude: '52.5',
+			longitude: '13.4',
+			address: '1 Main Street',
+		} );
+		const iframe = ref.querySelector( 'iframe' );
+
+		expect( iframe.title ).toBe( '1 Main Street' );
+		expect( iframe.src ).toContain( '52.5' );
+		expect( iframe.style.border ).toBe( '0px' );
+	} );
+
+	it( 'mounts nothing without a place to map', async () => {
+		const ref = await init( { mapPlatform: 'osm', markers: [] } );
+
+		expect( ref.dataset.gatherpressMapMounted ).toBeUndefined();
+		expect( ref.hidden ).toBe( true );
 	} );
 } );
