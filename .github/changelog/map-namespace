@@ -1,4 +1,4 @@
 Significance: patch
 Type: changed
 
-The map code that doesn't depend on venues moved from `GatherPress\Core\Venue\Map` to `GatherPress\Core\Map`: the static map providers (`Provider\Base`, `Provider\Google`, `Provider\OSM`), `Manager`, `Carto`, `Dimensions`, and the new `Options`, which holds the map options and their limits. The former class names still work. The Map block's Settings > Maps defaults are applied by `Blocks\Map`.
+The map code that doesn't depend on venues moved from `GatherPress\Core\Venue\Map` to `GatherPress\Core\Map`: the static map providers (`Provider\Base`, `Provider\Google`, `Provider\OSM`), `Manager`, `Carto`, `Dimensions`, and the new `Options`, which holds the map options and their limits. Code that refers to these classes by their former names needs updating. The Map block's Settings > Maps defaults are applied by `Blocks\Map`.

@@ -50,34 +50,4 @@ class Test_Options extends Base {
 		$this->assertSame( Options::DEFAULT_ASPECT_RATIO, Map::DEFAULT_ASPECT_RATIO );
 		$this->assertSame( Options::SUPPORTED_DENSITIES, Map::SUPPORTED_DENSITIES );
 	}
-
-	/**
-	 * The classes that moved out of the venue subsystem keep their former names.
-	 *
-	 * @since TBD
-	 *
-	 * @coversNothing
-	 *
-	 * @return void
-	 */
-	public function test_former_class_names_resolve(): void {
-		$moved = array(
-			'GatherPress\Core\Venue\Map\Carto'           => \GatherPress\Core\Map\Carto::class,
-			'GatherPress\Core\Venue\Map\Dimensions'      => \GatherPress\Core\Map\Dimensions::class,
-			'GatherPress\Core\Venue\Map\Manager'         => \GatherPress\Core\Map\Manager::class,
-			'GatherPress\Core\Venue\Map\Provider\Base'   => \GatherPress\Core\Map\Provider\Base::class,
-			'GatherPress\Core\Venue\Map\Provider\Google' => \GatherPress\Core\Map\Provider\Google::class,
-			'GatherPress\Core\Venue\Map\Provider\OSM'    => \GatherPress\Core\Map\Provider\OSM::class,
-		);
-
-		foreach ( $moved as $former => $current ) {
-			$this->assertTrue( class_exists( $former ), $former );
-			$this->assertSame( $current, ( new \ReflectionClass( $former ) )->getName() );
-		}
-
-		// A provider written against the former base class still registers.
-		$this->assertTrue(
-			is_a( \GatherPress\Core\Map\Provider\OSM::class, 'GatherPress\Core\Venue\Map\Provider\Base', true )
-		);
-	}
 }
