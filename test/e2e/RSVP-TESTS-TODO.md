@@ -96,18 +96,12 @@ The wp-cli importer inside the WordPress container cannot access files from the 
 - Add RSVP block via block inserter
 - Publish and extract URL
 
-**Blocker**: "Welcome to the editor" modal
-
-WordPress shows a welcome modal on first editor access that blocks interaction with the title field and other editor elements. Standard dismissal methods (clicking close, pressing Escape) have been unreliable.
+**Status**: The helper now uses the `admin` and `editor` fixtures from `@wordpress/e2e-test-utils-playwright`. `admin.createNewPost()` turns off the welcome guide, so the "Welcome to the editor" modal no longer blocks the editor.
 
 **Next Steps**:
 
-1. Research WordPress editor welcome modal dismissal in Playwright
-2. Try alternative approaches:
-   - Set user meta to skip welcome guide: `wp user meta update 1 show_welcome_guide_for_blocks 0`
-   - Use accessibility tree navigation instead of selectors
-   - Wait for specific editor ready state
-3. Complete the create-event-via-admin.js implementation
+1. Switch `rsvp-flows.spec.js` to the `test` export of `@wordpress/e2e-test-utils-playwright` so it gets the `admin` fixture
+2. Call `createEventWithRSVP( admin )` before the RSVP tests run, instead of reading `EVENT_URL`
 
 **Code Starting Point**: `test/e2e/helpers/create-event-via-admin.js`
 
