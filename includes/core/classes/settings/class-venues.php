@@ -16,12 +16,13 @@ namespace GatherPress\Core\Settings;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Geocoding;
+use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
-use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Map;
 use GatherPress\Core\Venue\Setup;
+use GatherPress\Core\Venue;
 
 /**
  * Class Venues.
@@ -227,7 +228,7 @@ final class Venues extends Base {
 							'label'   => __( 'Map type for new blocks:', 'gatherpress' ),
 							'type'    => 'select',
 							'options' => array(
-								'default' => Map::DEFAULT_MAP_TYPE,
+								'default' => Options::DEFAULT_MAP_TYPE,
 								'items'   => array(
 									'roadmap'   => __( 'Roadmap', 'gatherpress' ),
 									'satellite' => __( 'Satellite', 'gatherpress' ),
@@ -252,7 +253,7 @@ final class Venues extends Base {
 							'label'   => __( 'Render mode for new blocks:', 'gatherpress' ),
 							'type'    => 'select',
 							'options' => array(
-								'default' => Map::DEFAULT_RENDER_MODE,
+								'default' => Options::DEFAULT_RENDER_MODE,
 								'items'   => array(
 									'interactive' => __( 'Interactive', 'gatherpress' ),
 									'static'      => __( 'Static image', 'gatherpress' ),
@@ -273,7 +274,7 @@ final class Venues extends Base {
 							'type'    => 'number',
 							'size'    => 'small',
 							'options' => array(
-								'default' => Map::DEFAULT_ZOOM,
+								'default' => Options::DEFAULT_ZOOM,
 								'min'     => '1',
 								'max'     => '20',
 							),
@@ -312,7 +313,7 @@ final class Venues extends Base {
 							'label'   => __( 'Aspect ratio for new blocks:', 'gatherpress' ),
 							'type'    => 'select',
 							'options' => array(
-								'default' => Map::DEFAULT_ASPECT_RATIO,
+								'default' => Options::DEFAULT_ASPECT_RATIO,
 								'items'   => array(
 									'2/1'  => __( '2:1 (landscape)', 'gatherpress' ),
 									'16/9' => __( '16:9 (wide)', 'gatherpress' ),
@@ -335,7 +336,7 @@ final class Venues extends Base {
 							'label'   => __( 'Scale for new blocks:', 'gatherpress' ),
 							'type'    => 'select',
 							'options' => array(
-								'default' => Map::DEFAULT_SCALE,
+								'default' => Options::DEFAULT_SCALE,
 								'items'   => array(
 									'cover'   => __( 'Cover', 'gatherpress' ),
 									'contain' => __( 'Contain', 'gatherpress' ),

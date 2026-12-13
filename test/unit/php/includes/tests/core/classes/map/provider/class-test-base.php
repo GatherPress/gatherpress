@@ -1,25 +1,25 @@
 <?php
 /**
- * Unit tests for GatherPress\Core\Venue\Map\Provider\Base.
+ * Unit tests for GatherPress\Core\Map\Provider\Base.
  *
  * Covers the abstract provider's default `attribution_html`,
  * `supports_map_type`, and `supported_map_types` implementations — the
  * three methods that subclasses can lean on without overriding.
  *
- * @package GatherPress\Core\Venue\Map\Provider
+ * @package GatherPress\Core\Map\Provider
  * @since 0.34.0
  */
 
-namespace GatherPress\Tests\Core\Venue\Map\Provider;
+namespace GatherPress\Tests\Core\Map\Provider;
 
-use GatherPress\Core\Venue\Map\Provider\Base;
+use GatherPress\Core\Map\Provider\Base;
 use GatherPress\Tests\Base as GatherPress_Test_Base;
 use GdImage;
 
 /**
  * Class Test_Base.
  *
- * @coversDefaultClass \GatherPress\Core\Venue\Map\Provider\Base
+ * @coversDefaultClass \GatherPress\Core\Map\Provider\Base
  */
 class Test_Base extends GatherPress_Test_Base {
 

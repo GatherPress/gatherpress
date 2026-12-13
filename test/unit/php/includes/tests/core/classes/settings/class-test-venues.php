@@ -100,7 +100,7 @@ class Test_Venues extends Base {
 		);
 
 		// New block-default settings feed the Map block.json defaults
-		// via Venue\Map::apply_block_attribute_defaults().
+		// via Blocks\Map::apply_block_attribute_defaults().
 		foreach ( array(
 			'venue_map_render_mode' => 'interactive',
 			'venue_map_zoom'        => 16,

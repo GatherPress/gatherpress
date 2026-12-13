@@ -12,6 +12,7 @@
  *
  * @package GatherPress\Core
  * @since 0.34.0
+ * @since TBD Maps the map classes that moved from `Venue\Map` to `Map`.
  */
 
 // Exit if accessed directly.
@@ -21,11 +22,18 @@ spl_autoload_register(
 	static function ( string $class_string ): void {
 		// Map of short and prior fully-qualified class names to their current fully-qualified class names.
 		$aliases = array(
-			'GatherPress\\Core\\Calendar\\External' => 'GatherPress\\Core\\Calendar\\External\\External',
-			'GatherPress\\Core\\Event'              => 'GatherPress\\Core\\Event\\Event',
-			'GatherPress\\Core\\Rsvp'               => 'GatherPress\\Core\\Rsvp\\Rsvp',
-			'GatherPress\\Core\\Venue'              => 'GatherPress\\Core\\Venue\\Venue',
-			'GatherPress\\Core\\Venue\\Map'         => 'GatherPress\\Core\\Venue\\Map\\Map',
+			'GatherPress\\Core\\Calendar\\External'        => 'GatherPress\\Core\\Calendar\\External\\External',
+			'GatherPress\\Core\\Event'                     => 'GatherPress\\Core\\Event\\Event',
+			'GatherPress\\Core\\Rsvp'                      => 'GatherPress\\Core\\Rsvp\\Rsvp',
+			'GatherPress\\Core\\Venue'                     => 'GatherPress\\Core\\Venue\\Venue',
+			'GatherPress\\Core\\Venue\\Map'                => 'GatherPress\\Core\\Venue\\Map\\Map',
+			// Moved out of the venue subsystem, as they don't depend on venues.
+			'GatherPress\\Core\\Venue\\Map\\Carto'         => 'GatherPress\\Core\\Map\\Carto',
+			'GatherPress\\Core\\Venue\\Map\\Dimensions'    => 'GatherPress\\Core\\Map\\Dimensions',
+			'GatherPress\\Core\\Venue\\Map\\Manager'       => 'GatherPress\\Core\\Map\\Manager',
+			'GatherPress\\Core\\Venue\\Map\\Provider\\Base' => 'GatherPress\\Core\\Map\\Provider\\Base',
+			'GatherPress\\Core\\Venue\\Map\\Provider\\Google' => 'GatherPress\\Core\\Map\\Provider\\Google',
+			'GatherPress\\Core\\Venue\\Map\\Provider\\OSM' => 'GatherPress\\Core\\Map\\Provider\\OSM',
 		);
 
 		if ( ! isset( $aliases[ $class_string ] ) ) {

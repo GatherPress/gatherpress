@@ -10,11 +10,11 @@
  * PNG pipeline. Each mirrors a JS counterpart in the block's
  * `helpers.js`/`edit.js` so the editor and the server can never drift.
  *
- * @package GatherPress\Core\Venue\Map
+ * @package GatherPress\Core\Map
  * @since 0.35.0
  */
 
-namespace GatherPress\Core\Venue\Map;
+namespace GatherPress\Core\Map;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
@@ -29,7 +29,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 final class Dimensions {
 
 	/**
-	 * Read a dimension for the venue map from its block attributes.
+	 * Read a dimension for the map from its block attributes.
 	 *
 	 * Core's dimensions support stores values under `style.dimensions` as
 	 * CSS strings. Content saved before 0.35.0 carried numeric

@@ -1,22 +1,22 @@
 <?php
 /**
- * Unit tests for GatherPress\Core\Venue\Map\Provider\OSM.
+ * Unit tests for GatherPress\Core\Map\Provider\OSM.
  *
  * Covers the OSM-specific compositing pipeline: tile fetching,
  * render-time tile-budget short-circuiting, marker stamping, the Web
  * Mercator pixel projection, and the filterable tile URL template.
  *
- * @package GatherPress\Core\Venue\Map\Provider
+ * @package GatherPress\Core\Map\Provider
  * @since 0.34.0
  */
 
-namespace GatherPress\Tests\Core\Venue\Map\Provider;
+namespace GatherPress\Tests\Core\Map\Provider;
 
 use ErrorException;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map;
-use GatherPress\Core\Venue\Map\Carto;
-use GatherPress\Core\Venue\Map\Provider\OSM;
+use GatherPress\Core\Map\Carto;
+use GatherPress\Core\Map\Provider\OSM;
 use GatherPress\Tests\Base;
 use GdImage;
 use PMC\Unit_Test\Utility;
@@ -25,7 +25,7 @@ use WP_Error;
 /**
  * Class Test_OSM.
  *
- * @coversDefaultClass \GatherPress\Core\Venue\Map\Provider\OSM
+ * @coversDefaultClass \GatherPress\Core\Map\Provider\OSM
  */
 class Test_OSM extends Base {
 

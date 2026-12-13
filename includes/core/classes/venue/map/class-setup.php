@@ -18,6 +18,7 @@ namespace GatherPress\Core\Venue\Map;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Map\Manager;
 use GatherPress\Core\Traits\Singleton;
 
 /**

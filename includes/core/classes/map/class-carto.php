@@ -2,11 +2,11 @@
 /**
  * CARTO basemap host helpers.
  *
- * @package GatherPress\Core\Venue\Map
+ * @package GatherPress\Core\Map
  * @since 0.36.2
  */
 
-namespace GatherPress\Core\Venue\Map;
+namespace GatherPress\Core\Map;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
