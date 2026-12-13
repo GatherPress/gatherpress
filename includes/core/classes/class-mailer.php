@@ -417,8 +417,27 @@ final class Mailer {
 	 * @return bool True when the first batch is queued, false for an unknown type or a failed enqueue.
 	 */
 	public function queue( string $type, array $payload ): bool {
-		return isset( $this->types[ $type ] )
+		$queued = isset( $this->types[ $type ] )
 			&& $this->schedule( self::JOB_HOOK, array( $type, $payload, self::FIRST_BATCH ) );
+
+		if ( $queued ) {
+			/**
+			 * Fires after a GatherPress email is queued.
+			 *
+			 * No recipient has been looked up yet: they are found batch by
+			 * batch when the job runs. Lets a plugin keep a record of the
+			 * email from the moment it is queued.
+			 *
+			 * @since TBD
+			 *
+			 * @param string $type    The mail type, e.g. `event` or `site_message`.
+			 * @param array  $payload Plain data the email was queued with.
+			 * @phpstan-param Payload $payload
+			 */
+			do_action( 'gatherpress_email_queued', $type, $payload );
+		}
+
+		return $queued;
 	}
 
 	/**
@@ -517,11 +536,43 @@ final class Mailer {
 			$this->schedule( self::JOB_HOOK, array( $type, $payload, $batch['next'] ), 1 );
 		}
 
-		$this->bulk_send(
+		$sent = $this->bulk_send(
 			$batch['recipients'],
 			fn( array $recipient ): array => $definition['compose']( $recipient, $payload ),
 			$definition['context']
 		);
+
+		/**
+		 * Fires after one batch of a GatherPress email is sent.
+		 *
+		 * `$sent` counts the emails handed to `wp_mail()`, after the consent
+		 * check, so adding it up over every batch gives how many people the
+		 * email reached. The last batch can be empty, with `$sent` of 0: when
+		 * a batch fills up, the mailer runs one more to find out it was the last.
+		 *
+		 * @since TBD
+		 *
+		 * @param string $type    The mail type, e.g. `event` or `site_message`.
+		 * @param array  $payload Plain data the email was queued with.
+		 * @param int    $sent    How many emails this batch delivered.
+		 * @param array  $cursor  Where this batch started.
+		 * @phpstan-param Payload $payload
+		 * @phpstan-param Cursor $cursor
+		 */
+		do_action( 'gatherpress_email_batch_sent', $type, $payload, $sent, $cursor );
+
+		if ( null === $batch['next'] ) {
+			/**
+			 * Fires after the last batch of a GatherPress email is sent.
+			 *
+			 * @since TBD
+			 *
+			 * @param string $type    The mail type, e.g. `event` or `site_message`.
+			 * @param array  $payload Plain data the email was queued with.
+			 * @phpstan-param Payload $payload
+			 */
+			do_action( 'gatherpress_email_completed', $type, $payload );
+		}
 	}
 
 	/**
