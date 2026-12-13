@@ -12,9 +12,10 @@ import { QUERY_PAGINATION_VARIATION } from '../../../query-pagination';
 /**
  * Compact Event List starter template for the Event Query Loop.
  *
- * One row per event on a seven-column grid: the start date, the start time,
- * and the linked title spanning the remaining five columns. A separator sits
- * between the list and the pagination.
+ * One row per event on a seven-column grid: the start date and the start
+ * time span two columns each, so they don't wrap, and the linked title spans
+ * the remaining three. The date leaves out the timezone, which the time
+ * already shows. A separator sits between the list and the pagination.
  *
  * @since TBD
  *
@@ -47,9 +48,14 @@ const EVENT_LIST_COMPACT_TEMPLATE = [
 						{
 							displayType: 'start',
 							startDateFormat: 'M j',
+							showTimezone: 'no',
 							style: {
 								typography: {
 									textAlign: 'right',
+								},
+								layout: {
+									columnSpan: 2,
+									rowSpan: 1,
 								},
 							},
 							fontSize: 'large',
@@ -64,6 +70,10 @@ const EVENT_LIST_COMPACT_TEMPLATE = [
 								typography: {
 									textAlign: 'center',
 								},
+								layout: {
+									columnSpan: 2,
+									rowSpan: 1,
+								},
 							},
 						},
 					],
@@ -74,7 +84,7 @@ const EVENT_LIST_COMPACT_TEMPLATE = [
 							isLink: true,
 							style: {
 								layout: {
-									columnSpan: 5,
+									columnSpan: 3,
 									rowSpan: 1,
 								},
 							},

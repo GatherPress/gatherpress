@@ -131,6 +131,7 @@ const STUB_ATTRIBUTES = Object.fromEntries(
 		'query',
 		'rsvpLimit',
 		'rsvpLimitEnabled',
+		'showTimezone',
 		'size',
 		'startDateFormat',
 		'style',
@@ -296,6 +297,11 @@ describe( 'Event Query Loop starter patterns', () => {
 			'gatherpress/event-date',
 			'core/post-title',
 		] );
+		expect(
+			row.innerBlocks.map( ( b ) => b.attributes.style.layout.columnSpan ),
+		).toEqual( [ 2, 2, 3 ] );
+		expect( row.innerBlocks[ 0 ].attributes.showTimezone ).toBe( 'no' );
+		expect( row.innerBlocks[ 1 ].attributes.showTimezone ).toBeUndefined();
 		expect( findBlock( blocks, 'core/separator' ) ).toBeTruthy();
 		expect( blocks[ 0 ].attributes.align ).toBeUndefined();
 	} );
