@@ -152,7 +152,8 @@ class Test_Prewarm extends Base {
 			)
 		);
 
-		$this->assertSame( array( 12 ), wp_list_pluck( $result, 'zoom' ), 'Only the old Venue Map, not a Query Loop Map.' );
+		// Only the old Venue Map, not a Query Loop Map.
+		$this->assertSame( array( 12 ), wp_list_pluck( $result, 'zoom' ) );
 	}
 
 	/**
