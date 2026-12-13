@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock(
 	'@wordpress/interactivity',
@@ -30,6 +30,58 @@ const mockMap = {
 
 // The cleanup the last init() returned, which runs when the wrapper is removed.
 let cleanup;
+
+// Animation frames and resize observers under the test's control, put back after each test.
+const originalResizeObserver = global.ResizeObserver;
+const frames = new Map();
+let observers = [];
+
+/**
+ * Queue animation frames, and let cancelling one remove it, as the browser does.
+ *
+ * @since TBD
+ *
+ * @return {void}
+ */
+function controlFrames() {
+	let lastFrame = 0;
+
+	jest.spyOn( window, 'requestAnimationFrame' ).mockImplementation( ( callback ) => {
+		lastFrame += 1;
+		frames.set( lastFrame, callback );
+
+		return lastFrame;
+	} );
+	jest.spyOn( window, 'cancelAnimationFrame' ).mockImplementation( ( id ) => frames.delete( id ) );
+}
+
+/**
+ * Record each resize observer, so a test can call it and see it disconnect.
+ *
+ * @since TBD
+ *
+ * @return {void}
+ */
+function controlObservers() {
+	global.ResizeObserver = jest.fn( function ResizeObserver( callback ) {
+		this.callback = callback;
+		this.observe = jest.fn();
+		this.disconnect = jest.fn();
+		observers.push( this );
+	} );
+}
+
+afterEach( () => {
+	jest.restoreAllMocks();
+	frames.clear();
+	observers = [];
+
+	if ( undefined === originalResizeObserver ) {
+		delete global.ResizeObserver;
+	} else {
+		global.ResizeObserver = originalResizeObserver;
+	}
+} );
 const mockPopups = [];
 const mockTileHandlers = {};
 
@@ -169,20 +221,12 @@ describe( 'map with Query Loop events', () => {
 	} );
 
 	it( 'cancels the pending frame and stops watching the size when taken down', async () => {
-		const observers = [];
-		const frames = [];
-
-		global.ResizeObserver = jest.fn( function ResizeObserver( callback ) {
-			this.callback = callback;
-			this.observe = jest.fn();
-			this.disconnect = jest.fn();
-			observers.push( this );
-		} );
-		jest.spyOn( window, 'requestAnimationFrame' ).mockImplementation( ( callback ) => frames.push( callback ) );
-		jest.spyOn( window, 'cancelAnimationFrame' ).mockImplementation( () => {} );
+		controlFrames();
+		controlObservers();
 
 		const ref = await init( { mapPlatform: 'osm' } );
 
+		expect( frames.size ).toBe( 1 );
 		expect( observers ).toHaveLength( 1 );
 		expect( observers[ 0 ].observe ).toHaveBeenCalled();
 		// Shown with both class names until 0.39.0, hidden until tiles fail.
@@ -191,12 +235,11 @@ describe( 'map with Query Loop events', () => {
 		cleanup();
 
 		expect( observers[ 0 ].disconnect ).toHaveBeenCalled();
-		expect( window.cancelAnimationFrame ).toHaveBeenCalledWith( frames.length );
-		expect( mockMap.invalidateSize ).not.toHaveBeenCalled();
 
-		delete global.ResizeObserver;
-		window.requestAnimationFrame.mockRestore();
-		window.cancelAnimationFrame.mockRestore();
+		// Any frame still queued runs now: the cancelled one is gone.
+		frames.forEach( ( callback ) => callback() );
+
+		expect( mockMap.invalidateSize ).not.toHaveBeenCalled();
 	} );
 
 	it( 'mounts nothing once removed before Leaflet loads', async () => {
@@ -356,14 +399,7 @@ describe( 'map mount details', () => {
 	} );
 
 	it( 'fits the map again when its box changes, and stops once it is gone', async () => {
-		const observers = [];
-
-		global.ResizeObserver = jest.fn( function ResizeObserver( callback ) {
-			this.callback = callback;
-			this.observe = jest.fn();
-			this.disconnect = jest.fn();
-			observers.push( this );
-		} );
+		controlObservers();
 
 		const ref = await init( { mapPlatform: 'osm' } );
 		const fits = () => mockMap.fitBounds.mock.calls.length;
@@ -379,8 +415,6 @@ describe( 'map mount details', () => {
 
 		expect( observers[ 0 ].disconnect ).toHaveBeenCalled();
 		expect( fits() ).toBe( before + 1 );
-
-		delete global.ResizeObserver;
 	} );
 
 	it( 'embeds the keyless Google map for one venue', async () => {

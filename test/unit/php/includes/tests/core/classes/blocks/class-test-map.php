@@ -29,14 +29,17 @@ class Test_Map extends Base {
 	/**
 	 * Creates a venue with coordinates.
 	 *
+	 * @param string $latitude  The venue's latitude.
+	 * @param string $longitude The venue's longitude.
+	 *
 	 * @return string Slug of the venue's term.
 	 */
-	private function make_venue(): string {
+	private function make_venue( string $latitude = '52.5', string $longitude = '13.4' ): string {
 		$venue = $this->mock->post( array( 'post_type' => 'gatherpress_venue' ) )->get();
 
 		update_post_meta( $venue->ID, 'gatherpress_address', '1 Main Street' );
-		update_post_meta( $venue->ID, 'gatherpress_latitude', '52.5' );
-		update_post_meta( $venue->ID, 'gatherpress_longitude', '13.4' );
+		update_post_meta( $venue->ID, 'gatherpress_latitude', $latitude );
+		update_post_meta( $venue->ID, 'gatherpress_longitude', $longitude );
 
 		return '_' . $venue->post_name;
 	}
@@ -236,10 +239,12 @@ class Test_Map extends Base {
 	public function test_get_markers_maps_other_geotagged_posts_with_a_possible_location(): void {
 		$located = $this->mock->post( array( 'post_title' => 'Located' ) )->get();
 		$far_off = $this->mock->post( array( 'post_title' => 'Far off' ) )->get();
+		$garbled = $this->mock->post( array( 'post_title' => 'Garbled' ) )->get();
 
 		foreach ( array(
 			$located->ID => '13.4',
 			$far_off->ID => '200',
+			$garbled->ID => 'east',
 		) as $post_id => $longitude ) {
 			update_post_meta( $post_id, 'geo_latitude', '52.5' );
 			update_post_meta( $post_id, 'geo_longitude', $longitude );
@@ -270,7 +275,6 @@ class Test_Map extends Base {
 	 * @return void
 	 */
 	public function test_get_markers_reads_the_requested_page(): void {
-		$venue = $this->make_venue();
 		$block = $this->make_block(
 			array(
 				'postType' => 'gatherpress_event',
@@ -281,15 +285,16 @@ class Test_Map extends Base {
 			)
 		);
 
-		$this->make_event( 'Alpha', $venue );
-		$this->make_event( 'Bravo', $venue );
+		$this->make_event( 'Alpha', $this->make_venue() );
+		$this->make_event( 'Bravo', $this->make_venue( '48.8', '2.3' ) );
 
 		$this->set_url_params( array( 'query-1-page' => '2' ) );
 
 		$markers = Map::get_markers( $block );
 
-		$this->assertCount( 1, $markers[0]['events'] );
-		$this->assertNotSame( 'Alpha', $markers[0]['label'] );
+		$this->assertCount( 1, $markers );
+		$this->assertSame( 'Bravo', $markers[0]['label'] );
+		$this->assertSame( array( 48.8, 2.3 ), array( $markers[0]['latitude'], $markers[0]['longitude'] ) );
 	}
 
 	/**
