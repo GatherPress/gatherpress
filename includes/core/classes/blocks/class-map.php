@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Map\Options;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Core\Venue\Venue;
@@ -112,7 +114,92 @@ final class Map {
 		add_filter( 'render_block_core/query', array( $this, 'forget_random_selection' ), 10, 3 );
 		add_filter( 'render_block_data', array( $this, 'follow_placement' ), 10, 3 );
 		add_filter( 'render_block_data', array( $this, 'open_loop' ), 10, 3 );
+		add_filter( 'block_type_metadata', array( $this, 'apply_block_attribute_defaults' ) );
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
+	}
+
+	/**
+	 * Override the Map block's attribute defaults with user-chosen values
+	 * from Settings → Venues → Maps.
+	 *
+	 * Runs once per block registration. Because Gutenberg only consults the
+	 * defaults when an attribute isn't present on a saved block, this affects
+	 * newly inserted blocks and preserves explicit customizations on existing
+	 * ones — changing the setting won't retroactively rewrite old content.
+	 *
+	 * @since 0.34.0
+	 * @since TBD Moved from `Venue\Map\Map`.
+	 *
+	 * @param array<string, mixed> $metadata Parsed `block.json` metadata for the block being registered.
+	 *
+	 * @return array<string, mixed> The metadata array, potentially with updated attribute defaults.
+	 */
+	public function apply_block_attribute_defaults( array $metadata ): array {
+		if ( self::BLOCK_NAME !== ( $metadata['name'] ?? '' ) ) {
+			return $metadata;
+		}
+
+		$settings = Settings::get_instance();
+
+		// Height is absent on purpose: it lives in the block's
+		// `style.dimensions` (core dimensions support), which has no
+		// attribute default to stamp — the Settings value reaches rendering
+		// through the dimension-resolution paths instead (render.php and
+		// the editor's getFromSettings channel). Width has no default at
+		// all: the block always fills its container.
+		$defaults = array(
+			'renderMode'  => (string) $settings->get( 'venue_map_render_mode' ),
+			'zoom'        => (int) $settings->get( 'venue_map_zoom' ),
+			'aspectRatio' => (string) $settings->get( 'venue_map_aspect_ratio' ),
+			'scale'       => (string) $settings->get( 'venue_map_scale' ),
+			'type'        => (string) $settings->get( 'venue_map_type' ),
+		);
+
+		// Per-attribute validators so a never-written Settings row (empty
+		// strings, zero ints) or a value that's since become invalid (e.g.
+		// an out-of-range zoom left over from before the clamp was added)
+		// falls through to the block.json default rather than stamping on
+		// garbage. A blanket `'' === $v || 0 === $v` guard was too loose —
+		// it would have accepted e.g. `renderMode = '0'`. All closures are
+		// static because none of them capture `$this`.
+		$validators = array(
+			'renderMode'  => static function ( $value ): bool {
+				return in_array( $value, array( 'interactive', 'static' ), true );
+			},
+			'zoom'        => static function ( $value ): bool {
+				return is_int( $value )
+					&& $value >= Options::ZOOM_MIN
+					&& $value <= Options::ZOOM_MAX;
+			},
+			'aspectRatio' => static function ( $value ): bool {
+				return is_string( $value )
+					&& null !== Options::parse_aspect_ratio( $value );
+			},
+			'scale'       => static function ( $value ): bool {
+				return in_array( $value, Options::SCALE_OPTIONS, true );
+			},
+			'type'        => static function ( $value ): bool {
+				return in_array( $value, Options::MAP_TYPES, true );
+			},
+		);
+
+		// Iterate $validators (the authoritative list) rather than $defaults,
+		// so adding a new key to $defaults without a matching validator just
+		// falls through instead of triggering an undefined-offset warning.
+		// The reverse case (validator without default) is guarded by the
+		// static shape of $defaults above — PHPStan treats the array literal
+		// as a fixed key set.
+		foreach ( $validators as $attr => $validator ) {
+			if ( ! $validator( $defaults[ $attr ] ) ) {
+				continue;
+			}
+
+			if ( isset( $metadata['attributes'][ $attr ] ) ) {
+				$metadata['attributes'][ $attr ]['default'] = $defaults[ $attr ];
+			}
+		}
+
+		return $metadata;
 	}
 
 	/**

@@ -1,18 +1,18 @@
 <?php
 /**
- * Unit tests for GatherPress\Core\Venue\Map\Manager.
+ * Unit tests for GatherPress\Core\Map\Manager.
  *
  * @package GatherPress\Core\Venue\Map
  * @since 0.34.0
  */
 
-namespace GatherPress\Tests\Core\Venue\Map;
+namespace GatherPress\Tests\Core\Map;
 
 use GatherPress\Core\Settings;
-use GatherPress\Core\Venue\Map\Manager;
-use GatherPress\Core\Venue\Map\Provider\Base as Map_Provider;
-use GatherPress\Core\Venue\Map\Provider\Google;
-use GatherPress\Core\Venue\Map\Provider\OSM;
+use GatherPress\Core\Map\Manager;
+use GatherPress\Core\Map\Provider\Base as Map_Provider;
+use GatherPress\Core\Map\Provider\Google;
+use GatherPress\Core\Map\Provider\OSM;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use GdImage;
@@ -20,7 +20,7 @@ use GdImage;
 /**
  * Class Test_Manager.
  *
- * @coversDefaultClass \GatherPress\Core\Venue\Map\Manager
+ * @coversDefaultClass \GatherPress\Core\Map\Manager
  */
 class Test_Manager extends Base {
 

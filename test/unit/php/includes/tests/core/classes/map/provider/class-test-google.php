@@ -1,15 +1,15 @@
 <?php
 /**
- * Unit tests for GatherPress\Core\Venue\Map\Provider\Google.
+ * Unit tests for GatherPress\Core\Map\Provider\Google.
  *
- * @package GatherPress\Core\Venue\Map\Provider
+ * @package GatherPress\Core\Map\Provider
  * @since 0.35.0
  */
 
-namespace GatherPress\Tests\Core\Venue\Map\Provider;
+namespace GatherPress\Tests\Core\Map\Provider;
 
 use GatherPress\Core\Settings;
-use GatherPress\Core\Venue\Map\Provider\Google;
+use GatherPress\Core\Map\Provider\Google;
 use GatherPress\Tests\Base;
 use GdImage;
 use PMC\Unit_Test\Utility;
@@ -17,7 +17,7 @@ use PMC\Unit_Test\Utility;
 /**
  * Class Test_Google.
  *
- * @coversDefaultClass \GatherPress\Core\Venue\Map\Provider\Google
+ * @coversDefaultClass \GatherPress\Core\Map\Provider\Google
  */
 class Test_Google extends Base {
 

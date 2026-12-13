@@ -6,10 +6,10 @@
  * @since 0.36.2
  */
 
-namespace GatherPress\Tests\Core\Venue\Map;
+namespace GatherPress\Tests\Core\Map;
 
 use GatherPress\Core\Settings;
-use GatherPress\Core\Venue\Map\Carto;
+use GatherPress\Core\Map\Carto;
 use GatherPress\Tests\Base;
 
 /**
@@ -17,7 +17,7 @@ use GatherPress\Tests\Base;
  *
  * @since 0.36.2
  *
- * @coversDefaultClass \GatherPress\Core\Venue\Map\Carto
+ * @coversDefaultClass \GatherPress\Core\Map\Carto
  */
 class Test_Carto extends Base {
 

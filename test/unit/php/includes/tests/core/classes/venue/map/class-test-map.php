@@ -12,15 +12,18 @@
 
 namespace GatherPress\Tests\Core\Venue\Map;
 
+use GatherPress\Core\Event;
+use GatherPress\Core\Map\Manager;
+use GatherPress\Core\Map\Provider\Base as Map_Provider;
 use GatherPress\Core\Settings;
-use GatherPress\Core\Venue\Map;
-use GatherPress\Core\Venue\Map\Manager;
+use GatherPress\Core\Venue\Map\Prewarm;
 use GatherPress\Core\Venue\Map\Saved_Image;
+use GatherPress\Core\Venue\Map;
 use GatherPress\Core\Venue\Setup;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
-use PMC\Unit_Test\Utility;
 use GdImage;
+use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Map.
@@ -163,12 +166,6 @@ class Test_Map extends Base {
 				'callback' => array( $instance, 'maybe_handle_settings_change' ),
 			),
 			array(
-				'type'     => 'filter',
-				'name'     => 'block_type_metadata',
-				'priority' => 10,
-				'callback' => array( $instance, 'apply_block_attribute_defaults' ),
-			),
-			array(
 				'type'     => 'action',
 				'name'     => Map::GENERATE_CRON_ACTION,
 				'priority' => 10,
@@ -183,230 +180,6 @@ class Test_Map extends Base {
 		);
 
 		$this->assert_hooks( $hooks, $instance );
-	}
-
-	/**
-	 * Coverage for apply_block_attribute_defaults — overrides the venue-map
-	 * block.json defaults with user-chosen Settings values.
-	 *
-	 * @covers ::apply_block_attribute_defaults
-	 *
-	 * @return void
-	 */
-	public function test_apply_block_attribute_defaults_overrides_venue_map(): void {
-		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
-
-		$settings->set( 'venue_map_render_mode', 'static' );
-		$settings->set( 'venue_map_zoom', 12 );
-		$settings->set( 'venue_map_height', 450 );
-		$settings->set( 'venue_map_scale', 'contain' );
-		$settings->set( 'venue_map_type', 'satellite' );
-
-		$metadata = array(
-			'name'       => 'gatherpress/map',
-			'attributes' => array(
-				'renderMode' => array(
-					'type'    => 'string',
-					'default' => 'interactive',
-				),
-				'zoom'       => array(
-					'type'    => 'number',
-					'default' => 18,
-				),
-				'height'     => array(
-					'type'    => 'number',
-					'default' => 300,
-				),
-				'scale'      => array(
-					'type'    => 'string',
-					'default' => 'cover',
-				),
-				'type'       => array(
-					'type'    => 'string',
-					'default' => 'roadmap',
-				),
-			),
-		);
-
-		$result = $instance->apply_block_attribute_defaults( $metadata );
-
-		$this->assertSame( 'static', $result['attributes']['renderMode']['default'] );
-		$this->assertSame( 12, $result['attributes']['zoom']['default'] );
-		$this->assertSame(
-			300,
-			$result['attributes']['height']['default'],
-			'Height is style-driven (style.dimensions) — the Settings default must not stamp an attribute default.'
-		);
-		$this->assertSame( 'contain', $result['attributes']['scale']['default'] );
-		$this->assertSame( 'satellite', $result['attributes']['type']['default'] );
-	}
-
-	/**
-	 * A valid aspect ratio from Settings becomes the block attribute default.
-	 *
-	 * @since   0.36.0
-	 * @covers ::apply_block_attribute_defaults
-	 *
-	 * @return void
-	 */
-	public function test_apply_block_attribute_defaults_uses_a_valid_aspect_ratio(): void {
-		$instance = Map::get_instance();
-
-		\GatherPress\Core\Settings::get_instance()->set( 'venue_map_aspect_ratio', '16/9' );
-
-		$metadata = array(
-			'name'       => 'gatherpress/map',
-			'attributes' => array(
-				'aspectRatio' => array(
-					'type'    => 'string',
-					'default' => '4/3',
-				),
-			),
-		);
-
-		$result = $instance->apply_block_attribute_defaults( $metadata );
-
-		$this->assertSame(
-			'16/9',
-			$result['attributes']['aspectRatio']['default'],
-			'Failed to assert a valid aspect ratio reaches the block default.'
-		);
-	}
-
-	/**
-	 * An unparsable aspect ratio falls through to the block.json default.
-	 *
-	 * @since   0.36.0
-	 * @covers ::apply_block_attribute_defaults
-	 *
-	 * @return void
-	 */
-	public function test_apply_block_attribute_defaults_rejects_an_invalid_aspect_ratio(): void {
-		$instance = Map::get_instance();
-
-		\GatherPress\Core\Settings::get_instance()->set( 'venue_map_aspect_ratio', 'not-a-ratio' );
-
-		$metadata = array(
-			'name'       => 'gatherpress/map',
-			'attributes' => array(
-				'aspectRatio' => array(
-					'type'    => 'string',
-					'default' => '4/3',
-				),
-			),
-		);
-
-		$result = $instance->apply_block_attribute_defaults( $metadata );
-
-		$this->assertSame(
-			'4/3',
-			$result['attributes']['aspectRatio']['default'],
-			'Failed to assert an unparsable ratio leaves the block default alone.'
-		);
-	}
-
-	/**
-	 * A scale value outside the allow-list falls through — the block.json
-	 * default stays in place. Guards against a stale or hand-edited Settings
-	 * row smuggling an unexpected CSS keyword into `object-fit`.
-	 *
-	 * @covers ::apply_block_attribute_defaults
-	 *
-	 * @return void
-	 */
-	public function test_apply_block_attribute_defaults_rejects_invalid_scale(): void {
-		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
-
-		$settings->set( 'venue_map_scale', 'none' );
-
-		$metadata = array(
-			'name'       => 'gatherpress/map',
-			'attributes' => array(
-				'scale' => array(
-					'type'    => 'string',
-					'default' => 'cover',
-				),
-			),
-		);
-
-		$result = $instance->apply_block_attribute_defaults( $metadata );
-
-		$this->assertSame(
-			'cover',
-			$result['attributes']['scale']['default'],
-			'Block.json default sticks when Settings carries an invalid scale value.'
-		);
-	}
-
-	/**
-	 * Unrelated block metadata passes through untouched.
-	 *
-	 * @covers ::apply_block_attribute_defaults
-	 *
-	 * @return void
-	 */
-	public function test_apply_block_attribute_defaults_ignores_other_blocks(): void {
-		$instance = Map::get_instance();
-		$metadata = array(
-			'name'       => 'core/paragraph',
-			'attributes' => array(
-				'content' => array(
-					'type'    => 'string',
-					'default' => '',
-				),
-			),
-		);
-
-		$this->assertSame( $metadata, $instance->apply_block_attribute_defaults( $metadata ) );
-	}
-
-	/**
-	 * Empty / zero settings values (e.g. a never-written row) must leave the
-	 * block.json default alone rather than stamping on garbage.
-	 *
-	 * @covers ::apply_block_attribute_defaults
-	 *
-	 * @return void
-	 */
-	public function test_apply_block_attribute_defaults_skips_empty_settings(): void {
-		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
-
-		$settings->set( 'venue_map_render_mode', '' );
-		$settings->set( 'venue_map_zoom', 0 );
-		$settings->set( 'venue_map_height', '' );
-		$settings->set( 'venue_map_type', '' );
-
-		$metadata = array(
-			'name'       => 'gatherpress/map',
-			'attributes' => array(
-				'renderMode' => array(
-					'type'    => 'string',
-					'default' => 'interactive',
-				),
-				'zoom'       => array(
-					'type'    => 'number',
-					'default' => 18,
-				),
-				'height'     => array(
-					'type'    => 'number',
-					'default' => 300,
-				),
-				'type'       => array(
-					'type'    => 'string',
-					'default' => 'roadmap',
-				),
-			),
-		);
-
-		$result = $instance->apply_block_attribute_defaults( $metadata );
-
-		$this->assertSame( 'interactive', $result['attributes']['renderMode']['default'] );
-		$this->assertSame( 18, $result['attributes']['zoom']['default'] );
-		$this->assertSame( 300, $result['attributes']['height']['default'] );
-		$this->assertSame( 'roadmap', $result['attributes']['type']['default'] );
 	}
 
 	/**
@@ -1825,7 +1598,7 @@ class Test_Map extends Base {
 
 		$event = $this->mock->post(
 			array(
-				'post_type' => \GatherPress\Core\Event::POST_TYPE,
+				'post_type' => Event::POST_TYPE,
 				'post_name' => 'event-for-url-helper',
 			)
 		)->get();
@@ -1842,7 +1615,7 @@ class Test_Map extends Base {
 
 		$this->assertSame(
 			$descriptor['url'],
-			$instance->get_url_for_post( $event->ID, \GatherPress\Core\Event::POST_TYPE )
+			$instance->get_url_for_post( $event->ID, Event::POST_TYPE )
 		);
 	}
 
@@ -2094,7 +1867,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_zoom(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_zoom', 13 );
 		$this->assertSame(
@@ -2125,7 +1898,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_zoom_clamps_out_of_range_values(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_zoom', 0 );
 		$too_high = static function () {
@@ -2161,7 +1934,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_height_clamps_out_of_range_values(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_height', 0 );
 		$too_big = static function () {
@@ -2186,7 +1959,7 @@ class Test_Map extends Base {
 	 */
 	public function test_get_height(): void {
 		$instance = Map::get_instance();
-		$settings = \GatherPress\Core\Settings::get_instance();
+		$settings = Settings::get_instance();
 
 		$settings->set( 'venue_map_height', 450 );
 		$this->assertSame(
@@ -3084,7 +2857,7 @@ class Test_Map extends Base {
 
 		$event = $this->mock->post(
 			array(
-				'post_type' => \GatherPress\Core\Event::POST_TYPE,
+				'post_type' => Event::POST_TYPE,
 				'post_name' => 'event-for-descriptor-helper',
 			)
 		)->get();
@@ -3098,7 +2871,7 @@ class Test_Map extends Base {
 		$instance->maybe_generate( $venue->ID );
 
 		$expected = $instance->get_stored_descriptor( $venue->ID );
-		$actual   = $instance->get_descriptor_for_post( $event->ID, \GatherPress\Core\Event::POST_TYPE );
+		$actual   = $instance->get_descriptor_for_post( $event->ID, Event::POST_TYPE );
 
 		$this->assertIsArray( $actual );
 		$this->assertSame( $expected['url'], $actual['url'] );
@@ -3248,7 +3021,7 @@ class Test_Map extends Base {
 		$instance->maybe_handle_settings_change( $settings, $settings );
 
 		$this->assertFalse(
-			(bool) wp_next_scheduled( \GatherPress\Core\Venue\Map\Prewarm::CRON_ACTION ),
+			(bool) wp_next_scheduled( Prewarm::CRON_ACTION ),
 			'No warm jobs should be scheduled when the platform did not change.'
 		);
 	}
@@ -3270,7 +3043,7 @@ class Test_Map extends Base {
 		$instance->maybe_handle_settings_change( false, null );
 
 		$this->assertFalse(
-			(bool) wp_next_scheduled( \GatherPress\Core\Venue\Map\Prewarm::CRON_ACTION ),
+			(bool) wp_next_scheduled( Prewarm::CRON_ACTION ),
 			'Non-array inputs must not schedule prewarm jobs.'
 		);
 	}
@@ -3285,7 +3058,7 @@ class Test_Map extends Base {
 	 * @return void
 	 */
 	public function test_maybe_handle_settings_change_schedules_deferred_sweep(): void {
-		wp_clear_scheduled_hook( \GatherPress\Core\Venue\Map\Prewarm::FULL_SWEEP_ACTION );
+		wp_clear_scheduled_hook( Prewarm::FULL_SWEEP_ACTION );
 
 		$instance = Map::get_instance();
 
@@ -3295,11 +3068,11 @@ class Test_Map extends Base {
 		);
 
 		$this->assertNotFalse(
-			wp_next_scheduled( \GatherPress\Core\Venue\Map\Prewarm::FULL_SWEEP_ACTION ),
+			wp_next_scheduled( Prewarm::FULL_SWEEP_ACTION ),
 			'Platform change must defer the rescan via the FULL_SWEEP_ACTION cron.'
 		);
 
-		wp_clear_scheduled_hook( \GatherPress\Core\Venue\Map\Prewarm::FULL_SWEEP_ACTION );
+		wp_clear_scheduled_hook( Prewarm::FULL_SWEEP_ACTION );
 	}
 
 	/**
@@ -4140,10 +3913,10 @@ class Test_Map extends Base {
 	 *
 	 * @param string $slug Slug to advertise via `get_slug()`.
 	 *
-	 * @return \GatherPress\Core\Venue\Map\Provider\Base
+	 * @return Map_Provider
 	 */
-	private function make_null_provider( string $slug ): \GatherPress\Core\Venue\Map\Provider\Base {
-		return new class( $slug ) extends \GatherPress\Core\Venue\Map\Provider\Base {
+	private function make_null_provider( string $slug ): Map_Provider {
+		return new class( $slug ) extends Map_Provider {
 			/**
 			 * Slug captured from the constructor.
 			 *

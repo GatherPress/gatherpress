@@ -15,8 +15,8 @@ namespace GatherPress\Core;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Map\Carto;
 use GatherPress\Core\Traits\Singleton;
-use GatherPress\Core\Venue\Map\Carto;
 
 /**
  * Class Settings.
