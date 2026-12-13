@@ -947,10 +947,22 @@ class Test_Mailer extends Base {
 
 		Mailer::get_instance()->process_job( $type, $payload, $next );
 
+		$this->assertEmpty( $done, 'A full batch can be followed by more, so the email is not complete yet.' );
+
+		$last = array(
+			'source'  => 'users',
+			'last_id' => $users[1],
+		);
+
+		Mailer::get_instance()->process_job( $type, $payload, $last );
+
 		remove_action( 'gatherpress_email_batch_sent', $batch );
 		remove_action( 'gatherpress_email_completed', $complete );
 
-		$this->assertSame( array( array( 1, Mailer::FIRST_BATCH ), array( 1, $next ) ), $batches );
+		$this->assertSame(
+			array( array( 1, Mailer::FIRST_BATCH ), array( 1, $next ), array( 0, $last ) ),
+			$batches
+		);
 		$this->assertSame( array( array( $type, $payload ) ), $done );
 	}
 
