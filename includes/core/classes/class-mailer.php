@@ -547,7 +547,8 @@ final class Mailer {
 		 *
 		 * `$sent` counts the emails handed to `wp_mail()`, after the consent
 		 * check, so adding it up over every batch gives how many people the
-		 * email reached.
+		 * email reached. The last batch can be empty, with `$sent` of 0: when
+		 * a batch fills up, the mailer runs one more to find out it was the last.
 		 *
 		 * @since TBD
 		 *
