@@ -18,14 +18,16 @@ import { useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { VenuePluginDocumentSettings } from './slot';
-import { isPostTypeSupporting } from '../../helpers/event';
+import { getEventPostType, isPostTypeSupporting } from '../../helpers/event';
 import { usePostTypeLabel } from '../../helpers/editor';
 import { getVenuePostType } from '../../helpers/venue';
 import OnlineEventPanel from './online-event';
 
 export default function VenuePluginFill() {
-	const showVenueSection = isPostTypeSupporting( 'gatherpress-venue' );
-	const showOnlineEventSection = isPostTypeSupporting( 'gatherpress-online-event' );
+	// One date of a repeating event can have its own venue and online link, so its editor shows them too.
+	const eventPostType = getEventPostType();
+	const showVenueSection = isPostTypeSupporting( 'gatherpress-venue', eventPostType );
+	const showOnlineEventSection = isPostTypeSupporting( 'gatherpress-online-event', eventPostType );
 	const showPanel = showVenueSection || showOnlineEventSection;
 
 	// Get the current post type and its related venue post type.
@@ -34,8 +36,7 @@ export default function VenuePluginFill() {
 	// But just in case, let's be consistent to stay safe.
 	const { venuePostType } = useSelect(
 		( select ) => {
-			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
-			const currentVenuePostType = getVenuePostType( editorPostType );
+			const currentVenuePostType = getVenuePostType( getEventPostType( select ) );
 			return {
 				venuePostType: currentVenuePostType,
 			};

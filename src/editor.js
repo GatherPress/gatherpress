@@ -13,6 +13,7 @@ import './commands';
 import './stores';
 import './supports/post-id-override';
 import './supports/post-date-override';
+import './supports/date-event-context';
 import './supports/block-guard';
 import './formats/tooltip';
 

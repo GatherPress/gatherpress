@@ -129,6 +129,9 @@ final class Date_Editor {
 		add_filter( 'post_type_link', array( $this, 'date_link' ), 10, 2 );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ) );
+		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_meta_and_term_changes' ) );
+		add_action( 'init', array( $this, 'register_meta' ) );
+		add_action( 'enqueue_block_editor_assets', array( $this, 'hide_add_new' ) );
 	}
 
 	/**
@@ -311,6 +314,47 @@ final class Date_Editor {
 	}
 
 	/**
+	 * Hide the Add New button the editor shows after publishing a date.
+	 *
+	 * Hooked to `enqueue_block_editor_assets`. A date is opened from its event
+	 * or its page, never made from nothing, so the button only leads to a
+	 * refusal. The editor has no setting to leave it out.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function hide_add_new(): void {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+		if ( ! $screen || Date_Overrides::POST_TYPE !== $screen->post_type ) {
+			return;
+		}
+
+		wp_add_inline_style(
+			'wp-edit-post',
+			'.post-publish-panel__postpublish-buttons a[href*="post-new.php"]{display:none}'
+		);
+	}
+
+	/**
+	 * Let a date set its own RSVP settings and online link, as the editor's panels save them.
+	 *
+	 * Registered without their defaults, so a date that doesn't set one has
+	 * nothing stored and reads the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function register_meta(): void {
+		foreach ( Meta::get_instance()->get_event_only_meta() as $meta_key => $args ) {
+			unset( $args['default'] );
+			register_post_meta( Date_Overrides::POST_TYPE, $meta_key, $args );
+		}
+	}
+
+	/**
 	 * Register the REST field describing an override's date and event.
 	 *
 	 * @since TBD
@@ -358,13 +402,24 @@ final class Date_Editor {
 			return null;
 		}
 
+		$occurrence = Current_Occurrence::from_occurrence( $date );
+
 		return array(
 			'id'            => $series->ID,
+			'post_type'     => $series->post_type,
 			'title'         => get_the_title( $series ),
 			'edit_link'     => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id' => $date->recurrence_id,
 			'date'          => self::label( $date ),
 			'url'           => Date_Pages::url( (string) get_permalink( $series ), $date->recurrence_id ),
+			// The date as event blocks read it from a list row, so they show this date.
+			'occurrence'    => array(
+				'recurrence_id' => $date->recurrence_id,
+				'start'         => $occurrence['datetime_start'],
+				'end'           => $occurrence['datetime_end'],
+				'is_all_day'    => Current_Occurrence::is_all_day_key( $date->recurrence_id ),
+				'timezone'      => $occurrence['timezone'],
+			),
 		);
 	}
 
@@ -490,6 +545,20 @@ final class Date_Editor {
 			$data['featured_media'] = (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true );
 		}
 
+		$has_meta = isset( $data['meta'] ) && is_array( $data['meta'] );
+
+		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
+			if ( $has_meta && ! metadata_exists( 'post', $post->ID, $meta_key ) ) {
+				$data['meta'][ $meta_key ] = self::series_meta( $series, $meta_key );
+			}
+		}
+
+		foreach ( self::taxonomies_of( $series ) as $taxonomy => $field ) {
+			if ( isset( $data[ $field ] ) && array() === $data[ $field ] ) {
+				$data[ $field ] = self::term_ids( $series->ID, $taxonomy );
+			}
+		}
+
 		$response->set_data( $data );
 
 		return $response;
@@ -553,6 +622,43 @@ final class Date_Editor {
 
 		if ( $own && (int) get_post_meta( $post->post_parent, self::THUMBNAIL_KEY, true ) === $own ) {
 			delete_post_meta( $post->ID, self::THUMBNAIL_KEY );
+		}
+	}
+
+	/**
+	 * Keep only the RSVP settings, online link and terms that differ from the event's.
+	 *
+	 * Hooked to `rest_after_insert_gatherpress_date`. The editor starts a date
+	 * from the event's values and saves them back, so one the organizer left
+	 * as it was is removed, and the date keeps following the event for it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The override.
+	 *
+	 * @return void
+	 */
+	public function keep_meta_and_term_changes( WP_Post $post ): void {
+		$series = self::series_of( $post );
+
+		if ( ! $series ) {
+			return;
+		}
+
+		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
+			$own = get_post_meta( $post->ID, $meta_key, false );
+
+			if ( 1 === count( $own ) && (string) self::series_meta( $series, $meta_key ) === (string) $own[0] ) {
+				delete_post_meta( $post->ID, $meta_key );
+			}
+		}
+
+		foreach ( array_keys( self::taxonomies_of( $series ) ) as $taxonomy ) {
+			$own = self::term_ids( $post->ID, $taxonomy );
+
+			if ( $own && self::term_ids( $series->ID, $taxonomy ) === $own ) {
+				wp_set_object_terms( $post->ID, array(), $taxonomy );
+			}
 		}
 	}
 
@@ -649,5 +755,71 @@ final class Date_Editor {
 		}
 
 		return Date_Overrides::STATUS === $override->post_status ? 'publish' : $override->post_status;
+	}
+
+	/**
+	 * An event's value for one of the meta keys a date can set, as the REST API sends it.
+	 *
+	 * Typed as `Meta::get_event_only_meta()` defines the key, so it compares
+	 * with what the editor sends back.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $series   The event.
+	 * @param string  $meta_key The meta key.
+	 *
+	 * @return mixed The event's value, or the key's default when the event doesn't set it.
+	 */
+	protected static function series_meta( WP_Post $series, string $meta_key ): mixed {
+		$value = get_post_meta( $series->ID, $meta_key, true );
+		$type  = Meta::get_instance()->get_event_only_meta()[ $meta_key ]['type'] ?? 'string';
+
+		return match ( $type ) {
+			'integer' => (int) $value,
+			'boolean' => (bool) $value,
+			default   => (string) $value,
+		};
+	}
+
+	/**
+	 * An event's taxonomies, with the REST field each one is sent in.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $series The event.
+	 *
+	 * @return array<string, string> REST field names, keyed by taxonomy.
+	 */
+	protected static function taxonomies_of( WP_Post $series ): array {
+		$fields = array();
+
+		foreach ( get_object_taxonomies( $series->post_type, 'objects' ) as $taxonomy ) {
+			if ( $taxonomy->show_in_rest ) {
+				$fields[ $taxonomy->name ] = is_string( $taxonomy->rest_base ) && '' !== $taxonomy->rest_base
+					? $taxonomy->rest_base
+					: $taxonomy->name;
+			}
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * A post's term IDs in a taxonomy, sorted, read from the term relationships as stored.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id  The post ID.
+	 * @param string $taxonomy The taxonomy.
+	 *
+	 * @return int[] The term IDs.
+	 */
+	protected static function term_ids( int $post_id, string $taxonomy ): array {
+		$ids = wp_get_object_terms( $post_id, $taxonomy, array( 'fields' => 'ids' ) );
+		$ids = is_array( $ids ) ? array_map( 'intval', $ids ) : array();
+
+		sort( $ids );
+
+		return $ids;
 	}
 }

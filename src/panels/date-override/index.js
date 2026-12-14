@@ -18,13 +18,9 @@ import { registerPlugin } from '@wordpress/plugins';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
 
 /**
- * The post type of one date's override.
- *
- * @since TBD
- *
- * @type {string}
+ * Internal dependencies
  */
-const DATE_POST_TYPE = 'gatherpress_date';
+import { DATE_POST_TYPE } from '../../helpers/event';
 
 /**
  * The This date panel.

@@ -26,6 +26,7 @@ jest.mock( '@src/components/VenueNavigator', () => {
 } );
 
 jest.mock( '@src/helpers/event', () => ( {
+	getEventPostType: jest.fn( () => 'gatherpress_event' ),
 	isPostTypeSupporting: jest.fn(),
 } ) );
 
@@ -65,11 +66,11 @@ describe( 'VenueBlockPluginFill', () => {
 		expect( container.firstChild ).toBeNull();
 	} );
 
-	it( 'should call isPostTypeSupporting with gatherpress-venue on render', () => {
+	it( "should call isPostTypeSupporting with gatherpress-venue and the editor's event post type", () => {
 		isPostTypeSupporting.mockReturnValue( true );
 
 		render( <VenueBlockPluginFill /> );
 
-		expect( isPostTypeSupporting ).toHaveBeenCalledWith( 'gatherpress-venue' );
+		expect( isPostTypeSupporting ).toHaveBeenCalledWith( 'gatherpress-venue', 'gatherpress_event' );
 	} );
 } );

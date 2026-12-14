@@ -87,6 +87,7 @@ class Test_Meta extends Base {
 	 * @covers ::register_event_date_meta
 	 * @covers ::register_venue_geo_meta
 	 * @covers ::register_event_only_meta
+	 * @covers ::get_event_only_meta
 	 *
 	 * @return void
 	 */
@@ -300,6 +301,7 @@ class Test_Meta extends Base {
 	 * @covers ::register
 	 * @covers ::register_event_date_meta
 	 * @covers ::register_event_only_meta
+	 * @covers ::get_event_only_meta
 	 *
 	 * @return void
 	 */

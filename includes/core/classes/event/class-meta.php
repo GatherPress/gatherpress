@@ -303,9 +303,25 @@ final class Meta {
 	 * @return void
 	 */
 	protected function register_event_only_meta(): void {
+		foreach ( $this->get_event_only_meta() as $meta_key => $args ) {
+			register_post_meta( Event::POST_TYPE, $meta_key, $args );
+		}
+	}
+
+	/**
+	 * The meta that only lives on the built-in event post type, with its registration args.
+	 *
+	 * One date of a repeating event can set these for itself too, so
+	 * `Date_Editor::register_meta()` registers them for overrides.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> Registration args, keyed by meta key.
+	 */
+	public function get_event_only_meta(): array {
 		// Always register gatherpress_enable_rsvp so it can be written in all modes.
 		// Missing meta is treated as "on"; only an explicit 0 disables RSVP per event.
-		$event_only_meta = array(
+		return array(
 			'gatherpress_enable_rsvp'           => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
 				'sanitize_callback' => 'absint',
@@ -357,10 +373,6 @@ final class Meta {
 				'default'           => (int) Settings::get_instance()->get( 'capacity' ),
 			),
 		);
-
-		foreach ( $event_only_meta as $meta_key => $args ) {
-			register_post_meta( Event::POST_TYPE, $meta_key, $args );
-		}
 	}
 
 	/**
