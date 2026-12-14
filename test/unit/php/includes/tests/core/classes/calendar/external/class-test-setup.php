@@ -12,6 +12,7 @@ use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
@@ -2603,14 +2604,16 @@ class Test_Setup extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @param string $post_type The event post type.
+	 *
 	 * @return int The post ID.
 	 */
-	protected function running_series(): int {
+	protected function running_series( string $post_type = 'gatherpress_event' ): int {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
 		$post_id = $this->factory()->post->create(
 			array(
-				'post_type'   => 'gatherpress_event',
+				'post_type'   => $post_type,
 				'post_status' => 'draft',
 			)
 		);
@@ -2662,5 +2665,182 @@ class Test_Setup extends Base {
 			$list,
 			'Not its first date.'
 		);
+	}
+
+	/**
+	 * The key of the first date of `running_series()`, which has passed, so it isn't the series' next.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The key.
+	 */
+	protected function first_key(): string {
+		return ( new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) ) )->format( 'Ymd' )
+			. 'T190000';
+	}
+
+	/**
+	 * A date page negotiates to its own iCal download, before `Date_Pages` sets its date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_get_calendar_url_for_request_on_a_date_page(): void {
+		$post_id   = $this->running_series();
+		$key       = $this->first_key();
+		$permalink = get_permalink( $post_id );
+
+		$this->go_to( Date_Pages::url( $permalink, $key ) );
+
+		$this->assertSame(
+			add_query_arg( Setup::QUERY_VAR, 'ical', Date_Pages::url( $permalink, $key ) ),
+			Setup::get_instance()->get_calendar_url_for_request(),
+			'A date page negotiates to its date\'s download.'
+		);
+
+		$this->go_to( Date_Pages::url( $permalink, '20200106T190000' ) );
+
+		$this->assertSame(
+			add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ),
+			Setup::get_instance()->get_calendar_url_for_request(),
+			'A key the series does not have negotiates to the plain URL\'s download.'
+		);
+
+		$this->go_to( $permalink );
+
+		$this->assertSame(
+			add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ),
+			Setup::get_instance()->get_calendar_url_for_request(),
+			'The plain URL negotiates to its own download.'
+		);
+
+		$this->with_pretty_series(
+			function ( int $post_id ): void {
+				$permalink = get_permalink( $post_id );
+
+				$this->go_to( Date_Pages::url( $permalink, $this->first_key() ) );
+
+				$this->assertSame(
+					$permalink . $this->first_key() . '/ical/',
+					Setup::get_instance()->get_calendar_url_for_request(),
+					'With pretty permalinks, the download is under the date page.'
+				);
+			}
+		);
+	}
+
+	/**
+	 * Each date page of a repeating event caches its own download, so one date's file isn't served for another.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ics_cache_key
+	 *
+	 * @return void
+	 */
+	public function test_get_ics_cache_key_follows_the_date(): void {
+		$post_id   = $this->running_series();
+		$permalink = get_permalink( $post_id );
+		$new_york  = new \DateTimeZone( 'America/New_York' );
+		$second    = ( new \DateTimeImmutable( 'today -7 days', $new_york ) )->format( 'Ymd' ) . 'T190000';
+		$keys      = array();
+
+		foreach ( array( $this->first_key(), $second, $this->first_key() ) as $index => $key ) {
+			$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Date_Pages::url( $permalink, $key ) ) );
+			Date_Pages::get_instance()->resolve();
+
+			$keys[ $index ] = Setup::get_instance()->get_ics_cache_key();
+		}
+
+		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ) );
+		Date_Pages::get_instance()->resolve();
+
+		$plain = Setup::get_instance()->get_ics_cache_key();
+
+		$this->assertNotSame( $keys[0], $keys[1], 'Two dates should not share a download.' );
+		$this->assertSame( $keys[0], $keys[2], 'The same date should keep its key.' );
+		$this->assertNotContains( $plain, $keys, 'The plain URL, showing the next date, has a key of its own.' );
+	}
+
+	/**
+	 * A date page's iCal download routes to the event and carries that date, with pretty permalinks.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_date_page_download_carries_its_date(): void {
+		$this->with_pretty_series(
+			function ( int $post_id ): void {
+				$first = ( new Event( $post_id ) )->occurrences()->find( $this->first_key() );
+				$utc   = new \DateTimeZone( 'UTC' );
+
+				$this->go_to( Date_Pages::url( get_permalink( $post_id ), $first->recurrence_id ) . 'ical/' );
+				Date_Pages::get_instance()->resolve();
+
+				$this->assertTrue( is_singular( 'gp_series' ), 'The download is for the event, not a 404.' );
+				$this->assertSame( $post_id, get_queried_object_id() );
+				$this->assertSame( 'ical', get_query_var( Setup::QUERY_VAR ) );
+
+				$ics = ( new External( $post_id ) )->get_ical_event_string();
+
+				$this->assertStringContainsString(
+					'DTSTART:' . $first->start->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
+					$ics,
+					'The download carries the date page\'s date.'
+				);
+				$this->assertStringContainsString(
+					'/' . $first->recurrence_id . '/',
+					$ics,
+					'Its URL is the date page.'
+				);
+			}
+		);
+	}
+
+	/**
+	 * Run a callback with pretty permalinks on a running series of an event post type registered for them.
+	 *
+	 * The bundled event post type was registered with plain permalinks, so it has no permastruct.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback Receives the series' post ID.
+	 *
+	 * @return void
+	 */
+	protected function with_pretty_series( callable $callback ): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			register_post_type(
+				'gp_series',
+				array(
+					'public'   => true,
+					'rewrite'  => array( 'slug' => 'series' ),
+					'supports' => array( 'title', 'editor', 'gatherpress-event-date' ),
+				)
+			);
+			Setup::get_instance()->init_events( 'gp_series' );
+			Date_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
+
+			$callback( $this->running_series( 'gp_series' ) );
+		} finally {
+			unregister_post_type( 'gp_series' );
+
+			// Flushing merges the permastructs' rules into the top rules, so put back the ones found.
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
 	}
 }
