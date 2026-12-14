@@ -13,6 +13,7 @@ use DateTimeZone;
 use GatherPress\Core\Blocks\Event_Query;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Query;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -182,6 +183,69 @@ class Test_Event_Query extends Base {
 			),
 			$data( $row )['gatherpress_occurrence'],
 			'Failed to assert a dated row carries its date.'
+		);
+	}
+
+	/**
+	 * A dated row whose date has its own values carries them in `override`.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_rest_prepare_occurrence_with_an_override(): void {
+		$series = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Weekly Huddle',
+			)
+		);
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Date_Overrides::get_instance()->save( $series, '20990112T190000' );
+
+		wp_update_post(
+			array(
+				'ID'         => $override_id,
+				'post_title' => 'Huddle with Nilo',
+			)
+		);
+
+		$row        = clone get_post( $series );
+		$occurrence = ( new Event( $series ) )->occurrences()->find( '20990112T190000' );
+
+		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		$data = (array) Event_Query::get_instance()
+			->rest_prepare_occurrence( new WP_REST_Response( array( 'id' => $series ) ), $row )
+			->get_data();
+
+		$this->assertSame( '20990112T190000', $data['gatherpress_occurrence']['recurrence_id'] );
+		$this->assertSame(
+			array( 'title' => 'Huddle with Nilo' ),
+			$data['gatherpress_occurrence']['override'],
+			'Failed to assert the row carries its date\'s own title.'
 		);
 	}
 

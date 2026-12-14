@@ -174,3 +174,27 @@ export function buildRows( posts ) {
 		},
 	} ) );
 }
+
+/**
+ * The context of the row being edited, which shows the event rather than its date's own values.
+ *
+ * Its blocks edit the event, so they show what they edit: a date's own title,
+ * say, only shows in the rows that aren't being edited.
+ *
+ * @since TBD
+ *
+ * @param {Object} context A row's context, from `buildRows()`.
+ *
+ * @return {Object} The context, with no `override` in the date.
+ */
+export function editableContext( context ) {
+	const occurrence = context[ 'gatherpress/occurrence' ];
+
+	if ( ! occurrence?.override ) {
+		return context;
+	}
+
+	const { override, ...date } = occurrence;
+
+	return { ...context, 'gatherpress/occurrence': date };
+}

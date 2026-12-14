@@ -1,0 +1,265 @@
+/**
+ * External dependencies
+ */
+import clsx from 'clsx';
+
+/**
+ * WordPress dependencies
+ */
+import { useBlockProps } from '@wordpress/block-editor';
+import { createHigherOrderComponent } from '@wordpress/compose';
+import { store as coreStore } from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
+import { Fragment } from '@wordpress/element';
+import { addFilter } from '@wordpress/hooks';
+import { decodeEntities } from '@wordpress/html-entities';
+
+/**
+ * Context that carries a list row's date, with what the date sets for itself in `override`.
+ *
+ * @since TBD
+ * @type {string}
+ */
+export const OCCURRENCE_CONTEXT = 'gatherpress/occurrence';
+
+/**
+ * Core blocks that show a date's own value in a list of each date.
+ *
+ * @since TBD
+ * @type {string[]}
+ */
+export const OVERRIDDEN_BLOCKS = [
+	'core/post-title',
+	'core/post-excerpt',
+	'core/post-featured-image',
+	'core/post-terms',
+];
+
+/**
+ * Give the core blocks a list row's date, so they can show what the date sets for itself.
+ *
+ * @since TBD
+ *
+ * @param {Object} settings The block's settings.
+ * @param {string} name     The block's name.
+ *
+ * @return {Object} The settings.
+ */
+export function addOccurrenceContext( settings, name ) {
+	if ( ! OVERRIDDEN_BLOCKS.includes( name ) || settings.usesContext?.includes( OCCURRENCE_CONTEXT ) ) {
+		return settings;
+	}
+
+	return { ...settings, usesContext: [ ...( settings.usesContext ?? [] ), OCCURRENCE_CONTEXT ] };
+}
+
+/**
+ * The value a block shows for its row's date, when the date sets its own.
+ *
+ * @since TBD
+ *
+ * @param {string} name       The block's name.
+ * @param {Object} attributes The block's attributes.
+ * @param {Object} context    The block's context.
+ *
+ * @return {string|number|number[]|null} The date's own value, or null to show the event's.
+ */
+export function getOverride( name, attributes, context ) {
+	const override = context?.[ OCCURRENCE_CONTEXT ]?.override;
+
+	switch ( override && name ) {
+		case 'core/post-title':
+			return override.title || null;
+		case 'core/post-excerpt':
+			return override.excerpt || null;
+		case 'core/post-featured-image':
+			return override.featured_media || null;
+		case 'core/post-terms':
+			return override.terms?.[ attributes.term ]?.length ? override.terms[ attributes.term ] : null;
+		default:
+			return null;
+	}
+}
+
+/**
+ * Cut an excerpt to a number of words, as the Excerpt block does.
+ *
+ * @since TBD
+ *
+ * @param {string} excerpt The excerpt.
+ * @param {number} length  The most words to keep.
+ *
+ * @return {string} The excerpt.
+ */
+export function trimExcerpt( excerpt, length ) {
+	const words = decodeEntities( excerpt ).trim().split( /\s+/ );
+
+	return words.length > length ? `${ words.slice( 0, length ).join( ' ' ) }…` : words.join( ' ' );
+}
+
+/**
+ * A date's own title, shown as the Title block shows one.
+ *
+ * @since TBD
+ *
+ * @param {Object} props            Component props.
+ * @param {Object} props.attributes The block's attributes.
+ * @param {string} props.value      The title.
+ *
+ * @return {JSX.Element} The title.
+ */
+function OverriddenTitle( { attributes, value } ) {
+	const { level = 2, isLink, textAlign } = attributes;
+	const TagName = 0 === level ? 'p' : `h${ level }`;
+	const blockProps = useBlockProps( { className: clsx( { [ `has-text-align-${ textAlign }` ]: textAlign } ) } );
+	const title = decodeEntities( value );
+
+	return (
+		<TagName { ...blockProps }>
+			{ isLink ? <a href="#post-title-pseudo-link" onClick={ ( event ) => event.preventDefault() }>{ title }</a> : title }
+		</TagName>
+	);
+}
+
+/**
+ * A date's own excerpt, shown as the Excerpt block shows one.
+ *
+ * @since TBD
+ *
+ * @param {Object} props            Component props.
+ * @param {Object} props.attributes The block's attributes.
+ * @param {string} props.value      The excerpt.
+ *
+ * @return {JSX.Element} The excerpt.
+ */
+function OverriddenExcerpt( { attributes, value } ) {
+	const { excerptLength = 55, moreText, showMoreOnNewLine = true, textAlign } = attributes;
+	const blockProps = useBlockProps( { className: clsx( { [ `has-text-align-${ textAlign }` ]: textAlign } ) } );
+	const more = moreText ? (
+		<a className="wp-block-post-excerpt__more-link" href="#post-excerpt-pseudo-link" onClick={ ( event ) => event.preventDefault() }>
+			{ moreText }
+		</a>
+	) : null;
+
+	return (
+		<div { ...blockProps }>
+			<p className="wp-block-post-excerpt__excerpt">
+				{ trimExcerpt( value, excerptLength ) }
+				{ more && ! showMoreOnNewLine ? <> { more }</> : null }
+			</p>
+			{ more && showMoreOnNewLine ? <p className="wp-block-post-excerpt__more-text">{ more }</p> : null }
+		</div>
+	);
+}
+
+/**
+ * A date's own featured image, shown as the Featured Image block shows one.
+ *
+ * @since TBD
+ *
+ * @param {Object} props            Component props.
+ * @param {Object} props.attributes The block's attributes.
+ * @param {number} props.value      The image's attachment ID.
+ *
+ * @return {JSX.Element} The image.
+ */
+function OverriddenFeaturedImage( { attributes, value } ) {
+	const { aspectRatio, height, width, scale = 'cover' } = attributes;
+	const media = useSelect( ( select ) => select( coreStore ).getMedia( value, { context: 'view' } ), [ value ] );
+	const blockProps = useBlockProps( { style: { width, height, aspectRatio } } );
+
+	return (
+		<figure { ...blockProps }>
+			{ media?.source_url ? (
+				<img
+					src={ media.source_url }
+					alt={ media.alt_text ?? '' }
+					style={ { width: '100%', height: height || aspectRatio ? '100%' : undefined, objectFit: scale } }
+				/>
+			) : null }
+		</figure>
+	);
+}
+
+/**
+ * A date's own terms, shown as the Post Terms block shows them.
+ *
+ * @since TBD
+ *
+ * @param {Object}   props            Component props.
+ * @param {Object}   props.attributes The block's attributes.
+ * @param {number[]} props.value      The term IDs.
+ *
+ * @return {JSX.Element} The terms.
+ */
+function OverriddenTerms( { attributes, value } ) {
+	const { term, separator = ', ', prefix, suffix, textAlign } = attributes;
+	const terms = useSelect(
+		( select ) =>
+			select( coreStore ).getEntityRecords( 'taxonomy', term, {
+				include: value,
+				per_page: value.length,
+				context: 'view',
+			} ),
+		[ term, value ],
+	);
+	const blockProps = useBlockProps( {
+		className: clsx( `taxonomy-${ term }`, { [ `has-text-align-${ textAlign }` ]: textAlign } ),
+	} );
+
+	return (
+		<div { ...blockProps }>
+			{ prefix ? <span className="wp-block-post-terms__prefix">{ prefix }</span> : null }
+			{ ( terms ?? [] ).map( ( item, index ) => (
+				<Fragment key={ item.id }>
+					{ 0 < index ? <span className="wp-block-post-terms__separator">{ separator }</span> : null }
+					<a href={ item.link } onClick={ ( event ) => event.preventDefault() }>
+						{ decodeEntities( item.name ) }
+					</a>
+				</Fragment>
+			) ) }
+			{ suffix ? <span className="wp-block-post-terms__suffix">{ suffix }</span> : null }
+		</div>
+	);
+}
+
+/**
+ * The component that shows a date's own value, for each block in `OVERRIDDEN_BLOCKS`.
+ *
+ * @since TBD
+ * @type {Object<string, Function>}
+ */
+const OVERRIDES = {
+	'core/post-title': OverriddenTitle,
+	'core/post-excerpt': OverriddenExcerpt,
+	'core/post-featured-image': OverriddenFeaturedImage,
+	'core/post-terms': OverriddenTerms,
+};
+
+/**
+ * Show a date's own title, excerpt, featured image or terms in the rows of a list of each date.
+ *
+ * The blocks read the event, which every row of a repeating event shares, so
+ * a date's own values come with its row instead. The row being edited has
+ * none, so it shows and edits the event.
+ *
+ * @since TBD
+ */
+export const withDateOverrides = createHigherOrderComponent(
+	( BlockEdit ) =>
+		function DateOverrideEdit( props ) {
+			const value = getOverride( props.name, props.attributes, props.context );
+
+			if ( null === value ) {
+				return <BlockEdit { ...props } />;
+			}
+
+			const Override = OVERRIDES[ props.name ];
+
+			return <Override attributes={ props.attributes } value={ value } />;
+		},
+	'withDateOverrides',
+);
+
+addFilter( 'blocks.registerBlockType', 'gatherpress/date-overrides-context', addOccurrenceContext );
+addFilter( 'editor.BlockEdit', 'gatherpress/date-overrides', withDateOverrides );
