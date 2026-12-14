@@ -28,7 +28,7 @@ import { addQueryArgs } from '@wordpress/url';
  * Internal dependencies
  */
 import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '../../../helpers/rest';
-import { buildEventDatesArgs, buildRows, listsEventDates } from './post-template-utils';
+import { buildEventDatesArgs, buildRows, editableContext, listsEventDates } from './post-template-utils';
 
 /**
  * An empty list that keeps its identity between renders.
@@ -204,7 +204,11 @@ function EventDatesTemplate( {
 			<ul { ...blockProps }>
 				{ rows.map( ( row ) => (
 					<BlockContextProvider key={ row.key } value={ row.context }>
-						{ row.key === editable ? <InnerRow classList={ row.context.classList } /> : null }
+						{ row.key === editable ? (
+							<BlockContextProvider value={ editableContext( row.context ) }>
+								<InnerRow classList={ row.context.classList } />
+							</BlockContextProvider>
+						) : null }
 						<MemoizedRowPreview
 							blocks={ blocks }
 							rowId={ row.key }

@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+In the editor, an Event Query that lists each date of a repeating event shows a date's own title, excerpt, featured image, terms and venue.

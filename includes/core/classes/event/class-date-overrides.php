@@ -659,6 +659,52 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * What a date sets for itself, for the editor's list of each date.
+	 *
+	 * The editor's blocks read the event, so a list row only shows its date's
+	 * title, excerpt, featured image or terms when they come with the row.
+	 * Only what the override sets is included: a field it leaves to the series
+	 * is left out.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event, carrying the date of its list row.
+	 *
+	 * @return array<string, mixed> The date's own values: `title`, `excerpt`, `featured_media` and `terms`.
+	 * @phpstan-return array{title?: string, excerpt?: string, featured_media?: int, terms?: array<string, int[]>}
+	 */
+	public function rest_fields( WP_Post $post ): array {
+		$override = $this->current( $post );
+
+		if ( ! $override ) {
+			return array();
+		}
+
+		$fields = array_filter(
+			array(
+				'title'          => $override->post_title,
+				'excerpt'        => $override->post_excerpt,
+				'featured_media' => (int) ( self::raw_meta( $override->ID )[ Date_Editor::THUMBNAIL_KEY ][0] ?? 0 ),
+			)
+		);
+		$terms  = array();
+
+		foreach ( get_object_taxonomies( $post->post_type ) as $taxonomy ) {
+			$ids = wp_get_object_terms( $override->ID, $taxonomy, array( 'fields' => 'ids' ) );
+
+			if ( is_array( $ids ) && $ids ) {
+				$terms[ $taxonomy ] = array_map( 'intval', $ids );
+			}
+		}
+
+		if ( $terms ) {
+			$fields['terms'] = $terms;
+		}
+
+		return $fields;
+	}
+
+	/**
 	 * Whether a date can set its own value for a meta key.
 	 *
 	 * @since TBD

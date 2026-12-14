@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -159,6 +160,9 @@ final class Event_Query {
 	/**
 	 * Adds the date a row of a list of each date stands for, so the editor's Event Query can show it.
 	 *
+	 * When the date has its own title, excerpt, featured image or terms, they
+	 * come in `override`, which the editor's blocks show in place of the event's.
+	 *
 	 * @since TBD
 	 *
 	 * @param WP_REST_Response $response The response.
@@ -181,6 +185,13 @@ final class Event_Query {
 			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
 			'timezone'      => $occurrence['timezone'],
 		);
+
+		$override = Date_Overrides::get_instance()->rest_fields( $post );
+
+		if ( $override ) {
+			$data['gatherpress_occurrence']['override'] = $override;
+		}
+
 		$response->set_data( $data );
 
 		return $response;

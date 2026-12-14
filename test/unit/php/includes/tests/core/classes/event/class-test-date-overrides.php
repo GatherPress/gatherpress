@@ -496,6 +496,57 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A list row's date sends only what its override sets, for the editor's blocks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'   => 'Huddle with Nilo',
+				'post_excerpt' => 'Nilo hosts.',
+			)
+		);
+		$park        = wp_insert_term( 'Park', Venue::TAXONOMY, array( 'slug' => '_park' ) );
+		$row         = static function ( string $recurrence_id ) use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( $recurrence_id );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+
+		$this->override( $series, self::THIRD );
+		$instance->register_taxonomies();
+		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
+		update_post_meta( $override_id, '_thumbnail_id', 42 );
+
+		$this->assertSame( array(), $instance->rest_fields( get_post( $series ) ), 'No date.' );
+		$this->assertSame( array(), $instance->rest_fields( $row( self::FIRST ) ), 'A date without an override.' );
+		$this->assertSame( array(), $instance->rest_fields( $row( self::THIRD ) ), 'An override that sets nothing.' );
+		$this->assertSame(
+			array(
+				'title'          => 'Huddle with Nilo',
+				'excerpt'        => 'Nilo hosts.',
+				'featured_media' => 42,
+				'terms'          => array( Venue::TAXONOMY => array( $park['term_id'] ) ),
+			),
+			$instance->rest_fields( $row( self::SECOND ) )
+		);
+	}
+
+	/**
 	 * A date's own meta is read for keys it has, except the series' dates, and the series' for the rest.
 	 *
 	 * @since TBD
