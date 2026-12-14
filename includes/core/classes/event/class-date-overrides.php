@@ -159,9 +159,22 @@ final class Date_Overrides {
 		register_post_type(
 			self::POST_TYPE,
 			array(
+				// Every label the editor shows, so none falls back to a page's.
 				'labels'       => array(
-					'name'          => _x( 'Event Dates', 'Post type general name', 'gatherpress' ),
-					'singular_name' => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
+					'name'                     => _x( 'Event Dates', 'Post type general name', 'gatherpress' ),
+					'singular_name'            => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
+					'add_new'                  => __( 'Add Date', 'gatherpress' ),
+					'add_new_item'             => __( 'Add Date', 'gatherpress' ),
+					'edit_item'                => __( 'Edit Date', 'gatherpress' ),
+					'new_item'                 => __( 'New Date', 'gatherpress' ),
+					'view_item'                => __( 'View Date', 'gatherpress' ),
+					'view_items'               => __( 'View Dates', 'gatherpress' ),
+					'item_published'           => __( 'Date published.', 'gatherpress' ),
+					'item_published_privately' => __( 'Date published privately.', 'gatherpress' ),
+					'item_reverted_to_draft'   => __( 'Date reverted to draft.', 'gatherpress' ),
+					'item_scheduled'           => __( 'Date scheduled.', 'gatherpress' ),
+					'item_updated'             => __( 'Date updated.', 'gatherpress' ),
+					'item_link'                => __( 'Date Link', 'gatherpress' ),
 				),
 				'public'       => false,
 				// Edited in the block editor, opened from the date's page rather than from a menu.
