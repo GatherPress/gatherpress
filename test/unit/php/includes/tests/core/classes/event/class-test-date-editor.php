@@ -13,6 +13,8 @@ use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrences;
+use GatherPress\Core\Event\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Admin_Bar;
@@ -617,6 +619,41 @@ class Test_Date_Editor extends Base {
 		$request->set_param( 'search', '2103' );
 
 		$this->assertCount( Date_Editor::LIMIT, Date_Editor::get_instance()->dates( $request )->get_data()['dates'] );
+
+		// Four times a day passes 10,000 dates in 2105.
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '09:00', '12:00', '15:00', '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		$request->set_param( 'search', 'March 3, 2107' );
+
+		$this->assertSame(
+			array( '21070303T090000', '21070303T120000', '21070303T150000', '21070303T190000' ),
+			array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' ),
+			'A search reaches the end of the ten years for a date with several times a day.'
+		);
+	}
+
+	/**
+	 * A date search reads enough pages for a rule at its most dates to reach the end of the ten years.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_search_pages_cover_a_rule_at_its_most(): void {
+		$most = Rule::MAX_TIMES * 366 * 10;
+
+		$this->assertGreaterThanOrEqual( $most, Date_Editor::SEARCH_PAGES * Occurrences::MAX_OCCURRENCES );
 	}
 
 	/**
