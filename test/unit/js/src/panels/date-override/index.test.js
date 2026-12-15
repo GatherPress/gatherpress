@@ -18,6 +18,8 @@ import { DateOverridePanel } from '@src/panels/date-override';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
+// The helpers read the editor's stores as they load.
+jest.mock( '@src/helpers/event', () => ( { DATE_POST_TYPE: 'gatherpress_date' } ) );
 jest.mock( '@wordpress/plugins', () => ( { registerPlugin: jest.fn() } ) );
 jest.mock( '@wordpress/editor', () => ( {
 	PluginDocumentSettingPanel: ( { title, children } ) => <section aria-label={ title }>{ children }</section>,
