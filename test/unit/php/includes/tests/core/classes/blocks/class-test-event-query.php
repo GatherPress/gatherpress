@@ -15,6 +15,8 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -304,6 +306,121 @@ class Test_Event_Query extends Base {
 			array_map( static fn( string $date ): string => $date . ' 18:00:00', $dates ),
 			wp_list_pluck( $rows, 'start' )
 		);
+	}
+
+	/**
+	 * Through the REST route, a date's own values hide what its event's response hides.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_rest_override_hides_what_the_event_hides(): void {
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$hall    = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Secret Hall',
+				'post_name'   => 'secret-hall',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Date_Overrides::get_instance()->register_taxonomies();
+
+		$date        = $first->format( 'Ymd' ) . 'T180000';
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $date );
+		$topic       = wp_insert_term( 'Jazz', Topic::TAXONOMY );
+
+		$this->assertIsInt( $override_id );
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_excerpt' => 'Room 4.',
+			)
+		);
+		wp_set_object_terms( $override_id, '_secret-hall', Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $topic['term_id'] ), Topic::TAXONOMY );
+
+		$override = static function ( string $password = '' ) use ( $date ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+
+			if ( '' !== $password ) {
+				$request->set_param( 'password', $password );
+			}
+
+			$rows = array_column(
+				wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' ),
+				null,
+				'recurrence_id'
+			);
+
+			return $rows[ $date ]['override'] ?? array();
+		};
+
+		wp_set_current_user( 0 );
+		$public = $override();
+
+		wp_update_post(
+			array(
+				'ID'            => $hall,
+				'post_password' => 'venue-secret',
+			)
+		);
+		$venue_locked = $override();
+
+		wp_update_post(
+			array(
+				'ID'            => $hall,
+				'post_password' => '',
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+		$event_locked = $override();
+		$unlocked     = $override( 'secret' );
+
+		$this->assertSame( 'Room 4.', $public['excerpt'] );
+		$this->assertArrayHasKey( Venue::TAXONOMY, $public['terms'] );
+		$this->assertArrayNotHasKey(
+			Venue::TAXONOMY,
+			$venue_locked['terms'],
+			"The date's own venue's password hides it."
+		);
+		$this->assertSame( array( $topic['term_id'] ), $venue_locked['terms'][ Topic::TAXONOMY ], 'Other terms stay.' );
+		$this->assertArrayNotHasKey( 'excerpt', $event_locked, "The event's password hides the excerpt." );
+		$this->assertSame( 'Room 4.', $unlocked['excerpt'], 'The password unlocks it.' );
 	}
 
 	/**

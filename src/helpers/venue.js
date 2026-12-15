@@ -125,6 +125,11 @@ export function useVenuePostFromTermId( termId, venuePostType = DEFAULT_VENUE_PO
 			);
 			// If term object exists, strip any leading underscore from its slug.
 			const venueSlug = venueTerm?.slug?.replace( /^_/, '' );
+
+			// Until the term loads, a query without a slug would find any venue.
+			if ( ! venueSlug ) {
+				return { venuePost: undefined };
+			}
 			// In case the Venue post (source post type) does also support gatherpress-event-date,
 			// we need to ensure that all posts of that type are queried,
 			// not only upcoming ones, which would be the default.

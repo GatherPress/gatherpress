@@ -108,12 +108,32 @@ describe( 'date overrides in the editor list of each date', () => {
 		expect( trimExcerpt( 'one two three', 2 ) ).toBe( 'one two…' );
 		expect( trimExcerpt( ' one  two ', 5 ) ).toBe( 'one two' );
 		expect( trimExcerpt( 'Tom &amp; Nilo', 5 ) ).toBe( 'Tom & Nilo' );
+		expect( trimExcerpt( '<strong>One</strong> two three', 2 ) ).toBe( 'One two…' );
 	} );
 
 	it( "shows the event's value when the row's date sets none", () => {
 		render( <Edit { ...props( 'core/post-title', { excerpt: 'Nilo hosts.' } ) } /> );
 
 		expect( screen.getByText( 'series value' ) ).toBeTruthy();
+	} );
+
+	it.each( [ 'core/post-excerpt', 'core/post-featured-image' ] )(
+		"shows the event's %s when the date only sets its title",
+		( name ) => {
+			const { container } = render( <Edit { ...props( name, { title: 'Huddle' } ) } /> );
+
+			expect( container.textContent ).toBe( 'series value' );
+		},
+	);
+
+	it( "shows a date's own title markup, without anything unsafe", () => {
+		const { container } = render(
+			<Edit { ...props( 'core/post-title', { title: '<em>Gala</em> night<img src="x" onerror="alert(1)">' } ) } />,
+		);
+
+		expect( container.querySelector( 'h2 em' ).textContent ).toBe( 'Gala' );
+		expect( container.querySelector( 'h2' ).textContent ).toBe( 'Gala night' );
+		expect( container.querySelector( 'img' )?.getAttribute( 'onerror' ) ?? null ).toBeNull();
 	} );
 
 	it( "shows a date's own title, as a heading or a link", () => {
@@ -178,6 +198,22 @@ describe( 'date overrides in the editor list of each date', () => {
 		expect( container.querySelector( 'figure img' ).getAttribute( 'alt' ) ).toBe( '' );
 		expect( container.querySelector( 'figure img' ).style.height ).toBe( '' );
 
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getMedia: () => ( {
+					source_url: 'full.jpg',
+					media_details: { sizes: { thumbnail: { source_url: 'thumbnail.jpg' } } },
+				} ),
+			} ) ),
+		);
+		rerender( <Edit { ...props( 'core/post-featured-image', { featured_media: 45 }, { sizeSlug: 'thumbnail' } ) } /> );
+
+		expect( container.querySelector( 'figure img' ).getAttribute( 'src' ) ).toBe( 'thumbnail.jpg' );
+
+		rerender( <Edit { ...props( 'core/post-featured-image', { featured_media: 45 }, { sizeSlug: 'large' } ) } /> );
+
+		expect( container.querySelector( 'figure img' ).getAttribute( 'src' ) ).toBe( 'full.jpg' );
+
 		useSelect.mockImplementation( ( callback ) => callback( () => ( { getMedia: () => undefined } ) ) );
 		rerender( <Edit { ...props( 'core/post-featured-image', { featured_media: 44 } ) } /> );
 
@@ -218,5 +254,21 @@ describe( 'date overrides in the editor list of each date', () => {
 		rerender( <Edit { ...props( 'core/post-terms', { terms: { category: [ 1 ] } }, { term: 'category' } ) } /> );
 
 		expect( container.querySelector( '.taxonomy-category' ).textContent ).toBe( '' );
+	} );
+
+	it( 'asks for many terms in batches the REST API allows', () => {
+		const ids = Array.from( { length: 101 }, ( _, index ) => index + 1 );
+		const getEntityRecords = jest.fn( ( kind, name, query ) =>
+			query.include.map( ( id ) => ( { id, name: `Topic ${ id }`, link: '#' } ) ),
+		);
+
+		useSelect.mockImplementation( ( callback ) => callback( () => ( { getEntityRecords } ) ) );
+
+		const { container } = render(
+			<Edit { ...props( 'core/post-terms', { terms: { gatherpress_topic: ids } }, { term: 'gatherpress_topic' } ) } />,
+		);
+
+		expect( getEntityRecords.mock.calls.map( ( call ) => call[ 2 ].per_page ) ).toEqual( [ 100, 1 ] );
+		expect( container.querySelectorAll( 'a' ) ).toHaveLength( 101 );
 	} );
 } );
