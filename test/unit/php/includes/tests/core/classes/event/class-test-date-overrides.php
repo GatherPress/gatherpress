@@ -17,6 +17,7 @@ use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
 use WP_Post;
+use WP_REST_Request;
 
 /**
  * Class Test_Date_Overrides.
@@ -498,6 +499,75 @@ class Test_Date_Overrides extends Base {
 
 		$this->show( $series, self::FIRST );
 		$this->assertSame( array( 'Hall' ), $names( $series ), 'A date without an override.' );
+	}
+
+	/**
+	 * A list row's date hides what the event's own response hides, and keeps a title of "0".
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_hides_what_the_event_hides(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'   => '0',
+				'post_excerpt' => 'Nilo hosts.',
+			)
+		);
+		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+		$row         = static function () use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+
+		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
+		$instance->register_taxonomies();
+		$tag = wp_insert_term( 'Hidden', 'gp_not_in_rest' );
+		wp_set_object_terms( $override_id, array( $hall['term_id'] ), Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $tag['term_id'] ), 'gp_not_in_rest' );
+
+		$open = $instance->rest_fields( $row() );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$locked  = $instance->rest_fields( $row() );
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( 'password', 'secret' );
+		$unlocked = $instance->rest_fields( $row(), $request );
+
+		unregister_taxonomy( 'gp_not_in_rest' );
+
+		$this->assertSame( '0', $open['title'], 'A title of "0" is the date\'s own, as on the front end.' );
+		$this->assertSame( 'Nilo hosts.', $open['excerpt'] );
+		$this->assertSame(
+			array( Venue::TAXONOMY => array( $hall['term_id'] ) ),
+			$open['terms'],
+			'Only taxonomies in REST.'
+		);
+		$this->assertArrayNotHasKey( 'excerpt', $locked, "The event's password hides the excerpt." );
+		$this->assertArrayNotHasKey( 'terms', $locked, "The event's password hides the venue." );
+		$this->assertSame( '0', $locked['title'], 'The title shows, as for the event.' );
+		$this->assertSame( 'Nilo hosts.', $unlocked['excerpt'], 'The password unlocks the excerpt.' );
+		$this->assertSame( array( Venue::TAXONOMY => array( $hall['term_id'] ) ), $unlocked['terms'] );
 	}
 
 	/**

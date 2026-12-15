@@ -12,8 +12,10 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Error;
 use WP_Post;
+use WP_REST_Request;
 use WP_Term;
 
 /**
@@ -677,16 +679,20 @@ final class Date_Overrides {
 	 * The editor's blocks read the event, so a list row only shows its date's
 	 * title, excerpt, featured image or terms when they come with the row.
 	 * Only what the override sets is included: a field it leaves to the series
-	 * is left out.
+	 * is left out. So is what the event's own response hides from the reader:
+	 * the excerpt behind the event's password, the venue behind its password
+	 * or the venue's, and terms of taxonomies that aren't in the REST API.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The event, carrying the date of its list row.
+	 * @param WP_Post              $post    The event, carrying the date of its list row.
+	 * @param WP_REST_Request|null $request The request, whose `password` param can unlock a protected event.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
 	 *
 	 * @return array<string, mixed> The date's own values: `title`, `excerpt`, `featured_media` and `terms`.
 	 * @phpstan-return array{title?: string, excerpt?: string, featured_media?: int, terms?: array<string, int[]>}
 	 */
-	public function rest_fields( WP_Post $post ): array {
+	public function rest_fields( WP_Post $post, ?WP_REST_Request $request = null ): array {
 		$override = $this->current( $post );
 
 		if ( ! $override ) {
@@ -696,17 +702,26 @@ final class Date_Overrides {
 		$fields = array_filter(
 			array(
 				'title'          => $override->post_title,
-				'excerpt'        => $override->post_excerpt,
+				'excerpt'        => Event::is_hidden_by_password( $post, $request ) ? '' : $override->post_excerpt,
 				'featured_media' => (int) ( self::raw_meta( $override->ID )[ Date_Editor::THUMBNAIL_KEY ][0] ?? 0 ),
-			)
+			),
+			// As the front end does, so a title of "0" is still the date's own.
+			static fn( $value ): bool => '' !== $value && 0 !== $value
 		);
-		$terms  = array();
+		$terms = array();
+		$venue = Venue_Setup::get_instance()->is_event_venue_hidden( $post, $request )
+			? Venue_Setup::get_instance()->taxonomy_for_event_post_type( $post->post_type )
+			: '';
 
-		foreach ( get_object_taxonomies( $post->post_type ) as $taxonomy ) {
-			$ids = wp_get_object_terms( $override->ID, $taxonomy, array( 'fields' => 'ids' ) );
+		foreach ( get_object_taxonomies( $post->post_type, 'objects' ) as $taxonomy ) {
+			if ( ! $taxonomy->show_in_rest || $venue === $taxonomy->name ) {
+				continue;
+			}
+
+			$ids = wp_get_object_terms( $override->ID, $taxonomy->name, array( 'fields' => 'ids' ) );
 
 			if ( is_array( $ids ) && $ids ) {
-				$terms[ $taxonomy ] = array_map( 'intval', $ids );
+				$terms[ $taxonomy->name ] = array_map( 'intval', $ids );
 			}
 		}
 
