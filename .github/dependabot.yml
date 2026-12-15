@@ -1,5 +1,6 @@
-# Dependabot opens security update PRs for npm and Composer on its own. These
-# entries only label them: a limit of 0 keeps version update PRs off.
+# Dependabot opens security update PRs for npm, Composer and GitHub Actions on
+# its own. These entries only label them: a limit of 0 keeps version update
+# PRs off.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -19,4 +20,12 @@ updates:
     labels:
       - Dependencies
       - PHP
+      - Skip Changelog
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels:
+      - Dependencies
       - Skip Changelog
