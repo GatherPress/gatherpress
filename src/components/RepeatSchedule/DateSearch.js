@@ -25,7 +25,8 @@ import { REPEAT_FIELD } from '../../helpers/repeat';
  *
  * Typing searches the dates on the server, so a long series doesn't load
  * every date. Without a search, the next dates are offered. The results
- * are read again after a save changes the schedule.
+ * are read again after a save changes the schedule, and the old ones
+ * cleared, so a date the save removed can't be picked.
  *
  * @since TBD
  *
@@ -49,9 +50,10 @@ const DateSearch = () => {
 	const onSearch = useDebounce( setSearch, 300 );
 	const isRepeating = Boolean( saved?.pattern ) && 'auto-draft' !== status;
 
-	// A save that changes the schedule may drop the chosen date.
+	// A save that changes the schedule may drop the chosen date, and any listed one, even if they can't be read again.
 	useEffect( () => {
 		setSelected( null );
+		setDates( [] );
 	}, [ saved ] );
 
 	useEffect( () => {

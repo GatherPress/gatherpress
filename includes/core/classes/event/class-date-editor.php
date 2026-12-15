@@ -91,6 +91,14 @@ final class Date_Editor {
 	const LIMIT = 20;
 
 	/**
+	 * Most pages of dates a date search reads, each of up to `Occurrences::MAX_OCCURRENCES`.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const SEARCH_PAGES = 10;
+
+	/**
 	 * What each override shows in this request's preview, by post ID: the previewer's version, or null.
 	 *
 	 * @since TBD
@@ -421,20 +429,7 @@ final class Date_Editor {
 		$series_id = (int) $request['post_id'];
 		$search    = self::normalize( (string) $request['search'] );
 		$event     = new Event( $series_id );
-		$now       = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
-		// The first date not yet ended, or the last date once all have.
-		$next = $event->rules()->all() ? $event->occurrences()->primary() : null;
-		// Dates that overlap from now on, those to come and one under way, over ten years from
-		// the next, so a series that starts years ahead still lists its dates.
-		$upcoming  = $next && $next->end > $now
-			? $event->occurrences()->in_range( $now, $next->start->modify( '+10 years' ) )
-			: array();
-		$matches   = '' === $search
-			? $upcoming
-			: array_filter(
-				$upcoming,
-				static fn( Occurrence $date ): bool => str_contains( self::normalize( self::label( $date ) ), $search )
-			);
+		$matches   = self::upcoming_matches( $event, $search );
 		$permalink = (string) get_permalink( $series_id );
 		$overrides = Date_Overrides::get_instance();
 		$dates     = array();
@@ -557,6 +552,58 @@ final class Date_Editor {
 	}
 
 	/**
+	 * A repeating event's dates to come that match a search, at most `LIMIT`.
+	 *
+	 * Dates that overlap from now on, those to come and one under way, over
+	 * ten years from the next, so a series that starts years ahead still
+	 * lists its dates. A range returns a page of at most
+	 * `Occurrences::MAX_OCCURRENCES`, so a search reads the pages after it
+	 * until it has enough, up to `SEARCH_PAGES`.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event  The event.
+	 * @param string $search The normalized search, or empty for the next dates.
+	 *
+	 * @return Occurrence[] The dates, in date order.
+	 */
+	protected static function upcoming_matches( Event $event, string $search ): array {
+		$now = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		// The first date not yet ended, or the last date once all have.
+		$next = $event->rules()->all() ? $event->occurrences()->primary() : null;
+
+		if ( ! $next || $next->end <= $now ) {
+			return array();
+		}
+
+		$horizon = $next->start->modify( '+10 years' );
+		$page    = $event->occurrences()->in_range( $now, $horizon );
+		$matches = array();
+
+		for ( $read = 1; ; ++$read ) {
+			foreach ( $page as $date ) {
+				if ( '' === $search || str_contains( self::normalize( self::label( $date ) ), $search ) ) {
+					$matches[] = $date;
+				}
+			}
+
+			$last = end( $page );
+
+			// A page short of full is the last one.
+			if (
+				self::LIMIT <= count( $matches )
+				|| Occurrences::MAX_OCCURRENCES > count( $page )
+				|| self::SEARCH_PAGES <= $read
+				|| ! $last instanceof Occurrence
+			) {
+				return array_slice( $matches, 0, self::LIMIT );
+			}
+
+			$page = $event->occurrences()->starting_in( $last->start->modify( '+1 second' ), $horizon );
+		}
+	}
+
+	/**
 	 * The event an override belongs to.
 	 *
 	 * @since TBD
@@ -610,7 +657,7 @@ final class Date_Editor {
 	}
 
 	/**
-	 * An override with the current user's autosaved title, content and excerpt, if the editor saved any.
+	 * An override with the current user's autosaved title, content and excerpt, if saved since the override was.
 	 *
 	 * @since TBD
 	 *
@@ -621,7 +668,8 @@ final class Date_Editor {
 	protected static function with_autosave( WP_Post $override ): WP_Post {
 		$autosave = wp_get_post_autosave( $override->ID, get_current_user_id() );
 
-		if ( ! $autosave ) {
+		// As the edit screen does, an autosave from before the last save is out of date.
+		if ( ! $autosave || $autosave->post_modified_gmt <= $override->post_modified_gmt ) {
 			return $override;
 		}
 

@@ -59,7 +59,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * Leave no date shown for later tests.
+	 * Leave no date shown, and no preview cached, for later tests.
 	 *
 	 * @since TBD
 	 *
@@ -67,6 +67,7 @@ class Test_Date_Editor extends Base {
 	 */
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		Utility::set_and_get_hidden_property( Date_Editor::get_instance(), 'shown', array() );
 
 		parent::tear_down();
 	}
@@ -578,6 +579,46 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A search finds dates past the first page of dates a range returns, up to the pages it reads.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates
+	 * @covers ::upcoming_matches
+	 *
+	 * @return void
+	 */
+	public function test_dates_searches_later_pages(): void {
+		$series = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'search', 'March 3, 2103' );
+
+		$this->assertSame(
+			array( '21030303T190000' ),
+			array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' ),
+			'The first page of dates ends in 2101.'
+		);
+
+		$request->set_param( 'search', '2103' );
+
+		$this->assertCount( Date_Editor::LIMIT, Date_Editor::get_instance()->dates( $request )->get_data()['dates'] );
+	}
+
+	/**
 	 * A series with few dates left offers those, and an event that doesn't repeat, or has ended, offers none.
 	 *
 	 * @since TBD
@@ -866,7 +907,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * A preview shows the previewer's autosaved title, content and excerpt.
+	 * A preview shows the previewer's autosaved title, content and excerpt, unless the override was saved since.
 	 *
 	 * @since TBD
 	 *
@@ -883,7 +924,7 @@ class Test_Date_Editor extends Base {
 
 		$this->assertSame( $override, Utility::invoke_hidden_method( $instance, 'with_autosave', array( $override ) ) );
 
-		_wp_put_post_revision(
+		$autosave = _wp_put_post_revision(
 			array_merge(
 				$override->to_array(),
 				array(
@@ -895,6 +936,11 @@ class Test_Date_Editor extends Base {
 			),
 			true
 		);
+		// Autosaved after the override's last save.
+		$this->modified(
+			$autosave,
+			gmdate( 'Y-m-d H:i:s', strtotime( $override->post_modified_gmt . ' UTC' ) + MINUTE_IN_SECONDS )
+		);
 
 		$preview = Utility::invoke_hidden_method( $instance, 'with_autosave', array( $override ) );
 
@@ -903,6 +949,47 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( 'Unsaved content.', $preview->post_content );
 		$this->assertSame( 'Unsaved excerpt.', $preview->post_excerpt );
 		$this->assertSame( '', get_post( $override->ID )->post_title, 'The override itself is unchanged.' );
+
+		// Autosaved, then saved with newer details.
+		$this->modified( $autosave, '2000-01-01 00:00:00' );
+		wp_update_post(
+			array(
+				'ID'         => $override->ID,
+				'post_title' => 'Saved title.',
+			)
+		);
+		$saved = get_post( $override->ID );
+
+		$this->assertSame(
+			$saved,
+			Utility::invoke_hidden_method( $instance, 'with_autosave', array( $saved ) ),
+			'An autosave from before the last save is out of date.'
+		);
+	}
+
+	/**
+	 * Set when a post last changed.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The post ID.
+	 * @param string $when    The time, in UTC, as MySQL stores it.
+	 *
+	 * @return void
+	 */
+	protected function modified( int $post_id, string $when ): void {
+		global $wpdb;
+
+		// wp_update_post() sets the time to now.
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$wpdb->posts,
+			array(
+				'post_modified'     => $when,
+				'post_modified_gmt' => $when,
+			),
+			array( 'ID' => $post_id )
+		);
+		clean_post_cache( $post_id );
 	}
 
 	/**

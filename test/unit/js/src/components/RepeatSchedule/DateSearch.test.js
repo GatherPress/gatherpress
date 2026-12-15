@@ -189,26 +189,82 @@ describe( 'DateSearch', () => {
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
 	} );
 
-	it( 'ignores a read that finishes after the search has gone', async () => {
-		let finish;
-		let fail;
+	it( 'ignores a read that a later search has replaced', async () => {
+		const reads = [];
 
 		editing( saved );
 		apiFetch
-			.mockReturnValueOnce( new Promise( ( resolve ) => ( finish = resolve ) ) )
-			.mockReturnValueOnce( new Promise( ( resolve, reject ) => ( fail = reject ) ) );
+			.mockResolvedValueOnce( { dates: [ date( 5 ) ] } )
+			.mockImplementation( () => new Promise( ( resolve, reject ) => reads.push( { resolve, reject } ) ) );
+
+		await renderSearch();
+
+		/**
+		 * Type a search.
+		 *
+		 * @param {string} value The search.
+		 *
+		 * @return {Promise<void>} Once typed.
+		 */
+		const type = ( value ) =>
+			act( async () => {
+				fireEvent.change( screen.getByRole( 'textbox', { name: 'Search' } ), { target: { value } } );
+			} );
+
+		await type( 'jan 1' );
+		await type( 'jan 2' );
+		await act( async () => reads[ 0 ].resolve( { dates: [ date( 12 ) ] } ) );
+
+		expect( screen.queryByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+
+		await act( async () => reads[ 1 ].resolve( { dates: [ date( 26 ) ] } ) );
+
+		expect( screen.getByRole( 'button', { name: 'January 26, 2099 7:00 pm' } ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Loading' ) ).not.toBeInTheDocument();
+
+		await type( 'jan 3' );
+		await type( 'jan 19' );
+		await act( async () => reads[ 2 ].reject( new Error( 'offline' ) ) );
+
+		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+
+		await act( async () => reads[ 3 ].resolve( { dates: [ date( 19 ) ] } ) );
+
+		expect( screen.getByRole( 'button', { name: 'January 19, 2099 7:00 pm' } ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( 'Loading' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'ignores a read that finishes after the search has gone', async () => {
+		let finish;
+
+		editing( saved );
+		apiFetch.mockReturnValueOnce( new Promise( ( resolve ) => ( finish = resolve ) ) );
 
 		const { unmount } = await renderSearch();
 
 		unmount();
 		await act( async () => finish( { dates: [ date( 5 ) ] } ) );
 
-		const second = await renderSearch();
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
 
-		second.unmount();
-		await act( async () => fail( new Error( 'offline' ) ) );
+	it( 'drops the listed and picked dates when a save changes the schedule, even if they cannot be read again', async () => {
+		editing( saved );
+		apiFetch.mockResolvedValueOnce( { dates: [ date( 5 ), date( 12 ) ] } ).mockRejectedValueOnce( new Error( 'offline' ) );
 
-		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		const { rerender } = await renderSearch();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) );
+		editing( { pattern: { frequency: 'monthly' } } );
+		await act( async () => rerender( <DateSearch /> ) );
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'The dates could not be loaded.' );
+		expect( screen.queryByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: 'Edit date' } ) ).toBeDisabled();
 	} );
 
 	it( 'shows nothing for an event that does not repeat, or one not saved yet', async () => {
