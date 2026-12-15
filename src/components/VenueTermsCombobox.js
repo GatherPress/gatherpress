@@ -11,6 +11,7 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor';
+import { getEventPostType } from '../helpers/event';
 import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueOptions, useVenueTaxonomyIds } from '../helpers/venue';
 
 /**
@@ -35,11 +36,11 @@ export const VenueTermsCombobox = ( { search, setSearch, ...props } ) => {
 	// Get the current contextual post ID, falling back to editor post ID if not passed.
 	const cId = getCurrentContextualPostId( props?.context?.postId );
 
-	// Use context post type if provided, otherwise fall back to the editor's current post type.
+	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||
-			select( 'core/editor' )?.getCurrentPostType(),
+			getEventPostType( select ),
 		[ props?.context?.postType ],
 	);
 

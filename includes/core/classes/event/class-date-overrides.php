@@ -129,8 +129,8 @@ final class Date_Overrides {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
-		// After the venue and topic taxonomies register on event post types at 11.
-		add_action( 'init', array( $this, 'register_taxonomies' ), 12 );
+		// After Shadow_Source attaches the venue taxonomy to event post types at 12.
+		add_action( 'init', array( $this, 'register_taxonomies' ), 13 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
