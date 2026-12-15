@@ -10,6 +10,8 @@ import { useBlockProps } from '@wordpress/block-editor';
 import { createHigherOrderComponent } from '@wordpress/compose';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
+// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+import { safeHTML, __unstableStripHTML as stripHTML } from '@wordpress/dom';
 import { Fragment } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { decodeEntities } from '@wordpress/html-entities';
@@ -84,7 +86,15 @@ export function getOverride( name, attributes, context ) {
 }
 
 /**
- * Cut an excerpt to a number of words, as the Excerpt block does.
+ * The most term IDs one REST request can ask for.
+ *
+ * @since TBD
+ * @type {number}
+ */
+const TERMS_PER_REQUEST = 100;
+
+/**
+ * Cut an excerpt to a number of words, without its tags, as the Excerpt block does.
  *
  * @since TBD
  *
@@ -94,13 +104,13 @@ export function getOverride( name, attributes, context ) {
  * @return {string} The excerpt.
  */
 export function trimExcerpt( excerpt, length ) {
-	const words = decodeEntities( excerpt ).trim().split( /\s+/ );
+	const words = decodeEntities( stripHTML( excerpt ) ).trim().split( /\s+/ );
 
 	return words.length > length ? `${ words.slice( 0, length ).join( ' ' ) }…` : words.join( ' ' );
 }
 
 /**
- * A date's own title, shown as the Title block shows one.
+ * A date's own title, shown as the Title block shows one, with its markup made safe.
  *
  * @since TBD
  *
@@ -114,12 +124,18 @@ function OverriddenTitle( { attributes, value } ) {
 	const { level = 2, isLink, textAlign } = attributes;
 	const TagName = 0 === level ? 'p' : `h${ level }`;
 	const blockProps = useBlockProps( { className: clsx( { [ `has-text-align-${ textAlign }` ]: textAlign } ) } );
-	const title = decodeEntities( value );
+	const title = { __html: safeHTML( value ) };
 
-	return (
+	return isLink ? (
 		<TagName { ...blockProps }>
-			{ isLink ? <a href="#post-title-pseudo-link" onClick={ ( event ) => event.preventDefault() }>{ title }</a> : title }
+			<a
+				href="#post-title-pseudo-link"
+				onClick={ ( event ) => event.preventDefault() }
+				dangerouslySetInnerHTML={ title }
+			/>
 		</TagName>
+	) : (
+		<TagName { ...blockProps } dangerouslySetInnerHTML={ title } />
 	);
 }
 
@@ -155,7 +171,7 @@ function OverriddenExcerpt( { attributes, value } ) {
 }
 
 /**
- * A date's own featured image, shown as the Featured Image block shows one.
+ * A date's own featured image, at the block's size, shown as the Featured Image block shows one.
  *
  * @since TBD
  *
@@ -166,15 +182,16 @@ function OverriddenExcerpt( { attributes, value } ) {
  * @return {JSX.Element} The image.
  */
 function OverriddenFeaturedImage( { attributes, value } ) {
-	const { aspectRatio, height, width, scale = 'cover' } = attributes;
+	const { aspectRatio, height, width, scale = 'cover', sizeSlug } = attributes;
 	const media = useSelect( ( select ) => select( coreStore ).getMedia( value, { context: 'view' } ), [ value ] );
 	const blockProps = useBlockProps( { style: { width, height, aspectRatio } } );
+	const url = media?.media_details?.sizes?.[ sizeSlug ]?.source_url ?? media?.source_url;
 
 	return (
 		<figure { ...blockProps }>
-			{ media?.source_url ? (
+			{ url ? (
 				<img
-					src={ media.source_url }
+					src={ url }
 					alt={ media.alt_text ?? '' }
 					style={ { width: '100%', height: height || aspectRatio ? '100%' : undefined, objectFit: scale } }
 				/>
@@ -196,15 +213,28 @@ function OverriddenFeaturedImage( { attributes, value } ) {
  */
 function OverriddenTerms( { attributes, value } ) {
 	const { term, separator = ', ', prefix, suffix, textAlign } = attributes;
-	const terms = useSelect(
-		( select ) =>
-			select( coreStore ).getEntityRecords( 'taxonomy', term, {
-				include: value,
-				per_page: value.length,
-				context: 'view',
-			} ),
+	// In batches a REST request allows, so a date with many terms shows them all.
+	const batches = useSelect(
+		( select ) => {
+			const requests = [];
+
+			for ( let start = 0; start < value.length; start += TERMS_PER_REQUEST ) {
+				const ids = value.slice( start, start + TERMS_PER_REQUEST );
+
+				requests.push(
+					select( coreStore ).getEntityRecords( 'taxonomy', term, {
+						include: ids,
+						per_page: ids.length,
+						context: 'view',
+					} ),
+				);
+			}
+
+			return requests;
+		},
 		[ term, value ],
 	);
+	const terms = batches.every( Array.isArray ) ? batches.flat() : null;
 	const blockProps = useBlockProps( {
 		className: clsx( `taxonomy-${ term }`, { [ `has-text-align-${ textAlign }` ]: textAlign } ),
 	} );
