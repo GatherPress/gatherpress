@@ -943,7 +943,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * A taxonomy without a REST base is sent under its name, and one not in REST is skipped.
+	 * A taxonomy is sent under its REST base, or its name without one, and one not in REST is skipped.
 	 *
 	 * @since TBD
 	 *
@@ -953,6 +953,14 @@ class Test_Date_Editor extends Base {
 	 */
 	public function test_taxonomies_of(): void {
 		register_taxonomy( 'gp_no_rest_base', Event::POST_TYPE, array( 'show_in_rest' => true ) );
+		register_taxonomy(
+			'gp_rest_base',
+			Event::POST_TYPE,
+			array(
+				'show_in_rest' => true,
+				'rest_base'    => 'gp-rest-base',
+			)
+		);
 		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
 
 		$fields = Utility::invoke_hidden_method(
@@ -962,9 +970,11 @@ class Test_Date_Editor extends Base {
 		);
 
 		unregister_taxonomy( 'gp_no_rest_base' );
+		unregister_taxonomy( 'gp_rest_base' );
 		unregister_taxonomy( 'gp_not_in_rest' );
 
 		$this->assertSame( 'gp_no_rest_base', $fields['gp_no_rest_base'] );
+		$this->assertSame( 'gp-rest-base', $fields['gp_rest_base'] );
 		$this->assertArrayNotHasKey( 'gp_not_in_rest', $fields );
 	}
 
