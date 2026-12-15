@@ -154,7 +154,7 @@ final class Event_Query {
 			sprintf( 'rest_%s_collection_params', $post_type ),
 			array( $this, 'rest_collection_params' )
 		);
-		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 2 );
+		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 3 );
 	}
 
 	/**
@@ -165,12 +165,18 @@ final class Event_Query {
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_REST_Response $response The response.
-	 * @param WP_Post          $post     The event, with its row's date when the list has one per date.
+	 * @param WP_REST_Response     $response The response.
+	 * @param WP_Post              $post     The event, with its row's date when the list has one per date.
+	 * @param WP_REST_Request|null $request  The request, for what a protected event hides.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
 	 *
 	 * @return WP_REST_Response The response, with `gatherpress_occurrence` for a dated row.
 	 */
-	public function rest_prepare_occurrence( WP_REST_Response $response, WP_Post $post ): WP_REST_Response {
+	public function rest_prepare_occurrence(
+		WP_REST_Response $response,
+		WP_Post $post,
+		?WP_REST_Request $request = null
+	): WP_REST_Response {
 		$occurrence = Current_Occurrence::from_post( $post );
 
 		if ( null === $occurrence ) {
@@ -186,7 +192,7 @@ final class Event_Query {
 			'timezone'      => $occurrence['timezone'],
 		);
 
-		$override = Date_Overrides::get_instance()->rest_fields( $post );
+		$override = Date_Overrides::get_instance()->rest_fields( $post, $request );
 
 		if ( $override ) {
 			$data['gatherpress_occurrence']['override'] = $override;

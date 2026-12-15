@@ -43,7 +43,7 @@ jest.mock( '@wordpress/hooks', () => ( { addFilter: jest.fn() } ) );
 const props = ( name, override, attributes = {} ) => ( {
 	name,
 	attributes,
-	context: { postId: 1, [ OCCURRENCE_CONTEXT ]: { recurrence_id: '20990112T190000', override } },
+	context: { postId: 1, [ OCCURRENCE_CONTEXT ]: { recurrence_id: '20990112T190000', post_id: 1, override } },
 } );
 
 /**
@@ -96,6 +96,12 @@ describe( 'date overrides in the editor list of each date', () => {
 		expect( getOverride( 'core/post-title', {}, props( '', {} ).context ) ).toBeNull();
 		expect( getOverride( 'core/post-title', {}, props( '', null ).context ) ).toBeNull();
 		expect( getOverride( 'core/post-title', {}, undefined ) ).toBeNull();
+	} );
+
+	it( "leaves a block showing another post, such as the venue in a Venue block, to that post's value", () => {
+		const context = { ...props( '', { title: 'Huddle with Nilo' } ).context, postId: 9 };
+
+		expect( getOverride( 'core/post-title', {}, context ) ).toBeNull();
 	} );
 
 	it( 'cuts an excerpt to its length', () => {

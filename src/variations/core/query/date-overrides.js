@@ -65,7 +65,9 @@ export function addOccurrenceContext( settings, name ) {
  * @return {string|number|number[]|null} The date's own value, or null to show the event's.
  */
 export function getOverride( name, attributes, context ) {
-	const override = context?.[ OCCURRENCE_CONTEXT ]?.override;
+	const occurrence = context?.[ OCCURRENCE_CONTEXT ];
+	// Only a block showing the row's event, not one inside a Venue block showing the venue.
+	const override = occurrence?.post_id === context?.postId ? occurrence?.override : null;
 
 	switch ( override && name ) {
 		case 'core/post-title':
