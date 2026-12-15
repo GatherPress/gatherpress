@@ -551,6 +551,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @covers ::register_route
 	 * @covers ::dates
+	 * @covers ::upcoming_matches
 	 *
 	 * @return void
 	 */
@@ -641,6 +642,7 @@ class Test_Date_Editor extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::dates
+	 * @covers ::upcoming_matches
 	 *
 	 * @return void
 	 */
