@@ -899,6 +899,32 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A taxonomy without a REST base is sent under its name, and one not in REST is skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::taxonomies_of
+	 *
+	 * @return void
+	 */
+	public function test_taxonomies_of(): void {
+		register_taxonomy( 'gp_no_rest_base', Event::POST_TYPE, array( 'show_in_rest' => true ) );
+		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
+
+		$fields = Utility::invoke_hidden_method(
+			Date_Editor::get_instance(),
+			'taxonomies_of',
+			array( get_post( $this->series() ) )
+		);
+
+		unregister_taxonomy( 'gp_no_rest_base' );
+		unregister_taxonomy( 'gp_not_in_rest' );
+
+		$this->assertSame( 'gp_no_rest_base', $fields['gp_no_rest_base'] );
+		$this->assertArrayNotHasKey( 'gp_not_in_rest', $fields );
+	}
+
+	/**
 	 * A date's editor hides the Add New button after publishing, and other editors keep it.
 	 *
 	 * @since TBD
