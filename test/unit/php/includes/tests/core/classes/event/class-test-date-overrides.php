@@ -15,6 +15,7 @@ use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Block;
 use WP_Error;
 use WP_Post;
 
@@ -174,9 +175,10 @@ class Test_Date_Overrides extends Base {
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
 			array( 'filter', 'gatherpress_event_dates_carried', 10, 'carry' ),
-			array( 'filter', 'the_title', 10, 'title' ),
-			array( 'filter', 'single_post_title', 10, 'single_title' ),
+			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
+			array( 'filter', 'single_post_title', 9, 'single_title' ),
 			array( 'filter', 'content_pagination', 10, 'content' ),
+			array( 'filter', 'render_block_core/post-content', 10, 'page_links' ),
 			array( 'filter', 'get_the_excerpt', 9, 'excerpt' ),
 			array( 'filter', 'get_the_terms', 10, 'terms' ),
 			array( 'filter', 'get_post_metadata', 10, 'meta' ),
@@ -405,6 +407,47 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A date's own title gets the event's Protected or Private label and the title formatting.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::title
+	 * @covers ::single_title
+	 *
+	 * @return void
+	 */
+	public function test_title_is_labeled_and_formatted(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_title' => "Nilo's <b>night</b>" ) );
+		$this->show( $series, self::SECOND );
+
+		$this->assertSame( 'Nilo&#8217;s <b>night</b>', get_the_title( $series ), 'Formatted as a title.' );
+		$this->assertSame(
+			'Nilo&#8217;s night',
+			apply_filters( 'single_post_title', 'Weekly Huddle', get_post( $series ) ),
+			'Formatted, without tags, as a page title.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertSame( 'Protected: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => '',
+				'post_status'   => 'private',
+			)
+		);
+		$this->assertSame( 'Private: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+	}
+
+	/**
 	 * A date with its own content renders it, split at its own page breaks.
 	 *
 	 * @since TBD
@@ -438,6 +481,56 @@ class Test_Date_Overrides extends Base {
 			'Split at each break as core splits a page break block, ignoring one at the start.'
 		);
 		$this->assertSame( array( 'Whole' ), Utility::invoke_hidden_method( $instance, 'paginate', array( 'Whole' ) ) );
+		$this->assertSame(
+			array( 'One', 'Two' ),
+			Utility::invoke_hidden_method( $instance, 'paginate', array( 'One<!--nextpage-->Two' ) ),
+			'A break after text.'
+		);
+	}
+
+	/**
+	 * The Post Content block links a date's own pages when only the date's content has page breaks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::page_links
+	 *
+	 * @return void
+	 */
+	public function test_page_links(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$paged    = "<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->";
+		$block    = static fn( int $post_id ): WP_Block => new WP_Block(
+			array(
+				'blockName'    => 'core/post-content',
+				'attrs'        => array(),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			),
+			array( 'postId' => $post_id )
+		);
+		$rendered = '<div class="entry-content wp-block-post-content"><p>One</p></div>';
+
+		$this->override( $series, self::SECOND, array( 'post_content' => $paged ) );
+		$this->override( $series, self::THIRD, array( 'post_content' => 'One page.' ) );
+
+		$GLOBALS['post'] = get_post( $series ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->show( $series, self::SECOND );
+		setup_postdata( $GLOBALS['post'] );
+		$links = $instance->page_links( $rendered, array(), $block( $series ) );
+
+		$this->show( $series, self::THIRD );
+		setup_postdata( $GLOBALS['post'] );
+		$one_page = $instance->page_links( $rendered, array(), $block( $series ) );
+
+		wp_reset_postdata();
+
+		$this->assertStringContainsString( 'post-page-numbers', $links );
+		$this->assertStringEndsWith( '</a></p></div>', $links, "Inside the block's wrapper." );
+		$this->assertSame( $rendered, $one_page, 'A date without page breaks.' );
+		$this->assertSame( 'No wrapper', $instance->page_links( 'No wrapper', array(), $block( $series ) ) );
 	}
 
 	/**
@@ -517,6 +610,8 @@ class Test_Date_Overrides extends Base {
 		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/date' );
 		update_post_meta( $override_id, 'gatherpress_timezone', 'Europe/Paris' );
 		update_post_meta( $override_id, '_edit_lock', '1:1' );
+		update_post_meta( $series, '_wp_page_template', 'series-template' );
+		update_post_meta( $override_id, '_wp_page_template', 'date-template' );
 		update_post_meta( $override_id, 'gatherpress_test_list', array( 'a', 'b' ) );
 
 		$this->show( $series, self::SECOND );
@@ -538,6 +633,11 @@ class Test_Date_Overrides extends Base {
 			"The series' dates stay."
 		);
 		$this->assertFalse( metadata_exists( 'post', $series, '_edit_lock' ), "WordPress's bookkeeping stays." );
+		$this->assertSame(
+			'series-template',
+			get_post_meta( $series, '_wp_page_template', true ),
+			"WordPress's own _wp_ meta stays the series'."
+		);
 
 		$all = get_post_meta( $series );
 
