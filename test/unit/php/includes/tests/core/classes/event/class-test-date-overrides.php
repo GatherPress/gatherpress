@@ -431,6 +431,7 @@ class Test_Date_Overrides extends Base {
 		$this->assertSame( 'Nilo&#8217;s <b>night</b>', get_the_title( $series ), 'Formatted as a title.' );
 		$this->assertSame(
 			'Nilo&#8217;s night',
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's filter.
 			apply_filters( 'single_post_title', 'Weekly Huddle', get_post( $series ) ),
 			'Formatted, without tags, as a page title.'
 		);
@@ -506,18 +507,14 @@ class Test_Date_Overrides extends Base {
 	public function test_page_links(): void {
 		$instance = Date_Overrides::get_instance();
 		$series   = $this->series();
-		$paged    = "<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->";
-		$block    = static fn( int $post_id ): WP_Block => new WP_Block(
-			array(
-				'blockName'    => 'core/post-content',
-				'attrs'        => array(),
-				'innerBlocks'  => array(),
-				'innerHTML'    => '',
-				'innerContent' => array(),
-			),
-			array( 'postId' => $post_id )
-		);
-		$rendered = '<div class="entry-content wp-block-post-content"><p>One</p></div>';
+		$paged    = '<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->'
+			. "\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n"
+			. '<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->';
+		$render   = static function ( string $tag ) use ( $series ): string {
+			$parsed = parse_blocks( sprintf( '<!-- wp:post-content {"tagName":"%s"} /-->', $tag ) )[0];
+
+			return ( new WP_Block( $parsed, array( 'postId' => $series ) ) )->render();
+		};
 
 		$this->override( $series, self::SECOND, array( 'post_content' => $paged ) );
 		$this->override( $series, self::THIRD, array( 'post_content' => 'One page.' ) );
@@ -525,18 +522,26 @@ class Test_Date_Overrides extends Base {
 		$GLOBALS['post'] = get_post( $series ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$this->show( $series, self::SECOND );
 		setup_postdata( $GLOBALS['post'] );
-		$links = $instance->page_links( $rendered, array(), $block( $series ) );
+		$in_div  = $render( 'div' );
+		$in_main = $render( 'main' );
 
 		$this->show( $series, self::THIRD );
 		setup_postdata( $GLOBALS['post'] );
-		$one_page = $instance->page_links( $rendered, array(), $block( $series ) );
+		$one_page = $render( 'div' );
 
 		wp_reset_postdata();
 
-		$this->assertStringContainsString( 'post-page-numbers', $links );
-		$this->assertStringEndsWith( '</a></p></div>', $links, "Inside the block's wrapper." );
-		$this->assertSame( $rendered, $one_page, 'A date without page breaks.' );
-		$this->assertSame( 'No wrapper', $instance->page_links( 'No wrapper', array(), $block( $series ) ) );
+		$this->assertMatchesRegularExpression( '#<p>One</p>.*post-page-numbers.*</p></div>$#s', $in_div );
+		$this->assertMatchesRegularExpression(
+			'#^<main .*post-page-numbers.*</p></main>$#s',
+			$in_main,
+			"Inside the block's own wrapper, whatever its tag."
+		);
+		$this->assertStringNotContainsString( 'post-page-numbers', $one_page, 'A date without page breaks.' );
+		$this->assertSame(
+			'No wrapper',
+			$instance->page_links( 'No wrapper', array(), new WP_Block( array( 'blockName' => 'core/post-content' ) ) )
+		);
 	}
 
 	/**
