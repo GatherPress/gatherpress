@@ -592,17 +592,18 @@ final class Date_Overrides {
 	 * @since TBD
 	 *
 	 * @param string               $block_content The rendered block.
-	 * @param array<string, mixed> $block         The parsed block.
+	 * @param array<string, mixed> $block         The parsed block, whose `tagName` is its wrapper's tag.
 	 * @param WP_Block             $instance      The block, whose context has the post it shows.
 	 *
 	 * @return string The rendered block, with the date's page links when the block didn't add them.
-	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $block comes before $instance in the filter's signature.
 	 */
 	public function page_links( string $block_content, array $block, WP_Block $instance ): string {
+		// The wrapper's tag, picked as the block picks it.
+		$tag      = $block['attrs']['tagName'] ?? 'div';
+		$tag      = is_string( $tag ) && '' !== $tag && tag_escape( $tag ) === $tag ? $tag : 'div';
 		$post     = get_post( isset( $instance->context['postId'] ) ? (int) $instance->context['postId'] : null );
 		$override = $post ? $this->current( $post ) : null;
-		$end      = strrpos( $block_content, '</div>' );
+		$end      = strrpos( $block_content, "</{$tag}>" );
 
 		if (
 			! $override
