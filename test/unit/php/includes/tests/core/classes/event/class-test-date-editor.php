@@ -13,9 +13,6 @@ use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Topic;
-use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Admin_Bar;
@@ -193,9 +190,6 @@ class Test_Date_Editor extends Base {
 			array( 'filter', 'post_type_link', 10, array( $instance, 'date_link' ) ),
 			array( 'filter', "rest_pre_insert_{$type}", 10, array( $instance, 'keep_changes' ) ),
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_thumbnail_change' ) ),
-			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_meta_and_term_changes' ) ),
-			array( 'action', 'init', 10, array( $instance, 'register_meta' ) ),
-			array( 'action', 'enqueue_block_editor_assets', 10, array( $instance, 'hide_add_new' ) ),
 		);
 
 		$this->assert_hooks(
@@ -490,25 +484,15 @@ class Test_Date_Editor extends Base {
 		$series      = $this->series();
 		$override_id = $this->override( $series );
 		$described   = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
-		$occurrence  = ( new Event( $series ) )->occurrences()->find( self::FIRST );
-		$date        = Current_Occurrence::from_occurrence( $occurrence );
 
 		$this->assertSame(
 			array(
 				'id'            => $series,
-				'post_type'     => Event::POST_TYPE,
 				'title'         => 'Weekly Huddle',
 				'edit_link'     => (string) get_edit_post_link( $series, 'raw' ),
 				'recurrence_id' => self::FIRST,
 				'date'          => '2099-01-05 19:00',
 				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
-				'occurrence'    => array(
-					'recurrence_id' => self::FIRST,
-					'start'         => $date['datetime_start'],
-					'end'           => $date['datetime_end'],
-					'is_all_day'    => false,
-					'timezone'      => $date['timezone'],
-				),
 			),
 			$described
 		);
@@ -753,204 +737,6 @@ class Test_Date_Editor extends Base {
 			$instance->prefill( new WP_REST_Response( $data ), $orphan, $request )->get_data(),
 			'An override without an event is left alone.'
 		);
-	}
-
-	/**
-	 * A date can set the event's RSVP settings and online link for itself, with no defaults of its own.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::register_meta
-	 *
-	 * @return void
-	 */
-	public function test_register_meta(): void {
-		Date_Editor::get_instance()->register_meta();
-
-		$registered = get_registered_meta_keys( 'post', Date_Overrides::POST_TYPE );
-
-		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
-			$this->assertArrayHasKey( $meta_key, $registered );
-			$this->assertTrue( $registered[ $meta_key ]['show_in_rest'], $meta_key );
-			$this->assertFalse( metadata_exists( 'post', $this->factory()->post->create(), $meta_key ), $meta_key );
-		}
-
-		$this->assertArrayNotHasKey( 'default', $registered['gatherpress_capacity'] );
-	}
-
-	/**
-	 * A date's editor starts from the event's RSVP settings, online link and terms where the date sets none.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::prefill
-	 * @covers ::series_meta
-	 * @covers ::taxonomies_of
-	 * @covers ::term_ids
-	 *
-	 * @return void
-	 */
-	public function test_prefill_meta_and_terms(): void {
-		$series      = $this->series();
-		$override_id = $this->override( $series );
-		$instance    = Date_Editor::get_instance();
-		$request     = new WP_REST_Request( 'GET', '/wp/v2/' . Date_Overrides::POST_TYPE );
-		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
-		$park        = wp_insert_term( 'Park', Venue::TAXONOMY, array( 'slug' => '_park' ) );
-		$rest_base   = get_taxonomy( Venue::TAXONOMY )->rest_base;
-		$field       = is_string( $rest_base ) && '' !== $rest_base ? $rest_base : Venue::TAXONOMY;
-		$data        = array(
-			'meta'          => array( 'gatherpress_capacity' => 0 ),
-			$field          => array(),
-			Topic::TAXONOMY => array(),
-		);
-
-		Date_Overrides::get_instance()->register_taxonomies();
-		$instance->register_meta();
-		update_post_meta( $series, 'gatherpress_capacity', 25 );
-		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.org/live' );
-		update_post_meta( $series, 'gatherpress_enable_anonymous_rsvp', '1' );
-		wp_set_object_terms( $series, array( $hall['term_id'] ), Venue::TAXONOMY );
-		$request->set_param( 'context', 'edit' );
-
-		$filled = $instance->prefill( new WP_REST_Response( $data ), get_post( $override_id ), $request )->get_data();
-
-		$this->assertSame( 25, $filled['meta']['gatherpress_capacity'] );
-		$this->assertSame( 'https://example.org/live', $filled['meta']['gatherpress_online_event_link'] );
-		$this->assertTrue( $filled['meta']['gatherpress_enable_anonymous_rsvp'] );
-		$this->assertSame( array( $hall['term_id'] ), $filled[ $field ] );
-		$this->assertSame( array(), $filled[ Topic::TAXONOMY ], 'The event has no topics either.' );
-
-		update_post_meta( $override_id, 'gatherpress_capacity', 10 );
-		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
-
-		$own = $instance->prefill(
-			new WP_REST_Response( array_merge( $data, array( $field => array( $park['term_id'] ) ) ) ),
-			get_post( $override_id ),
-			$request
-		)->get_data();
-
-		$this->assertSame(
-			0,
-			$own['meta']['gatherpress_capacity'],
-			"The date's own value, as the REST API sent it, is kept."
-		);
-		$this->assertSame( array( $park['term_id'] ), $own[ $field ], "The date's own venue is kept." );
-	}
-
-	/**
-	 * Saving a date removes the RSVP settings, online link and terms that are the same as the event's.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::keep_meta_and_term_changes
-	 * @covers ::series_meta
-	 * @covers ::taxonomies_of
-	 * @covers ::term_ids
-	 *
-	 * @return void
-	 */
-	public function test_keep_meta_and_term_changes(): void {
-		$series      = $this->series();
-		$override_id = $this->override( $series );
-		$instance    = Date_Editor::get_instance();
-		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
-		$park        = wp_insert_term( 'Park', Venue::TAXONOMY, array( 'slug' => '_park' ) );
-
-		Date_Overrides::get_instance()->register_taxonomies();
-		update_post_meta( $series, 'gatherpress_capacity', 25 );
-		wp_set_object_terms( $series, array( $hall['term_id'] ), Venue::TAXONOMY );
-
-		update_post_meta( $override_id, 'gatherpress_capacity', '25' );
-		update_post_meta( $override_id, 'gatherpress_guest_limit', '3' );
-		wp_set_object_terms( $override_id, array( $hall['term_id'] ), Venue::TAXONOMY );
-
-		$instance->keep_meta_and_term_changes( get_post( $override_id ) );
-
-		$this->assertFalse(
-			metadata_exists( 'post', $override_id, 'gatherpress_capacity' ),
-			"The event's capacity isn't kept."
-		);
-		$this->assertSame(
-			'3',
-			get_post_meta( $override_id, 'gatherpress_guest_limit', true ),
-			"The date's own guest limit is kept."
-		);
-		$this->assertSame( array(), wp_get_object_terms( $override_id, Venue::TAXONOMY, array( 'fields' => 'ids' ) ) );
-
-		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
-		$instance->keep_meta_and_term_changes( get_post( $override_id ) );
-
-		$this->assertSame(
-			array( $park['term_id'] ),
-			array_map( 'intval', wp_get_object_terms( $override_id, Venue::TAXONOMY, array( 'fields' => 'ids' ) ) ),
-			"The date's own venue is kept."
-		);
-
-		$orphan = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
-
-		update_post_meta( $orphan, 'gatherpress_capacity', '25' );
-		$instance->keep_meta_and_term_changes( get_post( $orphan ) );
-		$this->assertSame(
-			'25',
-			get_post_meta( $orphan, 'gatherpress_capacity', true ),
-			'An override without an event is left alone.'
-		);
-	}
-
-	/**
-	 * A taxonomy without a REST base is sent under its name, and one not in REST is skipped.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::taxonomies_of
-	 *
-	 * @return void
-	 */
-	public function test_taxonomies_of(): void {
-		register_taxonomy( 'gp_no_rest_base', Event::POST_TYPE, array( 'show_in_rest' => true ) );
-		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
-
-		$fields = Utility::invoke_hidden_method(
-			Date_Editor::get_instance(),
-			'taxonomies_of',
-			array( get_post( $this->series() ) )
-		);
-
-		unregister_taxonomy( 'gp_no_rest_base' );
-		unregister_taxonomy( 'gp_not_in_rest' );
-
-		$this->assertSame( 'gp_no_rest_base', $fields['gp_no_rest_base'] );
-		$this->assertArrayNotHasKey( 'gp_not_in_rest', $fields );
-	}
-
-	/**
-	 * A date's editor hides the Add New button after publishing, and other editors keep it.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::hide_add_new
-	 *
-	 * @return void
-	 */
-	public function test_hide_add_new(): void {
-		$instance = Date_Editor::get_instance();
-		$inline   = static fn(): string => implode( '', (array) wp_styles()->get_data( 'wp-edit-post', 'after' ) );
-
-		wp_register_style( 'wp-edit-post', false, array(), '1' );
-
-		$instance->hide_add_new();
-		$this->assertSame( '', $inline(), 'No screen.' );
-
-		set_current_screen( Event::POST_TYPE );
-		$instance->hide_add_new();
-		$this->assertSame( '', $inline(), "An event's editor keeps the button." );
-
-		set_current_screen( Date_Overrides::POST_TYPE );
-		$instance->hide_add_new();
-		$this->assertStringContainsString( 'post-new.php', $inline() );
-
-		set_current_screen( 'front' );
 	}
 
 	/**

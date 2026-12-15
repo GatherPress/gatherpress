@@ -8,12 +8,7 @@ import { fireEvent, render } from '@testing-library/react';
 jest.mock( '@wordpress/block-editor', () => ( {
 	BlockControls: ( { children } ) => <div>{ children }</div>,
 	BlockContextProvider: ( { value, children } ) => (
-		<div
-			data-testid="row"
-			data-post={ value.postId }
-			data-date={ value[ 'gatherpress/occurrence' ]?.start ?? '' }
-			data-override={ value[ 'gatherpress/occurrence' ]?.override ? 'yes' : '' }
-		>
+		<div data-testid="row" data-post={ value.postId } data-date={ value[ 'gatherpress/occurrence' ]?.start ?? '' }>
 			{ children }
 		</div>
 	),
@@ -63,15 +58,6 @@ const ROWS = [
 	{ id: 5, type: 'gatherpress_event', gatherpress_occurrence: occurrence( 23 ) },
 	{ id: 6, type: 'gatherpress_event' },
 ];
-
-/**
- * The list's rows: the editable row nests another context provider, which isn't a row of its own.
- *
- * @param {HTMLElement} container The rendered block.
- *
- * @return {HTMLElement[]} The rows.
- */
-const rowsOf = ( container ) => Array.from( container.querySelectorAll( 'ul > [data-testid="row"]' ) );
 
 let getEntityRecords;
 let refetch;
@@ -133,9 +119,9 @@ describe( 'Event Query Post Template', () => {
 	it( 'lists the dates of an Event Query saved before its event setting, known by its namespace', () => {
 		namespace = 'gatherpress-event-query';
 
-		const { container } = renderEdit( { query: { postType: 'gatherpress_event', perPage: 5 } } );
+		const { getAllByTestId } = renderEdit( { query: { postType: 'gatherpress_event', perPage: 5 } } );
 
-		expect( rowsOf( container ) ).toHaveLength( 3 );
+		expect( getAllByTestId( 'row' ) ).toHaveLength( 3 );
 		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=1' );
 	} );
 
@@ -190,7 +176,7 @@ describe( 'Event Query Post Template', () => {
 		} );
 		rerenderEdit( view );
 
-		expect( rowsOf( view.container ).map( ( row ) => row.dataset.date ) ).toEqual( [ '2026-12-30 18:00:00', '' ] );
+		expect( view.getAllByTestId( 'row' ).map( ( row ) => row.dataset.date ) ).toEqual( [ '2026-12-30 18:00:00', '' ] );
 		expect( refetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
@@ -259,7 +245,8 @@ describe( 'Event Query Post Template', () => {
 	} );
 
 	it( 'lists a row for each date, each with its date, and asks for the rows\' events in one request', () => {
-		const rows = rowsOf( renderEdit().container );
+		const { getAllByTestId } = renderEdit();
+		const rows = getAllByTestId( 'row' );
 
 		expect( rows.map( ( row ) => [ row.dataset.post, row.dataset.date ] ) ).toEqual( [
 			[ '5', '2026-12-16 18:00:00' ],
@@ -270,33 +257,15 @@ describe( 'Event Query Post Template', () => {
 	} );
 
 	it( 'edits the first row, and the row clicked after', () => {
-		const { container } = renderEdit();
-		const editable = () => rowsOf( container ).findIndex( ( row ) => row.querySelector( '[data-editable]' ) );
+		const { getAllByTestId } = renderEdit();
+		const editable = () => getAllByTestId( 'row' ).findIndex( ( row ) => row.querySelector( '[data-editable]' ) );
 
 		expect( editable() ).toBe( 0 );
 
-		fireEvent.click( rowsOf( container )[ 1 ].querySelector( '[data-preview]' ) );
+		fireEvent.click( getAllByTestId( 'row' )[ 1 ].querySelector( '[data-preview]' ) );
 
 		expect( editable() ).toBe( 1 );
-		expect( rowsOf( container )[ 1 ].querySelector( '[data-preview]' ) ).toHaveStyle( { display: 'none' } );
-	} );
-
-	it( "edits a row with its event's values, while its preview shows its date's own", () => {
-		useRestRecords.mockReturnValue( {
-			records: [
-				{ id: 5, type: 'gatherpress_event', gatherpress_occurrence: { ...occurrence( 16 ), override: { title: 'Huddle with Nilo' } } },
-			],
-			failed: false,
-			refetch,
-		} );
-
-		const [ row ] = rowsOf( renderEdit().container );
-		const editing = row.querySelector( '[data-testid="row"]' );
-
-		expect( row.dataset.override ).toBe( 'yes' );
-		expect( editing.dataset.override ).toBe( '' );
-		expect( editing.dataset.date ).toBe( '2026-12-16 18:00:00' );
-		expect( editing.querySelector( '[data-editable]' ) ).toBeTruthy();
+		expect( getAllByTestId( 'row' )[ 1 ].querySelector( '[data-preview]' ) ).toHaveStyle( { display: 'none' } );
 	} );
 
 	it( 'switches between list and grid', () => {

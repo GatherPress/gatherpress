@@ -31,48 +31,6 @@ import { REPEAT_FIELD } from './repeat';
 export const DISABLED_FIELD_OPACITY = 0.3;
 
 /**
- * The post type of one date's override, edited in place of its repeating event.
- *
- * @since TBD
- * @type {string}
- */
-export const DATE_POST_TYPE = 'gatherpress_date';
-
-/**
- * The repeating event and date of the override being edited.
- *
- * @since TBD
- *
- * @param {Function} selectFn The `select` to read with, such as a `useSelect` callback's.
- *
- * @return {Object|null} The override's `gatherpress_series` field, or null when the editor isn't on a date.
- */
-export function getDateSeries( selectFn = select ) {
-	const editor = selectFn( 'core/editor' );
-
-	if ( DATE_POST_TYPE !== editor?.getCurrentPostType() ) {
-		return null;
-	}
-
-	return editor.getCurrentPostAttribute( 'gatherpress_series' ) ?? null;
-}
-
-/**
- * The post type of the event being edited, which for one date is its repeating event's.
- *
- * @since TBD
- *
- * @param {Function} selectFn The `select` to read with, such as a `useSelect` callback's.
- *
- * @return {string|null} The post type, or null when it isn't known yet.
- */
-export function getEventPostType( selectFn = select ) {
-	const postType = selectFn( 'core/editor' )?.getCurrentPostType() ?? null;
-
-	return DATE_POST_TYPE === postType ? getDateSeries( selectFn )?.post_type ?? null : postType;
-}
-
-/**
  * Checks if a post type has a given GatherPress post type support.
  *
  * If a postType argument is provided, checks against that value.

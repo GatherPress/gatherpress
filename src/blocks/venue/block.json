@@ -11,8 +11,7 @@
 	"usesContext": [
 		"postId",
 		"postType",
-		"queryId",
-		"gatherpress/occurrence"
+		"queryId"
 	],
 	"attributes": {
 		"sourcePostType": {

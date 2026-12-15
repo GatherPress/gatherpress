@@ -230,11 +230,9 @@ const Edit = ( props ) => {
 	// resolve the right post type — without it the helper defaults to
 	// gatherpress_venue and the wrong CPT is queried.
 	const venuePostFromTerm = useVenuePostFromTermId( venueTermId, venuePostType );
-	// A row of a list of each date may have its own venue, in its date's override.
 	const venuePostFromEvent = GetVenuePostFromEventId(
 		isDescendentOfQueryLoop ? context?.postId : null,
 		context?.postType,
-		context?.[ 'gatherpress/occurrence' ]?.override?.terms,
 	);
 
 	// Use Query Loop result if available, otherwise use direct editing result.

@@ -46,9 +46,6 @@ import {
 	watchEventPast,
 	isPostTypeSupporting,
 	usePostTypeSupports,
-	DATE_POST_TYPE,
-	getDateSeries,
-	getEventPostType,
 	useIsPostTypeLoaded,
 	isEventPostType,
 	isRsvpPostType,
@@ -85,47 +82,6 @@ function mockGetPostType( slug ) {
 /**
  * Coverage for isPostTypeSupporting.
  */
-describe( 'getDateSeries and getEventPostType', () => {
-	const series = { id: 4, post_type: 'gatherpress_event', recurrence_id: '20990112T190000' };
-
-	/**
-	 * A `select` for an editor on a post of the given type.
-	 *
-	 * @param {string|null} postType The post type.
-	 * @param {Object|null} field    The post's `gatherpress_series` field.
-	 *
-	 * @return {Function} The `select`.
-	 */
-	const editorOn = ( postType, field = null ) => ( store ) =>
-		'core/editor' === store
-			? { getCurrentPostType: () => postType, getCurrentPostAttribute: () => field }
-			: {};
-
-	it( "gives one date's event and date, and its event's post type", () => {
-		expect( getDateSeries( editorOn( DATE_POST_TYPE, series ) ) ).toBe( series );
-		expect( getEventPostType( editorOn( DATE_POST_TYPE, series ) ) ).toBe( 'gatherpress_event' );
-	} );
-
-	it( "gives no event for a date whose event isn't known", () => {
-		expect( getDateSeries( editorOn( DATE_POST_TYPE ) ) ).toBeNull();
-		expect( getEventPostType( editorOn( DATE_POST_TYPE ) ) ).toBeNull();
-	} );
-
-	it( "gives an event's own post type, and no date, outside a date's editor", () => {
-		expect( getDateSeries( editorOn( 'gatherpress_event', series ) ) ).toBeNull();
-		expect( getEventPostType( editorOn( 'gatherpress_event' ) ) ).toBe( 'gatherpress_event' );
-		expect( getEventPostType( editorOn( undefined ) ) ).toBeNull();
-		expect( getEventPostType( () => undefined ) ).toBeNull();
-	} );
-
-	it( "reads the editor's own state by default", () => {
-		require( '@wordpress/data' ).select.mockImplementation( editorOn( DATE_POST_TYPE, series ) );
-
-		expect( getDateSeries() ).toBe( series );
-		expect( getEventPostType() ).toBe( 'gatherpress_event' );
-	} );
-} );
-
 describe( 'isPostTypeSupporting', () => {
 	it( 'returns true when post type supports the given feature', () => {
 		require( '@wordpress/data' ).select.mockImplementation( ( store ) => {

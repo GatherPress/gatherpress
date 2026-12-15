@@ -64,11 +64,6 @@ jest.mock( '@src/helpers/editor', () => ( {
 	usePostTypeLabel: jest.fn(),
 } ) );
 
-// The event post type is the editor's own, as for an event; one date's editor maps to its event's.
-jest.mock( '@src/helpers/event', () => ( {
-	getEventPostType: ( selectFn ) => selectFn( 'core/editor' )?.getCurrentPostType(),
-} ) );
-
 jest.mock( '@src/helpers/venue', () => ( {
 	getOnlineEventTermId: jest.fn(),
 	getVenuePostType: jest.fn(),

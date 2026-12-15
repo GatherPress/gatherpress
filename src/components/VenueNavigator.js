@@ -14,7 +14,7 @@ import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxon
 import CreateVenueForm from './VenueForm';
 import { VenueComboboxProvider } from './VenueComboboxProvider';
 import PopularVenues from './PopularVenues';
-import { getEventPostType, usePostTypeSupports } from '../helpers/event';
+import { isPostTypeSupporting } from '../helpers/event';
 import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor';
 
 /**
@@ -24,13 +24,12 @@ import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor'
  * @return {Component} A Navigator component to be rendered.
  */
 export default function VenueNavigator( props = null ) {
-	// Use context post type if provided, otherwise fall back to the editor's event post type.
+	// Use context post type if provided, otherwise fall back to the editor's current post type.
 	// This is necessary because VenueNavigator can be rendered from slotfill.js without any props.
-	// In one date's editor, that's its repeating event's post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||
-			getEventPostType( select ),
+			select( 'core/editor' )?.getCurrentPostType(),
 		[ props?.context?.postType ],
 	);
 	const venuePostType = getVenuePostType( currentPostType );
@@ -61,8 +60,8 @@ export default function VenueNavigator( props = null ) {
 	const [ search, setSearch ] = useState( '' );
 
 	// Check if we're in a venue-supporting context to show popular venues.
-	// When used in panel context, props may be null, so check the editor's event post type.
-	const isEventContext = usePostTypeSupports( 'gatherpress-venue', currentPostType );
+	// When used in panel context, props may be null, so check current editor post type.
+	const isEventContext = isPostTypeSupporting( 'gatherpress-venue', props?.context?.postType );
 
 	// Get current venue and update function for event context.
 	const cId = getCurrentContextualPostId( props?.context?.postId );

@@ -6,14 +6,13 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { useSelect } from '@wordpress/data';
 import { registerPlugin } from '@wordpress/plugins';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
 
 /**
  * Internal dependencies
  */
-import { getEventPostType, isOpenRsvpEnabled, isPerEventRsvpMode, usePostTypeSupports } from '../../helpers/event';
+import { isOpenRsvpEnabled, isPerEventRsvpMode, usePostTypeSupports } from '../../helpers/event';
 import { getFromSettings } from '../../helpers/editor-settings';
 import AnonymousRsvpPanel from './anonymous-rsvp';
 import EnableOpenRsvpPanel from './enable-open-rsvp';
@@ -41,9 +40,7 @@ const RsvpSettings = () => {
 	// Only show per-event RSVP toggle when the admin has set rsvp_mode to per_event.
 	const rsvpMode = getFromSettings( 'rsvpMode' ) ?? 'enabled';
 	const enableOpenRsvp = getFromSettings( 'enableOpenRsvp' ) ?? true;
-	// One date of a repeating event can set its own RSVP settings, so its editor shows them too.
-	const eventPostType = useSelect( ( select ) => getEventPostType( select ), [] );
-	const supportsRsvp = usePostTypeSupports( 'gatherpress-rsvp', eventPostType );
+	const supportsRsvp = usePostTypeSupports( 'gatherpress-rsvp' );
 
 	return (
 		supportsRsvp && 'disabled' !== rsvpMode && (

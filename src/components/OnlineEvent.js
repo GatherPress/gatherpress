@@ -15,7 +15,6 @@ import { useDispatch, useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { usePostTypeLabel } from '../helpers/editor';
-import { getEventPostType } from '../helpers/event';
 import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy } from '../helpers/venue';
 
 /**
@@ -39,10 +38,9 @@ const OnlineEvent = () => {
 				.gatherpress_online_event_link,
 	);
 
-	// Derive the venue taxonomy from the editor's event post type, which in one
-	// date's editor is its repeating event's.
+	// Derive the venue taxonomy from the current editor post type.
 	const { venueTaxonomy, editorPostType } = useSelect( ( select ) => {
-		const currentEditorPostType = getEventPostType( select );
+		const currentEditorPostType = select( 'core/editor' )?.getCurrentPostType();
 		return {
 			editorPostType: currentEditorPostType,
 			venueTaxonomy: getVenueTaxonomy( getVenuePostType( currentEditorPostType ) ),

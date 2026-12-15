@@ -129,8 +129,8 @@ final class Date_Overrides {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
-		// After Shadow_Source attaches the venue taxonomy to event post types at 12.
-		add_action( 'init', array( $this, 'register_taxonomies' ), 13 );
+		// After the venue and topic taxonomies register on event post types at 11.
+		add_action( 'init', array( $this, 'register_taxonomies' ), 12 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
@@ -159,22 +159,9 @@ final class Date_Overrides {
 		register_post_type(
 			self::POST_TYPE,
 			array(
-				// Every label the editor shows, so none falls back to a page's.
 				'labels'       => array(
-					'name'                     => _x( 'Event Dates', 'Post type general name', 'gatherpress' ),
-					'singular_name'            => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
-					'add_new'                  => __( 'Add Date', 'gatherpress' ),
-					'add_new_item'             => __( 'Add Date', 'gatherpress' ),
-					'edit_item'                => __( 'Edit Date', 'gatherpress' ),
-					'new_item'                 => __( 'New Date', 'gatherpress' ),
-					'view_item'                => __( 'View Date', 'gatherpress' ),
-					'view_items'               => __( 'View Dates', 'gatherpress' ),
-					'item_published'           => __( 'Date published.', 'gatherpress' ),
-					'item_published_privately' => __( 'Date published privately.', 'gatherpress' ),
-					'item_reverted_to_draft'   => __( 'Date reverted to draft.', 'gatherpress' ),
-					'item_scheduled'           => __( 'Date scheduled.', 'gatherpress' ),
-					'item_updated'             => __( 'Date updated.', 'gatherpress' ),
-					'item_link'                => __( 'Date Link', 'gatherpress' ),
+					'name'          => _x( 'Event Dates', 'Post type general name', 'gatherpress' ),
+					'singular_name' => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
 				),
 				'public'       => false,
 				// Edited in the block editor, opened from the date's page rather than from a menu.
@@ -669,52 +656,6 @@ final class Date_Overrides {
 		}
 
 		return isset( $own[ $meta_key ] ) ? array_map( 'maybe_unserialize', $own[ $meta_key ] ) : $value;
-	}
-
-	/**
-	 * What a date sets for itself, for the editor's list of each date.
-	 *
-	 * The editor's blocks read the event, so a list row only shows its date's
-	 * title, excerpt, featured image or terms when they come with the row.
-	 * Only what the override sets is included: a field it leaves to the series
-	 * is left out.
-	 *
-	 * @since TBD
-	 *
-	 * @param WP_Post $post The event, carrying the date of its list row.
-	 *
-	 * @return array<string, mixed> The date's own values: `title`, `excerpt`, `featured_media` and `terms`.
-	 * @phpstan-return array{title?: string, excerpt?: string, featured_media?: int, terms?: array<string, int[]>}
-	 */
-	public function rest_fields( WP_Post $post ): array {
-		$override = $this->current( $post );
-
-		if ( ! $override ) {
-			return array();
-		}
-
-		$fields = array_filter(
-			array(
-				'title'          => $override->post_title,
-				'excerpt'        => $override->post_excerpt,
-				'featured_media' => (int) ( self::raw_meta( $override->ID )[ Date_Editor::THUMBNAIL_KEY ][0] ?? 0 ),
-			)
-		);
-		$terms  = array();
-
-		foreach ( get_object_taxonomies( $post->post_type ) as $taxonomy ) {
-			$ids = wp_get_object_terms( $override->ID, $taxonomy, array( 'fields' => 'ids' ) );
-
-			if ( is_array( $ids ) && $ids ) {
-				$terms[ $taxonomy ] = array_map( 'intval', $ids );
-			}
-		}
-
-		if ( $terms ) {
-			$fields['terms'] = $terms;
-		}
-
-		return $fields;
 	}
 
 	/**

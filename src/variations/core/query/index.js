@@ -13,7 +13,6 @@ import './controls';
 import './expose';
 import './patterns';
 import './post-template';
-import './date-overrides';
 import './start-blank';
 
 /**

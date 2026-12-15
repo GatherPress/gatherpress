@@ -9,7 +9,6 @@ import { describe, expect, it } from '@jest/globals';
 import {
 	buildEventDatesArgs,
 	buildRows,
-	editableContext,
 	listsEachDate,
 	listsEventDates,
 	rowKey,
@@ -185,28 +184,5 @@ describe( 'buildRows', () => {
 				},
 			},
 		] );
-	} );
-} );
-
-describe( 'editableContext', () => {
-	it( "drops the date's own values from the row being edited, keeping its date", () => {
-		const context = {
-			postId: 4,
-			'gatherpress/occurrence': { recurrence_id: '20990112T190000', post_id: 4, override: { title: 'Huddle with Nilo' } },
-		};
-
-		expect( editableContext( context ) ).toEqual( {
-			postId: 4,
-			'gatherpress/occurrence': { recurrence_id: '20990112T190000', post_id: 4 },
-		} );
-		expect( context[ 'gatherpress/occurrence' ].override ).toEqual( { title: 'Huddle with Nilo' } );
-	} );
-
-	it( 'leaves a row without own values as it is', () => {
-		const dated = { postId: 4, 'gatherpress/occurrence': { recurrence_id: '20990112T190000' } };
-		const undated = { postId: 4, 'gatherpress/occurrence': undefined };
-
-		expect( editableContext( dated ) ).toBe( dated );
-		expect( editableContext( undated ) ).toBe( undated );
 	} );
 } );
