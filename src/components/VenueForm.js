@@ -20,7 +20,7 @@ import { store as coreDataStore } from '@wordpress/core-data';
  */
 import { usePostTypeLabel } from '../helpers/editor';
 import { getVenuePostType, getVenueTaxonomy } from '../helpers/venue';
-import { isPostTypeSupporting } from '../helpers/event';
+import { getEventPostType, isPostTypeSupporting } from '../helpers/event';
 import { geocodeAddress } from '../helpers/geocoding';
 import AddressAutocompleteField from './AddressAutocompleteField';
 
@@ -133,12 +133,13 @@ function CreateVenueForm( { search, ...props } ) {
 	const [ address, setAddress ] = useState( '' );
 	const [ titleError, setTitleError ] = useState( '' );
 
-	// Use context post type if provided, otherwise fall back to the editor's current post type.
+	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	// This is necessary because CreateVenueForm can be rendered from slotfill.js without any props.
+	// In one date's editor, that's its repeating event's post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||
-			select( 'core/editor' )?.getCurrentPostType(),
+			getEventPostType( select ),
 		[ props?.context?.postType ],
 	);
 	const venuePostType = getVenuePostType( currentPostType );
@@ -383,7 +384,8 @@ function CreateVenueForm( { search, ...props } ) {
 		isSavingRef.current = true;
 		setIsCreating( true );
 		try {
-			if ( isPostTypeSupporting( 'gatherpress-venue' ) ) {
+			// The post being edited, or in one date's editor its event, takes the venue as a term.
+			if ( isPostTypeSupporting( 'gatherpress-venue', getEventPostType() ) ) {
 				// This should only run for the VenueTermsCombobox.
 				await updateVenueTermOnEventPost();
 			} else {

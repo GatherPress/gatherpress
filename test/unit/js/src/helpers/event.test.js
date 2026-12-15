@@ -1779,6 +1779,8 @@ describe( 'getEventMeta', () => {
 			if ( 'core/editor' === store ) {
 				return {
 					getCurrentPostType: jest.fn( () => 'gatherpress_date' ),
+					getCurrentPostId: jest.fn( () => 99 ),
+					getCurrentPostAttribute: jest.fn( () => ( { id: 7, post_type: 'gatherpress_event' } ) ),
 					getEditedPostAttribute: jest.fn( ( attr ) =>
 						'meta' === attr
 							? { gatherpress_guest_limit: 3, gatherpress_enable_rsvp: 0 }
@@ -1835,6 +1837,7 @@ describe( 'getEventMeta', () => {
 			if ( 'core/editor' === store ) {
 				return {
 					getCurrentPostType: jest.fn( () => 'gatherpress_event' ),
+					getCurrentPostId: jest.fn( () => 123 ),
 					getEditedPostAttribute: jest.fn( ( attr ) => {
 						if ( 'meta' === attr ) {
 							return {
@@ -1858,6 +1861,36 @@ describe( 'getEventMeta', () => {
 		expect( result ).toEqual( {
 			guestLimit: 10,
 			enableRsvp: true,
+			enableAnonymousRsvp: false,
+		} );
+	} );
+
+	it( "should get another event's saved settings for a block showing it, such as a Query Loop row", () => {
+		mockSelect.mockImplementation( ( store ) => {
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: jest.fn( () => 'gatherpress_event' ),
+					getCurrentPostId: jest.fn( () => 123 ),
+					getEditedPostAttribute: jest.fn( () => ( { gatherpress_guest_limit: 10 } ) ),
+				};
+			}
+			if ( 'core' === store ) {
+				return mockCoreWithEventTypes( {
+					gatherpress_event: [
+						{
+							id: 456,
+							status: 'publish',
+							meta: { gatherpress_guest_limit: 2, gatherpress_enable_rsvp: 0 },
+						},
+					],
+				} );
+			}
+			return {};
+		} );
+
+		expect( getEventMeta( mockSelect, 456, {} ) ).toEqual( {
+			guestLimit: 2,
+			enableRsvp: false,
 			enableAnonymousRsvp: false,
 		} );
 	} );

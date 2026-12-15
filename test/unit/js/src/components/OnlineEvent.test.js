@@ -64,9 +64,15 @@ jest.mock( '@src/helpers/editor', () => ( {
 	usePostTypeLabel: jest.fn(),
 } ) );
 
-// The event post type is the editor's own, as for an event; one date's editor maps to its event's.
+// As the helper does: the editor's own post type for an event, and its event's in one date's editor.
 jest.mock( '@src/helpers/event', () => ( {
-	getEventPostType: ( selectFn ) => selectFn( 'core/editor' )?.getCurrentPostType(),
+	getEventPostType: ( selectFn ) => {
+		const editor = selectFn( 'core/editor' );
+
+		return 'gatherpress_date' === editor?.getCurrentPostType()
+			? editor.getCurrentPostAttribute( 'gatherpress_series' )?.post_type ?? null
+			: editor?.getCurrentPostType();
+	},
 } ) );
 
 jest.mock( '@src/helpers/venue', () => ( {
@@ -138,6 +144,37 @@ describe( 'OnlineEvent component', () => {
 			'placeholder',
 			'Add link to online Happening',
 		);
+	} );
+
+	it( "reads and sets a date's own online state in its event's venue taxonomy", () => {
+		let series = null;
+
+		getVenuePostType.mockImplementation( ( postType ) => `${ postType }_venue` );
+		getVenueTaxonomy.mockImplementation( ( venuePostType ) => `_${ venuePostType }` );
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getCurrentPostType: () => 'gatherpress_date',
+				getCurrentPostAttribute: () => series,
+				getEditedPostAttribute: ( key ) => {
+					if ( 'meta' === key ) {
+						return { gatherpress_online_event_link: '' };
+					}
+
+					return '_production_venue' === key ? [ 42 ] : undefined;
+				},
+			} ) ),
+		);
+
+		const { rerender } = render( <OnlineEvent /> );
+
+		expect( screen.getByLabelText( TOGGLE_LABEL ) ).not.toBeChecked();
+
+		// The date's event loads.
+		series = { id: 7, post_type: 'production' };
+		rerender( <OnlineEvent /> );
+
+		expect( getVenuePostType ).toHaveBeenLastCalledWith( 'production' );
+		expect( screen.getByLabelText( TOGGLE_LABEL ) ).toBeChecked();
 	} );
 
 	describe( 'reading the online-event term', () => {

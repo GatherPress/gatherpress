@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Rsvp\Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -633,6 +634,7 @@ final class Date_Editor {
 	 * Hooked to `rest_after_insert_gatherpress_date`. The editor starts a date
 	 * from the event's values and saves them back, so one the organizer left
 	 * as it was is removed, and the date keeps following the event for it.
+	 * Its waiting list then fills any spots a larger capacity freed.
 	 *
 	 * @since TBD
 	 *
@@ -661,6 +663,11 @@ final class Date_Editor {
 			if ( $own && self::term_ids( $series->ID, $taxonomy ) === $own ) {
 				wp_set_object_terms( $post->ID, array(), $taxonomy );
 			}
+		}
+
+		// A larger capacity for the date frees spots its waiting list can fill.
+		if ( post_type_supports( $series->post_type, Rsvp::SUPPORT ) ) {
+			( new Rsvp( $series->ID, strtoupper( $post->post_name ) ) )->check_waiting_list();
 		}
 	}
 

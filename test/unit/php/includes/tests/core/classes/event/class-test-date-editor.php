@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Rsvp\Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -517,11 +518,10 @@ class Test_Date_Editor extends Base {
 		$all_day = $this->series( 0, true );
 		$day_id  = $this->override( $all_day, '20990105' );
 
-		$this->assertSame(
-			'2099-01-05',
-			Date_Editor::get_instance()->describe( array( 'id' => $day_id ) )['date'],
-			'An all-day date shows without a time.'
-		);
+		$day = Date_Editor::get_instance()->describe( array( 'id' => $day_id ) );
+
+		$this->assertSame( '2099-01-05', $day['date'], 'An all-day date shows without a time.' );
+		$this->assertTrue( $day['occurrence']['is_all_day'] );
 
 		wp_update_post(
 			array(
@@ -864,9 +864,22 @@ class Test_Date_Editor extends Base {
 
 		update_post_meta( $override_id, 'gatherpress_capacity', '25' );
 		update_post_meta( $override_id, 'gatherpress_guest_limit', '3' );
+		update_post_meta( $override_id, 'gatherpress_enable_anonymous_rsvp', '' );
+		add_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.org/a' );
+		add_post_meta( $override_id, 'gatherpress_online_event_link', '' );
 		wp_set_object_terms( $override_id, array( $hall['term_id'] ), Venue::TAXONOMY );
 
 		$instance->keep_meta_and_term_changes( get_post( $override_id ) );
+
+		$this->assertFalse(
+			metadata_exists( 'post', $override_id, 'gatherpress_enable_anonymous_rsvp' ),
+			'A false boolean like the event\'s isn\'t kept.'
+		);
+		$this->assertCount(
+			2,
+			get_post_meta( $override_id, 'gatherpress_online_event_link', false ),
+			'More than one stored value is left alone.'
+		);
 
 		$this->assertFalse(
 			metadata_exists( 'post', $override_id, 'gatherpress_capacity' ),
@@ -897,6 +910,58 @@ class Test_Date_Editor extends Base {
 			get_post_meta( $orphan, 'gatherpress_capacity', true ),
 			'An override without an event is left alone.'
 		);
+	}
+
+	/**
+	 * A post's term IDs are none when the lookup fails.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::term_ids
+	 *
+	 * @return void
+	 */
+	public function test_term_ids_without_a_taxonomy(): void {
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Date_Editor::get_instance(),
+				'term_ids',
+				array( $this->series(), 'gp_no_such_taxonomy' )
+			)
+		);
+	}
+
+	/**
+	 * Saving a date with a larger capacity moves its waiting list up.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_meta_and_term_changes
+	 *
+	 * @return void
+	 */
+	public function test_keep_changes_fills_the_waiting_list(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		$before = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		update_post_meta( $override_id, 'gatherpress_capacity', 2 );
+		Date_Editor::get_instance()->keep_meta_and_term_changes( get_post( $override_id ) );
+
+		$after = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		$this->assertSame( 1, $before['attending']['count'] );
+		$this->assertSame( 1, $before['waiting_list']['count'] );
+		$this->assertSame( 2, $after['attending']['count'], 'The waiting attendee moved up.' );
+		$this->assertSame( 0, $after['waiting_list']['count'] );
 	}
 
 	/**

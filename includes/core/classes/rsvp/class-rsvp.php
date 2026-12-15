@@ -11,6 +11,9 @@
 
 namespace GatherPress\Core\Rsvp;
 
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -165,6 +168,15 @@ final class Rsvp {
 	protected readonly ?string $recurrence_id;
 
 	/**
+	 * The date's occurrence, looked up on first use. False until then.
+	 *
+	 * @since TBD
+	 *
+	 * @var Occurrence|null|false
+	 */
+	private Occurrence|null|false $occurrence = false;
+
+	/**
 	 * Request based cache for whether the attending limit is reached.
 	 *
 	 * @var boolean
@@ -192,7 +204,7 @@ final class Rsvp {
 		$this->post          = get_post( $post_id );
 		$this->storage       = new Storage( $post_id, $this->recurrence_id );
 		$this->lock          = new Lock( $post_id );
-		$this->capacity      = (int) get_post_meta( $post_id, 'gatherpress_capacity', true );
+		$this->capacity      = (int) $this->date_meta( 'gatherpress_capacity' );
 		$this->providers     = Provider_Registry::get_instance()->get_all();
 	}
 
@@ -972,8 +984,7 @@ final class Rsvp {
 	 * @return Intent
 	 */
 	private function constrain_rsvp_intent( Intent $intent, ?State $current_response ): Intent {
-		$post_id     = $this->post->ID ?? 0;
-		$guest_limit = intval( get_post_meta( $post_id, 'gatherpress_guest_limit', true ) );
+		$guest_limit = intval( $this->date_meta( 'gatherpress_guest_limit' ) );
 
 		$guests    = $intent->data->guests;
 		$anonymous = $intent->data->anonymous;
@@ -984,7 +995,7 @@ final class Rsvp {
 		}
 
 		// Check if anonymous RSVP is enabled for this event.
-		$enable_anonymous_rsvp = get_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', true );
+		$enable_anonymous_rsvp = $this->date_meta( 'gatherpress_enable_anonymous_rsvp' );
 		if ( ! $enable_anonymous_rsvp ) {
 			$anonymous = false;
 		}
@@ -1069,5 +1080,33 @@ final class Rsvp {
 		}
 
 		return null;
+	}
+
+	/**
+	 * A meta value of the event as its date has it, such as one date's own capacity.
+	 *
+	 * A date's own values are read through the event's current date, which a
+	 * request for these RSVPs may not have set, such as an RSVP's approval.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $meta_key The meta key.
+	 *
+	 * @return mixed The value for these RSVPs' date, or the event's.
+	 */
+	private function date_meta( string $meta_key ): mixed {
+		$post_id = $this->post->ID ?? 0;
+
+		if ( false === $this->occurrence ) {
+			$this->occurrence = null === $this->recurrence_id
+				? null
+				: ( new Event( $post_id ) )->occurrences()->find( $this->recurrence_id );
+		}
+
+		return Current_Occurrence::get_instance()->with(
+			$post_id,
+			$this->occurrence,
+			static fn(): mixed => get_post_meta( $post_id, $meta_key, true )
+		);
 	}
 }

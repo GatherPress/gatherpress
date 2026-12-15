@@ -9,6 +9,8 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Identity;
@@ -33,6 +35,70 @@ use WP_Error;
  * @coversDefaultClass \GatherPress\Core\Rsvp\Rsvp
  */
 class Test_Rsvp extends Base {
+
+	/**
+	 * RSVPs to one date of a repeating event use that date's own capacity and guest limit,
+	 * even where the request hasn't set the date, such as an RSVP's approval.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::date_meta
+	 * @covers ::constrain_rsvp_intent
+	 *
+	 * @return void
+	 */
+	public function test_reads_the_dates_own_settings(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta( $post_id, 'gatherpress_capacity', 50 );
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 4 );
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $override_id, 'gatherpress_capacity', 2 );
+		update_post_meta( $override_id, 'gatherpress_guest_limit', 1 );
+		Current_Occurrence::get_instance()->clear( $post_id );
+
+		$own   = new Rsvp( $post_id, '20990112T190000' );
+		$other = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertSame( 2, Utility::get_hidden_property( $own, 'capacity' ), "The date's own capacity." );
+		$this->assertSame(
+			50,
+			Utility::get_hidden_property( $other, 'capacity' ),
+			"A date without one has the event's."
+		);
+		$this->assertSame(
+			'1',
+			Utility::invoke_hidden_method( $own, 'date_meta', array( 'gatherpress_guest_limit' ) ),
+			"The date's own guest limit."
+		);
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No date is left set.' );
+	}
 
 	/**
 	 * Asserts that the prior fully-qualified class name `GatherPress\Core\Rsvp` continues

@@ -58,6 +58,7 @@ jest.mock( '@src/helpers/venue', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/event', () => ( {
+	getEventPostType: jest.fn( () => 'gatherpress_event' ),
 	isPostTypeSupporting: jest.fn( () => false ),
 } ) );
 

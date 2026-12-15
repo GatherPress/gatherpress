@@ -158,8 +158,11 @@ const Edit = ( { attributes, context } ) => {
 			// Check if eventId matches the current post being edited.
 			const editorPostId = select( 'core/editor' )?.getCurrentPostId();
 			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
-			// One date's editor edits its event's online state for that date.
-			const isCurrentPost = eventId && ( editorPostId === eventId || getDateSeries( select )?.id === eventId );
+			// One date's editor edits its event's online state for that date, outside a Query Loop's rows.
+			const isCurrentPost =
+				eventId &&
+				( editorPostId === eventId ||
+					( ! isDescendentOfQueryLoop && getDateSeries( select )?.id === eventId ) );
 			const isEditorEvent = isPostTypeSupporting(
 				'gatherpress-online-event',
 				editorPostType,
@@ -191,7 +194,7 @@ const Edit = ( { attributes, context } ) => {
 				( id ) => String( id ) === String( onlineTermId ),
 			);
 		},
-		[ eventId, onlineEventTermId, venueTaxonomy ],
+		[ eventId, isDescendentOfQueryLoop, onlineEventTermId, venueTaxonomy ],
 	);
 
 	// Reactive supports check — keeps the block from staying dimmed when the

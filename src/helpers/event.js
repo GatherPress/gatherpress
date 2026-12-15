@@ -50,7 +50,7 @@ export const DATE_POST_TYPE = 'gatherpress_date';
 export function getDateSeries( selectFn = select ) {
 	const editor = selectFn( 'core/editor' );
 
-	if ( DATE_POST_TYPE !== editor?.getCurrentPostType() ) {
+	if ( DATE_POST_TYPE !== editor?.getCurrentPostType?.() ) {
 		return null;
 	}
 
@@ -650,7 +650,8 @@ export function isOpenRsvpEnabled( enableOpenRsvp ) {
  * 3. No postId - checks if current post is an event (uses live editor data)
  *
  * @since 0.27.0
- * @since TBD In one date's editor, reads that date's RSVP settings.
+ * @since TBD In one date's editor, reads that date's RSVP settings, and a block showing another
+ *             event than the one edited reads that event's saved settings.
  *
  * @param {Object}      selectFunc WordPress data select function.
  * @param {number|null} postId     Post ID from context or null.
@@ -666,7 +667,11 @@ export function getEventMeta( selectFunc, postId, attributes ) {
 	// Check if there's an explicit postId override in attributes.
 	// If attributes.postId exists, it's an override - use entity record.
 	// If postId only comes from context, use editor for live edits.
-	const hasExplicitOverride = !! attributes?.postId;
+	const editor = selectFunc( 'core/editor' );
+	// A block showing another event than the one edited, such as a Query Loop row, reads its saved settings.
+	const hasExplicitOverride =
+		!! attributes?.postId ||
+		( !! postId && postId !== editor?.getCurrentPostId?.() && postId !== getDateSeries( selectFunc )?.id );
 
 	if ( hasExplicitOverride && postId ) {
 		// Explicit override - resolve the post across every event-supporting
@@ -679,12 +684,12 @@ export function getEventMeta( selectFunc, postId, attributes ) {
 	} else {
 		// No override - check if current post is an event and use editor for live edits.
 		// One date's editor holds that date's RSVP settings, starting from its event's.
-		const currentPostType = selectFunc( 'core/editor' )?.getCurrentPostType();
+		const currentPostType = editor?.getCurrentPostType();
 		const isCurrentPostEvent =
 			DATE_POST_TYPE === currentPostType || isEventSupportingType( selectFunc, currentPostType );
 
 		if ( isCurrentPostEvent ) {
-			const meta = selectFunc( 'core/editor' ).getEditedPostAttribute( 'meta' );
+			const meta = editor.getEditedPostAttribute( 'meta' );
 			maxLimit = meta?.gatherpress_guest_limit;
 			// Stored as integer (0/1); undefined means not yet set, default to enabled.
 			enableRsvp = 0 !== meta?.gatherpress_enable_rsvp;
