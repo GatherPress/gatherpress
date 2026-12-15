@@ -14,7 +14,7 @@ import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxon
 import CreateVenueForm from './VenueForm';
 import { VenueComboboxProvider } from './VenueComboboxProvider';
 import PopularVenues from './PopularVenues';
-import { getEventPostType, isPostTypeSupporting } from '../helpers/event';
+import { getEventPostType, usePostTypeSupports } from '../helpers/event';
 import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor';
 
 /**
@@ -61,8 +61,8 @@ export default function VenueNavigator( props = null ) {
 	const [ search, setSearch ] = useState( '' );
 
 	// Check if we're in a venue-supporting context to show popular venues.
-	// When used in panel context, props may be null, so check current editor post type.
-	const isEventContext = isPostTypeSupporting( 'gatherpress-venue', props?.context?.postType );
+	// When used in panel context, props may be null, so check the editor's event post type.
+	const isEventContext = usePostTypeSupports( 'gatherpress-venue', currentPostType );
 
 	// Get current venue and update function for event context.
 	const cId = getCurrentContextualPostId( props?.context?.postId );
