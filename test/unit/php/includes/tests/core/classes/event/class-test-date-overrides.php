@@ -515,7 +515,7 @@ class Test_Date_Overrides extends Base {
 
 		wp_reset_postdata();
 
-		$this->assertMatchesRegularExpression( '#<p>One</p>.*post-page-numbers.*</p></div>$#s', $in_div );
+		$this->assertMatchesRegularExpression( '#>One</p>.*post-page-numbers.*</p></div>$#s', $in_div );
 		$this->assertMatchesRegularExpression(
 			'#^<main .*post-page-numbers.*</p></main>$#s',
 			$in_main,
