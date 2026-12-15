@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PasswordHash;
 use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_Post;
@@ -396,6 +397,15 @@ class Test_Event_Query extends Base {
 		);
 		$venue_locked = $override();
 
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new PasswordHash( 8, true ) )->HashPassword( 'venue-secret' );
+
+		try {
+			$venue_unlocked = $override();
+		} finally {
+			unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
+		}
+
 		wp_update_post(
 			array(
 				'ID'            => $hall,
@@ -419,6 +429,11 @@ class Test_Event_Query extends Base {
 			"The date's own venue's password hides it."
 		);
 		$this->assertSame( array( $topic['term_id'] ), $venue_locked['terms'][ Topic::TAXONOMY ], 'Other terms stay.' );
+		$this->assertSame(
+			$public['terms'][ Venue::TAXONOMY ],
+			$venue_unlocked['terms'][ Venue::TAXONOMY ],
+			"The venue's password unlocks it."
+		);
 		$this->assertArrayNotHasKey( 'excerpt', $event_locked, "The event's password hides the excerpt." );
 		$this->assertSame( 'Room 4.', $unlocked['excerpt'], 'The password unlocks it.' );
 	}
