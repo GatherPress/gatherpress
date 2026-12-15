@@ -23,7 +23,7 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import TEMPLATE from './template';
 import { hasValidBlockContext, isInFSETemplate, usePostTypeLabel } from '../../helpers/editor';
-import { isPostTypeSupporting, usePostTypeSupports, DISABLED_FIELD_OPACITY } from '../../helpers/event';
+import { getDateSeries, getEventPostType, isPostTypeSupporting, usePostTypeSupports, DISABLED_FIELD_OPACITY } from '../../helpers/event';
 import { getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../helpers/venue';
 
 /**
@@ -34,6 +34,7 @@ import { getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../h
  * Dims when the event doesn't have the online-event term.
  *
  * @since 0.27.0
+ * @since TBD In one date's editor, uses its event's post type and the date's online state.
  *
  * @param {Object} props            Block props.
  * @param {Object} props.attributes Block attributes.
@@ -53,7 +54,8 @@ const Edit = ( { attributes, context } ) => {
 	// Get the current post info and venue taxonomy.
 	const { currentPostId, currentPostType, venueTaxonomy, onlineEventTermId } = useSelect(
 		( select ) => {
-			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
+			// In one date's editor, its repeating event's post type.
+			const editorPostType = getEventPostType( select );
 			const venuePostType = getVenuePostType( editorPostType );
 			return {
 				currentPostId: select( 'core/editor' )?.getCurrentPostId(),
@@ -76,7 +78,7 @@ const Edit = ( { attributes, context } ) => {
 		__( 'Event', 'gatherpress' ),
 	);
 
-	const isEditingEvent = isPostTypeSupporting( 'gatherpress-online-event', currentPostType );
+	const isEditingEvent = usePostTypeSupports( 'gatherpress-online-event', currentPostType );
 	const showControls =
 		! isDescendentOfQueryLoop && ! isInFSETemplate() && isEditingEvent;
 
@@ -156,7 +158,8 @@ const Edit = ( { attributes, context } ) => {
 			// Check if eventId matches the current post being edited.
 			const editorPostId = select( 'core/editor' )?.getCurrentPostId();
 			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
-			const isCurrentPost = eventId && editorPostId === eventId;
+			// One date's editor edits its event's online state for that date.
+			const isCurrentPost = eventId && ( editorPostId === eventId || getDateSeries( select )?.id === eventId );
 			const isEditorEvent = isPostTypeSupporting(
 				'gatherpress-online-event',
 				editorPostType,

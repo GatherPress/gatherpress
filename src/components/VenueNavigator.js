@@ -18,6 +18,9 @@ import { getEventPostType, usePostTypeSupports } from '../helpers/event';
 import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor';
 
 /**
+ * Chooses or creates the venue of the event being edited.
+ *
+ * @since TBD In one date's editor, uses its event's post type, and saves the date's venue.
  *
  * @param {Object} props Properties of the 'gatherpress/venue'-block.
  *

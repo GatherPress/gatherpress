@@ -33,6 +33,7 @@ import { RsvpPluginDocumentSettings } from './slot';
  * controls that have no underlying meta storage.
  *
  * @since 0.34.0
+ * @since TBD Shows in one date's editor, for its event's post type.
  *
  * @return {JSX.Element | null} The JSX element for the RsvpSettings panel if
  * the current post type supports RSVP; otherwise, returns null.

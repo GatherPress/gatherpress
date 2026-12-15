@@ -650,6 +650,7 @@ export function isOpenRsvpEnabled( enableOpenRsvp ) {
  * 3. No postId - checks if current post is an event (uses live editor data)
  *
  * @since 0.27.0
+ * @since TBD In one date's editor, reads that date's RSVP settings.
  *
  * @param {Object}      selectFunc WordPress data select function.
  * @param {number|null} postId     Post ID from context or null.
@@ -677,8 +678,10 @@ export function getEventMeta( selectFunc, postId, attributes ) {
 		enableAnonymous = Boolean( post?.meta?.gatherpress_enable_anonymous_rsvp );
 	} else {
 		// No override - check if current post is an event and use editor for live edits.
+		// One date's editor holds that date's RSVP settings, starting from its event's.
 		const currentPostType = selectFunc( 'core/editor' )?.getCurrentPostType();
-		const isCurrentPostEvent = isEventSupportingType( selectFunc, currentPostType );
+		const isCurrentPostEvent =
+			DATE_POST_TYPE === currentPostType || isEventSupportingType( selectFunc, currentPostType );
 
 		if ( isCurrentPostEvent ) {
 			const meta = selectFunc( 'core/editor' ).getEditedPostAttribute( 'meta' );

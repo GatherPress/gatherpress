@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
@@ -512,8 +513,9 @@ final class Date_Editor {
 	 *
 	 * Hooked to `rest_prepare_gatherpress_date`. In the edit context, a
 	 * title, content, excerpt or featured image the override doesn't set is
-	 * the event's. A published override, stored as `inherit`, reads as
-	 * `publish`, so the editor offers to update it or switch it to a draft.
+	 * the event's, and so are the RSVP and online-link meta and the terms of
+	 * a taxonomy it has none in. A published override, stored as `inherit`,
+	 * reads as `publish`, so the editor offers to update it or switch it to a draft.
 	 *
 	 * @since TBD
 	 *
@@ -768,9 +770,14 @@ final class Date_Editor {
 	 * @param WP_Post $series   The event.
 	 * @param string  $meta_key The meta key.
 	 *
-	 * @return mixed The event's value, or the key's default when the event doesn't set it.
+	 * @return mixed The event's value, or what it means when the event doesn't set it.
 	 */
 	protected static function series_meta( WP_Post $series, string $meta_key ): mixed {
+		// Unset, RSVP follows the RSVP mode, as Rsvp::is_enabled() reads it, not the key's registered default.
+		if ( 'gatherpress_enable_rsvp' === $meta_key && ! metadata_exists( 'post', $series->ID, $meta_key ) ) {
+			return 'per_event_disabled' === Settings::get_instance()->get( 'rsvp_mode' ) ? 0 : 1;
+		}
+
 		$value = get_post_meta( $series->ID, $meta_key, true );
 		$type  = Meta::get_instance()->get_event_only_meta()[ $meta_key ]['type'] ?? 'string';
 

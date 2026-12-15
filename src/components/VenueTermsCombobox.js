@@ -25,6 +25,7 @@ import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueOptio
  * attached to that event, and fetches available venue options for selection.
  *
  * @since 0.34.0
+ * @since TBD Without a block's context, uses the editor's event post type.
  *
  * @param {Object}   props           Properties of the 'gatherpress/venue'-block.
  * @param {string}   props.search    Current search string for venue filtering.

@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -896,6 +897,49 @@ class Test_Date_Editor extends Base {
 			get_post_meta( $orphan, 'gatherpress_capacity', true ),
 			'An override without an event is left alone.'
 		);
+	}
+
+	/**
+	 * An event that doesn't set RSVP has it as the RSVP mode says, so a date can turn it on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::series_meta
+	 * @covers ::keep_meta_and_term_changes
+	 *
+	 * @return void
+	 */
+	public function test_series_meta_follows_the_rsvp_mode(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$settings    = Settings::get_instance();
+		$mode        = $settings->get( 'rsvp_mode' );
+		$read        = static fn(): mixed => Utility::invoke_hidden_method(
+			Date_Editor::get_instance(),
+			'series_meta',
+			array( get_post( $series ), 'gatherpress_enable_rsvp' )
+		);
+
+		delete_post_meta( $series, 'gatherpress_enable_rsvp' );
+
+		$settings->set( 'rsvp_mode', 'per_event_disabled' );
+		$disabled = $read();
+		update_post_meta( $override_id, 'gatherpress_enable_rsvp', '1' );
+		Date_Editor::get_instance()->keep_meta_and_term_changes( get_post( $override_id ) );
+		$kept = get_post_meta( $override_id, 'gatherpress_enable_rsvp', true );
+
+		$settings->set( 'rsvp_mode', 'per_event_enabled' );
+		$enabled = $read();
+
+		update_post_meta( $series, 'gatherpress_enable_rsvp', '0' );
+		$set = $read();
+
+		$settings->set( 'rsvp_mode', $mode );
+
+		$this->assertSame( 0, $disabled, 'Off by default in per_event_disabled mode.' );
+		$this->assertSame( '1', $kept, 'Turning RSVP on for the date is kept.' );
+		$this->assertSame( 1, $enabled, 'On by default in per_event_enabled mode.' );
+		$this->assertSame( 0, $set, "The event's own value." );
 	}
 
 	/**

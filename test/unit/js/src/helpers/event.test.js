@@ -1774,6 +1774,31 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
+	it( "should get the date's live RSVP settings in one date's editor", () => {
+		mockSelect.mockImplementation( ( store ) => {
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: jest.fn( () => 'gatherpress_date' ),
+					getEditedPostAttribute: jest.fn( ( attr ) =>
+						'meta' === attr
+							? { gatherpress_guest_limit: 3, gatherpress_enable_rsvp: 0 }
+							: null,
+					),
+				};
+			}
+			if ( 'core' === store ) {
+				return { getPostType: mockGetPostType };
+			}
+			return {};
+		} );
+
+		expect( getEventMeta( mockSelect, 7, {} ) ).toEqual( {
+			guestLimit: 3,
+			enableRsvp: false,
+			enableAnonymousRsvp: false,
+		} );
+	} );
+
 	it( 'should get live editor data when current post is an event (no override)', () => {
 		mockSelect.mockImplementation( ( store ) => {
 			if ( 'core/editor' === store ) {

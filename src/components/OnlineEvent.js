@@ -26,6 +26,7 @@ import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy } from '../hel
  * meta and manages the online-event taxonomy term.
  *
  * @since 0.27.0
+ * @since TBD In one date's editor, uses its event's post type.
  *
  * @return {JSX.Element} The rendered React component.
  */
