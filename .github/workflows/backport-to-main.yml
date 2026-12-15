@@ -1,0 +1,175 @@
+name: Backport to main
+
+# Opens a draft PR to main for each develop PR labeled "Backport to main".
+#
+# Release tags run main's copy of the workflows, so a workflow fix or an
+# action update that lands on develop does nothing for deploys until it
+# reaches main. Instead of cherry-picking by hand, label the develop PR.
+# When it merges, this cherry-picks its squash commit onto a branch off main
+# (`git cherry-pick -x`) and opens a draft PR to main. Merge that PR with a
+# merge commit, like every other change to main.
+#
+# Dependabot's github-actions updates carry the label (see
+# .github/dependabot.yml), so action pins on main stay current between
+# releases.
+#
+# If the cherry-pick conflicts, nothing is pushed and the develop PR gets a
+# comment with the commands to backport it by hand. To backport a PR that was
+# labeled after it merged, run this workflow from the Actions tab with its
+# number.
+#
+# Runs on the push a merge makes to develop, like credits-sync.yml, because
+# GitHub blocks `pull_request_target` on public repositories by default.
+#
+# Needs a BACKPORT_TOKEN secret: a fine-grained personal access token for this
+# repository with Contents, Pull requests and Workflows set to read and write.
+# The built-in GITHUB_TOKEN can't push commits that change .github/workflows,
+# and PRs it opens don't start CI.
+#
+# Security: this never checks out or runs code from a PR head. The commit it
+# cherry-picks is already on develop, and PR titles and labels only reach the
+# shell through environment variables.
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the merged develop PR to backport
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: backport-to-main-${{ github.sha }}-${{ inputs.pr }}
+  cancel-in-progress: false
+
+env:
+  LABEL: Backport to main
+
+jobs:
+  backport:
+    name: Backport to main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the merged PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          INPUT_PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+
+          if [[ -n "${INPUT_PR}" ]]; then
+            pr_json=$(gh api "repos/${REPO}/pulls/${INPUT_PR}")
+          else
+            pr_json=$(gh api "repos/${REPO}/commits/${COMMIT_SHA}/pulls" \
+              --jq '[.[] | select(.merged_at != null and .base.ref == "develop")][0] // empty')
+            if [[ -z "${pr_json}" ]]; then
+              echo "::notice::No merged pull request found for ${COMMIT_SHA}."
+              exit 0
+            fi
+            if ! jq -e --arg l "${LABEL}" 'any(.labels[]; .name == $l)' <<< "${pr_json}" > /dev/null; then
+              echo "::notice::PR #$(jq -r .number <<< "${pr_json}") isn't labeled \"${LABEL}\"."
+              exit 0
+            fi
+          fi
+
+          if [[ $(jq -r '.merged_at // empty' <<< "${pr_json}") == "" || $(jq -r .base.ref <<< "${pr_json}") != "develop" ]]; then
+            echo "::error::PR #${INPUT_PR} isn't merged into develop."
+            exit 1
+          fi
+
+          {
+            echo "number=$(jq -r .number <<< "${pr_json}")"
+            echo "sha=$(jq -r .merge_commit_sha <<< "${pr_json}")"
+            echo "labels=$(jq -r --arg l "${LABEL}" '[.labels[].name | select(. != $l)] | join(",")' <<< "${pr_json}")"
+            echo "title<<GP_EOF"
+            jq -r .title <<< "${pr_json}"
+            echo "GP_EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Check for the token
+        if: steps.pr.outputs.number
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_TOKEN: ${{ secrets.BACKPORT_TOKEN != '' }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [[ "${HAS_TOKEN}" != "true" ]]; then
+            gh pr comment "${PR_NUMBER}" -R "${REPO}" --body "Couldn't backport this to \`main\`: the \`BACKPORT_TOKEN\` secret isn't set. See the notes at the top of \`.github/workflows/backport-to-main.yml\`. ([run](${RUN_URL}))"
+            echo "::error::BACKPORT_TOKEN isn't set."
+            exit 1
+          fi
+
+      - name: Check out main
+        if: steps.pr.outputs.number
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          token: ${{ secrets.BACKPORT_TOKEN }}
+
+      - name: Cherry-pick and open the PR
+        if: steps.pr.outputs.number
+        env:
+          GH_TOKEN: ${{ secrets.BACKPORT_TOKEN }}
+          COMMENT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PR_TITLE: ${{ steps.pr.outputs.title }}
+          PR_LABELS: ${{ steps.pr.outputs.labels }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          branch="backport/${PR_NUMBER}-to-main"
+          comment() {
+            GH_TOKEN="${COMMENT_TOKEN}" gh pr comment "${PR_NUMBER}" -R "${REPO}" --body "$1"
+          }
+
+          if git ls-remote --exit-code --heads origin "${branch}" > /dev/null; then
+            echo "::notice::${branch} already exists; leaving it alone."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags --depth=2 origin "${SHA}"
+          git switch -c "${branch}"
+
+          if ! git cherry-pick -x "${SHA}"; then
+            conflicts=$(git diff --name-only --diff-filter=U | sed 's/.*/- `&`/')
+            git cherry-pick --abort
+            comment "$(printf '%s\n\n%s\n\n%s\n\n```sh\n%s\n```' \
+              "Couldn't cherry-pick this onto \`main\` cleanly. Conflicts in:" \
+              "${conflicts}" \
+              "Backport it by hand, then open a PR to \`main\` and merge it with a merge commit:" \
+              "git fetch origin main ${SHA}
+          git switch -c ${branch} origin/main
+          git cherry-pick -x ${SHA}")"
+            echo "::warning::Cherry-pick conflicted; commented on #${PR_NUMBER}."
+            exit 0
+          fi
+
+          git push origin "${branch}"
+
+          body=$(printf '%s\n\n%s' \
+            "Backports #${PR_NUMBER} to \`main\` with \`git cherry-pick -x ${SHA}\`." \
+            "Merge with a merge commit, not a squash.")
+          label_args=()
+          if [[ -n "${PR_LABELS}" ]]; then
+            label_args=(--label "${PR_LABELS}")
+          fi
+          url=$(gh pr create -R "${REPO}" --draft --base main --head "${branch}" \
+            --title "${PR_TITLE} (backport to main)" --body "${body}" "${label_args[@]}")
+          comment "Opened ${url} to backport this to \`main\`."
