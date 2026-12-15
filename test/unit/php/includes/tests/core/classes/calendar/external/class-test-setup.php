@@ -1519,17 +1519,33 @@ class Test_Setup extends Base {
 			);
 		};
 
-		$this->assertSame(
-			array( get_post_comments_feed_link( $hall, Setup::ICAL_SLUG ) ),
-			$urls( '20990112T190000' )
-		);
-		$this->assertSame(
-			array( get_post_comments_feed_link( $park, Setup::ICAL_SLUG ) ),
-			$urls( '20990105T190000' ),
-			'A date without its own venue has the event\'s.'
-		);
+		try {
+			$this->assertSame(
+				array( get_post_comments_feed_link( $hall, Setup::ICAL_SLUG ) ),
+				$urls( '20990112T190000' )
+			);
+			$this->assertSame(
+				array( get_post_comments_feed_link( $park, Setup::ICAL_SLUG ) ),
+				$urls( '20990105T190000' ),
+				'A date without its own venue has the event\'s.'
+			);
 
-		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+			wp_update_post(
+				array(
+					'ID'            => $hall,
+					'post_password' => 'secret',
+				)
+			);
+			wp_set_current_user( 0 );
+
+			$this->assertSame(
+				array(),
+				$urls( '20990112T190000' ),
+				"A date's own password-protected venue isn't linked, nor the event's in its place."
+			);
+		} finally {
+			Current_Occurrence::get_instance()->clear( $event_id );
+		}
 	}
 
 	/**
