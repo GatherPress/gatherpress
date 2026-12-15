@@ -1,0 +1,191 @@
+/**
+ * External dependencies
+ */
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
+
+/**
+ * WordPress dependencies
+ */
+import apiFetch from '@wordpress/api-fetch';
+import { useSelect } from '@wordpress/data';
+
+/**
+ * Internal dependencies
+ */
+import { DateOverridePanel } from '@src/panels/date-override';
+
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
+jest.mock( '@wordpress/plugins', () => ( { registerPlugin: jest.fn() } ) );
+jest.mock( '@wordpress/editor', () => ( {
+	PluginDocumentSettingPanel: ( { title, children } ) => <section aria-label={ title }>{ children }</section>,
+} ) );
+jest.mock( '@wordpress/components', () => ( {
+	Button: ( { children, href, onClick, disabled } ) =>
+		href ? (
+			<a href={ href }>{ children }</a>
+		) : (
+			<button type="button" onClick={ onClick } disabled={ disabled }>
+				{ children }
+			</button>
+		),
+	ExternalLink: ( { children, href } ) => <a href={ href }>{ children }</a>,
+	Notice: ( { children, status } ) => <div role="note" data-status={ status }>{ children }</div>,
+	__experimentalConfirmDialog: ( { isOpen, onConfirm, onCancel, confirmButtonText, children } ) =>
+		isOpen ? (
+			<div role="dialog">
+				{ children }
+				<button type="button" onClick={ onConfirm }>
+					{ confirmButtonText }
+				</button>
+				<button type="button" onClick={ onCancel }>
+					Cancel
+				</button>
+			</div>
+		) : null,
+	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
+} ) );
+
+/**
+ * The date's event, as the editor holds it. Its page is a hash of the test page, which jsdom can go to.
+ *
+ * @since TBD
+ * @type {Object}
+ */
+const SERIES = {
+	id: 10,
+	title: 'Weekly Huddle',
+	date: 'January 5, 2099 7:00 pm',
+	url: 'http://localhost/#this-date',
+	edit_link: 'https://example.org/wp-admin/post.php?post=10&action=edit',
+};
+
+/**
+ * Have the editor hold a post.
+ *
+ * @since TBD
+ *
+ * @param {Object} post          The post.
+ * @param {string} post.postType Its post type.
+ * @param {Object} post.series   Its event, as `gatherpress_series`.
+ * @param {string} post.status   Its status.
+ *
+ * @return {void}
+ */
+const editing = ( { postType = 'gatherpress_date', series = SERIES, status = 'publish' } = {} ) => {
+	const select = () => ( {
+		getCurrentPostType: () => postType,
+		getCurrentPostId: () => 55,
+		getCurrentPostAttribute: ( name ) => ( 'status' === name ? status : series ),
+	} );
+
+	useSelect.mockImplementation( ( callback ) => callback( select ) );
+};
+
+/**
+ * The reset button.
+ *
+ * @since TBD
+ *
+ * @return {HTMLElement} The button.
+ */
+const resetButton = () => screen.getByRole( 'button', { name: "Use the event's details" } );
+
+/**
+ * Ask to reset the date, and confirm.
+ *
+ * @since TBD
+ *
+ * @return {Promise<void>} Once the request has settled.
+ */
+const confirmReset = async () => {
+	fireEvent.click( resetButton() );
+	await act( async () => {
+		fireEvent.click( screen.getByRole( 'button', { name: 'Reset' } ) );
+	} );
+};
+
+describe( 'DateOverridePanel', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+		editing();
+	} );
+
+	it( 'shows nothing outside a date, or for a date without its event', () => {
+		editing( { postType: 'gatherpress_event' } );
+
+		expect( render( <DateOverridePanel /> ).container ).toBeEmptyDOMElement();
+
+		editing( { series: null } );
+
+		expect( render( <DateOverridePanel /> ).container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'names the date and its event, and links to both', () => {
+		render( <DateOverridePanel /> );
+
+		expect( screen.getByRole( 'region', { name: 'This date' } ) ).toHaveTextContent(
+			'Editing January 5, 2099 7:00 pm of Weekly Huddle.',
+		);
+		expect( screen.getByRole( 'link', { name: 'View this date' } ) ).toHaveAttribute( 'href', SERIES.url );
+		expect( screen.getByRole( 'link', { name: 'Edit all dates of this event' } ) ).toHaveAttribute(
+			'href',
+			SERIES.edit_link,
+		);
+		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'says a draft shows the event until it is published', () => {
+		editing( { status: 'draft' } );
+		render( <DateOverridePanel /> );
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( "This date shows the event's details until you publish" );
+	} );
+
+	it( 'resets nothing when the confirmation is cancelled', () => {
+		render( <DateOverridePanel /> );
+
+		fireEvent.click( resetButton() );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Cancel' } ) );
+
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( "deletes the date's own details and goes to the date's page", async () => {
+		apiFetch.mockResolvedValue( {} );
+		render( <DateOverridePanel /> );
+
+		await confirmReset();
+
+		expect( apiFetch ).toHaveBeenCalledWith( { path: '/wp/v2/gatherpress_date/55?force=true', method: 'DELETE' } );
+		expect( window.location.href ).toBe( SERIES.url );
+	} );
+
+	it( 'shows why a reset failed, and offers it again', async () => {
+		apiFetch.mockRejectedValueOnce( { message: 'Sorry, you are not allowed to delete this post.' } );
+		render( <DateOverridePanel /> );
+
+		await confirmReset();
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'Sorry, you are not allowed to delete this post.' );
+		expect( resetButton() ).toBeEnabled();
+
+		apiFetch.mockRejectedValueOnce( new Error() );
+		await confirmReset();
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'The date could not be reset.' );
+		expect( resetButton() ).toBeEnabled();
+	} );
+
+	it( 'disables the reset while it runs', async () => {
+		apiFetch.mockReturnValue( new Promise( () => {} ) );
+		render( <DateOverridePanel /> );
+
+		await confirmReset();
+
+		expect( resetButton() ).toBeDisabled();
+	} );
+} );
