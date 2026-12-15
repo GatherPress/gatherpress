@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use WP_Block;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -114,6 +115,14 @@ final class Date_Overrides {
 	const SERIES_META_PREFIXES = array( '_edit_', '_wp_' );
 
 	/**
+	 * Whether a date's title is being run through the title filters, so `title()` leaves it alone.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	protected bool $titling = false;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -138,9 +147,12 @@ final class Date_Overrides {
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
 		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
-		add_filter( 'the_title', array( $this, 'title' ), 10, 2 );
-		add_filter( 'single_post_title', array( $this, 'single_title' ), 10, 2 );
+		// Last, since it runs the date's title through every title filter itself.
+		add_filter( 'the_title', array( $this, 'title' ), PHP_INT_MAX, 2 );
+		// Before wptexturize() and strip_tags() at 10, so they format the date's title too.
+		add_filter( 'single_post_title', array( $this, 'single_title' ), 9, 2 );
 		add_filter( 'content_pagination', array( $this, 'content' ), 10, 2 );
+		add_filter( 'render_block_core/post-content', array( $this, 'page_links' ), 10, 3 );
 		// Before wp_trim_excerpt() at 10 makes one from the content, so a date's own excerpt is used as written.
 		add_filter( 'get_the_excerpt', array( $this, 'excerpt' ), 9, 2 );
 		add_filter( 'get_the_terms', array( $this, 'terms' ), 10, 3 );
@@ -503,7 +515,9 @@ final class Date_Overrides {
 	/**
 	 * A date's own title.
 	 *
-	 * Hooked to `the_title`.
+	 * Hooked to `the_title`. The date's title goes through `get_the_title()`,
+	 * so it gets the event's Protected or Private label and the same title
+	 * filters as the event's title.
 	 *
 	 * @since TBD
 	 *
@@ -513,9 +527,22 @@ final class Date_Overrides {
 	 * @return string The override's title when it sets one, or the title.
 	 */
 	public function title( string $title, mixed $post_id = 0 ): string {
-		$override = is_numeric( $post_id ) && $post_id ? $this->current( (int) $post_id ) : null;
+		$override = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->current( (int) $post_id ) : null;
+		$post     = $override ? get_post( (int) $post_id ) : null;
 
-		return $override && '' !== $override->post_title ? $override->post_title : $title;
+		if ( ! $override || '' === $override->post_title || ! $post instanceof WP_Post ) {
+			return $title;
+		}
+
+		$post             = clone $post;
+		$post->post_title = $override->post_title;
+		$this->titling    = true;
+
+		try {
+			return get_the_title( $post );
+		} finally {
+			$this->titling = false;
+		}
 	}
 
 	/**
@@ -555,6 +582,41 @@ final class Date_Overrides {
 		$override = $this->current( $post );
 
 		return $override && '' !== $override->post_content ? self::paginate( $override->post_content ) : $pages;
+	}
+
+	/**
+	 * Links to a date's own pages, when only the date's content has page breaks.
+	 *
+	 * Hooked to `render_block_core/post-content`. The block adds page links
+	 * when the post's content has a Page Break block, and it checks the
+	 * event's content, not the date's.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $block_content The rendered block.
+	 * @param array<string, mixed> $block         The parsed block.
+	 * @param WP_Block             $instance      The block, whose context has the post it shows.
+	 *
+	 * @return string The rendered block, with the date's page links when the block didn't add them.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $block comes before $instance in the filter's signature.
+	 */
+	public function page_links( string $block_content, array $block, WP_Block $instance ): string {
+		$post     = get_post( isset( $instance->context['postId'] ) ? (int) $instance->context['postId'] : null );
+		$override = $post ? $this->current( $post ) : null;
+		$end      = strrpos( $block_content, '</div>' );
+
+		if (
+			! $override
+			|| false === $end
+			|| ! has_block( 'core/nextpage', $override->post_content )
+			|| has_block( 'core/nextpage', $post )
+		) {
+			return $block_content;
+		}
+
+		// Inside the block's wrapper, where the block puts its own page links.
+		return substr_replace( $block_content, wp_link_pages( array( 'echo' => 0 ) ), $end, 0 );
 	}
 
 	/**
