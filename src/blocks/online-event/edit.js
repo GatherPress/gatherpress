@@ -23,7 +23,7 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import TEMPLATE from './template';
 import { hasValidBlockContext, isInFSETemplate, usePostTypeLabel } from '../../helpers/editor';
-import { getDateSeries, getEventPostType, isPostTypeSupporting, usePostTypeSupports, DISABLED_FIELD_OPACITY } from '../../helpers/event';
+import { getEventPostType, isEditedEvent, isPostTypeSupporting, usePostTypeSupports, DISABLED_FIELD_OPACITY } from '../../helpers/event';
 import { getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../helpers/venue';
 
 /**
@@ -156,13 +156,8 @@ const Edit = ( { attributes, context } ) => {
 			}
 
 			// Check if eventId matches the current post being edited.
-			const editorPostId = select( 'core/editor' )?.getCurrentPostId();
 			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
-			// One date's editor edits its event's online state for that date, outside a Query Loop's rows.
-			const isCurrentPost =
-				eventId &&
-				( editorPostId === eventId ||
-					( ! isDescendentOfQueryLoop && getDateSeries( select )?.id === eventId ) );
+			const isCurrentPost = isEditedEvent( eventId, isDescendentOfQueryLoop, select );
 			const isEditorEvent = isPostTypeSupporting(
 				'gatherpress-online-event',
 				editorPostType,

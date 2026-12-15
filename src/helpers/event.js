@@ -58,6 +58,31 @@ export function getDateSeries( selectFn = select ) {
 }
 
 /**
+ * Whether a block shows the event being edited, so it reads the editor's live values.
+ *
+ * In one date's editor, that's the date's repeating event, except in a Query
+ * Loop's rows, which show that event's saved values.
+ *
+ * @since TBD
+ *
+ * @param {number|null} eventId     The event the block shows.
+ * @param {boolean}     inQueryLoop Whether the block is in a Query Loop's row.
+ * @param {Function}    selectFn    The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {boolean} True when the block's event is the one being edited.
+ */
+export function isEditedEvent( eventId, inQueryLoop, selectFn = select ) {
+	if ( ! eventId ) {
+		return false;
+	}
+
+	return (
+		selectFn( 'core/editor' )?.getCurrentPostId?.() === eventId ||
+		( ! inQueryLoop && getDateSeries( selectFn )?.id === eventId )
+	);
+}
+
+/**
  * The post type of the event being edited, which for one date is its repeating event's.
  *
  * @since TBD

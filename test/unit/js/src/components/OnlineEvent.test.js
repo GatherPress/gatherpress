@@ -175,6 +175,10 @@ describe( 'OnlineEvent component', () => {
 
 		expect( getVenuePostType ).toHaveBeenLastCalledWith( 'production' );
 		expect( screen.getByLabelText( TOGGLE_LABEL ) ).toBeChecked();
+
+		fireEvent.click( screen.getByLabelText( TOGGLE_LABEL ) );
+
+		expect( mockEditPost ).toHaveBeenCalledWith( { _production_venue: [] } );
 	} );
 
 	describe( 'reading the online-event term', () => {

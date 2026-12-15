@@ -49,6 +49,7 @@ import {
 	DATE_POST_TYPE,
 	getDateSeries,
 	getEventPostType,
+	isEditedEvent,
 	useIsPostTypeLoaded,
 	isEventPostType,
 	isRsvpPostType,
@@ -2647,5 +2648,36 @@ describe( 'isRsvpEnabledForEvent', () => {
 	it( 'returns false for disabled mode regardless of enableRsvp', () => {
 		expect( isRsvpEnabledForEvent( 'disabled', true ) ).toBe( false );
 		expect( isRsvpEnabledForEvent( 'disabled', false ) ).toBe( false );
+	} );
+} );
+
+describe( 'isEditedEvent', () => {
+	/**
+	 * A `select` for an editor on a post, with a date's event when it's a date.
+	 *
+	 * @param {number}      postId   The edited post's ID.
+	 * @param {string}      postType The edited post's type.
+	 * @param {Object|null} series   The date's event.
+	 *
+	 * @return {Function} The `select`.
+	 */
+	const editorOn = ( postId, postType, series = null ) => () => ( {
+		getCurrentPostId: () => postId,
+		getCurrentPostType: () => postType,
+		getCurrentPostAttribute: () => series,
+	} );
+
+	it( 'is the post being edited, in or out of a Query Loop', () => {
+		expect( isEditedEvent( 5, false, editorOn( 5, 'gatherpress_event' ) ) ).toBe( true );
+		expect( isEditedEvent( 5, true, editorOn( 5, 'gatherpress_event' ) ) ).toBe( true );
+		expect( isEditedEvent( 6, false, editorOn( 5, 'gatherpress_event' ) ) ).toBe( false );
+		expect( isEditedEvent( null, false, editorOn( 5, 'gatherpress_event' ) ) ).toBe( false );
+	} );
+
+	it( "is a date's event for a block in the date's content, but not for a Query Loop row", () => {
+		const select = editorOn( 99, 'gatherpress_date', { id: 7, post_type: 'gatherpress_event' } );
+
+		expect( isEditedEvent( 7, false, select ) ).toBe( true );
+		expect( isEditedEvent( 7, true, select ) ).toBe( false );
 	} );
 } );
