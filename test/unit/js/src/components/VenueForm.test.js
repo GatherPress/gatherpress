@@ -74,11 +74,14 @@ jest.mock( '@src/components/AddressAutocompleteField', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 import CreateVenueForm from '@src/components/VenueForm';
+import { getEventPostType, isPostTypeSupporting } from '@src/helpers/event';
 
 beforeEach( () => {
 	jest.clearAllMocks();
+	getEventPostType.mockReset().mockReturnValue( 'gatherpress_event' );
+	isPostTypeSupporting.mockReset().mockReturnValue( false );
 
 	useSelect.mockImplementation( ( selector ) =>
 		selector( ( store ) => {
@@ -153,4 +156,54 @@ test( 'Save button re-enables after the create request settles', async () => {
 	} );
 
 	expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+} );
+
+test( "From a date's Venue settings, a new venue is assigned to the date as a term", async () => {
+	const editPost = jest.fn();
+
+	useDispatch.mockReturnValue( { editPost } );
+	// A date's editor: its event's post type takes venues as terms.
+	isPostTypeSupporting.mockImplementation(
+		( support, postType ) => 'gatherpress-venue' === support && 'gatherpress_event' === postType,
+	);
+	apiFetch
+		.mockResolvedValueOnce( { id: 9, slug: 'hall' } )
+		.mockResolvedValueOnce( [ { id: 31 } ] );
+
+	const { container } = render( <CreateVenueForm search="Hall" /> );
+
+	await act( async () => {
+		fireEvent.click( container.querySelector( 'button.is-primary' ) );
+	} );
+
+	expect( getEventPostType ).toHaveBeenCalled();
+	expect( isPostTypeSupporting ).toHaveBeenCalledWith( 'gatherpress-venue', 'gatherpress_event' );
+	expect( apiFetch ).toHaveBeenLastCalledWith( { path: '/wp/v2/_gatherpress_venue?slug=_hall' } );
+	expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31 ] } );
+} );
+
+test( "In a page's Query Loop, a new venue goes to the Venue block's attributes", async () => {
+	const editPost = jest.fn();
+	const setAttributes = jest.fn();
+
+	useDispatch.mockReturnValue( { editPost } );
+	getEventPostType.mockReturnValue( 'page' );
+	isPostTypeSupporting.mockImplementation( ( support, postType ) => 'gatherpress_event' === postType );
+	apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } );
+
+	const { container } = render(
+		<CreateVenueForm
+			search="Hall"
+			context={ { postType: 'gatherpress_event' } }
+			attributes={ {} }
+			setAttributes={ setAttributes }
+		/>,
+	);
+
+	await act( async () => {
+		fireEvent.click( container.querySelector( 'button.is-primary' ) );
+	} );
+
+	expect( setAttributes ).toHaveBeenCalledWith( { selectedPostId: 9, selectedPostType: 'gatherpress_venue' } );
+	expect( editPost ).not.toHaveBeenCalled();
 } );
