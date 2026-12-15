@@ -93,10 +93,14 @@ final class Date_Editor {
 	/**
 	 * Most pages of dates a date search reads, each of up to `Occurrences::MAX_OCCURRENCES`.
 	 *
+	 * Enough for a rule at its most, every day at `Rule::MAX_TIMES` times, to
+	 * reach the end of the ten years a search covers. Only an event with
+	 * several such rules can have more dates than that.
+	 *
 	 * @since TBD
 	 * @var int
 	 */
-	const SEARCH_PAGES = 10;
+	const SEARCH_PAGES = 90;
 
 	/**
 	 * What each override shows in this request's preview, by post ID: the previewer's version, or null.
