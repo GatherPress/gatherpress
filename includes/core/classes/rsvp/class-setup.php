@@ -829,16 +829,24 @@ final class Setup {
 	 * @return void
 	 */
 	private function show_confirm_page( WP_Post $post ): void {
-		$message = sprintf(
-			'<p>%1$s</p><form method="post"><input type="hidden" name="%2$s" value="1" />'
-				. '<p><button type="submit" class="button button-large">%3$s</button></p></form>',
+		$title     = wp_strip_all_tags( get_the_title( $post ) );
+		$permalink = get_permalink( $post );
+		$heading   = sprintf( '<h1>%s</h1>', esc_html__( 'Confirm your RSVP', 'gatherpress' ) );
+		$link      = $permalink
+			? sprintf( '<p><a href="%1$s">%2$s</a></p>', esc_url( $permalink ), esc_html( $title ) )
+			: '';
+		$message   = sprintf(
+			'%1$s<p>%2$s</p>%3$s<form method="post"><input type="hidden" name="%4$s" value="1" />'
+				. '<p><button type="submit" class="button button-large">%5$s</button></p></form>',
+			$heading,
 			esc_html(
 				sprintf(
 					/* translators: %s: Event title. */
 					__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
-					wp_strip_all_tags( get_the_title( $post ) )
+					$title
 				)
 			),
+			$link,
 			esc_attr( self::CONFIRM_FIELD ),
 			esc_html__( 'Confirm RSVP', 'gatherpress' )
 		);
