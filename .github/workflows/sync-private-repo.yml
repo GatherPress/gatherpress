@@ -48,8 +48,8 @@ jobs:
 
           # No force push: if develop or main in the private repository has
           # commits this repository lacks, the push fails instead of discarding
-          # them. Pushes with a deploy key start workflows, so the release
-          # workflows stay disabled there.
+          # them. Pushes with a deploy key start workflows, so every other
+          # workflow stays disabled there.
           git push "$TARGET" refs/heads/develop refs/heads/main
           git push "$TARGET" --tags
 
@@ -59,23 +59,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # Checks and tests only. Release, deploy, SonarCloud, Playground
-          # previews and bots stay off, so nothing there publishes anything.
+          # Only this sync. Release, deploy and bot workflows would publish
+          # from the private repository. Checks and tests stay off too:
+          # private repositories share the Free plan's monthly Actions
+          # minutes, and running the full suite there can use them up, which
+          # stops this sync as well. A fix is checked by CI once it reaches
+          # this repository, before the release.
           allowed=(
             .github/workflows/sync-private-repo.yml
-            .github/workflows/check-since.yml
-            .github/workflows/coding-standards.yml
-            .github/workflows/dependency-review.yml
-            .github/workflows/general-linting.yml
-            .github/workflows/jest-tests.yml
-            .github/workflows/phpmd-tests.yml
-            .github/workflows/phpstan-tests.yml
-            .github/workflows/phpunit-tests.yml
-            .github/workflows/pr-coverage-comment.yml
-            .github/workflows/pr-coverage.yml
-            .github/workflows/tests.yml
-            .github/workflows/typos.yml
-            .github/workflows/wordpress-org-plugin-guidelines.yml
           )
           gh api "repos/$GH_REPO/actions/workflows" --paginate \
             --jq '.workflows[] | select(.state == "active") | [.id, .path] | @tsv' |
