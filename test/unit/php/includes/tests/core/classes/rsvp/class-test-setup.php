@@ -831,6 +831,13 @@ class Test_Setup extends Base {
 			$page = $e->getMessage();
 		}
 
+		$this->assertSame( 1, substr_count( $page, '<h1>' ) );
+		$this->assertStringContainsString( '<h1>Confirm your RSVP</h1>', $page );
+		$this->assertLessThan( strpos( $page, '<form' ), strpos( $page, '<h1>' ) );
+		$this->assertStringContainsString(
+			sprintf( '<a href="%s">Gala &amp; Dinner</a>', esc_url( get_permalink( $post ) ) ),
+			$page
+		);
 		$this->assertStringContainsString( 'confirm your RSVP for Gala &amp; Dinner.', $page );
 		$this->assertStringNotContainsString( '<b>', $page, 'The event title is plain text.' );
 		$this->assertStringNotContainsString( 'action=', $page, 'The form posts back to the link it was opened from.' );
