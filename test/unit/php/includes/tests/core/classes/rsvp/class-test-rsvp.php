@@ -400,7 +400,7 @@ class Test_Rsvp extends Base {
 
 		$rsvp = new Rsvp( $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$user_1_id = $this->factory->user->create();
 		$user_2_id = $this->factory->user->create();
@@ -512,7 +512,7 @@ class Test_Rsvp extends Base {
 		$user_2_id = $this->factory->user->create();
 		$user_3_id = $this->factory->user->create();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		// Fill the one spot.
 		$rsvp->save( $user_1_id, 'attending' );
@@ -522,7 +522,7 @@ class Test_Rsvp extends Base {
 		$rsvp->save( $user_3_id, 'attending' );
 
 		// Now remove the limit.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertEquals(
 			2,
@@ -547,7 +547,7 @@ class Test_Rsvp extends Base {
 		$rsvp     = new Rsvp( $event_id );
 		$user_id  = $this->factory->user->create();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 10 );
+		$this->set_capacity( $rsvp, 10 );
 
 		// Saving runs the promotion sweep itself, which is where the overrun
 		// used to raise a TypeError rather than returning.
@@ -582,7 +582,7 @@ class Test_Rsvp extends Base {
 		$rsvp     = new Rsvp( $event_id );
 		$user_ids = array();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		// Five people queue up behind a single seat.
 		for ( $i = 0; $i < 5; $i++ ) {
@@ -594,7 +594,7 @@ class Test_Rsvp extends Base {
 		}
 
 		// Widen the event to three seats, one of which the first promotion took.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 3 );
+		$this->set_capacity( $rsvp, 3 );
 
 		$this->assertEquals(
 			2,
@@ -629,7 +629,7 @@ class Test_Rsvp extends Base {
 		$user_1_id = $this->factory->user->create();
 		$user_2_id = $this->factory->user->create();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$rsvp->save( $user_1_id, 'waiting_list' );
 		$rsvp->save( $user_2_id, 'waiting_list' );
@@ -671,7 +671,7 @@ class Test_Rsvp extends Base {
 		$rsvp     = new Rsvp( $event_id );
 		$email    = 'open-rsvp-attendee@example.com';
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		// Fill the single spot with a logged-in user, then add an email-keyed
 		// Open RSVP attendee who lands on the waiting list.
@@ -685,7 +685,7 @@ class Test_Rsvp extends Base {
 		);
 
 		// Open the event up and run the promotion sweep.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertSame(
 			1,
@@ -710,7 +710,7 @@ class Test_Rsvp extends Base {
 	public function test_attending_limit_reached(): void {
 		$rsvp = new Rsvp( $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$user_id = $this->factory->user->create();
 
@@ -746,14 +746,14 @@ class Test_Rsvp extends Base {
 			'Failed to assert that limit has been reached.'
 		);
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertFalse(
 			$rsvp->attending_limit_reached( $current_response, 1 ),
 			'Failed to assert that limit has not been reached.'
 		);
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$this->assertFalse(
 			$rsvp->attending_limit_reached( $current_response ),
@@ -2027,7 +2027,7 @@ class Test_Rsvp extends Base {
 			'Failed to assert the first RSVP on the waiting list is promoted.'
 		);
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertSame(
 			1,
@@ -2264,5 +2264,22 @@ class Test_Rsvp extends Base {
 		wp_set_object_terms( $comment_id, $status->value, Status::TAXONOMY );
 
 		return $comment_id;
+	}
+
+	/**
+	 * Set an RSVP's capacity, where it is read both when built and under the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp $rsvp     The RSVP.
+	 * @param int  $capacity The capacity.
+	 *
+	 * @return void
+	 */
+	private function set_capacity( Rsvp $rsvp, int $capacity ): void {
+		$post = Utility::get_hidden_property( $rsvp, 'post' );
+
+		Utility::set_and_get_hidden_property( $rsvp, 'capacity', $capacity );
+		update_post_meta( $post->ID, 'gatherpress_capacity', $capacity );
 	}
 }
