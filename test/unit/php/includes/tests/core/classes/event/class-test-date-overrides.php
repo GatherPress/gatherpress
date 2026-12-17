@@ -1104,7 +1104,7 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
-	 * Once an undone schedule write cleans its series, the overrides it renamed read as the database has them.
+	 * A schedule change that fails after renaming an override leaves it at its old date.
 	 *
 	 * @since TBD
 	 *
@@ -1114,26 +1114,41 @@ class Test_Date_Overrides extends Base {
 	 * @return void
 	 */
 	public function test_an_undone_carry_drops_the_renamed_overrides(): void {
-		global $wpdb;
-
 		$instance = Date_Overrides::get_instance();
 		$series   = $this->series();
-		$carried  = $this->override( $series, self::FIRST );
+		$carried  = $this->override( $series, self::SECOND );
+		$moved    = '20990112T200000';
+		$fail     = static fn(): bool => false;
 
-		$this->assertTrue( $instance->carry( true, $series, array( self::FIRST => self::THIRD ) ) );
-		$this->assertSame( $carried, $instance->find( $series, self::THIRD )->ID );
+		// A listener after the overrides' that can't follow, so the write is rolled back.
+		add_filter( 'gatherpress_event_dates_carried', $fail, 20 );
+		$refused = ( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		remove_filter( 'gatherpress_event_dates_carried', $fail, 20 );
 
-		// As the schedule's rollback leaves the database.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-		$wpdb->update( $wpdb->posts, array( 'post_name' => strtolower( self::FIRST ) ), array( 'ID' => $carried ) );
-		clean_post_cache( $series );
-
+		$this->assertInstanceOf( WP_Error::class, $refused );
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+		$this->assertSame(
+			strtolower( self::SECOND ),
+			get_post_field( 'post_name', $carried ),
+			'Failed to assert the override has its old slug.'
+		);
 		$this->assertSame(
 			$carried,
-			$instance->find( $series, self::FIRST )?->ID,
+			$instance->find( $series, self::SECOND )?->ID,
 			'Failed to assert the date has it again.'
 		);
-		$this->assertSame( strtolower( self::FIRST ), get_post_field( 'post_name', $carried ) );
+		$this->assertNull( $instance->find( $series, $moved ), 'Failed to assert the new date has none.' );
 	}
 
 	/**
