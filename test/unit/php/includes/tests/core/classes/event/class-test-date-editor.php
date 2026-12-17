@@ -772,6 +772,7 @@ class Test_Date_Editor extends Base {
 	 * @covers ::dates
 	 * @covers ::upcoming_matches
 	 * @covers ::searched_day
+	 * @covers ::ascii_dashes
 	 *
 	 * @return void
 	 */
@@ -1028,6 +1029,7 @@ class Test_Date_Editor extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::normalize
+	 * @covers ::ascii_dashes
 	 *
 	 * @return void
 	 */
@@ -1198,6 +1200,7 @@ class Test_Date_Editor extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::shown
+	 * @covers ::previewing
 	 *
 	 * @return void
 	 */
