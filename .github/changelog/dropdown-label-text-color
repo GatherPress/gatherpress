@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Dropdown block shows the Label Text Color set in the editor instead of always showing a black label.

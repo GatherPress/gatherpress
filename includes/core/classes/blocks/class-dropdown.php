@@ -260,7 +260,7 @@ final class Dropdown {
 		$tag                       = new WP_HTML_Tag_Processor( $block_content );
 		$attributes                = $block['attrs'] ?? array();
 		$open_on                   = $attributes['openOn'] ?? 'click';
-		$label_color               = $attributes['labelColor'] ?? self::DEFAULT_COLOR_BLACK;
+		$label_color               = $attributes['labelTextColor'] ?? self::DEFAULT_COLOR_BLACK;
 		$dropdown_id               = $attributes['dropdownId'] ?? '';
 		$dropdown_border_thickness = $attributes['dropdownBorderThickness'] ?? 1;
 		$dropdown_border_color     = $attributes['dropdownBorderColor'] ?? self::DEFAULT_COLOR_BLACK;
