@@ -1480,6 +1480,45 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * While another request holds the lock, a date's setting isn't written or reset unlocked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::lock_meta_write
+	 * @covers ::keep_meta_changes
+	 *
+	 * @return void
+	 */
+	public function test_busy_lock_writes_and_resets_nothing(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST' );
+		$deny        = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', '' );
+		$request->set_param( 'meta', array( 'gatherpress_online_event_link' => '' ) );
+
+		add_filter( 'query', $deny );
+		$written = update_post_meta( $override_id, 'gatherpress_guest_limit', 4 );
+		Date_Editor::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+		remove_filter( 'query', $deny );
+
+		$this->assertFalse( $written, 'Failed to assert a busy write fails.' );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'gatherpress_guest_limit' ) );
+		$this->assertTrue(
+			metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ),
+			"Failed to assert a busy reset keeps the date's value."
+		);
+		$this->assertSame(
+			array( 'gatherpress_online_event_link' => '' ),
+			$request['meta'],
+			'Failed to assert the value is left to save as sent.'
+		);
+	}
+
+	/**
 	 * A date's freed spots are filled only while it is to come, and tried again later when the lock is busy.
 	 *
 	 * @since TBD

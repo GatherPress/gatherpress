@@ -682,7 +682,8 @@ final class Date_Editor {
 	 * date's stored value is deleted. The date then follows the event for it.
 	 * The delete runs under the event's RSVP lock, which the date's setting
 	 * writes take too, so a value another save stores meanwhile is kept, an
-	 * empty one included.
+	 * empty one included. While the lock is busy, the value is left in the
+	 * request, so it is saved, or fails to save, as any other.
 	 *
 	 * @since TBD
 	 *
@@ -711,17 +712,20 @@ final class Date_Editor {
 				continue;
 			}
 
-			unset( $meta[ $meta_key ] );
-
-			$reset = static function () use ( $post_id, $meta_key ): void {
+			$reset = static function () use ( $post_id, $meta_key ): bool {
 				wp_cache_delete( $post_id, 'post_meta' );
 
 				foreach ( get_post_meta( $post_id, $meta_key, false ) as $own ) {
 					delete_post_meta( $post_id, $meta_key, $own );
 				}
+
+				return true;
 			};
 
-			( new Lock( $series->ID ) )->run( $reset, $reset );
+			// While the lock is busy, the value is saved as sent, which takes the lock too.
+			if ( ( new Lock( $series->ID ) )->run( $reset, static fn(): bool => false ) ) {
+				unset( $meta[ $meta_key ] );
+			}
 		}
 
 		$request->set_param( 'meta', $meta );
@@ -770,7 +774,8 @@ final class Date_Editor {
 	 * saved meanwhile can't change the free spots while they are filled, and
 	 * `keep_meta_changes()` deletes a date's value under it, so the delete
 	 * can't remove a value written meanwhile. When another request holds the
-	 * lock past its timeout, the value is written anyway, as it was before.
+	 * lock past its timeout, the write fails, as an RSVP does, and the REST
+	 * API reports the error, so the organizer can save again.
 	 *
 	 * @since TBD
 	 *
@@ -804,7 +809,7 @@ final class Date_Editor {
 			}
 		};
 
-		return ( new Lock( $series->ID ) )->run( $write, $write );
+		return ( new Lock( $series->ID ) )->run( $write, static fn(): bool => false );
 	}
 
 	/**
