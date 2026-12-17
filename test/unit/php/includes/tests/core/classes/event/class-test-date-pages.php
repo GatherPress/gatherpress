@@ -178,7 +178,7 @@ class Test_Date_Pages extends Base {
 				array(
 					'type'     => 'action',
 					'name'     => 'template_redirect',
-					'priority' => 10,
+					'priority' => 9,
 					'callback' => array( $instance, 'resolve' ),
 				),
 				array(
