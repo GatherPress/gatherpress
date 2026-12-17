@@ -12,6 +12,7 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Date_Rest_Fields;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Status;
@@ -1046,14 +1047,15 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_fields
-	 * @covers ::rest_content
-	 * @covers ::rest_excerpt
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields_hides_what_the_event_hides(): void {
 		$instance    = Date_Overrides::get_instance();
+		$rest        = Date_Rest_Fields::get_instance();
 		$series      = $this->series();
 		$override_id = $this->override(
 			$series,
@@ -1082,7 +1084,7 @@ class Test_Date_Overrides extends Base {
 		wp_set_object_terms( $override_id, array( $hall['term_id'] ), Venue::TAXONOMY );
 		wp_set_object_terms( $override_id, array( $tag['term_id'] ), 'gp_not_in_rest' );
 
-		$open = $instance->rest_fields( $row() );
+		$open = $rest->rest_fields( $row() );
 
 		wp_update_post(
 			array(
@@ -1092,10 +1094,10 @@ class Test_Date_Overrides extends Base {
 		);
 		wp_set_current_user( 0 );
 
-		$locked  = $instance->rest_fields( $row() );
+		$locked  = $rest->rest_fields( $row() );
 		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
 		$request->set_param( 'password', 'secret' );
-		$unlocked = $instance->rest_fields( $row(), $request );
+		$unlocked = $rest->rest_fields( $row(), $request );
 
 		unregister_taxonomy( 'gp_not_in_rest' );
 
@@ -1121,7 +1123,7 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::own_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::own_rest_fields
 	 *
 	 * @return void
 	 */
@@ -1133,7 +1135,7 @@ class Test_Date_Overrides extends Base {
 
 			$this->assertSame(
 				array(),
-				Date_Overrides::get_instance()->own_rest_fields( $post, new WP_REST_Request( 'GET', '/' ) )
+				Date_Rest_Fields::get_instance()->own_rest_fields( $post, new WP_REST_Request( 'GET', '/' ) )
 			);
 		} finally {
 			unregister_post_type( 'gp_hidden_event' );
@@ -1145,15 +1147,16 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_fields
-	 * @covers ::rest_content
-	 * @covers ::rest_excerpt
-	 * @covers ::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields(): void {
 		$instance    = Date_Overrides::get_instance();
+		$rest        = Date_Rest_Fields::get_instance();
 		$series      = $this->series();
 		$override_id = $this->override(
 			$series,
@@ -1192,11 +1195,11 @@ class Test_Date_Overrides extends Base {
 		update_post_meta( $override_id, 'geo_address', 'Somewhere' );
 		update_post_meta( $override_id, 'gp_not_in_rest', 'private' );
 
-		$this->assertSame( array(), $instance->rest_fields( get_post( $series ) ), 'No date.' );
-		$this->assertSame( array(), $instance->rest_fields( $row( self::FIRST ) ), 'A date without an override.' );
-		$this->assertSame( array(), $instance->rest_fields( $row( self::THIRD ) ), 'An override that sets nothing.' );
+		$this->assertSame( array(), $rest->rest_fields( get_post( $series ) ), 'No date.' );
+		$this->assertSame( array(), $rest->rest_fields( $row( self::FIRST ) ), 'A date without an override.' );
+		$this->assertSame( array(), $rest->rest_fields( $row( self::THIRD ) ), 'An override that sets nothing.' );
 
-		$fields  = $instance->rest_fields( $row( self::SECOND ) );
+		$fields  = $rest->rest_fields( $row( self::SECOND ) );
 		$content = $fields['content'] ?? '';
 
 		unset( $fields['content'] );
@@ -1223,7 +1226,7 @@ class Test_Date_Overrides extends Base {
 
 		// A date shown without a row, as on its own page, sends the same meta.
 		$this->show( $series, self::SECOND );
-		$this->assertSame( 3, $instance->rest_fields( get_post( $series ) )['meta']['gatherpress_guest_limit'] );
+		$this->assertSame( 3, $rest->rest_fields( get_post( $series ) )['meta']['gatherpress_guest_limit'] );
 		$this->assertSame(
 			self::SECOND,
 			Current_Occurrence::get_instance()->get( $series )['recurrence_id'] ?? '',
@@ -1236,13 +1239,13 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_fields
-	 * @covers ::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields_hides_the_online_event_link(): void {
-		$instance    = Date_Overrides::get_instance();
+		$instance    = Date_Rest_Fields::get_instance();
 		$series      = $this->series();
 		$override_id = $this->override( $series, self::SECOND );
 		$row         = static function () use ( $series ): WP_Post {
@@ -1281,14 +1284,14 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_fields
-	 * @covers ::date_rest_fields
-	 * @covers ::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields_gives_the_link_of_the_date_attended(): void {
-		$instance = Date_Overrides::get_instance();
+		$instance = Date_Rest_Fields::get_instance();
 		$series   = $this->series();
 		$second   = $this->override( $series, self::SECOND );
 		$third    = $this->override( $series, self::THIRD );
@@ -1316,14 +1319,14 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_fields
-	 * @covers ::date_rest_fields
-	 * @covers ::rest_content
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields_renders_content_as_the_rows_date(): void {
-		$instance = Date_Overrides::get_instance();
+		$instance = Date_Rest_Fields::get_instance();
 		$series   = $this->series();
 		$block    = '<!-- wp:gatherpress/event-date {"displayType":"start"} /-->';
 		$global   = $GLOBALS['post'] ?? null;
@@ -1350,12 +1353,12 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_excerpt
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields_makes_an_excerpt_the_block_can_trim(): void {
-		$instance = Date_Overrides::get_instance();
+		$instance = Date_Rest_Fields::get_instance();
 		$series   = $this->series();
 		$words    = static fn( int $count ): string => implode( ' ', array_fill( 0, $count, 'word' ) );
 
@@ -1386,13 +1389,13 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_meta
-	 * @covers ::rest_names
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_names
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields_keeps_a_meta_keys_rest_name(): void {
-		$instance = Date_Overrides::get_instance();
+		$instance = Date_Rest_Fields::get_instance();
 		$series   = $this->series();
 
 		register_post_meta(
@@ -1439,7 +1442,7 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
 	 *
 	 * @return void
 	 */
@@ -1480,7 +1483,7 @@ class Test_Date_Overrides extends Base {
 			}
 
 			return Utility::invoke_hidden_method(
-				Date_Overrides::get_instance(),
+				Date_Rest_Fields::get_instance(),
 				'rest_meta',
 				array( get_post( $series ), get_post( $override_id ), $request )
 			);
@@ -1503,8 +1506,8 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_meta
-	 * @covers ::rest_names
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_names
 	 *
 	 * @return void
 	 */
@@ -1529,7 +1532,7 @@ class Test_Date_Overrides extends Base {
 		$this->show( $series, self::SECOND );
 
 		$link = static fn(): ?string => Utility::invoke_hidden_method(
-			Date_Overrides::get_instance(),
+			Date_Rest_Fields::get_instance(),
 			'rest_meta',
 			array( get_post( $series ), get_post( $override_id ), null )
 		)['joinUrl'] ?? null;
@@ -1550,7 +1553,7 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
 	 *
 	 * @return void
 	 */
@@ -1561,7 +1564,7 @@ class Test_Date_Overrides extends Base {
 		$this->assertSame(
 			array(),
 			Utility::invoke_hidden_method(
-				Date_Overrides::get_instance(),
+				Date_Rest_Fields::get_instance(),
 				'rest_meta',
 				array( get_post( $series ), get_post( $override_id ), null )
 			)
@@ -1573,7 +1576,7 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_names
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_names
 	 *
 	 * @return void
 	 */
@@ -1598,7 +1601,7 @@ class Test_Date_Overrides extends Base {
 		);
 
 		$names = Utility::invoke_hidden_method(
-			Date_Overrides::get_instance(),
+			Date_Rest_Fields::get_instance(),
 			'rest_names',
 			array( Event::POST_TYPE, array( 'meetup_note', 'meetup_room', 'meetup_unregistered' ) )
 		);
@@ -1614,8 +1617,8 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::is_venue_hidden
-	 * @covers ::date_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::is_venue_hidden
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
 	 *
 	 * @return void
 	 */
@@ -1637,7 +1640,7 @@ class Test_Date_Overrides extends Base {
 			return ( new Venue( $venue_id ) )->get_term_slug();
 		};
 		$hidden      = static fn( ?int $id = null ): bool => Utility::invoke_hidden_method(
-			Date_Overrides::get_instance(),
+			Date_Rest_Fields::get_instance(),
 			'is_venue_hidden',
 			array( get_post( $series ), get_post( $id ?? $override_id ), null )
 		);
@@ -1663,7 +1666,7 @@ class Test_Date_Overrides extends Base {
 		$this->assertArrayNotHasKey(
 			Venue::TAXONOMY,
 			Utility::invoke_hidden_method(
-				Date_Overrides::get_instance(),
+				Date_Rest_Fields::get_instance(),
 				'date_rest_fields',
 				array( get_post( $series ), get_post( $override_id ), null )
 			)['terms'] ?? array(),
@@ -1688,14 +1691,14 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_content
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
 	 *
 	 * @return void
 	 */
 	public function test_rest_content(): void {
 		$series  = $this->series();
 		$content = static fn( int $override_id ): string => Utility::invoke_hidden_method(
-			Date_Overrides::get_instance(),
+			Date_Rest_Fields::get_instance(),
 			'rest_content',
 			array( get_post( $override_id ) )
 		);
@@ -1716,14 +1719,14 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_excerpt
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
 	 *
 	 * @return void
 	 */
 	public function test_rest_excerpt(): void {
 		$series  = $this->series();
 		$excerpt = fn( array $fields ): string => Utility::invoke_hidden_method(
-			Date_Overrides::get_instance(),
+			Date_Rest_Fields::get_instance(),
 			'rest_excerpt',
 			array( $this->row( $series, self::SECOND ), get_post( $this->override( $series, self::SECOND, $fields ) ) )
 		);
@@ -1754,7 +1757,7 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::date_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
 	 *
 	 * @return void
 	 */
@@ -1773,7 +1776,7 @@ class Test_Date_Overrides extends Base {
 		$image_id    = $this->factory()->attachment->create();
 		$topic       = wp_insert_term( 'Book club', Topic::TAXONOMY );
 		$fields      = static fn( int $id ): array => Utility::invoke_hidden_method(
-			Date_Overrides::get_instance(),
+			Date_Rest_Fields::get_instance(),
 			'date_rest_fields',
 			array( get_post( $series ), get_post( $id ), null )
 		);
@@ -1816,13 +1819,13 @@ class Test_Date_Overrides extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rest_fields
-	 * @covers ::rest_excerpt
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
 	 *
 	 * @return void
 	 */
 	public function test_rest_fields_makes_an_excerpt_from_the_dates_content(): void {
-		$instance    = Date_Overrides::get_instance();
+		$instance    = Date_Rest_Fields::get_instance();
 		$series      = $this->series();
 		$override_id = $this->override( $series, self::SECOND, array( 'post_content' => 'Nilo brings cake.' ) );
 		$row         = static function () use ( $series ): WP_Post {

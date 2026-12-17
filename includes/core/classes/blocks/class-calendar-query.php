@@ -18,7 +18,7 @@ use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Date_Rest_Fields;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Query;
@@ -220,7 +220,7 @@ final class Calendar_Query {
 				'timezone'      => $occurrence->start->getTimezone()->getName(),
 			);
 
-			$override = Date_Overrides::get_instance()->rest_fields( self::date_row( $post, $occurrence ), $request );
+			$override = Date_Rest_Fields::get_instance()->rest_fields( self::date_row( $post, $occurrence ), $request );
 
 			if ( $override ) {
 				$date['override'] = $override;

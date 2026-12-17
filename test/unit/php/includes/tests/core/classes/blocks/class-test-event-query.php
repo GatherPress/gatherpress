@@ -194,7 +194,7 @@ class Test_Event_Query extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::rest_prepare_occurrence
-	 * @covers \GatherPress\Core\Event\Date_Overrides::own_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::own_rest_fields
 	 *
 	 * @return void
 	 */
@@ -343,7 +343,7 @@ class Test_Event_Query extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::rest_prepare_occurrence
-	 * @covers \GatherPress\Core\Event\Date_Overrides::own_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::own_rest_fields
 	 *
 	 * @return void
 	 */
@@ -432,7 +432,7 @@ class Test_Event_Query extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::rest_prepare_occurrence
-	 * @covers \GatherPress\Core\Event\Date_Overrides::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
 	 *
 	 * @return void
 	 */
