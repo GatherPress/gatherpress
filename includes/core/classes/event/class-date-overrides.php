@@ -259,6 +259,9 @@ final class Date_Overrides {
 	/**
 	 * The override of one date of a series, created if the date doesn't have one yet.
 	 *
+	 * Only for a date the series has, so a date a schedule change removed,
+	 * whose override is kept with its RSVPs, isn't opened again.
+	 *
 	 * Set what the date overrides on the returned post: its title, content and
 	 * excerpt with `wp_update_post()`, its terms with `wp_set_object_terms()`,
 	 * and its meta with `update_post_meta()`.
@@ -272,12 +275,6 @@ final class Date_Overrides {
 	 *                      request saving the date for longer than the lock waits.
 	 */
 	public function save( int $series_id, string $recurrence_id ): int|WP_Error {
-		$existing = $this->find( $series_id, $recurrence_id );
-
-		if ( $existing ) {
-			return $existing->ID;
-		}
-
 		$post_type = (string) get_post_type( $series_id );
 
 		if ( ! post_type_supports( $post_type, Event::SUPPORT )
@@ -294,6 +291,12 @@ final class Date_Overrides {
 				),
 				array( 'status' => 404 )
 			);
+		}
+
+		$existing = $this->find( $series_id, $recurrence_id );
+
+		if ( $existing ) {
+			return $existing->ID;
 		}
 
 		$busy = static fn(): WP_Error => new WP_Error(
