@@ -826,10 +826,10 @@ class Test_Form extends Base {
 		$post_id  = $this->create_event_with_required_field();
 		$result   = $instance->process_rsvp(
 			array(
-				'post_id'                    => $post_id,
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
+				'post_id'                         => $post_id,
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
 			)
 		);
 
@@ -868,12 +868,12 @@ class Test_Form extends Base {
 		$post_id  = $this->create_event_with_required_field();
 		$result   = $instance->process_rsvp(
 			array(
-				'post_id'                    => $post_id,
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
-				'dietary'                    => 'none',
-				'contact'                    => 'not-an-email',
+				'post_id'                         => $post_id,
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'dietary'                         => 'none',
+				'contact'                         => 'not-an-email',
 			)
 		);
 
@@ -899,12 +899,12 @@ class Test_Form extends Base {
 		$post_id  = $this->create_event_with_required_field();
 		$result   = $instance->process_rsvp(
 			array(
-				'post_id'                    => $post_id,
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
-				'dietary'                    => 'Vegan',
-				'contact'                    => 'backup@example.com',
+				'post_id'                         => $post_id,
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'dietary'                         => 'Vegan',
+				'contact'                         => 'backup@example.com',
 			)
 		);
 
@@ -942,9 +942,9 @@ class Test_Form extends Base {
 		$instance->process_fields(
 			$comment_id,
 			array(
-				'gatherpress_form_schema_id' => 'form_0',
-				'dietary'                    => 'Vegan',
-				'contact'                    => 'not-an-email',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'dietary'                         => 'Vegan',
+				'contact'                         => 'not-an-email',
 			)
 		);
 
@@ -992,9 +992,9 @@ class Test_Form extends Base {
 			array(
 				$comment_id,
 				array(
-					'gatherpress_form_schema_id' => 'form_0',
-					'dietary'                    => 'Vegan',
-					'contact'                    => 'not-an-email',
+					'gatherpress_rsvp_form_schema_id' => 'form_0',
+					'dietary'                         => 'Vegan',
+					'contact'                         => 'not-an-email',
 				),
 			)
 		);
@@ -1032,9 +1032,9 @@ class Test_Form extends Base {
 				}
 
 				$values = array(
-					'author'                     => 'Test Author',
-					'email'                      => 'test@example.com',
-					'gatherpress_form_schema_id' => 'form_0',
+					'author'                          => 'Test Author',
+					'email'                           => 'test@example.com',
+					'gatherpress_rsvp_form_schema_id' => 'form_0',
 				);
 
 				return $values[ $var_name ] ?? '';
@@ -1489,7 +1489,7 @@ class Test_Form extends Base {
 			'gatherpress_event_updates_opt_in' => '1',
 			'gatherpress_rsvp_guests'          => '3',
 			'gatherpress_rsvp_anonymous'       => '1',
-			'gatherpress_form_schema_id'       => 'form_0',
+			'gatherpress_rsvp_form_schema_id'  => 'form_0',
 			'custom_field_1'                   => 'Test Value',
 			'custom_field_2'                   => 'test@example.com',
 		);
@@ -2301,8 +2301,8 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_field_1'             => 'Test Value',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_field_1'                  => 'Test Value',
 		);
 
 		$instance = Form::get_instance();
@@ -2333,8 +2333,8 @@ class Test_Form extends Base {
 
 		// No schemas saved for this post.
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_field_1'             => 'Test Value',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_field_1'                  => 'Test Value',
 		);
 
 		$instance = Form::get_instance();
@@ -2382,8 +2382,8 @@ class Test_Form extends Base {
 
 		// Only include field_1 in data, not field_2.
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'field_1'                    => 'Value 1',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'field_1'                         => 'Value 1',
 			// field_2 is missing.
 		);
 
@@ -3390,9 +3390,9 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => $form_schema_id,
-			'custom_field_1'             => 'C:\\Test Value',
-			'custom_field_2'             => '42',
+			'gatherpress_rsvp_form_schema_id' => $form_schema_id,
+			'custom_field_1'                  => 'C:\\Test Value',
+			'custom_field_2'                  => '42',
 		);
 
 		$instance = Form::get_instance();
@@ -3468,7 +3468,7 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => 'test-schema',
+			'gatherpress_rsvp_form_schema_id' => 'test-schema',
 		);
 
 		$instance = Form::get_instance();
@@ -3505,8 +3505,8 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => 'non-existent-schema',
-			'custom_field_1'             => 'Test Value',
+			'gatherpress_rsvp_form_schema_id' => 'non-existent-schema',
+			'custom_field_1'                  => 'Test Value',
 		);
 
 		$instance = Form::get_instance();
@@ -3661,9 +3661,9 @@ class Test_Form extends Base {
 
 		// Submit data with only 2 of the 5 fields (3 fields missing to hit continue multiple times).
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'field_1'                    => 'Value 1',
-			'field_5'                    => 'Value 5',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'field_1'                         => 'Value 1',
+			'field_5'                         => 'Value 5',
 			// field_2, field_3, field_4 are intentionally missing.
 		);
 
@@ -3742,8 +3742,8 @@ class Test_Form extends Base {
 
 		// Scenario 1: Only alpha present (beta, gamma missing).
 		$data1 = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'alpha'                      => 'Value Alpha',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'alpha'                           => 'Value Alpha',
 		);
 
 		Utility::invoke_hidden_method(
@@ -3760,8 +3760,8 @@ class Test_Form extends Base {
 		delete_comment_meta( $comment_id, 'gatherpress_custom_alpha' );
 
 		$data2 = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'gamma'                      => 'Value Gamma',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'gamma'                           => 'Value Gamma',
 		);
 
 		Utility::invoke_hidden_method(
@@ -3835,7 +3835,7 @@ class Test_Form extends Base {
 
 		// Simulate REST API submission with both built-in and custom fields.
 		$data = array(
-			'gatherpress_form_schema_id'       => 'form_0',
+			'gatherpress_rsvp_form_schema_id'  => 'form_0',
 			'author'                           => 'John Doe',
 			'email'                            => 'john@example.com',
 			'gatherpress_rsvp_form_guests'     => '2',
@@ -4107,11 +4107,11 @@ class Test_Form extends Base {
 
 		$this->mock_submission(
 			array(
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
-				'gatherpress_rsvp_form_id'   => 'gatherpress_rsvp_6718a2b4c3d5e',
-				'contact'                    => 'backup@example.com',
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'gatherpress_rsvp_form_id'        => 'gatherpress_rsvp_6718a2b4c3d5e',
+				'contact'                         => 'backup@example.com',
 			),
 			$event_url
 		);
@@ -4308,9 +4308,9 @@ class Test_Form extends Base {
 
 		$this->mock_submission(
 			array(
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
 			),
 			get_permalink( $post_id )
 		);
@@ -4334,9 +4334,9 @@ class Test_Form extends Base {
 
 		$this->mock_submission(
 			array(
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_9',
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_9',
 			),
 			get_permalink( $post_id )
 		);
@@ -4449,7 +4449,7 @@ class Test_Form extends Base {
 	 * @return void
 	 */
 	public function test_get_return_url_without_referer(): void {
-		$this->mock_submission( array( 'gatherpress_form_schema_id' => 'form_0' ), false );
+		$this->mock_submission( array( 'gatherpress_rsvp_form_schema_id' => 'form_0' ), false );
 
 		$this->assertSame(
 			'',
@@ -4504,10 +4504,10 @@ class Test_Form extends Base {
 
 		$this->mock_submission(
 			array(
-				'gatherpress_form_schema_id' => 'form_0',
-				'author'                     => "Test\nAuthor",
-				'notes'                      => "Line one\nLine two",
-				'source'                     => 'newsletter',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'author'                          => "Test\nAuthor",
+				'notes'                           => "Line one\nLine two",
+				'source'                          => 'newsletter',
 			),
 			$referer
 		);
