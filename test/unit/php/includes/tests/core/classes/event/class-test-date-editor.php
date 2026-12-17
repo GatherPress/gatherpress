@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use DateTimeImmutable;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
@@ -18,6 +19,7 @@ use GatherPress\Core\Event\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Admin_Bar;
+use WP_Post;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPDieException;
@@ -191,6 +193,7 @@ class Test_Date_Editor extends Base {
 			array( 'filter', "rest_{$type}_trashable", 10, '__return_false' ),
 			array( 'filter', 'is_post_type_viewable', 10, array( $instance, 'viewable' ) ),
 			array( 'filter', 'post_type_link', 10, array( $instance, 'date_link' ) ),
+			array( 'action', 'pre_get_posts', 10, array( $instance, 'keep_series_saved' ) ),
 			array( 'filter', "rest_pre_insert_{$type}", 10, array( $instance, 'keep_changes' ) ),
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_thumbnail_change' ) ),
 		);
@@ -765,6 +768,64 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A search keeps both dates that start at the same moment where a page of dates ends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates
+	 * @covers ::upcoming_matches
+	 *
+	 * @return void
+	 */
+	public function test_dates_keeps_dates_tied_at_a_page_end(): void {
+		$series = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		// With the weekday first, a search for the day's date and time isn't read as a day.
+		update_option( 'date_format', 'D, F j, Y' );
+		update_option( 'time_format', 'g:i a' );
+		// The first rule's 1,000th date and the second rule's first both start at 23:00 UTC on October 1, 2101.
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'ends_on'   => '2101-10-01',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '23:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+				array(
+					'starts_on' => '2101-10-02',
+					'ends_on'   => '2101-10-04',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '01:00' ),
+					'timezone'  => 'Africa/Johannesburg',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
+		$request->set_param( 'post_id', $series );
+		$ids = static function ( string $search ) use ( $request ): array {
+			$request->set_param( 'search', $search );
+
+			return array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' );
+		};
+
+		$this->assertSame(
+			array( '21011001T230000' ),
+			$ids( 'October 1, 2101 11:00 pm' ),
+			"Failed to assert the first rule's last date."
+		);
+		$this->assertSame(
+			array( '21011002T010000', '21011003T010000', '21011004T010000' ),
+			$ids( '1:00 am' ),
+			"Failed to assert the second rule's dates, once each."
+		);
+	}
+
+	/**
 	 * A search naming a day reads from that day, so it finds the day's dates however many come before.
 	 *
 	 * @since TBD
@@ -1247,6 +1308,60 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A date's preview shows its event as saved, not the event's own autosave, while the event's preview still does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_series_saved
+	 *
+	 * @return void
+	 */
+	public function test_keep_series_saved(): void {
+		$editor   = $this->factory()->user->create( array( 'role' => 'administrator' ) );
+		$series   = $this->series( $editor );
+		$override = $this->override( $series, '20990112T190000', Date_Overrides::DRAFT );
+		$preview  = function ( int $preview_id, string $url ): string {
+			$args = array(
+				'preview'       => 'true',
+				'preview_id'    => $preview_id,
+				'preview_nonce' => wp_create_nonce( 'post_preview_' . $preview_id ),
+			);
+
+			$_GET = $args;
+			remove_filter( 'the_preview', '_set_preview' );
+			_show_post_preview();
+			$this->go_to( add_query_arg( $args, $url ) );
+
+			return $GLOBALS['wp_query']->posts[0]->post_title ?? '';
+		};
+
+		wp_set_current_user( $editor );
+		_wp_put_post_revision(
+			array_merge(
+				get_post( $series )->to_array(),
+				array(
+					'post_title'  => 'Unpublished series',
+					'post_author' => $editor,
+				)
+			),
+			true
+		);
+
+		$this->assertSame(
+			get_the_title( $series ),
+			$preview( $override, Date_Pages::url( get_permalink( $series ), '20990112T190000' ) ),
+			"Failed to assert a date's preview keeps the event's saved title."
+		);
+		$this->assertSame(
+			'Unpublished series',
+			$preview( $series, get_permalink( $series ) ),
+			"Failed to assert the event's own preview still shows its autosave."
+		);
+
+		$_GET = array();
+	}
+
+	/**
 	 * A preview shows the previewer's autosaved title, content and excerpt, unless the override was saved since.
 	 *
 	 * @since TBD
@@ -1305,6 +1420,168 @@ class Test_Date_Editor extends Base {
 			Utility::invoke_hidden_method( $instance, 'with_autosave', array( $saved ) ),
 			'An autosave from before the last save is out of date.'
 		);
+	}
+
+	/**
+	 * Every kind of dash becomes a hyphen.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::ascii_dashes
+	 *
+	 * @return void
+	 */
+	public function test_ascii_dashes(): void {
+		$this->assertSame(
+			'2107-03-04 - 1-2-3',
+			Utility::invoke_hidden_method(
+				Date_Editor::get_instance(),
+				'ascii_dashes',
+				array( "2107\u{2013}03\u{2014}04 \u{2212} 1~2\u{00ad}3" )
+			)
+		);
+	}
+
+	/**
+	 * A preview is of an override's date only on that date's page of its event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::previewing
+	 *
+	 * @return void
+	 */
+	public function test_previewing(): void {
+		$series    = $this->series();
+		$override  = get_post( $this->override( $series ) );
+		$other     = get_post( $this->override( $series, '20990112T190000' ) );
+		$previewed = static fn( WP_Post $post ): bool => Utility::invoke_hidden_method(
+			Date_Editor::get_instance(),
+			'previewing',
+			array( $post )
+		);
+
+		$this->go_to( Date_Pages::url( (string) get_permalink( $series ), self::FIRST ) );
+
+		$this->assertTrue( $previewed( $override ), "Failed to assert the date's own page." );
+		$this->assertFalse( $previewed( $other ), "Failed to assert another date's override isn't previewed." );
+
+		$this->go_to( (string) get_permalink( $series ) );
+
+		$this->assertFalse( $previewed( $override ), "Failed to assert the event's own page isn't the date's." );
+	}
+
+	/**
+	 * Without dates to come there are no matches, and otherwise the matches stop at the limit.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::upcoming_matches
+	 *
+	 * @return void
+	 */
+	public function test_upcoming_matches(): void {
+		$matches = static fn( int $post_id, string $search ): array => Utility::invoke_hidden_method(
+			Date_Editor::get_instance(),
+			'upcoming_matches',
+			array( new Event( $post_id ), $search )
+		);
+		$none    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$ended   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $ended ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2020-01-06',
+					'ends_on'   => '2020-01-20',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'timezone'  => 'UTC',
+					'times'     => array( '19:00' ),
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertSame( array(), $matches( $none, '' ), 'Failed to assert an event without repeat rules has none.' );
+		$this->assertSame( array(), $matches( $ended, '' ), 'Failed to assert an event whose dates ended has none.' );
+
+		$found = $matches( $this->series(), '' );
+
+		$this->assertCount( Date_Editor::LIMIT, $found );
+		$this->assertSame( self::FIRST, $found[0]->recurrence_id );
+	}
+
+	/**
+	 * A search starting with a day in the site's date format names it, and anything else names none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::searched_day
+	 *
+	 * @return void
+	 */
+	public function test_searched_day(): void {
+		$day = static fn( string $search ): ?DateTimeImmutable => Utility::invoke_hidden_method(
+			Date_Editor::get_instance(),
+			'searched_day',
+			array( $search )
+		);
+
+		update_option( 'date_format', 'F j, Y' );
+
+		$this->assertSame( '2107-03-03 00:00:00 UTC', $day( ' March 3, 2107 9:30 pm' )?->format( 'Y-m-d H:i:s T' ) );
+		$this->assertNull( $day( '9:30 pm' ), 'Failed to assert a search not starting with a day names none.' );
+		$this->assertNull( $day( 'February 30, 2107' ), 'Failed to assert a day that does not exist names none.' );
+	}
+
+	/**
+	 * Month and weekday names in the site's language, with or without accents, read as English.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::in_english
+	 *
+	 * @return void
+	 */
+	public function test_in_english(): void {
+		global $wp_locale;
+
+		$english = $wp_locale;
+		$french  = clone $wp_locale;
+
+		$french->month          = array_combine(
+			array_keys( $english->month ),
+			array(
+				'janvier',
+				'février',
+				'mars',
+				'avril',
+				'mai',
+				'juin',
+				'juillet',
+				'août',
+				'septembre',
+				'octobre',
+				'novembre',
+				'décembre',
+			)
+		);
+		$french->month_genitive = $french->month;
+		$french->month_abbrev   = array_combine( $french->month, array_values( $english->month_abbrev ) );
+		$french->weekday        = array( 'dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi' );
+		$french->weekday_abbrev = array_combine( $french->weekday, array_values( $english->weekday_abbrev ) );
+
+		$wp_locale = $french; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$read = Utility::invoke_hidden_method(
+			Date_Editor::get_instance(),
+			'in_english',
+			array( 'Lundi 4 Février 2107, 3 fevrier' )
+		);
+
+		$wp_locale = $english; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->assertSame( 'Monday 4 February 2107, 3 February', $read );
 	}
 
 	/**
