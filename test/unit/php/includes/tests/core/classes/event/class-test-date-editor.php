@@ -788,6 +788,97 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A search naming a day in the site's language reads from that day too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates
+	 * @covers ::searched_day
+	 * @covers ::in_english
+	 *
+	 * @return void
+	 */
+	public function test_dates_reads_from_a_searched_day_in_the_site_language(): void {
+		global $wp_locale;
+
+		$english = $wp_locale;
+		$french  = clone $wp_locale;
+
+		$french->month          = array_combine(
+			array_keys( $english->month ),
+			array(
+				'janvier',
+				'février',
+				'mars',
+				'avril',
+				'mai',
+				'juin',
+				'juillet',
+				'août',
+				'septembre',
+				'octobre',
+				'novembre',
+				'décembre',
+			)
+		);
+		$french->month_genitive = $french->month;
+		$french->month_abbrev   = array_combine(
+			$french->month,
+			array( 'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc' )
+		);
+		$french->weekday        = array( 'dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi' );
+		$french->weekday_abbrev = array_combine(
+			$french->weekday,
+			array( 'dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam' )
+		);
+
+		update_option( 'date_format', 'l j F Y' );
+		update_option( 'time_format', 'G \\h i' );
+
+		$series = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$hourly = static fn( string $minute ): array => array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=DAILY',
+			'times'     => array_map(
+				static fn( int $hour ): string => sprintf( '%02d:%s', $hour, $minute ),
+				range( 0, 23 )
+			),
+			'timezone'  => 'UTC',
+			'duration'  => 15,
+		);
+
+		( new Event( $series ) )->rules()->replace( array( $hourly( '00' ), $hourly( '30' ) ) );
+
+		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
+		$request->set_param( 'post_id', $series );
+
+		$wp_locale = $french; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			$request->set_param( 'search', 'Jeudi 3 février 2107 21 h 30' );
+
+			$found = Date_Editor::get_instance()->dates( $request )->get_data()['dates'];
+
+			$this->assertSame( array( '21070203T213000' ), array_column( $found, 'recurrence_id' ) );
+			$this->assertSame(
+				'jeudi 3 février 2107 21 h 30',
+				$found[0]['date'],
+				'Failed to assert the date shows in French.'
+			);
+
+			$request->set_param( 'search', 'jeudi 3 fevrier 2107 21 h 30' );
+
+			$this->assertSame(
+				array( '21070203T213000' ),
+				array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' ),
+				'Failed to assert a search without accents reads from its day.'
+			);
+		} finally {
+			$wp_locale = $english; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+	}
+
+	/**
 	 * A date search reads enough pages for a rule at its most dates to reach the end of the ten years.
 	 *
 	 * @since TBD

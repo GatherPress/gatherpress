@@ -780,13 +780,64 @@ final class Date_Editor {
 		// Anything after the date, such as a time, is allowed.
 		$day      = DateTimeImmutable::createFromFormat(
 			'!' . get_option( 'date_format' ) . '+',
-			trim( $search ),
+			self::in_english( trim( $search ) ),
 			new DateTimeZone( 'UTC' )
 		);
 		$problems = DateTimeImmutable::getLastErrors();
 		$warnings = $problems ? array_diff( $problems['warnings'], array( 'Trailing data' ) ) : array();
 
 		return $day && ! $warnings && ! ( $problems['error_count'] ?? 0 ) ? $day : null;
+	}
+
+	/**
+	 * Text with the site language's month and weekday names in English, which PHP's date parser reads.
+	 *
+	 * The dates show them in the site's language, so a search does too.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $text The text.
+	 *
+	 * @return string The text, in lowercase, with each name in English.
+	 */
+	protected static function in_english( string $text ): string {
+		global $wp_locale;
+
+		$names = array();
+
+		// January 7, 2001 was a Sunday, the first of the locale's weekdays. Months come after, so a month wins
+		// a short name it shares with a weekday.
+		for ( $weekday = 0; $weekday <= 6; $weekday++ ) {
+			$time  = (int) gmmktime( 0, 0, 0, 1, 7 + $weekday, 2001 );
+			$local = $wp_locale->get_weekday( $weekday );
+
+			$names[ $local ]                                   = gmdate( 'l', $time );
+			$names[ $wp_locale->get_weekday_abbrev( $local ) ] = gmdate( 'D', $time );
+		}
+
+		for ( $month = 1; $month <= 12; $month++ ) {
+			$time  = (int) gmmktime( 0, 0, 0, $month, 1, 2001 );
+			$local = $wp_locale->get_month( $month );
+
+			$names[ $local ] = gmdate( 'F', $time );
+			$names[ $wp_locale->month_genitive[ zeroise( $month, 2 ) ] ?? '' ] = gmdate( 'F', $time );
+			$names[ $wp_locale->get_month_abbrev( $local ) ]                   = gmdate( 'M', $time );
+		}
+
+		$pairs = array();
+
+		// Also without accents, as a search may be typed.
+		foreach ( $names as $local => $english ) {
+			$local = mb_strtolower( (string) $local );
+
+			if ( '' !== $local ) {
+				$pairs[ $local ]                   = $english;
+				$pairs[ remove_accents( $local ) ] = $english;
+			}
+		}
+
+		// The longest name matches first, so a month's name wins over a shorter one it starts with.
+		return strtr( mb_strtolower( $text ), $pairs );
 	}
 
 	/**
