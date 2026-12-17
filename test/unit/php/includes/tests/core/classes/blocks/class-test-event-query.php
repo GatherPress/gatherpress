@@ -310,6 +310,95 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
+	 * In an edit response, a row's own fields are its event's, and its date's values come in `override`.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Date_Overrides::own_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_edit_response_keeps_the_event_fields(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_status'  => 'draft',
+				'post_title'   => 'Weekly Huddle',
+				'post_excerpt' => 'Every Wednesday.',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $first->format( 'Ymd' ) . 'T180000' );
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_title'   => 'Holiday Huddle',
+				'post_excerpt' => 'Holiday party.',
+			)
+		);
+
+		$rows = array();
+
+		foreach ( array( 'view', 'edit' ) as $context ) {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'context', $context );
+			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( 'orderby', 'datetime' );
+			$request->set_param( 'order', 'asc' );
+
+			$rows[ $context ] = rest_do_request( $request )->get_data()[0];
+		}
+
+		$this->assertSame(
+			'Holiday Huddle',
+			$rows['view']['title']['rendered'],
+			'Failed to assert a view response shows the date\'s own title.'
+		);
+		$this->assertSame(
+			'Weekly Huddle',
+			$rows['edit']['title']['rendered'],
+			'Failed to assert an edit response keeps the event\'s own title.'
+		);
+		$this->assertSame(
+			"<p>Every Wednesday.</p>\n",
+			$rows['edit']['excerpt']['rendered'],
+			'Failed to assert an edit response keeps the event\'s own excerpt.'
+		);
+		$this->assertSame(
+			array(
+				'title'   => 'Holiday Huddle',
+				'excerpt' => 'Holiday party.',
+			),
+			$rows['edit']['gatherpress_occurrence']['override'],
+			'Failed to assert the date\'s own values still come in its override.'
+		);
+	}
+
+	/**
 	 * Through the REST route, a date's own values hide what its event's response hides.
 	 *
 	 * @since TBD
