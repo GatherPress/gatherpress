@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
+use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Block;
 use WP_Error;
@@ -996,7 +997,7 @@ final class Date_Overrides {
 			static fn( $value ): bool => '' !== $value && 0 !== $value
 		);
 		$terms = array();
-		$venue = Venue_Setup::get_instance()->is_event_venue_hidden( $post, $request )
+		$venue = $this->is_venue_hidden( $post, $override, $request )
 			? Venue_Setup::get_instance()->taxonomy_for_event_post_type( $post->post_type )
 			: '';
 
@@ -1082,6 +1083,45 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * Whether a list row's venue terms are hidden from the viewer.
+	 *
+	 * As for the event's own venue, and also when any venue the date sets has
+	 * a password, since a date can be given more than one.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post              $post     The event, carrying the date of its list row.
+	 * @param WP_Post              $override The date's override.
+	 * @param WP_REST_Request|null $request  The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
+	 *
+	 * @return bool True when the row leaves its venue terms out.
+	 */
+	protected function is_venue_hidden( WP_Post $post, WP_Post $override, ?WP_REST_Request $request ): bool {
+		$setup = Venue_Setup::get_instance();
+
+		if ( $setup->is_event_venue_hidden( $post, $request ) ) {
+			return true;
+		}
+
+		if ( current_user_can( Event::edit_capability(), $post->ID ) ) {
+			return false;
+		}
+
+		$terms = wp_get_object_terms( $override->ID, $setup->taxonomy_for_event_post_type( $post->post_type ) );
+
+		foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+			$venue = $setup->get_venue_post_from_term_slug( $term->slug, $post->post_type );
+
+			if ( $venue && Venue::is_hidden_by_password( $venue ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * A date's own content as a list row shows it: its first page, rendered.
 	 *
 	 * @since TBD
@@ -1134,9 +1174,10 @@ final class Date_Overrides {
 	/**
 	 * A date's own meta in the REST API, as the event's response would show each value.
 	 *
-	 * Only the keys the override sets, the event type has in the REST API and
-	 * a password can't hide. The online event link is only given to someone
-	 * who can edit the event, or who may see it on the date's page.
+	 * Only the keys the override sets, the event type has in the REST API for
+	 * the request's context and a password can't hide. The online event link
+	 * is only given to someone who can edit the event, or who may see it on
+	 * the date's page, under whatever name it has in the REST API.
 	 *
 	 * @since TBD
 	 *
@@ -1158,19 +1199,33 @@ final class Date_Overrides {
 			return array();
 		}
 
+		$fields = new WP_REST_Post_Meta_Fields( $post->post_type );
 		// Read through the event, which shows the date, so each value is prepared as the event's is.
-		$shown = (array) ( new WP_REST_Post_Meta_Fields( $post->post_type ) )
-			->get_value( $post->ID, $request ?? new WP_REST_Request() );
+		$shown   = (array) $fields->get_value( $post->ID, $request ?? new WP_REST_Request() );
+		$schema  = $fields->get_field_schema()['properties'] ?? array();
+		$context = (string) ( $request['context'] ?? '' );
+		$context = '' === $context ? 'view' : $context;
 
 		// The date's link on the terms `Rest_Api::prepare_event_data()` sets for the event's.
 		if (
 			isset( $own['gatherpress_online_event_link'] )
 			&& ! current_user_can( Event::edit_capability(), $post->ID )
 		) {
-			$shown['gatherpress_online_event_link'] = ( new Event( $post->ID ) )->maybe_get_online_event_link();
+			$link           = self::rest_names( $post->post_type, array( 'gatherpress_online_event_link' ) )[0];
+			$shown[ $link ] = ( new Event( $post->ID ) )->maybe_get_online_event_link();
 		}
 
-		return array_intersect_key( $shown, array_flip( self::rest_names( $post->post_type, array_keys( $own ) ) ) );
+		// As the REST API gives the event's own meta: only the keys registered for this context.
+		$names = array_filter(
+			self::rest_names( $post->post_type, array_keys( $own ) ),
+			static fn( string $name ): bool => in_array(
+				$context,
+				(array) ( $schema[ $name ]['context'] ?? array( 'view', 'edit' ) ),
+				true
+			)
+		);
+
+		return array_intersect_key( $shown, array_flip( $names ) );
 	}
 
 	/**
