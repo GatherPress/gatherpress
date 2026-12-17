@@ -769,6 +769,8 @@ class Test_Date_Overrides extends Base {
 			return $post;
 		};
 
+		// Someone who can edit the event, who gets its online link.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->override( $series, self::THIRD );
 		$instance->register_taxonomies();
 		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
@@ -820,6 +822,51 @@ class Test_Date_Overrides extends Base {
 			Current_Occurrence::get_instance()->get( $series )['recurrence_id'] ?? '',
 			'The date shown before is shown again.'
 		);
+	}
+
+	/**
+	 * A list row's online event link is only given to an editor, or to whoever may see it on the date's page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_fields
+	 * @covers ::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_hides_the_online_event_link(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$row         = static function () use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+		$link        = static fn(): string => $instance->rest_fields( $row() )['meta']['gatherpress_online_event_link'];
+
+		// Core's test case unregisters meta between tests.
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.org/series' );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.org/nilo' );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( '', $link(), 'Failed to assert a visitor who is not attending gets no link.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( '', $link(), 'Nor does a member who is not attending.' );
+
+		add_filter( 'gatherpress_force_online_event_link', '__return_true' );
+		$this->assertSame( 'https://example.org/nilo', $link(), "Shown on the date's terms, with the date's link." );
+		remove_filter( 'gatherpress_force_online_event_link', '__return_true' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 'https://example.org/nilo', $link(), 'An editor gets the link to edit.' );
 	}
 
 	/**

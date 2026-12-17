@@ -987,7 +987,8 @@ final class Date_Overrides {
 	 * A date's own meta in the REST API, as the event's response would show each value.
 	 *
 	 * Only the keys the override sets, the event type has in the REST API and
-	 * a password can't hide.
+	 * a password can't hide. The online event link is only given to someone
+	 * who can edit the event, or who may see it on the date's page.
 	 *
 	 * @since TBD
 	 *
@@ -1015,13 +1016,21 @@ final class Date_Overrides {
 
 		// Read through the event while it shows the date, so each value is prepared as the event's is.
 		try {
-			$shown = ( new WP_REST_Post_Meta_Fields( $post->post_type ) )
+			$shown = (array) ( new WP_REST_Post_Meta_Fields( $post->post_type ) )
 				->get_value( $post->ID, $request ?? new WP_REST_Request() );
+
+			// The date's link on the terms `Rest_Api::prepare_event_data()` sets for the event's.
+			if (
+				isset( $own['gatherpress_online_event_link'] )
+				&& ! current_user_can( Event::edit_capability(), $post->ID )
+			) {
+				$shown['gatherpress_online_event_link'] = ( new Event( $post->ID ) )->maybe_get_online_event_link();
+			}
 		} finally {
 			$current->replace( $post->ID, $previous );
 		}
 
-		return array_intersect_key( (array) $shown, $own );
+		return array_intersect_key( $shown, $own );
 	}
 
 	/**
