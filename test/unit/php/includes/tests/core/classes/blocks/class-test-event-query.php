@@ -428,6 +428,85 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
+	 * Through the REST route, a date's edit-only meta is given only to an edit request.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Date_Overrides::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_override_keeps_edit_only_meta_to_edit_requests(): void {
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_secret',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'schema' => array( 'context' => array( 'edit' ) ) ),
+			)
+		);
+
+		$date        = $first->format( 'Ymd' ) . 'T180000';
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $date );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $override_id, 'meetup_secret', 'Door code 1234.' );
+
+		$meta = static function ( string $context ) use ( $date ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'context', $context );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+
+			$rows = array_column(
+				wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' ),
+				null,
+				'recurrence_id'
+			);
+
+			return $rows[ $date ]['override']['meta'] ?? array();
+		};
+
+		wp_set_current_user( 0 );
+		$public = $meta( 'view' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$edit = $meta( 'edit' );
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_secret' );
+
+		$this->assertArrayNotHasKey( 'meetup_secret', $public, 'Failed to assert a public view request hides it.' );
+		$this->assertSame( 'Door code 1234.', $edit['meetup_secret'] ?? null, 'Given to an edit request.' );
+	}
+
+	/**
 	 * Through the REST route, a date's own values hide what its event's response hides.
 	 *
 	 * @since TBD

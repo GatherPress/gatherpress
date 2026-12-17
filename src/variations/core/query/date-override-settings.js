@@ -24,9 +24,10 @@ import { __ } from '@wordpress/i18n';
 /**
  * A block's text alignment, where the block keeps it in a `textAlign` attribute.
  *
- * WordPress 7.0's Title, Excerpt and Post Terms blocks set it in their own
- * edit, which a row showing a date's own value replaces. Later versions make
- * it a block support, whose control stays.
+ * In WordPress 7.0, the Title and Excerpt blocks set it in their own edit,
+ * which a row showing a date's own value replaces. Where alignment is a block
+ * support instead, as for Post Terms in 7.0 and for all three later, its
+ * control stays.
  *
  * @since TBD
  *

@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
@@ -1521,9 +1522,11 @@ class Test_Date_Overrides extends Base {
 			array(
 				'post_title'   => 'Huddle with Nilo',
 				'post_content' => 'Date body.',
+				'post_excerpt' => 'Date summary.',
 			)
 		);
 		$bare_id     = $this->override( $series, self::FIRST );
+		$image_id    = $this->factory()->attachment->create();
 		$topic       = wp_insert_term( 'Book club', Topic::TAXONOMY );
 		$fields      = static fn( int $id ): array => Utility::invoke_hidden_method(
 			Date_Overrides::get_instance(),
@@ -1534,9 +1537,13 @@ class Test_Date_Overrides extends Base {
 		wp_set_object_terms( $override_id, array( $topic['term_id'] ), Topic::TAXONOMY );
 		Meta::get_instance()->register( Event::POST_TYPE );
 		update_post_meta( $override_id, 'gatherpress_guest_limit', 3 );
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, $image_id );
 		$this->show( $series, self::SECOND );
 
 		$own = $fields( $override_id );
+
+		$this->assertSame( 'Date summary.', $own['excerpt'] ?? null, "Failed to assert the date's own excerpt." );
+		$this->assertSame( $image_id, $own['featured_media'] ?? null, "The date's own featured image." );
 
 		$this->assertSame( 'Huddle with Nilo', $own['title'] );
 		$this->assertStringContainsString( 'Date body.', $own['content'] );
@@ -1555,6 +1562,8 @@ class Test_Date_Overrides extends Base {
 		$hidden = $fields( $override_id );
 
 		$this->assertArrayNotHasKey( 'content', $hidden, "Failed to assert the event's password hides the content." );
+		$this->assertArrayNotHasKey( 'excerpt', $hidden, "Failed to assert the event's password hides the excerpt." );
+		$this->assertSame( $image_id, $hidden['featured_media'] ?? null, "Its image still shows, as the event's does." );
 		$this->assertSame( 'Huddle with Nilo', $hidden['title'], 'Its title still shows, as the event\'s does.' );
 	}
 
