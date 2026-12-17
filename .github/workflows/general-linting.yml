@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Log debug information
         run: |
@@ -31,7 +31,7 @@ jobs:
           composer --version
 
       - name: Install NodeJS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: '.nvmrc'
           # Enable built-in functionality for caching and restoring dependencies, which is disabled by default.
@@ -42,7 +42,7 @@ jobs:
       # Restoring the short lived node_modules cache
       # to be used across all workflows running on the last commit.
       # https://github.com/actions/cache/blob/main/caching-strategies.md#creating-a-short-lived-cache
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: node_modules-cache
         with:
           path: |
@@ -54,7 +54,7 @@ jobs:
         run: npm ci
 
       # Creating a short lived node_modules cache
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Log debug information
         run: |
@@ -84,7 +84,7 @@ jobs:
           composer --version
 
       - name: Install NodeJS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: '.nvmrc'
           # Enable built-in functionality for caching and restoring dependencies, which is disabled by default.
@@ -95,7 +95,7 @@ jobs:
       # Restoring the short lived node_modules cache
       # to be used across all workflows running on the last commit.
       # https://github.com/actions/cache/blob/main/caching-strategies.md#creating-a-short-lived-cache
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: node_modules-cache
         with:
           path: |
@@ -107,7 +107,7 @@ jobs:
         run: npm ci
 
       # Creating a short lived node_modules cache
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:

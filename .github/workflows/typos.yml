@@ -17,10 +17,10 @@ jobs:
     steps:
 
     - name: Checkout Actions Repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
     - name: Check spelling
-      uses: crate-ci/typos@master
+      uses: crate-ci/typos@b41eb62e9a8096c9ba6636e2365d3f56018a203c # master
       with:
         files: ./.github ./docs ./includes ./src ./test ./*.php ./*.md
         config: ./.typos.toml
