@@ -823,6 +823,62 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A save looks again once it has the lock, so a date another request just gave an override gets no second.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_save_looks_again_under_the_lock(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$other    = $this->raw_override( $series, strtolower( self::SECOND ) );
+
+		// This request looked before the other request's insert.
+		wp_cache_set( $series, array(), Date_Overrides::CACHE_GROUP );
+
+		$this->assertSame( $other, $instance->save( $series, self::SECOND ), 'Failed to assert the same override.' );
+		$this->assertCount(
+			1,
+			get_posts(
+				array(
+					'post_type'   => Date_Overrides::POST_TYPE,
+					'post_status' => 'any',
+					'post_parent' => $series,
+					'fields'      => 'ids',
+				)
+			)
+		);
+	}
+
+	/**
+	 * A save that can't get the lock creates nothing and says why.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_save_while_another_request_holds_the_lock(): void {
+		$series = $this->series();
+		// Another request holds the lock: GET_LOCK times out.
+		$busy = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		add_filter( 'query', $busy );
+		$result = Date_Overrides::get_instance()->save( $series, self::SECOND );
+		remove_filter( 'query', $busy );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'gatherpress_date_busy', $result->get_error_code() );
+		$this->assertNull( Date_Overrides::get_instance()->find( $series, self::SECOND ) );
+	}
+
+	/**
 	 * Insert an override directly, without `save()`'s check that the event has the date.
 	 *
 	 * @since TBD

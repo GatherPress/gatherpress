@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Block;
@@ -248,7 +249,8 @@ final class Date_Overrides {
 	 * @param int    $series_id     The event post ID.
 	 * @param string $recurrence_id The date's recurrence ID.
 	 *
-	 * @return int|WP_Error The override's post ID, or why it couldn't be created.
+	 * @return int|WP_Error The override's post ID, or why it couldn't be created, such as another
+	 *                      request saving the date for longer than the lock waits.
 	 */
 	public function save( int $series_id, string $recurrence_id ): int|WP_Error {
 		$existing = $this->find( $series_id, $recurrence_id );
@@ -275,15 +277,31 @@ final class Date_Overrides {
 			);
 		}
 
-		return wp_insert_post(
-			array(
-				'post_type'   => self::POST_TYPE,
-				'post_status' => self::STATUS,
-				'post_parent' => $series_id,
-				'post_name'   => strtolower( $recurrence_id ),
-				'post_author' => (int) get_post_field( 'post_author', $series_id ),
-			),
-			true
+		$busy = static fn(): WP_Error => new WP_Error(
+			'gatherpress_date_busy',
+			__( 'Another request is saving this date. Try again in a moment.', 'gatherpress' ),
+			array( 'status' => 409 )
+		);
+
+		// One request at a time, looking again once it has the lock, so two opening a date at once share its override.
+		return ( new Lock( $series_id, 'date_overrides' ) )->run(
+			function () use ( $series_id, $recurrence_id ): int|WP_Error {
+				wp_cache_delete( $series_id, self::CACHE_GROUP );
+
+				$existing = $this->find( $series_id, $recurrence_id );
+
+				return $existing ? $existing->ID : wp_insert_post(
+					array(
+						'post_type'   => self::POST_TYPE,
+						'post_status' => self::STATUS,
+						'post_parent' => $series_id,
+						'post_name'   => strtolower( $recurrence_id ),
+						'post_author' => (int) get_post_field( 'post_author', $series_id ),
+					),
+					true
+				);
+			},
+			$busy
 		);
 	}
 
