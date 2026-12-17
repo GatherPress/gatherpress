@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
@@ -1465,6 +1466,10 @@ class Test_Date_Editor extends Base {
 
 		$this->assertTrue( $previewed( $override ), "Failed to assert the date's own page." );
 		$this->assertFalse( $previewed( $other ), "Failed to assert another date's override isn't previewed." );
+		$this->assertFalse(
+			$previewed( get_post( $this->override( $this->series() ) ) ),
+			"Failed to assert the same date of another event isn't previewed."
+		);
 
 		$this->go_to( (string) get_permalink( $series ) );
 
@@ -1481,13 +1486,15 @@ class Test_Date_Editor extends Base {
 	 * @return void
 	 */
 	public function test_upcoming_matches(): void {
-		$matches = static fn( int $post_id, string $search ): array => Utility::invoke_hidden_method(
-			Date_Editor::get_instance(),
-			'upcoming_matches',
-			array( new Event( $post_id ), $search )
-		);
-		$none    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$ended   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$instance = Date_Editor::get_instance();
+		$matches  = static fn( int $post_id, string $search, ?DateTimeImmutable $day = null ): array =>
+			Utility::invoke_hidden_method(
+				$instance,
+				'upcoming_matches',
+				array( new Event( $post_id ), $search, $day )
+			);
+		$none     = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$ended    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
 		( new Event( $ended ) )->rules()->replace(
 			array(
@@ -1505,10 +1512,31 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( array(), $matches( $none, '' ), 'Failed to assert an event without repeat rules has none.' );
 		$this->assertSame( array(), $matches( $ended, '' ), 'Failed to assert an event whose dates ended has none.' );
 
-		$found = $matches( $this->series(), '' );
+		$series = $this->series();
+		$found  = $matches( $series, '' );
 
 		$this->assertCount( Date_Editor::LIMIT, $found );
 		$this->assertSame( self::FIRST, $found[0]->recurrence_id );
+
+		$label = Utility::invoke_hidden_method(
+			$instance,
+			'normalize',
+			array( Utility::invoke_hidden_method( $instance, 'label', array( $found[1] ) ) )
+		);
+
+		$this->assertSame(
+			array( $found[1]->recurrence_id ),
+			wp_list_pluck( $matches( $series, $label ), 'recurrence_id' ),
+			'Failed to assert a search keeps only its matches, through to the last page, short of full.'
+		);
+
+		$day = new DateTimeImmutable( substr( $found[1]->recurrence_id, 0, 8 ), new DateTimeZone( 'UTC' ) );
+
+		$this->assertSame(
+			$found[1]->recurrence_id,
+			$matches( $series, '', $day )[0]->recurrence_id,
+			'Failed to assert a search naming a day reads from that day.'
+		);
 	}
 
 	/**
@@ -1573,13 +1601,15 @@ class Test_Date_Editor extends Base {
 
 		$wp_locale = $french; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
-		$read = Utility::invoke_hidden_method(
-			Date_Editor::get_instance(),
-			'in_english',
-			array( 'Lundi 4 Février 2107, 3 fevrier' )
-		);
-
-		$wp_locale = $english; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		try {
+			$read = Utility::invoke_hidden_method(
+				Date_Editor::get_instance(),
+				'in_english',
+				array( 'Lundi 4 Février 2107, 3 fevrier' )
+			);
+		} finally {
+			$wp_locale = $english; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
 
 		$this->assertSame( 'Monday 4 February 2107, 3 February', $read );
 	}
