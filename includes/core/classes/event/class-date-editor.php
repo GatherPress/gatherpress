@@ -121,12 +121,12 @@ final class Date_Editor {
 	protected array $shown = array();
 
 	/**
-	 * Whether a date's capacity is being written under the RSVP lock, so the write isn't wrapped again.
+	 * Whether a date's setting is being written under the RSVP lock, so the write isn't wrapped again.
 	 *
 	 * @since TBD
 	 * @var bool
 	 */
-	protected bool $writing_capacity = false;
+	protected bool $writing_meta = false;
 
 	/**
 	 * Class constructor.
@@ -163,8 +163,8 @@ final class Date_Editor {
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_term_changes' ) );
 		add_action( "rest_delete_{$post_type}", array( $this, 'fill_after_reset' ) );
 		add_action( self::FILL_ACTION, array( $this, 'fill_freed_spots' ), 10, 2 );
-		add_filter( 'add_post_metadata', array( $this, 'lock_capacity_write' ), 10, 4 );
-		add_filter( 'update_post_metadata', array( $this, 'lock_capacity_write' ), 10, 4 );
+		add_filter( 'add_post_metadata', array( $this, 'lock_meta_write' ), 10, 4 );
+		add_filter( 'update_post_metadata', array( $this, 'lock_meta_write' ), 10, 4 );
 		add_action( 'init', array( $this, 'register_meta' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'hide_add_new' ) );
 	}
@@ -679,8 +679,10 @@ final class Date_Editor {
 	 * Hooked to `rest_pre_insert_gatherpress_date`, before the REST API saves
 	 * the meta sent. The editor sends only the values the organizer changed.
 	 * One set to the event's own value is dropped from the request, and the
-	 * date's stored value is deleted, only as it was read, so a value another
-	 * save stored meanwhile is kept. The date then follows the event for it.
+	 * date's stored value is deleted. The date then follows the event for it.
+	 * The delete runs under the event's RSVP lock, which the date's setting
+	 * writes take too, so a value another save stores meanwhile is kept, an
+	 * empty one included.
 	 *
 	 * @since TBD
 	 *
@@ -711,9 +713,15 @@ final class Date_Editor {
 
 			unset( $meta[ $meta_key ] );
 
-			foreach ( get_post_meta( $post_id, $meta_key, false ) as $own ) {
-				delete_post_meta( $post_id, $meta_key, $own );
-			}
+			$reset = static function () use ( $post_id, $meta_key ): void {
+				wp_cache_delete( $post_id, 'post_meta' );
+
+				foreach ( get_post_meta( $post_id, $meta_key, false ) as $own ) {
+					delete_post_meta( $post_id, $meta_key, $own );
+				}
+			};
+
+			( new Lock( $series->ID ) )->run( $reset, $reset );
 		}
 
 		$request->set_param( 'meta', $meta );
@@ -755,13 +763,14 @@ final class Date_Editor {
 	}
 
 	/**
-	 * Write a date's capacity while holding its event's RSVP lock.
+	 * Write a date's RSVP settings and online link while holding its event's RSVP lock.
 	 *
 	 * Hooked to `add_post_metadata` and `update_post_metadata`. Filling the
 	 * waiting list reads the capacity under the same lock, so a capacity
-	 * saved meanwhile can't change the free spots while they are filled.
-	 * When another request holds the lock past its timeout, the value is
-	 * written anyway, as it was before.
+	 * saved meanwhile can't change the free spots while they are filled, and
+	 * `keep_meta_changes()` deletes a date's value under it, so the delete
+	 * can't remove a value written meanwhile. When another request holds the
+	 * lock past its timeout, the value is written anyway, as it was before.
 	 *
 	 * @since TBD
 	 *
@@ -770,10 +779,12 @@ final class Date_Editor {
 	 * @param string $meta_key  The meta key.
 	 * @param mixed  $value     The value.
 	 *
-	 * @return mixed The write's result for a date's capacity, or `$check`.
+	 * @return mixed The write's result for a date's setting, or `$check`.
 	 */
-	public function lock_capacity_write( mixed $check, int $object_id, string $meta_key, mixed $value ): mixed {
-		if ( null !== $check || 'gatherpress_capacity' !== $meta_key || $this->writing_capacity ) {
+	public function lock_meta_write( mixed $check, int $object_id, string $meta_key, mixed $value ): mixed {
+		$is_setting = isset( Meta::get_instance()->get_event_only_meta()[ $meta_key ] );
+
+		if ( null !== $check || ! $is_setting || $this->writing_meta ) {
 			return $check;
 		}
 
@@ -784,12 +795,12 @@ final class Date_Editor {
 		}
 
 		$write = function () use ( $object_id, $meta_key, $value ): bool {
-			$this->writing_capacity = true;
+			$this->writing_meta = true;
 
 			try {
 				return (bool) update_post_meta( $object_id, $meta_key, $value );
 			} finally {
-				$this->writing_capacity = false;
+				$this->writing_meta = false;
 			}
 		};
 

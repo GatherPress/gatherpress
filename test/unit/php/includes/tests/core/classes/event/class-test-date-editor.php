@@ -207,8 +207,8 @@ class Test_Date_Editor extends Base {
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_term_changes' ) ),
 			array( 'action', "rest_delete_{$type}", 10, array( $instance, 'fill_after_reset' ) ),
 			array( 'action', Date_Editor::FILL_ACTION, 10, array( $instance, 'fill_freed_spots' ) ),
-			array( 'filter', 'add_post_metadata', 10, array( $instance, 'lock_capacity_write' ) ),
-			array( 'filter', 'update_post_metadata', 10, array( $instance, 'lock_capacity_write' ) ),
+			array( 'filter', 'add_post_metadata', 10, array( $instance, 'lock_meta_write' ) ),
+			array( 'filter', 'update_post_metadata', 10, array( $instance, 'lock_meta_write' ) ),
 			array( 'action', 'init', 10, array( $instance, 'register_meta' ) ),
 			array( 'action', 'enqueue_block_editor_assets', 10, array( $instance, 'hide_add_new' ) ),
 		);
@@ -1422,50 +1422,61 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * A date's capacity is written while its event's RSVP lock is held, and other meta and posts as before.
+	 * A date's settings are written while its event's RSVP lock is held, and other meta and posts as before.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::lock_capacity_write
+	 * @covers ::lock_meta_write
 	 *
 	 * @return void
 	 */
-	public function test_lock_capacity_write(): void {
+	public function test_lock_meta_write(): void {
 		$series      = $this->series();
 		$override_id = $this->override( $series );
-		$held        = new ReflectionProperty( Lock::class, 'held' );
-		$locked      = array();
-		$record      = static function ( string $query ) use ( $held, &$locked ): string {
-			$is_capacity_write = preg_match( '/^(INSERT INTO|UPDATE) `?\w*postmeta/', $query )
-				&& str_contains( $query, 'gatherpress_capacity' );
+		$locked      = $this->record_lock_on( '/^(INSERT INTO|UPDATE) `?\w*postmeta/' );
 
-			if ( $is_capacity_write ) {
-				$locked[] = (bool) $held->getValue();
-			}
-
-			return $query;
-		};
-
-		add_filter( 'query', $record );
 		add_post_meta( $override_id, 'gatherpress_capacity', 5 );
 		update_post_meta( $override_id, 'gatherpress_capacity', 3 );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', '' );
 		update_post_meta( $series, 'gatherpress_capacity', 9 );
-		remove_filter( 'query', $record );
+		update_post_meta( $override_id, 'gatherpress_other', 'x' );
 
 		$this->assertSame(
-			array( true, true, false ),
-			$locked,
-			"Failed to assert only the date's writes hold the lock."
+			array( true, true, true, false, false ),
+			$locked(),
+			"Failed to assert only the date's settings hold the lock."
 		);
 		$this->assertSame( '3', get_post_meta( $override_id, 'gatherpress_capacity', true ) );
 		$this->assertSame( '9', get_post_meta( $series, 'gatherpress_capacity', true ) );
 		$this->assertTrue(
-			Date_Editor::get_instance()->lock_capacity_write( true, $override_id, 'gatherpress_capacity', 1 ),
+			Date_Editor::get_instance()->lock_meta_write( true, $override_id, 'gatherpress_capacity', 1 ),
 			'Another filter already decided.'
 		);
-		$this->assertNull(
-			Date_Editor::get_instance()->lock_capacity_write( null, $override_id, 'gatherpress_guest_limit', 1 )
-		);
+	}
+
+	/**
+	 * A date's value set to the event's is deleted under the same lock its writes take, an empty one included.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_meta_changes
+	 *
+	 * @return void
+	 */
+	public function test_keep_meta_changes_deletes_under_the_lock(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST' );
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', '' );
+		$request->set_param( 'meta', array( 'gatherpress_online_event_link' => '' ) );
+
+		$locked = $this->record_lock_on( '/^DELETE FROM `?\w*postmeta/' );
+
+		Date_Editor::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+
+		$this->assertSame( array( true ), $locked(), 'Failed to assert the delete holds the lock.' );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ) );
 	}
 
 	/**
@@ -2091,5 +2102,34 @@ class Test_Date_Editor extends Base {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertNull( Date_Overrides::get_instance()->find( $series, self::FIRST ) );
+	}
+
+	/**
+	 * Record, for each query matching a pattern until the test ends, whether an RSVP lock is held.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $pattern The queries to record.
+	 *
+	 * @return callable(): bool[] What was recorded so far, which stops the recording.
+	 */
+	private function record_lock_on( string $pattern ): callable {
+		$held   = new ReflectionProperty( Lock::class, 'held' );
+		$locked = array();
+		$record = static function ( string $query ) use ( $held, $pattern, &$locked ): string {
+			if ( preg_match( $pattern, $query ) ) {
+				$locked[] = (bool) $held->getValue();
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $record );
+
+		return static function () use ( $record, &$locked ): array {
+			remove_filter( 'query', $record );
+
+			return $locked;
+		};
 	}
 }
