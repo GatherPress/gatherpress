@@ -16,6 +16,7 @@ use DateTimeImmutable;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Date_Rest_Fields;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -198,7 +199,7 @@ final class Event_Query {
 		$fields    = $request ? wp_parse_list( $request['_fields'] ?? '' ) : array();
 		// Rendering a date's content runs its blocks, so only for a request that asks for its values.
 		$override = ! $fields || rest_is_field_included( 'gatherpress_occurrence.override', $fields )
-			? $overrides->rest_fields( $post, $request )
+			? Date_Rest_Fields::get_instance()->rest_fields( $post, $request )
 			: array();
 
 		if ( $override ) {
@@ -207,7 +208,7 @@ final class Event_Query {
 
 		// The editor's record of the event is the event's own, so another date's values don't show on this one.
 		if ( $request && 'edit' === $request['context'] && ( $override || $overrides->current( $post ) ) ) {
-			$data = array_merge( $data, Date_Overrides::get_instance()->own_rest_fields( $post, $request ) );
+			$data = array_merge( $data, Date_Rest_Fields::get_instance()->own_rest_fields( $post, $request ) );
 		}
 
 		$response->set_data( $data );
