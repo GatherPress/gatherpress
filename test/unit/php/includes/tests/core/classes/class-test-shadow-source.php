@@ -12,6 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use WP_Block_Type_Registry;
 use WP_Post;
 
 /**
@@ -75,6 +76,12 @@ class Test_Shadow_Source extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'maybe_update_term_slug' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'get_block_type_variations',
+				'priority' => 10,
+				'callback' => array( $instance, 'remove_post_terms_variations' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -87,6 +94,49 @@ class Test_Shadow_Source extends Base {
 	 */
 	public function test_constants(): void {
 		$this->assertSame( 'gatherpress-shadow-source', Shadow_Source::SUPPORT );
+	}
+
+	/**
+	 * Coverage for remove_post_terms_variations.
+	 *
+	 * @covers ::remove_post_terms_variations
+	 *
+	 * @return void
+	 */
+	public function test_remove_post_terms_variations(): void {
+		$post_terms = WP_Block_Type_Registry::get_instance()->get_registered( 'core/post-terms' );
+		$terms      = wp_list_pluck( wp_list_pluck( $post_terms->get_variations(), 'attributes' ), 'term' );
+
+		$this->assertNotContains(
+			Venue::TAXONOMY,
+			$terms,
+			'Failed to assert the venue shadow taxonomy has no Post Terms variation.'
+		);
+		$this->assertContains(
+			'category',
+			$terms,
+			'Failed to assert other taxonomies keep their Post Terms variation.'
+		);
+
+		$variations = array(
+			array(
+				'name'       => 'venue',
+				'attributes' => array( 'term' => Venue::TAXONOMY ),
+			),
+			array( 'name' => 'plain' ),
+		);
+		$other      = WP_Block_Type_Registry::get_instance()->get_registered( 'core/paragraph' );
+
+		$this->assertSame(
+			$variations,
+			Shadow_Source::get_instance()->remove_post_terms_variations( $variations, $other ),
+			'Failed to assert other blocks keep every variation.'
+		);
+		$this->assertSame(
+			array( array( 'name' => 'plain' ) ),
+			Shadow_Source::get_instance()->remove_post_terms_variations( $variations, $post_terms ),
+			'Failed to assert the shadow taxonomy variation is dropped and one without a term kept.'
+		);
 	}
 
 	/**
