@@ -689,6 +689,30 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A post type outside the REST API has no response, so it has no fields of its own to give.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::own_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_own_rest_fields_without_a_rest_controller(): void {
+		register_post_type( 'gp_hidden_event', array( 'show_in_rest' => false ) );
+
+		try {
+			$post = get_post( $this->factory()->post->create( array( 'post_type' => 'gp_hidden_event' ) ) );
+
+			$this->assertSame(
+				array(),
+				Date_Overrides::get_instance()->own_rest_fields( $post, new WP_REST_Request( 'GET', '/' ) )
+			);
+		} finally {
+			unregister_post_type( 'gp_hidden_event' );
+		}
+	}
+
+	/**
 	 * A list row's date sends only what its override sets, for the editor's blocks.
 	 *
 	 * @since TBD
