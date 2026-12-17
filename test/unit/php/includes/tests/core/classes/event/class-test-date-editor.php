@@ -260,6 +260,8 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( Date_Overrides::DRAFT, $override->post_status, 'A new override starts as a draft.' );
 		$this->assertSame( get_edit_post_link( $override->ID, 'raw' ), $this->redirect );
 
+		// So the next open has to redirect again.
+		$this->redirect = '';
 		Date_Editor::get_instance()->open();
 
 		$this->assertSame(
@@ -402,6 +404,47 @@ class Test_Date_Editor extends Base {
 		$this->expectExceptionMessage( 'The event has no such date.' );
 
 		Date_Editor::get_instance()->open();
+	}
+
+	/**
+	 * A stale link to a date the schedule removed doesn't open its kept override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::open
+	 *
+	 * @return void
+	 */
+	public function test_open_a_removed_date_with_a_kept_override(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series = $this->series();
+		$kept   = wp_insert_post(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => Date_Overrides::STATUS,
+				'post_parent' => $series,
+				'post_name'   => '20990106t190000',
+			)
+		);
+
+		$this->set_url_params(
+			array(
+				'post'     => (string) $series,
+				'date'     => '20990106T190000',
+				'_wpnonce' => wp_create_nonce( Date_Editor::ACTION ),
+			)
+		);
+
+		try {
+			Date_Editor::get_instance()->open();
+			$this->fail( 'Failed to assert the removed date is refused.' );
+		} catch ( WPDieException $exception ) {
+			$this->assertSame( 'The event has no such date.', $exception->getMessage() );
+		}
+
+		$this->assertSame( '', (string) $this->redirect, 'Nothing opens.' );
+		$this->assertSame( $kept, Date_Overrides::get_instance()->find( $series, '20990106T190000' )->ID, 'Kept.' );
 	}
 
 	/**
@@ -773,6 +816,19 @@ class Test_Date_Editor extends Base {
 			'Failed to assert a search with a time reads from its day.'
 		);
 
+		// Dashes of any kind, as the combobox matches them.
+		update_option( 'date_format', 'Y-m-d' );
+		update_option( 'time_format', 'H:i' );
+		$request->set_param( 'search', "2107\u{2013}03\u{2013}04 01:30" );
+
+		$this->assertSame(
+			array( '21070304T013000' ),
+			array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' ),
+			'Failed to assert a search with en dashes reads from its day.'
+		);
+
+		update_option( 'time_format', 'g:i a' );
+
 		// A day-first site reads the search the same way, so 04/03 is the fourth of March.
 		update_option( 'date_format', 'd/m/Y' );
 		$request->set_param( 'search', '04/03/2107 1:30 am' );
@@ -1137,7 +1193,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * A date shows a published override, and a preview shows a draft and the previewer's unsaved changes.
+	 * A date shows a published override, and a preview of it shows its draft, but not other dates' drafts.
 	 *
 	 * @since TBD
 	 *
@@ -1155,7 +1211,11 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( $published, $instance->shown( $published ) );
 		$this->assertNull( $instance->shown( $draft ), 'A draft changes nothing outside a preview.' );
 
-		$this->go_to( add_query_arg( 'preview', 'true', get_permalink( $series ) ) );
+		$other = get_post( $this->override( $series, '20990119T190000', Date_Overrides::DRAFT ) );
+
+		$this->go_to(
+			add_query_arg( 'preview', 'true', Date_Pages::url( get_permalink( $series ), '20990112T190000' ) )
+		);
 
 		$this->assertNull( $instance->shown( $draft ), 'Nor in a preview by someone who cannot edit it.' );
 
@@ -1163,6 +1223,11 @@ class Test_Date_Editor extends Base {
 		wp_set_current_user( $editor );
 
 		$this->assertSame( $draft, $instance->shown( $draft ), 'A preview shows the draft.' );
+		$this->assertNull(
+			$instance->shown( $other ),
+			"Failed to assert another date's draft, as in a list on the page, stays hidden."
+		);
+		$this->assertSame( $published, $instance->shown( $published ), 'Another date shows its published one.' );
 
 		wp_update_post(
 			array(
