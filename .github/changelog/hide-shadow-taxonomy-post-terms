@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The block inserter no longer offers a "Venues" Post Terms block. It listed the hidden venue taxonomy, whose terms only link an event to its venue.
