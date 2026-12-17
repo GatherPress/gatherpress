@@ -1418,9 +1418,14 @@ class Event {
 			return false;
 		}
 
-		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( $this->post->post_type );
+		$setup = Venue_Setup::get_instance();
+		// Through `get_the_terms`, not `has_term()`, so a date with its own venue answers for itself.
+		$terms = get_the_terms( $this->post, $setup->taxonomy_for_event_post_type( $this->post->post_type ) );
 
-		return has_term( Venue_Setup::ONLINE_EVENT_TERM_SLUG, $taxonomy, $this->post );
+		return is_array( $terms ) && (bool) array_filter(
+			$terms,
+			static fn( WP_Term $term ): bool => $setup->is_online_event_term_slug( $term->slug )
+		);
 	}
 
 	/**

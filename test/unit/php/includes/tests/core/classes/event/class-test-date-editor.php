@@ -187,7 +187,6 @@ class Test_Date_Editor extends Base {
 			array( 'action', 'admin_bar_menu', 81, array( $instance, 'admin_bar' ) ),
 			array( 'filter', 'map_meta_cap', 10, array( $instance, 'map_meta_cap' ) ),
 			array( 'action', 'rest_api_init', 10, array( $instance, 'register_rest_field' ) ),
-			array( 'action', 'rest_api_init', 10, array( $instance, 'register_route' ) ),
 			array( 'filter', "rest_prepare_{$type}", 10, array( $instance, 'prefill' ) ),
 			array( 'filter', "rest_{$type}_trashable", 10, '__return_false' ),
 			array( 'filter', 'is_post_type_viewable', 10, array( $instance, 'viewable' ) ),
@@ -524,7 +523,7 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
-	 * An override describes its date and event.
+	 * An override describes its date and event, with the event's title as saved.
 	 *
 	 * @since TBD
 	 *
@@ -551,6 +550,20 @@ class Test_Date_Editor extends Base {
 				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
 			),
 			$described
+		);
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_title'    => "Tom & Jerry's Night",
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertSame(
+			get_post( $series )->post_title,
+			Date_Editor::get_instance()->describe( array( 'id' => $override_id ) )['title'],
+			'Failed to assert the title is sent as saved, without "Protected:" or curly quotes.'
 		);
 
 		$labels                = get_post_type_object( Event::POST_TYPE )->labels;
@@ -601,7 +614,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::register_route
+	 * @covers \GatherPress\Core\Event\Rest_Api::dates_route
 	 * @covers ::dates
 	 * @covers ::upcoming_matches
 	 *

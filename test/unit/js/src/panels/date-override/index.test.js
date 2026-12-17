@@ -137,6 +137,15 @@ describe( 'DateOverridePanel', () => {
 		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
 	} );
 
+	it( 'shows the event\'s title as text, without entities', () => {
+		editing( { series: { ...SERIES, title: 'Tom &amp; Jerry&#8217;s Night' } } );
+		render( <DateOverridePanel /> );
+
+		expect( screen.getByRole( 'region', { name: 'This date' } ) ).toHaveTextContent(
+			'Editing January 5, 2099 7:00 pm of Tom & Jerry\u2019s Night.',
+		);
+	} );
+
 	it( 'says a draft shows the event until it is published', () => {
 		editing( { status: 'draft' } );
 		render( <DateOverridePanel /> );

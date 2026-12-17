@@ -147,6 +147,7 @@ final class Date_Overrides {
 		add_action( 'init', array( $this, 'register_taxonomies' ), 12 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
+		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
 		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
@@ -278,18 +279,18 @@ final class Date_Overrides {
 	 * @return WP_Post|null The override, or null when the date has none.
 	 */
 	public function find( int $series_id, string $recurrence_id ): ?WP_Post {
-		$key    = strtolower( $recurrence_id );
 		$lookup = wp_cache_get( $series_id, self::CACHE_GROUP );
-		$lookup = is_array( $lookup ) ? $lookup : array();
 
-		// A date without an override is remembered too, so each filter on a page doesn't look it up again.
-		if ( ! isset( $lookup[ $key ] ) ) {
-			$lookup[ $key ] = $this->lookup( $series_id, $key );
+		// All of a series' overrides at once, since a list or calendar asks about many of its dates.
+		if ( ! is_array( $lookup ) ) {
+			$lookup = $this->lookup( $series_id );
 
 			wp_cache_set( $series_id, $lookup, self::CACHE_GROUP );
 		}
 
-		return $lookup[ $key ] ? get_post( $lookup[ $key ] ) : null;
+		$id = $lookup[ strtolower( $recurrence_id ) ] ?? 0;
+
+		return $id ? get_post( $id ) : null;
 	}
 
 	/**
@@ -388,37 +389,58 @@ final class Date_Overrides {
 	}
 
 	/**
-	 * Look up one date's override in the database.
+	 * Look up a series' overrides in the database, by the slug of each, which is its date's recurrence ID in lowercase.
 	 *
-	 * By its series and its slug, which is the date's recurrence ID in
-	 * lowercase, so it reads one row whatever the number of overrides. The
-	 * first created wins should two ever name the same date. Filters are
-	 * suppressed, as `get_posts()` does by default, so a plugin's query
-	 * filters can't hide an override and lead `save()` to create a second.
+	 * One query for the whole series, which has few overrides however many
+	 * dates it has. The first created wins should two ever name the same
+	 * date. Filters are suppressed, as `get_posts()` does by default, so a
+	 * plugin's query filters can't hide an override and lead `save()` to
+	 * create a second.
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $series_id The event post ID.
-	 * @param string $key       The date's recurrence ID in lowercase.
+	 * @param int $series_id The event post ID.
 	 *
-	 * @return int The override's post ID, or 0 when the date has none.
+	 * @return array<string, int> Each override's post ID, by its slug.
 	 */
-	protected function lookup( int $series_id, string $key ): int {
-		$ids = get_posts(
+	protected function lookup( int $series_id ): array {
+		$overrides = get_posts(
 			array(
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => array( self::STATUS, self::DRAFT ),
 				'post_parent'    => $series_id,
-				'name'           => $key,
-				'posts_per_page' => 1,
+				'posts_per_page' => -1,
 				'orderby'        => 'ID',
 				'order'          => 'ASC',
-				'fields'         => 'ids',
 				'no_found_rows'  => true,
 			)
 		);
+		$lookup    = array();
 
-		return (int) ( $ids[0] ?? 0 );
+		foreach ( $overrides as $override ) {
+			$lookup[ $override->post_name ] ??= $override->ID;
+		}
+
+		return $lookup;
+	}
+
+	/**
+	 * Keep overrides out of the trash.
+	 *
+	 * Hooked to `pre_trash_post`. A trashed override would leave its date
+	 * free for `save()` to give it a second, and restoring the first would
+	 * leave the date with two. Removing a date's changes deletes its
+	 * override instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool|null $trash Whether to go ahead, or null to let WordPress decide.
+	 * @param WP_Post   $post  The post being trashed.
+	 *
+	 * @return bool|null False for an override.
+	 */
+	public function refuse_trash( ?bool $trash, WP_Post $post ): ?bool {
+		return self::POST_TYPE === $post->post_type ? false : $trash;
 	}
 
 	/**

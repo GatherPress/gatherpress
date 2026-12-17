@@ -15,14 +15,12 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
-use GatherPress\Core\Validate;
 use stdClass;
 use WP_Admin_Bar;
 use WP_Post;
 use WP_Post_Type;
 use WP_REST_Request;
 use WP_REST_Response;
-use WP_REST_Server;
 
 /**
  * Class Date_Editor.
@@ -136,7 +134,6 @@ final class Date_Editor {
 		add_action( 'admin_bar_menu', array( $this, 'admin_bar' ), 81 );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
-		add_action( 'rest_api_init', array( $this, 'register_route' ) );
 		add_filter( "rest_prepare_{$post_type}", array( $this, 'prefill' ), 10, 3 );
 		add_filter( "rest_{$post_type}_trashable", '__return_false' );
 		add_filter( 'is_post_type_viewable', array( $this, 'viewable' ), 10, 2 );
@@ -412,7 +409,8 @@ final class Date_Editor {
 
 		return array(
 			'id'            => $series->ID,
-			'title'         => get_the_title( $series ),
+			// As saved, without the title filters' entities or "Protected:", since the panel shows it as text.
+			'title'         => $series->post_title,
 			'singular_name' => Utility::post_type_label( 'singular_name', $series->post_type ),
 			'edit_link'     => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id' => $date->recurrence_id,
@@ -422,39 +420,9 @@ final class Date_Editor {
 	}
 
 	/**
-	 * Register the route the event editor searches the dates to come with.
-	 *
-	 * @since TBD
-	 *
-	 * @return void
-	 */
-	public function register_route(): void {
-		register_rest_route(
-			GATHERPRESS_REST_NAMESPACE . '/event',
-			'/dates',
-			array(
-				'methods'             => WP_REST_Server::READABLE,
-				'callback'            => array( $this, 'dates' ),
-				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
-					Event::edit_capability(),
-					(int) $request['post_id']
-				),
-				'args'                => array(
-					'post_id' => array(
-						'required'          => true,
-						'validate_callback' => array( Validate::class, 'event_post_id' ),
-					),
-					'search'  => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-				),
-			)
-		);
-	}
-
-	/**
 	 * A repeating event's dates to come that match a search, each with the link that edits it.
+	 *
+	 * The callback of the `/event/dates` route, which `Rest_Api::get_event_routes()` registers.
 	 *
 	 * A date matches when its label contains the search, ignoring case,
 	 * accents and the kind of dash, as the editor's combobox matches its

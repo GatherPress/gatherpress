@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -174,6 +175,7 @@ class Test_Date_Overrides extends Base {
 			array( 'action', 'init', 12, 'register_taxonomies' ),
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
+			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
 			array( 'filter', 'gatherpress_event_dates_carried', 10, 'carry' ),
@@ -318,6 +320,25 @@ class Test_Date_Overrides extends Base {
 			$instance->save( PHP_INT_MAX, self::FIRST )->get_error_message(),
 			'Failed to assert a missing post falls back to "event".'
 		);
+	}
+
+	/**
+	 * An override can't be trashed, so its date never gets a second; other posts can.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refuse_trash
+	 *
+	 * @return void
+	 */
+	public function test_refuse_trash(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+
+		$this->assertFalse( wp_trash_post( $override_id ), 'Failed to assert an override is refused.' );
+		$this->assertSame( Date_Overrides::STATUS, get_post_status( $override_id ) );
+		$this->assertSame( $override_id, Date_Overrides::get_instance()->save( $series, self::SECOND ) );
+		$this->assertInstanceOf( WP_Post::class, wp_trash_post( $series ), 'Another post is trashed.' );
 	}
 
 	/**
@@ -865,6 +886,37 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * Whether a date is online follows its own venue terms.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Event::is_online
+	 * @covers ::terms
+	 *
+	 * @return void
+	 */
+	public function test_is_online_reads_a_dates_terms(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$slug        = Venue_Setup::ONLINE_EVENT_TERM_SLUG;
+		$online      = term_exists( $slug, Venue::TAXONOMY )
+			?? wp_insert_term( 'Online', Venue::TAXONOMY, array( 'slug' => $slug ) );
+		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_object_terms( $series, array( (int) $hall['term_id'] ), Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( (int) $online['term_id'] ), Venue::TAXONOMY );
+
+		$this->assertFalse( ( new Event( $series ) )->is_online(), 'The series is in person.' );
+
+		$this->show( $series, self::SECOND );
+		$this->assertTrue( ( new Event( $series ) )->is_online(), 'Failed to assert the date online on its own.' );
+
+		$this->show( $series, self::FIRST );
+		$this->assertFalse( ( new Event( $series ) )->is_online(), 'A date without an override follows the series.' );
+	}
+
+	/**
 	 * A date's own meta is read for keys it has, except the series' dates, and the series' for the rest.
 	 *
 	 * @since TBD
@@ -1013,7 +1065,7 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
-	 * A date is looked up by its series and slug, the first created wins, and a date without one is remembered.
+	 * A series' overrides are looked up at once, by slug, the first created winning, and remembered.
 	 *
 	 * @since TBD
 	 *
@@ -1027,23 +1079,35 @@ class Test_Date_Overrides extends Base {
 		$series   = $this->series();
 		$key      = strtolower( self::SECOND );
 
-		$this->assertSame( 0, Utility::invoke_hidden_method( $instance, 'lookup', array( $series, $key ) ) );
+		$this->assertSame( array(), Utility::invoke_hidden_method( $instance, 'lookup', array( $series ) ) );
 
 		$first = $this->raw_override( $series, $key );
 		$this->raw_override( $series, $key );
+		$third = $this->raw_override( $series, strtolower( self::THIRD ) );
 		$this->raw_override( $this->series(), $key );
 
 		$this->assertSame(
-			$first,
-			Utility::invoke_hidden_method( $instance, 'lookup', array( $series, $key ) ),
+			array(
+				$key                      => $first,
+				strtolower( self::THIRD ) => $third,
+			),
+			Utility::invoke_hidden_method( $instance, 'lookup', array( $series ) ),
 			"The first created wins, and another series' override is left out."
 		);
 
-		$this->assertNull( $instance->find( $series, self::THIRD ) );
+		wp_cache_delete( $series, Date_Overrides::CACHE_GROUP );
+
+		$this->assertSame( $first, $instance->find( $series, self::SECOND )->ID );
+
+		$queries = get_num_queries();
+
+		$this->assertSame( $third, $instance->find( $series, self::THIRD )->ID );
+		$this->assertNull( $instance->find( $series, '20990202T190000' ) );
+		$this->assertNull( $instance->find( $series, '20990209T190000' ) );
 		$this->assertSame(
-			0,
-			wp_cache_get( $series, Date_Overrides::CACHE_GROUP )[ strtolower( self::THIRD ) ],
-			'A date without an override is remembered.'
+			$queries,
+			get_num_queries(),
+			'Failed to assert one lookup answers for every date of the series.'
 		);
 	}
 
