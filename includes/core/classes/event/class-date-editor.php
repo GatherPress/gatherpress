@@ -130,6 +130,7 @@ final class Date_Editor {
 		$post_type = Date_Overrides::POST_TYPE;
 
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'open' ) );
+		add_action( 'load-post.php', array( $this, 'name_after_event' ) );
 		// After core's Edit link at 80, so this one sits beside it.
 		add_action( 'admin_bar_menu', array( $this, 'admin_bar' ), 81 );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
@@ -193,6 +194,44 @@ final class Date_Editor {
 
 		wp_safe_redirect( (string) get_edit_post_link( $override_id, 'raw' ) );
 		Utility::safe_exit();
+	}
+
+	/**
+	 * Name the date being edited after its event's post type, such as "Production Date".
+	 *
+	 * Hooked to `load-post.php`, before the editor's title and preloaded post
+	 * type read the labels.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function name_after_event(): void {
+		$override = get_post( (int) Utility::get_http_input( INPUT_GET, 'post' ) );
+		$type     = get_post_type_object( Date_Overrides::POST_TYPE );
+		$event    = $override && Date_Overrides::POST_TYPE === $override->post_type
+			? get_post_type_object( (string) get_post_type( $override->post_parent ) )
+			: null;
+
+		if ( ! $type || ! $event ) {
+			return;
+		}
+
+		/**
+		 * The labels, as registering the post type builds them.
+		 *
+		 * @var stdClass $labels
+		 */
+		$labels = get_post_type_labels(
+			(object) array(
+				'name'         => Date_Overrides::POST_TYPE,
+				'labels'       => Date_Overrides::labels( (string) $event->labels->singular_name ),
+				'hierarchical' => $type->hierarchical,
+			)
+		);
+
+		$type->labels = $labels;
+		$type->label  = (string) $labels->name;
 	}
 
 	/**
