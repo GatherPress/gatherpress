@@ -937,6 +937,28 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertTrue( $instance->check_page( true, $query ), 'Handled already.' );
 		$this->assertFalse( $instance->check_page( false, $query ), 'A post that is not an event.' );
+
+		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$query   = new WP_Query(
+			array(
+				'p'         => $one_off,
+				'post_type' => Event::POST_TYPE,
+			)
+		);
+
+		$query->set( 'page', 2 );
+		$this->assertFalse( $instance->check_page( false, $query ), 'An event without repeat rules.' );
+
+		$query = new WP_Query(
+			array(
+				'p'         => $series,
+				'post_type' => Event::POST_TYPE,
+			)
+		);
+
+		$query->set( 'page', 2 );
+		$query->set( Date_Pages::QUERY_VAR, '20990101T000000' );
+		$this->assertFalse( $instance->check_page( false, $query ), 'A date not on the schedule.' );
 	}
 
 	/**
