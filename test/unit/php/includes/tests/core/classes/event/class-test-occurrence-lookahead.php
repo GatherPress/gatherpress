@@ -213,6 +213,30 @@ class Test_Occurrence_Lookahead extends Base {
 	}
 
 	/**
+	 * Run a callback while the queries a check picks fail.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $fails    Whether a query fails, given the query.
+	 * @param callable $callback The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	protected function while_failing( callable $fails, callable $callback ): mixed {
+		global $wpdb;
+
+		$break      = static fn( string $query ): string => $fails( $query ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+		$result = $callback();
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+
+		return $result;
+	}
+
+	/**
 	 * A view past the horizon indexes every published series' dates that far ahead, once, and the daily run drops them.
 	 *
 	 * @since TBD
@@ -381,6 +405,131 @@ class Test_Occurrence_Lookahead extends Base {
 
 		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'A failed write is not noted.' );
 		$this->assertFalse( $index->is_ready(), 'It marks the index unready.' );
+	}
+
+	/**
+	 * A series without rows is rebuilt, then indexed as far ahead as the view reaches.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::extend_rows
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_rebuilds_a_series_without_rows(): void {
+		global $wpdb;
+
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->series();
+		$until  = $index->horizon()->modify( '+3 months' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( Occurrence_Index::table(), array( 'post_id' => $series ) );
+		Occurrence_Lookahead::get_instance()->extend_through( $until );
+
+		$this->assertGreaterThan( $index->horizon(), $this->last( $series ), 'Its dates reach past the horizon.' );
+		$this->assertLessThan( $until, $this->last( $series ) );
+		$this->assertSame(
+			$until->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( Occurrence_Index::table(), array( 'post_id' => $series ) );
+
+		$this->assertTrue( $index->extend_rows( $series ), 'Without a moment, the rebuild alone.' );
+		$this->assertLessThan( $index->horizon(), $this->last( $series ) );
+
+		$draft = $this->event();
+
+		$this->assertTrue( $index->extend_rows( $draft, $until ), 'An event without dates has nothing to extend.' );
+		$this->assertSame( array(), $this->rows( $draft ) );
+	}
+
+	/**
+	 * Every batch of series is indexed, and a later batch that can't be listed keeps what came before.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::extend_all
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_batches(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$horizon   = $index->horizon();
+		$until     = $horizon->modify( '+3 months' );
+		$series    = array();
+
+		for ( $i = 0; $i <= Occurrence_Index::BATCH_SIZE; $i++ ) {
+			$series[] = $this->series();
+		}
+
+		$lookahead->extend_through( $until );
+
+		$this->assertGreaterThan( $horizon, $this->last( end( $series ) ), 'The series in the second batch too.' );
+		$this->assertSame(
+			$until->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+
+		// A batch after the first can't be listed.
+		$later = static fn( string $query ): bool => str_contains( $query, 'ORDER BY e.post_id LIMIT' )
+			&& ! str_contains( $query, 'e.post_id > 0' );
+		// The daily run, both batches, trims the rows back to the horizon.
+		$trim = static function () use ( $index, $series ): void {
+			$index->extend();
+			$index->extend( $series[ Occurrence_Index::BATCH_SIZE - 1 ] );
+		};
+
+		$trim();
+		wp_cache_set( 'last_changed', 'before', 'posts' );
+		$this->while_failing( $later, static fn() => $lookahead->extend_through( $until ) );
+
+		$this->assertGreaterThan( $horizon, $this->last( $series[0] ), 'The first batch is indexed.' );
+		$this->assertLessThan( $horizon, $this->last( end( $series ) ), 'The second isn\'t.' );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'So nothing is noted.' );
+		$this->assertNotSame( 'before', wp_cache_get( 'last_changed', 'posts' ), 'Cached queries see the new dates.' );
+		$this->assertTrue( $index->is_ready() );
+
+		// A write in the first batch fails, then the second can't be listed.
+		$trim();
+		$this->while_failing(
+			static fn( string $query ): bool => $later( $query ) || str_contains( $query, 'INSERT IGNORE INTO' ),
+			static fn() => $lookahead->extend_through( $until )
+		);
+
+		$this->assertFalse( $index->is_ready(), 'The failed write marks the index unready.' );
+	}
+
+	/**
+	 * A last batch that is exactly full is followed by an empty one, and every series is indexed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_all
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_full_last_batch(): void {
+		$index  = Occurrence_Index::get_instance();
+		$until  = $index->horizon()->modify( '+3 months' );
+		$series = array();
+
+		for ( $i = 0; $i < Occurrence_Index::BATCH_SIZE; $i++ ) {
+			$series[] = $this->series();
+		}
+
+		Occurrence_Lookahead::get_instance()->extend_through( $until );
+
+		$this->assertGreaterThan( $index->horizon(), $this->last( end( $series ) ) );
+		$this->assertSame(
+			$until->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
 	}
 
 	/**

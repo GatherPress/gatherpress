@@ -987,7 +987,8 @@ final class Occurrence_Index {
 	 * Add an event's dates from its last row up to the horizon, or further.
 	 *
 	 * Rows past where they end, left by a longer horizon or an earlier view
-	 * further ahead, are deleted. An event without rows is rebuilt.
+	 * further ahead, are deleted. An event without rows is rebuilt, then
+	 * extended to the moment if it has one.
 	 *
 	 * @since TBD
 	 *
@@ -997,10 +998,17 @@ final class Occurrence_Index {
 	 * @return bool True if written.
 	 */
 	public function extend_rows( int $post_id, ?DateTimeImmutable $until = null ): bool {
-		$last = $this->last_indexed( $post_id );
+		$last    = $this->last_indexed( $post_id );
+		$written = true;
 
+		// A rebuild indexes up to the horizon, so a moment past it is then reached as for any other event.
 		if ( ! $last ) {
-			return $this->rebuild_rows( $post_id );
+			$written = $this->rebuild_rows( $post_id );
+			$last    = $until ? $this->last_indexed( $post_id ) : null;
+
+			if ( ! $last ) {
+				return $written;
+			}
 		}
 
 		$event = new Event( $post_id );
@@ -1011,7 +1019,7 @@ final class Occurrence_Index {
 		// One read finds whether any date follows, so a series that ended isn't read a month at a time every day.
 		$ahead = $next < $end && array() !== $event->occurrences()->starting_in( $next, $end );
 
-		return $this->delete_rows( $post_id, $end ) && ( ! $ahead || $this->insert( $event, $next, $end ) );
+		return $written && $this->delete_rows( $post_id, $end ) && ( ! $ahead || $this->insert( $event, $next, $end ) );
 	}
 
 	/**

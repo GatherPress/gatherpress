@@ -146,12 +146,17 @@ final class Occurrence_Lookahead {
 
 		if ( false === $written ) {
 			$index->invalidate();
-		} elseif ( true === $written ) {
-			update_option( self::THROUGH_OPTION, $until->format( Event::DATETIME_FORMAT ), false );
 
-			// New dates change what a cached date-window query finds, and WordPress keys that cache on posts changing.
-			wp_cache_set_posts_last_changed();
+			return;
 		}
+
+		// Noted only once every event is indexed that far, but events listed before a later batch failed may have new dates.
+		if ( true === $written ) {
+			update_option( self::THROUGH_OPTION, $until->format( Event::DATETIME_FORMAT ), false );
+		}
+
+		// New dates change what a cached date-window query finds, and WordPress keys that cache on posts changing.
+		wp_cache_set_posts_last_changed();
 	}
 
 	/**
@@ -163,7 +168,7 @@ final class Occurrence_Lookahead {
 	 * @param DateTimeImmutable $until The moment, in UTC.
 	 *
 	 * @return bool|null True if every event was written, false if a write failed, null if the events couldn't be
-	 *                   listed.
+	 *                   listed and no write had failed.
 	 */
 	private function extend_all( Occurrence_Index $index, DateTimeImmutable $until ): ?bool {
 		$after   = 0;
@@ -173,8 +178,9 @@ final class Occurrence_Lookahead {
 		while ( $more ) {
 			$batch = $index->repeating( $after, true );
 
+			// A failed write comes first, so the index is marked unready even if a later batch can't be listed.
 			if ( null === $batch ) {
-				return null;
+				return $written ? null : false;
 			}
 
 			foreach ( $batch as $post_id ) {
