@@ -228,7 +228,8 @@ final class Rsvp_Form {
 		$hidden_fields = '<input type="hidden" name="comment_post_ID" value="' . intval( $post_id ) . '">' .
 			'<input type="hidden" name="' . esc_attr( Rsvp::COMMENT_TYPE ) . '" value="1">' .
 			'<input type="hidden" name="gatherpress_rsvp_form_id" value="' . esc_attr( $unique_form_id ) . '">' .
-			'<input type="hidden" name="gatherpress_rsvp_form_schema_id" value="' . esc_attr( $schema_form_id ) . '">' .
+			'<input type="hidden" name="' . esc_attr( self::SCHEMA_ID_FIELD ) . '" ' .
+			'value="' . esc_attr( $schema_form_id ) . '">' .
 			$this->date_field( $post_id ) .
 			// Names the form's page for wp_get_referer(), which a Referer
 			// header cut to the origin by the Referrer-Policy cannot.
@@ -992,7 +993,7 @@ final class Rsvp_Form {
 		}
 
 		$post_id        = (int) $comment->comment_post_ID;
-		$form_schema_id = (string) Utility::get_http_input( INPUT_POST, 'gatherpress_rsvp_form_schema_id' );
+		$form_schema_id = (string) Utility::get_http_input( INPUT_POST, self::SCHEMA_ID_FIELD );
 		$fields         = $this->get_schema_fields( $post_id, $form_schema_id );
 
 		// Process each custom field from the schema.
