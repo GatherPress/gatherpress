@@ -60,6 +60,7 @@ export const editPost = jest.fn();
  * @param {Object|null} editor.series     A date's event, as `gatherpress_series`.
  * @param {Array}       editor.venueTerms The edited post's venue term IDs.
  * @param {boolean}     editor.loaded     Whether the post types have loaded.
+ * @param {Object}      editor.savedTerms Saved venue term IDs, by post ID.
  *
  * @return {void}
  */
@@ -104,7 +105,8 @@ export function select( store ) {
 	return {
 		getPostType: ( postType ) => ( state.loaded ? { slug: postType, supports: SUPPORTS[ postType ] ?? {} } : undefined ),
 		getEntityRecord: () => undefined,
-		getEntityRecords: () => [],
+		getEntityRecords: ( kind, name, query ) =>
+			( state.savedTerms?.[ query?.post ] ?? [] ).map( ( id ) => ( { id } ) ),
 		canUser: () => true,
 	};
 }

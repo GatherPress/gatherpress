@@ -55,6 +55,14 @@ final class Date_Editor {
 	const ACTION = 'gatherpress_edit_date';
 
 	/**
+	 * The scheduled action that fills a date's freed spots from its waiting list, when a save couldn't.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const FILL_ACTION = 'gatherpress_fill_date_waiting_list';
+
+	/**
 	 * REST field on an override describing the date and the event it belongs to.
 	 *
 	 * @since TBD
@@ -141,8 +149,11 @@ final class Date_Editor {
 		add_filter( 'is_post_type_viewable', array( $this, 'viewable' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'date_link' ), 10, 2 );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
+		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_meta_changes' ), 10, 2 );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ) );
-		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_meta_and_term_changes' ) );
+		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_term_changes' ) );
+		add_action( "rest_delete_{$post_type}", array( $this, 'fill_after_reset' ) );
+		add_action( self::FILL_ACTION, array( $this, 'fill_freed_spots' ), 10, 2 );
 		add_action( 'init', array( $this, 'register_meta' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'hide_add_new' ) );
 	}
@@ -652,12 +663,60 @@ final class Date_Editor {
 	}
 
 	/**
-	 * Keep only the RSVP settings, online link and terms that differ from the event's.
+	 * Save only the RSVP settings and online link a date sets differently from its event.
+	 *
+	 * Hooked to `rest_pre_insert_gatherpress_date`, before the REST API saves
+	 * the meta sent. The editor sends only the values the organizer changed.
+	 * One set to the event's own value is dropped from the request, and the
+	 * date's stored value is deleted, only as it was read, so a value another
+	 * save stored meanwhile is kept. The date then follows the event for it.
+	 *
+	 * @since TBD
+	 *
+	 * @param stdClass        $prepared_post The override as the request would save it.
+	 * @param WP_REST_Request $request       The request.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return stdClass The override to save, unchanged.
+	 */
+	public function keep_meta_changes( stdClass $prepared_post, WP_REST_Request $request ): stdClass {
+		$post_id = (int) ( $prepared_post->ID ?? 0 );
+		$series  = self::series_of( get_post( $post_id ) );
+		$meta    = $request['meta'];
+
+		if ( ! $series || ! is_array( $meta ) ) {
+			return $prepared_post;
+		}
+
+		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
+			$sent            = $meta[ $meta_key ] ?? null;
+			$is_series_value = is_scalar( $sent )
+				&& (string) self::series_meta( $series, $meta_key ) === (string) self::typed( $meta_key, $sent );
+
+			if ( ! $is_series_value ) {
+				continue;
+			}
+
+			unset( $meta[ $meta_key ] );
+
+			foreach ( get_post_meta( $post_id, $meta_key, false ) as $own ) {
+				delete_post_meta( $post_id, $meta_key, $own );
+			}
+		}
+
+		$request->set_param( 'meta', $meta );
+
+		return $prepared_post;
+	}
+
+	/**
+	 * Keep only the terms that differ from the event's, then fill the date's freed spots.
 	 *
 	 * Hooked to `rest_after_insert_gatherpress_date`. The editor starts a date
-	 * from the event's values and saves them back, so one the organizer left
-	 * as it was is removed, and the date keeps following the event for it.
-	 * Its waiting list then fills any spots a larger capacity freed.
+	 * from the event's terms and saves them back, so terms the organizer set
+	 * to the event's are removed, and the date keeps following the event for
+	 * them. Its waiting list then fills any spots a larger capacity freed.
 	 *
 	 * @since TBD
 	 *
@@ -665,19 +724,11 @@ final class Date_Editor {
 	 *
 	 * @return void
 	 */
-	public function keep_meta_and_term_changes( WP_Post $post ): void {
+	public function keep_term_changes( WP_Post $post ): void {
 		$series = self::series_of( $post );
 
 		if ( ! $series ) {
 			return;
-		}
-
-		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
-			$own = get_post_meta( $post->ID, $meta_key, false );
-
-			if ( 1 === count( $own ) && (string) self::series_meta( $series, $meta_key ) === (string) $own[0] ) {
-				delete_post_meta( $post->ID, $meta_key );
-			}
 		}
 
 		foreach ( array_keys( self::taxonomies_of( $series ) ) as $taxonomy ) {
@@ -689,9 +740,60 @@ final class Date_Editor {
 		}
 
 		// A larger capacity for the date frees spots its waiting list can fill.
-		if ( post_type_supports( $series->post_type, Rsvp::SUPPORT ) ) {
-			( new Rsvp( $series->ID, strtoupper( $post->post_name ) ) )->check_waiting_list();
+		$this->fill_freed_spots( $series->ID, strtoupper( $post->post_name ) );
+	}
+
+	/**
+	 * Fill the spots a date's reset freed, since it may have had a lower capacity than its event.
+	 *
+	 * Hooked to `rest_delete_gatherpress_date`, as the editor's reset deletes the override.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The deleted override.
+	 *
+	 * @return void
+	 */
+	public function fill_after_reset( WP_Post $post ): void {
+		$series = self::series_of( $post );
+
+		if ( $series ) {
+			$this->fill_freed_spots( $series->ID, strtoupper( $post->post_name ) );
 		}
+	}
+
+	/**
+	 * Fill a date's free spots from its waiting list, as an event's save does for its dates.
+	 *
+	 * A date that has ended, or that the schedule no longer has, keeps its
+	 * waiting list. When another request holds the event's RSVP lock, the
+	 * fill is scheduled to run again a minute later, through `FILL_ACTION`.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series_id     The event's post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return void
+	 */
+	public function fill_freed_spots( int $series_id, string $recurrence_id ): void {
+		if ( ! post_type_supports( (string) get_post_type( $series_id ), Rsvp::SUPPORT ) ) {
+			return;
+		}
+
+		$date = ( new Event( $series_id ) )->occurrences()->find( $recurrence_id );
+
+		if ( ! $date || $date->end <= new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) ) {
+			return;
+		}
+
+		( new Rsvp( $series_id, $recurrence_id ) )->check_waiting_list(
+			static fn(): bool => (bool) wp_schedule_single_event(
+				time() + MINUTE_IN_SECONDS,
+				self::FILL_ACTION,
+				array( $series_id, $recurrence_id )
+			)
+		);
 	}
 
 	/**
@@ -949,13 +1051,26 @@ final class Date_Editor {
 			return 'per_event_disabled' === Settings::get_instance()->get( 'rsvp_mode' ) ? 0 : 1;
 		}
 
-		$value = get_post_meta( $series->ID, $meta_key, true );
-		$type  = Meta::get_instance()->get_event_only_meta()[ $meta_key ]['type'] ?? 'string';
+		return self::typed( $meta_key, get_post_meta( $series->ID, $meta_key, true ) );
+	}
+
+	/**
+	 * A meta value as its registered type, so a stored and a sent value compare alike.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $meta_key The meta key.
+	 * @param mixed  $value    The value.
+	 *
+	 * @return mixed The value, as an integer, boolean or string.
+	 */
+	protected static function typed( string $meta_key, mixed $value ): mixed {
+		$type = Meta::get_instance()->get_event_only_meta()[ $meta_key ]['type'] ?? 'string';
 
 		return match ( $type ) {
 			'integer' => (int) $value,
 			'boolean' => (bool) $value,
-			default   => (string) $value,
+			default   => is_scalar( $value ) ? (string) $value : '',
 		};
 	}
 

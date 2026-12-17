@@ -19,7 +19,7 @@ import { store as coreDataStore } from '@wordpress/core-data';
  * Internal dependencies
  */
 import { usePostTypeLabel } from '../helpers/editor';
-import { getVenuePostType, getVenueTaxonomy } from '../helpers/venue';
+import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../helpers/venue';
 import { getEventPostType, isPostTypeSupporting } from '../helpers/event';
 import { geocodeAddress } from '../helpers/geocoding';
 import AddressAutocompleteField from './AddressAutocompleteField';
@@ -218,6 +218,8 @@ function CreateVenueForm( { search, ...props } ) {
 	 */
 	const handleTitleChange = ( value ) => {
 		setTitle( value );
+		// A changed venue is a new one, not the one a failed save created.
+		createdSlugRef.current = null;
 		const error = validateTitle( value );
 		setTitleError( error );
 	};
@@ -233,6 +235,14 @@ function CreateVenueForm( { search, ...props } ) {
 	const { editPost } = useDispatch( 'core/editor' );
 	const updateVenueTaxonomyIds = ( newIds ) =>
 		editPost( { [ venueTaxonomy ]: newIds } );
+
+	// The post's venue terms, so a new venue keeps its online-event term.
+	const venueTaxonomyIds = useVenueTaxonomyIds( venueTaxonomy, null );
+	const onlineEventTermId = getOnlineEventTermId( venuePostType );
+
+	// Why the last save failed, and the venue it created before failing, so a retry doesn't create another.
+	const [ saveError, setSaveError ] = useState( null );
+	const createdSlugRef = useRef( null );
 
 	const { goTo } = useNavigator();
 
@@ -307,20 +317,28 @@ function CreateVenueForm( { search, ...props } ) {
 		newPostSlug,
 		wpUpdateVenueTaxonomyIds,
 	) => {
-		try {
-			const terms = await apiFetch( {
-				path: `/wp/v2/${ venueTaxonomy }?slug=${ newPostSlug }`,
-			} );
+		const terms = await apiFetch( {
+			path: `/wp/v2/${ venueTaxonomy }?slug=${ newPostSlug }`,
+		} );
 
-			if ( 0 < terms.length ) {
-				const term = terms[ 0 ];
-				// Update the currently edited event with the venue taxonomy term.
-				wpUpdateVenueTaxonomyIds( [ term.id ] );
-			}
-		} catch ( error ) {
-			// eslint-disable-next-line no-console
-			console.error( 'Error fetching term:', error );
+		if ( ! terms?.length ) {
+			throw new Error(
+				sprintf(
+					/* translators: %s: Singular post type label, e.g. "Venue". */
+					__( 'The new %s could not be assigned. Try again.', 'gatherpress' ),
+					singularLabel,
+				),
+			);
 		}
+
+		const isOnline =
+			!! onlineEventTermId &&
+			( venueTaxonomyIds ?? [] ).some( ( id ) => String( id ) === String( onlineEventTermId ) );
+
+		// Update the currently edited event with the venue taxonomy term, keeping it online if it is.
+		wpUpdateVenueTaxonomyIds(
+			isOnline ? [ terms[ 0 ].id, Number( onlineEventTermId ) ] : [ terms[ 0 ].id ],
+		);
 	};
 
 	/**
@@ -328,7 +346,7 @@ function CreateVenueForm( { search, ...props } ) {
 	 * creating a new venue post and updating the event post with the venue term.
 	 */
 	const updateVenueTermOnEventPost = async () => {
-		try {
+		if ( ! createdSlugRef.current ) {
 			// Geocode the address to get lat/long coordinates.
 			const { latitude, longitude } = await geocodeAddress( address );
 
@@ -338,15 +356,11 @@ function CreateVenueForm( { search, ...props } ) {
 				latitude,
 				longitude,
 			);
-			const newPostSlug = '_' + newPost.slug;
-			await fetchTermAndUpdateEvent( newPostSlug, updateVenueTaxonomyIds );
-		} catch ( error ) {
-			// eslint-disable-next-line no-console
-			console.error(
-				'Error in the updateVenueTermOnEventPost process:',
-				error,
-			);
+			createdSlugRef.current = '_' + newPost.slug;
 		}
+
+		await fetchTermAndUpdateEvent( createdSlugRef.current, updateVenueTaxonomyIds );
+		createdSlugRef.current = null;
 	};
 
 	/**
@@ -383,6 +397,7 @@ function CreateVenueForm( { search, ...props } ) {
 		}
 		isSavingRef.current = true;
 		setIsCreating( true );
+		setSaveError( null );
 		try {
 			// The post being edited, or in one date's editor its event, takes the venue as a term.
 			if ( isPostTypeSupporting( 'gatherpress-venue', getEventPostType() ) ) {
@@ -394,6 +409,9 @@ function CreateVenueForm( { search, ...props } ) {
 			}
 			// In both cases, go home.
 			navigateBack();
+		} catch ( error ) {
+			// Stay on the form, showing why.
+			setSaveError( error );
 		} finally {
 			isSavingRef.current = false;
 			setIsCreating( false );
@@ -409,11 +427,14 @@ function CreateVenueForm( { search, ...props } ) {
 			onChangeTitle={ handleTitleChange }
 			titleError={ titleError }
 			address={ address ?? '' }
-			onChangeAddress={ setAddress }
+			onChangeAddress={ ( value ) => {
+				setAddress( value );
+				createdSlugRef.current = null;
+			} }
 			hasEdits={ !! title }
 			hasValidationErrors={ hasValidationErrors }
 			onSave={ saveBogus }
-			lastError={ lastError }
+			lastError={ saveError ?? lastError }
 			onCancel={ navigateBack }
 			isSaving={ isSaving }
 		/>

@@ -113,4 +113,18 @@ describe( 'date event context', () => {
 			expect( received ).toBe( context );
 		}
 	} );
+
+	it( 'leaves a block without context, or without the editor store, as it is', () => {
+		useSelect.mockImplementation( ( callback ) => callback( editorOn( 'gatherpress_date' ) ) );
+		render( <Edit name="gatherpress/rsvp" context={ undefined } /> );
+
+		expect( received ).toBeUndefined();
+
+		const context = { postId: 9, postType: 'gatherpress_date' };
+
+		useSelect.mockImplementation( ( callback ) => callback( () => undefined ) );
+		render( <Edit name="gatherpress/rsvp" context={ context } /> );
+
+		expect( received ).toBe( context );
+	} );
 } );

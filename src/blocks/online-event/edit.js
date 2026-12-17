@@ -37,6 +37,7 @@ import { getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../h
  * @since 0.27.0
  * @since TBD In one date's editor, uses its event's post type and the date's online state.
  *            In a list of each date, reads the online state a date sets for itself.
+ *            An event chosen by `postId` is read as saved, even in its date's editor.
  *
  * @param {Object} props            Block props.
  * @param {Object} props.attributes Block attributes.
@@ -162,7 +163,10 @@ const Edit = ( { attributes, context } ) => {
 
 			// Check if eventId matches the current post being edited.
 			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
-			const isCurrentPost = isEditedEvent( eventId, isDescendentOfQueryLoop, select );
+			// A chosen event is read as saved unless it is the post being edited; only inherited context is the date's.
+			const isCurrentPost = postId
+				? select( 'core/editor' )?.getCurrentPostId() === postId
+				: isEditedEvent( eventId, isDescendentOfQueryLoop, select );
 			const isEditorEvent = isPostTypeSupporting(
 				'gatherpress-online-event',
 				editorPostType,
@@ -196,7 +200,7 @@ const Edit = ( { attributes, context } ) => {
 				( id ) => String( id ) === String( onlineTermId ),
 			);
 		},
-		[ eventId, isDescendentOfQueryLoop, onlineEventTermId, venueTaxonomy, ownTermIds ],
+		[ postId, eventId, isDescendentOfQueryLoop, onlineEventTermId, venueTaxonomy, ownTermIds ],
 	);
 
 	// Reactive supports check — keeps the block from staying dimmed when the

@@ -1802,6 +1802,56 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
+	it( "in a date's editor, reads another date of the same event as saved, and its own row as edited", () => {
+		mockSelect.mockImplementation( ( store ) => {
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: jest.fn( () => 'gatherpress_date' ),
+					getCurrentPostId: jest.fn( () => 99 ),
+					getCurrentPostAttribute: jest.fn( () => ( {
+						id: 7,
+						post_type: 'gatherpress_event',
+						recurrence_id: '20990105T190000',
+					} ) ),
+					getEditedPostAttribute: jest.fn( () => ( { gatherpress_guest_limit: 3, gatherpress_enable_rsvp: 0 } ) ),
+				};
+			}
+			if ( 'core' === store ) {
+				return mockCoreWithEventTypes( {
+					gatherpress_event: [
+						{ id: 7, status: 'publish', meta: { gatherpress_guest_limit: 8, gatherpress_enable_rsvp: 1 } },
+					],
+				} );
+			}
+			return {};
+		} );
+
+		const row = ( recurrenceId ) => ( { post_id: 7, recurrence_id: recurrenceId } );
+
+		expect( getEventMeta( mockSelect, 7, {}, null, row( '20990112T190000' ) ) ).toEqual( {
+			guestLimit: 8,
+			enableRsvp: true,
+			enableAnonymousRsvp: false,
+		} );
+		expect(
+			getEventMeta( mockSelect, 7, {}, { gatherpress_guest_limit: 0 }, row( '20990112T190000' ) ),
+		).toEqual( {
+			guestLimit: 0,
+			enableRsvp: true,
+			enableAnonymousRsvp: false,
+		} );
+		expect( getEventMeta( mockSelect, 7, {}, null, row( '20990105T190000' ) ) ).toEqual( {
+			guestLimit: 3,
+			enableRsvp: false,
+			enableAnonymousRsvp: false,
+		} );
+		expect( getEventMeta( mockSelect, 7, {}, null, { post_id: 12, recurrence_id: '20990112T190000' } ) ).toEqual( {
+			guestLimit: 3,
+			enableRsvp: false,
+			enableAnonymousRsvp: false,
+		} );
+	} );
+
 	it( 'should get live editor data when current post is an event (no override)', () => {
 		mockSelect.mockImplementation( ( store ) => {
 			if ( 'core/editor' === store ) {

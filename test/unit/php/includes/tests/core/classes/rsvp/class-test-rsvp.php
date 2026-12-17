@@ -101,6 +101,134 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An RSVP is stored anonymous as its date allows, its own setting or its event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::constrain_rsvp_intent
+	 * @covers ::date_meta
+	 *
+	 * @return void
+	 */
+	public function test_anonymous_rsvp_follows_the_dates_setting(): void {
+		$post_id = $this->repeating_event();
+		$own     = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+		$saved   = function ( string $recurrence_id ) use ( $post_id ): int {
+			$rsvp = new Rsvp( $post_id, $recurrence_id );
+
+			return $rsvp->save( $this->factory()->user->create(), 'attending', 1 )['anonymous'];
+		};
+
+		$this->assertIsInt( $own );
+
+		// The event allows it, and the date doesn't.
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+		update_post_meta( $own, 'gatherpress_enable_anonymous_rsvp', '' );
+
+		$this->assertSame( 0, $saved( '20990112T190000' ), 'Failed to assert the date refuses anonymity.' );
+		$this->assertSame( 1, $saved( '20990105T190000' ), "A date without its own setting has the event's." );
+
+		// The date allows it, and the event doesn't.
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '' );
+		update_post_meta( $own, 'gatherpress_enable_anonymous_rsvp', '1' );
+
+		$this->assertSame( 1, $saved( '20990112T190000' ), 'Failed to assert the date allows anonymity.' );
+		$this->assertSame( 0, $saved( '20990105T190000' ), "A date without its own setting has the event's." );
+	}
+
+	/**
+	 * Filling the waiting list counts free spots from the capacity saved now, not when the RSVPs were read.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_waiting_list
+	 * @covers ::promote_waiting_list
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_waiting_list_reads_the_capacity_under_the_lock(): void {
+		global $wpdb;
+
+		$post_id = $this->repeating_event();
+		$date    = '20990112T190000';
+		$own     = Date_Overrides::get_instance()->save( $post_id, $date );
+
+		$this->assertIsInt( $own );
+		update_post_meta( $own, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $post_id, $date ) )->save( $user_id, 'attending' );
+		}
+
+		$rsvp = new Rsvp( $post_id, $date );
+
+		// Another request raises the date's capacity; this one's cache still says 1.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} SET meta_value = '2' WHERE post_id = %d AND meta_key = %s",
+				$own,
+				'gatherpress_capacity'
+			)
+		);
+
+		$this->assertSame( 1, $rsvp->check_waiting_list(), 'Failed to assert the raised capacity is read.' );
+		$this->assertSame( 2, Utility::get_hidden_property( $rsvp, 'capacity' ) );
+
+		// Without a date, the event's own capacity.
+		update_post_meta( $post_id, 'gatherpress_capacity', 7 );
+
+		$this->assertSame(
+			7,
+			Utility::invoke_hidden_method( new Rsvp( $post_id ), 'fresh_capacity' ),
+			"Failed to assert the event's capacity."
+		);
+		$this->assertSame(
+			7,
+			Utility::invoke_hidden_method( new Rsvp( $post_id, '20990105T190000' ), 'fresh_capacity' ),
+			"Failed to assert a date without its own capacity has the event's."
+		);
+	}
+
+	/**
+	 * A published repeating event every Monday at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The event's post ID.
+	 */
+	protected function repeating_event(): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
 	 * Whether a date takes RSVPs, and open RSVPs, follows its own settings, set or not.
 	 *
 	 * @since TBD

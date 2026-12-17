@@ -677,16 +677,18 @@ export function isOpenRsvpEnabled( enableOpenRsvp ) {
  * @since 0.27.0
  * @since TBD In one date's editor, reads that date's RSVP settings, and a block showing another
  *             event than the one edited reads that event's saved settings. Takes the meta a
- *             date sets for itself, for a row of a list of each date.
+ *             date sets for itself, for a row of a list of each date. In a date's editor, a row
+ *             of another date of the same event reads the event's saved settings, not the date's.
  *
  * @param {Object}      selectFunc WordPress data select function.
  * @param {number|null} postId     Post ID from context or null.
  * @param {Object}      attributes Block attributes (may contain explicit postId override).
  * @param {Object|null} ownMeta    The date's own meta, from its override. It replaces the event's saved values.
+ * @param {Object|null} occurrence The row's date, from the `gatherpress/occurrence` context.
  *
  * @return {Object} Object containing guestLimit, enableRsvp, and enableAnonymousRsvp.
  */
-export function getEventMeta( selectFunc, postId, attributes, ownMeta = null ) {
+export function getEventMeta( selectFunc, postId, attributes, ownMeta = null, occurrence = null ) {
 	let maxLimit;
 	let enableRsvp;
 	let enableAnonymous;
@@ -695,10 +697,17 @@ export function getEventMeta( selectFunc, postId, attributes, ownMeta = null ) {
 	// If attributes.postId exists, it's an override - use entity record.
 	// If postId only comes from context, use editor for live edits.
 	const editor = selectFunc( 'core/editor' );
+	const series = getDateSeries( selectFunc );
+	// A row of another date of the event whose date is being edited.
+	const isOtherDate =
+		!! series &&
+		occurrence?.post_id === postId &&
+		occurrence.recurrence_id !== series.recurrence_id;
 	// A block showing another event than the one edited, such as a Query Loop row, reads its saved settings.
 	const hasExplicitOverride =
 		!! attributes?.postId ||
-		( !! postId && postId !== editor?.getCurrentPostId?.() && postId !== getDateSeries( selectFunc )?.id );
+		isOtherDate ||
+		( !! postId && postId !== editor?.getCurrentPostId?.() && postId !== series?.id );
 
 	if ( hasExplicitOverride && postId ) {
 		// Explicit override - resolve the post across every event-supporting

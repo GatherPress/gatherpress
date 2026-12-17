@@ -212,10 +212,11 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 
 	// A row of a list of each date may have its own RSVP settings, in its date's override.
 	const ownMeta = getDateOverride( context, postId )?.meta;
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
 
 	const { enableRsvp } = useSelect(
-		( select ) => getEventMeta( select, postId, attributes, ownMeta ),
-		[ postId, attributes, ownMeta ],
+		( select ) => getEventMeta( select, postId, attributes, ownMeta, occurrence ),
+		[ postId, attributes, ownMeta, occurrence ],
 	);
 
 	const rsvpMode = getFromSettings( 'rsvpMode' ) ?? 'enabled';

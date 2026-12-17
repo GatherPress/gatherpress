@@ -72,15 +72,16 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 	// explicit override.
 	// A row of a list of each date may have its own RSVP settings, in its date's override.
 	const ownMeta = getDateOverride( context, postId )?.meta;
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
 
 	const { enableRsvp } = useSelect(
 		( select ) => {
 			if ( postId && ( hasExplicitOverride || isDescendentOfQueryLoop || isEventContext ) ) {
-				return getEventMeta( select, postId, attributes, ownMeta );
+				return getEventMeta( select, postId, attributes, ownMeta, occurrence );
 			}
 			return { enableRsvp: true };
 		},
-		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext, ownMeta ],
+		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext, ownMeta, occurrence ],
 	);
 
 	// Check if block has a valid event connection. An explicit override

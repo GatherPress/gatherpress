@@ -12,6 +12,7 @@
 namespace GatherPress\Core\Rsvp;
 
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Rsvp\Response\Collection;
@@ -496,12 +497,15 @@ final class Rsvp {
 	 * Promote pending RSVPs from the waiting list to attending up to the attendance limit.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes what to run when another request holds the lock.
+	 *
+	 * @param callable|null $when_busy Optional. Runs instead when the lock can't be had, such as to try again later.
 	 *
 	 * @return int Number of RSVPs promoted from the waiting list.
 	 */
-	public function check_waiting_list(): int {
+	public function check_waiting_list( ?callable $when_busy = null ): int {
 		// The free spots must not change while they are filled.
-		return (int) $this->lock->run( fn(): int => $this->promote_waiting_list() );
+		return (int) $this->lock->run( fn(): int => $this->promote_waiting_list(), $when_busy );
 	}
 
 	/**
@@ -512,6 +516,9 @@ final class Rsvp {
 	 * @return int Number of RSVPs promoted from the waiting list.
 	 */
 	private function promote_waiting_list(): int {
+		// Another request may have changed the capacity since this one read it.
+		$this->capacity = $this->fresh_capacity();
+
 		$states    = $this->storage->all();
 		$responses = new Collection( $states );
 		$post_id   = $this->post instanceof WP_Post ? $this->post->ID : 0;
@@ -1078,6 +1085,31 @@ final class Rsvp {
 		}
 
 		return null;
+	}
+
+	/**
+	 * The capacity as saved now, the date's own or the event's, read past any cached meta.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The capacity.
+	 */
+	private function fresh_capacity(): int {
+		$post_id = $this->post->ID ?? 0;
+
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		if ( null !== $this->recurrence_id ) {
+			wp_cache_delete( $post_id, Date_Overrides::CACHE_GROUP );
+
+			$override = Date_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
+
+			if ( $override ) {
+				wp_cache_delete( $override->ID, 'post_meta' );
+			}
+		}
+
+		return (int) $this->date_meta( 'gatherpress_capacity' );
 	}
 
 	/**
