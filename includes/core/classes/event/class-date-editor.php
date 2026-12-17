@@ -97,7 +97,8 @@ final class Date_Editor {
 	 *
 	 * Enough for a rule at its most, every day at `Rule::MAX_TIMES` times, to
 	 * reach the end of the ten years a search covers. Only an event with
-	 * several such rules can have more dates than that.
+	 * several such rules can have more dates than that, and a search naming
+	 * a day still reaches it, since it reads from that day.
 	 *
 	 * @since TBD
 	 * @var int
@@ -530,7 +531,7 @@ final class Date_Editor {
 		$series_id = (int) $request['post_id'];
 		$search    = self::normalize( (string) $request['search'] );
 		$event     = new Event( $series_id );
-		$matches   = self::upcoming_matches( $event, $search );
+		$matches   = self::upcoming_matches( $event, $search, self::searched_day( (string) $request['search'] ) );
 		$permalink = (string) get_permalink( $series_id );
 		$overrides = Date_Overrides::get_instance();
 		$dates     = array();
@@ -717,16 +718,18 @@ final class Date_Editor {
 	 * ten years from the next, so a series that starts years ahead still
 	 * lists its dates. A range returns a page of at most
 	 * `Occurrences::MAX_OCCURRENCES`, so a search reads the pages after it
-	 * until it has enough, up to `SEARCH_PAGES`.
+	 * until it has enough, up to `SEARCH_PAGES`. A search naming a day reads
+	 * from that day, since no earlier date shows it.
 	 *
 	 * @since TBD
 	 *
-	 * @param Event  $event  The event.
-	 * @param string $search The normalized search, or empty for the next dates.
+	 * @param Event                  $event  The event.
+	 * @param string                 $search The normalized search, or empty for the next dates.
+	 * @param DateTimeImmutable|null $day    The day the search names, at midnight UTC, if it names one.
 	 *
 	 * @return Occurrence[] The dates, in date order.
 	 */
-	protected static function upcoming_matches( Event $event, string $search ): array {
+	protected static function upcoming_matches( Event $event, string $search, ?DateTimeImmutable $day = null ): array {
 		$now = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
 		// The first date not yet ended, or the last date once all have.
 		$next = $event->rules()->all() ? $event->occurrences()->primary() : null;
@@ -736,7 +739,9 @@ final class Date_Editor {
 		}
 
 		$horizon = $next->start->modify( '+10 years' );
-		$page    = $event->occurrences()->in_range( $now, $horizon );
+		// A date shows the day it starts in its own timezone, at most this far ahead of UTC.
+		$from    = $day ? max( $now, $day->modify( sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS ) ) ) : $now;
+		$page    = $event->occurrences()->in_range( $from, $horizon );
 		$matches = array();
 
 		for ( $read = 1; ; ++$read ) {
@@ -760,6 +765,28 @@ final class Date_Editor {
 
 			$page = $event->occurrences()->starting_in( $last->start->modify( '+1 second' ), $horizon );
 		}
+	}
+
+	/**
+	 * The day a search names, written in the site's date format as the dates show it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $search The search, as typed.
+	 *
+	 * @return DateTimeImmutable|null The day at midnight UTC, or null when the search doesn't start with one.
+	 */
+	protected static function searched_day( string $search ): ?DateTimeImmutable {
+		// Anything after the date, such as a time, is allowed.
+		$day      = DateTimeImmutable::createFromFormat(
+			'!' . get_option( 'date_format' ) . '+',
+			trim( $search ),
+			new DateTimeZone( 'UTC' )
+		);
+		$problems = DateTimeImmutable::getLastErrors();
+		$warnings = $problems ? array_diff( $problems['warnings'], array( 'Trailing data' ) ) : array();
+
+		return $day && ! $warnings && ! ( $problems['error_count'] ?? 0 ) ? $day : null;
 	}
 
 	/**

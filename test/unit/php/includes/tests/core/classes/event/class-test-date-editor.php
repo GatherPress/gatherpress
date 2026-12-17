@@ -726,6 +726,68 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A search naming a day reads from that day, so it finds the day's dates however many come before.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates
+	 * @covers ::upcoming_matches
+	 * @covers ::searched_day
+	 *
+	 * @return void
+	 */
+	public function test_dates_reads_from_a_searched_day(): void {
+		update_option( 'date_format', 'F j, Y' );
+		update_option( 'time_format', 'g:i a' );
+
+		$series = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$hourly = static fn( string $minute ): array => array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=DAILY',
+			'times'     => array_map(
+				static fn( int $hour ): string => sprintf( '%02d:%s', $hour, $minute ),
+				range( 0, 23 )
+			),
+			'timezone'  => 'UTC',
+			'duration'  => 15,
+		);
+
+		// Two rules at their most pass the pages a search reads in 2104.
+		( new Event( $series ) )->rules()->replace( array( $hourly( '00' ), $hourly( '30' ) ) );
+
+		$request = new WP_REST_Request( 'GET', '/' . GATHERPRESS_REST_NAMESPACE . '/event/dates' );
+		$request->set_param( 'post_id', $series );
+		$request->set_param( 'search', 'March 3, 2107' );
+
+		$found = array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' );
+
+		$this->assertCount( Date_Editor::LIMIT, $found );
+		$this->assertSame( '21070303T000000', $found[0], 'Failed to assert the search starts at the day it names.' );
+		$this->assertSame(
+			array( '21070303' ),
+			array_unique( array_map( static fn( string $id ): string => substr( $id, 0, 8 ), $found ) ),
+			'Failed to assert every date found is on the day searched.'
+		);
+
+		$request->set_param( 'search', 'March 3, 2107 9:30 pm' );
+
+		$this->assertSame(
+			array( '21070303T213000' ),
+			array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' ),
+			'Failed to assert a search with a time reads from its day.'
+		);
+
+		// A day-first site reads the search the same way, so 04/03 is the fourth of March.
+		update_option( 'date_format', 'd/m/Y' );
+		$request->set_param( 'search', '04/03/2107 1:30 am' );
+
+		$this->assertSame(
+			array( '21070304T013000' ),
+			array_column( Date_Editor::get_instance()->dates( $request )->get_data()['dates'], 'recurrence_id' )
+		);
+	}
+
+	/**
 	 * A date search reads enough pages for a rule at its most dates to reach the end of the ten years.
 	 *
 	 * @since TBD
