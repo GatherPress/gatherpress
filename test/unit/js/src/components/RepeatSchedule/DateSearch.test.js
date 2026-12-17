@@ -38,8 +38,9 @@ jest.mock( '@wordpress/components', () => ( {
 			<a href={ href }>{ children }</a>
 		),
 	// Typing reports the search, and each option is a button that picks it.
-	ComboboxControl: ( { label, options, value, isLoading, onFilterValueChange, onChange } ) => (
+	ComboboxControl: ( { label, help, options, value, isLoading, onFilterValueChange, onChange } ) => (
 		<div role="group" aria-label={ label } data-value={ value ?? '' }>
+			<p>{ help }</p>
 			<input aria-label="Search" onChange={ ( event ) => onFilterValueChange( event.target.value ) } />
 			{ isLoading && <span>Loading</span> }
 			{ options.map( ( option ) => (
@@ -75,19 +76,30 @@ const date = ( day, override = null ) => ( {
 } );
 
 /**
+ * The singular name of each post type the editor can hold.
+ *
+ * @since TBD
+ * @type {Object<string, string>}
+ */
+const SINGULAR_NAMES = { gatherpress_event: 'Event', gp_production: 'Production' };
+
+/**
  * Have the editor hold a post.
  *
  * @since TBD
  *
- * @param {Object|null} saved  The saved repeat value.
- * @param {string}      status The post's status.
+ * @param {Object|null} saved    The saved repeat value.
+ * @param {string}      status   The post's status.
+ * @param {string}      postType The post's type.
  *
  * @return {void}
  */
-const editing = ( saved, status = 'publish' ) => {
+const editing = ( saved, status = 'publish', postType = 'gatherpress_event' ) => {
 	const select = () => ( {
 		getCurrentPostId: () => 12,
+		getCurrentPostType: () => postType,
 		getCurrentPostAttribute: ( name ) => ( 'status' === name ? status : saved ),
+		getPostType: ( type ) => ( { labels: { singular_name: SINGULAR_NAMES[ type ] } } ),
 	} );
 
 	useSelect.mockImplementation( ( callback ) => callback( select ) );
@@ -128,6 +140,25 @@ describe( 'DateSearch', () => {
 		expect( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm (edited)' } ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'January 19, 2099 7:00 pm (draft)' } ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'Edit date' } ) ).toBeDisabled();
+	} );
+
+	it( 'says the other dates follow the event, by its own post type', async () => {
+		apiFetch.mockResolvedValue( { dates: [ date( 5 ) ] } );
+		editing( saved );
+
+		const { unmount } = await renderSearch();
+
+		expect( screen.getByRole( 'group', { name: 'Edit one date' } ) ).toHaveTextContent(
+			'Give one date its own title, description or image. The other dates follow the event.',
+		);
+
+		unmount();
+		editing( saved, 'publish', 'gp_production' );
+		await renderSearch();
+
+		expect( screen.getByRole( 'group', { name: 'Edit one date' } ) ).toHaveTextContent(
+			'The other dates follow the production.',
+		);
 	} );
 
 	it( 'links to the picked date\'s editor', async () => {

@@ -391,7 +391,7 @@ final class Date_Editor {
 	 *
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
-	 * @return array<string, mixed>|null The event's ID, title and edit link, and the date's
+	 * @return array<string, mixed>|null The event's ID, title, post type name and edit link, and the date's
 	 *                                   recurrence ID, label and URL, or null when the event no longer has the date.
 	 */
 	public function describe( array $data ): ?array {
@@ -412,6 +412,7 @@ final class Date_Editor {
 		return array(
 			'id'            => $series->ID,
 			'title'         => get_the_title( $series ),
+			'singular_name' => Utility::post_type_label( 'singular_name', $series->post_type ),
 			'edit_link'     => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id' => $date->recurrence_id,
 			'date'          => self::label( $date ),

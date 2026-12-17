@@ -91,7 +91,7 @@ const editing = ( { postType = 'gatherpress_date', series = SERIES, status = 'pu
  *
  * @return {HTMLElement} The button.
  */
-const resetButton = () => screen.getByRole( 'button', { name: "Use the event's details" } );
+const resetButton = () => screen.getByRole( 'button', { name: /^Use the details of the / } );
 
 /**
  * Ask to reset the date, and confirm.
@@ -141,7 +141,32 @@ describe( 'DateOverridePanel', () => {
 		editing( { status: 'draft' } );
 		render( <DateOverridePanel /> );
 
-		expect( screen.getByRole( 'note' ) ).toHaveTextContent( "This date shows the event's details until you publish" );
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'This date shows the details of the event until you publish' );
+	} );
+
+	it( 'names the event by its own post type', () => {
+		editing( { series: { ...SERIES, singular_name: 'Production' }, status: 'draft' } );
+		render( <DateOverridePanel /> );
+
+		const panel = screen.getByRole( 'region', { name: 'This date' } );
+
+		expect( panel ).toHaveTextContent( 'Anything left as the production has it keeps following the production.' );
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'This date shows the details of the production until' );
+		expect( screen.getByRole( 'link', { name: 'Edit all dates of this production' } ) ).toBeInTheDocument();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Use the details of the production' } ) );
+
+		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent( 'and it shows those of the production again.' );
+		expect( panel ).not.toHaveTextContent( /\bevent\b/i );
+	} );
+
+	it( 'calls the post type an event when the date does not name it', () => {
+		render( <DateOverridePanel /> );
+
+		expect( screen.getByRole( 'region', { name: 'This date' } ) ).toHaveTextContent(
+			'Anything left as the event has it keeps following the event.',
+		);
+		expect( screen.getByRole( 'button', { name: 'Use the details of the event' } ) ).toBeInTheDocument();
 	} );
 
 	it( 'resets nothing when the confirmation is cancelled', () => {
