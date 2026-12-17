@@ -18,6 +18,7 @@ use WP_Error;
 use WP_Post;
 use WP_REST_Post_Meta_Fields;
 use WP_REST_Request;
+use WP_REST_Response;
 use WP_Term;
 
 /**
@@ -813,6 +814,62 @@ final class Date_Overrides {
 		}
 
 		return $fields;
+	}
+
+	/**
+	 * The event's own fields, for a list row that carries one of its dates.
+	 *
+	 * The editor keeps one record for each event, which a list row's response
+	 * fills and its blocks edit, so the record holds the event's own values
+	 * and a row's date brings its own in `override`.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post         $post    The event, carrying the date of its list row.
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return array<string, mixed> The event's title, content, excerpt, featured image, meta and terms, by
+	 *                              response field.
+	 */
+	public function own_rest_fields( WP_Post $post, WP_REST_Request $request ): array {
+		$controller = get_post_type_object( $post->post_type )?->get_rest_controller();
+
+		if ( ! $controller ) {
+			return array();
+		}
+
+		$event = clone $post;
+
+		foreach ( Current_Occurrence::FIELDS as $field ) {
+			unset( $event->{Current_Occurrence::PROPERTY_PREFIX . $field} );
+		}
+
+		$keys = array( 'title', 'content', 'excerpt', 'featured_media', 'meta' );
+
+		foreach ( get_object_taxonomies( $post->post_type, 'objects' ) as $taxonomy ) {
+			$base   = $taxonomy->rest_base;
+			$keys[] = is_string( $base ) && '' !== $base ? $base : $taxonomy->name;
+		}
+
+		$current  = Current_Occurrence::get_instance();
+		$previous = $current->replace( $post->ID, array() );
+		$global   = $GLOBALS['post'] ?? null;
+
+		try {
+			$response = $controller->prepare_item_for_response( $event, $request );
+		} finally {
+			$current->replace( $post->ID, $previous );
+			$GLOBALS['post'] = $global; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+
+		$data = $response instanceof WP_REST_Response ? (array) $response->get_data() : array();
+
+		return array_filter(
+			$data,
+			static fn( $key ): bool => in_array( $key, $keys, true ),
+			ARRAY_FILTER_USE_KEY
+		);
 	}
 
 	/**

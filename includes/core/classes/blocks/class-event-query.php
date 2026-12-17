@@ -162,7 +162,7 @@ final class Event_Query {
 	 *
 	 * When the date has its own title, content, excerpt, featured image, terms
 	 * or meta, they come in `override`, which the editor's blocks show in place
-	 * of the event's.
+	 * of the event's, and an edit response's own fields stay the event's.
 	 *
 	 * @since TBD
 	 *
@@ -197,6 +197,11 @@ final class Event_Query {
 
 		if ( $override ) {
 			$data['gatherpress_occurrence']['override'] = $override;
+		}
+
+		// The editor's record of the event is the event's own, so another date's values don't show on this one.
+		if ( $override && $request && 'edit' === $request['context'] ) {
+			$data = array_merge( $data, Date_Overrides::get_instance()->own_rest_fields( $post, $request ) );
 		}
 
 		$response->set_data( $data );
