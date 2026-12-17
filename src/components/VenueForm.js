@@ -218,8 +218,7 @@ function CreateVenueForm( { search, ...props } ) {
 	 */
 	const handleTitleChange = ( value ) => {
 		setTitle( value );
-		// A changed venue is a new one, not the one a failed save created.
-		createdSlugRef.current = null;
+		forgetCreatedVenue();
 		const error = validateTitle( value );
 		setTitleError( error );
 	};
@@ -243,6 +242,18 @@ function CreateVenueForm( { search, ...props } ) {
 	// Why the last save failed, and the venue it created before failing, so a retry doesn't create another.
 	const [ saveError, setSaveError ] = useState( null );
 	const createdSlugRef = useRef( null );
+	// Counts edits of the name and address, so a venue made from older ones isn't kept for a retry.
+	const inputsRef = useRef( 0 );
+
+	/**
+	 * Forgets the venue a failed save created, since a changed venue is a new one.
+	 *
+	 * @since TBD
+	 */
+	const forgetCreatedVenue = () => {
+		inputsRef.current += 1;
+		createdSlugRef.current = null;
+	};
 
 	const { goTo } = useNavigator();
 
@@ -346,7 +357,10 @@ function CreateVenueForm( { search, ...props } ) {
 	 * creating a new venue post and updating the event post with the venue term.
 	 */
 	const updateVenueTermOnEventPost = async () => {
-		if ( ! createdSlugRef.current ) {
+		const inputs = inputsRef.current;
+		let slug = createdSlugRef.current;
+
+		if ( ! slug ) {
 			// Geocode the address to get lat/long coordinates.
 			const { latitude, longitude } = await geocodeAddress( address );
 
@@ -356,10 +370,15 @@ function CreateVenueForm( { search, ...props } ) {
 				latitude,
 				longitude,
 			);
-			createdSlugRef.current = '_' + newPost.slug;
+			slug = '_' + newPost.slug;
+
+			// Kept for a retry only while the name and address are still the ones it was made from.
+			if ( inputs === inputsRef.current ) {
+				createdSlugRef.current = slug;
+			}
 		}
 
-		await fetchTermAndUpdateEvent( createdSlugRef.current, updateVenueTaxonomyIds );
+		await fetchTermAndUpdateEvent( slug, updateVenueTaxonomyIds );
 		createdSlugRef.current = null;
 	};
 
@@ -429,7 +448,7 @@ function CreateVenueForm( { search, ...props } ) {
 			address={ address ?? '' }
 			onChangeAddress={ ( value ) => {
 				setAddress( value );
-				createdSlugRef.current = null;
+				forgetCreatedVenue();
 			} }
 			hasEdits={ !! title }
 			hasValidationErrors={ hasValidationErrors }

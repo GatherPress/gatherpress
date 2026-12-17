@@ -61,6 +61,7 @@ describe( 'date meta save', () => {
 		const edits = { id: 55, title: 'T' };
 
 		expect( onlyChangedMeta( edits ) ).toBe( edits );
+		expect( onlyChangedMeta( undefined ) ).toBeUndefined();
 
 		editing( 'gatherpress_event', { gatherpress_capacity: 25 } );
 

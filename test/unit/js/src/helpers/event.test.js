@@ -1852,6 +1852,36 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
+	it( "in the event's editor, gives a row of one of its dates that date's own settings over the live ones", () => {
+		const edited = { gatherpress_guest_limit: 8, gatherpress_enable_rsvp: 1 };
+		const editorOf = ( postType, attribute ) => ( {
+			getCurrentPostType: jest.fn( () => postType ),
+			getCurrentPostId: jest.fn( () => ( 'gatherpress_date' === postType ? 99 : 7 ) ),
+			getCurrentPostAttribute: jest.fn( () => attribute ),
+			getEditedPostAttribute: jest.fn( () => edited ),
+		} );
+		const row = { post_id: 7, recurrence_id: '20990112T190000' };
+		let editor = editorOf( 'gatherpress_event', null );
+
+		mockSelect.mockImplementation( ( store ) => {
+			if ( 'core/editor' === store ) {
+				return editor;
+			}
+			if ( 'core' === store ) {
+				return mockCoreWithEventTypes( { gatherpress_event: [ { id: 7, status: 'publish', meta: edited } ] } );
+			}
+			return {};
+		} );
+
+		expect( getEventMeta( mockSelect, 7, {}, { gatherpress_guest_limit: 0 }, row ).guestLimit ).toBe( 0 );
+		expect( getEventMeta( mockSelect, 7, {}, null, row ).guestLimit ).toBe( 8 );
+
+		// The edited date's own row keeps the live settings.
+		editor = editorOf( 'gatherpress_date', { id: 7, post_type: 'gatherpress_event', recurrence_id: row.recurrence_id } );
+
+		expect( getEventMeta( mockSelect, 7, {}, { gatherpress_guest_limit: 0 }, row ).guestLimit ).toBe( 8 );
+	} );
+
 	it( 'should get live editor data when current post is an event (no override)', () => {
 		mockSelect.mockImplementation( ( store ) => {
 			if ( 'core/editor' === store ) {

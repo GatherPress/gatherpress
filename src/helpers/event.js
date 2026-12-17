@@ -679,6 +679,7 @@ export function isOpenRsvpEnabled( enableOpenRsvp ) {
  *             event than the one edited reads that event's saved settings. Takes the meta a
  *             date sets for itself, for a row of a list of each date. In a date's editor, a row
  *             of another date of the same event reads the event's saved settings, not the date's.
+ *             In the event's editor, a row of one of its dates has that date's own settings.
  *
  * @param {Object}      selectFunc WordPress data select function.
  * @param {number|null} postId     Post ID from context or null.
@@ -727,11 +728,15 @@ export function getEventMeta( selectFunc, postId, attributes, ownMeta = null, oc
 			DATE_POST_TYPE === currentPostType || isEventSupportingType( selectFunc, currentPostType );
 
 		if ( isCurrentPostEvent ) {
-			const meta = editor.getEditedPostAttribute( 'meta' );
-			maxLimit = meta?.gatherpress_guest_limit;
+			// In the event's editor, a row of one of its dates has that date's own settings over the live ones.
+			const meta = {
+				...editor.getEditedPostAttribute( 'meta' ),
+				...( series ? null : ownMeta ),
+			};
+			maxLimit = meta.gatherpress_guest_limit;
 			// Stored as integer (0/1); undefined means not yet set, default to enabled.
-			enableRsvp = 0 !== meta?.gatherpress_enable_rsvp;
-			enableAnonymous = Boolean( meta?.gatherpress_enable_anonymous_rsvp );
+			enableRsvp = 0 !== meta.gatherpress_enable_rsvp;
+			enableAnonymous = Boolean( meta.gatherpress_enable_anonymous_rsvp );
 		}
 	}
 
