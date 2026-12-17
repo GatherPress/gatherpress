@@ -1161,7 +1161,7 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'comment_post_ID', $post_id );
 		$request->set_param( 'author', 'Test Author' );
 		$request->set_param( 'email', 'test@example.com' );
-		$request->set_param( 'gatherpress_form_schema_id', 'form_0' );
+		$request->set_param( 'gatherpress_rsvp_form_schema_id', 'form_0' );
 
 		$response = $instance->handle_rsvp_form_submission( $request );
 
@@ -1210,7 +1210,7 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'comment_post_ID', $post_id );
 		$request->set_param( 'author', 'Test Author' );
 		$request->set_param( 'email', 'test@example.com' );
-		$request->set_param( 'gatherpress_form_schema_id', 'form_0' );
+		$request->set_param( 'gatherpress_rsvp_form_schema_id', 'form_0' );
 
 		$response = $instance->handle_rsvp_form_submission( $request );
 		$data     = $response->get_data();
@@ -1263,7 +1263,7 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'author', 'Test Author' );
 		$request->set_param( 'email', 'test@example.com' );
 		$request->set_param( 'gatherpress_event_updates_opt_in', true );
-		$request->set_param( 'gatherpress_form_schema_id', 'form_0' );
+		$request->set_param( 'gatherpress_rsvp_form_schema_id', 'form_0' );
 		$request->set_param( 'custom_field', 'Test value' );
 
 		$response = $instance->handle_rsvp_form_submission( $request );
@@ -3403,7 +3403,7 @@ class Test_Rest_Api extends Base {
 		$instance = Rest_Api::get_instance();
 		$route    = Utility::invoke_hidden_method( $instance, 'rsvp_form_route' );
 
-		$validate_callback = $route['args']['args']['gatherpress_form_schema_id']['validate_callback'];
+		$validate_callback = $route['args']['args']['gatherpress_rsvp_form_schema_id']['validate_callback'];
 
 		// Test with valid form_0.
 		$result = call_user_func( $validate_callback, 'form_0' );
@@ -4573,5 +4573,59 @@ class Test_Rest_Api extends Base {
 				$who
 			);
 		}
+	}
+
+	/**
+	 * Tests that the RSVP form route still takes the schema ID under its old name.
+	 *
+	 * A cached page or a custom client can send it after an update.
+	 *
+	 * @since TBD
+	 * @covers ::rsvp_form_route
+	 * @covers ::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_form_submission_with_the_old_schema_id_name(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta(
+			$post_id,
+			'gatherpress_rsvp_form_schemas',
+			array(
+				'form_0' => array(
+					'hash'   => 'test_hash',
+					'fields' => array(
+						'dietary' => array(
+							'name'     => 'dietary',
+							'type'     => 'text',
+							'required' => true,
+						),
+					),
+				),
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/' . GATHERPRESS_REST_NAMESPACE . '/event/rsvp-form' );
+		$request->set_param( 'comment_post_ID', $post_id );
+		$request->set_param( 'author', 'Test Author' );
+		$request->set_param( 'email', 'old-name@example.com' );
+		$request->set_param( 'dietary', 'Vegan' );
+		$request->set_param( 'gatherpress_form_schema_id', 'not-a-schema-id' );
+
+		$this->assertSame( 400, rest_do_request( $request )->get_status(), 'A malformed ID should be refused.' );
+
+		$request->set_param( 'gatherpress_form_schema_id', 'form_0' );
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status(), 'The old name should still work.' );
+		$this->assertSame(
+			'Vegan',
+			get_comment_meta(
+				$this->get_form_rsvp_id( $post_id, 'old-name@example.com' ),
+				'gatherpress_custom_dietary',
+				true
+			),
+			'The custom field should be saved.'
+		);
 	}
 }

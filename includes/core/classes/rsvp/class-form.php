@@ -289,10 +289,8 @@ final class Form {
 		// attribute in the markup is browser-side only, so anything submitting
 		// past the browser reaches this gate instead of storing an RSVP with
 		// answers missing.
-		$field_errors = Rsvp_Form::get_instance()->validate_custom_fields_from_post(
-			$post_id,
-			Utility::get_http_input( INPUT_POST, 'gatherpress_form_schema_id' )
-		);
+		$rsvp_form    = Rsvp_Form::get_instance();
+		$field_errors = $rsvp_form->validate_custom_fields_from_post( $post_id, $rsvp_form->get_posted_schema_id() );
 
 		// No form on the page has an unknown schema id, so that one stays an error page.
 		if ( ! empty( $field_errors ) && ! isset( $field_errors[ Rsvp_Form::SCHEMA_ID_FIELD ] ) ) {
@@ -566,7 +564,7 @@ final class Form {
 			return '';
 		}
 
-		$form_schema_id = Utility::get_http_input( INPUT_POST, 'gatherpress_form_schema_id' );
+		$form_schema_id = Rsvp_Form::get_instance()->get_posted_schema_id();
 		$token          = wp_generate_password( 20, false );
 
 		set_transient(
@@ -760,9 +758,10 @@ final class Form {
 		// Validate custom fields before the comment exists, so a rejected
 		// submission is rejected outright rather than stored with answers
 		// missing and confirmed by email.
-		$field_errors = Rsvp_Form::get_instance()->validate_custom_fields(
+		$rsvp_form    = Rsvp_Form::get_instance();
+		$field_errors = $rsvp_form->validate_custom_fields(
 			$post_id,
-			(string) ( $data['gatherpress_form_schema_id'] ?? '' ),
+			$rsvp_form->get_submitted_schema_id( $data ),
 			$data
 		);
 
@@ -1189,11 +1188,11 @@ final class Form {
 	 */
 	private function process_custom_fields( int $comment_id, array $data ): void {
 		// Check if we have a form schema ID in the data.
-		$form_schema_id = $data['gatherpress_form_schema_id'] ?? '';
-		if ( empty( $form_schema_id ) ) {
+		$rsvp_form_blocks = Rsvp_Form::get_instance();
+		$form_schema_id   = $rsvp_form_blocks->get_submitted_schema_id( $data );
+		if ( '' === $form_schema_id ) {
 			// For traditional form submissions, delegate to the blocks class.
-			$rsvp_form = Rsvp_Form::get_instance();
-			$rsvp_form->process_custom_fields_for_form( $comment_id );
+			$rsvp_form_blocks->process_custom_fields_for_form( $comment_id );
 			return;
 		}
 
@@ -1205,12 +1204,9 @@ final class Form {
 
 		$post_id = (int) $comment->comment_post_ID;
 
-		// Get the blocks Rsvp_Form instance for the schema and field sanitization.
-		$rsvp_form_blocks = Rsvp_Form::get_instance();
-
 		// Read the schema through the shared accessor, which type-checks the
 		// stored meta rather than trusting its shape.
-		$fields = $rsvp_form_blocks->get_schema_fields( $post_id, (string) $form_schema_id );
+		$fields = $rsvp_form_blocks->get_schema_fields( $post_id, $form_schema_id );
 
 		// Process each custom field.
 		foreach ( $fields as $field_name => $field_config ) {
