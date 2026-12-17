@@ -480,7 +480,7 @@ final class Rest_Api {
 							return is_string( $param ) && is_email( $param );
 						},
 					),
-					'gatherpress_form_schema_id'       => array(
+					Rsvp_Form::SCHEMA_ID_FIELD         => array(
 						'required'          => false,
 						'validate_callback' => function ( $param ) {
 							return is_string( $param ) && preg_match( '/^(\d+_)*form_\d+$/', $param );
@@ -1195,7 +1195,7 @@ final class Rest_Api {
 			'gatherpress_event_updates_opt_in' => $request->get_param( 'gatherpress_event_updates_opt_in' ),
 			'gatherpress_rsvp_guests'          => $request->get_param( 'gatherpress_rsvp_form_guests' ),
 			'gatherpress_rsvp_anonymous'       => $request->get_param( 'gatherpress_rsvp_form_anonymous' ),
-			'gatherpress_form_schema_id'       => $request->get_param( 'gatherpress_form_schema_id' ),
+			Rsvp_Form::SCHEMA_ID_FIELD         => $request->get_param( Rsvp_Form::SCHEMA_ID_FIELD ),
 		);
 
 		// Add custom fields to data.
@@ -1206,7 +1206,7 @@ final class Rest_Api {
 		}
 
 		// Also include custom fields defined in form schema.
-		$form_schema_id = $data['gatherpress_form_schema_id'] ?? '';
+		$form_schema_id = $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '';
 
 		if ( ! empty( $form_schema_id ) ) {
 			// Read the schema through the shared accessor, which type-checks

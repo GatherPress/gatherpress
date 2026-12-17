@@ -525,7 +525,7 @@ class Test_Rsvp_Form extends Base {
 
 		$transformed_content = $instance->transform_block_content( $block_content, $block );
 
-		$this->assertStringContainsString( 'name="gatherpress_form_schema_id"', $transformed_content );
+		$this->assertStringContainsString( 'name="gatherpress_rsvp_form_schema_id"', $transformed_content );
 		$this->assertStringContainsString( 'value="form_0"', $transformed_content );
 	}
 
@@ -616,7 +616,7 @@ class Test_Rsvp_Form extends Base {
 			$block
 		);
 
-		preg_match( '/name="gatherpress_form_schema_id" value="([^"]*)"/', $rendered, $matches );
+		preg_match( '/name="gatherpress_rsvp_form_schema_id" value="([^"]*)"/', $rendered, $matches );
 
 		$schemas   = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
 		$schema_id = $matches[1] ?? '';
@@ -626,7 +626,10 @@ class Test_Rsvp_Form extends Base {
 		$route = Utility::invoke_hidden_method( Rest_Api::get_instance(), 'rsvp_form_route' );
 
 		$this->assertTrue(
-			call_user_func( $route['args']['args']['gatherpress_form_schema_id']['validate_callback'], $schema_id ),
+			call_user_func(
+				$route['args']['args']['gatherpress_rsvp_form_schema_id']['validate_callback'],
+				$schema_id
+			),
 			'The RSVP form REST route should accept the rendered schema id.'
 		);
 		$this->assertSame(
@@ -892,7 +895,7 @@ class Test_Rsvp_Form extends Base {
 			$block['attrs']['postId'] = $post_id;
 
 			preg_match(
-				'/name="gatherpress_form_schema_id" value="([^"]*)"/',
+				'/name="gatherpress_rsvp_form_schema_id" value="([^"]*)"/',
 				Rsvp_Form::get_instance()->transform_block_content(
 					'<div class="wp-block-gatherpress-rsvp-form"></div>',
 					$block
@@ -2440,10 +2443,10 @@ class Test_Rsvp_Form extends Base {
 
 		// Mock POST data using the test filter.
 		$mock_post_data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_text_field'          => 'C:\\Test Value',
-			'custom_email_field'         => 'test@example.com',
-			'author'                     => 'Built-in field', // Should be ignored.
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_text_field'               => 'C:\\Test Value',
+			'custom_email_field'              => 'test@example.com',
+			'author'                          => 'Built-in field', // Should be ignored.
 		);
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) use ( $mock_post_data ) {
@@ -2514,8 +2517,8 @@ class Test_Rsvp_Form extends Base {
 
 		// Mock POST data using the test filter.
 		$mock_post_data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_select_field'        => '0',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_select_field'             => '0',
 		);
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) use ( $mock_post_data ) {
@@ -2594,7 +2597,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2624,7 +2627,7 @@ class Test_Rsvp_Form extends Base {
 	public function test_process_custom_fields_for_form_nonexistent_comment(): void {
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2669,7 +2672,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'nonexistent_form';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2725,7 +2728,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2781,7 +2784,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'email_field' === $var_name ) {
@@ -4170,7 +4173,7 @@ class Test_Rsvp_Form extends Base {
 		add_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', $schemas );
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
-			if ( INPUT_POST === $type && 'gatherpress_form_schema_id' === $var_name ) {
+			if ( INPUT_POST === $type && 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 				return 'form_0';
 			}
 			return $pre_value;
@@ -4244,7 +4247,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				// Return values for built-in fields.
