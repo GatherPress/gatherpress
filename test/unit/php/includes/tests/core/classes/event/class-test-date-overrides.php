@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Status;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -136,6 +137,27 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertNotNull( $occurrence, 'The series has the date.' );
 		Current_Occurrence::get_instance()->set( $post_id, Current_Occurrence::from_occurrence( $occurrence ) );
+	}
+
+	/**
+	 * A copy of a series carrying one of its dates, as a list row of each date does.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return WP_Post The row.
+	 */
+	protected function row( int $post_id, string $recurrence_id ): WP_Post {
+		$post       = clone get_post( $post_id );
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+			$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		return $post;
 	}
 
 	/**
@@ -1007,6 +1029,164 @@ class Test_Date_Overrides extends Base {
 
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->assertSame( 'https://example.org/nilo', $link(), 'An editor gets the link to edit.' );
+	}
+
+	/**
+	 * A list row's online event link follows the viewer's RSVP to that date, not to another.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_fields
+	 * @covers ::date_rest_fields
+	 * @covers ::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_gives_the_link_of_the_date_attended(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$second   = $this->override( $series, self::SECOND );
+		$third    = $this->override( $series, self::THIRD );
+		$member   = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+		$link     = fn( string $date ): string => $instance->rest_fields( $this->row( $series, $date ) )['meta']
+			['gatherpress_online_event_link'] ?? 'missing';
+
+		// Core's test case unregisters meta between tests.
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $second, 'gatherpress_online_event_link', 'https://example.org/second' );
+		update_post_meta( $third, 'gatherpress_online_event_link', 'https://example.org/third' );
+		( new Rsvp( $series, self::SECOND ) )->save( $member, 'attending' );
+		wp_set_current_user( $member );
+
+		$this->assertSame(
+			'https://example.org/second',
+			$link( self::SECOND ),
+			'Failed to assert the date attended gives its link.'
+		);
+		$this->assertSame( '', $link( self::THIRD ), 'Failed to assert a date not attended gives none.' );
+	}
+
+	/**
+	 * A date's content renders as its own date, so a block showing the date shows the row's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_fields
+	 * @covers ::date_rest_fields
+	 * @covers ::rest_content
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_renders_content_as_the_rows_date(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$block    = '<!-- wp:gatherpress/event-date {"displayType":"start"} /-->';
+		$global   = $GLOBALS['post'] ?? null;
+
+		$this->override( $series, self::SECOND, array( 'post_content' => $block ) );
+		$this->override( $series, self::THIRD, array( 'post_content' => $block ) );
+		$this->show( $series, self::FIRST );
+
+		$second = $instance->rest_fields( $this->row( $series, self::SECOND ) )['content'] ?? '';
+		$third  = $instance->rest_fields( $this->row( $series, self::THIRD ) )['content'] ?? '';
+
+		$this->assertStringContainsString( 'January 12, 2099', $second, "Failed to assert the second date's own day." );
+		$this->assertStringContainsString( 'January 19, 2099', $third, "Failed to assert the third date's own day." );
+		$this->assertSame(
+			self::FIRST,
+			Current_Occurrence::get_instance()->get( $series )['recurrence_id'] ?? '',
+			'The date shown before is shown again.'
+		);
+		$this->assertSame( $global, $GLOBALS['post'] ?? null, 'So is the global post.' );
+	}
+
+	/**
+	 * An excerpt made from a date's content is long enough for the Excerpt block's longest setting.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_excerpt
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_makes_an_excerpt_the_block_can_trim(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$words    = static fn( int $count ): string => implode( ' ', array_fill( 0, $count, 'word' ) );
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_excerpt' => '',
+			)
+		);
+		$override_id = $this->override( $series, self::SECOND, array( 'post_content' => $words( 70 ) ) );
+		$excerpt     = fn(): string => $instance->rest_fields( $this->row( $series, self::SECOND ) )['excerpt'] ?? '';
+
+		$this->assertSame( $words( 70 ), $excerpt(), "Failed to assert it isn't cut at WordPress's 55 words." );
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_content' => $words( 120 ),
+			)
+		);
+
+		$this->assertSame( 100, substr_count( $excerpt(), 'word' ), "Failed to assert it's cut at the block's most." );
+		$this->assertFalse( has_filter( 'excerpt_length' ), 'The length is put back.' );
+	}
+
+	/**
+	 * A date's meta keeps the name its key has in the REST API.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_meta
+	 * @covers ::rest_names
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_keeps_a_meta_keys_rest_name(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_note',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => 'meetupNote' ),
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_room',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => true,
+			)
+		);
+
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $override_id, 'meetup_note', 'Bring cake.' );
+		update_post_meta( $override_id, 'meetup_room', 'Room 2' );
+
+		$meta = $instance->rest_fields( $this->row( $series, self::SECOND ) )['meta'] ?? array();
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_note' );
+		unregister_post_meta( Event::POST_TYPE, 'meetup_room' );
+
+		$this->assertSame(
+			array(
+				'meetupNote'  => 'Bring cake.',
+				'meetup_room' => 'Room 2',
+			),
+			$meta,
+			'Failed to assert a renamed key is given by its REST name.'
+		);
 	}
 
 	/**
