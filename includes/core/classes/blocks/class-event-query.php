@@ -162,7 +162,8 @@ final class Event_Query {
 	 *
 	 * When the date has its own title, content, excerpt, featured image, terms
 	 * or meta, they come in `override`, which the editor's blocks show in place
-	 * of the event's, and an edit response's own fields stay the event's.
+	 * of the event's, and an edit response's own fields stay the event's. A
+	 * request whose `_fields` leaves out `override` doesn't render them.
 	 *
 	 * @since TBD
 	 *
@@ -193,14 +194,19 @@ final class Event_Query {
 			'timezone'      => $occurrence['timezone'],
 		);
 
-		$override = Date_Overrides::get_instance()->rest_fields( $post, $request );
+		$overrides = Date_Overrides::get_instance();
+		$fields    = $request ? wp_parse_list( $request['_fields'] ?? '' ) : array();
+		// Rendering a date's content runs its blocks, so only for a request that asks for its values.
+		$override = ! $fields || rest_is_field_included( 'gatherpress_occurrence.override', $fields )
+			? $overrides->rest_fields( $post, $request )
+			: array();
 
 		if ( $override ) {
 			$data['gatherpress_occurrence']['override'] = $override;
 		}
 
 		// The editor's record of the event is the event's own, so another date's values don't show on this one.
-		if ( $override && $request && 'edit' === $request['context'] ) {
+		if ( $request && 'edit' === $request['context'] && ( $override || $overrides->current( $post ) ) ) {
 			$data = array_merge( $data, Date_Overrides::get_instance()->own_rest_fields( $post, $request ) );
 		}
 

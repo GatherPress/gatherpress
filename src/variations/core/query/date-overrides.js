@@ -6,14 +6,14 @@ import clsx from 'clsx';
 /**
  * WordPress dependencies
  */
-import { useBlockProps } from '@wordpress/block-editor';
+import { RichText, useBlockProps } from '@wordpress/block-editor';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 // eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 import { safeHTML, __unstableStripHTML as stripHTML } from '@wordpress/dom';
 import { Fragment } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
-import { _x } from '@wordpress/i18n';
+import { __, _x } from '@wordpress/i18n';
 import { decodeEntities } from '@wordpress/html-entities';
 
 /**
@@ -99,6 +99,14 @@ export function getOverride( name, attributes, context ) {
 			return null;
 	}
 }
+
+/**
+ * The formats the Post Terms block allows in its prefix and suffix.
+ *
+ * @since TBD
+ * @type {string[]}
+ */
+const TERMS_FORMATS = [ 'core/bold', 'core/image', 'core/italic', 'core/link', 'core/strikethrough', 'core/text-color' ];
 
 /**
  * The most term IDs one REST request can ask for.
@@ -209,18 +217,27 @@ function OverriddenContent( { value } ) {
  * @param {Object}   props               Component props.
  * @param {Object}   props.attributes    The block's attributes.
  * @param {Function} props.setAttributes Sets the block's attributes.
+ * @param {boolean}  props.isSelected    Whether the block is selected.
  * @param {string}   props.value         The excerpt.
  *
- * @return {JSX.Element} The excerpt, with the block's settings.
+ * @return {JSX.Element} The excerpt, with the block's settings and its editable more link.
  */
-function OverriddenExcerpt( { attributes, setAttributes, value } ) {
+function OverriddenExcerpt( { attributes, setAttributes, isSelected, value } ) {
 	const { excerptLength = 55, moreText, showMoreOnNewLine = true, textAlign } = attributes;
 	const blockProps = useBlockProps( { className: clsx( { [ `has-text-align-${ textAlign }` ]: textAlign } ) } );
-	const more = moreText ? (
-		<a className="wp-block-post-excerpt__more-link" href="#post-excerpt-pseudo-link" onClick={ ( event ) => event.preventDefault() }>
-			{ moreText }
-		</a>
-	) : null;
+	const more =
+		isSelected || moreText ? (
+			<RichText
+				identifier="moreText"
+				className="wp-block-post-excerpt__more-link"
+				tagName="a"
+				aria-label={ __( '“Read more” link text', 'gatherpress' ) }
+				placeholder={ __( 'Add "read more" link text', 'gatherpress' ) }
+				value={ moreText }
+				onChange={ ( text ) => setAttributes( { moreText: text } ) }
+				withoutInteractiveFormatting
+			/>
+		) : null;
 
 	return (
 		<div { ...blockProps }>
@@ -274,11 +291,12 @@ function OverriddenFeaturedImage( { attributes, setAttributes, value } ) {
  * @param {Object}   props               Component props.
  * @param {Object}   props.attributes    The block's attributes.
  * @param {Function} props.setAttributes Sets the block's attributes.
+ * @param {boolean}  props.isSelected    Whether the block is selected.
  * @param {number[]} props.value         The term IDs.
  *
- * @return {JSX.Element} The terms, with the block's settings.
+ * @return {JSX.Element} The terms, with the block's settings and its editable prefix and suffix.
  */
-function OverriddenTerms( { attributes, setAttributes, value } ) {
+function OverriddenTerms( { attributes, setAttributes, isSelected, value } ) {
 	const { term, separator = ', ', prefix, suffix, textAlign } = attributes;
 	// In batches a REST request allows, so a date with many terms shows them all.
 	const batches = useSelect(
@@ -309,7 +327,18 @@ function OverriddenTerms( { attributes, setAttributes, value } ) {
 	return (
 		<div { ...blockProps }>
 			<TermsSettings attributes={ attributes } setAttributes={ setAttributes } />
-			{ prefix ? <span className="wp-block-post-terms__prefix">{ prefix }</span> : null }
+			{ isSelected || prefix ? (
+				<RichText
+					identifier="prefix"
+					allowedFormats={ TERMS_FORMATS }
+					className="wp-block-post-terms__prefix"
+					aria-label={ __( 'Prefix', 'gatherpress' ) }
+					placeholder={ __( 'Prefix', 'gatherpress' ) + ' ' }
+					value={ prefix }
+					onChange={ ( text ) => setAttributes( { prefix: text } ) }
+					tagName="span"
+				/>
+			) : null }
 			{ ( terms ?? [] ).map( ( item, index ) => (
 				<Fragment key={ item.id }>
 					{ 0 < index ? <span className="wp-block-post-terms__separator">{ separator }</span> : null }
@@ -318,7 +347,18 @@ function OverriddenTerms( { attributes, setAttributes, value } ) {
 					</a>
 				</Fragment>
 			) ) }
-			{ suffix ? <span className="wp-block-post-terms__suffix">{ suffix }</span> : null }
+			{ isSelected || suffix ? (
+				<RichText
+					identifier="suffix"
+					allowedFormats={ TERMS_FORMATS }
+					className="wp-block-post-terms__suffix"
+					aria-label={ __( 'Suffix', 'gatherpress' ) }
+					placeholder={ ' ' + __( 'Suffix', 'gatherpress' ) }
+					value={ suffix }
+					onChange={ ( text ) => setAttributes( { suffix: text } ) }
+					tagName="span"
+				/>
+			) : null }
 		</div>
 	);
 }
@@ -343,8 +383,8 @@ const OVERRIDES = {
  * The blocks read the event, which every row of a repeating event shares, so
  * a date's own values come with its row instead. They aren't edited there: a
  * date is edited on its own page, so a row never shows the event's value
- * where its date has its own. The block's own settings stay, so any row
- * can change them.
+ * where its date has its own. The block's own settings and text, such as a
+ * more link or a prefix, stay editable, so any row can change them.
  *
  * @since TBD
  *
@@ -362,7 +402,14 @@ export function withDateOverrides( BlockEdit ) {
 
 		const Override = OVERRIDES[ props.name ];
 
-		return <Override attributes={ props.attributes } setAttributes={ props.setAttributes } value={ value } />;
+		return (
+			<Override
+				attributes={ props.attributes }
+				setAttributes={ props.setAttributes }
+				isSelected={ props.isSelected }
+				value={ value }
+			/>
+		);
 	};
 }
 

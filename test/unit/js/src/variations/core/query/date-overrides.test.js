@@ -23,6 +23,15 @@ import {
 } from '@src/variations/core/query/date-overrides';
 
 jest.mock( '@wordpress/block-editor', () => ( {
+	// Shows its value's formatting, and clicking it stands in for editing it.
+	RichText: ( { tagName: Tag, identifier, className, value, onChange } ) => (
+		<Tag
+			className={ className }
+			data-identifier={ identifier }
+			dangerouslySetInnerHTML={ { __html: value ?? '' } }
+			onClick={ () => onChange( `${ identifier } edited` ) }
+		/>
+	),
 	useBlockProps: jest.fn( ( props = {} ) => ( { ...props, 'data-testid': 'block' } ) ),
 } ) );
 
@@ -53,12 +62,14 @@ jest.mock( '@src/variations/core/query/date-override-settings', () => {
  * @param {string}      name       The block's name.
  * @param {Object|null} override   The date's own values.
  * @param {Object}      attributes The block's attributes.
+ * @param {boolean}     isSelected Whether the block is selected.
  *
  * @return {Object} The props.
  */
-const props = ( name, override, attributes = {} ) => ( {
+const props = ( name, override, attributes = {}, isSelected = false ) => ( {
 	name,
 	attributes,
+	isSelected,
 	setAttributes: jest.fn(),
 	context: { postId: 1, [ OCCURRENCE_CONTEXT ]: { recurrence_id: '20990112T190000', post_id: 1, override } },
 } );
@@ -238,11 +249,6 @@ describe( 'date overrides in the editor list of each date', () => {
 		);
 
 		expect( container.querySelector( '.wp-block-post-excerpt__excerpt' ).textContent ).toBe( 'one two… More' );
-		expect(
-			container
-				.querySelector( '.wp-block-post-excerpt__more-link' )
-				.dispatchEvent( new MouseEvent( 'click', { bubbles: true, cancelable: true } ) ),
-		).toBe( false );
 
 		rerender( <Edit { ...props( 'core/post-excerpt', { excerpt: 'one two' }, { moreText: 'More', textAlign: 'right' } ) } /> );
 
@@ -251,6 +257,51 @@ describe( 'date overrides in the editor list of each date', () => {
 		rerender( <Edit { ...props( 'core/post-excerpt', { excerpt: 'one two' } ) } /> );
 
 		expect( container.querySelector( '.wp-block-post-excerpt__more-link' ) ).toBeNull();
+	} );
+
+	it( "keeps the excerpt's more link editable, with its formatting", () => {
+		const excerpt = props( 'core/post-excerpt', { excerpt: 'one two' }, { moreText: '<strong>Read</strong> on' } );
+		const { container, rerender } = render( <Edit { ...excerpt } /> );
+		const link = container.querySelector( '[data-identifier="moreText"]' );
+
+		expect( link.querySelector( 'strong' ).textContent ).toBe( 'Read' );
+
+		fireEvent.click( link );
+
+		expect( excerpt.setAttributes ).toHaveBeenCalledWith( { moreText: 'moreText edited' } );
+
+		rerender( <Edit { ...props( 'core/post-excerpt', { excerpt: 'one two' }, {}, true ) } /> );
+
+		expect( container.querySelector( '[data-identifier="moreText"]' ) ).toBeTruthy();
+	} );
+
+	it( "keeps the terms' prefix and suffix editable, with their formatting", () => {
+		useSelect.mockImplementation( ( callback ) => callback( () => ( { getEntityRecords: () => [] } ) ) );
+
+		const terms = props(
+			'core/post-terms',
+			{ terms: { category: [ 1 ] } },
+			{ term: 'category', suffix: ' <strong>only</strong>' },
+			true,
+		);
+		const { container, rerender } = render( <Edit { ...terms } /> );
+		const suffix = container.querySelector( '[data-identifier="suffix"]' );
+
+		expect( suffix.querySelector( 'strong' ).textContent ).toBe( 'only' );
+
+		fireEvent.click( container.querySelector( '[data-identifier="prefix"]' ) );
+		fireEvent.click( suffix );
+
+		expect( terms.setAttributes ).toHaveBeenCalledWith( { prefix: 'prefix edited' } );
+		expect( terms.setAttributes ).toHaveBeenCalledWith( { suffix: 'suffix edited' } );
+
+		rerender( <Edit { ...props( 'core/post-terms', { terms: { category: [ 1 ] } }, { term: 'category' }, true ) } /> );
+
+		expect( container.querySelectorAll( '[data-identifier]' ) ).toHaveLength( 2 );
+
+		rerender( <Edit { ...props( 'core/post-terms', { terms: { category: [ 1 ] } }, { term: 'category' } ) } /> );
+
+		expect( container.querySelector( '[data-identifier]' ) ).toBeNull();
 	} );
 
 	it( "shows a date's own featured image once it loads", () => {

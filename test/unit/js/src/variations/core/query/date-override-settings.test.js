@@ -7,6 +7,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 /**
  * WordPress dependencies
  */
+import { getBlockType } from '@wordpress/blocks';
 import { useSelect } from '@wordpress/data';
 
 /**
@@ -21,7 +22,12 @@ import {
 
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
 
+jest.mock( '@wordpress/blocks', () => ( { getBlockType: jest.fn() } ) );
+
 jest.mock( '@wordpress/block-editor', () => ( {
+	AlignmentControl: ( { value, onChange } ) => (
+		<button type="button" aria-label="Align text" data-value={ value } onClick={ () => onChange( 'center' ) } />
+	),
 	BlockControls: ( { children, group } ) => <div data-testid={ `controls-${ group }` }>{ children }</div>,
 	HeadingLevelDropdown: ( { value, onChange } ) => (
 		<button type="button" data-level={ value } onClick={ () => onChange( 4 ) }>
@@ -211,5 +217,29 @@ describe( 'the settings of a block showing a date’s own value', () => {
 		rerender( <TermsSettings attributes={ { separator: ' | ' } } setAttributes={ setAttributes } /> );
 
 		expect( screen.getByLabelText( 'Separator' ).value ).toBe( ' | ' );
+	} );
+
+	it.each( [
+		[ 'Title', TitleSettings, 'core/post-title' ],
+		[ 'Excerpt', ExcerptSettings, 'core/post-excerpt' ],
+		[ 'Post Terms', TermsSettings, 'core/post-terms' ],
+	] )( "keeps the %s block's text alignment where it is an attribute", ( label, Settings, name ) => {
+		getBlockType.mockImplementation( ( type ) => ( type === name ? { attributes: { textAlign: { type: 'string' } } } : null ) );
+
+		const { rerender } = render( <Settings attributes={ { textAlign: 'right' } } setAttributes={ setAttributes } /> );
+		const control = screen.getByRole( 'button', { name: 'Align text' } );
+
+		expect( control.dataset.value ).toBe( 'right' );
+		expect( control.closest( '[data-testid="controls-block"]' ) ).toBeTruthy();
+
+		fireEvent.click( control );
+
+		expect( setAttributes ).toHaveBeenCalledWith( { textAlign: 'center' } );
+
+		// Where the block support gives it, the support's own control stays instead.
+		getBlockType.mockReturnValue( { attributes: {} } );
+		rerender( <Settings attributes={ {} } setAttributes={ setAttributes } /> );
+
+		expect( screen.queryByRole( 'button', { name: 'Align text' } ) ).toBeNull();
 	} );
 } );

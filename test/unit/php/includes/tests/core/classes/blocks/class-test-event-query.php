@@ -194,6 +194,7 @@ class Test_Event_Query extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Date_Overrides::own_rest_fields
 	 *
 	 * @return void
 	 */
@@ -249,6 +250,34 @@ class Test_Event_Query extends Base {
 			array( 'title' => 'Huddle with Nilo' ),
 			$data['gatherpress_occurrence']['override'],
 			'Failed to assert the row carries its date\'s own title.'
+		);
+		// Only rendered for a request whose fields ask for it.
+		$fields = static function ( string $fields, string $context = 'view' ) use ( $series, $row ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( '_fields', $fields );
+			$request->set_param( 'context', $context );
+
+			return (array) Event_Query::get_instance()
+				->rest_prepare_occurrence( new WP_REST_Response( array( 'id' => $series ) ), $row, $request )
+				->get_data();
+		};
+
+		$this->assertArrayNotHasKey(
+			'override',
+			$fields( 'id,gatherpress_occurrence.start' )['gatherpress_occurrence'],
+			"Failed to assert a request that doesn't ask for the date's values doesn't get them."
+		);
+		$this->assertArrayHasKey( 'override', $fields( 'id,gatherpress_occurrence' )['gatherpress_occurrence'] );
+		$nested = $fields( 'gatherpress_occurrence.override.title' );
+
+		$this->assertArrayHasKey( 'override', $nested['gatherpress_occurrence'] );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame(
+			'Weekly Huddle',
+			$fields( 'id,title', 'edit' )['title']['raw'] ?? null,
+			"Failed to assert an edit response's own fields stay the event's without the date's values."
 		);
 	}
 

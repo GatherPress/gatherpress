@@ -1195,6 +1195,375 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A date's meta keeps to the request's context, as the event's own does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_meta_follows_the_requests_context(): void {
+		$series = $this->series();
+
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_secret',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'schema' => array( 'context' => array( 'edit' ) ) ),
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_room',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => true,
+			)
+		);
+
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $override_id, 'meetup_secret', 'Door code 1234.' );
+		update_post_meta( $override_id, 'meetup_room', 'Room 2' );
+		$this->show( $series, self::SECOND );
+
+		$meta = function ( string $context ) use ( $series, $override_id ): array {
+			$request = null;
+
+			if ( '' !== $context ) {
+				$request = new WP_REST_Request( 'GET' );
+				$request->set_param( 'context', $context );
+			}
+
+			return Utility::invoke_hidden_method(
+				Date_Overrides::get_instance(),
+				'rest_meta',
+				array( get_post( $series ), get_post( $override_id ), $request )
+			);
+		};
+
+		$view = $meta( 'view' );
+		$edit = $meta( 'edit' );
+		$none = $meta( '' );
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_secret' );
+		unregister_post_meta( Event::POST_TYPE, 'meetup_room' );
+
+		$this->assertSame( array( 'meetup_room' => 'Room 2' ), $view, 'Failed to assert an edit-only key is hidden.' );
+		$this->assertSame( 'Door code 1234.', $edit['meetup_secret'] ?? null, 'Given for an edit request.' );
+		$this->assertSame( $view, $none, 'Without a request, read as a view.' );
+	}
+
+	/**
+	 * A date's online event link is hidden under the name a plugin gives it in the REST API too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_meta
+	 * @covers ::rest_names
+	 *
+	 * @return void
+	 */
+	public function test_rest_meta_hides_a_renamed_online_event_link(): void {
+		$series = $this->series();
+
+		unregister_post_meta( Event::POST_TYPE, 'gatherpress_online_event_link' );
+		register_post_meta(
+			Event::POST_TYPE,
+			'gatherpress_online_event_link',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => 'joinUrl' ),
+			)
+		);
+
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.org/series' );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.org/nilo' );
+		$this->show( $series, self::SECOND );
+
+		$link = static fn(): ?string => Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'rest_meta',
+			array( get_post( $series ), get_post( $override_id ), null )
+		)['joinUrl'] ?? null;
+
+		wp_set_current_user( 0 );
+		$hidden = $link();
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$shown = $link();
+
+		unregister_post_meta( Event::POST_TYPE, 'gatherpress_online_event_link' );
+
+		$this->assertSame( '', $hidden, 'Failed to assert a visitor gets no link under its REST name.' );
+		$this->assertSame( 'https://example.org/nilo', $shown, 'An editor gets the link to edit.' );
+	}
+
+	/**
+	 * A date's meta is empty when it sets none of the keys it may.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_meta_without_own_meta(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Date_Overrides::get_instance(),
+				'rest_meta',
+				array( get_post( $series ), get_post( $override_id ), null )
+			)
+		);
+	}
+
+	/**
+	 * Meta keys go by their REST names, or their own where they have none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_names
+	 *
+	 * @return void
+	 */
+	public function test_rest_names(): void {
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_note',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => 'meetupNote' ),
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_room',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => '' ),
+			)
+		);
+
+		$names = Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'rest_names',
+			array( Event::POST_TYPE, array( 'meetup_note', 'meetup_room', 'meetup_unregistered' ) )
+		);
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_note' );
+		unregister_post_meta( Event::POST_TYPE, 'meetup_room' );
+
+		$this->assertSame( array( 'meetupNote', 'meetup_room', 'meetup_unregistered' ), $names );
+	}
+
+	/**
+	 * A row's venue terms are hidden when any venue its date sets has a password, not only the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_venue_hidden
+	 * @covers ::date_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_is_venue_hidden(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$owner       = $this->factory()->user->create( array( 'role' => 'editor' ) );
+		$venue       = function ( string $title, string $password ) use ( $owner ): string {
+			$venue_id = $this->factory()->post->create(
+				array(
+					'post_type'     => Venue::POST_TYPE,
+					'post_status'   => 'publish',
+					'post_title'    => $title,
+					'post_password' => $password,
+					'post_author'   => $owner,
+				)
+			);
+
+			return ( new Venue( $venue_id ) )->get_term_slug();
+		};
+		$hidden      = static fn( ?int $id = null ): bool => Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'is_venue_hidden',
+			array( get_post( $series ), get_post( $id ?? $override_id ), null )
+		);
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_author' => $owner,
+			)
+		);
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
+		$this->show( $series, self::SECOND );
+
+		$open = $venue( 'Avenue Hall', '' );
+
+		wp_set_post_terms( $override_id, array( $open ), Venue::TAXONOMY );
+		$this->assertFalse( $hidden(), 'Failed to assert an open venue shows.' );
+
+		// The protected venue sorts after the open one, so only checking the first would miss it.
+		wp_set_post_terms( $override_id, array( $open, $venue( 'Zed Hall', 'secret' ) ), Venue::TAXONOMY );
+		$this->assertTrue( $hidden(), 'Failed to assert any protected venue hides the terms.' );
+		$this->assertArrayNotHasKey(
+			Venue::TAXONOMY,
+			Utility::invoke_hidden_method(
+				Date_Overrides::get_instance(),
+				'date_rest_fields',
+				array( get_post( $series ), get_post( $override_id ), null )
+			)['terms'] ?? array(),
+			"Failed to assert the row leaves the date's venue terms out."
+		);
+
+		wp_set_current_user( $owner );
+		$this->assertFalse( $hidden(), 'Someone who can edit the event sees them.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'event',
+			)
+		);
+		wp_set_current_user( 0 );
+		$this->assertTrue( $hidden(), "The event's own password hides them, as for its venue." );
+	}
+
+	/**
+	 * A date's content is rendered from its first page, and left to the event when it has none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_content
+	 *
+	 * @return void
+	 */
+	public function test_rest_content(): void {
+		$series  = $this->series();
+		$content = static fn( int $override_id ): string => Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'rest_content',
+			array( get_post( $override_id ) )
+		);
+		$empty   = $this->override( $series, self::SECOND );
+		$paged   = $this->override(
+			$series,
+			self::FIRST,
+			array( 'post_content' => "First ]]> page.\n<!--nextpage-->\nSecond page." )
+		);
+
+		$this->assertSame( '', $content( $empty ), "Failed to assert a date without content shows the event's." );
+		$this->assertStringContainsString( 'First ]]&gt; page.', $content( $paged ) );
+		$this->assertStringNotContainsString( 'Second page.', $content( $paged ), 'Only its first page.' );
+	}
+
+	/**
+	 * A date's excerpt is its own, nothing, or one made from its content where neither it nor the event has one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_excerpt
+	 *
+	 * @return void
+	 */
+	public function test_rest_excerpt(): void {
+		$series  = $this->series();
+		$excerpt = fn( array $fields ): string => Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'rest_excerpt',
+			array( $this->row( $series, self::SECOND ), get_post( $this->override( $series, self::SECOND, $fields ) ) )
+		);
+
+		$this->assertSame( 'Own.', $excerpt( array( 'post_excerpt' => 'Own.' ) ), 'Its own excerpt.' );
+		$this->assertSame( '', $excerpt( array( 'post_excerpt' => '' ) ), 'Without content, the event shows its own.' );
+		$this->assertSame(
+			'',
+			$excerpt( array( 'post_content' => 'Date body.' ) ),
+			"Failed to assert the event's own excerpt comes before one made from the date's content."
+		);
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_excerpt' => '',
+			)
+		);
+		$this->show( $series, self::SECOND );
+
+		$made = $excerpt( array( 'post_content' => 'Date body.' ) );
+
+		$this->assertSame( 'Date body.', $made, "Made from the date's content." );
+	}
+
+	/**
+	 * The fields a date gives its list row: only what it sets, and not what the event's password hides.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::date_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_date_rest_fields(): void {
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'   => 'Huddle with Nilo',
+				'post_content' => 'Date body.',
+			)
+		);
+		$bare_id     = $this->override( $series, self::FIRST );
+		$topic       = wp_insert_term( 'Book club', Topic::TAXONOMY );
+		$fields      = static fn( int $id ): array => Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'date_rest_fields',
+			array( get_post( $series ), get_post( $id ), null )
+		);
+
+		wp_set_object_terms( $override_id, array( $topic['term_id'] ), Topic::TAXONOMY );
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $override_id, 'gatherpress_guest_limit', 3 );
+		$this->show( $series, self::SECOND );
+
+		$own = $fields( $override_id );
+
+		$this->assertSame( 'Huddle with Nilo', $own['title'] );
+		$this->assertStringContainsString( 'Date body.', $own['content'] );
+		$this->assertSame( array( $topic['term_id'] ), $own['terms'][ Topic::TAXONOMY ] ?? null );
+		$this->assertSame( 3, $own['meta']['gatherpress_guest_limit'] ?? null );
+		$this->assertSame( array(), $fields( $bare_id ), 'Failed to assert a date that sets nothing gives nothing.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$hidden = $fields( $override_id );
+
+		$this->assertArrayNotHasKey( 'content', $hidden, "Failed to assert the event's password hides the content." );
+		$this->assertSame( 'Huddle with Nilo', $hidden['title'], 'Its title still shows, as the event\'s does.' );
+	}
+
+	/**
 	 * A list row's date sends an excerpt made from its own content only where the front end makes one.
 	 *
 	 * @since TBD
