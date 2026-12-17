@@ -188,6 +188,7 @@ class Test_Date_Editor extends Base {
 		$type     = Date_Overrides::POST_TYPE;
 		$hooks    = array(
 			array( 'action', 'admin_post_' . Date_Editor::ACTION, 10, array( $instance, 'open' ) ),
+			array( 'action', 'load-post.php', 10, array( $instance, 'name_after_event' ) ),
 			array( 'action', 'admin_bar_menu', 81, array( $instance, 'admin_bar' ) ),
 			array( 'filter', 'map_meta_cap', 10, array( $instance, 'map_meta_cap' ) ),
 			array( 'action', 'rest_api_init', 10, array( $instance, 'register_rest_field' ) ),
@@ -275,6 +276,57 @@ class Test_Date_Editor extends Base {
 			$this->redirect,
 			'The same override opens again.'
 		);
+	}
+
+	/**
+	 * The date being edited is named after its event's post type.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::name_after_event
+	 *
+	 * @return void
+	 */
+	public function test_name_after_event(): void {
+		register_post_type(
+			'gp_production',
+			array(
+				'labels' => array(
+					'name'          => 'Productions',
+					'singular_name' => 'Production',
+				),
+			)
+		);
+
+		$production = $this->factory()->post->create( array( 'post_type' => 'gp_production' ) );
+		$override   = $this->factory()->post->create(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_parent' => $production,
+			)
+		);
+		$type       = get_post_type_object( Date_Overrides::POST_TYPE );
+		$labels     = $type->labels;
+
+		try {
+			$this->set_url_params( array( 'post' => (string) $production ) );
+			Date_Editor::get_instance()->name_after_event();
+
+			$this->assertSame( 'Edit Event Date', $type->labels->edit_item, 'Another post leaves the labels alone.' );
+
+			$this->set_url_params( array( 'post' => (string) $override ) );
+			Date_Editor::get_instance()->name_after_event();
+
+			$this->assertSame( 'Production Dates', $type->label );
+			$this->assertSame( 'Production Date', $type->labels->singular_name );
+			$this->assertSame( 'Edit Production Date', $type->labels->edit_item );
+			$this->assertSame( 'Production Date updated.', $type->labels->item_updated );
+			$this->assertSame( 'Production Date', $type->labels->name_admin_bar );
+		} finally {
+			$type->labels = $labels;
+			$type->label  = $labels->name;
+			unregister_post_type( 'gp_production' );
+		}
 	}
 
 	/**

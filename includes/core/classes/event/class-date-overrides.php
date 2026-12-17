@@ -175,23 +175,8 @@ final class Date_Overrides {
 		register_post_type(
 			self::POST_TYPE,
 			array(
-				// Every label the editor shows, so none falls back to a page's.
-				'labels'                => array(
-					'name'                     => _x( 'Event Dates', 'Post type general name', 'gatherpress' ),
-					'singular_name'            => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
-					'add_new'                  => __( 'Add Date', 'gatherpress' ),
-					'add_new_item'             => __( 'Add Date', 'gatherpress' ),
-					'edit_item'                => __( 'Edit Date', 'gatherpress' ),
-					'new_item'                 => __( 'New Date', 'gatherpress' ),
-					'view_item'                => __( 'View Date', 'gatherpress' ),
-					'view_items'               => __( 'View Dates', 'gatherpress' ),
-					'item_published'           => __( 'Date published.', 'gatherpress' ),
-					'item_published_privately' => __( 'Date published privately.', 'gatherpress' ),
-					'item_reverted_to_draft'   => __( 'Date reverted to draft.', 'gatherpress' ),
-					'item_scheduled'           => __( 'Date scheduled.', 'gatherpress' ),
-					'item_updated'             => __( 'Date updated.', 'gatherpress' ),
-					'item_link'                => __( 'Date Link', 'gatherpress' ),
-				),
+				// The date editor names a date after its own event's post type.
+				'labels'                => self::labels( _x( 'Event', 'Post type singular name', 'gatherpress' ) ),
 				'public'                => false,
 				// Edited in the block editor, opened from the date's page rather than from a menu.
 				'show_ui'               => true,
@@ -210,6 +195,66 @@ final class Date_Overrides {
 				'supports'              => array( 'title', 'editor', 'excerpt', 'thumbnail', 'custom-fields' ),
 			)
 		);
+	}
+
+	/**
+	 * The override post type's labels, naming a date after its event's post type.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $singular The singular name of the event's post type, such as "Event".
+	 *
+	 * @return array<string, string> The labels.
+	 */
+	public static function labels( string $singular ): array {
+		$formats = array(
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'name'                     => _x( '%s Dates', 'Post type general name', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'singular_name'            => _x( '%s Date', 'Post type singular name', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'add_new'                  => __( 'Add %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'add_new_item'             => __( 'Add %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'new_item'                 => __( 'New %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'edit_item'                => __( 'Edit %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'view_item'                => __( 'View %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'view_items'               => __( 'View %s Dates', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'all_items'                => __( 'All %s Dates', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'search_items'             => __( 'Search %s Dates', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'not_found'                => __( 'No %s dates found.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'not_found_in_trash'       => __( 'No %s dates found in Trash.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'attributes'               => __( '%s Date Attributes', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_published'           => __( '%s Date published.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_published_privately' => __( '%s Date published privately.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_reverted_to_draft'   => __( '%s Date reverted to draft.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_scheduled'           => __( '%s Date scheduled.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_updated'             => __( '%s Date updated.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_link'                => _x( '%s Date Link', 'navigation link block title', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_link_description'    => _x(
+				'A link to a %s date.',
+				'navigation link block description',
+				'gatherpress',
+			),
+		);
+
+		return array_map( static fn( string $format ): string => sprintf( $format, $singular ), $formats );
 	}
 
 	/**
