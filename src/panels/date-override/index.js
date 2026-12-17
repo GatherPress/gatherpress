@@ -53,6 +53,9 @@ export const DateOverridePanel = () => {
 		return null;
 	}
 
+	// The event's post type, such as "production", as a sentence names it.
+	const type = ( series.singular_name || __( 'Event', 'gatherpress' ) ).toLowerCase();
+
 	const reset = () => {
 		setIsConfirming( false );
 		setIsResetting( true );
@@ -90,16 +93,21 @@ export const DateOverridePanel = () => {
 					) }
 				</p>
 				<p>
-					{ __(
-						'Anything left as the event has it keeps following the event.',
-						'gatherpress',
+					{ sprintf(
+						/* translators: 1: Singular post type label, e.g. "event". */
+						__( 'Anything left as the %1$s has it keeps following the %1$s.', 'gatherpress' ),
+						type,
 					) }
 				</p>
 				{ 'publish' !== status && (
 					<Notice status="info" isDismissible={ false }>
-						{ __(
-							'This date shows the event\'s details until you publish its changes. Preview shows them first.',
-							'gatherpress',
+						{ sprintf(
+							/* translators: %s: Singular post type label, e.g. "event". */
+							__(
+								'This date shows the details of the %s until you publish its changes. Preview shows them first.',
+								'gatherpress',
+							),
+							type,
 						) }
 					</Notice>
 				) }
@@ -107,7 +115,11 @@ export const DateOverridePanel = () => {
 					{ __( 'View this date', 'gatherpress' ) }
 				</ExternalLink>
 				<Button variant="link" href={ series.edit_link }>
-					{ __( 'Edit all dates of this event', 'gatherpress' ) }
+					{ sprintf(
+						/* translators: %s: Singular post type label, e.g. "event". */
+						__( 'Edit all dates of this %s', 'gatherpress' ),
+						type,
+					) }
 				</Button>
 				{ error && (
 					<Notice status="error" isDismissible={ false }>
@@ -121,7 +133,11 @@ export const DateOverridePanel = () => {
 					disabled={ isResetting }
 					onClick={ () => setIsConfirming( true ) }
 				>
-					{ __( "Use the event's details", 'gatherpress' ) }
+					{ sprintf(
+						/* translators: %s: Singular post type label, e.g. "event". */
+						__( 'Use the details of the %s', 'gatherpress' ),
+						type,
+					) }
 				</Button>
 			</VStack>
 			<ConfirmDialog
@@ -130,9 +146,13 @@ export const DateOverridePanel = () => {
 				onCancel={ () => setIsConfirming( false ) }
 				confirmButtonText={ __( 'Reset', 'gatherpress' ) }
 			>
-				{ __(
-					"This date's own title, content, excerpt and featured image are removed, and it shows the event's again.",
-					'gatherpress',
+				{ sprintf(
+					/* translators: %s: Singular post type label, e.g. "event". */
+					__(
+						"This date's own title, content, excerpt and featured image are removed, and it shows those of the %s again.",
+						'gatherpress',
+					),
+					type,
 				) }
 			</ConfirmDialog>
 		</PluginDocumentSettingPanel>

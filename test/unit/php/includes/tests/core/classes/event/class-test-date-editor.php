@@ -555,6 +555,7 @@ class Test_Date_Editor extends Base {
 				'id'            => $series,
 				'post_type'     => Event::POST_TYPE,
 				'title'         => 'Weekly Huddle',
+				'singular_name' => 'Event',
 				'edit_link'     => (string) get_edit_post_link( $series, 'raw' ),
 				'recurrence_id' => self::FIRST,
 				'date'          => '2099-01-05 19:00',
@@ -569,6 +570,20 @@ class Test_Date_Editor extends Base {
 			),
 			$described
 		);
+
+		$labels                = get_post_type_object( Event::POST_TYPE )->labels;
+		$singular              = $labels->singular_name;
+		$labels->singular_name = 'Happening';
+
+		try {
+			$this->assertSame(
+				'Happening',
+				Date_Editor::get_instance()->describe( array( 'id' => $override_id ) )['singular_name'],
+				'Failed to assert the date names its event\'s post type as the site calls it.'
+			);
+		} finally {
+			$labels->singular_name = $singular;
+		}
 
 		$all_day = $this->series( 0, true );
 		$day_id  = $this->override( $all_day, '20990105' );
