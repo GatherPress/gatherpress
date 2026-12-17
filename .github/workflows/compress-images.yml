@@ -34,11 +34,11 @@ jobs:
     steps:
 
       - name: Checkout Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Compress Images
         id: compress-images
-        uses: calibreapp/image-actions@main #main is regularly updated (until 09/2024 so far), while the latest tagged version is from 2020
+        uses: calibreapp/image-actions@66830b91455640a2f36fd66cec124187d8edd297 # main, which is regularly updated (until 09/2024 so far), while the latest tagged version is from 2020
         with:
           # Configuration could be added
           # https://github.com/marketplace/actions/image-actions#%EF%B8%8F-configuration
@@ -54,7 +54,7 @@ jobs:
         if: |
           github.event_name != 'pull_request' &&
           steps.compress-images.outputs.markdown != ''
-        uses: peter-evans/create-pull-request@v4
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           title: Auto Compress Images
           branch-suffix: timestamp

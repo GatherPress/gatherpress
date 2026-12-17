@@ -84,16 +84,16 @@ jobs:
             # a configurable exclude list is requested in
             # WordPress/props-bot-action#138. Once either lands upstream,
             # replace these three steps with a single
-            # `uses: WordPress/props-bot-action@trunk` again.
+            # `uses: WordPress/props-bot-action` pinned to a commit.
             #
-            # This checks out the TRUSTED upstream action repository at trunk,
-            # never code from the pull request — important because the
+            # This checks out the TRUSTED upstream action repository at a pinned
+            # trunk commit, never code from the pull request — important because the
             # `issue_comment` runs have a write token.
             - name: Check out props-bot-action
-              uses: actions/checkout@v4
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   repository: WordPress/props-bot-action
-                  ref: trunk
+                  ref: 08533cbdc485c4b16b9403a8b7d2f7b8b8726521 # trunk
                   path: props-bot-action
 
             - name: Add what-the-diff and coderabbitai to the skipped users
@@ -117,7 +117,7 @@ jobs:
                   format: 'svn'
 
             - name: Remove the Props Bot label
-              uses: actions/github-script@v7
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
               if: ${{ github.event.action == 'labeled' && 'Props Bot' == github.event.label.name }}
               with:
                   retries: 2
