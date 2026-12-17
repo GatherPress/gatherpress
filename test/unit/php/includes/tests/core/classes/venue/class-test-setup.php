@@ -1459,6 +1459,36 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * An event is online when it has the online-event term, and only a post type that supports online events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_online_event_term
+	 *
+	 * @return void
+	 */
+	public function test_has_online_event_term(): void {
+		$instance = Setup::get_instance();
+		$event_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$slug     = Setup::ONLINE_EVENT_TERM_SLUG;
+		$online   = term_exists( $slug, Venue::TAXONOMY )
+			?? wp_insert_term( 'Online', Venue::TAXONOMY, array( 'slug' => $slug ) );
+		$hall     = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+
+		$this->assertFalse( $instance->has_online_event_term( $event_id ), 'No venue.' );
+
+		wp_set_object_terms( $event_id, array( (int) $hall['term_id'] ), Venue::TAXONOMY );
+		$this->assertFalse( $instance->has_online_event_term( get_post( $event_id ) ), 'In person.' );
+
+		wp_set_object_terms( $event_id, array( (int) $online['term_id'] ), Venue::TAXONOMY, true );
+		$this->assertTrue( $instance->has_online_event_term( $event_id ), 'Failed to assert the event online.' );
+
+		$post_id = $this->factory()->post->create();
+
+		$this->assertFalse( $instance->has_online_event_term( $post_id ), 'A post without online support.' );
+	}
+
+	/**
 	 * Coverage for get_online_event_term_id resolver when the term is seeded.
 	 *
 	 * @covers ::get_online_event_term_id
