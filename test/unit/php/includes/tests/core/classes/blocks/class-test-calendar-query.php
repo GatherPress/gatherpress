@@ -449,14 +449,25 @@ class Test_Calendar_Query extends Base {
 		$request->set_param( '_fields', 'id,gatherpress_dates' );
 
 		// Through the calendar's REST route, as the calendar block asks for it.
-		$terms = static function () use ( $post_id, $request ): array {
+		$route = static function () use ( $post_id, $request ): array {
 			$response = rest_do_request( $request );
 			$event    = array_column( $response->get_data(), null, 'id' )[ $post_id ] ?? array();
 
 			return $event['gatherpress_dates'][0]['override']['terms'] ?? array();
 		};
+		// And called directly, without the context the route sets.
+		$direct = static function () use ( $post_id, $request ): array {
+			$response = Calendar_Query::get_instance()->add_rest_dates(
+				new WP_REST_Response( array( 'id' => $post_id ) ),
+				get_post( $post_id ),
+				$request
+			);
 
-		$locked = $terms();
+			return $response->get_data()['gatherpress_dates'][0]['override']['terms'] ?? array();
+		};
+
+		// Directly first, so nothing the route sets carries over.
+		$locked = array_reverse( array( $direct(), $route() ) );
 
 		wp_update_post(
 			array(
@@ -465,12 +476,14 @@ class Test_Calendar_Query extends Base {
 			)
 		);
 
-		$open = $terms();
+		foreach ( array_reverse( array( $direct(), $route() ) ) as $i => $open ) {
+			$hidden = $locked[ $i ];
 
-		$this->assertArrayNotHasKey( Venue::TAXONOMY, $locked, "Failed to assert the date's locked venue is hidden." );
-		$this->assertSame( array( $topic['term_id'] ), $locked[ Topic::TAXONOMY ] ?? array(), 'Its other terms stay.' );
-		$this->assertCount( 1, $open[ Venue::TAXONOMY ] ?? array(), 'Failed to assert an open venue is given.' );
-		$this->assertSame( array( $topic['term_id'] ), $open[ Topic::TAXONOMY ] ?? array() );
+			$this->assertArrayNotHasKey( Venue::TAXONOMY, $hidden, "Failed to assert the date's locked venue is hidden." );
+			$this->assertSame( array( $topic['term_id'] ), $hidden[ Topic::TAXONOMY ] ?? array(), 'Other terms stay.' );
+			$this->assertCount( 1, $open[ Venue::TAXONOMY ] ?? array(), 'Failed to assert an open venue is given.' );
+			$this->assertSame( array( $topic['term_id'] ), $open[ Topic::TAXONOMY ] ?? array() );
+		}
 	}
 
 	/**
