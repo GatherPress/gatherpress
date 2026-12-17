@@ -291,7 +291,7 @@ final class Form {
 		// answers missing.
 		$field_errors = Rsvp_Form::get_instance()->validate_custom_fields_from_post(
 			$post_id,
-			Utility::get_http_input( INPUT_POST, 'gatherpress_form_schema_id' )
+			Utility::get_http_input( INPUT_POST, Rsvp_Form::SCHEMA_ID_FIELD )
 		);
 
 		// No form on the page has an unknown schema id, so that one stays an error page.
@@ -566,7 +566,7 @@ final class Form {
 			return '';
 		}
 
-		$form_schema_id = Utility::get_http_input( INPUT_POST, 'gatherpress_form_schema_id' );
+		$form_schema_id = Utility::get_http_input( INPUT_POST, Rsvp_Form::SCHEMA_ID_FIELD );
 		$token          = wp_generate_password( 20, false );
 
 		set_transient(
@@ -762,7 +762,7 @@ final class Form {
 		// missing and confirmed by email.
 		$field_errors = Rsvp_Form::get_instance()->validate_custom_fields(
 			$post_id,
-			(string) ( $data['gatherpress_form_schema_id'] ?? '' ),
+			(string) ( $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '' ),
 			$data
 		);
 
@@ -1189,7 +1189,7 @@ final class Form {
 	 */
 	private function process_custom_fields( int $comment_id, array $data ): void {
 		// Check if we have a form schema ID in the data.
-		$form_schema_id = $data['gatherpress_form_schema_id'] ?? '';
+		$form_schema_id = $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '';
 		if ( empty( $form_schema_id ) ) {
 			// For traditional form submissions, delegate to the blocks class.
 			$rsvp_form = Rsvp_Form::get_instance();
