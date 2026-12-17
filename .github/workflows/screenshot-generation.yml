@@ -74,7 +74,7 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # Read straight from the lockfile: this runs before npm install, so
     # node_modules is not available to require() the version from.
@@ -88,7 +88,7 @@ jobs:
     # ~400MB browser cache and forced a cold re-download -- a js-yaml
     # security bump (#2111) is what discarded it most recently, and the
     # download that followed hung twice.
-    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: playwright-cache
       with:
         path: |
@@ -96,7 +96,7 @@ jobs:
         key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
 
     - name: Setup Node
-      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: '.nvmrc'
         # Enable built-in functionality for caching and restoring dependencies, which is disabled by default.
@@ -106,7 +106,7 @@ jobs:
 
     # Restore node_modules, keyed by the Node version, lockfile and patches,
     # so every commit with the same dependencies reuses one install.
-    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: node_modules-cache
       with:
         path: |
@@ -118,7 +118,7 @@ jobs:
       run: npm ci
 
     # Save node_modules for later runs with the same dependencies.
-    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: steps.node_modules-cache.outputs.cache-hit != 'true'
       continue-on-error: true
       with:
@@ -347,7 +347,7 @@ jobs:
     - name: Create pull request with updated screenshots
       id: cpr
       if: ${{ inputs.update-all || steps.screenshot-tests.outcome == 'failure' }}
-      uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+      uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         sign-commits: true

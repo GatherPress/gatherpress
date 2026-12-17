@@ -90,7 +90,7 @@ jobs:
             # trunk commit, never code from the pull request — important because the
             # `issue_comment` runs have a write token.
             - name: Check out props-bot-action
-              uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   repository: WordPress/props-bot-action
                   ref: 08533cbdc485c4b16b9403a8b7d2f7b8b8726521 # trunk
@@ -117,7 +117,7 @@ jobs:
                   format: 'svn'
 
             - name: Remove the Props Bot label
-              uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
               if: ${{ github.event.action == 'labeled' && 'Props Bot' == github.event.label.name }}
               with:
                   retries: 2
