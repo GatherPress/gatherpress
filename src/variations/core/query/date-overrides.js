@@ -13,12 +13,14 @@ import { useSelect } from '@wordpress/data';
 import { safeHTML, __unstableStripHTML as stripHTML } from '@wordpress/dom';
 import { Fragment } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
+import { _x } from '@wordpress/i18n';
 import { decodeEntities } from '@wordpress/html-entities';
 
 /**
  * Internal dependencies
  */
 import { getDateOverride } from '../../../helpers/date-override';
+import { ExcerptSettings, FeaturedImageSettings, TermsSettings, TitleSettings } from './date-override-settings';
 
 /**
  * Context that carries a list row's date, with what the date sets for itself in `override`.
@@ -107,19 +109,44 @@ export function getOverride( name, attributes, context ) {
 const TERMS_PER_REQUEST = 100;
 
 /**
- * Cut an excerpt to a number of words, without its tags, as the Excerpt block does.
+ * How the site's language counts an excerpt's length, as the Excerpt block reads it.
+ *
+ * @since TBD
+ *
+ * @return {string} `words`, `characters_excluding_spaces` or `characters_including_spaces`.
+ */
+export function wordCountType() {
+	// Core's own setting, which each language's translation of WordPress chooses.
+	// eslint-disable-next-line @wordpress/i18n-text-domain
+	return _x( 'words', 'Word count type. Do not translate!' );
+}
+
+/**
+ * Cut an excerpt to a length, without its tags, as the Excerpt block does.
  *
  * @since TBD
  *
  * @param {string} excerpt The excerpt.
- * @param {number} length  The most words to keep.
+ * @param {number} length  The most words, or characters where the site's language counts those.
+ * @param {string} type    How to count, from `wordCountType()`.
  *
  * @return {string} The excerpt.
  */
-export function trimExcerpt( excerpt, length ) {
-	const words = decodeEntities( stripHTML( excerpt ) ).trim().split( /\s+/ );
+export function trimExcerpt( excerpt, length, type = wordCountType() ) {
+	const text = decodeEntities( stripHTML( excerpt ) ).trim();
 
-	return words.length > length ? `${ words.slice( 0, length ).join( ' ' ) }…` : words.join( ' ' );
+	if ( 'words' === type ) {
+		const words = text.split( /\s+/ );
+
+		return words.length > length ? `${ words.slice( 0, length ).join( ' ' ) }…` : words.join( ' ' );
+	}
+
+	const characters = Array.from( text );
+	const first = characters.slice( 0, length ).join( '' );
+	// Where spaces don't count, as many characters again as the spaces among the first ones.
+	const spaces = 'characters_excluding_spaces' === type ? first.length - first.replaceAll( ' ', '' ).length : 0;
+
+	return characters.length > length + spaces ? `${ characters.slice( 0, length + spaces ).join( '' ) }…` : text;
 }
 
 /**
@@ -127,28 +154,34 @@ export function trimExcerpt( excerpt, length ) {
  *
  * @since TBD
  *
- * @param {Object} props            Component props.
- * @param {Object} props.attributes The block's attributes.
- * @param {string} props.value      The title.
+ * @param {Object}   props               Component props.
+ * @param {Object}   props.attributes    The block's attributes.
+ * @param {Function} props.setAttributes Sets the block's attributes.
+ * @param {string}   props.value         The title.
  *
- * @return {JSX.Element} The title.
+ * @return {JSX.Element} The title, with the block's settings.
  */
-function OverriddenTitle( { attributes, value } ) {
+function OverriddenTitle( { attributes, setAttributes, value } ) {
 	const { level = 2, isLink, textAlign } = attributes;
 	const TagName = 0 === level ? 'p' : `h${ level }`;
 	const blockProps = useBlockProps( { className: clsx( { [ `has-text-align-${ textAlign }` ]: textAlign } ) } );
 	const title = { __html: safeHTML( value ) };
 
-	return isLink ? (
-		<TagName { ...blockProps }>
-			<a
-				href="#post-title-pseudo-link"
-				onClick={ ( event ) => event.preventDefault() }
-				dangerouslySetInnerHTML={ title }
-			/>
-		</TagName>
-	) : (
-		<TagName { ...blockProps } dangerouslySetInnerHTML={ title } />
+	return (
+		<>
+			<TitleSettings attributes={ attributes } setAttributes={ setAttributes } />
+			{ isLink ? (
+				<TagName { ...blockProps }>
+					<a
+						href="#post-title-pseudo-link"
+						onClick={ ( event ) => event.preventDefault() }
+						dangerouslySetInnerHTML={ title }
+					/>
+				</TagName>
+			) : (
+				<TagName { ...blockProps } dangerouslySetInnerHTML={ title } />
+			) }
+		</>
 	);
 }
 
@@ -173,13 +206,14 @@ function OverriddenContent( { value } ) {
  *
  * @since TBD
  *
- * @param {Object} props            Component props.
- * @param {Object} props.attributes The block's attributes.
- * @param {string} props.value      The excerpt.
+ * @param {Object}   props               Component props.
+ * @param {Object}   props.attributes    The block's attributes.
+ * @param {Function} props.setAttributes Sets the block's attributes.
+ * @param {string}   props.value         The excerpt.
  *
- * @return {JSX.Element} The excerpt.
+ * @return {JSX.Element} The excerpt, with the block's settings.
  */
-function OverriddenExcerpt( { attributes, value } ) {
+function OverriddenExcerpt( { attributes, setAttributes, value } ) {
 	const { excerptLength = 55, moreText, showMoreOnNewLine = true, textAlign } = attributes;
 	const blockProps = useBlockProps( { className: clsx( { [ `has-text-align-${ textAlign }` ]: textAlign } ) } );
 	const more = moreText ? (
@@ -190,6 +224,7 @@ function OverriddenExcerpt( { attributes, value } ) {
 
 	return (
 		<div { ...blockProps }>
+			<ExcerptSettings attributes={ attributes } setAttributes={ setAttributes } />
 			<p className="wp-block-post-excerpt__excerpt">
 				{ trimExcerpt( value, excerptLength ) }
 				{ more && ! showMoreOnNewLine ? <> { more }</> : null }
@@ -204,13 +239,14 @@ function OverriddenExcerpt( { attributes, value } ) {
  *
  * @since TBD
  *
- * @param {Object} props            Component props.
- * @param {Object} props.attributes The block's attributes.
- * @param {number} props.value      The image's attachment ID.
+ * @param {Object}   props               Component props.
+ * @param {Object}   props.attributes    The block's attributes.
+ * @param {Function} props.setAttributes Sets the block's attributes.
+ * @param {number}   props.value         The image's attachment ID.
  *
- * @return {JSX.Element} The image.
+ * @return {JSX.Element} The image, with the block's settings.
  */
-function OverriddenFeaturedImage( { attributes, value } ) {
+function OverriddenFeaturedImage( { attributes, setAttributes, value } ) {
 	const { aspectRatio, height, width, scale = 'cover', sizeSlug } = attributes;
 	const media = useSelect( ( select ) => select( coreStore ).getMedia( value, { context: 'view' } ), [ value ] );
 	const blockProps = useBlockProps( { style: { width, height, aspectRatio } } );
@@ -218,6 +254,7 @@ function OverriddenFeaturedImage( { attributes, value } ) {
 
 	return (
 		<figure { ...blockProps }>
+			<FeaturedImageSettings attributes={ attributes } setAttributes={ setAttributes } media={ media } />
 			{ url ? (
 				<img
 					src={ url }
@@ -234,13 +271,14 @@ function OverriddenFeaturedImage( { attributes, value } ) {
  *
  * @since TBD
  *
- * @param {Object}   props            Component props.
- * @param {Object}   props.attributes The block's attributes.
- * @param {number[]} props.value      The term IDs.
+ * @param {Object}   props               Component props.
+ * @param {Object}   props.attributes    The block's attributes.
+ * @param {Function} props.setAttributes Sets the block's attributes.
+ * @param {number[]} props.value         The term IDs.
  *
- * @return {JSX.Element} The terms.
+ * @return {JSX.Element} The terms, with the block's settings.
  */
-function OverriddenTerms( { attributes, value } ) {
+function OverriddenTerms( { attributes, setAttributes, value } ) {
 	const { term, separator = ', ', prefix, suffix, textAlign } = attributes;
 	// In batches a REST request allows, so a date with many terms shows them all.
 	const batches = useSelect(
@@ -270,6 +308,7 @@ function OverriddenTerms( { attributes, value } ) {
 
 	return (
 		<div { ...blockProps }>
+			<TermsSettings attributes={ attributes } setAttributes={ setAttributes } />
 			{ prefix ? <span className="wp-block-post-terms__prefix">{ prefix }</span> : null }
 			{ ( terms ?? [] ).map( ( item, index ) => (
 				<Fragment key={ item.id }>
@@ -304,7 +343,8 @@ const OVERRIDES = {
  * The blocks read the event, which every row of a repeating event shares, so
  * a date's own values come with its row instead. They aren't edited there: a
  * date is edited on its own page, so a row never shows the event's value
- * where its date has its own.
+ * where its date has its own. The block's own settings stay, so any row
+ * can change them.
  *
  * @since TBD
  *
@@ -322,7 +362,7 @@ export function withDateOverrides( BlockEdit ) {
 
 		const Override = OVERRIDES[ props.name ];
 
-		return <Override attributes={ props.attributes } value={ value } />;
+		return <Override attributes={ props.attributes } setAttributes={ props.setAttributes } value={ value } />;
 	};
 }
 
