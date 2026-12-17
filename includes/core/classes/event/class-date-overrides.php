@@ -143,6 +143,7 @@ final class Date_Overrides {
 		add_action( 'init', array( $this, 'register_taxonomies' ), 12 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
+		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
 		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
@@ -417,6 +418,25 @@ final class Date_Overrides {
 		}
 
 		return $lookup;
+	}
+
+	/**
+	 * Keep overrides out of the trash.
+	 *
+	 * Hooked to `pre_trash_post`. A trashed override would leave its date
+	 * free for `save()` to give it a second, and restoring the first would
+	 * leave the date with two. Removing a date's changes deletes its
+	 * override instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool|null $trash Whether to go ahead, or null to let WordPress decide.
+	 * @param WP_Post   $post  The post being trashed.
+	 *
+	 * @return bool|null False for an override.
+	 */
+	public function refuse_trash( ?bool $trash, WP_Post $post ): ?bool {
+		return self::POST_TYPE === $post->post_type ? false : $trash;
 	}
 
 	/**

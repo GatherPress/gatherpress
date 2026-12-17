@@ -15,6 +15,7 @@ import {
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
 import { registerPlugin } from '@wordpress/plugins';
+import { decodeEntities } from '@wordpress/html-entities';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
 
 /**
@@ -93,7 +94,7 @@ export const DateOverridePanel = () => {
 						/* translators: 1: The date, 2: the event's title. */
 						__( 'Editing %1$s of %2$s.', 'gatherpress' ),
 						series.date,
-						series.title,
+						decodeEntities( series.title ),
 					) }
 				</p>
 				<p>
