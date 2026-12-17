@@ -456,13 +456,6 @@ final class Rest_Api {
 	 * @return RouteDefinition The REST route configuration.
 	 */
 	protected function rsvp_form_route(): array {
-		$schema_id_arg = array(
-			'required'          => false,
-			'validate_callback' => function ( $param ) {
-				return is_string( $param ) && preg_match( '/^(\d+_)*form_\d+$/', $param );
-			},
-		);
-
 		return array(
 			'route' => 'rsvp-form',
 			'args'  => array(
@@ -487,8 +480,12 @@ final class Rest_Api {
 							return is_string( $param ) && is_email( $param );
 						},
 					),
-					Rsvp_Form::SCHEMA_ID_FIELD         => $schema_id_arg,
-					Rsvp_Form::LEGACY_SCHEMA_ID_FIELD  => $schema_id_arg,
+					'gatherpress_rsvp_form_schema_id'  => array(
+						'required'          => false,
+						'validate_callback' => function ( $param ) {
+							return is_string( $param ) && preg_match( '/^(\d+_)*form_\d+$/', $param );
+						},
+					),
 					'gatherpress_event_updates_opt_in' => array(
 						'required'          => false,
 						'validate_callback' => array( Validate::class, 'boolean' ),
@@ -1188,8 +1185,7 @@ final class Rest_Api {
 		// Prevent caching of RSVP form submission responses.
 		nocache_headers();
 
-		$params         = $request->get_params();
-		$form_schema_id = Rsvp_Form::get_instance()->get_submitted_schema_id( $params );
+		$params = $request->get_params();
 
 		// Prepare data for the RSVP processor.
 		$data = array(
@@ -1199,7 +1195,7 @@ final class Rest_Api {
 			'gatherpress_event_updates_opt_in' => $request->get_param( 'gatherpress_event_updates_opt_in' ),
 			'gatherpress_rsvp_guests'          => $request->get_param( 'gatherpress_rsvp_form_guests' ),
 			'gatherpress_rsvp_anonymous'       => $request->get_param( 'gatherpress_rsvp_form_anonymous' ),
-			Rsvp_Form::SCHEMA_ID_FIELD         => $form_schema_id,
+			'gatherpress_rsvp_form_schema_id'  => $request->get_param( 'gatherpress_rsvp_form_schema_id' ),
 		);
 
 		// Add custom fields to data.
@@ -1210,14 +1206,16 @@ final class Rest_Api {
 		}
 
 		// Also include custom fields defined in form schema.
-		if ( '' !== $form_schema_id ) {
+		$form_schema_id = $data['gatherpress_rsvp_form_schema_id'] ?? '';
+
+		if ( ! empty( $form_schema_id ) ) {
 			// Read the schema through the shared accessor, which type-checks
 			// the stored meta. Enumerating it directly meant array_keys()
 			// raised a TypeError on a scalar, before process_rsvp() ever got
 			// the chance to reject the submission.
 			$fields = Rsvp_Form::get_instance()->get_schema_fields(
 				(int) $data['post_id'],
-				$form_schema_id
+				(string) $form_schema_id
 			);
 
 			foreach ( array_keys( $fields ) as $field_name ) {

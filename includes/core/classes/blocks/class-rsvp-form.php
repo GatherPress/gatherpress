@@ -66,17 +66,6 @@ final class Rsvp_Form {
 	const BLOCK_NAME = 'gatherpress/rsvp-form';
 
 	/**
-	 * The name `SCHEMA_ID_FIELD` had before it was renamed.
-	 *
-	 * Still read, so a cached page or a custom client that sends the old name
-	 * keeps working.
-	 *
-	 * @since TBD
-	 * @var string
-	 */
-	const LEGACY_SCHEMA_ID_FIELD = 'gatherpress_form_schema_id';
-
-	/**
 	 * The hidden input naming which stored schema a submission answers.
 	 *
 	 * Also the key a schema failure is reported under, since that failure
@@ -239,8 +228,7 @@ final class Rsvp_Form {
 		$hidden_fields = '<input type="hidden" name="comment_post_ID" value="' . intval( $post_id ) . '">' .
 			'<input type="hidden" name="' . esc_attr( Rsvp::COMMENT_TYPE ) . '" value="1">' .
 			'<input type="hidden" name="gatherpress_rsvp_form_id" value="' . esc_attr( $unique_form_id ) . '">' .
-			'<input type="hidden" name="' . esc_attr( self::SCHEMA_ID_FIELD ) . '" ' .
-			'value="' . esc_attr( $schema_form_id ) . '">' .
+			'<input type="hidden" name="gatherpress_rsvp_form_schema_id" value="' . esc_attr( $schema_form_id ) . '">' .
 			$this->date_field( $post_id ) .
 			// Names the form's page for wp_get_referer(), which a Referer
 			// header cut to the origin by the Referrer-Policy cannot.
@@ -986,43 +974,6 @@ final class Rsvp_Form {
 	}
 
 	/**
-	 * Get the form schema ID from a submission's data.
-	 *
-	 * Falls back to the field's old name when the current one is missing or empty.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, mixed> $data Submission data, keyed by field name.
-	 *
-	 * @return string The form schema ID, or '' when the data has none.
-	 */
-	public function get_submitted_schema_id( array $data ): string {
-		$schema_id = $data[ self::SCHEMA_ID_FIELD ] ?? '';
-
-		if ( '' === $schema_id ) {
-			$schema_id = $data[ self::LEGACY_SCHEMA_ID_FIELD ] ?? '';
-		}
-
-		return is_string( $schema_id ) ? $schema_id : '';
-	}
-
-	/**
-	 * Get the form schema ID from the posted form.
-	 *
-	 * @since TBD
-	 *
-	 * @return string The form schema ID, or '' when none was posted.
-	 */
-	public function get_posted_schema_id(): string {
-		return $this->get_submitted_schema_id(
-			array(
-				self::SCHEMA_ID_FIELD        => Utility::get_http_input( INPUT_POST, self::SCHEMA_ID_FIELD ),
-				self::LEGACY_SCHEMA_ID_FIELD => Utility::get_http_input( INPUT_POST, self::LEGACY_SCHEMA_ID_FIELD ),
-			)
-		);
-	}
-
-	/**
 	 * Process custom fields for form submissions.
 	 *
 	 * Validates and saves custom fields from form submissions
@@ -1041,7 +992,7 @@ final class Rsvp_Form {
 		}
 
 		$post_id        = (int) $comment->comment_post_ID;
-		$form_schema_id = $this->get_posted_schema_id();
+		$form_schema_id = (string) Utility::get_http_input( INPUT_POST, 'gatherpress_rsvp_form_schema_id' );
 		$fields         = $this->get_schema_fields( $post_id, $form_schema_id );
 
 		// Process each custom field from the schema.
