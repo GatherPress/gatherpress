@@ -12,7 +12,7 @@ jest.mock( '@wordpress/block-editor', () => ( {
 			data-testid="row"
 			data-post={ value.postId }
 			data-date={ value[ 'gatherpress/occurrence' ]?.start ?? '' }
-			data-override={ value[ 'gatherpress/occurrence' ]?.override ? 'yes' : '' }
+			data-override={ value[ 'gatherpress/occurrence' ]?.override?.title ?? '' }
 		>
 			{ children }
 		</div>
@@ -294,14 +294,14 @@ describe( 'Event Query Post Template', () => {
 		const { container } = renderEdit();
 		const editable = () => rowsOf( container ).findIndex( ( row ) => row.querySelector( '[data-editable]' ) );
 
-		expect( rowsOf( container ).map( ( row ) => row.dataset.override ) ).toEqual( [ 'yes', '' ] );
+		expect( rowsOf( container ).map( ( row ) => row.dataset.override ) ).toEqual( [ 'Huddle with Nilo', '' ] );
 		expect( editable() ).toBe( 1 );
 
 		fireEvent.click( rowsOf( container )[ 0 ].querySelector( '[data-preview]' ) );
 
 		expect( editable() ).toBe( 0 );
 		// The row edited has no context of its own, so its blocks get the date's own values.
-		expect( rowsOf( container )[ 0 ].dataset.override ).toBe( 'yes' );
+		expect( rowsOf( container )[ 0 ].dataset.override ).toBe( 'Huddle with Nilo' );
 		expect( container.querySelectorAll( '[data-testid="row"] [data-testid="row"]' ) ).toHaveLength( 0 );
 	} );
 
