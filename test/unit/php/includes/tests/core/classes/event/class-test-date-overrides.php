@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -600,6 +601,8 @@ class Test_Date_Overrides extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::rest_fields
+	 * @covers ::rest_content
+	 * @covers ::rest_excerpt
 	 *
 	 * @return void
 	 */
@@ -611,6 +614,7 @@ class Test_Date_Overrides extends Base {
 			self::SECOND,
 			array(
 				'post_title'   => '0',
+				'post_content' => 'Nilo brings cake.',
 				'post_excerpt' => 'Nilo hosts.',
 			)
 		);
@@ -656,6 +660,9 @@ class Test_Date_Overrides extends Base {
 			$open['terms'],
 			'Only taxonomies in REST.'
 		);
+		$this->assertStringContainsString( 'Nilo brings cake.', $open['content'] );
+		$this->assertArrayNotHasKey( 'content', $locked, "The event's password hides the content." );
+		$this->assertStringContainsString( 'Nilo brings cake.', $unlocked['content'], 'The password unlocks it.' );
 		$this->assertArrayNotHasKey( 'excerpt', $locked, "The event's password hides the excerpt." );
 		$this->assertArrayNotHasKey( 'terms', $locked, "The event's password hides the venue." );
 		$this->assertSame( '0', $locked['title'], 'The title shows, as for the event.' );
@@ -669,6 +676,9 @@ class Test_Date_Overrides extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::rest_fields
+	 * @covers ::rest_content
+	 * @covers ::rest_excerpt
+	 * @covers ::rest_meta
 	 *
 	 * @return void
 	 */
@@ -680,6 +690,7 @@ class Test_Date_Overrides extends Base {
 			self::SECOND,
 			array(
 				'post_title'   => 'Huddle with Nilo',
+				'post_content' => 'Nilo brings <em>cake</em>.<!--nextpage-->Page two.',
 				'post_excerpt' => 'Nilo hosts.',
 			)
 		);
@@ -699,19 +710,116 @@ class Test_Date_Overrides extends Base {
 		$instance->register_taxonomies();
 		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
 		update_post_meta( $override_id, '_thumbnail_id', 42 );
+		// Core's test case unregisters meta between tests.
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $series, 'gatherpress_guest_limit', 1 );
+		update_post_meta( $override_id, 'gatherpress_guest_limit', '3' );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.org/nilo' );
+		// Not the date's to set, hidden behind a password, and not in the REST API.
+		update_post_meta( $override_id, 'gatherpress_timezone', 'Europe/Paris' );
+		update_post_meta( $override_id, 'geo_address', 'Somewhere' );
+		update_post_meta( $override_id, 'gp_not_in_rest', 'private' );
 
 		$this->assertSame( array(), $instance->rest_fields( get_post( $series ) ), 'No date.' );
 		$this->assertSame( array(), $instance->rest_fields( $row( self::FIRST ) ), 'A date without an override.' );
 		$this->assertSame( array(), $instance->rest_fields( $row( self::THIRD ) ), 'An override that sets nothing.' );
+
+		$fields  = $instance->rest_fields( $row( self::SECOND ) );
+		$content = $fields['content'] ?? '';
+
+		unset( $fields['content'] );
+
 		$this->assertSame(
 			array(
 				'title'          => 'Huddle with Nilo',
 				'excerpt'        => 'Nilo hosts.',
 				'featured_media' => 42,
 				'terms'          => array( Venue::TAXONOMY => array( $park['term_id'] ) ),
+				'meta'           => array(
+					'gatherpress_guest_limit'       => 3,
+					'gatherpress_online_event_link' => 'https://example.org/nilo',
+				),
 			),
-			$instance->rest_fields( $row( self::SECOND ) )
+			$fields,
+			"Only the meta the date sets, typed as the event's response types it."
 		);
+		$this->assertSame( '<p>Nilo brings <em>cake</em>.</p>', trim( $content ), 'The first page, rendered.' );
+		$this->assertNull(
+			Current_Occurrence::get_instance()->get( $series ),
+			'The event shows no date once its meta is read.'
+		);
+
+		// A date shown without a row, as on its own page, sends the same meta.
+		$this->show( $series, self::SECOND );
+		$this->assertSame( 3, $instance->rest_fields( get_post( $series ) )['meta']['gatherpress_guest_limit'] );
+		$this->assertSame(
+			self::SECOND,
+			Current_Occurrence::get_instance()->get( $series )['recurrence_id'] ?? '',
+			'The date shown before is shown again.'
+		);
+	}
+
+	/**
+	 * A list row's date sends an excerpt made from its own content only where the front end makes one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rest_fields
+	 * @covers ::rest_excerpt
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_makes_an_excerpt_from_the_dates_content(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND, array( 'post_content' => 'Nilo brings cake.' ) );
+		$row         = static function () use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+
+		$this->assertArrayNotHasKey( 'excerpt', $instance->rest_fields( $row() ), "The series' excerpt shows." );
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_excerpt' => '',
+			)
+		);
+
+		$this->assertSame(
+			'Nilo brings cake.',
+			$instance->rest_fields( $row() )['excerpt'] ?? '',
+			"Made from the date's content when neither has an excerpt."
+		);
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_excerpt' => 'Nilo hosts.',
+			)
+		);
+
+		$this->assertSame( 'Nilo hosts.', $instance->rest_fields( $row() )['excerpt'] ?? '' );
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_content' => '',
+				'post_excerpt' => '',
+			)
+		);
+
+		$fields = $instance->rest_fields( $row() );
+
+		$this->assertArrayNotHasKey( 'excerpt', $fields, 'A date without content or excerpt shows the series\'.' );
+		$this->assertArrayNotHasKey( 'content', $fields );
 	}
 
 	/**

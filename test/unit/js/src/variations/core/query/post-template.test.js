@@ -281,22 +281,28 @@ describe( 'Event Query Post Template', () => {
 		expect( rowsOf( container )[ 1 ].querySelector( '[data-preview]' ) ).toHaveStyle( { display: 'none' } );
 	} );
 
-	it( "edits a row with its event's values, while its preview shows its date's own", () => {
+	it( "edits the first row whose date sets nothing of its own, and shows a date's own values in the row edited", () => {
 		useRestRecords.mockReturnValue( {
 			records: [
 				{ id: 5, type: 'gatherpress_event', gatherpress_occurrence: { ...occurrence( 16 ), override: { title: 'Huddle with Nilo' } } },
+				{ id: 5, type: 'gatherpress_event', gatherpress_occurrence: occurrence( 23 ) },
 			],
 			failed: false,
 			refetch,
 		} );
 
-		const [ row ] = rowsOf( renderEdit().container );
-		const editing = row.querySelector( '[data-testid="row"]' );
+		const { container } = renderEdit();
+		const editable = () => rowsOf( container ).findIndex( ( row ) => row.querySelector( '[data-editable]' ) );
 
-		expect( row.dataset.override ).toBe( 'yes' );
-		expect( editing.dataset.override ).toBe( '' );
-		expect( editing.dataset.date ).toBe( '2026-12-16 18:00:00' );
-		expect( editing.querySelector( '[data-editable]' ) ).toBeTruthy();
+		expect( rowsOf( container ).map( ( row ) => row.dataset.override ) ).toEqual( [ 'yes', '' ] );
+		expect( editable() ).toBe( 1 );
+
+		fireEvent.click( rowsOf( container )[ 0 ].querySelector( '[data-preview]' ) );
+
+		expect( editable() ).toBe( 0 );
+		// The row edited has no context of its own, so its blocks get the date's own values.
+		expect( rowsOf( container )[ 0 ].dataset.override ).toBe( 'yes' );
+		expect( container.querySelectorAll( '[data-testid="row"] [data-testid="row"]' ) ).toHaveLength( 0 );
 	} );
 
 	it( 'switches between list and grid', () => {

@@ -16,6 +16,7 @@ use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Block;
 use WP_Error;
 use WP_Post;
+use WP_REST_Post_Meta_Fields;
 use WP_REST_Request;
 use WP_Term;
 
@@ -729,11 +730,12 @@ final class Date_Overrides {
 	 * What a date sets for itself, for the editor's list of each date.
 	 *
 	 * The editor's blocks read the event, so a list row only shows its date's
-	 * title, excerpt, featured image or terms when they come with the row.
-	 * Only what the override sets is included: a field it leaves to the series
-	 * is left out. So is what the event's own response hides from the reader:
-	 * the excerpt behind the event's password, the venue behind its password
-	 * or the venue's, and terms of taxonomies that aren't in the REST API.
+	 * title, content, excerpt, featured image, terms or meta when they come
+	 * with the row. Only what the override sets is included: a field it leaves
+	 * to the series is left out. So is what the event's own response hides
+	 * from the reader: the content and excerpt behind the event's password,
+	 * the venue behind its password or the venue's, and terms of taxonomies
+	 * that aren't in the REST API.
 	 *
 	 * @since TBD
 	 *
@@ -741,8 +743,16 @@ final class Date_Overrides {
 	 * @param WP_REST_Request|null $request The request, whose `password` param can unlock a protected event.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
 	 *
-	 * @return array<string, mixed> The date's own values: `title`, `excerpt`, `featured_media` and `terms`.
-	 * @phpstan-return array{title?: string, excerpt?: string, featured_media?: int, terms?: array<string, int[]>}
+	 * @return array<string, mixed> The date's own values: `title`, `content`, `excerpt`, `featured_media`,
+	 *                              `terms` and `meta`.
+	 * @phpstan-return array{
+	 *     title?: string,
+	 *     content?: string,
+	 *     excerpt?: string,
+	 *     featured_media?: int,
+	 *     terms?: array<string, int[]>,
+	 *     meta?: array<string, mixed>
+	 * }
 	 */
 	public function rest_fields( WP_Post $post, ?WP_REST_Request $request = null ): array {
 		$override = $this->current( $post );
@@ -751,10 +761,12 @@ final class Date_Overrides {
 			return array();
 		}
 
+		$hidden = Event::is_hidden_by_password( $post, $request );
 		$fields = array_filter(
 			array(
 				'title'          => $override->post_title,
-				'excerpt'        => Event::is_hidden_by_password( $post, $request ) ? '' : $override->post_excerpt,
+				'content'        => $hidden ? '' : self::rest_content( $override ),
+				'excerpt'        => $hidden ? '' : self::rest_excerpt( $post, $override ),
 				'featured_media' => (int) ( self::raw_meta( $override->ID )[ Date_Editor::THUMBNAIL_KEY ][0] ?? 0 ),
 			),
 			// As the front end does, so a title of "0" is still the date's own.
@@ -781,7 +793,95 @@ final class Date_Overrides {
 			$fields['terms'] = $terms;
 		}
 
+		$meta = self::rest_meta( $post, $override, $request );
+
+		if ( $meta ) {
+			$fields['meta'] = $meta;
+		}
+
 		return $fields;
+	}
+
+	/**
+	 * A date's own content as a list row shows it: its first page, rendered.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $override The date's override.
+	 *
+	 * @return string The rendered content, or an empty string when the date leaves it to the series.
+	 */
+	protected static function rest_content( WP_Post $override ): string {
+		if ( '' === $override->post_content ) {
+			return '';
+		}
+
+		// As the Content block renders it.
+		$content = str_replace( ']]>', ']]&gt;', self::paginate( $override->post_content )[0] );
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		return (string) apply_filters( 'the_content', $content );
+	}
+
+	/**
+	 * The excerpt a date shows where the series' wouldn't do.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post     The event, carrying the date of its list row.
+	 * @param WP_Post $override The date's override.
+	 *
+	 * @return string The date's own excerpt, one made from its own content when neither it nor the series
+	 *                has one, or an empty string to show the series' excerpt.
+	 */
+	protected static function rest_excerpt( WP_Post $post, WP_Post $override ): string {
+		if ( '' !== $override->post_excerpt || '' === $override->post_content || '' !== $post->post_excerpt ) {
+			return $override->post_excerpt;
+		}
+
+		// Made from the date's content, which `content()` gives for the row's post.
+		return wp_trim_excerpt( '', $post );
+	}
+
+	/**
+	 * A date's own meta in the REST API, as the event's response would show each value.
+	 *
+	 * Only the keys the override sets, the event type has in the REST API and
+	 * a password can't hide.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post              $post     The event, carrying the date of its list row.
+	 * @param WP_Post              $override The date's override.
+	 * @param WP_REST_Request|null $request  The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
+	 *
+	 * @return array<string, mixed> The date's own values by meta key.
+	 */
+	protected static function rest_meta( WP_Post $post, WP_Post $override, ?WP_REST_Request $request ): array {
+		$own = array_filter(
+			array_diff_key( self::raw_meta( $override->ID ), array_flip( Meta::PASSWORD_PROTECTED_META ) ),
+			static fn( string $key ): bool => self::overridable( $key ),
+			ARRAY_FILTER_USE_KEY
+		);
+
+		if ( ! $own ) {
+			return array();
+		}
+
+		$current  = Current_Occurrence::get_instance();
+		$date     = Current_Occurrence::from_post( $post ) ?? $current->get( $post->ID ) ?? array();
+		$previous = $current->replace( $post->ID, $date );
+
+		// Read through the event while it shows the date, so each value is prepared as the event's is.
+		try {
+			$shown = ( new WP_REST_Post_Meta_Fields( $post->post_type ) )
+				->get_value( $post->ID, $request ?? new WP_REST_Request() );
+		} finally {
+			$current->replace( $post->ID, $previous );
+		}
+
+		return array_intersect_key( (array) $shown, $own );
 	}
 
 	/**

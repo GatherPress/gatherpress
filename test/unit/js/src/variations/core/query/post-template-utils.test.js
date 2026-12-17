@@ -9,7 +9,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
 	buildEventDatesArgs,
 	buildRows,
-	editableContext,
+	editableRowKey,
 	listsEachDate,
 	listsEventDates,
 	rowKey,
@@ -188,25 +188,32 @@ describe( 'buildRows', () => {
 	} );
 } );
 
-describe( 'editableContext', () => {
-	it( "drops the date's own values from the row being edited, keeping its date", () => {
-		const context = {
-			postId: 4,
-			'gatherpress/occurrence': { recurrence_id: '20990112T190000', post_id: 4, override: { title: 'Huddle with Nilo' } },
-		};
-
-		expect( editableContext( context ) ).toEqual( {
-			postId: 4,
-			'gatherpress/occurrence': { recurrence_id: '20990112T190000', post_id: 4 },
-		} );
-		expect( context[ 'gatherpress/occurrence' ].override ).toEqual( { title: 'Huddle with Nilo' } );
+describe( 'editableRowKey', () => {
+	const row = ( key, override ) => ( {
+		key,
+		context: { postId: 4, 'gatherpress/occurrence': { recurrence_id: key, post_id: 4, ...( override ? { override } : {} ) } },
 	} );
 
-	it( 'leaves a row without own values as it is', () => {
-		const dated = { postId: 4, 'gatherpress/occurrence': { recurrence_id: '20990112T190000' } };
-		const undated = { postId: 4, 'gatherpress/occurrence': undefined };
+	it( 'edits the first row whose date sets nothing of its own', () => {
+		const rows = [ row( 'a', { title: 'Huddle with Nilo' } ), row( 'b' ), row( 'c' ) ];
 
-		expect( editableContext( dated ) ).toBe( dated );
-		expect( editableContext( undated ) ).toBe( undated );
+		expect( editableRowKey( rows ) ).toBe( 'b' );
+		expect( editableRowKey( [ { key: 'single', context: { postId: 6 } }, row( 'b' ) ] ) ).toBe( 'single' );
+	} );
+
+	it( 'edits the first row when every date sets something of its own', () => {
+		expect( editableRowKey( [ row( 'a', { title: 'One' } ), row( 'b', { content: 'Two' } ) ] ) ).toBe( 'a' );
+	} );
+
+	it( 'edits the row picked, even one whose date sets its own values, while the list has it', () => {
+		const rows = [ row( 'a', { title: 'Huddle with Nilo' } ), row( 'b' ), row( 'c' ) ];
+
+		expect( editableRowKey( rows, 'a' ) ).toBe( 'a' );
+		expect( editableRowKey( rows, 'c' ) ).toBe( 'c' );
+		expect( editableRowKey( rows, 'gone' ) ).toBe( 'b' );
+	} );
+
+	it( 'edits nothing without rows', () => {
+		expect( editableRowKey( [] ) ).toBeUndefined();
 	} );
 } );

@@ -60,9 +60,23 @@ describe( 'date overrides in the editor list of each date', () => {
 		useSelect.mockReset();
 	} );
 
-	it( 'registers both filters', () => {
+	it( "registers one filter, on the blocks' settings", () => {
+		expect( addFilter ).toHaveBeenCalledTimes( 1 );
 		expect( addFilter ).toHaveBeenCalledWith( 'blocks.registerBlockType', 'gatherpress/date-overrides-context', addOccurrenceContext );
-		expect( addFilter ).toHaveBeenCalledWith( 'editor.BlockEdit', 'gatherpress/date-overrides', withDateOverrides );
+	} );
+
+	it( "wraps the core blocks' own edit, so their block-support controls stay", () => {
+		const settings = addOccurrenceContext( { edit: BlockEdit }, 'core/post-title' );
+		const Wrapped = settings.edit;
+		const { container, rerender } = render( <Wrapped { ...props( 'core/post-title', { title: 'Huddle with Nilo' } ) } /> );
+
+		expect( container.querySelector( 'h2' ).textContent ).toBe( 'Huddle with Nilo' );
+
+		rerender( <Wrapped { ...props( 'core/post-title', null ) } /> );
+
+		expect( container.textContent ).toBe( 'series value' );
+		expect( addOccurrenceContext( { edit: BlockEdit }, 'core/paragraph' ).edit ).toBe( BlockEdit );
+		expect( addOccurrenceContext( {}, 'core/post-content' ) ).not.toHaveProperty( 'edit' );
 	} );
 
 	it( 'gives the core blocks the row date context, once', () => {
@@ -81,12 +95,15 @@ describe( 'date overrides in the editor list of each date', () => {
 	it( "finds a block's value in its row's override", () => {
 		const override = {
 			title: 'Huddle with Nilo',
+			content: '<p>Nilo brings cake.</p>',
 			excerpt: 'Nilo hosts.',
 			featured_media: 42,
 			terms: { _gatherpress_venue: [ 7 ], gatherpress_topic: [] },
 		};
 
 		expect( getOverride( 'core/post-title', {}, props( '', override ).context ) ).toBe( 'Huddle with Nilo' );
+		expect( getOverride( 'core/post-content', {}, props( '', override ).context ) ).toBe( '<p>Nilo brings cake.</p>' );
+		expect( getOverride( 'core/post-content', {}, props( '', { title: 'Huddle' } ).context ) ).toBeNull();
 		expect( getOverride( 'core/post-excerpt', {}, props( '', override ).context ) ).toBe( 'Nilo hosts.' );
 		expect( getOverride( 'core/post-featured-image', {}, props( '', override ).context ) ).toBe( 42 );
 		expect( getOverride( 'core/post-terms', { term: '_gatherpress_venue' }, props( '', override ).context ) ).toEqual( [ 7 ] );
@@ -117,7 +134,7 @@ describe( 'date overrides in the editor list of each date', () => {
 		expect( screen.getByText( 'series value' ) ).toBeTruthy();
 	} );
 
-	it.each( [ 'core/post-excerpt', 'core/post-featured-image' ] )(
+	it.each( [ 'core/post-content', 'core/post-excerpt', 'core/post-featured-image' ] )(
 		"shows the event's %s when the date only sets its title",
 		( name ) => {
 			const { container } = render( <Edit { ...props( name, { title: 'Huddle' } ) } /> );
@@ -134,6 +151,19 @@ describe( 'date overrides in the editor list of each date', () => {
 		expect( container.querySelector( 'h2 em' ).textContent ).toBe( 'Gala' );
 		expect( container.querySelector( 'h2' ).textContent ).toBe( 'Gala night' );
 		expect( container.querySelector( 'img' )?.getAttribute( 'onerror' ) ?? null ).toBeNull();
+	} );
+
+	it( "shows a date's own content as the site renders it, without anything unsafe", () => {
+		const { container } = render(
+			<Edit { ...props( 'core/post-content', { content: '<p>Nilo brings <strong>cake</strong>.</p><img src="x" onerror="alert(1)">' } ) } />,
+		);
+		const block = screen.getByTestId( 'block' );
+
+		expect( block.tagName ).toBe( 'DIV' );
+		expect( block.querySelector( 'p strong' ).textContent ).toBe( 'cake' );
+		expect( block.textContent ).toBe( 'Nilo brings cake.' );
+		expect( container.querySelector( 'img' )?.getAttribute( 'onerror' ) ?? null ).toBeNull();
+		expect( container.textContent ).not.toContain( 'series value' );
 	} );
 
 	it( "shows a date's own title, as a heading or a link", () => {
