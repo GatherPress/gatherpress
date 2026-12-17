@@ -11,11 +11,13 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Block;
 use WP_Error;
 use WP_Post;
+use WP_Query;
 use WP_Term;
 
 /**
@@ -122,6 +124,18 @@ final class Date_Overrides {
 	protected bool $titling = false;
 
 	/**
+	 * The overrides this request's schedule writes renamed, by series ID.
+	 *
+	 * A write that's undone restores them in the database, so their caches
+	 * are dropped when the write cleans its series' cache.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, int[]>
+	 */
+	protected array $moved = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -152,6 +166,7 @@ final class Date_Overrides {
 		// Before wptexturize() and strip_tags() at 10, so they format the date's title too.
 		add_filter( 'single_post_title', array( $this, 'single_title' ), 9, 2 );
 		add_filter( 'content_pagination', array( $this, 'content' ), 10, 2 );
+		add_filter( 'pre_handle_404', array( $this, 'check_page' ), 10, 2 );
 		add_filter( 'render_block_core/post-content', array( $this, 'page_links' ), 10, 3 );
 		// Before wp_trim_excerpt() at 10 makes one from the content, so a date's own excerpt is used as written.
 		add_filter( 'get_the_excerpt', array( $this, 'excerpt' ), 9, 2 );
@@ -252,13 +267,18 @@ final class Date_Overrides {
 	/**
 	 * Give overrides the taxonomies of every event post type, so a date can have its own venue or topics.
 	 *
+	 * All but the event status, whose default term an override would get
+	 * when created, so a date of a canceled series would read as scheduled.
+	 *
 	 * @since TBD
 	 *
 	 * @return void
 	 */
 	public function register_taxonomies(): void {
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
-			foreach ( get_object_taxonomies( $post_type ) as $taxonomy ) {
+			$taxonomies = array_diff( get_object_taxonomies( $post_type ), array( Event::TAXONOMY_STATUS ) );
+
+			foreach ( $taxonomies as $taxonomy ) {
 				register_taxonomy_for_object_type( $taxonomy, self::POST_TYPE );
 			}
 		}
@@ -329,7 +349,8 @@ final class Date_Overrides {
 	 * @param string $status        The status a new override gets: `STATUS` to publish it, or `DRAFT`.
 	 *                              An existing override keeps its own.
 	 *
-	 * @return int|WP_Error The override's post ID, or why it couldn't be created.
+	 * @return int|WP_Error The override's post ID, or why it couldn't be created, such as another
+	 *                      request saving the date for longer than the lock waits.
 	 */
 	public function save( int $series_id, string $recurrence_id, string $status = self::STATUS ): int|WP_Error {
 		$existing = $this->find( $series_id, $recurrence_id );
@@ -356,15 +377,31 @@ final class Date_Overrides {
 			);
 		}
 
-		return wp_insert_post(
-			array(
-				'post_type'   => self::POST_TYPE,
-				'post_status' => self::DRAFT === $status ? self::DRAFT : self::STATUS,
-				'post_parent' => $series_id,
-				'post_name'   => strtolower( $recurrence_id ),
-				'post_author' => (int) get_post_field( 'post_author', $series_id ),
-			),
-			true
+		$busy = static fn(): WP_Error => new WP_Error(
+			'gatherpress_date_busy',
+			__( 'Another request is saving this date. Try again in a moment.', 'gatherpress' ),
+			array( 'status' => 409 )
+		);
+
+		// One request at a time, looking again once it has the lock, so two opening a date at once share its override.
+		return ( new Lock( $series_id, 'date_overrides' ) )->run(
+			function () use ( $series_id, $recurrence_id, $status ): int|WP_Error {
+				wp_cache_delete( $series_id, self::CACHE_GROUP );
+
+				$existing = $this->find( $series_id, $recurrence_id );
+
+				return $existing ? $existing->ID : wp_insert_post(
+					array(
+						'post_type'   => self::POST_TYPE,
+						'post_status' => self::DRAFT === $status ? self::DRAFT : self::STATUS,
+						'post_parent' => $series_id,
+						'post_name'   => strtolower( $recurrence_id ),
+						'post_author' => (int) get_post_field( 'post_author', $series_id ),
+					),
+					true
+				);
+			},
+			$busy
 		);
 	}
 
@@ -491,10 +528,10 @@ final class Date_Overrides {
 	 * Forget a series' overrides once one of them changes.
 	 *
 	 * Hooked to `clean_post_cache`, which saving or deleting a post fires.
+	 * Cleaning a series, as an undone schedule write does, also drops the
+	 * overrides this request renamed, which the database has as they were.
 	 *
 	 * @since TBD
-	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
 	 * @param int     $post_id The post ID.
 	 * @param WP_Post $post    The post.
@@ -504,6 +541,12 @@ final class Date_Overrides {
 	public function flush( int $post_id, WP_Post $post ): void {
 		if ( self::POST_TYPE === $post->post_type ) {
 			wp_cache_delete( (int) $post->post_parent, self::CACHE_GROUP );
+
+			return;
+		}
+
+		foreach ( $this->moved[ $post_id ] ?? array() as $override_id ) {
+			clean_post_cache( $override_id );
 		}
 	}
 
@@ -549,8 +592,10 @@ final class Date_Overrides {
 	 * Move overrides with the dates a schedule change carried over.
 	 *
 	 * Hooked to `gatherpress_event_dates_carried`. An override belongs to its
-	 * occurrence, whatever its date and time become, as its RSVPs do. Part of
-	 * the schedule's write, so a failed rename undoes it.
+	 * occurrence, whatever its date and time become, as its RSVPs do. An
+	 * override a removed date kept at the new date is set aside, its slug
+	 * suffixed with its ID, so the carried one shows. Part of the
+	 * schedule's write, so a failed rename undoes it.
 	 *
 	 * @since TBD
 	 *
@@ -575,6 +620,17 @@ final class Date_Overrides {
 				$moves[ $override->ID ] = strtolower( $to );
 			}
 		}
+
+		// One a removed date kept would hide the carried one, so it's set aside under its own ID, not deleted.
+		foreach ( $moves as $to ) {
+			$there = $this->find( $post_id, $to );
+
+			if ( $there && ! isset( $moves[ $there->ID ] ) ) {
+				$moves[ $there->ID ] = "{$to}-{$there->ID}";
+			}
+		}
+
+		$this->moved[ $post_id ] = array_merge( $this->moved[ $post_id ] ?? array(), array_keys( $moves ) );
 
 		foreach ( $moves as $override_id => $to ) {
 			$renamed = wp_update_post(
@@ -663,6 +719,49 @@ final class Date_Overrides {
 		$override = $this->current( $post );
 
 		return $override && '' !== $override->post_content ? self::paginate( $override->post_content ) : $pages;
+	}
+
+	/**
+	 * Check the page a date's URL asks for against the date's own content.
+	 *
+	 * Hooked to `pre_handle_404`. Core counts the event's pages, so a date
+	 * with more pages than its event would 404 past the event's last page,
+	 * and one with fewer would show a page it doesn't have.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool     $preempt Whether something already handled the request.
+	 * @param WP_Query $query   The main query.
+	 *
+	 * @return bool True once the page is checked against the date's content, or whether it was handled.
+	 */
+	public function check_page( bool $preempt, WP_Query $query ): bool {
+		$page = (int) $query->get( 'page' );
+		$key  = (string) $query->get( Date_Pages::QUERY_VAR );
+		$post = $query->post;
+
+		if ( $preempt || $page < 2 || '' === $key || ! $post instanceof WP_Post || ! $query->is_singular() ) {
+			return $preempt;
+		}
+
+		$date     = post_type_supports( $post->post_type, Event::SUPPORT )
+			? ( new Event( $post->ID ) )->occurrences()->find( $key )
+			: null;
+		$override = $date
+			? Current_Occurrence::get_instance()->with( $post->ID, $date, fn(): ?WP_Post => $this->current( $post ) )
+			: null;
+
+		if ( ! $override || '' === $override->post_content ) {
+			return $preempt;
+		}
+
+		if ( $page > count( self::paginate( $override->post_content ) ) ) {
+			$query->set_404();
+			status_header( 404 );
+			nocache_headers();
+		}
+
+		return true;
 	}
 
 	/**
