@@ -345,6 +345,11 @@ final class Date_Overrides {
 	 * excerpt with `wp_update_post()`, its terms with `wp_set_object_terms()`,
 	 * and its meta with `update_post_meta()`.
 	 *
+	 * Created while holding the schedule's lock, which a schedule change takes
+	 * to carry overrides with their dates, so the date is checked and its
+	 * override created against the same schedule, and two requests opening a
+	 * date at once share its override.
+	 *
 	 * @since TBD
 	 *
 	 * @param int    $series_id     The event post ID.
@@ -356,40 +361,21 @@ final class Date_Overrides {
 	 *                      request saving the date for longer than the lock waits.
 	 */
 	public function save( int $series_id, string $recurrence_id, string $status = self::STATUS ): int|WP_Error {
-		$post_type = (string) get_post_type( $series_id );
-
-		if ( ! post_type_supports( $post_type, Event::SUPPORT )
-			|| null === ( new Event( $series_id ) )->occurrences()->find( $recurrence_id )
-		) {
-			$singular = Utility::post_type_label( 'singular_name', $post_type );
-
-			return new WP_Error(
-				'gatherpress_date_not_found',
-				sprintf(
-					/* translators: %s: Singular post type label, e.g. "event". */
-					__( 'The %s has no such date.', 'gatherpress' ),
-					strtolower( '' !== $singular ? $singular : __( 'Event', 'gatherpress' ) )
-				),
-				array( 'status' => 404 )
-			);
-		}
-
-		$existing = $this->find( $series_id, $recurrence_id );
-
-		if ( $existing ) {
-			return $existing->ID;
-		}
-
 		$busy = static fn(): WP_Error => new WP_Error(
 			'gatherpress_date_busy',
 			__( 'Another request is saving this date. Try again in a moment.', 'gatherpress' ),
 			array( 'status' => 409 )
 		);
 
-		// One request at a time, looking again once it has the lock, so two opening a date at once share its override.
-		return ( new Lock( $series_id, 'date_overrides' ) )->run(
+		return ( new Lock( $series_id, 'rules' ) )->run(
 			function () use ( $series_id, $recurrence_id, $status ): int|WP_Error {
+				// Read fresh, as a schedule change or another save may have run meanwhile.
+				wp_cache_delete( $series_id, 'post_meta' );
 				wp_cache_delete( $series_id, self::CACHE_GROUP );
+
+				if ( ! $this->has_date( $series_id, $recurrence_id ) ) {
+					return $this->no_such_date( $series_id );
+				}
 
 				$existing = $this->find( $series_id, $recurrence_id );
 
@@ -411,6 +397,9 @@ final class Date_Overrides {
 	/**
 	 * Remove a date's override, so the date reads everything from its series again.
 	 *
+	 * Removed while holding the schedule's lock, so a schedule change can't
+	 * carry the override to another date between finding and deleting it.
+	 *
 	 * @since TBD
 	 *
 	 * @param int    $series_id     The event post ID.
@@ -419,9 +408,54 @@ final class Date_Overrides {
 	 * @return bool True if the date had an override and it was removed.
 	 */
 	public function delete( int $series_id, string $recurrence_id ): bool {
-		$override = $this->find( $series_id, $recurrence_id );
+		return (bool) ( new Lock( $series_id, 'rules' ) )->run(
+			function () use ( $series_id, $recurrence_id ): bool {
+				wp_cache_delete( $series_id, self::CACHE_GROUP );
 
-		return $override && wp_delete_post( $override->ID, true );
+				$override = $this->find( $series_id, $recurrence_id );
+
+				return $override && wp_delete_post( $override->ID, true );
+			},
+			static fn(): bool => false
+		);
+	}
+
+	/**
+	 * Whether a series has a date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series_id     The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return bool True when the post is an event with that date on its schedule.
+	 */
+	private function has_date( int $series_id, string $recurrence_id ): bool {
+		return post_type_supports( (string) get_post_type( $series_id ), Event::SUPPORT )
+			&& null !== ( new Event( $series_id ) )->occurrences()->find( $recurrence_id );
+	}
+
+	/**
+	 * The error for a date its series doesn't have.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return WP_Error The error, with a 404 status.
+	 */
+	private function no_such_date( int $series_id ): WP_Error {
+		$singular = Utility::post_type_label( 'singular_name', (string) get_post_type( $series_id ) );
+
+		return new WP_Error(
+			'gatherpress_date_not_found',
+			sprintf(
+				/* translators: %s: Singular post type label, e.g. "event". */
+				__( 'The %s has no such date.', 'gatherpress' ),
+				strtolower( '' !== $singular ? $singular : __( 'Event', 'gatherpress' ) )
+			),
+			array( 'status' => 404 )
+		);
 	}
 
 	/**
@@ -729,7 +763,10 @@ final class Date_Overrides {
 	 *
 	 * Hooked to `pre_handle_404`. Core counts the event's pages, so a date
 	 * with more pages than its event would 404 past the event's last page,
-	 * and one with fewer would show a page it doesn't have.
+	 * and one with fewer would show a page it doesn't have. A repeating
+	 * event's plain URL shows its next date, so its pages are that date's.
+	 * An event still behind its password is left to core, so its dates' page
+	 * counts aren't revealed.
 	 *
 	 * @since TBD
 	 *
@@ -740,16 +777,24 @@ final class Date_Overrides {
 	 */
 	public function check_page( bool $preempt, WP_Query $query ): bool {
 		$page = (int) $query->get( 'page' );
-		$key  = (string) $query->get( Date_Pages::QUERY_VAR );
 		$post = $query->post;
 
-		if ( $preempt || $page < 2 || '' === $key || ! $post instanceof WP_Post || ! $query->is_singular() ) {
+		if (
+			$preempt
+			|| $page < 2
+			|| ! $post instanceof WP_Post
+			|| ! $query->is_singular()
+			|| ! post_type_supports( $post->post_type, Event::SUPPORT )
+			|| post_password_required( $post )
+		) {
 			return $preempt;
 		}
 
-		$date     = post_type_supports( $post->post_type, Event::SUPPORT )
-			? ( new Event( $post->ID ) )->occurrences()->find( $key )
-			: null;
+		$key      = (string) $query->get( Date_Pages::QUERY_VAR );
+		$event    = new Event( $post->ID );
+		$date     = '' !== $key
+			? $event->occurrences()->find( $key )
+			: ( get_post_meta( $post->ID, Rules::META_KEY, false ) ? $event->occurrences()->primary() : null );
 		$override = $date
 			? Current_Occurrence::get_instance()->with( $post->ID, $date, fn(): ?WP_Post => $this->current( $post ) )
 			: null;
