@@ -615,23 +615,22 @@ final class Rsvp {
 	 * left alone until then.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the capacity under the lock only, so one set while the approval waits counts.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
 	 * @return bool True when the RSVP moved to the waiting list.
 	 */
 	public function enforce_capacity( int $comment_id ): bool {
-		if (
-			empty( $this->capacity ) ||
-			'1' !== (string) get_comment( $comment_id )?->comment_approved
-		) {
+		if ( '1' !== (string) get_comment( $comment_id )?->comment_approved ) {
 			return false;
 		}
 
 		// Two approvals at once must not both read a count that includes the other.
 		return (bool) $this->lock->run(
 			fn(): bool => $this->enforce_capacity_locked( $comment_id ),
-			fn(): bool => $this->fall_back_to_waiting_list( $comment_id )
+			// Without a limit, nothing waits.
+			fn(): bool => 0 !== $this->fresh_capacity() && $this->fall_back_to_waiting_list( $comment_id )
 		);
 	}
 

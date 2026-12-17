@@ -1538,6 +1538,56 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A reset keeps a value another save wrote while the reset waited for the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 * @covers \GatherPress\Core\Event\Date_Settings::has_only
+	 *
+	 * @return void
+	 */
+	public function test_reset_keeps_a_value_saved_meanwhile(): void {
+		global $wpdb;
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST' );
+		$written     = false;
+
+		update_post_meta( $series, 'gatherpress_capacity', 25 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 25 );
+		$request->set_param( 'meta', array( 'gatherpress_capacity' => 25 ) );
+
+		// Another save writes the date's capacity just before this one takes the lock.
+		$save_meanwhile = static function ( string $query ) use ( $wpdb, $override_id, &$written ): string {
+			if ( ! $written && str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				$written = true;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->query(
+					$wpdb->prepare(
+						"UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE post_id = %d AND meta_key = %s",
+						'10',
+						$override_id,
+						'gatherpress_capacity'
+					)
+				);
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $save_meanwhile );
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+		remove_filter( 'query', $save_meanwhile );
+		wp_cache_delete( $override_id, 'post_meta' );
+
+		$this->assertTrue( $written );
+		$this->assertSame( '10', get_post_meta( $override_id, 'gatherpress_capacity', true ) );
+	}
+
+	/**
 	 * While another request holds the lock, a date's setting isn't written or reset unlocked.
 	 *
 	 * @since TBD

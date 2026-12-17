@@ -1927,6 +1927,14 @@ class Test_Rsvp extends Base {
 		$this->set_stored_capacity( $post_id, 0 );
 
 		$this->assertFalse( $rsvp->enforce_capacity( $over ), 'Failed to assert an unlimited capacity moves no one.' );
+
+		// Read as unlimited when built, then set to one seat while the approval waits.
+		$rsvp = new Rsvp( $post_id );
+
+		$this->assertSame( 0, Utility::get_hidden_property( $rsvp, 'capacity' ) );
+		$this->set_stored_capacity( $post_id, 1 );
+
+		$this->assertTrue( $rsvp->enforce_capacity( $over ), 'Failed to assert a limit set meanwhile is read.' );
 	}
 
 	/**
@@ -2184,6 +2192,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::enforce_capacity
 	 * @covers ::move_to_waiting_list
+	 * @covers ::fresh_capacity
 	 *
 	 * @return void
 	 */
@@ -2210,6 +2219,15 @@ class Test_Rsvp extends Base {
 		$this->assertFalse(
 			( new Rsvp( $post_id ) )->enforce_capacity( $not_attending ),
 			'Failed to assert a not attending RSVP is left alone without the lock.'
+		);
+
+		$unlimited = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 0 );
+
+		$this->assertFalse(
+			( new Rsvp( $post_id ) )->enforce_capacity( $unlimited ),
+			'Failed to assert an RSVP without a limit stays attending without the lock.'
 		);
 		$this->assertTrue(
 			is_object_in_term( $not_attending, Status::TAXONOMY, Status::NOT_ATTENDING->value ),

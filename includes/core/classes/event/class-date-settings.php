@@ -150,15 +150,15 @@ final class Date_Settings {
 				continue;
 			}
 
-			$own = get_post_meta( $post_id, $meta_key, false );
-
-			if ( array( $typed ) !== array_map( 'strval', $own ) ) {
+			if ( ! $this->has_only( $post_id, $meta_key, $typed ) ) {
 				$this->resets[ $post_id ][ $meta_key ] = true;
 				continue;
 			}
 
+			// Checked again once locked, as another save may have written the date's value meanwhile.
 			( new Lock( $series->ID ) )->run(
-				fn(): bool => $this->reset_meta( $post_id, $meta_key ),
+				fn(): bool => $this->has_only( $post_id, $meta_key, $typed )
+					&& $this->reset_meta( $post_id, $meta_key ),
 				static fn(): bool => false
 			);
 		}
@@ -421,6 +421,25 @@ final class Date_Settings {
 		};
 
 		return ( new Lock( $series->ID ) )->run( $write, static fn(): bool => false );
+	}
+
+	/**
+	 * Whether a date's own value of a setting, as stored now, is the given one alone.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id  The override's post ID.
+	 * @param string $meta_key The meta key.
+	 * @param string $value    The value, as a string.
+	 *
+	 * @return bool Whether it is the only value stored.
+	 *
+	 * @phpstan-impure
+	 */
+	private function has_only( int $post_id, string $meta_key, string $value ): bool {
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		return array( $value ) === array_map( 'strval', get_post_meta( $post_id, $meta_key, false ) );
 	}
 
 	/**
