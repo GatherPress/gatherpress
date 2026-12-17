@@ -9,7 +9,7 @@ import '@testing-library/jest-dom';
  * WordPress dependencies
  */
 import apiFetch from '@wordpress/api-fetch';
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 
 /**
  * Internal dependencies
@@ -17,7 +17,8 @@ import { useSelect } from '@wordpress/data';
 import { DateOverridePanel } from '@src/panels/date-override';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
-jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
+jest.mock( '@wordpress/data', () => ( { useDispatch: jest.fn(), useSelect: jest.fn() } ) );
+jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 // The helpers read the editor's stores as they load.
 jest.mock( '@src/helpers/event', () => ( { DATE_POST_TYPE: 'gatherpress_date' } ) );
 jest.mock( '@wordpress/plugins', () => ( { registerPlugin: jest.fn() } ) );
@@ -110,8 +111,12 @@ const confirmReset = async () => {
 };
 
 describe( 'DateOverridePanel', () => {
+	const clearEntityRecordEdits = jest.fn();
+
 	beforeEach( () => {
 		apiFetch.mockReset();
+		clearEntityRecordEdits.mockReset();
+		useDispatch.mockReturnValue( { clearEntityRecordEdits } );
 		editing();
 	} );
 
@@ -197,7 +202,19 @@ describe( 'DateOverridePanel', () => {
 		await confirmReset();
 
 		expect( apiFetch ).toHaveBeenCalledWith( { path: '/wp/v2/gatherpress_date/55?force=true', method: 'DELETE' } );
+		expect( clearEntityRecordEdits ).toHaveBeenCalledWith( 'postType', 'gatherpress_date', 55 );
 		expect( window.location.href ).toBe( SERIES.url );
+	} );
+
+	it( 'says the date was reset, and offers no reset of a deleted date, if the page stays', async () => {
+		apiFetch.mockResolvedValue( {} );
+		render( <DateOverridePanel /> );
+
+		await confirmReset();
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'This date shows the details of the event again.' );
+		expect( screen.getByRole( 'note' ) ).toHaveAttribute( 'data-status', 'success' );
+		expect( screen.queryByRole( 'button', { name: /^Use the details of the / } ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows why a reset failed, and offers it again', async () => {
@@ -214,6 +231,17 @@ describe( 'DateOverridePanel', () => {
 
 		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'The date could not be reset.' );
 		expect( resetButton() ).toBeEnabled();
+	} );
+
+	it.each( [ null, undefined ] )( 'shows the default message when a reset fails with %s', async ( reason ) => {
+		apiFetch.mockRejectedValueOnce( reason );
+		render( <DateOverridePanel /> );
+
+		await confirmReset();
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'The date could not be reset.' );
+		expect( resetButton() ).toBeEnabled();
+		expect( clearEntityRecordEdits ).not.toHaveBeenCalled();
 	} );
 
 	it( 'disables the reset while it runs', async () => {

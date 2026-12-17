@@ -2,7 +2,8 @@
  * WordPress dependencies
  */
 import { __, sprintf } from '@wordpress/i18n';
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
+import { store as coreStore } from '@wordpress/core-data';
 import { useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 import {
@@ -48,7 +49,9 @@ export const DateOverridePanel = () => {
 	}, [] );
 	const [ isConfirming, setIsConfirming ] = useState( false );
 	const [ isResetting, setIsResetting ] = useState( false );
+	const [ isReset, setIsReset ] = useState( false );
 	const [ error, setError ] = useState( '' );
+	const { clearEntityRecordEdits } = useDispatch( coreStore );
 
 	if ( DATE_POST_TYPE !== postType || ! series ) {
 		return null;
@@ -67,6 +70,10 @@ export const DateOverridePanel = () => {
 			method: 'DELETE',
 		} )
 			.then( () => {
+				// The deleted date's unsaved edits would only prompt before leaving.
+				clearEntityRecordEdits( 'postType', DATE_POST_TYPE, postId );
+				setIsResetting( false );
+				setIsReset( true );
 				window.location.href = series.url;
 			} )
 			.catch( ( response ) => {
@@ -127,19 +134,29 @@ export const DateOverridePanel = () => {
 						{ error }
 					</Notice>
 				) }
-				<Button
-					variant="secondary"
-					isDestructive
-					isBusy={ isResetting }
-					disabled={ isResetting }
-					onClick={ () => setIsConfirming( true ) }
-				>
-					{ sprintf(
-						/* translators: %s: Singular post type label, e.g. "event". */
-						__( 'Use the details of the %s', 'gatherpress' ),
-						type,
-					) }
-				</Button>
+				{ isReset ? (
+					<Notice status="success" isDismissible={ false }>
+						{ sprintf(
+							/* translators: %s: Singular post type label, e.g. "event". */
+							__( 'This date shows the details of the %s again.', 'gatherpress' ),
+							type,
+						) }
+					</Notice>
+				) : (
+					<Button
+						variant="secondary"
+						isDestructive
+						isBusy={ isResetting }
+						disabled={ isResetting }
+						onClick={ () => setIsConfirming( true ) }
+					>
+						{ sprintf(
+							/* translators: %s: Singular post type label, e.g. "event". */
+							__( 'Use the details of the %s', 'gatherpress' ),
+							type,
+						) }
+					</Button>
+				) }
 			</VStack>
 			<ConfirmDialog
 				isOpen={ isConfirming }

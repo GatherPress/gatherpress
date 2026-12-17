@@ -88,7 +88,7 @@ const SINGULAR_NAMES = { gatherpress_event: 'Event', gp_production: 'Production'
  *
  * @since TBD
  *
- * @param {Object|null} saved    The saved repeat value.
+ * @param {Object|null} [saved]  The saved repeat value, if the post has one.
  * @param {string}      status   The post's status.
  * @param {string}      postType The post's type.
  *
@@ -296,6 +296,15 @@ describe( 'DateSearch', () => {
 		expect( screen.queryByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
 		expect( screen.queryByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'Edit date' } ) ).toBeDisabled();
+	} );
+
+	it.each( [ undefined, null ] )( 'shows nothing when the post has no repeat value (%s)', async ( value ) => {
+		editing( value );
+
+		const { container } = await renderSearch();
+
+		expect( container ).toBeEmptyDOMElement();
+		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
 	it( 'shows nothing for an event that does not repeat, or one not saved yet', async () => {

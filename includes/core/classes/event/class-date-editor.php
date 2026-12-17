@@ -299,7 +299,8 @@ final class Date_Editor {
 	 * A published override, and nothing for a draft, except in a preview of
 	 * the date by someone who can edit it. A preview shows the override
 	 * whatever its status, with the previewer's unsaved title, content and
-	 * excerpt when the editor autosaved them.
+	 * excerpt when the editor autosaved them. Other dates on the page, such
+	 * as a list's rows, show their published overrides.
 	 *
 	 * @since TBD
 	 *
@@ -310,8 +311,8 @@ final class Date_Editor {
 	public function shown( WP_Post $override ): ?WP_Post {
 		$published = Date_Overrides::STATUS === $override->post_status ? $override : null;
 
-		// Outside a preview, nothing more to check, so the many reads on a page stay cheap.
-		if ( ! is_preview() ) {
+		// Outside a preview of this date, nothing more to check, so the many reads on a page stay cheap.
+		if ( ! is_preview() || ! self::previewing( $override ) ) {
 			return $published;
 		}
 
@@ -322,6 +323,20 @@ final class Date_Editor {
 		}
 
 		return $this->shown[ $override->ID ];
+	}
+
+	/**
+	 * Whether the page being previewed is an override's date.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $override The override.
+	 *
+	 * @return bool True when the page is the override's date of its event.
+	 */
+	protected static function previewing( WP_Post $override ): bool {
+		return get_queried_object_id() === (int) $override->post_parent
+			&& strtolower( (string) get_query_var( Date_Pages::QUERY_VAR ) ) === $override->post_name;
 	}
 
 	/**
@@ -748,7 +763,7 @@ final class Date_Editor {
 		// Anything after the date, such as a time, is allowed.
 		$day      = DateTimeImmutable::createFromFormat(
 			'!' . get_option( 'date_format' ) . '+',
-			self::in_english( trim( $search ) ),
+			self::in_english( self::ascii_dashes( trim( $search ) ) ),
 			new DateTimeZone( 'UTC' )
 		);
 		$problems = DateTimeImmutable::getLastErrors();
@@ -856,9 +871,20 @@ final class Date_Editor {
 	 * @return string The text, normalized.
 	 */
 	protected static function normalize( string $text ): string {
-		$dashes = '/[\x{007e}\x{00ad}\x{2053}\x{207b}\x{208b}\x{2212}\p{Pd}]/u';
+		return mb_strtolower( remove_accents( self::ascii_dashes( trim( $text ) ) ) );
+	}
 
-		return (string) preg_replace( $dashes, '-', mb_strtolower( remove_accents( trim( $text ) ) ) );
+	/**
+	 * Text with every kind of dash as a hyphen, as the editor's combobox matches them.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $text The text.
+	 *
+	 * @return string The text, with hyphens for its dashes.
+	 */
+	protected static function ascii_dashes( string $text ): string {
+		return (string) preg_replace( '/[\x{007e}\x{00ad}\x{2053}\x{207b}\x{208b}\x{2212}\p{Pd}]/u', '-', $text );
 	}
 
 	/**

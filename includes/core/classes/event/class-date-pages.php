@@ -139,8 +139,18 @@ final class Date_Pages {
 			// `index.php/` prefix still matches a path-info request.
 			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
 
-			$regex = sprintf( '%s%s/([^/]+)/(%s)/?$', $prefix, preg_quote( $slug, '#' ), self::KEY_PATTERN );
-			$query = sprintf( 'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]', $post_type, self::QUERY_VAR );
+			// With a page number after the date, as `wp_link_pages()` links a date's own pages.
+			$regex = sprintf(
+				'%s%s/([^/]+)/(%s)(?:/([0-9]+))?/?$',
+				$prefix,
+				preg_quote( $slug, '#' ),
+				self::KEY_PATTERN
+			);
+			$query = sprintf(
+				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&page=$matches[3]',
+				$post_type,
+				self::QUERY_VAR
+			);
 
 			add_rewrite_rule( $regex, $query, 'top' );
 
