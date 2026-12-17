@@ -48,7 +48,7 @@ A date's changes start as a draft. Until you publish them, the date's page shows
 
 Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
 
-To go back to the event's details, open the date and, in the **This date** panel, click **Use the event's details**. To change every date, click **Edit all dates of this event**.
+To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. To change every date, click **Edit all dates of this event**.
 
 A date can't yet have its own venue or online event link.
 
