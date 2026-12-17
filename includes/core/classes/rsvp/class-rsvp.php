@@ -459,6 +459,7 @@ final class Rsvp {
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the capacity again once the lock is held.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -466,6 +467,9 @@ final class Rsvp {
 	 */
 	private function process_locked( Intent $intent ): ?State {
 		$post_id = $this->post->ID ?? 0;
+
+		// The capacity as saved now, not as read before waiting for the lock.
+		$this->capacity = $this->fresh_capacity();
 
 		// Get current/prior RSVP response.
 		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
@@ -983,6 +987,8 @@ final class Rsvp {
 	 * waiting list when the event is full, and drops the anonymous flag when
 	 * the event does not allow anonymous RSVPs.
 	 *
+	 * @since TBD Checks the capacity with the guests the guest limit allows.
+	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
 	 *
@@ -1006,7 +1012,7 @@ final class Rsvp {
 		}
 
 		// Constrain based on prior/current response.
-		$limit_reached = $this->attending_limit_reached( $current_response, $intent->data->guests );
+		$limit_reached = $this->attending_limit_reached( $current_response, $guests );
 
 		$this->attending_limit_reached = $limit_reached;
 

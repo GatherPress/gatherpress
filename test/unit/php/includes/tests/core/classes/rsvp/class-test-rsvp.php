@@ -193,6 +193,84 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An RSVP counts from the capacity saved once it holds the lock, not as read before waiting for it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::process_locked
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_reads_the_capacity_once_locked(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 0 );
+		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
+
+		$rsvp = new Rsvp( $post_id );
+
+		// The organizer sets one seat while this RSVP waits for the lock.
+		$this->set_stored_capacity( $post_id, 1 );
+
+		$this->assertSame(
+			'waiting_list',
+			$rsvp->save( $this->factory()->user->create(), 'attending' )['status'],
+			'Failed to assert the capacity saved meanwhile is read.'
+		);
+	}
+
+	/**
+	 * For an event without dates, filling the waiting list counts from the capacity saved now.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_waiting_list
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_one_off_waiting_list_reads_the_capacity_under_the_lock(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		}
+
+		$rsvp = new Rsvp( $post_id );
+
+		$this->set_stored_capacity( $post_id, 2 );
+
+		$this->assertNull( Utility::get_hidden_property( $rsvp, 'recurrence_id' ), 'An event without dates.' );
+		$this->assertSame( 1, $rsvp->check_waiting_list(), 'Failed to assert the raised capacity is read.' );
+	}
+
+	/**
+	 * The capacity check counts the guests the guest limit allows, not the guests asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::constrain_rsvp_intent
+	 *
+	 * @return void
+	 */
+	public function test_capacity_check_counts_the_allowed_guests(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 3 );
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 1 );
+		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
+
+		$saved = ( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending', 0, 2 );
+
+		$this->assertSame( 'attending', $saved['status'], 'Failed to assert a party that fits attends.' );
+		$this->assertSame( 1, $saved['guests'] );
+	}
+
+	/**
 	 * A published repeating event every Monday at 19:00 UTC from January 5, 2099.
 	 *
 	 * @since TBD
@@ -2281,5 +2359,29 @@ class Test_Rsvp extends Base {
 
 		Utility::set_and_get_hidden_property( $rsvp, 'capacity', $capacity );
 		update_post_meta( $post->ID, 'gatherpress_capacity', $capacity );
+	}
+
+	/**
+	 * Store an event's capacity behind the meta cache, as another request would.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id  The event post ID.
+	 * @param int $capacity The capacity.
+	 *
+	 * @return void
+	 */
+	private function set_stored_capacity( int $post_id, int $capacity ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} SET meta_value = %d WHERE post_id = %d AND meta_key = %s",
+				$capacity,
+				$post_id,
+				'gatherpress_capacity'
+			)
+		);
 	}
 }

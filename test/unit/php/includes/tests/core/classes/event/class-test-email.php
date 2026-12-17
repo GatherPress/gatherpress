@@ -1245,10 +1245,13 @@ class Test_Email extends Base {
 		$event_id = $this->mock->post(
 			array( 'post_type' => Event::POST_TYPE )
 		)->get()->ID;
-		$rsvp     = new Rsvp( $event_id );
+		// Force no attendance so responses remain on waiting list, as the capacity is read again under the RSVP lock.
+		$full = static fn( $value, int $object_id, string $meta_key ) => $event_id === $object_id
+			&& 'gatherpress_capacity' === $meta_key ? array( -1 ) : $value;
 
-		// Force no attendance so responses remain on waiting list.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', -1 );
+		add_filter( 'get_post_metadata', $full, 10, 3 );
+
+		$rsvp = new Rsvp( $event_id );
 
 		// Create user RSVP.
 		$user_id = $this->factory->user->create(
@@ -1272,6 +1275,7 @@ class Test_Email extends Base {
 		);
 
 		$rsvp->save( 'anonymous@example.com', 'waiting_list' );
+		remove_filter( 'get_post_metadata', $full );
 
 		$send = array(
 			'all'           => false,
