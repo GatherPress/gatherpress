@@ -9,8 +9,10 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Status;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -19,6 +21,7 @@ use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_Error;
 use WP_Post;
+use WP_Query;
 
 /**
  * Class Test_Date_Overrides.
@@ -179,6 +182,7 @@ class Test_Date_Overrides extends Base {
 			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
 			array( 'filter', 'single_post_title', 9, 'single_title' ),
 			array( 'filter', 'content_pagination', 10, 'content' ),
+			array( 'filter', 'pre_handle_404', 10, 'check_page' ),
 			array( 'filter', 'render_block_core/post-content', 10, 'page_links' ),
 			array( 'filter', 'get_the_excerpt', 9, 'excerpt' ),
 			array( 'filter', 'get_the_terms', 10, 'terms' ),
@@ -231,6 +235,39 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertContains( Venue::TAXONOMY, $taxonomies );
 		$this->assertContains( Topic::TAXONOMY, $taxonomies );
+		$this->assertNotContains( Event::TAXONOMY_STATUS, $taxonomies, "A date's status is its series'." );
+	}
+
+	/**
+	 * A date of a canceled series stays canceled, though an administrator created its override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_taxonomies
+	 *
+	 * @return void
+	 */
+	public function test_a_dates_status_is_its_series(): void {
+		$default = term_exists( Status::default_slug(), Event::TAXONOMY_STATUS )
+			?? wp_insert_term( 'Scheduled', Event::TAXONOMY_STATUS, array( 'slug' => Status::default_slug() ) );
+
+		// The status taxonomy's default term, as registering it saves on a site.
+		update_option( 'default_term_' . Event::TAXONOMY_STATUS, (int) $default['term_id'] );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Overrides::get_instance()->register_taxonomies();
+
+		$series = $this->series();
+
+		$this->assertTrue( ( new Status( $series ) )->set( 'canceled' ) );
+
+		$this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		$this->show( $series, self::SECOND );
+
+		$this->assertSame(
+			array( 'canceled' ),
+			( new Status( $series ) )->get_all(),
+			'Failed to assert the date canceled with its series.'
+		);
 	}
 
 	/**
@@ -514,19 +551,40 @@ class Test_Date_Overrides extends Base {
 
 			return ( new WP_Block( $parsed, array( 'postId' => $series ) ) )->render();
 		};
+		$wrapped  = static fn( mixed $tag ): string => $instance->page_links(
+			'<div class="wrapped"><p>One</p></div>',
+			array( 'attrs' => array( 'tagName' => $tag ) ),
+			new WP_Block( array( 'blockName' => 'core/post-content' ), array( 'postId' => $series ) )
+		);
+		$show     = function ( string $recurrence_id ) use ( $series ): void {
+			$this->show( $series, $recurrence_id );
+			setup_postdata( get_post( $series ) );
+		};
 
 		$this->override( $series, self::SECOND, array( 'post_content' => $paged ) );
 		$this->override( $series, self::THIRD, array( 'post_content' => 'One page.' ) );
 
-		$GLOBALS['post'] = get_post( $series ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$this->show( $series, self::SECOND );
-		setup_postdata( $GLOBALS['post'] );
-		$in_div  = $render( 'div' );
-		$in_main = $render( 'main' );
+		$this->go_to( get_permalink( $series ) );
+		the_post();
 
-		$this->show( $series, self::THIRD );
-		setup_postdata( $GLOBALS['post'] );
+		$show( self::SECOND );
+		$in_div   = $render( 'div' );
+		$in_main  = $render( 'main' );
+		$fallback = array( $wrapped( '' ), $wrapped( 5 ), $wrapped( 'main><script' ) );
+
+		$show( self::THIRD );
 		$one_page = $render( 'div' );
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_content' => $paged,
+			)
+		);
+		$this->go_to( get_permalink( $series ) );
+		the_post();
+		$show( self::SECOND );
+		$both = $render( 'div' );
 
 		wp_reset_postdata();
 
@@ -536,11 +594,83 @@ class Test_Date_Overrides extends Base {
 			$in_main,
 			"Inside the block's own wrapper, whatever its tag."
 		);
+
+		foreach ( $fallback as $content ) {
+			$this->assertMatchesRegularExpression(
+				'#<p>One</p>.*post-page-numbers.*</p></div>$#s',
+				$content,
+				'An empty, non-string or unsafe tag is a div, as the block makes it.'
+			);
+		}
+
 		$this->assertStringNotContainsString( 'post-page-numbers', $one_page, 'A date without page breaks.' );
+		$this->assertSame(
+			1,
+			substr_count( $both, 'post-nav-links' ),
+			'Failed to assert one set of links when the series has page breaks too.'
+		);
 		$this->assertSame(
 			'No wrapper',
 			$instance->page_links( 'No wrapper', array(), new WP_Block( array( 'blockName' => 'core/post-content' ) ) )
 		);
+	}
+
+	/**
+	 * A date's page is found by its own page count, with pretty and plain permalinks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_page
+	 * @covers \GatherPress\Core\Event\Date_Pages::add_rewrite_rules
+	 *
+	 * @return void
+	 */
+	public function test_check_page(): void {
+		global $wp_rewrite;
+
+		$series = $this->series();
+		$paged  = '<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->'
+			. "\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n"
+			. '<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->';
+
+		$this->override( $series, self::SECOND, array( 'post_content' => $paged ) );
+		$this->override( $series, self::THIRD, array( 'post_title' => 'Title only' ) );
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			// Registered while permalinks were plain, so the event type gets its pretty link now.
+			get_post_type_object( Event::POST_TYPE )->add_rewrite_rules();
+			Date_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
+
+			$date = Date_Pages::url( get_permalink( $series ), self::SECOND );
+
+			$this->go_to( $date . '2/' );
+			$this->assertFalse( is_404(), "Failed to assert the date's second page is found." );
+			$this->assertSame( 2, (int) get_query_var( 'page' ) );
+
+			$this->go_to( $date . '3/' );
+			$this->assertTrue( is_404(), 'A page the date does not have.' );
+
+			$this->go_to( Date_Pages::url( get_permalink( $series ), self::THIRD ) . '2/' );
+			$this->assertTrue( is_404(), "A date without content of its own has the series' pages." );
+		} finally {
+			$wp_rewrite->remove_permastruct( Event::POST_TYPE );
+			$this->set_permalink_structure( '' );
+		}
+
+		$this->go_to( add_query_arg( 'page', 2, Date_Pages::url( get_permalink( $series ), self::SECOND ) ) );
+		$this->assertFalse( is_404(), 'And with plain permalinks.' );
+
+		$instance = Date_Overrides::get_instance();
+		$query    = new WP_Query( array( 'p' => $this->factory()->post->create() ) );
+
+		$query->set( 'page', 2 );
+		$query->set( Date_Pages::QUERY_VAR, self::SECOND );
+
+		$this->assertTrue( $instance->check_page( true, $query ), 'Handled already.' );
+		$this->assertFalse( $instance->check_page( false, $query ), 'A post that is not an event.' );
 	}
 
 	/**
@@ -897,6 +1027,67 @@ class Test_Date_Overrides extends Base {
 				'post_name'   => $slug,
 			)
 		);
+	}
+
+	/**
+	 * An override carried onto a date that kept one from an earlier schedule shows there, and the other is set aside.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_carry_sets_aside_an_override_at_the_new_date(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$retained = $this->raw_override( $series, strtolower( self::THIRD ) );
+		$carried  = $this->override( $series, self::FIRST );
+
+		$this->assertTrue( $instance->carry( true, $series, array( self::FIRST => self::THIRD ) ) );
+		$this->assertSame(
+			$carried,
+			$instance->find( $series, self::THIRD )->ID,
+			'Failed to assert the carried one shows.'
+		);
+		$this->assertSame(
+			strtolower( self::THIRD ) . '-' . $retained,
+			get_post_field( 'post_name', $retained ),
+			'Set aside, not deleted.'
+		);
+	}
+
+	/**
+	 * Once an undone schedule write cleans its series, the overrides it renamed read as the database has them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::flush
+	 *
+	 * @return void
+	 */
+	public function test_an_undone_carry_drops_the_renamed_overrides(): void {
+		global $wpdb;
+
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$carried  = $this->override( $series, self::FIRST );
+
+		$this->assertTrue( $instance->carry( true, $series, array( self::FIRST => self::THIRD ) ) );
+		$this->assertSame( $carried, $instance->find( $series, self::THIRD )->ID );
+
+		// As the schedule's rollback leaves the database.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->update( $wpdb->posts, array( 'post_name' => strtolower( self::FIRST ) ), array( 'ID' => $carried ) );
+		clean_post_cache( $series );
+
+		$this->assertSame(
+			$carried,
+			$instance->find( $series, self::FIRST )?->ID,
+			'Failed to assert the date has it again.'
+		);
+		$this->assertSame( strtolower( self::FIRST ), get_post_field( 'post_name', $carried ) );
 	}
 
 	/**

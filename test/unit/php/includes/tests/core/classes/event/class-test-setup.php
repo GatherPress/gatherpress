@@ -104,22 +104,33 @@ class Test_Setup extends Base {
 			$property->setValue( null, null );
 		}
 
-		Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
+		$built = array();
 
-		foreach ( $siblings as $class_name => $expected ) {
-			list( $hook, $method ) = $expected;
-			$property              = new ReflectionProperty( $class_name, 'instance' );
-			$built                 = $property->getValue();
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
 
-			$this->assertNotNull( $built, sprintf( '%s must be instantiated.', $class_name ) );
-			$this->assertSame(
-				10,
-				has_action( $hook, array( $built, $method ) ),
-				sprintf( '%s must be instantiated so its %s hook registers.', $class_name, $hook )
-			);
+			foreach ( $siblings as $class_name => $expected ) {
+				list( $hook, $method ) = $expected;
+				$built[ $class_name ]  = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
 
-			$this->remove_hooks_of( $built );
-			$property->setValue( null, $originals[ $class_name ] );
+				$this->assertNotNull( $built[ $class_name ], sprintf( '%s must be instantiated.', $class_name ) );
+				$this->assertSame(
+					10,
+					has_action( $hook, array( $built[ $class_name ], $method ) ),
+					sprintf( '%s must be instantiated so its %s hook registers.', $class_name, $hook )
+				);
+			}
+		} finally {
+			// Put back every singleton the plugin booted, even after a failed assertion.
+			foreach ( $originals as $class_name => $original ) {
+				$replacement = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
+
+				if ( $replacement && $replacement !== $original ) {
+					$this->remove_hooks_of( $replacement );
+				}
+
+				( new ReflectionProperty( $class_name, 'instance' ) )->setValue( null, $original );
+			}
 		}
 	}
 
