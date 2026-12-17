@@ -104,7 +104,8 @@ final class Date_Pages {
 	protected function setup_hooks(): void {
 		// Priority 11: the event post types register on init at 10, and the rules read their slugs.
 		add_action( 'init', array( $this, 'add_rewrite_rules' ), 11 );
-		add_action( 'template_redirect', array( $this, 'resolve' ) );
+		// Priority 9: before core's redirect_canonical() at 10, whose paging redirect would drop the date's key.
+		add_action( 'template_redirect', array( $this, 'resolve' ), 9 );
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );

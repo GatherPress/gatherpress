@@ -19,6 +19,7 @@ use stdClass;
 use WP_Admin_Bar;
 use WP_Post;
 use WP_Post_Type;
+use WP_Query;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -138,6 +139,7 @@ final class Date_Editor {
 		add_filter( "rest_{$post_type}_trashable", '__return_false' );
 		add_filter( 'is_post_type_viewable', array( $this, 'viewable' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'date_link' ), 10, 2 );
+		add_action( 'pre_get_posts', array( $this, 'keep_series_saved' ) );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ) );
 	}
@@ -332,6 +334,30 @@ final class Date_Editor {
 	protected static function previewing( WP_Post $override ): bool {
 		return get_queried_object_id() === (int) $override->post_parent
 			&& strtolower( (string) get_query_var( Date_Pages::QUERY_VAR ) ) === $override->post_name;
+	}
+
+	/**
+	 * Keep a date's preview from showing its event's autosave.
+	 *
+	 * Hooked to `pre_get_posts`. A date's preview link carries the override's
+	 * `preview_id`, so core's `_set_preview()` would apply the event's own
+	 * autosave to the event the page queries. The date's autosave shows
+	 * through `shown()` instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query.
+	 *
+	 * @return void
+	 */
+	public function keep_series_saved( WP_Query $query ): void {
+		// Core checked the preview nonce in _show_post_preview().
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$preview_id = isset( $_GET['preview_id'] ) ? absint( $_GET['preview_id'] ) : 0;
+
+		if ( $query->is_main_query() && $query->is_preview() && self::series_of( get_post( $preview_id ) ) ) {
+			remove_filter( 'the_preview', '_set_preview' );
+		}
 	}
 
 	/**
@@ -611,10 +637,16 @@ final class Date_Editor {
 		$from    = $day ? max( $now, $day->modify( sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS ) ) ) : $now;
 		$page    = $event->occurrences()->in_range( $from, $horizon );
 		$matches = array();
+		$read    = array();
 
-		for ( $read = 1; ; ++$read ) {
+		for ( $pages = 1; ; ++$pages ) {
 			foreach ( $page as $date ) {
-				if ( '' === $search || str_contains( self::normalize( self::label( $date ) ), $search ) ) {
+				$is_new                       = ! isset( $read[ $date->recurrence_id ] );
+				$read[ $date->recurrence_id ] = true;
+
+				$is_match = '' === $search || str_contains( self::normalize( self::label( $date ) ), $search );
+
+				if ( $is_new && $is_match ) {
 					$matches[] = $date;
 				}
 			}
@@ -625,13 +657,14 @@ final class Date_Editor {
 			if (
 				self::LIMIT <= count( $matches )
 				|| Occurrences::MAX_OCCURRENCES > count( $page )
-				|| self::SEARCH_PAGES <= $read
+				|| self::SEARCH_PAGES <= $pages
 				|| ! $last instanceof Occurrence
 			) {
 				return array_slice( $matches, 0, self::LIMIT );
 			}
 
-			$page = $event->occurrences()->starting_in( $last->start->modify( '+1 second' ), $horizon );
+			// From the last start again, as a date sharing it may not have fit on the page.
+			$page = $event->occurrences()->starting_in( $last->start, $horizon );
 		}
 	}
 

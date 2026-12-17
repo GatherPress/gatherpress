@@ -16,11 +16,13 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionProperty;
 use WP_Block;
 use WP_Error;
 use WP_Post;
@@ -682,6 +684,226 @@ class Test_Date_Overrides extends Base {
 			'No wrapper',
 			$instance->page_links( 'No wrapper', array(), new WP_Block( array( 'blockName' => 'core/post-content' ) ) )
 		);
+	}
+
+	/**
+	 * A save checks the date once it holds the schedule's lock, so a date removed meanwhile gets no override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::has_date
+	 * @covers ::no_such_date
+	 *
+	 * @return void
+	 */
+	public function test_save_checks_the_date_under_the_schedule_lock(): void {
+		$series  = $this->series();
+		$changed = false;
+
+		// The schedule moves to Tuesdays just as the save asks for the lock.
+		$change = static function ( string $query ) use ( $series, &$changed ): string {
+			if ( ! $changed && str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				$changed = true;
+
+				( new Event( $series ) )->rules()->replace(
+					array(
+						array(
+							'starts_on' => '2099-01-06',
+							'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+							'times'     => array( '19:00' ),
+							'timezone'  => 'UTC',
+							'duration'  => 60,
+						),
+					)
+				);
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $change );
+		$result = Date_Overrides::get_instance()->save( $series, self::SECOND );
+		remove_filter( 'query', $change );
+
+		$this->assertTrue( $changed );
+		$this->assertWPError( $result, 'Failed to assert the removed date is refused.' );
+		$this->assertSame( 'gatherpress_date_not_found', $result->get_error_code() );
+		$this->assertSame(
+			array(),
+			get_posts(
+				array(
+					'post_type'   => Date_Overrides::POST_TYPE,
+					'post_status' => 'any',
+					'post_parent' => $series,
+					'fields'      => 'ids',
+				)
+			)
+		);
+	}
+
+	/**
+	 * A delete finds and removes the override while holding the schedule's lock, and removes nothing without it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete
+	 *
+	 * @return void
+	 */
+	public function test_delete_holds_the_schedule_lock(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$held        = new ReflectionProperty( Lock::class, 'held' );
+		$lock        = ( new Lock( $series, 'rules' ) )->name;
+		$busy        = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		add_filter( 'query', $busy );
+		$refused = Date_Overrides::get_instance()->delete( $series, self::SECOND );
+		remove_filter( 'query', $busy );
+
+		$this->assertFalse( $refused, 'Failed to assert a busy lock removes nothing.' );
+		$this->assertInstanceOf( WP_Post::class, get_post( $override_id ) );
+
+		$locked = array();
+		$record = static function ( string $query ) use ( $held, $lock, &$locked ): string {
+			if ( preg_match( '/^DELETE FROM `?\w*posts`? /', $query ) ) {
+				$locked[] = isset( $held->getValue()[ $lock ] );
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $record );
+		$deleted = Date_Overrides::get_instance()->delete( $series, self::SECOND );
+		remove_filter( 'query', $record );
+
+		$this->assertTrue( $deleted );
+		$this->assertSame( array( true ), $locked, 'Failed to assert the delete holds the schedule lock.' );
+	}
+
+	/**
+	 * The second page of a date keeps its date through core's canonical redirect.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Pages::setup_hooks
+	 * @covers \GatherPress\Core\Event\Date_Pages::resolve
+	 *
+	 * @return void
+	 */
+	public function test_date_page_two_keeps_its_date(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_content' => self::two_pages() ) );
+
+		$this->with_pretty_permalinks(
+			function () use ( $series ): void {
+				$url        = Date_Pages::url( get_permalink( $series ), self::SECOND ) . '2/';
+				$redirected = array();
+				$capture    = static function ( $to ) use ( &$redirected ) {
+					$redirected[] = $to;
+
+					return false;
+				};
+
+				$this->go_to( $url );
+				add_filter( 'redirect_canonical', $capture );
+				// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+				do_action( 'template_redirect' );
+				remove_filter( 'redirect_canonical', $capture );
+
+				$this->assertSame( array(), array_diff( $redirected, array( $url ) ), 'Failed to assert it stays.' );
+				$this->assertFalse( is_404() );
+			}
+		);
+	}
+
+	/**
+	 * A repeating event's plain URL counts the pages of the date it shows, and its page links lead to them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_page
+	 *
+	 * @return void
+	 */
+	public function test_check_page_on_the_plain_url(): void {
+		$series = $this->series();
+
+		// The next date, which the plain URL shows.
+		$this->override( $series, self::FIRST, array( 'post_content' => self::two_pages() ) );
+
+		$this->with_pretty_permalinks(
+			function () use ( $series ): void {
+				$this->go_to( get_permalink( $series ) );
+				Date_Pages::get_instance()->resolve();
+				$GLOBALS['post'] = get_queried_object(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+				$this->assertMatchesRegularExpression( '#href="([^"]+)"#', _wp_link_page( 2 ) );
+				preg_match( '#href="([^"]+)"#', _wp_link_page( 2 ), $link );
+
+				$this->go_to( $link[1] );
+				$this->assertFalse( is_404(), "Failed to assert the plain URL's second page is found." );
+				$this->assertSame( 2, (int) get_query_var( 'page' ) );
+
+				$this->go_to( get_permalink( $series ) . '3/' );
+				$this->assertTrue( is_404(), 'A page the date does not have.' );
+			}
+		);
+	}
+
+	/**
+	 * An event behind its password has its pages counted by core, so its dates' page counts aren't revealed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_page
+	 *
+	 * @return void
+	 */
+	public function test_check_page_behind_a_password(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_content' => self::two_pages() ) );
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->with_pretty_permalinks(
+			function () use ( $series ): void {
+				$this->go_to( Date_Pages::url( get_permalink( $series ), self::SECOND ) . '2/' );
+
+				$this->assertTrue( is_404(), "Failed to assert the event's own page count answers." );
+			}
+		);
+	}
+
+	/**
+	 * A date can set its own value for an ordinary key, not for one always read from its series.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::overridable
+	 *
+	 * @return void
+	 */
+	public function test_overridable(): void {
+		$overridable = static fn( string $key ): bool => Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'overridable',
+			array( $key )
+		);
+
+		$this->assertTrue( $overridable( 'gatherpress_capacity' ), 'An ordinary key.' );
+		$this->assertFalse( $overridable( 'gatherpress_timezone' ), 'A series-only key.' );
+		$this->assertFalse( $overridable( '_edit_lock' ), 'An editing key.' );
+		$this->assertFalse( $overridable( '_wp_old_slug' ), "A key of WordPress's own." );
 	}
 
 	/**
@@ -1910,6 +2132,46 @@ class Test_Date_Overrides extends Base {
 		$this->assertWPError( $result );
 		$this->assertSame( 'gatherpress_date_busy', $result->get_error_code() );
 		$this->assertNull( Date_Overrides::get_instance()->find( $series, self::SECOND ) );
+	}
+
+	/**
+	 * Content with two pages.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The content.
+	 */
+	private static function two_pages(): string {
+		return '<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->'
+			. "\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n"
+			. '<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->';
+	}
+
+	/**
+	 * Run a test with pretty permalinks, the event type's and its dates' rules registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $test The test.
+	 *
+	 * @return void
+	 */
+	private function with_pretty_permalinks( callable $test ): void {
+		global $wp_rewrite;
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			// Registered while permalinks were plain, so the event type gets its pretty link now.
+			get_post_type_object( Event::POST_TYPE )->add_rewrite_rules();
+			Date_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
+
+			$test();
+		} finally {
+			$wp_rewrite->remove_permastruct( Event::POST_TYPE );
+			$this->set_permalink_structure( '' );
+		}
 	}
 
 	/**
