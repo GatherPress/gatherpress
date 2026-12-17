@@ -31,6 +31,7 @@ import apiFetch from '@wordpress/api-fetch';
 import RsvpManager from './rsvp-manager';
 import ATTENDEE_GRID_WITH_FILTER_TEMPLATE from './templates/attendee-grid-with-filter';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
+import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, usePostTypeSupports, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent } from '../../helpers/event';
 import { getEditorDocument, isInFSETemplate } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
@@ -140,6 +141,7 @@ async function fetchRsvpResponses( postId ) {
  * @param {Function} root0.setAttributes - Function to update block attributes.
  * @param {string}   root0.clientId      - The unique ID of this block instance, used to seed inner blocks when a pattern is picked.
  * @since 0.33.0
+ * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
  *
  * @return {JSX.Element} The rendered edit interface for the block.
  */
@@ -208,9 +210,12 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		],
 	);
 
+	// A row of a list of each date may have its own RSVP settings, in its date's override.
+	const ownMeta = getDateOverride( context, postId )?.meta;
+
 	const { enableRsvp } = useSelect(
-		( select ) => getEventMeta( select, postId, attributes ),
-		[ postId, attributes ],
+		( select ) => getEventMeta( select, postId, attributes, ownMeta ),
+		[ postId, attributes, ownMeta ],
 	);
 
 	const rsvpMode = getFromSettings( 'rsvpMode' ) ?? 'enabled';

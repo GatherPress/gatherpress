@@ -1896,6 +1896,41 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
+	it( "should put a date's own settings before its event's saved ones, in a row of a list of each date", () => {
+		mockSelect.mockImplementation( ( store ) => {
+			if ( 'core/editor' === store ) {
+				return {
+					getCurrentPostType: jest.fn( () => 'page' ),
+					getCurrentPostId: jest.fn( () => 123 ),
+					getEditedPostAttribute: jest.fn(),
+				};
+			}
+			if ( 'core' === store ) {
+				return mockCoreWithEventTypes( {
+					gatherpress_event: [
+						{
+							id: 456,
+							status: 'publish',
+							meta: { gatherpress_guest_limit: 2, gatherpress_enable_rsvp: 1, gatherpress_enable_anonymous_rsvp: true },
+						},
+					],
+				} );
+			}
+			return {};
+		} );
+
+		expect( getEventMeta( mockSelect, 456, {}, { gatherpress_guest_limit: 5, gatherpress_enable_rsvp: 0 } ) ).toEqual( {
+			guestLimit: 5,
+			enableRsvp: false,
+			enableAnonymousRsvp: true,
+		} );
+		expect( getEventMeta( mockSelect, 456, {}, undefined ) ).toEqual( {
+			guestLimit: 2,
+			enableRsvp: true,
+			enableAnonymousRsvp: true,
+		} );
+	} );
+
 	it( 'should get saved data when attributes.postId is explicitly set (override)', () => {
 		mockSelect.mockImplementation( ( store ) => {
 			if ( 'core' === store ) {

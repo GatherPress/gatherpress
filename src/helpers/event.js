@@ -676,15 +676,17 @@ export function isOpenRsvpEnabled( enableOpenRsvp ) {
  *
  * @since 0.27.0
  * @since TBD In one date's editor, reads that date's RSVP settings, and a block showing another
- *             event than the one edited reads that event's saved settings.
+ *             event than the one edited reads that event's saved settings. Takes the meta a
+ *             date sets for itself, for a row of a list of each date.
  *
  * @param {Object}      selectFunc WordPress data select function.
  * @param {number|null} postId     Post ID from context or null.
  * @param {Object}      attributes Block attributes (may contain explicit postId override).
+ * @param {Object|null} ownMeta    The date's own meta, from its override. It replaces the event's saved values.
  *
  * @return {Object} Object containing guestLimit, enableRsvp, and enableAnonymousRsvp.
  */
-export function getEventMeta( selectFunc, postId, attributes ) {
+export function getEventMeta( selectFunc, postId, attributes, ownMeta = null ) {
 	let maxLimit;
 	let enableRsvp;
 	let enableAnonymous;
@@ -702,10 +704,12 @@ export function getEventMeta( selectFunc, postId, attributes ) {
 		// Explicit override - resolve the post across every event-supporting
 		// post type rather than assuming the standard event slug.
 		const post = findEventPostById( selectFunc, postId );
-		maxLimit = post?.meta?.gatherpress_guest_limit;
+		// A date's own settings come first, as on the site.
+		const meta = { ...post?.meta, ...ownMeta };
+		maxLimit = meta.gatherpress_guest_limit;
 		// Stored as integer (0/1); undefined means not yet set, default to enabled.
-		enableRsvp = 0 !== post?.meta?.gatherpress_enable_rsvp;
-		enableAnonymous = Boolean( post?.meta?.gatherpress_enable_anonymous_rsvp );
+		enableRsvp = 0 !== meta.gatherpress_enable_rsvp;
+		enableAnonymous = Boolean( meta.gatherpress_enable_anonymous_rsvp );
 	} else {
 		// No override - check if current post is an event and use editor for live edits.
 		// One date's editor holds that date's RSVP settings, starting from its event's.

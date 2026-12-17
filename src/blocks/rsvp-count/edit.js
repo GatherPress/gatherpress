@@ -11,6 +11,7 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
+import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { EVENT_REST_API } from '../../helpers/namespace';
 import { isInFSETemplate } from '../../helpers/editor';
@@ -39,6 +40,7 @@ async function fetchRsvpResponses( postId ) {
  * @param {Function} root0.setAttributes - Function to update block attributes.
  * @param {Object}   root0.context       - Block context data.
  * @since 0.34.0
+ * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
  *
  * @return {JSX.Element} The rendered edit interface.
  */
@@ -68,14 +70,17 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 	// This ensures hasValidEventId works correctly after async data fetch.
 	// Only subscribe if we have a valid postId from event context or an
 	// explicit override.
+	// A row of a list of each date may have its own RSVP settings, in its date's override.
+	const ownMeta = getDateOverride( context, postId )?.meta;
+
 	const { enableRsvp } = useSelect(
 		( select ) => {
 			if ( postId && ( hasExplicitOverride || isDescendentOfQueryLoop || isEventContext ) ) {
-				return getEventMeta( select, postId, attributes );
+				return getEventMeta( select, postId, attributes, ownMeta );
 			}
 			return { enableRsvp: true };
 		},
-		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext ],
+		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext, ownMeta ],
 	);
 
 	// Check if block has a valid event connection. An explicit override
