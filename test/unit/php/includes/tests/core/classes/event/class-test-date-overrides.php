@@ -355,6 +355,16 @@ class Test_Date_Overrides extends Base {
 			$instance->save( PHP_INT_MAX, self::FIRST )->get_error_message(),
 			'Failed to assert a missing post falls back to "event".'
 		);
+
+		// A date a schedule change removed keeps its override, but it isn't opened again.
+		$kept = $this->raw_override( $series, '20990106t190000' );
+
+		$this->assertInstanceOf(
+			WP_Error::class,
+			$instance->save( $series, '20990106T190000' ),
+			'Failed to assert a removed date is refused, though its override is kept.'
+		);
+		$this->assertSame( $kept, $instance->find( $series, '20990106T190000' )->ID, 'Still kept.' );
 	}
 
 	/**
