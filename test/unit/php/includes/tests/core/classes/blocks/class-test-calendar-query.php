@@ -395,6 +395,8 @@ class Test_Calendar_Query extends Base {
 	 *
 	 * @covers ::add_rest_dates
 	 * @covers ::date_row
+	 * @covers \GatherPress\Core\Event\Date_Overrides::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Overrides::date_rest_fields
 	 *
 	 * @return void
 	 */
