@@ -101,6 +101,72 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * Whether a date takes RSVPs, and open RSVPs, follows its own settings, set or not.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_enabled
+	 * @covers ::allows_open_rsvp
+	 * @covers ::date_meta_exists
+	 * @covers ::on_date
+	 *
+	 * @return void
+	 */
+	public function test_reads_the_dates_own_rsvp_switches(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_disabled' );
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		// Seeded on creation; left unset here so the event follows the mode.
+		delete_post_meta( $post_id, 'gatherpress_enable_rsvp' );
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 1 );
+		update_post_meta( $override_id, 'gatherpress_enable_open_rsvp', 0 );
+		Current_Occurrence::get_instance()->clear( $post_id );
+
+		$own   = new Rsvp( $post_id, '20990112T190000' );
+		$other = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertTrue( $own->is_enabled(), "Failed to assert the date's own RSVPs on, in a default-off mode." );
+		$this->assertFalse( $other->is_enabled(), "A date that sets nothing has the mode's default." );
+		$this->assertFalse( $own->allows_open_rsvp(), "The date's own open RSVPs off." );
+		$this->assertTrue( $other->allows_open_rsvp(), 'Open RSVPs default on.' );
+
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
+		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 0 );
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
+
+		$this->assertFalse( $own->is_enabled(), "The date's own RSVPs off, though the event's are on." );
+		$this->assertTrue( $other->is_enabled() );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No date is left set.' );
+	}
+
+	/**
 	 * Asserts that the prior fully-qualified class name `GatherPress\Core\Rsvp` continues
 	 * to resolve to the current class `GatherPress\Core\Rsvp\Rsvp` via the alias map in
 	 * `includes/core/register-class-aliases.php`. Removing the alias entry would silently

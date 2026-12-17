@@ -148,9 +148,9 @@ export const DateOverridePanel = () => {
 				confirmButtonText={ __( 'Reset', 'gatherpress' ) }
 			>
 				{ sprintf(
-					/* translators: %s: Singular post type label, e.g. "event". */
+					/* translators: 1: Singular post type label, e.g. "event". */
 					__(
-						"This date's own title, content, excerpt and featured image are removed, and it shows those of the %s again.",
+						"This date's own title, content, excerpt, featured image, venue, online %1$s link and RSVP settings are removed, and it shows those of the %1$s again.",
 						'gatherpress',
 					),
 					type,

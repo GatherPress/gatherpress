@@ -734,7 +734,7 @@ final class Rsvp {
 	 * to disabled.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default.
+	 * @since TBD    Tells unset meta from its registered default, and reads a date's own.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -754,11 +754,11 @@ final class Rsvp {
 		}
 
 		// Unset meta falls back to the mode default. Its registered default would otherwise read as enabled.
-		if ( ! metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ) ) {
+		if ( ! $this->date_meta_exists( 'gatherpress_enable_rsvp' ) ) {
 			return 'per_event_enabled' === $rsvp_mode;
 		}
 
-		return '0' !== (string) get_post_meta( $post_id, 'gatherpress_enable_rsvp', true );
+		return '0' !== (string) $this->date_meta( 'gatherpress_enable_rsvp' );
 	}
 
 	/**
@@ -769,25 +769,23 @@ final class Rsvp {
 	 * An unset meta is treated as enabled (the default).
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default.
+	 * @since TBD    Tells unset meta from its registered default, and reads a date's own.
 	 *
 	 * @return bool True if Open RSVP is enabled for this event, false otherwise.
 	 */
 	public function allows_open_rsvp(): bool {
-		$post_id = $this->post->ID ?? 0;
-
 		// Sitewide gate: if open RSVP is globally disabled, always return false.
 		if ( ! Settings::get_instance()->get( 'enable_open_rsvp' ) ) {
 			return false;
 		}
 
 		// Not explicitly set defaults to enabled. Its registered default hides that from get_post_meta().
-		if ( ! metadata_exists( 'post', $post_id, 'gatherpress_enable_open_rsvp' ) ) {
+		if ( ! $this->date_meta_exists( 'gatherpress_enable_open_rsvp' ) ) {
 			return true;
 		}
 
 		// Per-event override; stored as integer (1 = enabled, 0 = disabled).
-		return '0' !== (string) get_post_meta( $post_id, 'gatherpress_enable_open_rsvp', true );
+		return '0' !== (string) $this->date_meta( 'gatherpress_enable_open_rsvp' );
 	}
 
 	/**
@@ -1097,16 +1095,42 @@ final class Rsvp {
 	private function date_meta( string $meta_key ): mixed {
 		$post_id = $this->post->ID ?? 0;
 
+		return $this->on_date( static fn(): mixed => get_post_meta( $post_id, $meta_key, true ) );
+	}
+
+	/**
+	 * Whether the event as its date has it sets a meta key, the date's own value or the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $meta_key The meta key.
+	 *
+	 * @return bool Whether the key is set for these RSVPs' date.
+	 */
+	private function date_meta_exists( string $meta_key ): bool {
+		$post_id = $this->post->ID ?? 0;
+
+		return (bool) $this->on_date( static fn(): bool => metadata_exists( 'post', $post_id, $meta_key ) );
+	}
+
+	/**
+	 * Read the event while it shows these RSVPs' date.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $read Reads the event.
+	 *
+	 * @return mixed What the read gives.
+	 */
+	private function on_date( callable $read ): mixed {
+		$post_id = $this->post->ID ?? 0;
+
 		if ( false === $this->occurrence ) {
 			$this->occurrence = null === $this->recurrence_id
 				? null
 				: ( new Event( $post_id ) )->occurrences()->find( $this->recurrence_id );
 		}
 
-		return Current_Occurrence::get_instance()->with(
-			$post_id,
-			$this->occurrence,
-			static fn(): mixed => get_post_meta( $post_id, $meta_key, true )
-		);
+		return Current_Occurrence::get_instance()->with( $post_id, $this->occurrence, $read );
 	}
 }

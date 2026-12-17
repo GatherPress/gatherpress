@@ -149,7 +149,7 @@ describe( 'DateSearch', () => {
 		const { unmount } = await renderSearch();
 
 		expect( screen.getByRole( 'group', { name: 'Edit one date' } ) ).toHaveTextContent(
-			'Give one date its own title, description or image. The other dates follow the event.',
+			'Give one date its own title, description, image, venue or RSVP settings. The other dates follow the event.',
 		);
 
 		unmount();
