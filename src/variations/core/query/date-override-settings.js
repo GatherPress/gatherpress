@@ -2,6 +2,7 @@
  * WordPress dependencies
  */
 import {
+	AlignmentControl,
 	BlockControls,
 	HeadingLevelDropdown,
 	InspectorControls,
@@ -16,8 +17,40 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalUnitControl as UnitControl,
 } from '@wordpress/components';
+import { getBlockType } from '@wordpress/blocks';
 import { useSelect } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
+
+/**
+ * A block's text alignment, where the block keeps it in a `textAlign` attribute.
+ *
+ * WordPress 7.0's Title, Excerpt and Post Terms blocks set it in their own
+ * edit, which a row showing a date's own value replaces. Later versions make
+ * it a block support, whose control stays.
+ *
+ * @since TBD
+ *
+ * @param {Object}   props               Component props.
+ * @param {string}   props.name          The block's name.
+ * @param {Object}   props.attributes    The block's attributes.
+ * @param {Function} props.setAttributes Sets the block's attributes.
+ *
+ * @return {JSX.Element|null} The control, or null where the block support gives it.
+ */
+function AlignmentSettings( { name, attributes, setAttributes } ) {
+	if ( ! getBlockType( name )?.attributes?.textAlign ) {
+		return null;
+	}
+
+	return (
+		<BlockControls group="block">
+			<AlignmentControl
+				value={ attributes.textAlign }
+				onChange={ ( textAlign ) => setAttributes( { textAlign } ) }
+			/>
+		</BlockControls>
+	);
+}
 
 /**
  * A link's settings, as the Title and Featured Image blocks have them.
@@ -84,6 +117,7 @@ export function TitleSettings( { attributes, setAttributes } ) {
 					onChange={ ( level ) => setAttributes( { level } ) }
 				/>
 			</BlockControls>
+			<AlignmentSettings name="core/post-title" attributes={ attributes } setAttributes={ setAttributes } />
 			<InspectorControls>
 				<PanelBody title={ __( 'Settings', 'gatherpress' ) }>
 					<LinkSettings
@@ -112,25 +146,28 @@ export function ExcerptSettings( { attributes, setAttributes } ) {
 	const { excerptLength = 55, showMoreOnNewLine = true } = attributes;
 
 	return (
-		<InspectorControls>
-			<PanelBody title={ __( 'Settings', 'gatherpress' ) }>
-				<ToggleControl
-					__nextHasNoMarginBottom
-					label={ __( 'Show link on new line', 'gatherpress' ) }
-					checked={ showMoreOnNewLine }
-					onChange={ ( value ) => setAttributes( { showMoreOnNewLine: value } ) }
-				/>
-				<RangeControl
-					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					label={ __( 'Max number of words', 'gatherpress' ) }
-					value={ excerptLength }
-					onChange={ ( value ) => setAttributes( { excerptLength: value } ) }
-					min={ 10 }
-					max={ 100 }
-				/>
-			</PanelBody>
-		</InspectorControls>
+		<>
+			<AlignmentSettings name="core/post-excerpt" attributes={ attributes } setAttributes={ setAttributes } />
+			<InspectorControls>
+				<PanelBody title={ __( 'Settings', 'gatherpress' ) }>
+					<ToggleControl
+						__nextHasNoMarginBottom
+						label={ __( 'Show link on new line', 'gatherpress' ) }
+						checked={ showMoreOnNewLine }
+						onChange={ ( value ) => setAttributes( { showMoreOnNewLine: value } ) }
+					/>
+					<RangeControl
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+						label={ __( 'Max number of words', 'gatherpress' ) }
+						value={ excerptLength }
+						onChange={ ( value ) => setAttributes( { excerptLength: value } ) }
+						min={ 10 }
+						max={ 100 }
+					/>
+				</PanelBody>
+			</InspectorControls>
+		</>
 	);
 }
 
@@ -242,16 +279,19 @@ export function FeaturedImageSettings( { attributes, setAttributes, media } ) {
  */
 export function TermsSettings( { attributes, setAttributes } ) {
 	return (
-		<InspectorControls group="advanced">
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				autoComplete="off"
-				label={ __( 'Separator', 'gatherpress' ) }
-				value={ attributes.separator ?? ', ' }
-				onChange={ ( value ) => setAttributes( { separator: value } ) }
-				help={ __( 'Enter character(s) used to separate terms.', 'gatherpress' ) }
-			/>
-		</InspectorControls>
+		<>
+			<AlignmentSettings name="core/post-terms" attributes={ attributes } setAttributes={ setAttributes } />
+			<InspectorControls group="advanced">
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					autoComplete="off"
+					label={ __( 'Separator', 'gatherpress' ) }
+					value={ attributes.separator ?? ', ' }
+					onChange={ ( value ) => setAttributes( { separator: value } ) }
+					help={ __( 'Enter character(s) used to separate terms.', 'gatherpress' ) }
+				/>
+			</InspectorControls>
+		</>
 	);
 }

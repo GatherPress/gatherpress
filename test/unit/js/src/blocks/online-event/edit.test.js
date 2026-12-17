@@ -91,15 +91,16 @@ jest.mock( '@src/helpers/venue', () => ( {
  *
  * @since TBD
  *
- * @param {number}      postId   The row's event.
- * @param {Object|null} override The date's own values.
+ * @param {number}      postId     The row's event.
+ * @param {Object|null} override   The date's own values.
+ * @param {Object}      attributes The block's attributes.
  *
  * @return {boolean} Whether the block shows the event as online.
  */
-const isShownOnline = ( postId, override ) => {
+const isShownOnline = ( postId, override, attributes = {} ) => {
 	const { unmount } = render(
 		<Edit
-			attributes={ {} }
+			attributes={ attributes }
 			context={ {
 				postId,
 				postType: 'gatherpress_event',
@@ -128,5 +129,12 @@ describe( 'Online Event block in a list of each date', () => {
 		expect( isShownOnline( 20, { title: 'Special night' } ) ).toBe( true );
 		expect( isShownOnline( 10, { title: 'Special night' } ) ).toBe( false );
 		expect( isShownOnline( 20, null ) ).toBe( true );
+	} );
+
+	it( "shows the event it is set to, not the row's date's values", () => {
+		const physicalOnly = { terms: { _gatherpress_venue: [ 8 ] } };
+
+		expect( isShownOnline( 10, physicalOnly, { postId: 20 } ) ).toBe( true );
+		expect( isShownOnline( 10, physicalOnly ) ).toBe( false );
 	} );
 } );
