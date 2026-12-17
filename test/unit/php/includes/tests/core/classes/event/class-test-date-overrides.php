@@ -204,6 +204,7 @@ class Test_Date_Overrides extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::register_post_type
+	 * @covers ::labels
 	 * @covers ::register_taxonomies
 	 *
 	 * @return void
@@ -223,6 +224,9 @@ class Test_Date_Overrides extends Base {
 		$this->assertSame( 'do_not_allow', $post_type->cap->create_posts, 'Only created for a date its event has.' );
 		$this->assertTrue( $post_type->hierarchical );
 		$this->assertTrue( $post_type->can_export );
+		$this->assertSame( 'Event Dates', $post_type->label );
+		$this->assertSame( 'Edit Event Date', $post_type->labels->edit_item, 'Named after the Event post type.' );
+		$this->assertSame( 'Event Date updated.', $post_type->labels->item_updated );
 		$this->assertFalse(
 			post_type_supports( Date_Overrides::POST_TYPE, Event::SUPPORT ),
 			'An override never gets dates of its own.'
