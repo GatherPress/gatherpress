@@ -12,6 +12,7 @@ import {
 import { useSelect } from '@wordpress/data';
 import { useEffect, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
+import { speak } from '@wordpress/a11y';
 
 /**
  * Internal dependencies
@@ -53,6 +54,39 @@ export const dateWithRsvps = ( { label, rsvps } ) =>
 		: label;
 
 /**
+ * What saving a change would do, in one sentence for a screen reader to announce.
+ *
+ * @since TBD
+ *
+ * @param {Object} changes         The preview's groups.
+ * @param {Object} changes.removed The removed dates, with their `total`.
+ * @param {Object} changes.moved   The moved dates, with their `total`.
+ * @param {Object} changes.added   The added dates, with their `total`.
+ *
+ * @return {string} Such as "Saving this change removes 2 dates, moves 1 date and adds 1 date.".
+ */
+export const changeSummary = ( { removed, moved, added } ) => {
+	const removes = removed?.total ?? 0;
+	const moves = moved?.total ?? 0;
+	const adds = added?.total ?? 0;
+
+	if ( ! removes && ! moves && ! adds ) {
+		return __( 'Saving this change keeps every upcoming date.', 'gatherpress' );
+	}
+
+	return sprintf(
+		/* translators: 1: Removed dates, such as "2 dates". 2: Moved dates. 3: Added dates. */
+		__( 'Saving this change removes %1$s, moves %2$s and adds %3$s.', 'gatherpress' ),
+		/* translators: %d: A number of dates. */
+		sprintf( _n( '%d date', '%d dates', removes, 'gatherpress' ), removes ),
+		/* translators: %d: A number of dates. */
+		sprintf( _n( '%d date', '%d dates', moves, 'gatherpress' ), moves ),
+		/* translators: %d: A number of dates. */
+		sprintf( _n( '%d date', '%d dates', adds, 'gatherpress' ), adds ),
+	);
+};
+
+/**
  * One kind of date the change affects, as a heading and a list.
  *
  * @since TBD
@@ -75,7 +109,7 @@ const DateGroup = ( { title, group, renderDate, isFlagged } ) => {
 	return (
 		<VStack spacing={ 1 }>
 			<Text weight={ 500 }>{ title }</Text>
-			<ul>
+			<ul aria-label={ title }>
 				{ group.dates.map( ( date ) => (
 					<li key={ date.id ?? date.from.id }>
 						<Text isDestructive={ isFlagged( date ) }>{ renderDate( date ) }</Text>
@@ -124,9 +158,10 @@ const Preview = ( { value } ) => {
 	const [ result, setResult ] = useState( null );
 
 	useEffect( () => {
-		setResult( null );
-
+		// The last result stays until the next one arrives, so the panel doesn't jump
+		// and a warning that stays isn't announced again on every edit.
 		if ( ! value ) {
+			setResult( null );
 			return;
 		}
 
@@ -143,8 +178,23 @@ const Preview = ( { value } ) => {
 					meta: { gatherpress_datetime: datetime, gatherpress_is_all_day: isAllDay },
 				},
 			} )
-				.then( ( changes ) => current && setResult( { changes } ) )
-				.catch( ( error ) => current && setResult( { error: error?.message ?? '' } ) );
+				.then( ( changes ) => {
+					if ( current ) {
+						setResult( { changes } );
+						speak( changeSummary( changes ) );
+					}
+				} )
+				.catch( ( error ) => {
+					if ( current ) {
+						const message = error?.message ?? '';
+
+						setResult( { error: message } );
+
+						if ( message ) {
+							speak( message );
+						}
+					}
+				} );
 		}, PREVIEW_DELAY );
 
 		return () => {

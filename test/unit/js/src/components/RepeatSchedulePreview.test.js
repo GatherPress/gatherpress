@@ -10,14 +10,16 @@ import '@testing-library/jest-dom';
  */
 import { useSelect } from '@wordpress/data';
 import apiFetch from '@wordpress/api-fetch';
+import { speak } from '@wordpress/a11y';
 
 /**
  * Internal dependencies
  */
-import Preview, { PREVIEW_DELAY, dateWithRsvps } from '@src/components/RepeatSchedule/Preview';
+import Preview, { PREVIEW_DELAY, changeSummary, dateWithRsvps } from '@src/components/RepeatSchedule/Preview';
 
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
 jest.mock( '@wordpress/components', () => ( {
 	Notice: ( { children } ) => <div role="note">{ children }</div>,
@@ -131,6 +133,48 @@ describe( 'RepeatSchedule Preview', () => {
 		).not.toHaveAttribute( 'data-destructive' );
 		expect( screen.getByText( 'Add these dates' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'February 2, 2099 7:00 pm' ) ).not.toHaveAttribute( 'data-destructive' );
+		expect( screen.getByRole( 'list', { name: 'Remove these dates' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'list', { name: 'Move these dates, with their RSVPs' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'list', { name: 'Add these dates' } ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenCalledTimes( 1 );
+		expect( speak ).toHaveBeenCalledWith( 'Saving this change removes 12 dates, moves 1 date and adds 1 date.' );
+	} );
+
+	it( 'keeps the last result, and its warning, until the next one arrives', async () => {
+		const changes = {
+			removed: { total: 1, dates: [ { id: '20990112T190000', label: 'January 12, 2099 7:00 pm', rsvps: 3 } ] },
+			moved: none,
+			added: none,
+		};
+		let resolveNext;
+
+		apiFetch
+			.mockResolvedValueOnce( changes )
+			.mockImplementationOnce( () => new Promise( ( resolve ) => {
+				resolveNext = resolve;
+			} ) );
+
+		const { rerender } = render( <Preview value={ value } /> );
+
+		await settle();
+
+		const warning = screen.getByRole( 'note' );
+
+		rerender( <Preview value={ { pattern: { frequency: 'WEEKLY', interval: 3 } } } /> );
+		await settle();
+
+		// Asked again, but still showing the last result, with the same warning.
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( screen.getByRole( 'note' ) ).toBe( warning );
+		expect( screen.getByText( 'January 12, 2099 7:00 pm (3 RSVPs)' ) ).toBeInTheDocument();
+
+		await act( async () => {
+			resolveNext( { removed: none, moved: none, added: none } );
+		} );
+
+		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'Saving this change keeps every upcoming date.' ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenLastCalledWith( 'Saving this change keeps every upcoming date.' );
 	} );
 
 	it( 'says when a change keeps every date, without a warning, and clears once the change is gone', async () => {
@@ -168,12 +212,14 @@ describe( 'RepeatSchedule Preview', () => {
 
 		await settle();
 		expect( screen.getByText( 'The end date has passed.' ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenCalledWith( 'The end date has passed.' );
 
 		apiFetch.mockRejectedValueOnce( undefined );
 		rerender( <Preview value={ { pattern: null } } /> );
 		await settle();
 
 		expect( container ).toBeEmptyDOMElement();
+		expect( speak ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'ignores a response to an earlier edit, and asks again for the latest', async () => {
@@ -218,6 +264,18 @@ describe( 'RepeatSchedule Preview', () => {
 		} );
 
 		expect( container ).toBeEmptyDOMElement();
+	} );
+} );
+
+describe( 'changeSummary', () => {
+	it( 'counts each kind of date, and says when every date stays', () => {
+		expect( changeSummary( { removed: { total: 1 }, moved: { total: 2 }, added: { total: 0 } } ) ).toBe(
+			'Saving this change removes 1 date, moves 2 dates and adds 0 dates.',
+		);
+		expect( changeSummary( { added: { total: 3 } } ) ).toBe(
+			'Saving this change removes 0 dates, moves 0 dates and adds 3 dates.',
+		);
+		expect( changeSummary( {} ) ).toBe( 'Saving this change keeps every upcoming date.' );
 	} );
 } );
 
