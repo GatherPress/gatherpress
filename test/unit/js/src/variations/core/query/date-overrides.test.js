@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 /**
  * WordPress dependencies
@@ -19,6 +19,7 @@ import {
 	getOverride,
 	trimExcerpt,
 	withDateOverrides,
+	wordCountType,
 } from '@src/variations/core/query/date-overrides';
 
 jest.mock( '@wordpress/block-editor', () => ( {
@@ -30,6 +31,21 @@ jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
 
 jest.mock( '@wordpress/hooks', () => ( { addFilter: jest.fn() } ) );
+
+jest.mock( '@src/variations/core/query/date-override-settings', () => {
+	// A stand-in for a block's settings, with a button, without text, that changes one.
+	const settings = ( name ) =>
+		function Settings( { setAttributes } ) {
+			return <button type="button" aria-label={ `${ name } settings` } onClick={ () => setAttributes( { changed: name } ) } />;
+		};
+
+	return {
+		ExcerptSettings: settings( 'excerpt' ),
+		FeaturedImageSettings: settings( 'featured image' ),
+		TermsSettings: settings( 'terms' ),
+		TitleSettings: settings( 'title' ),
+	};
+} );
 
 /**
  * Block edit props for a row whose date has the given override.
@@ -43,6 +59,7 @@ jest.mock( '@wordpress/hooks', () => ( { addFilter: jest.fn() } ) );
 const props = ( name, override, attributes = {} ) => ( {
 	name,
 	attributes,
+	setAttributes: jest.fn(),
 	context: { postId: 1, [ OCCURRENCE_CONTEXT ]: { recurrence_id: '20990112T190000', post_id: 1, override } },
 } );
 
@@ -122,10 +139,40 @@ describe( 'date overrides in the editor list of each date', () => {
 	} );
 
 	it( 'cuts an excerpt to its length', () => {
+		expect( wordCountType() ).toBe( 'words' );
 		expect( trimExcerpt( 'one two three', 2 ) ).toBe( 'one two…' );
 		expect( trimExcerpt( ' one  two ', 5 ) ).toBe( 'one two' );
 		expect( trimExcerpt( 'Tom &amp; Nilo', 5 ) ).toBe( 'Tom & Nilo' );
 		expect( trimExcerpt( '<strong>One</strong> two three', 2 ) ).toBe( 'One two…' );
+	} );
+
+	it( "counts an excerpt's characters where the site's language does", () => {
+		const japanese = '今日は公園でピクニックをします。';
+
+		expect( trimExcerpt( japanese, 5, 'characters_including_spaces' ) ).toBe( '今日は公園…' );
+		expect( trimExcerpt( japanese, 20, 'characters_including_spaces' ) ).toBe( japanese );
+		expect( trimExcerpt( 'ab cd ef', 4, 'characters_excluding_spaces' ) ).toBe( 'ab cd…' );
+		expect( trimExcerpt( 'ab cd', 4, 'characters_excluding_spaces' ) ).toBe( 'ab cd' );
+		expect( trimExcerpt( 'ab cd ef', 4, 'characters_including_spaces' ) ).toBe( 'ab c…' );
+	} );
+
+	it.each( [
+		[ 'core/post-title', { title: 'Huddle with Nilo' }, {}, 'title' ],
+		[ 'core/post-excerpt', { excerpt: 'Nilo hosts.' }, {}, 'excerpt' ],
+		[ 'core/post-featured-image', { featured_media: 42 }, {}, 'featured image' ],
+		[ 'core/post-terms', { terms: { _gatherpress_venue: [ 7 ] } }, { term: '_gatherpress_venue' }, 'terms' ],
+	] )( "keeps %s's settings on a row showing its date's value", ( name, override, attributes, settings ) => {
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( { getMedia: () => undefined, getEntityRecords: () => [] } ) ),
+		);
+
+		const row = props( name, override, attributes );
+		const { container } = render( <Edit { ...row } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: `${ settings } settings` } ) );
+
+		expect( row.setAttributes ).toHaveBeenCalledWith( { changed: settings } );
+		expect( container.textContent ).not.toContain( 'series value' );
 	} );
 
 	it( "shows the event's value when the row's date sets none", () => {
@@ -134,7 +181,7 @@ describe( 'date overrides in the editor list of each date', () => {
 		expect( screen.getByText( 'series value' ) ).toBeTruthy();
 	} );
 
-	it.each( [ 'core/post-content', 'core/post-excerpt', 'core/post-featured-image' ] )(
+	it.each( [ 'core/post-content', 'core/post-excerpt', 'core/post-featured-image', 'core/post-terms' ] )(
 		"shows the event's %s when the date only sets its title",
 		( name ) => {
 			const { container } = render( <Edit { ...props( name, { title: 'Huddle' } ) } /> );
@@ -227,6 +274,11 @@ describe( 'date overrides in the editor list of each date', () => {
 
 		expect( container.querySelector( 'figure img' ).getAttribute( 'alt' ) ).toBe( '' );
 		expect( container.querySelector( 'figure img' ).style.height ).toBe( '' );
+
+		rerender( <Edit { ...props( 'core/post-featured-image', { featured_media: 43 }, { height: '200px' } ) } /> );
+
+		expect( container.querySelector( 'figure' ).style.height ).toBe( '200px' );
+		expect( container.querySelector( 'figure img' ).style.height ).toBe( '100%' );
 
 		useSelect.mockImplementation( ( callback ) =>
 			callback( () => ( {

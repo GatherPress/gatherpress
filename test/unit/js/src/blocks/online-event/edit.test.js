@@ -1,65 +1,134 @@
 /**
  * External dependencies
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { render, screen } from '@testing-library/react';
-import '@testing-library/jest-dom';
 
 /**
  * Internal dependencies
  */
 import Edit from '@src/blocks/online-event/edit';
-import { ONLINE_TERM_ID, setEditor } from '../../../fakes/date-editor-data';
-
-jest.mock( '@wordpress/data', () => require( '../../../fakes/date-editor-data' ) );
-jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
-jest.mock( '@wordpress/block-editor', () => ( {
-	BlockContextProvider: ( { children } ) => children,
-	InnerBlocks: () => null,
-	InspectorControls: ( { children } ) => children,
-	useBlockProps: ( props ) => props,
-} ) );
-jest.mock( '@wordpress/components', () => ( {
-	PanelBody: ( { children } ) => children,
-	TextControl: () => null,
-	ToggleControl: ( { label, checked } ) => (
-		<input type="checkbox" aria-label={ label } checked={ checked } readOnly />
-	),
-	__experimentalVStack: ( { children } ) => children,
-} ) );
 
 /**
- * The block's online toggle.
+ * The online-event term's ID.
+ *
+ * @since TBD
+ * @type {number}
+ */
+const ONLINE_TERM_ID = 99;
+
+/**
+ * Each event's saved venue terms: event 10 meets in person, event 20 online.
+ *
+ * @since TBD
+ * @type {Object<number, Object[]>}
+ */
+const EVENT_TERMS = {
+	10: [ { id: 7 } ],
+	20: [ { id: ONLINE_TERM_ID } ],
+};
+
+/**
+ * A fake of the data stores the block reads.
  *
  * @since TBD
  *
- * @return {HTMLElement} The toggle.
+ * @param {string} store The store's name.
+ *
+ * @return {Object} The store's selectors.
  */
-const toggle = () => screen.getByRole( 'checkbox', { name: 'This is an online Event' } );
+const fakeSelect = ( store ) =>
+	'core/editor' === store
+		? {
+			getCurrentPostId: () => 1,
+			getCurrentPostType: () => 'page',
+			getEditedPostAttribute: () => undefined,
+			getEditorSettings: () => ( {
+				gatherpress: { config: { onlineEventTermIds: { gatherpress_venue: ONLINE_TERM_ID } } },
+			} ),
+		}
+		: { getEntityRecords: ( kind, name, query ) => EVENT_TERMS[ query.post ] ?? [] };
 
-describe( 'Online Event edit in a date editor', () => {
-	beforeEach( () => {
-		// The date (55) is in person; its event (10) is saved as online.
-		setEditor( { venueTerms: [ 7 ], savedTerms: { 10: [ ONLINE_TERM_ID ] } } );
+jest.mock( '@wordpress/data', () => ( {
+	useSelect: ( callback ) => callback( fakeSelect ),
+	useDispatch: () => ( { editPost: jest.fn(), unlockPostSaving: jest.fn() } ),
+} ) );
+
+jest.mock( '@wordpress/block-editor', () => ( {
+	BlockContextProvider: ( { children } ) => children,
+	InnerBlocks: () => null,
+	InspectorControls: () => null,
+	useBlockProps: ( props ) => ( { ...props, 'data-testid': 'online-event' } ),
+} ) );
+
+jest.mock( '@wordpress/components', () => ( {
+	PanelBody: () => null,
+	TextControl: () => null,
+	ToggleControl: () => null,
+	__experimentalVStack: () => null,
+} ) );
+
+jest.mock( '@src/helpers/editor', () => ( {
+	hasValidBlockContext: ( { hasData } ) => hasData,
+	isInFSETemplate: () => false,
+	usePostTypeLabel: ( key, postType, fallback ) => fallback,
+} ) );
+
+jest.mock( '@src/helpers/event', () => ( {
+	DISABLED_FIELD_OPACITY: 0.5,
+	getEventPostType: () => 'page',
+	isEditedEvent: () => false,
+	isPostTypeSupporting: ( support, postType ) => 'gatherpress_event' === postType,
+	usePostTypeSupports: () => true,
+} ) );
+
+jest.mock( '@src/helpers/venue', () => ( {
+	getVenuePostType: () => 'gatherpress_venue',
+	getVenueTaxonomy: () => '_gatherpress_venue',
+	useVenueTaxonomyIds: () => [],
+} ) );
+
+/**
+ * The block in a list row of an event's date, and whether it shows as online.
+ *
+ * @since TBD
+ *
+ * @param {number}      postId   The row's event.
+ * @param {Object|null} override The date's own values.
+ *
+ * @return {boolean} Whether the block shows the event as online.
+ */
+const isShownOnline = ( postId, override ) => {
+	const { unmount } = render(
+		<Edit
+			attributes={ {} }
+			context={ {
+				postId,
+				postType: 'gatherpress_event',
+				queryId: 1,
+				'gatherpress/occurrence': { post_id: postId, override },
+			} }
+		/>,
+	);
+	const online = '1' === screen.getByTestId( 'online-event' ).style.opacity;
+
+	unmount();
+
+	return online;
+};
+
+describe( 'Online Event block in a list of each date', () => {
+	it( "follows a date's own online term, not its event's", () => {
+		expect( isShownOnline( 10, { terms: { _gatherpress_venue: [ 8, ONLINE_TERM_ID ] } } ) ).toBe( true );
 	} );
 
-	it( 'reads an event chosen by postId as saved, not as the date being edited', () => {
-		render( <Edit attributes={ { postId: 10 } } context={ { postType: 'gatherpress_event' } } /> );
-
-		expect( toggle() ).toBeChecked();
+	it( "isn't online when the date only has a physical venue, though its event is online", () => {
+		expect( isShownOnline( 20, { terms: { _gatherpress_venue: [ 8 ] } } ) ).toBe( false );
 	} );
 
-	it( "reads the date's own live terms for the event it inherits", () => {
-		setEditor( { venueTerms: [ ONLINE_TERM_ID ], savedTerms: { 10: [ 7 ] } } );
-		render( <Edit attributes={ {} } context={ { postId: 10, postType: 'gatherpress_event' } } /> );
-
-		expect( toggle() ).toBeChecked();
-	} );
-
-	it( 'reads live terms when the chosen post is the one being edited', () => {
-		setEditor( { postType: 'gatherpress_event', postId: 10, series: null, venueTerms: [ ONLINE_TERM_ID ] } );
-		render( <Edit attributes={ { postId: 10 } } context={ { postType: 'gatherpress_event' } } /> );
-
-		expect( toggle() ).toBeChecked();
+	it( "follows the event's terms for a date without venue terms of its own", () => {
+		expect( isShownOnline( 20, { title: 'Special night' } ) ).toBe( true );
+		expect( isShownOnline( 10, { title: 'Special night' } ) ).toBe( false );
+		expect( isShownOnline( 20, null ) ).toBe( true );
 	} );
 } );

@@ -27,6 +27,7 @@ import { useMemo, useState } from '@wordpress/element';
 import { getCurrentContextualPostId, hasValidBlockContext, isInFSETemplate, usePostTypeLabel } from '../../helpers/editor';
 import { usePostTypeSupports, findEventPostById, DISABLED_FIELD_OPACITY } from '../../helpers/event';
 import { useVenuePostFromTermId, GetVenuePostFromEventId, findVenuePostById, getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../helpers/venue';
+import { getDateOverride } from '../../helpers/date-override';
 import VenueNavigator from '../../components/VenueNavigator';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { TEMPLATE_WITH_TITLE, TEMPLATE_WITHOUT_TITLE } from './templates/venue-details';
@@ -234,7 +235,7 @@ const Edit = ( props ) => {
 	const venuePostFromEvent = GetVenuePostFromEventId(
 		isDescendentOfQueryLoop ? context?.postId : null,
 		context?.postType,
-		context?.[ 'gatherpress/occurrence' ]?.override?.terms,
+		getDateOverride( context )?.terms,
 	);
 
 	// Use Query Loop result if available, otherwise use direct editing result.

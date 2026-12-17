@@ -25,6 +25,7 @@ const ONLINE_TERM_ID = 99;
  */
 const EVENT_TERMS = {
 	10: [ { id: 7 } ],
+	20: [ { id: 6 } ],
 };
 
 /**
@@ -124,16 +125,17 @@ jest.mock( '@src/components/PatternPicker', () => ( {
  * @since TBD
  *
  * @param {Object|undefined} occurrence The row's `gatherpress/occurrence` context.
+ * @param {number}           postId     The event the block shows.
  *
  * @return {JSX.Element} The block.
  */
-const row = ( occurrence ) => (
+const row = ( occurrence, postId = 10 ) => (
 	<Edit
 		attributes={ { patternPicked: true } }
 		setAttributes={ jest.fn() }
 		clientId="venue-1"
 		context={ {
-			postId: 10,
+			postId,
 			postType: 'gatherpress_event',
 			queryId: 1,
 			'gatherpress/occurrence': occurrence,
@@ -181,6 +183,13 @@ describe( 'Venue block in a list of each date', () => {
 		render( row( { post_id: 10, override: { title: 'Special night' } } ) );
 
 		expect( venueContext().postId ).toBe( 70 );
+	} );
+
+	it( "shows its own event's venue inside another event's row", () => {
+		// As inside an Online Event block showing event 20 in event 10's row.
+		render( row( { post_id: 10, override: { terms: { _gatherpress_venue: [ 8 ] } } }, 20 ) );
+
+		expect( venueContext().postId ).toBe( 60 );
 	} );
 
 	it( "shows the event's venue in a row without a date", () => {

@@ -94,6 +94,14 @@ final class Date_Overrides {
 	const DELETE_BATCH = 100;
 
 	/**
+	 * The most words the Excerpt block shows, so a list row's excerpt made from content has enough for it.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const EXCERPT_LENGTH = 100;
+
+	/**
 	 * Meta always read from the series: its dates and schedule, which the date itself supplies.
 	 *
 	 * @since TBD
@@ -953,6 +961,35 @@ final class Date_Overrides {
 			return array();
 		}
 
+		$current  = Current_Occurrence::get_instance();
+		$date     = Current_Occurrence::from_post( $post ) ?? $current->get( $post->ID ) ?? array();
+		$previous = $current->replace( $post->ID, $date );
+		$global   = $GLOBALS['post'] ?? null;
+
+		// As the row's date shows on its page, so its venue, blocks and meta are the date's.
+		$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			return $this->date_rest_fields( $post, $override, $request );
+		} finally {
+			$current->replace( $post->ID, $previous );
+			$GLOBALS['post'] = $global; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+	}
+
+	/**
+	 * What a date sets for itself, read while its list row's date is the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post              $post     The event, carrying the date of its list row.
+	 * @param WP_Post              $override The date's override.
+	 * @param WP_REST_Request|null $request  The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
+	 *
+	 * @return array<string, mixed> The date's own values, as `rest_fields()` gives them.
+	 */
+	protected function date_rest_fields( WP_Post $post, WP_Post $override, ?WP_REST_Request $request ): array {
 		$hidden = Event::is_hidden_by_password( $post, $request );
 		$fields = array_filter(
 			array(
@@ -1087,8 +1124,17 @@ final class Date_Overrides {
 			return $override->post_excerpt;
 		}
 
-		// Made from the date's content, which `content()` gives for the row's post.
-		return wp_trim_excerpt( '', $post );
+		// The longest the Excerpt block makes one, so the editor cuts it to the block's own length.
+		$length = static fn(): int => self::EXCERPT_LENGTH;
+
+		add_filter( 'excerpt_length', $length, PHP_INT_MAX );
+
+		try {
+			// Made from the date's content, which `content()` gives for the row's post.
+			return wp_trim_excerpt( '', $post );
+		} finally {
+			remove_filter( 'excerpt_length', $length, PHP_INT_MAX );
+		}
 	}
 
 	/**
@@ -1118,27 +1164,42 @@ final class Date_Overrides {
 			return array();
 		}
 
-		$current  = Current_Occurrence::get_instance();
-		$date     = Current_Occurrence::from_post( $post ) ?? $current->get( $post->ID ) ?? array();
-		$previous = $current->replace( $post->ID, $date );
+		// Read through the event, which shows the date, so each value is prepared as the event's is.
+		$shown = (array) ( new WP_REST_Post_Meta_Fields( $post->post_type ) )
+			->get_value( $post->ID, $request ?? new WP_REST_Request() );
 
-		// Read through the event while it shows the date, so each value is prepared as the event's is.
-		try {
-			$shown = (array) ( new WP_REST_Post_Meta_Fields( $post->post_type ) )
-				->get_value( $post->ID, $request ?? new WP_REST_Request() );
-
-			// The date's link on the terms `Rest_Api::prepare_event_data()` sets for the event's.
-			if (
-				isset( $own['gatherpress_online_event_link'] )
-				&& ! current_user_can( Event::edit_capability(), $post->ID )
-			) {
-				$shown['gatherpress_online_event_link'] = ( new Event( $post->ID ) )->maybe_get_online_event_link();
-			}
-		} finally {
-			$current->replace( $post->ID, $previous );
+		// The date's link on the terms `Rest_Api::prepare_event_data()` sets for the event's.
+		if (
+			isset( $own['gatherpress_online_event_link'] )
+			&& ! current_user_can( Event::edit_capability(), $post->ID )
+		) {
+			$shown['gatherpress_online_event_link'] = ( new Event( $post->ID ) )->maybe_get_online_event_link();
 		}
 
-		return array_intersect_key( $shown, $own );
+		return array_intersect_key( $shown, array_flip( self::rest_names( $post->post_type, array_keys( $own ) ) ) );
+	}
+
+	/**
+	 * The names meta keys have in the REST API, which registering one can change with `show_in_rest.name`.
+	 *
+	 * @since TBD
+	 *
+	 * @param string   $post_type The post type.
+	 * @param string[] $keys      The meta keys.
+	 *
+	 * @return string[] Each key's name in the REST API.
+	 */
+	protected static function rest_names( string $post_type, array $keys ): array {
+		$registered = array_merge( get_registered_meta_keys( 'post' ), get_registered_meta_keys( 'post', $post_type ) );
+
+		return array_map(
+			static function ( string $key ) use ( $registered ): string {
+				$name = $registered[ $key ]['show_in_rest']['name'] ?? '';
+
+				return is_string( $name ) && '' !== $name ? $name : $key;
+			},
+			$keys
+		);
 	}
 
 	/**
