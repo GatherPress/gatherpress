@@ -1563,7 +1563,7 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertArrayNotHasKey( 'content', $hidden, "Failed to assert the event's password hides the content." );
 		$this->assertArrayNotHasKey( 'excerpt', $hidden, "Failed to assert the event's password hides the excerpt." );
-		$this->assertSame( $image_id, $hidden['featured_media'] ?? null, "Its image still shows, as the event's does." );
+		$this->assertSame( $image_id, $hidden['featured_media'] ?? null, 'Its image still shows.' );
 		$this->assertSame( 'Huddle with Nilo', $hidden['title'], 'Its title still shows, as the event\'s does.' );
 	}
 
