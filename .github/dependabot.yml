@@ -1,7 +1,8 @@
 # Dependabot opens security update PRs for npm, Composer and GitHub Actions on
 # its own. The npm and Composer entries only label them: a limit of 0 keeps
 # version update PRs off. GitHub Actions also get one grouped PR a month that
-# moves every pinned commit to its latest release.
+# moves every pinned commit to its latest release, labeled for backport to
+# main (see .github/workflows/backport-to-main.yml).
 version: 2
 updates:
   - package-ecosystem: npm
@@ -33,3 +34,4 @@ updates:
     labels:
       - Dependencies
       - Skip Changelog
+      - Backport to main
