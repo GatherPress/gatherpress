@@ -19,12 +19,14 @@ use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rule;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionProperty;
 use WP_Admin_Bar;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -205,6 +207,8 @@ class Test_Date_Editor extends Base {
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_term_changes' ) ),
 			array( 'action', "rest_delete_{$type}", 10, array( $instance, 'fill_after_reset' ) ),
 			array( 'action', Date_Editor::FILL_ACTION, 10, array( $instance, 'fill_freed_spots' ) ),
+			array( 'filter', 'add_post_metadata', 10, array( $instance, 'lock_capacity_write' ) ),
+			array( 'filter', 'update_post_metadata', 10, array( $instance, 'lock_capacity_write' ) ),
 			array( 'action', 'init', 10, array( $instance, 'register_meta' ) ),
 			array( 'action', 'enqueue_block_editor_assets', 10, array( $instance, 'hide_add_new' ) ),
 		);
@@ -1415,6 +1419,53 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( 1, $before['waiting_list']['count'] );
 		$this->assertSame( 2, $after['attending']['count'], 'The waiting attendee moved up.' );
 		$this->assertSame( 0, $after['waiting_list']['count'] );
+	}
+
+	/**
+	 * A date's capacity is written while its event's RSVP lock is held, and other meta and posts as before.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::lock_capacity_write
+	 *
+	 * @return void
+	 */
+	public function test_lock_capacity_write(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$held        = new ReflectionProperty( Lock::class, 'held' );
+		$locked      = array();
+		$record      = static function ( string $query ) use ( $held, &$locked ): string {
+			$is_capacity_write = preg_match( '/^(INSERT INTO|UPDATE) `?\w*postmeta/', $query )
+				&& str_contains( $query, 'gatherpress_capacity' );
+
+			if ( $is_capacity_write ) {
+				$locked[] = (bool) $held->getValue();
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $record );
+		add_post_meta( $override_id, 'gatherpress_capacity', 5 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 3 );
+		update_post_meta( $series, 'gatherpress_capacity', 9 );
+		remove_filter( 'query', $record );
+
+		$this->assertSame(
+			array( true, true, false ),
+			$locked,
+			"Failed to assert only the date's writes hold the lock."
+		);
+		$this->assertSame( '3', get_post_meta( $override_id, 'gatherpress_capacity', true ) );
+		$this->assertSame( '9', get_post_meta( $series, 'gatherpress_capacity', true ) );
+		$this->assertTrue(
+			Date_Editor::get_instance()->lock_capacity_write( true, $override_id, 'gatherpress_capacity', 1 ),
+			'Another filter already decided.'
+		);
+		$this->assertNull(
+			Date_Editor::get_instance()->lock_capacity_write( null, $override_id, 'gatherpress_guest_limit', 1 )
+		);
 	}
 
 	/**

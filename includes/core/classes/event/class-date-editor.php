@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
@@ -120,6 +121,14 @@ final class Date_Editor {
 	protected array $shown = array();
 
 	/**
+	 * Whether a date's capacity is being written under the RSVP lock, so the write isn't wrapped again.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	protected bool $writing_capacity = false;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -154,6 +163,8 @@ final class Date_Editor {
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_term_changes' ) );
 		add_action( "rest_delete_{$post_type}", array( $this, 'fill_after_reset' ) );
 		add_action( self::FILL_ACTION, array( $this, 'fill_freed_spots' ), 10, 2 );
+		add_filter( 'add_post_metadata', array( $this, 'lock_capacity_write' ), 10, 4 );
+		add_filter( 'update_post_metadata', array( $this, 'lock_capacity_write' ), 10, 4 );
 		add_action( 'init', array( $this, 'register_meta' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'hide_add_new' ) );
 	}
@@ -741,6 +752,48 @@ final class Date_Editor {
 
 		// A larger capacity for the date frees spots its waiting list can fill.
 		$this->fill_freed_spots( $series->ID, strtoupper( $post->post_name ) );
+	}
+
+	/**
+	 * Write a date's capacity while holding its event's RSVP lock.
+	 *
+	 * Hooked to `add_post_metadata` and `update_post_metadata`. Filling the
+	 * waiting list reads the capacity under the same lock, so a capacity
+	 * saved meanwhile can't change the free spots while they are filled.
+	 * When another request holds the lock past its timeout, the value is
+	 * written anyway, as it was before.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $check     Null to let the write go ahead, or its result.
+	 * @param int    $object_id The post ID.
+	 * @param string $meta_key  The meta key.
+	 * @param mixed  $value     The value.
+	 *
+	 * @return mixed The write's result for a date's capacity, or `$check`.
+	 */
+	public function lock_capacity_write( mixed $check, int $object_id, string $meta_key, mixed $value ): mixed {
+		if ( null !== $check || 'gatherpress_capacity' !== $meta_key || $this->writing_capacity ) {
+			return $check;
+		}
+
+		$series = self::series_of( get_post( $object_id ) );
+
+		if ( ! $series ) {
+			return $check;
+		}
+
+		$write = function () use ( $object_id, $meta_key, $value ): bool {
+			$this->writing_capacity = true;
+
+			try {
+				return (bool) update_post_meta( $object_id, $meta_key, $value );
+			} finally {
+				$this->writing_capacity = false;
+			}
+		};
+
+		return ( new Lock( $series->ID ) )->run( $write, $write );
 	}
 
 	/**
