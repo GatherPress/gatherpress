@@ -7,7 +7,6 @@ import clsx from 'clsx';
  * WordPress dependencies
  */
 import { useBlockProps } from '@wordpress/block-editor';
-import { createHigherOrderComponent } from '@wordpress/compose';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 // eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -15,6 +14,11 @@ import { safeHTML, __unstableStripHTML as stripHTML } from '@wordpress/dom';
 import { Fragment } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { decodeEntities } from '@wordpress/html-entities';
+
+/**
+ * Internal dependencies
+ */
+import { getDateOverride } from '../../../helpers/date-override';
 
 /**
  * Context that carries a list row's date, with what the date sets for itself in `override`.
@@ -32,13 +36,17 @@ export const OCCURRENCE_CONTEXT = 'gatherpress/occurrence';
  */
 export const OVERRIDDEN_BLOCKS = [
 	'core/post-title',
+	'core/post-content',
 	'core/post-excerpt',
 	'core/post-featured-image',
 	'core/post-terms',
 ];
 
 /**
- * Give the core blocks a list row's date, so they can show what the date sets for itself.
+ * Give the core blocks a list row's date, and an edit that shows what the date sets for itself.
+ *
+ * Wraps the block's edit rather than its place in `editor.BlockEdit`, so the
+ * block-support controls still show for a block showing a date's own value.
  *
  * @since TBD
  *
@@ -52,7 +60,11 @@ export function addOccurrenceContext( settings, name ) {
 		return settings;
 	}
 
-	return { ...settings, usesContext: [ ...( settings.usesContext ?? [] ), OCCURRENCE_CONTEXT ] };
+	return {
+		...settings,
+		usesContext: [ ...( settings.usesContext ?? [] ), OCCURRENCE_CONTEXT ],
+		...( settings.edit ? { edit: withDateOverrides( settings.edit ) } : {} ),
+	};
 }
 
 /**
@@ -67,13 +79,14 @@ export function addOccurrenceContext( settings, name ) {
  * @return {string|number|number[]|null} The date's own value, or null to show the event's.
  */
 export function getOverride( name, attributes, context ) {
-	const occurrence = context?.[ OCCURRENCE_CONTEXT ];
 	// Only a block showing the row's event, not one inside a Venue block showing the venue.
-	const override = occurrence?.post_id === context?.postId ? occurrence?.override : null;
+	const override = getDateOverride( context );
 
 	switch ( override && name ) {
 		case 'core/post-title':
 			return override.title || null;
+		case 'core/post-content':
+			return override.content || null;
 		case 'core/post-excerpt':
 			return override.excerpt || null;
 		case 'core/post-featured-image':
@@ -137,6 +150,22 @@ function OverriddenTitle( { attributes, value } ) {
 	) : (
 		<TagName { ...blockProps } dangerouslySetInnerHTML={ title } />
 	);
+}
+
+/**
+ * A date's own content, rendered as the site shows it, with its markup made safe.
+ *
+ * @since TBD
+ *
+ * @param {Object} props       Component props.
+ * @param {string} props.value The rendered content.
+ *
+ * @return {JSX.Element} The content.
+ */
+function OverriddenContent( { value } ) {
+	const blockProps = useBlockProps();
+
+	return <div { ...blockProps } dangerouslySetInnerHTML={ { __html: safeHTML( value ) } } />;
 }
 
 /**
@@ -263,35 +292,38 @@ function OverriddenTerms( { attributes, value } ) {
  */
 const OVERRIDES = {
 	'core/post-title': OverriddenTitle,
+	'core/post-content': OverriddenContent,
 	'core/post-excerpt': OverriddenExcerpt,
 	'core/post-featured-image': OverriddenFeaturedImage,
 	'core/post-terms': OverriddenTerms,
 };
 
 /**
- * Show a date's own title, excerpt, featured image or terms in the rows of a list of each date.
+ * Wrap a block's edit, so it shows a date's own title, content, excerpt, featured image or terms in a list of each date.
  *
  * The blocks read the event, which every row of a repeating event shares, so
- * a date's own values come with its row instead. The row being edited has
- * none, so it shows and edits the event.
+ * a date's own values come with its row instead. They aren't edited there: a
+ * date is edited on its own page, so a row never shows the event's value
+ * where its date has its own.
  *
  * @since TBD
+ *
+ * @param {Function} BlockEdit The block's edit.
+ *
+ * @return {Function} The edit, showing the row's date where the date has its own value.
  */
-export const withDateOverrides = createHigherOrderComponent(
-	( BlockEdit ) =>
-		function DateOverrideEdit( props ) {
-			const value = getOverride( props.name, props.attributes, props.context );
+export function withDateOverrides( BlockEdit ) {
+	return function DateOverrideEdit( props ) {
+		const value = getOverride( props.name, props.attributes, props.context );
 
-			if ( null === value ) {
-				return <BlockEdit { ...props } />;
-			}
+		if ( null === value ) {
+			return <BlockEdit { ...props } />;
+		}
 
-			const Override = OVERRIDES[ props.name ];
+		const Override = OVERRIDES[ props.name ];
 
-			return <Override attributes={ props.attributes } value={ value } />;
-		},
-	'withDateOverrides',
-);
+		return <Override attributes={ props.attributes } value={ value } />;
+	};
+}
 
 addFilter( 'blocks.registerBlockType', 'gatherpress/date-overrides-context', addOccurrenceContext );
-addFilter( 'editor.BlockEdit', 'gatherpress/date-overrides', withDateOverrides );

@@ -176,25 +176,23 @@ export function buildRows( posts ) {
 }
 
 /**
- * The context of the row being edited, which shows the event rather than its date's own values.
+ * The row whose blocks are edited: the one picked, or else the first whose date sets nothing of its own.
  *
- * Its blocks edit the event, so they show what they edit: a date's own title,
- * say, only shows in the rows that aren't being edited.
+ * A row showing a date's own values shows them in place of the blocks that
+ * edit the event, so the first row that shows the event as it is comes first.
  *
  * @since TBD
  *
- * @param {Object} context A row's context, from `buildRows()`.
+ * @param {Array<Object>}    rows   The rows, from `buildRows()`.
+ * @param {string|undefined} picked The key of the row picked.
  *
- * @return {Object} The context, with no `override` in the date.
+ * @return {string|undefined} The row's key, or undefined without rows.
  */
-export function editableContext( context ) {
-	const occurrence = context[ 'gatherpress/occurrence' ];
+export function editableRowKey( rows, picked ) {
+	const row =
+		rows.find( ( { key } ) => key === picked ) ??
+		rows.find( ( { context } ) => ! context[ 'gatherpress/occurrence' ]?.override ) ??
+		rows[ 0 ];
 
-	if ( ! occurrence?.override ) {
-		return context;
-	}
-
-	const { override, ...date } = occurrence;
-
-	return { ...context, 'gatherpress/occurrence': date };
+	return row?.key;
 }

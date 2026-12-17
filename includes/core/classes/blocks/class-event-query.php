@@ -160,8 +160,9 @@ final class Event_Query {
 	/**
 	 * Adds the date a row of a list of each date stands for, so the editor's Event Query can show it.
 	 *
-	 * When the date has its own title, excerpt, featured image or terms, they
-	 * come in `override`, which the editor's blocks show in place of the event's.
+	 * When the date has its own title, content, excerpt, featured image, terms
+	 * or meta, they come in `override`, which the editor's blocks show in place
+	 * of the event's.
 	 *
 	 * @since TBD
 	 *
