@@ -448,14 +448,12 @@ class Test_Calendar_Query extends Base {
 		$request->set_param( 'end_date', '2026-12-14' );
 		$request->set_param( '_fields', 'id,gatherpress_dates' );
 
-		$terms = function () use ( $post_id, $request ): array {
-			$response = Calendar_Query::get_instance()->add_rest_dates(
-				new WP_REST_Response( array( 'id' => $post_id ) ),
-				get_post( $post_id ),
-				$request
-			);
+		// Through the calendar's REST route, as the calendar block asks for it.
+		$terms = static function () use ( $post_id, $request ): array {
+			$response = rest_do_request( $request );
+			$event    = array_column( $response->get_data(), null, 'id' )[ $post_id ] ?? array();
 
-			return $response->get_data()['gatherpress_dates'][0]['override']['terms'] ?? array();
+			return $event['gatherpress_dates'][0]['override']['terms'] ?? array();
 		};
 
 		$locked = $terms();
@@ -472,6 +470,7 @@ class Test_Calendar_Query extends Base {
 		$this->assertArrayNotHasKey( Venue::TAXONOMY, $locked, "Failed to assert the date's locked venue is hidden." );
 		$this->assertSame( array( $topic['term_id'] ), $locked[ Topic::TAXONOMY ] ?? array(), 'Its other terms stay.' );
 		$this->assertCount( 1, $open[ Venue::TAXONOMY ] ?? array(), 'Failed to assert an open venue is given.' );
+		$this->assertSame( array( $topic['term_id'] ), $open[ Topic::TAXONOMY ] ?? array() );
 	}
 
 	/**
