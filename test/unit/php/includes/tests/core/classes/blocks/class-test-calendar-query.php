@@ -479,7 +479,7 @@ class Test_Calendar_Query extends Base {
 		foreach ( array_reverse( array( $direct(), $route() ) ) as $i => $open ) {
 			$hidden = $locked[ $i ];
 
-			$this->assertArrayNotHasKey( Venue::TAXONOMY, $hidden, "Failed to assert the date's locked venue is hidden." );
+			$this->assertArrayNotHasKey( Venue::TAXONOMY, $hidden, "Failed to assert the date's venue is hidden." );
 			$this->assertSame( array( $topic['term_id'] ), $hidden[ Topic::TAXONOMY ] ?? array(), 'Other terms stay.' );
 			$this->assertCount( 1, $open[ Venue::TAXONOMY ] ?? array(), 'Failed to assert an open venue is given.' );
 			$this->assertSame( array( $topic['term_id'] ), $open[ Topic::TAXONOMY ] ?? array() );
