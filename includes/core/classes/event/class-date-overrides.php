@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Utility;
 use WP_Block;
 use WP_Error;
 use WP_Post;
@@ -256,12 +257,20 @@ final class Date_Overrides {
 			return $existing->ID;
 		}
 
-		if ( ! post_type_supports( (string) get_post_type( $series_id ), Event::SUPPORT )
+		$post_type = (string) get_post_type( $series_id );
+
+		if ( ! post_type_supports( $post_type, Event::SUPPORT )
 			|| null === ( new Event( $series_id ) )->occurrences()->find( $recurrence_id )
 		) {
+			$singular = Utility::post_type_label( 'singular_name', $post_type );
+
 			return new WP_Error(
 				'gatherpress_date_not_found',
-				__( 'The event has no such date.', 'gatherpress' ),
+				sprintf(
+					/* translators: %s: Singular post type label, e.g. "event". */
+					__( 'The %s has no such date.', 'gatherpress' ),
+					strtolower( '' !== $singular ? $singular : __( 'Event', 'gatherpress' ) )
+				),
 				array( 'status' => 404 )
 			);
 		}

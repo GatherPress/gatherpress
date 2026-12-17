@@ -293,7 +293,21 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertInstanceOf( WP_Error::class, $missing );
 		$this->assertSame( 'gatherpress_date_not_found', $missing->get_error_code() );
-		$this->assertInstanceOf( WP_Error::class, $instance->save( $page, self::FIRST ), 'Not an event.' );
+		$this->assertSame( 'The event has no such date.', $missing->get_error_message() );
+
+		$not_an_event = $instance->save( $page, self::FIRST );
+
+		$this->assertInstanceOf( WP_Error::class, $not_an_event, 'Not an event.' );
+		$this->assertSame(
+			'The page has no such date.',
+			$not_an_event->get_error_message(),
+			'Failed to assert the message names the post\'s own type.'
+		);
+		$this->assertSame(
+			'The event has no such date.',
+			$instance->save( PHP_INT_MAX, self::FIRST )->get_error_message(),
+			'Failed to assert a missing post falls back to "event".'
+		);
 	}
 
 	/**
