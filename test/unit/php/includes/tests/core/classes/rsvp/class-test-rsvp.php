@@ -1901,6 +1901,35 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An approval counts from the capacity saved once it holds the lock, not as read before waiting for it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::enforce_capacity
+	 * @covers ::enforce_capacity_locked
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_approval_reads_the_capacity_once_locked(): void {
+		$post_id  = $this->create_event_with_attendee( 2 );
+		$approved = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+		$rsvp     = new Rsvp( $post_id );
+
+		// The organizer lowers the capacity to one seat while this approval waits for the lock.
+		$this->set_stored_capacity( $post_id, 1 );
+
+		$this->assertTrue( $rsvp->enforce_capacity( $approved ), 'Failed to assert the lowered capacity is read.' );
+
+		$over = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+		$rsvp = new Rsvp( $post_id );
+
+		$this->set_stored_capacity( $post_id, 0 );
+
+		$this->assertFalse( $rsvp->enforce_capacity( $over ), 'Failed to assert an unlimited capacity moves no one.' );
+	}
+
+	/**
 	 * Coverage for enforce_capacity counting guests.
 	 *
 	 * @since 0.37.0

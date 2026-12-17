@@ -92,6 +92,7 @@ final class Date_Settings {
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'forget_resets' ) );
 		add_filter( 'add_post_metadata', array( $this, 'lock_meta_add' ), 10, 5 );
 		add_filter( 'update_post_metadata', array( $this, 'lock_meta_update' ), 10, 5 );
+		add_filter( 'delete_post_metadata', array( $this, 'lock_meta_delete' ), 10, 5 );
 		add_filter( 'pre_delete_post', array( $this, 'lock_reset' ), 10, 3 );
 		add_action( self::FILL_ACTION, array( $this, 'fill_freed_spots' ), 10, 2 );
 	}
@@ -220,6 +221,36 @@ final class Date_Settings {
 	}
 
 	/**
+	 * Delete a date's RSVP setting or online link while holding its event's RSVP lock.
+	 *
+	 * Hooked to `delete_post_metadata`, such as for a REST save that sends `null`. See `locked_meta_write()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $check      Null to let the delete go ahead, or its result.
+	 * @param int    $object_id  The post ID.
+	 * @param string $meta_key   The meta key.
+	 * @param mixed  $value      Optional. The value to delete only rows of, unslashed.
+	 * @param bool   $delete_all Whether to delete the key from every post.
+	 *
+	 * @return mixed True or false for a date's setting, or `$check`.
+	 */
+	public function lock_meta_delete(
+		mixed $check,
+		int $object_id,
+		string $meta_key,
+		mixed $value = '',
+		bool $delete_all = false
+	): mixed {
+		return $this->locked_meta_write(
+			$check,
+			$object_id,
+			$meta_key,
+			static fn(): bool => delete_metadata( 'post', $object_id, $meta_key, wp_slash( $value ), $delete_all )
+		);
+	}
+
+	/**
 	 * Delete a date before its reset, while holding its event's RSVP lock, then fill the spots it freed.
 	 *
 	 * Hooked to `pre_delete_post`. Filling the waiting list reads the capacity
@@ -339,7 +370,7 @@ final class Date_Settings {
 	}
 
 	/**
-	 * Write a date's RSVP setting or online link while holding its event's RSVP lock.
+	 * Write or delete a date's RSVP setting or online link while holding its event's RSVP lock.
 	 *
 	 * Filling the waiting list reads the capacity under the same lock, so a
 	 * capacity saved meanwhile can't change the free spots while they are

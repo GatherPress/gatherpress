@@ -39,6 +39,7 @@ class Test_Date_Settings extends Base {
 			array( 'action', "rest_after_insert_{$type}", 10, 'forget_resets' ),
 			array( 'filter', 'add_post_metadata', 10, 'lock_meta_add' ),
 			array( 'filter', 'update_post_metadata', 10, 'lock_meta_update' ),
+			array( 'filter', 'delete_post_metadata', 10, 'lock_meta_delete' ),
 			array( 'filter', 'pre_delete_post', 10, 'lock_reset' ),
 			array( 'action', Date_Settings::FILL_ACTION, 10, 'fill_freed_spots' ),
 		);

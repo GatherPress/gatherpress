@@ -1427,6 +1427,49 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A REST save that clears a date's capacity deletes it under the lock and fills the spots the event's frees.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_delete
+	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
+	 *
+	 * @return void
+	 */
+	public function test_cleared_capacity_deletes_under_the_lock(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		$request->set_body_params( array( 'meta' => array( 'gatherpress_capacity' => null ) ) );
+
+		$locked = $this->record_lock_on( '/^DELETE FROM `?\w*postmeta/' );
+		$status = rest_do_request( $request )->get_status();
+
+		$this->assertSame( 200, $status );
+		$this->assertSame( array( true ), $locked(), 'Failed to assert the delete holds the lock.' );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'gatherpress_capacity' ) );
+		$this->assertSame(
+			2,
+			( new Rsvp( $series, self::FIRST ) )->responses()['attending']['count'],
+			'Failed to assert the waiting attendee moved up.'
+		);
+		$this->assertTrue(
+			Date_Settings::get_instance()->lock_meta_delete( true, $override_id, 'gatherpress_capacity' ),
+			'Decided.'
+		);
+	}
+
+	/**
 	 * A date's settings are written while its event's RSVP lock is held, as WordPress was asked to write them.
 	 *
 	 * @since TBD

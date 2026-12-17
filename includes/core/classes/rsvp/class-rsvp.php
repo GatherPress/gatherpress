@@ -680,6 +680,7 @@ final class Rsvp {
 	 * Moves an attending RSVP to the waiting list while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the capacity again once the lock is held.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
@@ -690,7 +691,12 @@ final class Rsvp {
 			return false;
 		}
 
-		return $this->count_attendees() > $this->capacity && $this->move_to_waiting_list( $comment_id );
+		// The capacity as saved now, not as read before waiting for the lock.
+		$this->capacity = $this->fresh_capacity();
+
+		return 0 !== $this->capacity
+			&& $this->count_attendees() > $this->capacity
+			&& $this->move_to_waiting_list( $comment_id );
 	}
 
 	/**
