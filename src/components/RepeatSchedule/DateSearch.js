@@ -1,7 +1,7 @@
 /**
  * WordPress dependencies
  */
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
 import {
@@ -18,6 +18,7 @@ import { useEffect, useState } from '@wordpress/element';
 /**
  * Internal dependencies
  */
+import { usePostTypeLabel } from '../../helpers/editor';
 import { REPEAT_FIELD } from '../../helpers/repeat';
 
 /**
@@ -42,6 +43,7 @@ const DateSearch = () => {
 			status: editor.getCurrentPostAttribute( 'status' ),
 		};
 	}, [] );
+	const singular = usePostTypeLabel( 'singular_name', null, __( 'Event', 'gatherpress' ) );
 	const [ search, setSearch ] = useState( '' );
 	const [ dates, setDates ] = useState( [] );
 	const [ selected, setSelected ] = useState( null );
@@ -113,9 +115,13 @@ const DateSearch = () => {
 			<ComboboxControl
 				__next40pxDefaultSize
 				label={ __( 'Edit one date', 'gatherpress' ) }
-				help={ __(
-					'Give one date its own title, description or image. The other dates keep the event\'s.',
-					'gatherpress',
+				help={ sprintf(
+					/* translators: %s: Singular post type label, e.g. "event". */
+					__(
+						'Give one date its own title, description or image. The other dates follow the %s.',
+						'gatherpress',
+					),
+					singular.toLowerCase(),
 				) }
 				placeholder={ __( 'Search the dates to come', 'gatherpress' ) }
 				options={ options }
