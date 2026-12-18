@@ -119,16 +119,24 @@ final class Date_Range {
 	 * Creates the date range of a calendar from its block attributes.
 	 *
 	 * With an event as its date range source, the calendar shows the days of that event.
+	 * A date that the Previous or Next link asked for replaces the date, the date modifier and the page.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes the date a Previous or Next link asked for.
 	 *
 	 * @param array<string, mixed> $attributes Calendar block attributes.
 	 * @param int                  $page       Page of the Query block. Each page moves the range by its units.
 	 * @param WP_Block|null        $block      Block whose context gives the post of the `context` source.
+	 * @param string               $date       Date the range starts from (Y-m or Y-m-d), or an empty string.
 	 *
 	 * @return self The date range.
 	 */
-	public static function from_attributes( array $attributes, int $page = 1, ?WP_Block $block = null ): self {
+	public static function from_attributes(
+		array $attributes,
+		int $page = 1,
+		?WP_Block $block = null,
+		string $date = ''
+	): self {
 		$view_type  = self::resolve_view_type( $attributes['viewType'] ?? null );
 		$week       = Week::from_attributes( $attributes );
 		$post_dates = self::get_source_post_dates( $attributes, $block );
@@ -143,7 +151,9 @@ final class Date_Range {
 
 		$date_modifier = is_numeric( $attributes['dateModifier'] ?? null ) ? (int) $attributes['dateModifier'] : 0;
 		$offset        = $date_modifier + ( max( 0, $page - 1 ) * $unit_count );
-		$target        = self::resolve_base_date( $selected_date, $view_type, $offset );
+		$target        = '' === $date
+			? self::resolve_base_date( $selected_date, $view_type, $offset )
+			: self::resolve_base_date( $date, $view_type, 0 );
 
 		list( $start, $end ) = self::calculate_bounds( $view_type, $target, $unit_count, $week );
 
@@ -157,11 +167,13 @@ final class Date_Range {
 	 * Without that range, the range comes from the attributes.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes the date a Previous or Next link asked for.
 	 *
 	 * @param array<string, mixed> $query      The query of the Query block.
 	 * @param array<string, mixed> $attributes Calendar block attributes.
 	 * @param int                  $page       Page of the Query block.
 	 * @param WP_Block|null        $block      Block whose context gives the post of the `context` source.
+	 * @param string               $date       Date the range starts from (Y-m or Y-m-d), or an empty string.
 	 *
 	 * @return self The date range.
 	 */
@@ -169,13 +181,14 @@ final class Date_Range {
 		array $query,
 		array $attributes,
 		int $page = 1,
-		?WP_Block $block = null
+		?WP_Block $block = null,
+		string $date = ''
 	): self {
 		$start_date = $query[ Query_Builder::CALENDAR_QUERY_START_DATE ] ?? '';
 		$end_date   = $query[ Query_Builder::CALENDAR_QUERY_END_DATE ] ?? '';
 
 		if ( ! is_string( $start_date ) || '' === $start_date || ! is_string( $end_date ) || '' === $end_date ) {
-			return self::from_attributes( $attributes, $page, $block );
+			return self::from_attributes( $attributes, $page, $block, $date );
 		}
 
 		$view_type  = self::resolve_view_type(
@@ -376,6 +389,21 @@ final class Date_Range {
 					->setTime( 23, 59, 59 ),
 			),
 		};
+	}
+
+	/**
+	 * Gets the date that a Previous or Next link of the calendar goes to.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $direction -1 for the range before this one, 1 for the range after it.
+	 *
+	 * @return string The first month (Y-m) of that range in month view, otherwise its first day (Y-m-d).
+	 */
+	public function get_adjacent_date( int $direction ): string {
+		$date = $this->start->modify( sprintf( '%+d %s', $direction * $this->unit_count, $this->view_type ) );
+
+		return $date->format( 'month' === $this->view_type ? 'Y-m' : self::DATE_FORMAT );
 	}
 
 	/**

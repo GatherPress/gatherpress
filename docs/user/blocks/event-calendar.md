@@ -43,7 +43,7 @@ With **Current** or **Specific**, the calendar shows the days of the event. When
 
 ### Number of months, weeks or days to show
 
-With the Default source, set how many months (1 to 12), weeks (1 to 5) or days (1 to 7) the calendar shows. The label of this setting follows the view, for example **Number of months to show**. The Previous and Next links move by the same number.
+With the Default source, set how many months (1 to 12), weeks (1 to 5) or days (1 to 7) the calendar shows. The label of this setting follows the view, for example **Number of months to show**. The Previous and Next links move by the same number, in both directions from the first dates. Each date range has its own address, so visitors can bookmark or share it.
 
 When you change the view or this number, the editor also changes the labels of the Previous and Next links, for example to "Next 3 Months". It replaces labels that you typed.
 
