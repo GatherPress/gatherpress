@@ -1,0 +1,269 @@
+/**
+ * External dependencies
+ */
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+/**
+ * WordPress dependencies
+ */
+import { dispatch, select, subscribe } from '@wordpress/data';
+
+/**
+ * Internal dependencies
+ */
+import { DATE_SAVE_REFUSAL_CODES, watchDateSaveRefusal } from '@src/supports/date-save-refusal';
+
+jest.mock( '@wordpress/data', () => ( {
+	dispatch: jest.fn(),
+	select: jest.fn(),
+	subscribe: jest.fn(),
+} ) );
+jest.mock( '@src/helpers/event', () => ( { DATE_POST_TYPE: 'gatherpress_date' } ) );
+
+const GENERIC_ERROR = 'Updating failed. Keep this page open and try updating again.';
+const STATUS_REFUSAL = "A date's changes can't be scheduled or made private. Publish them now, or save a draft.";
+const PASSWORD_REFUSAL =
+	"A date can't have its own password. Its page uses its event's password, so protect the event.";
+
+let notices;
+let listener;
+let unsubscribe;
+let createErrorNotice;
+
+/**
+ * Run the notices store subscribers the way a dispatch does.
+ *
+ * @since TBD
+ *
+ * @return {void}
+ */
+const notify = () => {
+	listener?.();
+};
+
+/**
+ * Point the data stores at a date's editor with the given save error.
+ *
+ * @since TBD
+ *
+ * @param {Object} options          The editor state.
+ * @param {string} options.postType The post type being edited.
+ * @param {Object} options.error    The last save error, if any.
+ * @param {Object} options.stores   Stand-ins keyed by store name, for the stores a test takes away.
+ *
+ * @return {void}
+ */
+const editing = ( { postType = 'gatherpress_date', error = null, stores = {} } = {} ) => {
+	const defaults = {
+		'core/notices': { getNotices: () => notices },
+		'core/editor': { getCurrentPostType: () => postType, getCurrentPostId: () => 55 },
+		core: { getLastEntitySaveError: () => error },
+	};
+
+	select.mockImplementation( ( storeName ) =>
+		storeName in stores ? stores[ storeName ] : defaults[ storeName ],
+	);
+};
+
+/**
+ * Have the editor post its save error notice, as a failed save does.
+ *
+ * @since TBD
+ *
+ * @param {Object} error           The last save error, if any.
+ * @param {Object} options         The editor state, plus the notice content the editor posted.
+ * @param {string} options.content The notice content the editor posted.
+ *
+ * @return {void}
+ */
+const saveFailed = ( error, { content = GENERIC_ERROR, ...state } = {} ) => {
+	editing( { ...state, error } );
+	notices = [ { id: 'editor-save', status: 'error', content } ];
+	notify();
+};
+
+describe( 'date save refusal', () => {
+	beforeEach( () => {
+		jest.clearAllMocks();
+
+		notices = [];
+		listener = null;
+		unsubscribe = jest.fn();
+
+		// Mirror the notices store: a notice with an id already in the store
+		// takes its place, and subscribers run before the dispatch returns.
+		createErrorNotice = jest.fn( ( content, options ) => {
+			notices = [
+				...notices.filter( ( { id } ) => id !== options.id ),
+				{ id: options.id, status: 'error', content, spokenMessage: content },
+			];
+			notify();
+		} );
+
+		dispatch.mockReturnValue( { createErrorNotice } );
+		subscribe.mockImplementation( ( callback ) => {
+			listener = callback;
+
+			return unsubscribe;
+		} );
+
+		editing();
+		watchDateSaveRefusal();
+	} );
+
+	it( 'watches the notices store and returns its unsubscribe function', () => {
+		expect( subscribe ).toHaveBeenCalledWith( expect.any( Function ), 'core/notices' );
+		expect( watchDateSaveRefusal() ).toBe( unsubscribe );
+	} );
+
+	it( 'lists the refusal codes the date editor refuses a save with', () => {
+		expect( DATE_SAVE_REFUSAL_CODES ).toEqual( [ 'gatherpress_date_status', 'gatherpress_date_password' ] );
+	} );
+
+	it.each( [
+		[ 'gatherpress_date_status', STATUS_REFUSAL ],
+		[ 'gatherpress_date_password', PASSWORD_REFUSAL ],
+	] )( 'shows the reason for a %s refusal once, in place of the generic notice', ( code, message ) => {
+		saveFailed( { code, message } );
+
+		expect( createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( createErrorNotice ).toHaveBeenCalledWith( message, { id: 'editor-save' } );
+		expect( notices ).toEqual( [ { id: 'editor-save', status: 'error', content: message, spokenMessage: message } ] );
+	} );
+
+	it( 'replaces the notice older editors post with the reason inside its details', () => {
+		saveFailed(
+			{ code: 'gatherpress_date_status', message: STATUS_REFUSAL },
+			{
+				content: `${ GENERIC_ERROR } <details class="editor-save-error-details"><summary>Show details</summary><span class="editor-save-error-details__message">${ STATUS_REFUSAL }</span></details>`,
+			},
+		);
+
+		expect( createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( notices[ 0 ].content ).toBe( STATUS_REFUSAL );
+	} );
+
+	it( 'leaves other save errors in the date editor as they are', () => {
+		saveFailed( { code: 'rest_invalid_param', message: 'Invalid parameter(s): meta' } );
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+		expect( notices[ 0 ].content ).toBe( GENERIC_ERROR );
+	} );
+
+	it( 'leaves the event editor alone', () => {
+		saveFailed(
+			{ code: 'gatherpress_date_status', message: STATUS_REFUSAL },
+			{ postType: 'gatherpress_event' },
+		);
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+		expect( notices[ 0 ].content ).toBe( GENERIC_ERROR );
+	} );
+
+	it( 'ignores notices other than the save error', () => {
+		editing( { error: { code: 'gatherpress_date_status', message: STATUS_REFUSAL } } );
+		notices = [
+			{ id: 'editor-save', status: 'success', content: 'Post published.' },
+			{ id: 'gatherpress-other', status: 'error', content: 'Something else failed.' },
+		];
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does nothing when there is no save error to read', () => {
+		saveFailed( null );
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does nothing when the refusal comes without a message', () => {
+		saveFailed( { code: 'gatherpress_date_status' } );
+		saveFailed( { code: 'gatherpress_date_status', message: '' } );
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does not post the reason again when the notice already gives it', () => {
+		editing( { error: { code: 'gatherpress_date_status', message: STATUS_REFUSAL } } );
+		notices = [ { id: 'editor-save', status: 'error', content: STATUS_REFUSAL } ];
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does nothing when the notices store is not there', () => {
+		editing( { stores: { 'core/notices': undefined } } );
+		notices = [ { id: 'editor-save', status: 'error', content: GENERIC_ERROR } ];
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does nothing when the notices store has no notices to give', () => {
+		editing( { stores: { 'core/notices': { getNotices: () => undefined } } } );
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+
+		editing( { stores: { 'core/notices': {} } } );
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does nothing when the editor store cannot say which post is open', () => {
+		const error = { code: 'gatherpress_date_status', message: STATUS_REFUSAL };
+
+		editing( { error, stores: { 'core/editor': undefined } } );
+		notices = [ { id: 'editor-save', status: 'error', content: GENERIC_ERROR } ];
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+
+		editing( { error, stores: { 'core/editor': {} } } );
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does nothing when the core store cannot give the save error', () => {
+		const error = { code: 'gatherpress_date_status', message: STATUS_REFUSAL };
+
+		editing( { error, stores: { core: undefined } } );
+		notices = [ { id: 'editor-save', status: 'error', content: GENERIC_ERROR } ];
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+
+		editing( { error, stores: { core: {} } } );
+
+		notify();
+
+		expect( createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'reads the save error without a post id when the editor store has none to give', () => {
+		const error = { code: 'gatherpress_date_status', message: STATUS_REFUSAL };
+		const getLastEntitySaveError = jest.fn( () => error );
+
+		saveFailed( error, {
+			stores: {
+				'core/editor': { getCurrentPostType: () => 'gatherpress_date' },
+				core: { getLastEntitySaveError },
+			},
+		} );
+
+		expect( getLastEntitySaveError ).toHaveBeenCalledWith( 'postType', 'gatherpress_date', undefined );
+		expect( createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( createErrorNotice ).toHaveBeenCalledWith( STATUS_REFUSAL, { id: 'editor-save' } );
+	} );
+} );
