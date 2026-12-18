@@ -25,20 +25,27 @@ jest.mock( '@wordpress/plugins', () => ( { registerPlugin: jest.fn() } ) );
 jest.mock( '@wordpress/editor', () => ( {
 	PluginDocumentSettingPanel: ( { title, children } ) => <section aria-label={ title }>{ children }</section>,
 } ) );
-jest.mock( '@wordpress/components', () => ( {
-	Button: ( { children, href, onClick, disabled } ) =>
-		href ? (
-			<a href={ href }>{ children }</a>
-		) : (
-			<button type="button" onClick={ onClick } disabled={ disabled }>
-				{ children }
-			</button>
-		),
-	ExternalLink: ( { children, href } ) => <a href={ href }>{ children }</a>,
-	Notice: ( { children, status } ) => <div role="note" data-status={ status }>{ children }</div>,
-	__experimentalConfirmDialog: ( { isOpen, onConfirm, onCancel, contentLabel, confirmButtonText, children } ) =>
-		isOpen ? (
-			<div role="dialog" aria-label={ contentLabel }>
+jest.mock( '@wordpress/components', () => {
+	const { useLayoutEffect, useRef } = jest.requireActual( 'react' );
+
+	// Takes focus when it opens and gives it back to what had it when it closes, as the real dialog does.
+	const ConfirmDialog = ( { isOpen, onConfirm, onCancel, contentLabel, confirmButtonText, children } ) => {
+		const opener = useRef( null );
+		const dialog = useRef( null );
+
+		useLayoutEffect( () => {
+			if ( isOpen ) {
+				opener.current = opener.current ?? globalThis.document.activeElement;
+				dialog.current?.focus();
+				return;
+			}
+
+			opener.current?.focus();
+			opener.current = null;
+		}, [ isOpen ] );
+
+		return isOpen ? (
+			<div role="dialog" aria-label={ contentLabel } tabIndex={ -1 } ref={ dialog }>
 				{ children }
 				<button type="button" onClick={ onConfirm }>
 					{ confirmButtonText }
@@ -47,9 +54,36 @@ jest.mock( '@wordpress/components', () => ( {
 					Cancel
 				</button>
 			</div>
-		) : null,
-	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
-} ) );
+		) : null;
+	};
+
+	return {
+		// Disabled as the real button is: natively, or with `aria-disabled` and clicks ignored,
+		// so it can keep focus, when `accessibleWhenDisabled` is set.
+		Button: ( { children, href, onClick, disabled, accessibleWhenDisabled } ) => {
+			if ( href ) {
+				return <a href={ href }>{ children }</a>;
+			}
+
+			const focusable = disabled && accessibleWhenDisabled;
+
+			return (
+				<button
+					type="button"
+					onClick={ focusable ? undefined : onClick }
+					disabled={ disabled && ! accessibleWhenDisabled }
+					aria-disabled={ focusable || undefined }
+				>
+					{ children }
+				</button>
+			);
+		},
+		ExternalLink: ( { children, href } ) => <a href={ href }>{ children }</a>,
+		Notice: ( { children, status } ) => <div role="note" data-status={ status }>{ children }</div>,
+		__experimentalConfirmDialog: ConfirmDialog,
+		__experimentalVStack: ( { children } ) => <div>{ children }</div>,
+	};
+} );
 
 /**
  * The date's event, as the editor holds it. Its page is a hash of the test page, which jsdom can go to.
@@ -254,12 +288,29 @@ describe( 'DateOverridePanel', () => {
 		expect( clearEntityRecordEdits ).not.toHaveBeenCalled();
 	} );
 
-	it( 'disables the reset while it runs', async () => {
+	it( 'disables the reset while it runs, and keeps it focusable', async () => {
 		apiFetch.mockReturnValue( new Promise( () => {} ) );
 		render( <DateOverridePanel /> );
 
 		await confirmReset();
 
-		expect( resetButton() ).toBeDisabled();
+		expect( resetButton() ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( resetButton() ).toBeEnabled();
+
+		fireEvent.click( resetButton() );
+
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'keeps focus on the reset button when a reset fails', async () => {
+		apiFetch.mockRejectedValueOnce( { message: 'Sorry, you are not allowed to delete this post.' } );
+		render( <DateOverridePanel /> );
+
+		resetButton().focus();
+		await confirmReset();
+
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'Sorry, you are not allowed to delete this post.' );
+		expect( resetButton() ).toHaveFocus();
 	} );
 } );
