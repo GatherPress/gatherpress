@@ -814,7 +814,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * The confirm page names the event as plain text and posts back to the link.
+	 * The confirm page has one heading, links to the event as plain text, and posts back to the link.
 	 *
 	 * @since 0.37.2
 	 * @covers ::show_confirm_page
@@ -822,7 +822,8 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_show_confirm_page(): void {
-		$post = get_post( (int) get_comment( $this->prepare_magic_link() )->comment_post_ID );
+		$comment_id = $this->prepare_magic_link();
+		$post       = get_post( (int) get_comment( $comment_id )->comment_post_ID );
 
 		try {
 			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post ) );
@@ -831,10 +832,95 @@ class Test_Setup extends Base {
 			$page = $e->getMessage();
 		}
 
+		$this->assertSame( 1, substr_count( $page, '<h1>' ), 'The page has exactly one level-one heading.' );
+		$this->assertStringContainsString( '<h1>Confirm your RSVP</h1>', $page );
+		$this->assertLessThan(
+			strpos( $page, 'Press the button' ),
+			strpos( $page, '<h1>' ),
+			'The heading comes before the sentence.'
+		);
+		$this->assertLessThan( strpos( $page, '<form' ), strpos( $page, '<h1>' ), 'The heading precedes the button.' );
+		$this->assertStringContainsString(
+			sprintf( '<a href="%s">Gala &amp; Dinner</a>', esc_url( get_permalink( $post ) ) ),
+			$page,
+			'The event title links to the event permalink.'
+		);
+		$this->assertStringContainsString( 'See the event before you confirm:', $page );
+		$this->assertStringNotContainsString(
+			'gatherpress_rsvp_token',
+			get_permalink( $post ),
+			'The link has no token.'
+		);
 		$this->assertStringContainsString( 'confirm your RSVP for Gala &amp; Dinner.', $page );
 		$this->assertStringNotContainsString( '<b>', $page, 'The event title is plain text.' );
 		$this->assertStringNotContainsString( 'action=', $page, 'The form posts back to the link it was opened from.' );
 		$this->assertStringContainsString( '>Confirm RSVP</button>', $page );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'Showing the page does not confirm.' );
+	}
+
+	/**
+	 * Following the event link does not confirm the RSVP; only the button's POST does.
+	 *
+	 * @since TBD
+	 * @covers ::show_confirm_page
+	 * @covers ::is_confirm_request
+	 *
+	 * @return void
+	 */
+	public function test_show_confirm_page_link_does_not_confirm(): void {
+		$comment_id = $this->prepare_magic_link();
+		$post       = get_post( (int) get_comment( $comment_id )->comment_post_ID );
+		$permalink  = get_permalink( $post );
+
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post ) );
+			$this->fail( 'The page should stop the request.' );
+		} catch ( WPDieException $e ) {
+			$page = $e->getMessage();
+		}
+
+		$this->assertStringContainsString( sprintf( '<a href="%s">', esc_url( $permalink ) ), $page );
+		$this->assertStringNotContainsString( Setup::CONFIRM_FIELD, $permalink, 'The link carries no confirm field.' );
+
+		// A GET to the link is not a press of the button, so the handler leaves the RSVP waiting.
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$this->assertFalse( Setup::get_instance()->is_confirm_request() );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP is still waiting.' );
+	}
+
+	/**
+	 * The heading and the link label are translatable through the project's i18n functions.
+	 *
+	 * @since TBD
+	 * @covers ::show_confirm_page
+	 *
+	 * @return void
+	 */
+	public function test_show_confirm_page_strings_are_translatable(): void {
+		$post = get_post( (int) get_comment( $this->prepare_magic_link() )->comment_post_ID );
+
+		$translations = array(
+			'Confirm your RSVP'                 => 'Translated heading',
+			'See the event before you confirm:' => 'Translated link label',
+		);
+
+		$translate = static function ( $translation, $text, $domain ) use ( $translations ) {
+			return 'gatherpress' === $domain && isset( $translations[ $text ] ) ? $translations[ $text ] : $translation;
+		};
+
+		add_filter( 'gettext', $translate, 10, 3 );
+
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post ) );
+			$this->fail( 'The page should stop the request.' );
+		} catch ( WPDieException $e ) {
+			$page = $e->getMessage();
+		} finally {
+			remove_filter( 'gettext', $translate, 10 );
+		}
+
+		$this->assertStringContainsString( '<h1>Translated heading</h1>', $page );
+		$this->assertStringContainsString( '<p>Translated link label <a href="', $page );
 	}
 
 	/**
