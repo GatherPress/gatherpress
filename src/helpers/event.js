@@ -84,23 +84,53 @@ export function isEditedEvent( eventId, inQueryLoop, selectFn = select ) {
 }
 
 /**
- * The date a block shows of its repeating event, in one date's editor.
+ * The date being edited, for a block showing the date's repeating event.
  *
- * A block in the date's content that shows the date's event shows that
- * date, as on its page. A Query Loop's row shows the date its row gives.
+ * In one date's editor, a block in the date's content that shows the date's
+ * event shows that date, as on its page.
  *
  * @since TBD
  *
- * @param {number|null} eventId     The event the block shows.
- * @param {boolean}     inQueryLoop Whether the block is in a Query Loop's row.
- * @param {Function}    selectFn    The `select` to read with, such as a `useSelect` callback's.
+ * @param {number|null} eventId  The event the block shows.
+ * @param {Function}    selectFn The `select` to read with, such as a `useSelect` callback's.
  *
  * @return {string|null} The date's recurrence ID, or null when the block shows the event's usual date.
  */
-export function getEditedDate( eventId, inQueryLoop, selectFn = select ) {
-	const series = inQueryLoop ? null : getDateSeries( selectFn );
+export function getEditedDate( eventId, selectFn = select ) {
+	const series = getDateSeries( selectFn );
 
 	return ( eventId && series?.id === eventId && series.recurrence_id ) || null;
+}
+
+/**
+ * The date of a repeating event a block shows: its Query Loop row's, or the one being edited.
+ *
+ * A row of an event that doesn't repeat has a date too, but that event's
+ * RSVPs aren't kept per date, so it reads the event's.
+ *
+ * @since TBD
+ *
+ * @param {Object|undefined} context     The block's context.
+ * @param {number|null}      eventId     The event the block shows.
+ * @param {boolean}          inQueryLoop Whether the block is in a Query Loop's row.
+ * @param {Function}         selectFn    The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {string|null} The date's recurrence ID, or null when the block shows the event's usual date.
+ */
+export function getShownDate( context, eventId, inQueryLoop, selectFn = select ) {
+	if ( ! inQueryLoop ) {
+		return getEditedDate( eventId, selectFn );
+	}
+
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
+
+	if ( ! eventId || occurrence?.post_id !== eventId || ! occurrence.recurrence_id ) {
+		return null;
+	}
+
+	const event = selectFn( 'core' )?.getEntityRecord( 'postType', context?.postType, eventId );
+
+	return event?.[ REPEAT_FIELD ]?.pattern ? occurrence.recurrence_id : null;
 }
 
 /**

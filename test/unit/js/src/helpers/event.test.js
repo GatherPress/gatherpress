@@ -51,6 +51,7 @@ import {
 	getEventPostType,
 	isEditedEvent,
 	getEditedDate,
+	getShownDate,
 	getRsvpResponsesPath,
 	useIsPostTypeLoaded,
 	isEventPostType,
@@ -2816,24 +2817,70 @@ describe( 'getEditedDate', () => {
 	} );
 
 	it( "is the date being edited for a block showing the date's event", () => {
-		expect( getEditedDate( 7, false, editorOn( DATE_POST_TYPE ) ) ).toBe( '20990112T190000' );
+		expect( getEditedDate( 7, editorOn( DATE_POST_TYPE ) ) ).toBe( '20990112T190000' );
 	} );
 
-	it( "is no date in a Query Loop's row, for another event, or without an event", () => {
-		expect( getEditedDate( 7, true, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
-		expect( getEditedDate( 8, false, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
-		expect( getEditedDate( null, false, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
+	it( 'is no date for another event, or without an event', () => {
+		expect( getEditedDate( 8, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
+		expect( getEditedDate( null, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
 	} );
 
 	it( "is no date outside a date's editor, or before the date is known", () => {
-		expect( getEditedDate( 7, false, editorOn( 'gatherpress_event' ) ) ).toBeNull();
-		expect( getEditedDate( 7, false, editorOn( DATE_POST_TYPE, { id: 7 } ) ) ).toBeNull();
+		expect( getEditedDate( 7, editorOn( 'gatherpress_event' ) ) ).toBeNull();
+		expect( getEditedDate( 7, editorOn( DATE_POST_TYPE, { id: 7 } ) ) ).toBeNull();
 	} );
 
 	it( "reads the editor's own state by default", () => {
 		require( '@wordpress/data' ).select.mockImplementation( editorOn( DATE_POST_TYPE ) );
 
-		expect( getEditedDate( 7, false ) ).toBe( '20990112T190000' );
+		expect( getEditedDate( 7 ) ).toBe( '20990112T190000' );
+	} );
+} );
+
+describe( 'getShownDate', () => {
+	const row = { postId: 7, postType: 'gatherpress_event', 'gatherpress/occurrence': { post_id: 7, recurrence_id: '20990119T190000' } };
+
+	/**
+	 * A `select` for an editor on a date, with the event records `core` has.
+	 *
+	 * @param {Object} records Event records keyed by ID.
+	 *
+	 * @return {Function} The `select`.
+	 */
+	const selectWith = ( records = { 7: { gatherpress_repeat: { pattern: { frequency: 'weekly' } } } } ) => ( store ) =>
+		'core' === store
+			? { getEntityRecord: ( kind, name, id ) => ( 'gatherpress_event' === name ? records[ id ] : undefined ) }
+			: {
+				getCurrentPostType: () => DATE_POST_TYPE,
+				getCurrentPostAttribute: () => ( { id: 7, recurrence_id: '20990112T190000' } ),
+			};
+
+	it( "is a repeating event's row's date in a Query Loop", () => {
+		expect( getShownDate( row, 7, true, selectWith() ) ).toBe( '20990119T190000' );
+	} );
+
+	it( "is no date for a row of an event that doesn't repeat, or before its event loads", () => {
+		expect( getShownDate( row, 7, true, selectWith( { 7: { gatherpress_repeat: null } } ) ) ).toBeNull();
+		expect( getShownDate( row, 7, true, selectWith( {} ) ) ).toBeNull();
+		expect( getShownDate( row, 7, true, () => undefined ) ).toBeNull();
+	} );
+
+	it( 'is no date for a row without a date, or for a block showing another post', () => {
+		expect( getShownDate( { postId: 7, postType: 'gatherpress_event' }, 7, true, selectWith() ) ).toBeNull();
+		expect( getShownDate( { ...row, 'gatherpress/occurrence': { post_id: 7 } }, 7, true, selectWith() ) ).toBeNull();
+		expect( getShownDate( row, 8, true, selectWith() ) ).toBeNull();
+		expect( getShownDate( row, null, true, selectWith() ) ).toBeNull();
+		expect( getShownDate( undefined, 7, true, selectWith() ) ).toBeNull();
+	} );
+
+	it( 'is the date being edited outside a Query Loop', () => {
+		expect( getShownDate( row, 7, false, selectWith() ) ).toBe( '20990112T190000' );
+	} );
+
+	it( "reads the editor's own state by default", () => {
+		require( '@wordpress/data' ).select.mockImplementation( selectWith() );
+
+		expect( getShownDate( row, 7, true ) ).toBe( '20990119T190000' );
 	} );
 } );
 

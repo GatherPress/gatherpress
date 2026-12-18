@@ -54,7 +54,7 @@ export function getRsvpFilterStatus( className ) {
  * attribute actually stores.
  *
  * @since 0.36.0
- * @since TBD    In one date's editor, counts the date's RSVPs.
+ * @since TBD    Counts what its RSVP Response block shows, and in one date's editor, the date's RSVPs.
  *
  * @param {string}   text               The item's stored text.
  * @param {Object}   details            Filter payload from the dropdown item.
@@ -81,12 +81,16 @@ export function resolveRsvpFilterCount( text, { attributes, context, select } ) 
 		select( 'core/editor' )?.getCurrentPostId() ??
 		null;
 
-	if ( ! status || ! postId ) {
+	// Inside an RSVP Response block, the counts it read for its row or date.
+	const responses = context?.[ 'gatherpress/rsvpResponses' ];
+
+	if ( ! status || ( ! responses && ! postId ) ) {
 		return text;
 	}
 
-	const date = getEditedDate( postId, false, select );
-	const count = select( RSVP_COUNTS_STORE )?.getCount( postId, status, date ) ?? null;
+	const count = responses
+		? responses[ status ]?.count ?? null
+		: select( RSVP_COUNTS_STORE )?.getCount( postId, status, getEditedDate( postId, select ) ) ?? null;
 
 	return null === count ? text : text.replace( '%d', String( count ) );
 }

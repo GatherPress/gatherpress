@@ -36,9 +36,9 @@ import {
 	hasValidEventId,
 	usePostTypeSupports,
 	DISABLED_FIELD_OPACITY,
-	getEditedDate,
 	getEventMeta,
 	getRsvpResponsesPath,
+	getShownDate,
 	isRsvpEnabledForEvent,
 } from '../../helpers/event';
 import { getEditorDocument, isInFSETemplate } from '../../helpers/editor';
@@ -152,7 +152,7 @@ async function fetchRsvpResponses( postId, date ) {
  * @param {string}   root0.clientId      - The unique ID of this block instance, used to seed inner blocks when a pattern is picked.
  * @since 0.33.0
  * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
- * @since TBD In one date's editor, shows the date's RSVPs.
+ * @since TBD Shows the RSVPs of a Query Loop row's date, and in one date's editor, that date's.
  *
  * @return {JSX.Element} The rendered edit interface for the block.
  */
@@ -286,10 +286,10 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		return () => observer.disconnect();
 	}, [ showEmptyRsvpBlock, responses ] );
 
-	// In one date's editor, the date's RSVPs.
+	// The RSVPs of the date a Query Loop row shows, or of the date being edited.
 	const date = useSelect(
-		( select ) => getEditedDate( postId, isDescendentOfQueryLoop, select ),
-		[ postId, isDescendentOfQueryLoop ],
+		( select ) => getShownDate( context, postId, isDescendentOfQueryLoop, select ),
+		[ context, postId, isDescendentOfQueryLoop ],
 	);
 
 	// Fetch responses when postId changes.
@@ -303,15 +303,26 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		setLoading( true );
 		setError( null );
 
+		// A response that arrives after the post or date changed is dropped.
+		let current = true;
+
 		fetchRsvpResponses( postId, date )
 			.then( ( response ) => {
-				setResponses( response.data );
-				setLoading( false );
+				if ( current ) {
+					setResponses( response.data );
+					setLoading( false );
+				}
 			} )
 			.catch( ( err ) => {
-				setError( err.message );
-				setLoading( false );
+				if ( current ) {
+					setError( err.message );
+					setLoading( false );
+				}
 			} );
+
+		return () => {
+			current = false;
+		};
 	}, [ postId, date ] );
 
 	const onEditClick = ( e ) => {

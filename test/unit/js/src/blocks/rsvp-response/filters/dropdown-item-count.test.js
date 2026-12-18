@@ -168,6 +168,30 @@ describe( 'resolveRsvpFilterCount', () => {
 		).toBeUndefined();
 	} );
 
+	describe( 'inside an RSVP Response block', () => {
+		const responses = { attending: { count: 6 }, waiting_list: { count: 0 } };
+
+		it( 'counts what the block read for its row or date, without a post', () => {
+			expect(
+				resolveRsvpFilterCount( 'Attending (%d)', {
+					attributes,
+					context: { 'gatherpress/rsvpResponses': responses },
+					select: selectWith( { attending: { count: 3 } } ),
+				} ),
+			).toBe( 'Attending (6)' );
+		} );
+
+		it( 'leaves the placeholder for a status the block has no count for', () => {
+			expect(
+				resolveRsvpFilterCount( 'Not Attending (%d)', {
+					attributes: { className: 'gatherpress--is-not-attending' },
+					context: { 'gatherpress/rsvpResponses': responses },
+					select: selectWith( {} ),
+				} ),
+			).toBe( 'Not Attending (%d)' );
+		} );
+	} );
+
 	describe( "in one date's editor", () => {
 		const series = { id: 7, recurrence_id: '20990112T190000' };
 
