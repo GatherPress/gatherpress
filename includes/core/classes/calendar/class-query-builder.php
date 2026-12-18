@@ -71,6 +71,22 @@ final class Query_Builder {
 	const CALENDAR_QUERY_HEADING = 'gatherpress_calendar_heading';
 
 	/**
+	 * Query parameter for the date the Previous link of a calendar query goes to.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const CALENDAR_QUERY_PREVIOUS = 'gatherpress_calendar_previous';
+
+	/**
+	 * Query parameter for the date the Next link of a calendar query goes to.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const CALENDAR_QUERY_NEXT = 'gatherpress_calendar_next';
+
+	/**
 	 * Highest page number a calendar accepts from the URL.
 	 *
 	 * Date_Range multiplies the page by the unit count. A very large page
@@ -143,10 +159,45 @@ final class Query_Builder {
 	 * @return int Page number, from 1 to MAX_PAGE.
 	 */
 	public static function get_requested_page( $query_id ): int {
-		$page_key = is_numeric( $query_id ) ? 'query-' . (int) $query_id . '-page' : 'query-page';
-		$page     = (int) Utility::get_http_input( INPUT_GET, $page_key );
+		$page = (int) Utility::get_http_input( INPUT_GET, self::get_url_key( $query_id, 'page' ) );
 
 		return min( self::MAX_PAGE, max( 1, $page ) );
+	}
+
+	/**
+	 * Get the date a calendar's Previous or Next link asked for.
+	 *
+	 * Reads `query-{$query_id}-date` when the Query block has a queryId, and
+	 * `query-date` when it has none.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $query_id The Query block's queryId, or null when it has none.
+	 *
+	 * @return string The date (Y-m or Y-m-d), or an empty string when there is no valid one.
+	 */
+	public static function get_requested_date( $query_id ): string {
+		$date = Utility::get_http_input( INPUT_GET, self::get_url_key( $query_id, 'date' ) );
+
+		if ( ! preg_match( '/^(\d{4})-(\d{2})(?:-(\d{2}))?$/', $date, $parts ) ) {
+			return '';
+		}
+
+		return checkdate( (int) $parts[2], (int) ( $parts[3] ?? 1 ), (int) $parts[1] ) ? $date : '';
+	}
+
+	/**
+	 * Get the URL parameter of a Query block, as core's Query Pagination blocks name it.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $query_id The Query block's queryId, or null when it has none.
+	 * @param string $name     What the parameter holds, like 'page' or 'date'.
+	 *
+	 * @return string The parameter, like `query-3-page`, or `query-page` without a queryId.
+	 */
+	public static function get_url_key( $query_id, string $name ): string {
+		return is_numeric( $query_id ) ? sprintf( 'query-%d-%s', (int) $query_id, $name ) : 'query-' . $name;
 	}
 
 	/**
