@@ -166,6 +166,11 @@ export const DateOverridePanel = () => {
 				isOpen={ isConfirming }
 				onConfirm={ reset }
 				onCancel={ () => setIsConfirming( false ) }
+				contentLabel={ sprintf(
+					/* translators: %s: Singular post type label, e.g. "event". */
+					__( 'Use the details of the %s?', 'gatherpress' ),
+					type,
+				) }
 				confirmButtonText={ __( 'Reset', 'gatherpress' ) }
 			>
 				{ sprintf(
