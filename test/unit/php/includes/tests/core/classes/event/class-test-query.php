@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Query;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
@@ -5035,10 +5036,211 @@ class Test_Query extends Base {
 			substr_count( $month->request, 'AS `' . Occurrence_Index::SHOWN_ALIAS . '`' ),
 			'Joined once, not again for the window.'
 		);
-		$this->assertStringNotContainsString(
-			Occurrence_Index::SHOWN_ALIAS,
-			$all->request,
-			'No month, no date to pick.'
+		$this->assertSame(
+			1,
+			substr_count( $all->request, 'AS `' . Occurrence_Index::SHOWN_ALIAS . '`' ),
+			'No month: the primary date, joined once.'
+		);
+		$this->assertStringContainsString( ' LEFT JOIN `' . Occurrence_Index::table() . '`', $all->request );
+	}
+
+	/**
+	 * A weekly series that started three weeks ago.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $ends_on The last day it repeats, if it stops.
+	 *
+	 * @return int The event post ID.
+	 */
+	protected function series_started_weeks_ago( ?string $ends_on = null ): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$start   = new \DateTimeImmutable( '-3 weeks', new \DateTimeZone( 'UTC' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'ends_on'   => $ends_on,
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '12:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Run an admin list query of every event, as the events screen does.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args The query args.
+	 *
+	 * @return WP_Query The query.
+	 */
+	protected function admin_list_of_every_event( array $args ): WP_Query {
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$query = new WP_Query(
+			$args + array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'all',
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		return $query;
+	}
+
+	/**
+	 * The admin list of every event shows a running series' next date, not its first.
+	 *
+	 * An event without a date keeps its row, without a date joined.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_admin_event_sorting
+	 * @covers \GatherPress\Core\Event\Date_Query::join_primary_date
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers \GatherPress\Core\Event\Date_Query::primary_order
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_shows_the_primary_date(): void {
+		$series   = $this->series_started_weeks_ago();
+		$dateless = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$primary  = ( new Event( $series ) )->occurrences()->primary();
+
+		$query = $this->admin_list_of_every_event( array( 'post__in' => array( $series, $dateless ) ) );
+		$rows  = array_column(
+			array_map(
+				static fn( \WP_Post $post ): array => array( $post->ID, Current_Occurrence::from_post( $post ) ),
+				$query->posts
+			),
+			1,
+			0
+		);
+
+		$this->assertCount( 2, $query->posts, 'Both events listed.' );
+		$this->assertNotNull( $primary );
+		$this->assertSame( $primary->recurrence_id, $rows[ $series ]['recurrence_id'] ?? null, 'The next date.' );
+		$this->assertGreaterThan(
+			gmdate( Event::DATETIME_FORMAT ),
+			$rows[ $series ]['datetime_end_gmt'],
+			'A date that has not ended.'
+		);
+		$this->assertNull( $rows[ $dateless ], 'No date to join.' );
+	}
+
+	/**
+	 * The admin list of every event shows an ended series' latest date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Query::join_primary_date
+	 * @covers \GatherPress\Core\Event\Date_Query::primary_order
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_shows_an_ended_series_latest_date(): void {
+		$series = $this->series_started_weeks_ago(
+			( new \DateTimeImmutable( '-2 weeks', new \DateTimeZone( 'UTC' ) ) )->format( 'Y-m-d' )
+		);
+		$query  = $this->admin_list_of_every_event( array( 'post__in' => array( $series ) ) );
+		$latest = ( new \DateTimeImmutable( '-2 weeks', new \DateTimeZone( 'UTC' ) ) )->format( 'Ymd' ) . 'T120000';
+
+		$this->assertCount( 1, $query->posts );
+		$this->assertSame( $latest, Current_Occurrence::from_post( $query->posts[0] )['recurrence_id'] ?? null );
+	}
+
+	/**
+	 * The admin list of every event sorts by the date each row shows.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Query::join_primary_date
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_sorts_by_the_primary_date(): void {
+		$series   = $this->series_started_weeks_ago();
+		$one_date = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $one_date ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', strtotime( '-2 days' ) ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', strtotime( '-2 days +1 hour' ) ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$query = $this->admin_list_of_every_event(
+			array(
+				'post__in' => array( $series, $one_date ),
+				'orderby'  => 'datetime',
+				'order'    => 'ASC',
+			)
+		);
+
+		// The series started three weeks ago, before the one date, but shows its next date, after it.
+		$this->assertSame( array( $one_date, $series ), wp_list_pluck( $query->posts, 'ID' ) );
+	}
+
+	/**
+	 * A list other than every event, or one that already has a date joined, gets no primary date.
+	 *
+	 * One that does sorts by it, newest first when it has no order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Query::join_primary_date
+	 *
+	 * @return void
+	 */
+	public function test_join_primary_date(): void {
+		global $wpdb;
+
+		$pieces = array( 'join' => '' );
+		$joined = array( 'join' => ' JOIN x AS `' . Occurrence_Index::SHOWN_ALIAS . '`' );
+
+		$this->assertSame( $pieces, Date_Query::join_primary_date( $pieces, 'upcoming', true, 'ASC' ), 'Upcoming.' );
+		$this->assertSame( $joined, Date_Query::join_primary_date( $joined, 'all', true, 'ASC' ), 'Already joined.' );
+		$this->assertSame( $pieces, Date_Query::join_primary_date( $pieces, 'all', false, 'ASC' ), 'No index.' );
+
+		$primary = Date_Query::join_primary_date(
+			array(
+				'join'    => '',
+				'fields'  => '',
+				'orderby' => esc_sql( Event::table() ) . '.datetime_start_gmt ASC',
+			),
+			'all',
+			true,
+			null
+		);
+
+		$this->assertSame(
+			Occurrence_Index::SHOWN_ALIAS . '.datetime_start_gmt DESC, ' . $wpdb->posts . '.ID DESC',
+			$primary['orderby'],
+			'An order that is not a string sorts newest first.'
 		);
 	}
 }

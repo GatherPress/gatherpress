@@ -405,10 +405,14 @@ final class Date_Query {
 	 * date rather than a series' first. Events that share a date are ordered
 	 * by ID, so pages don't repeat or skip one.
 	 *
+	 * A `primary` list keeps every event, and joins the date the event shows
+	 * by default: its next date that hasn't ended, or its latest once all
+	 * have. An event without a date keeps its row, without one joined.
+	 *
 	 * @since TBD
 	 *
 	 * @param array<string, string> $pieces  The query's SQL clauses.
-	 * @param string                $type    `upcoming`, `past` or `all`.
+	 * @param string                $type    `upcoming`, `past`, `all` or `primary`.
 	 * @param string                $column  The index column to compare.
 	 * @param string                $current Now, in GMT.
 	 * @param string                $order   `ASC` or `DESC`.
@@ -431,14 +435,20 @@ final class Date_Query {
 		$shown = Occurrence_Index::SHOWN_ALIAS;
 
 		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past,
-		// and for every event the earliest, which `$within` limits to its month or window.
+		// for every event the earliest, which `$within` limits to its month or window, and for the primary date
+		// the next that hasn't ended, then the latest.
 		$lists = array(
 			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), 'ASC' ),
 			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), 'DESC' ),
 			'all'      => array( '', 'ASC' ),
+			'primary'  => array( '', '' ),
 		);
 
 		list( $condition, $first ) = $lists[ $type ];
+
+		$sort = '' === $first
+			? self::primary_order( $alias, $current )
+			: sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s', $alias, $first );
 
 		// The event's date in the list, within any window the list has. An event with none has no row to join.
 		$key = $wpdb->prepare(
@@ -449,11 +459,11 @@ final class Date_Query {
 			$alias,
 			$alias,
 			$wpdb->posts
-		) . $condition . $within
-			. sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s LIMIT 1', $alias, $first );
+		) . $condition . $within . $sort . ' LIMIT 1';
 
-		// The whole row's identity: imported rules in two timezones can give two dates one key.
-		$pieces['join']  .= $wpdb->prepare(
+		// The whole row's identity: imported rules in two timezones can give two dates one key. A primary list
+		// keeps events without a date, so its join leaves them a row.
+		$pieces['join']  .= ( 'primary' === $type ? ' LEFT' : '' ) . $wpdb->prepare(
 			' JOIN %i AS %i ON %i.post_id = %i.ID AND ( %i.recurrence_id, %i.datetime_start_gmt ) = ',
 			Occurrence_Index::table(),
 			$shown,
@@ -484,6 +494,63 @@ final class Date_Query {
 		}
 
 		return $pieces;
+	}
+
+	/**
+	 * Join each event's primary date to a list of every event that has no date joined yet.
+	 *
+	 * With no month or window to pick a date from, the admin list of every
+	 * event would otherwise describe a series' first date. Each row shows
+	 * the date the series shows by default instead, its next that hasn't
+	 * ended, as the front end does, and sorting by date follows it.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $pieces   The query's SQL clauses.
+	 * @param string                $type     The list: `upcoming`, `past` or `all`.
+	 * @param bool                  $by_index Whether the list reads each event's dates from the date index.
+	 * @param mixed                 $order    The query's `order`, `ASC` or `DESC`.
+	 *
+	 * @return array<string, string> The clauses.
+	 */
+	public static function join_primary_date( array $pieces, string $type, bool $by_index, mixed $order ): array {
+		if ( 'all' !== $type || ! $by_index || str_contains( $pieces['join'], Occurrence_Index::SHOWN_ALIAS ) ) {
+			return $pieces;
+		}
+
+		return self::join_shown_date(
+			$pieces,
+			'primary',
+			'datetime_end_gmt',
+			gmdate( Event::DATETIME_FORMAT, time() ),
+			strtoupper( is_string( $order ) ? $order : '' )
+		);
+	}
+
+	/**
+	 * The order that puts an event's primary date first: its next date that hasn't ended, or else its latest.
+	 *
+	 * As `Occurrences::primary()` picks it from the event's rules.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $alias   The date index's alias.
+	 * @param string $current Now, in GMT.
+	 *
+	 * @return string The ORDER BY clause, starting with a space.
+	 */
+	private static function primary_order( string $alias, string $current ): string {
+		global $wpdb;
+
+		$ended = $wpdb->prepare( '%i.datetime_end_gmt < %s', $alias, $current );
+
+		// Dates that haven't ended first, earliest first, then ended ones, latest first.
+		return sprintf(
+			' ORDER BY %2$s, CASE WHEN %2$s THEN NULL ELSE %1$s.datetime_start_gmt END ASC,'
+			. ' %1$s.datetime_start_gmt DESC, %1$s.recurrence_id DESC',
+			$alias,
+			$ended
+		);
 	}
 
 	/**
