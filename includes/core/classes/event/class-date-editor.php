@@ -17,6 +17,7 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use stdClass;
 use WP_Admin_Bar;
+use WP_Error;
 use WP_Post;
 use WP_Post_Type;
 use WP_Query;
@@ -131,6 +132,7 @@ final class Date_Editor {
 
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'open' ) );
 		add_action( 'load-post.php', array( $this, 'name_after_event' ) );
+		add_action( 'load-edit.php', array( $this, 'leave_list' ) );
 		// After core's Edit link at 80, so this one sits beside it.
 		add_action( 'admin_bar_menu', array( $this, 'admin_bar' ), 81 );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
@@ -235,6 +237,34 @@ final class Date_Editor {
 
 		$type->labels = $labels;
 		$type->label  = (string) $labels->name;
+	}
+
+	/**
+	 * Send the list of dates back to an event.
+	 *
+	 * Hooked to `load-edit.php`. A date is edited from its event, and the
+	 * list's Quick Edit and Bulk Edit would save one around `keep_changes()`,
+	 * such as under a status the date never shows, so the list isn't shown.
+	 * The editor's back button goes to the date's event, and anything else to
+	 * the events.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function leave_list(): void {
+		if ( Date_Overrides::POST_TYPE !== Utility::get_http_input( INPUT_GET, 'post_type', 'sanitize_key' ) ) {
+			return;
+		}
+
+		$args = array();
+		wp_parse_str( (string) wp_parse_url( (string) wp_get_referer(), PHP_URL_QUERY ), $args );
+
+		$series = self::series_of( get_post( (int) ( $args['post'] ?? 0 ) ) );
+		$link   = $series ? (string) get_edit_post_link( $series->ID, 'raw' ) : '';
+
+		wp_safe_redirect( '' !== $link ? $link : admin_url( 'edit.php?post_type=' . Event::POST_TYPE ) );
+		Utility::safe_exit();
 	}
 
 	/**
@@ -621,17 +651,23 @@ final class Date_Editor {
 	 * the editor, not to code such as `Date_Overrides::carry()` that moves an
 	 * override with its date. A title, content or excerpt the same as the
 	 * event's is saved empty, so the date keeps following the event. Publishing
-	 * stores the `inherit` status, and any other status sent, such as pending
-	 * review, stores a draft. The parent and slug sent are dropped, so the
-	 * override stays with its date.
+	 * stores the `inherit` status, a schedule or private visibility is refused,
+	 * and any other status sent, such as pending review, stores a draft. The
+	 * parent and slug sent are dropped, so the override stays with its date.
 	 *
 	 * @since TBD
 	 *
-	 * @param stdClass $prepared_post The override as the request would save it.
+	 * @param stdClass|WP_Error $prepared_post The override as the request would save it, or an earlier filter's error.
 	 *
-	 * @return stdClass The override to save.
+	 * @return stdClass|WP_Error The override to save, or why it can't be saved.
 	 */
-	public function keep_changes( stdClass $prepared_post ): stdClass {
+	public function keep_changes( stdClass|WP_Error $prepared_post ): stdClass|WP_Error {
+		$refused = is_wp_error( $prepared_post ) ? $prepared_post : self::refused_status( $prepared_post );
+
+		if ( $refused ) {
+			return $refused;
+		}
+
 		unset( $prepared_post->post_parent, $prepared_post->post_name );
 
 		if ( isset( $prepared_post->post_status ) ) {
@@ -653,6 +689,34 @@ final class Date_Editor {
 		}
 
 		return $prepared_post;
+	}
+
+	/**
+	 * Why a date's changes can't be saved under the status sent, if they can't.
+	 *
+	 * A date shows its published changes at once and its draft to no one, so
+	 * a schedule would leave a draft that never goes live, and private
+	 * visibility one that no one sees.
+	 *
+	 * @since TBD
+	 *
+	 * @param stdClass $prepared_post The override as the request would save it.
+	 *
+	 * @return WP_Error|null The error, or null for a status the date can have.
+	 */
+	protected static function refused_status( stdClass $prepared_post ): ?WP_Error {
+		if ( ! in_array( $prepared_post->post_status ?? null, array( 'future', 'private' ), true ) ) {
+			return null;
+		}
+
+		return new WP_Error(
+			'gatherpress_date_status',
+			__(
+				"A date's changes can't be scheduled or made private. Publish them now, or save a draft.",
+				'gatherpress'
+			),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**

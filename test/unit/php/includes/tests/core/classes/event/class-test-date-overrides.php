@@ -1015,6 +1015,33 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * The excerpt filter takes what older callers pass: no post, a post ID or a missing excerpt.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::excerpt
+	 *
+	 * @return void
+	 */
+	public function test_excerpt_from_older_callers(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_excerpt' => 'Date excerpt.' ) );
+		$this->show( $series, self::SECOND );
+
+		// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook.
+		$this->assertSame( 'Theme text.', apply_filters( 'get_the_excerpt', 'Theme text.' ), 'No post.' );
+		$this->assertSame( 'Date excerpt.', apply_filters( 'get_the_excerpt', 'Theme text.', $series ), 'A post ID.' );
+		$this->assertSame( 'Date excerpt.', apply_filters( 'get_the_excerpt', null, (string) $series ), 'No excerpt.' );
+		$this->assertSame(
+			'Theme text.',
+			apply_filters( 'get_the_excerpt', 'Theme text.', array( $series ) ),
+			'Not a post.'
+		);
+		// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+	}
+
+	/**
 	 * A date with its own venue shows it, and one without shows the series'.
 	 *
 	 * @since TBD
