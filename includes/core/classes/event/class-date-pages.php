@@ -445,8 +445,10 @@ final class Date_Pages {
 		foreach ( $this->day_dates as $occurrence ) {
 			$start  = $occurrence->start;
 			$items .= sprintf(
-				'<li><a href="%s">%s</a></li>',
+				'<li><a href="%s"%s>%s</a></li>',
 				esc_url( self::url( $base, $occurrence->recurrence_id ) ),
+				// The page shows the first time.
+				$occurrence === $first ? ' aria-current="true"' : '',
 				esc_html( (string) wp_date( $time_format, $start->getTimestamp(), $start->getTimezone() ) )
 			);
 		}
@@ -460,8 +462,8 @@ final class Date_Pages {
 		$label = sprintf( __( 'Times on %s', 'gatherpress' ), $day );
 
 		return sprintf(
-			'<nav class="gatherpress-day-times" aria-label="%1$s"><p>%2$s</p><ul>%3$s</ul></nav>',
-			esc_attr( $label ),
+			'<nav class="gatherpress-day-times" aria-labelledby="gatherpress-day-times-label">'
+				. '<p id="gatherpress-day-times-label">%1$s</p><ul>%2$s</ul></nav>',
 			esc_html( $label ),
 			$items
 		) . $content;

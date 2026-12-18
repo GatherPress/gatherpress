@@ -48,7 +48,7 @@ jest.mock( '@wordpress/components', () => {
 
 	return {
 		BaseControl,
-		Button: ( {
+		Button: mockReact.forwardRef( ( {
 			children,
 			icon,
 			label,
@@ -57,8 +57,9 @@ jest.mock( '@wordpress/components', () => {
 			disabled,
 			'aria-label': ariaLabel,
 			'aria-describedby': describedBy,
-		} ) => (
+		}, ref ) => (
 			<button
+				ref={ ref }
 				type="button"
 				aria-label={ label ?? ariaLabel }
 				aria-describedby={ describedBy }
@@ -70,7 +71,7 @@ jest.mock( '@wordpress/components', () => {
 				{ icon }
 				{ children }
 			</button>
-		),
+		) ),
 		DatePicker: ( { currentDate, isInvalidDate, onChange } ) => (
 			<input
 				type="date"
@@ -113,15 +114,18 @@ jest.mock( '@wordpress/components', () => {
 				) ) }
 			</select>
 		) ),
-		TextControl: ( {
+		TextControl: mockReact.forwardRef( ( {
 			label,
 			value,
 			type,
 			onChange,
+			onBlur,
 			'aria-invalid': invalid,
 			'aria-describedby': describedBy,
-		} ) => (
+		}, ref ) => (
 			<input
+				ref={ ref }
+				onBlur={ onBlur }
 				aria-label={ label }
 				aria-invalid={ invalid }
 				aria-describedby={ describedBy }
@@ -129,7 +133,7 @@ jest.mock( '@wordpress/components', () => {
 				value={ value }
 				onChange={ ( e ) => onChange( e.target.value ) }
 			/>
-		),
+		) ),
 		__experimentalHStack: ( { children, role, 'aria-label': label } ) => (
 			<div role={ role } aria-label={ label }>
 				{ children }
@@ -525,7 +529,58 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByText( error ) ).toBeInTheDocument();
 		expect( screen.getByLabelText( 'Time 2' ) ).toHaveAttribute( 'aria-invalid', 'true' );
 		expect( mockLock ).toHaveBeenCalledWith( 'gatherpress-repeat-times' );
-		expect( speak ).toHaveBeenCalledWith( error, 'assertive' );
+
+		// Spoken politely when the author leaves the field, not while typing.
+		expect( speak ).not.toHaveBeenCalled();
+		fireEvent.blur( screen.getByLabelText( 'Time 2' ) );
+		expect( speak ).toHaveBeenCalledWith( error );
+	} );
+
+	it( 'says nothing on leaving a valid time', () => {
+		mockEditor( { saved: { pattern: { ...weekly, times: [ '19:00', '21:00' ] }, showable: true } } );
+		render( <RepeatSchedule /> );
+
+		fireEvent.blur( screen.getByLabelText( 'Time 2' ) );
+		expect( speak ).not.toHaveBeenCalled();
+	} );
+
+	it( 'moves focus to the new time, and after a removal to the row before or Add a time', () => {
+		const saved = { pattern: { ...weekly, times: [ '19:00', '20:00', '21:00' ] }, showable: true };
+
+		mockEditor( { saved } );
+		const { rerender } = render( <RepeatSchedule /> );
+		const showLastEdit = () => {
+			mockEditor( { saved, edited: lastSaved() } );
+			rerender( <RepeatSchedule /> );
+		};
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Add a time' } ) );
+		showLastEdit();
+		expect( screen.getByLabelText( 'Time 4' ) ).toHaveFocus();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Remove time 3' } ) );
+		showLastEdit();
+		expect( screen.getByLabelText( 'Time 2' ) ).toHaveFocus();
+
+		// The first row's removal moves focus to the row that takes its place.
+		fireEvent.click( screen.getByRole( 'button', { name: 'Remove time 2' } ) );
+		showLastEdit();
+		expect( screen.getByLabelText( 'Time 2' ) ).toHaveFocus();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Remove time 2' } ) );
+		showLastEdit();
+		expect( screen.getByRole( 'button', { name: 'Add a time' } ) ).toHaveFocus();
+	} );
+
+	it( 'keeps a draft\'s other times when Repeats changes', () => {
+		mockEditor( { saved: { pattern: { ...weekly, times: [ '19:00', '20:00', '21:00' ] }, showable: true } } );
+		render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
+		expect( lastSaved().pattern ).toEqual(
+			expect.objectContaining( { frequency: 'DAILY', times: [ '19:00', '20:00', '21:00' ] } ),
+		);
+		expect( lastSaved().pattern ).not.toHaveProperty( 'duration' );
 	} );
 
 	it( 'offers no new time once the latest is 23:00, and no other times all day', () => {

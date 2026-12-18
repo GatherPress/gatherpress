@@ -190,6 +190,32 @@ const DateField = ( { label, value, min, onChange, describedBy } ) => {
 const LaterTimes = ( { first, later, error, onChange } ) => {
 	const id = useInstanceId( LaterTimes, 'gatherpress-repeat-schedule-times' );
 	const added = nextTime( [ first, ...later ] );
+	const fields = useRef( [] );
+	const addButton = useRef();
+	// Where focus goes once the list has changed: a row's index, or -1 for Add a time.
+	const focusTo = useRef( null );
+
+	// Adding or removing a row would leave focus on the button or on the page, so it moves to a field.
+	useEffect( () => {
+		if ( null === focusTo.current ) {
+			return;
+		}
+
+		const target = 0 > focusTo.current ? addButton.current : fields.current[ focusTo.current ];
+
+		focusTo.current = null;
+		target?.focus();
+	}, [ later.length ] );
+
+	/**
+	 * Whether a later time can't be saved: empty, not after the first, or a repeat.
+	 *
+	 * @param {string} time  The time.
+	 * @param {number} index Its place in the later times.
+	 *
+	 * @return {boolean} Whether it's invalid.
+	 */
+	const isInvalid = ( time, index ) => ! time || time <= first || later.indexOf( time ) !== index;
 
 	return (
 		<fieldset aria-describedby={ `${ id }__help` } style={ { border: 0, margin: 0, padding: 0 } }>
@@ -204,10 +230,15 @@ const LaterTimes = ( { first, later, error, onChange } ) => {
 								__( 'Time %d', 'gatherpress' ),
 								index + 2,
 							) }
+							ref={ ( element ) => {
+								fields.current[ index ] = element;
+							} }
 							value={ time }
-							aria-invalid={ Boolean( error ) && ( ! time || time <= first || later.indexOf( time ) !== index ) }
+							aria-invalid={ Boolean( error ) && isInvalid( time, index ) }
 							aria-describedby={ error ? `${ id }__error` : undefined }
 							onChange={ ( value ) => onChange( later.map( ( old, at ) => ( at === index ? value : old ) ) ) }
+							// Spoken on leaving the field, not while a time is half typed.
+							onBlur={ () => error && isInvalid( time, index ) && speak( error ) }
 							__next40pxDefaultSize
 						/>
 						<Button
@@ -220,6 +251,8 @@ const LaterTimes = ( { first, later, error, onChange } ) => {
 								index + 2,
 							) }
 							onClick={ () => {
+								// The row before, or the one that moves up, or Add a time when none are left.
+								focusTo.current = 1 === later.length ? -1 : Math.max( 0, index - 1 );
 								onChange( later.filter( ( _, at ) => at !== index ) );
 								speak( __( 'Time removed. Save the event to apply it.', 'gatherpress' ) );
 							} }
@@ -233,7 +266,12 @@ const LaterTimes = ( { first, later, error, onChange } ) => {
 					__next40pxDefaultSize
 					disabled={ null === added }
 					accessibleWhenDisabled
-					onClick={ () => onChange( [ ...later, added ] ) }
+					ref={ addButton }
+					onClick={ () => {
+						// The new field's label and value tell the author what was added.
+						focusTo.current = later.length;
+						onChange( [ ...later, added ] );
+					} }
 					style={ { alignSelf: 'flex-start' } }
 				>
 					{ __( 'Add a time', 'gatherpress' ) }
@@ -344,12 +382,12 @@ const RepeatSchedule = () => {
 
 	useEffect( () => {
 		if ( ! readOnly && ! timesValid ) {
+			// Spoken by the field when the author leaves it, so typing isn't interrupted.
 			lockPostSaving( 'gatherpress-repeat-times' );
-			speak( timesError, 'assertive' );
 		} else {
 			unlockPostSaving( 'gatherpress-repeat-times' );
 		}
-	}, [ readOnly, timesValid, timesError, lockPostSaving, unlockPostSaving ] );
+	}, [ readOnly, timesValid, lockPostSaving, unlockPostSaving ] );
 
 	useEffect( () => {
 		if ( endTooEarly ) {
@@ -452,11 +490,12 @@ const RepeatSchedule = () => {
 				] }
 				onChange={ ( frequency ) =>
 					// The event's own date gives a new pattern's day, even on a started series, which keeps
-					// the time and length chosen for the change.
+					// the time and length chosen for the change. A draft keeps its other times of day.
 					update(
 						frequency
 							? {
 								...defaultPattern( frequency, dateTimeStart ),
+								...( ! started && 1 < ( pattern?.times?.length ?? 0 ) ? { times: pattern.times } : {} ),
 								...( started && pattern ? { times: pattern.times, duration: pattern.duration } : {} ),
 							}
 							: null,

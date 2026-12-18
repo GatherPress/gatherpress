@@ -604,17 +604,28 @@ class Test_Date_Pages extends Base {
 		$content = $instance->add_day_times( '<p>Body</p>' );
 
 		$this->assertStringContainsString(
-			'<nav class="gatherpress-day-times" aria-label="Times on December 14, 2026">',
-			$content
+			'<nav class="gatherpress-day-times" aria-labelledby="gatherpress-day-times-label">'
+				. '<p id="gatherpress-day-times-label">Times on December 14, 2026</p>',
+			$content,
+			'The paragraph names the list, once.'
 		);
+
+		$shown = array_key_first( $links );
 
 		foreach ( $links as $key => $time ) {
 			$this->assertStringContainsString(
-				sprintf( '<a href="%s">%s</a>', esc_url( Date_Pages::url( $plain, $key ) ), $time ),
+				sprintf(
+					'<a href="%s"%s>%s</a>',
+					esc_url( Date_Pages::url( $plain, $key ) ),
+					$key === $shown ? ' aria-current="true"' : '',
+					$time
+				),
 				$content,
-				sprintf( 'The list links %s to its own page.', $time )
+				sprintf( 'The list links %s to its own page, and marks the time shown.', $time )
 			);
 		}
+
+		$this->assertSame( 1, substr_count( $content, 'aria-current' ), 'Only the time shown is marked.' );
 
 		$this->assertStringEndsWith( '<p>Body</p>', $content );
 		$this->assertSame( '<p>Again</p>', $instance->add_day_times( '<p>Again</p>' ), 'Once per page.' );
