@@ -1585,6 +1585,200 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A larger capacity saved in a draft moves the date's waiting list up once the draft is published.
+	 *
+	 * Through the REST API, as the editor saves: Save draft sends the
+	 * capacity, and Publish sends only the status, since the capacity is
+	 * unchanged. Switching to a draft and publishing again moves no one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::fill_on_publish
+	 *
+	 * @return void
+	 */
+	public function test_publishing_a_draft_fills_the_waiting_list(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST, Date_Overrides::DRAFT );
+		$route       = '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id;
+		$users       = $this->factory()->user->create_many( 3 );
+		$save        = function ( array $params ) use ( $route ): void {
+			$request = new WP_REST_Request( 'POST', $route );
+
+			$request->set_body_params( $params );
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		};
+		$attending   = static function () use ( $series ): array {
+			$ids = array_column( ( new Rsvp( $series, self::FIRST ) )->responses()['attending']['records'], 'user_id' );
+
+			sort( $ids );
+
+			return $ids;
+		};
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[0], 'attending' );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[1], 'attending' );
+
+		$save(
+			array(
+				'status' => 'draft',
+				'meta'   => array( 'gatherpress_capacity' => 2 ),
+			)
+		);
+
+		$this->assertSame( array( $users[0] ), $attending(), "Failed to assert a draft's capacity moves no one up." );
+
+		$save( array( 'status' => 'publish' ) );
+
+		$this->assertSame( Date_Overrides::STATUS, get_post_status( $override_id ) );
+		$this->assertSame(
+			array( $users[0], $users[1] ),
+			$attending(),
+			'Failed to assert publishing the draft moves the waiting attendee up.'
+		);
+
+		( new Rsvp( $series, self::FIRST ) )->save( $users[2], 'attending' );
+
+		$this->assertSame(
+			1,
+			( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'],
+			'Failed to assert a new RSVP waits once the date is full.'
+		);
+
+		$save( array( 'status' => 'draft' ) );
+
+		$this->assertSame( array( $users[0], $users[1] ), $attending(), 'Failed to assert a draft moves no one down.' );
+
+		$save( array( 'status' => 'publish' ) );
+
+		$this->assertSame(
+			array( $users[0], $users[1] ),
+			$attending(),
+			'Failed to assert publishing again changes no one.'
+		);
+	}
+
+	/**
+	 * Publishing a draft with a new capacity fills the date up to the capacity published, not the draft's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::fill_on_publish
+	 *
+	 * @return void
+	 */
+	public function test_publish_fills_to_the_capacity_it_saves(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST, Date_Overrides::DRAFT );
+		$route       = '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id;
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 3 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		foreach (
+			array(
+				array(
+					'status' => 'draft',
+					'meta'   => array( 'gatherpress_capacity' => 3 ),
+				),
+				array(
+					'status' => 'publish',
+					'meta'   => array( 'gatherpress_capacity' => 2 ),
+				),
+			) as $params
+		) {
+			$request = new WP_REST_Request( 'POST', $route );
+
+			$request->set_body_params( $params );
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		}
+
+		$responses = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		$this->assertSame( 2, $responses['attending']['count'], "Failed to assert the draft's capacity isn't filled." );
+		$this->assertSame( 1, $responses['waiting_list']['count'] );
+	}
+
+	/**
+	 * Only an override that becomes published fills its date's waiting list, not one created, moved or kept published.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::fill_on_publish
+	 *
+	 * @return void
+	 */
+	public function test_fill_on_publish_only_when_published(): void {
+		$series  = $this->series();
+		$waiting = static fn(): int => ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'];
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		// The event's own capacity rises without a save of the event, so a spot is free and nothing filled it.
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+
+		$override_id = $this->override( $series );
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert creating a published override fills nothing.' );
+
+		// As Date_Overrides::carry() moves an override, keeping its status.
+		wp_update_post(
+			array(
+				'ID'        => $override_id,
+				'post_name' => strtolower( self::FIRST ),
+			)
+		);
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert an override kept published fills nothing.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_status' => Date_Overrides::DRAFT,
+			)
+		);
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert a draft fills nothing.' );
+
+		$orphan = $this->factory()->post->create(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => Date_Overrides::DRAFT,
+			)
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $orphan,
+				'post_status' => Date_Overrides::STATUS,
+			)
+		);
+
+		$this->assertSame( 1, $waiting(), 'An override without an event is left alone.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_status' => Date_Overrides::STATUS,
+			)
+		);
+
+		$this->assertSame( 0, $waiting(), 'Failed to assert publishing the override fills the free spot.' );
+	}
+
+	/**
 	 * A REST save that clears a date's capacity deletes it under the lock and fills the spots the event's frees.
 	 *
 	 * @since TBD
