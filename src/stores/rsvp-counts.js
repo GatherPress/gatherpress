@@ -30,8 +30,7 @@ const actions = {
 	/**
 	 * Store the counts of an event, or of one of its dates.
 	 *
-	 * @since 0.36.0
-	 * @since TBD    Takes the date.
+	 * @since TBD
 	 *
 	 * @param {number}      postId The event post ID.
 	 * @param {Object}      counts Counts keyed by status.
