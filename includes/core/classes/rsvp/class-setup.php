@@ -135,6 +135,8 @@ final class Setup {
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_process_waiting_list' ) );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
+		// Priority 20 runs after the RSVP meta default above, so the event's RSVPs are enabled.
+		add_action( 'wp_after_insert_post', array( $this, 'maybe_add_author_as_attendee' ), 20, 4 );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
 		add_filter( 'allowed_block_types_all', array( $this, 'filter_rsvp_block_types' ) );
 		add_filter( 'comment_notification_recipients', array( $this, 'remove_rsvp_notification_emails' ), 10, 2 );
@@ -405,6 +407,56 @@ final class Setup {
 		}
 
 		( new Rsvp( $post_id ) )->initialize_enabled();
+	}
+
+	/**
+	 * Adds the event's author as an attendee when the event is first published.
+	 *
+	 * Runs only when the post moves into `publish` from another status, and
+	 * only when the author has no RSVP for the event yet, so an author who
+	 * changed their own RSVP keeps it when the event is published again.
+	 * Organizers can turn this off with the `author_as_attendee` setting.
+	 *
+	 * @since TBD
+	 *
+	 * @param int          $post_id     The ID of the post being saved.
+	 * @param WP_Post      $post        The saved post object.
+	 * @param bool         $update      Whether this is an existing post being updated.
+	 * @param WP_Post|null $post_before The post before the save, or null for a new post.
+	 *
+	 * @return void
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $update is required by the wp_after_insert_post signature.
+	 */
+	public function maybe_add_author_as_attendee(
+		int $post_id,
+		WP_Post $post,
+		bool $update,
+		?WP_Post $post_before
+	): void {
+		if (
+			! post_type_supports( $post->post_type, Rsvp::SUPPORT )
+			|| 'publish' !== $post->post_status
+			|| ( $post_before instanceof WP_Post && 'publish' === $post_before->post_status )
+			|| ! Settings::get_instance()->get( 'author_as_attendee' )
+		) {
+			return;
+		}
+
+		$author_id = (int) $post->post_author;
+
+		if ( 1 > $author_id ) {
+			return;
+		}
+
+		$rsvp = new Rsvp( $post_id );
+
+		// Leave an RSVP the author already has, such as one they changed before unpublishing.
+		if ( null !== $rsvp->get( $author_id ) ) {
+			return;
+		}
+
+		$rsvp->save( $author_id, Status::ATTENDING->value );
 	}
 
 	/**

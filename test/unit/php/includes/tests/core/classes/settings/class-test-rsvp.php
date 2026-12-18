@@ -184,6 +184,7 @@ class Test_Rsvp extends Base {
 			'capacity',
 			'guest_limit',
 			'enable_anonymous_rsvp',
+			'author_as_attendee',
 		);
 		foreach ( $mode_dependent as $option ) {
 			$this->assertSame(
