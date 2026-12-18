@@ -988,9 +988,10 @@ final class Occurrence_Index {
 	/**
 	 * Add an event's dates from its last row up to the horizon, or further.
 	 *
-	 * Rows past where they end, left by a longer horizon or an earlier view
-	 * further ahead, are deleted. An event without rows is rebuilt, then
-	 * extended to the moment if it has one.
+	 * Rows past the horizon, left by a longer one or by a view further
+	 * ahead, are deleted. An event without rows is rebuilt. With a moment,
+	 * as a view asks, rows are only added: an event without rows is indexed
+	 * from its first date, so a view never deletes another view's rows.
 	 *
 	 * @since TBD
 	 *
@@ -1000,30 +1001,28 @@ final class Occurrence_Index {
 	 * @return bool True if written.
 	 */
 	public function extend_rows( int $post_id, ?DateTimeImmutable $until = null ): bool {
-		$last    = $this->last_indexed( $post_id );
-		$written = true;
+		$last = $this->last_indexed( $post_id );
 
-		// A rebuild indexes up to the horizon, so a moment past it is then reached as for any other event.
-		if ( ! $last ) {
-			$written = $this->rebuild_rows( $post_id );
-			$last    = $until ? $this->last_indexed( $post_id ) : null;
-
-			if ( ! $last ) {
-				return $written;
-			}
+		if ( ! $last && ! $until ) {
+			return $this->rebuild_rows( $post_id );
 		}
 
 		$event = new Event( $post_id );
-		$end   = $this->rows_end( $event->get_saved_datetime() );
+		$data  = $event->get_saved_datetime();
+		$end   = $this->rows_end( $data );
 		$end   = $until ? max( $end, $until ) : $end;
-		$next  = $last->modify( '+1 second' );
+		$first = empty( $data['datetime_start_gmt'] ) ? null : $this->utc( $data['datetime_start_gmt'] );
+		$next  = $last ? $last->modify( '+1 second' ) : $first;
+
+		if ( ! $next ) {
+			return true;
+		}
 
 		// One read finds whether any date follows, so a series that ended isn't read a month at a time every day.
 		$ahead = $next < $end && array() !== $event->occurrences()->starting_in( $next, $end );
 
 		// A view only adds rows, so views reading different distances never undo each other; the daily run trims.
-		return $written
-			&& ( $until || $this->delete_rows( $post_id, $end ) )
+		return ( $until || $this->delete_rows( $post_id, $end ) )
 			&& ( ! $ahead || $this->insert( $event, $next, $end ) );
 	}
 

@@ -425,11 +425,13 @@ class Test_Occurrence_Lookahead extends Base {
 		$index  = Occurrence_Index::get_instance();
 		$series = $this->series();
 		$until  = $index->horizon()->modify( '+3 months' );
+		$keys   = $this->keys( $series );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->delete( Occurrence_Index::table(), array( 'post_id' => $series ) );
 		Occurrence_Lookahead::get_instance()->extend_through( $until );
 
+		$this->assertSame( $keys, array_slice( $this->keys( $series ), 0, count( $keys ) ), 'From its first date.' );
 		$this->assertGreaterThan( $index->horizon(), $this->last( $series ), 'Its dates reach past the horizon.' );
 		$this->assertLessThan( $until, $this->last( $series ) );
 		$this->assertSame(
@@ -612,6 +614,61 @@ class Test_Occurrence_Lookahead extends Base {
 		$this->assertSame(
 			$until->format( Event::DATETIME_FORMAT ),
 			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+	}
+
+	/**
+	 * A view indexing a series without rows keeps the rows another view added further ahead meanwhile.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::extend_rows
+	 *
+	 * @return void
+	 */
+	public function test_a_view_indexing_a_series_without_rows_keeps_another_views_rows(): void {
+		global $wpdb;
+
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$series    = $this->series();
+		$horizon   = Occurrence_Index::get_instance()->horizon();
+		$further   = $horizon->modify( '+6 months' );
+		$state     = 'waiting';
+		// Once this view has found no rows, another view indexes further ahead before this one writes.
+		$other = static function ( string $query ) use ( $lookahead, $series, $further, &$state ): string {
+			$table = Occurrence_Index::table();
+
+			if ( 'waiting' === $state && str_contains( $query, 'MAX( datetime_start_gmt )' ) ) {
+				$state = str_ends_with( $query, ' = ' . $series ) ? 'found' : $state;
+			} elseif (
+				'found' === $state
+				&& str_contains( $query, $table )
+				&& 1 === preg_match( '/^\s*(DELETE|INSERT)/', $query )
+			) {
+				$state = 'done';
+				$lookahead->extend_through( $further );
+			}
+
+			return $query;
+		};
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( Occurrence_Index::table(), array( 'post_id' => $series ) );
+		add_filter( 'query', $other );
+		$lookahead->extend_through( $horizon->modify( '+2 months' ) );
+		remove_filter( 'query', $other );
+
+		$this->assertSame( 'done', $state );
+		$this->assertGreaterThan(
+			$horizon->modify( '+5 months' ),
+			$this->last( $series ),
+			'The other view\'s rows stay.'
+		);
+		$this->assertSame(
+			$further->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION ),
+			'And its note is true.'
 		);
 	}
 
