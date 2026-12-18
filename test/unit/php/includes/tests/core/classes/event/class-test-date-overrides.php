@@ -201,7 +201,7 @@ class Test_Date_Overrides extends Base {
 		$instance = Date_Overrides::get_instance();
 		$hooks    = array(
 			array( 'action', 'init', 10, 'register_post_type' ),
-			array( 'action', 'init', 12, 'register_taxonomies' ),
+			array( 'action', 'init', 13, 'register_taxonomies' ),
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
@@ -244,6 +244,11 @@ class Test_Date_Overrides extends Base {
 	 * @return void
 	 */
 	public function test_post_type(): void {
+		$this->assertTrue(
+			is_object_in_taxonomy( Date_Overrides::POST_TYPE, Venue::TAXONOMY ),
+			'Copied on init after the venue taxonomy is attached to event post types.'
+		);
+
 		// Registered on init before any test runs, so register it again here.
 		unregister_post_type( Date_Overrides::POST_TYPE );
 		Date_Overrides::get_instance()->register_post_type();

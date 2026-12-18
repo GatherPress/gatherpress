@@ -15,6 +15,7 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Email as Event_Email;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Event;
@@ -669,6 +670,51 @@ class Test_Rsvp_Dates extends Base {
 			$this->dispatch( 'POST', 'rsvp', $params ),
 			'A magic link holder.'
 		);
+	}
+
+	/**
+	 * A session started on a date open to guests signs its holder up only for dates open to guests.
+	 *
+	 * It still changes an RSVP the holder already has on a date closed to guests.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_session_signs_up_only_for_dates_open_to_guests(): void {
+		$series = $this->series();
+		$open   = array( '20990112T190000', '20990126T190000' );
+
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		update_post_meta( $series, 'gatherpress_enable_open_rsvp', 0 );
+
+		foreach ( $open as $date ) {
+			$override_id = (int) Date_Overrides::get_instance()->save( $series, $date );
+
+			update_post_meta( $override_id, 'gatherpress_enable_open_rsvp', 1 );
+		}
+
+		$saved = ( new Rsvp( $series, $open[0] ) )->save( 'sam@example.org', 'attending', 0, 0 );
+		$token = ( new Token( $saved['comment_id'] ) )->generate_token();
+		$rsvp  = fn( string $date, string $status = 'attending' ): bool => (bool) $this->dispatch(
+			'POST',
+			'rsvp',
+			array(
+				'post_id'       => $series,
+				'status'        => $status,
+				'recurrence_id' => $date,
+			)
+		)[1]['success'];
+
+		$this->set_rsvp_session_cookie( $series, sprintf( '%d_%s', $saved['comment_id'], $token->get_token() ) );
+		( new Rsvp( $series, '20990202T190000' ) )->save( 'sam@example.org', 'attending', 0, 0 );
+
+		$this->assertFalse( $rsvp( '20990119T190000' ), 'Failed to assert a date closed to guests refuses a signup.' );
+		$this->assertNull( ( new Rsvp( $series, '20990119T190000' ) )->get( 'sam@example.org' ) );
+		$this->assertTrue( $rsvp( $open[1] ), 'Another date open to guests.' );
+		$this->assertTrue( $rsvp( '20990202T190000', 'not_attending' ), 'Failed to assert an RSVP held can change.' );
 	}
 
 	/**

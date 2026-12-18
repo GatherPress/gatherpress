@@ -14,11 +14,20 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Date_Settings;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rule;
+use GatherPress\Core\Rsvp\Lock;
+use GatherPress\Core\Rsvp\Rsvp;
+use GatherPress\Core\Settings;
+use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionProperty;
 use WP_Admin_Bar;
 use WP_Error;
 use WP_Post;
@@ -199,6 +208,9 @@ class Test_Date_Editor extends Base {
 			array( 'action', 'pre_get_posts', 10, array( $instance, 'keep_series_saved' ) ),
 			array( 'filter', "rest_pre_insert_{$type}", 10, array( $instance, 'keep_changes' ) ),
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_thumbnail_change' ) ),
+			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_term_changes' ) ),
+			array( 'action', 'init', 10, array( $instance, 'register_meta' ) ),
+			array( 'action', 'enqueue_block_editor_assets', 10, array( $instance, 'hide_add_new' ) ),
 		);
 
 		$this->assert_hooks(
@@ -635,16 +647,26 @@ class Test_Date_Editor extends Base {
 		$series      = $this->series();
 		$override_id = $this->override( $series );
 		$described   = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
+		$occurrence  = ( new Event( $series ) )->occurrences()->find( self::FIRST );
+		$date        = Current_Occurrence::from_occurrence( $occurrence );
 
 		$this->assertSame(
 			array(
 				'id'            => $series,
+				'post_type'     => Event::POST_TYPE,
 				'title'         => 'Weekly Huddle',
 				'singular_name' => 'Event',
 				'edit_link'     => (string) get_edit_post_link( $series, 'raw' ),
 				'recurrence_id' => self::FIRST,
 				'date'          => '2099-01-05 19:00',
 				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+				'occurrence'    => array(
+					'recurrence_id' => self::FIRST,
+					'start'         => $date['datetime_start'],
+					'end'           => $date['datetime_end'],
+					'is_all_day'    => false,
+					'timezone'      => $date['timezone'],
+				),
 			),
 			$described
 		);
@@ -680,11 +702,10 @@ class Test_Date_Editor extends Base {
 		$all_day = $this->series( 0, true );
 		$day_id  = $this->override( $all_day, '20990105' );
 
-		$this->assertSame(
-			'2099-01-05',
-			Date_Editor::get_instance()->describe( array( 'id' => $day_id ) )['date'],
-			'An all-day date shows without a time.'
-		);
+		$day = Date_Editor::get_instance()->describe( array( 'id' => $day_id ) );
+
+		$this->assertSame( '2099-01-05', $day['date'], 'An all-day date shows without a time.' );
+		$this->assertTrue( $day['occurrence']['is_all_day'] );
 
 		wp_update_post(
 			array(
@@ -1220,6 +1241,804 @@ class Test_Date_Editor extends Base {
 			$instance->prefill( new WP_REST_Response( $data ), $orphan, $request )->get_data(),
 			'An override without an event is left alone.'
 		);
+	}
+
+	/**
+	 * A date can set the event's RSVP settings and online link for itself, with no defaults of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_meta
+	 *
+	 * @return void
+	 */
+	public function test_register_meta(): void {
+		Date_Editor::get_instance()->register_meta();
+
+		$registered = get_registered_meta_keys( 'post', Date_Overrides::POST_TYPE );
+
+		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
+			$this->assertArrayHasKey( $meta_key, $registered );
+			$this->assertTrue( $registered[ $meta_key ]['show_in_rest'], $meta_key );
+			$this->assertFalse( metadata_exists( 'post', $this->factory()->post->create(), $meta_key ), $meta_key );
+		}
+
+		$this->assertArrayNotHasKey( 'default', $registered['gatherpress_capacity'] );
+	}
+
+	/**
+	 * A date's editor starts from the event's RSVP settings, online link and terms where the date sets none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prefill
+	 * @covers \GatherPress\Core\Event\Date_Settings::series_meta
+	 * @covers ::taxonomies_of
+	 * @covers ::term_ids
+	 *
+	 * @return void
+	 */
+	public function test_prefill_meta_and_terms(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$instance    = Date_Editor::get_instance();
+		$request     = new WP_REST_Request( 'GET', '/wp/v2/' . Date_Overrides::POST_TYPE );
+		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+		$park        = wp_insert_term( 'Park', Venue::TAXONOMY, array( 'slug' => '_park' ) );
+		$rest_base   = get_taxonomy( Venue::TAXONOMY )->rest_base;
+		$field       = is_string( $rest_base ) && '' !== $rest_base ? $rest_base : Venue::TAXONOMY;
+		$data        = array(
+			'meta'          => array( 'gatherpress_capacity' => 0 ),
+			$field          => array(),
+			Topic::TAXONOMY => array(),
+		);
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		$instance->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 25 );
+		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.org/live' );
+		update_post_meta( $series, 'gatherpress_enable_anonymous_rsvp', '1' );
+		wp_set_object_terms( $series, array( $hall['term_id'] ), Venue::TAXONOMY );
+		$request->set_param( 'context', 'edit' );
+
+		$filled = $instance->prefill( new WP_REST_Response( $data ), get_post( $override_id ), $request )->get_data();
+
+		$this->assertSame( 25, $filled['meta']['gatherpress_capacity'] );
+		$this->assertSame( 'https://example.org/live', $filled['meta']['gatherpress_online_event_link'] );
+		$this->assertTrue( $filled['meta']['gatherpress_enable_anonymous_rsvp'] );
+		$this->assertSame( array( $hall['term_id'] ), $filled[ $field ] );
+		$this->assertSame( array(), $filled[ Topic::TAXONOMY ], 'The event has no topics either.' );
+
+		update_post_meta( $override_id, 'gatherpress_capacity', 10 );
+		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
+
+		$own = $instance->prefill(
+			new WP_REST_Response( array_merge( $data, array( $field => array( $park['term_id'] ) ) ) ),
+			get_post( $override_id ),
+			$request
+		)->get_data();
+
+		$this->assertSame(
+			0,
+			$own['meta']['gatherpress_capacity'],
+			"The date's own value, as the REST API sent it, is kept."
+		);
+		$this->assertSame( array( $park['term_id'] ), $own[ $field ], "The date's own venue is kept." );
+	}
+
+	/**
+	 * Saving a date marks the RSVP settings and online link set to the event's, whose writes then delete the date's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
+	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
+	 * @covers \GatherPress\Core\Event\Date_Settings::reset_meta
+	 * @covers \GatherPress\Core\Event\Date_Settings::series_meta
+	 * @covers \GatherPress\Core\Event\Date_Settings::typed
+	 *
+	 * @return void
+	 */
+	public function test_keep_meta_changes(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$instance    = Date_Editor::get_instance();
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+		$prepared    = (object) array( 'ID' => $override_id );
+		$meta        = array(
+			'gatherpress_capacity'          => 25,
+			'gatherpress_guest_limit'       => 3,
+			'gatherpress_online_event_link' => 'https://example.com/live',
+			'gatherpress_enable_open_rsvp'  => array( 'not', 'a', 'string' ),
+			'unrelated'                     => 'x',
+		);
+
+		update_post_meta( $series, 'gatherpress_capacity', 25 );
+		update_post_meta( $series, 'gatherpress_online_event_link', $meta['gatherpress_online_event_link'] );
+		update_post_meta( $override_id, 'gatherpress_capacity', '10' );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', $meta['gatherpress_online_event_link'] );
+		$request->set_param( 'meta', $meta );
+
+		$this->assertSame( $prepared, Date_Settings::get_instance()->keep_meta_changes( $prepared, $request ) );
+		$this->assertSame( $meta, $request['meta'], 'Failed to assert every value is left to save.' );
+		$this->assertSame(
+			'10',
+			get_post_meta( $override_id, 'gatherpress_capacity', true ),
+			'Failed to assert nothing is deleted before the save writes.'
+		);
+		$this->assertFalse(
+			metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ),
+			"Failed to assert a stored value the save won't write again goes now."
+		);
+
+		$this->assertTrue( update_post_meta( $override_id, 'gatherpress_capacity', 25 ) );
+		$this->assertFalse(
+			metadata_exists( 'post', $override_id, 'gatherpress_capacity' ),
+			"Failed to assert the write removes the date's capacity."
+		);
+
+		update_post_meta( $override_id, 'gatherpress_capacity', 25 );
+		$this->assertSame( '25', get_post_meta( $override_id, 'gatherpress_capacity', true ), 'Marked once only.' );
+
+		$orphan  = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $orphan );
+
+		$request->set_param( 'meta', array( 'gatherpress_capacity' => 0 ) );
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $orphan ), $request );
+		update_post_meta( $orphan, 'gatherpress_capacity', 0 );
+		$this->assertTrue( metadata_exists( 'post', $orphan, 'gatherpress_capacity' ), 'No event.' );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+		Date_Settings::get_instance()->keep_meta_changes( $prepared, $request );
+		$this->assertNull( $request['meta'], 'A save without meta is left alone.' );
+	}
+
+	/**
+	 * A save an earlier filter refused, such as a scheduled one, leaves the date's settings alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 * @covers ::keep_changes
+	 * @covers ::refused_status
+	 *
+	 * @return void
+	 */
+	public function test_refused_save_keeps_the_date_settings(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$link        = 'https://example.com/live';
+		$error       = new WP_Error( 'gatherpress_date_status', 'Refused.' );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+		update_post_meta( $series, 'gatherpress_online_event_link', $link );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', $link );
+		$request->set_param( 'meta', array( 'gatherpress_online_event_link' => $link ) );
+
+		$this->assertSame( $error, Date_Settings::get_instance()->keep_meta_changes( $error, $request ) );
+		$this->assertTrue(
+			metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ),
+			'Nothing is deleted.'
+		);
+
+		$request->set_param( 'status', 'future' );
+		$request->set_param( 'date', '2099-01-01T00:00:00' );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gatherpress_date_status', $response->as_error()->get_error_code() );
+		$this->assertTrue(
+			metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ),
+			'A scheduled save through REST deletes nothing.'
+		);
+		$this->assertSame(
+			Date_Overrides::STATUS,
+			get_post( $override_id )->post_status,
+			'The date keeps its status.'
+		);
+	}
+
+	/**
+	 * A save that fails before a marked write, or whose delete fails, leaves the date's setting as it was.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 * @covers \GatherPress\Core\Event\Date_Settings::forget_resets
+	 * @covers \GatherPress\Core\Event\Date_Settings::reset_meta
+	 *
+	 * @return void
+	 */
+	public function test_failed_save_keeps_the_dates_settings(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+		$refuse      = static fn( $check, int $object_id ) => $override_id === $object_id ? false : $check;
+
+		update_post_meta( $series, 'gatherpress_capacity', 25 );
+		update_post_meta( $override_id, 'gatherpress_capacity', '10' );
+		$request->set_param( 'meta', array( 'gatherpress_capacity' => 25 ) );
+
+		// The delete fails, so the write reports it.
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+		add_filter( 'delete_post_metadata', $refuse, 10, 2 );
+		$written = update_post_meta( $override_id, 'gatherpress_capacity', 25 );
+		remove_filter( 'delete_post_metadata', $refuse, 10 );
+
+		$this->assertFalse( $written, 'Failed to assert a failed delete fails the write.' );
+		$this->assertSame( '10', get_post_meta( $override_id, 'gatherpress_capacity', true ) );
+
+		// The save stops before writing; the next write is the organizer's own.
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+		Date_Settings::get_instance()->forget_resets( get_post( $override_id ) );
+
+		$this->assertSame( '10', get_post_meta( $override_id, 'gatherpress_capacity', true ) );
+		update_post_meta( $override_id, 'gatherpress_capacity', 25 );
+		$this->assertSame(
+			'25',
+			get_post_meta( $override_id, 'gatherpress_capacity', true ),
+			"Failed to assert a finished save's marks don't carry over."
+		);
+	}
+
+	/**
+	 * Saving a date removes the terms that are the same as the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_term_changes
+	 * @covers ::taxonomies_of
+	 * @covers ::term_ids
+	 *
+	 * @return void
+	 */
+	public function test_keep_term_changes(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$instance    = Date_Editor::get_instance();
+		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+		$park        = wp_insert_term( 'Park', Venue::TAXONOMY, array( 'slug' => '_park' ) );
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_object_terms( $series, array( $hall['term_id'] ), Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $hall['term_id'] ), Venue::TAXONOMY );
+
+		$instance->keep_term_changes( get_post( $override_id ) );
+
+		$this->assertSame( array(), wp_get_object_terms( $override_id, Venue::TAXONOMY, array( 'fields' => 'ids' ) ) );
+
+		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
+		$instance->keep_term_changes( get_post( $override_id ) );
+
+		$this->assertSame(
+			array( $park['term_id'] ),
+			array_map( 'intval', wp_get_object_terms( $override_id, Venue::TAXONOMY, array( 'fields' => 'ids' ) ) ),
+			"The date's own venue is kept."
+		);
+
+		$orphan = $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) );
+
+		wp_set_object_terms( $orphan, array( $hall['term_id'] ), Venue::TAXONOMY );
+		$instance->keep_term_changes( get_post( $orphan ) );
+		$this->assertCount(
+			1,
+			wp_get_object_terms( $orphan, Venue::TAXONOMY, array( 'fields' => 'ids' ) ),
+			'An override without an event is left alone.'
+		);
+	}
+
+	/**
+	 * A post's term IDs are none when the lookup fails.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::term_ids
+	 *
+	 * @return void
+	 */
+	public function test_term_ids_without_a_taxonomy(): void {
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Date_Editor::get_instance(),
+				'term_ids',
+				array( $this->series(), 'gp_no_such_taxonomy' )
+			)
+		);
+	}
+
+	/**
+	 * A date's larger capacity moves its waiting list up once written, whatever else the save does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
+	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
+	 * @covers \GatherPress\Core\Event\Date_Settings::fill_freed_spots
+	 *
+	 * @return void
+	 */
+	public function test_capacity_write_fills_the_waiting_list(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		$before = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		update_post_meta( $override_id, 'gatherpress_capacity', 2 );
+
+		$after = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		$this->assertSame( 1, $before['attending']['count'] );
+		$this->assertSame( 1, $before['waiting_list']['count'] );
+		$this->assertSame( 2, $after['attending']['count'], 'Failed to assert the waiting attendee moved up.' );
+		$this->assertSame( 0, $after['waiting_list']['count'] );
+	}
+
+	/**
+	 * A REST save that clears a date's capacity deletes it under the lock and fills the spots the event's frees.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_delete
+	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
+	 *
+	 * @return void
+	 */
+	public function test_cleared_capacity_deletes_under_the_lock(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		$request->set_body_params( array( 'meta' => array( 'gatherpress_capacity' => null ) ) );
+
+		$locked = $this->record_lock_on( '/^DELETE FROM `?\w*postmeta/' );
+		$status = rest_do_request( $request )->get_status();
+
+		$this->assertSame( 200, $status );
+		$this->assertSame( array( true ), $locked(), 'Failed to assert the delete holds the lock.' );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'gatherpress_capacity' ) );
+		$this->assertSame(
+			2,
+			( new Rsvp( $series, self::FIRST ) )->responses()['attending']['count'],
+			'Failed to assert the waiting attendee moved up.'
+		);
+		$this->assertTrue(
+			Date_Settings::get_instance()->lock_meta_delete( true, $override_id, 'gatherpress_capacity' ),
+			'Decided.'
+		);
+	}
+
+	/**
+	 * A date's settings are written while its event's RSVP lock is held, as WordPress was asked to write them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_add
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
+	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
+	 *
+	 * @return void
+	 */
+	public function test_lock_meta_add_and_update(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$instance    = Date_Editor::get_instance();
+		$locked      = $this->record_lock_on( '/^(INSERT INTO|UPDATE) `?\w*postmeta/' );
+
+		$added = add_post_meta( $override_id, 'gatherpress_capacity', 5, true );
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/live' );
+		update_post_meta( $series, 'gatherpress_capacity', 9 );
+		update_post_meta( $override_id, 'gatherpress_other', 'x' );
+
+		$this->assertSame(
+			array( true, true, false, false ),
+			$locked(),
+			"Failed to assert only the date's settings hold the lock."
+		);
+		$this->assertIsInt( $added, 'Failed to assert an add returns its meta ID.' );
+		$this->assertFalse( add_post_meta( $override_id, 'gatherpress_capacity', 3, true ), 'Unique.' );
+		$this->assertFalse(
+			update_post_meta( $override_id, 'gatherpress_capacity', 3, 4 ),
+			'Failed to assert an update of another previous value changes nothing.'
+		);
+		$this->assertSame( '5', get_post_meta( $override_id, 'gatherpress_capacity', true ) );
+		$settings = Date_Settings::get_instance();
+
+		$this->assertTrue( $settings->lock_meta_add( true, $override_id, 'gatherpress_capacity', 1, false ) );
+		$this->assertTrue( $settings->lock_meta_update( true, $override_id, 'gatherpress_capacity', 1 ), 'Decided.' );
+	}
+
+	/**
+	 * A date's value set to the event's is deleted under the same lock its writes take, an empty one included.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 * @covers \GatherPress\Core\Event\Date_Settings::reset_meta
+	 *
+	 * @return void
+	 */
+	public function test_keep_meta_changes_deletes_under_the_lock(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST' );
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/old' );
+		$request->set_param( 'meta', array( 'gatherpress_online_event_link' => '' ) );
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+
+		$locked = $this->record_lock_on( '/^DELETE FROM `?\w*postmeta/' );
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', '' );
+
+		$this->assertSame( array( true ), $locked(), 'Failed to assert the delete holds the lock.' );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ) );
+	}
+
+	/**
+	 * A reset keeps a value another save wrote while the reset waited for the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 * @covers \GatherPress\Core\Event\Date_Settings::has_only
+	 *
+	 * @return void
+	 */
+	public function test_reset_keeps_a_value_saved_meanwhile(): void {
+		global $wpdb;
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST' );
+		$written     = false;
+
+		update_post_meta( $series, 'gatherpress_capacity', 25 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 25 );
+		$request->set_param( 'meta', array( 'gatherpress_capacity' => 25 ) );
+
+		// Another save writes the date's capacity just before this one takes the lock.
+		$save_meanwhile = static function ( string $query ) use ( $wpdb, $override_id, &$written ): string {
+			if ( ! $written && str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				$written = true;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->query(
+					$wpdb->prepare(
+						"UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE post_id = %d AND meta_key = %s",
+						'10',
+						$override_id,
+						'gatherpress_capacity'
+					)
+				);
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $save_meanwhile );
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+		remove_filter( 'query', $save_meanwhile );
+		wp_cache_delete( $override_id, 'post_meta' );
+
+		$this->assertTrue( $written );
+		$this->assertSame( '10', get_post_meta( $override_id, 'gatherpress_capacity', true ) );
+	}
+
+	/**
+	 * While another request holds the lock, a date's setting isn't written or reset unlocked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_add
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
+	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 *
+	 * @return void
+	 */
+	public function test_busy_lock_writes_and_resets_nothing(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST' );
+		$deny        = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', '' );
+		$request->set_param( 'meta', array( 'gatherpress_online_event_link' => '' ) );
+
+		add_filter( 'query', $deny );
+		$written = update_post_meta( $override_id, 'gatherpress_guest_limit', 4 );
+		$added   = add_post_meta( $override_id, 'gatherpress_capacity', 4 );
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+		remove_filter( 'query', $deny );
+
+		$this->assertFalse( $written, 'Failed to assert a busy write fails.' );
+		$this->assertFalse( $added, 'Failed to assert a busy add fails.' );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'gatherpress_guest_limit' ) );
+		$this->assertTrue(
+			metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ),
+			"Failed to assert a busy reset keeps the date's value."
+		);
+		$this->assertSame(
+			array( 'gatherpress_online_event_link' => '' ),
+			$request['meta'],
+			'Failed to assert the value is left to save as sent.'
+		);
+	}
+
+	/**
+	 * A date's freed spots are filled only while it is to come, and tried again later when the lock is busy.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::fill_freed_spots
+	 *
+	 * @return void
+	 */
+	public function test_fill_freed_spots(): void {
+		$series = $this->series();
+		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$deny   = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+		$ended  = '20990112T190000';
+		$queued = static fn( int $post_id, string $date ): bool => (bool) wp_next_scheduled(
+			Date_Settings::FILL_ACTION,
+			array( $post_id, $date )
+		);
+		// One date of the event that has already ended.
+		$past = static fn( ?Occurrence $occurrence, int $post_id, string $key ): ?Occurrence => $ended === $key
+			? new Occurrence(
+				$post_id,
+				$key,
+				new DateTimeImmutable( '-2 hours', new DateTimeZone( 'UTC' ) ),
+				new DateTimeImmutable( '-1 hour', new DateTimeZone( 'UTC' ) )
+			)
+			: $occurrence;
+
+		add_filter( 'gatherpress_event_occurrence_by_key', $past, 10, 3 );
+		add_filter( 'query', $deny );
+
+		foreach (
+			array(
+				array( $series, self::FIRST ),
+				array( $series, '20990106T190000' ),
+				array( $series, $ended ),
+				array( $page, self::FIRST ),
+			) as list( $post_id, $date )
+		) {
+			Date_Settings::get_instance()->fill_freed_spots( $post_id, $date );
+		}
+
+		remove_filter( 'query', $deny );
+		remove_filter( 'gatherpress_event_occurrence_by_key', $past, 10 );
+
+		$this->assertTrue( $queued( $series, self::FIRST ), 'Failed to assert a busy fill is tried again.' );
+		$this->assertFalse( $queued( $series, '20990106T190000' ), 'An unscheduled date keeps its waiting list.' );
+		$this->assertFalse( $queued( $series, $ended ), 'Failed to assert an ended date keeps its waiting list.' );
+		$this->assertFalse( $queued( $page, self::FIRST ), 'Not an event that takes RSVPs.' );
+
+		wp_unschedule_hook( Date_Settings::FILL_ACTION );
+	}
+
+	/**
+	 * Resetting a date deletes it under the lock and fills the spots it frees, unless the lock is busy.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::lock_reset
+	 *
+	 * @return void
+	 */
+	public function test_reset_fills_the_waiting_list(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$route       = '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id;
+		$deny        = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		$before = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$request = new WP_REST_Request( 'DELETE', $route );
+		$request->set_param( 'force', true );
+
+		add_filter( 'query', $deny );
+		$busy = rest_do_request( $request )->get_status();
+		remove_filter( 'query', $deny );
+
+		$this->assertNotSame( 200, $busy, 'Failed to assert a busy reset fails.' );
+		$this->assertNotNull( get_post( $override_id ) );
+
+		$locked = $this->record_lock_on( '/^DELETE FROM `?\w*posts`? /' );
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertContains( true, $locked(), 'Failed to assert the delete holds the lock.' );
+
+		$after = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		$this->assertSame( 1, $before['waiting_list']['count'] );
+		$this->assertSame( 2, $after['attending']['count'], 'Failed to assert the waiting attendee moved up.' );
+		$this->assertSame( 0, $after['waiting_list']['count'] );
+
+		$page = $this->factory()->post->create_and_get();
+
+		$this->assertNull( Date_Settings::get_instance()->lock_reset( null, $page, true ), 'Not an override.' );
+	}
+
+	/**
+	 * Through the REST API, a value set to the event's isn't stored for the date, and the date's own one goes.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_meta_saved_through_rest(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 25 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 10 );
+
+		$request->set_body_params(
+			array(
+				'meta' => array(
+					'gatherpress_capacity'    => 25,
+					'gatherpress_guest_limit' => 3,
+				),
+			)
+		);
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertFalse(
+			metadata_exists( 'post', $override_id, 'gatherpress_capacity' ),
+			"Failed to assert the date follows the event's capacity again."
+		);
+		$this->assertSame( '3', get_post_meta( $override_id, 'gatherpress_guest_limit', true ) );
+	}
+
+	/**
+	 * An event that doesn't set RSVP has it as the RSVP mode says, so a date can turn it on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::series_meta
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 *
+	 * @return void
+	 */
+	public function test_series_meta_follows_the_rsvp_mode(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$settings    = Settings::get_instance();
+		$mode        = $settings->get( 'rsvp_mode' );
+		$read        = static fn(): mixed => Date_Settings::series_meta(
+			get_post( $series ),
+			'gatherpress_enable_rsvp'
+		);
+
+		delete_post_meta( $series, 'gatherpress_enable_rsvp' );
+
+		$settings->set( 'rsvp_mode', 'per_event_disabled' );
+		$disabled = $read();
+		$request  = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+		$request->set_param( 'meta', array( 'gatherpress_enable_rsvp' => 1 ) );
+		Date_Settings::get_instance()->keep_meta_changes( (object) array( 'ID' => $override_id ), $request );
+		$kept = $request['meta']['gatherpress_enable_rsvp'] ?? null;
+
+		$settings->set( 'rsvp_mode', 'per_event_enabled' );
+		$enabled = $read();
+
+		update_post_meta( $series, 'gatherpress_enable_rsvp', '0' );
+		$set = $read();
+
+		$settings->set( 'rsvp_mode', $mode );
+
+		$this->assertSame( 0, $disabled, 'Off by default in per_event_disabled mode.' );
+		$this->assertSame( 1, $kept, 'Turning RSVP on for the date is kept.' );
+		$this->assertSame( 1, $enabled, 'On by default in per_event_enabled mode.' );
+		$this->assertSame( 0, $set, "The event's own value." );
+	}
+
+	/**
+	 * A taxonomy is sent under its REST base, or its name without one, and one not in REST is skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::taxonomies_of
+	 *
+	 * @return void
+	 */
+	public function test_taxonomies_of(): void {
+		register_taxonomy( 'gp_no_rest_base', Event::POST_TYPE, array( 'show_in_rest' => true ) );
+		register_taxonomy(
+			'gp_rest_base',
+			Event::POST_TYPE,
+			array(
+				'show_in_rest' => true,
+				'rest_base'    => 'gp-rest-base',
+			)
+		);
+		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
+
+		$fields = Utility::invoke_hidden_method(
+			Date_Editor::get_instance(),
+			'taxonomies_of',
+			array( get_post( $this->series() ) )
+		);
+
+		unregister_taxonomy( 'gp_no_rest_base' );
+		unregister_taxonomy( 'gp_rest_base' );
+		unregister_taxonomy( 'gp_not_in_rest' );
+
+		$this->assertSame( 'gp_no_rest_base', $fields['gp_no_rest_base'] );
+		$this->assertSame( 'gp-rest-base', $fields['gp_rest_base'] );
+		$this->assertArrayNotHasKey( 'gp_not_in_rest', $fields );
+	}
+
+	/**
+	 * A date's editor hides the Add New button after publishing, and other editors keep it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hide_add_new
+	 *
+	 * @return void
+	 */
+	public function test_hide_add_new(): void {
+		$instance = Date_Editor::get_instance();
+		$inline   = static fn(): string => implode( '', (array) wp_styles()->get_data( 'wp-edit-post', 'after' ) );
+
+		wp_register_style( 'wp-edit-post', false, array(), '1' );
+
+		$instance->hide_add_new();
+		$this->assertSame( '', $inline(), 'No screen.' );
+
+		set_current_screen( Event::POST_TYPE );
+		$instance->hide_add_new();
+		$this->assertSame( '', $inline(), "An event's editor keeps the button." );
+
+		set_current_screen( Date_Overrides::POST_TYPE );
+		$instance->hide_add_new();
+		$this->assertStringContainsString( 'post-new.php', $inline() );
+
+		set_current_screen( 'front' );
 	}
 
 	/**
@@ -1863,5 +2682,34 @@ class Test_Date_Editor extends Base {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertNull( Date_Overrides::get_instance()->find( $series, self::FIRST ) );
+	}
+
+	/**
+	 * Record, for each query matching a pattern until the test ends, whether an RSVP lock is held.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $pattern The queries to record.
+	 *
+	 * @return callable(): bool[] What was recorded so far, which stops the recording.
+	 */
+	private function record_lock_on( string $pattern ): callable {
+		$held   = new ReflectionProperty( Lock::class, 'held' );
+		$locked = array();
+		$record = static function ( string $query ) use ( $held, $pattern, &$locked ): string {
+			if ( preg_match( $pattern, $query ) ) {
+				$locked[] = (bool) $held->getValue();
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $record );
+
+		return static function () use ( $record, &$locked ): array {
+			remove_filter( 'query', $record );
+
+			return $locked;
+		};
 	}
 }

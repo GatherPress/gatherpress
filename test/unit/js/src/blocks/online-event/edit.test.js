@@ -76,6 +76,8 @@ jest.mock( '@src/helpers/editor', () => ( {
 
 jest.mock( '@src/helpers/event', () => ( {
 	DISABLED_FIELD_OPACITY: 0.5,
+	getEventPostType: () => 'page',
+	isEditedEvent: () => false,
 	isPostTypeSupporting: ( support, postType ) => 'gatherpress_event' === postType,
 	usePostTypeSupports: () => true,
 } ) );

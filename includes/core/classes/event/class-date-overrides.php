@@ -161,8 +161,8 @@ final class Date_Overrides {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
-		// After the venue and topic taxonomies register on event post types at 11.
-		add_action( 'init', array( $this, 'register_taxonomies' ), 12 );
+		// After Shadow_Source attaches the venue taxonomy to event post types at 12.
+		add_action( 'init', array( $this, 'register_taxonomies' ), 13 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
@@ -233,6 +233,12 @@ final class Date_Overrides {
 			'name'                     => _x( '%s Dates', 'Post type general name', 'gatherpress' ),
 			/* translators: %s: Singular name of the event's post type, such as "Event". */
 			'singular_name'            => _x( '%s Date', 'Post type singular name', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'add_new'                  => __( 'Add %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'add_new_item'             => __( 'Add %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'new_item'                 => __( 'New %s Date', 'gatherpress' ),
 			/* translators: %s: Singular name of the event's post type, such as "Event". */
 			'edit_item'                => __( 'Edit %s Date', 'gatherpress' ),
 			/* translators: %s: Singular name of the event's post type, such as "Event". */

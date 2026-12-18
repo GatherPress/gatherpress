@@ -19,8 +19,8 @@ import { store as coreDataStore } from '@wordpress/core-data';
  * Internal dependencies
  */
 import { usePostTypeLabel } from '../helpers/editor';
-import { getVenuePostType, getVenueTaxonomy } from '../helpers/venue';
-import { isPostTypeSupporting } from '../helpers/event';
+import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../helpers/venue';
+import { getEventPostType, isPostTypeSupporting } from '../helpers/event';
 import { geocodeAddress } from '../helpers/geocoding';
 import AddressAutocompleteField from './AddressAutocompleteField';
 
@@ -133,12 +133,13 @@ function CreateVenueForm( { search, ...props } ) {
 	const [ address, setAddress ] = useState( '' );
 	const [ titleError, setTitleError ] = useState( '' );
 
-	// Use context post type if provided, otherwise fall back to the editor's current post type.
+	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	// This is necessary because CreateVenueForm can be rendered from slotfill.js without any props.
+	// In one date's editor, that's its repeating event's post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||
-			select( 'core/editor' )?.getCurrentPostType(),
+			getEventPostType( select ),
 		[ props?.context?.postType ],
 	);
 	const venuePostType = getVenuePostType( currentPostType );
@@ -217,6 +218,7 @@ function CreateVenueForm( { search, ...props } ) {
 	 */
 	const handleTitleChange = ( value ) => {
 		setTitle( value );
+		forgetCreatedVenue();
 		const error = validateTitle( value );
 		setTitleError( error );
 	};
@@ -232,6 +234,26 @@ function CreateVenueForm( { search, ...props } ) {
 	const { editPost } = useDispatch( 'core/editor' );
 	const updateVenueTaxonomyIds = ( newIds ) =>
 		editPost( { [ venueTaxonomy ]: newIds } );
+
+	// The post's venue terms, so a new venue keeps its online-event term.
+	const venueTaxonomyIds = useVenueTaxonomyIds( venueTaxonomy, null );
+	const onlineEventTermId = getOnlineEventTermId( venuePostType );
+
+	// Why the last save failed, and the venue it created before failing, so a retry doesn't create another.
+	const [ saveError, setSaveError ] = useState( null );
+	const createdSlugRef = useRef( null );
+	// Counts edits of the name and address, so a venue made from older ones isn't kept for a retry.
+	const inputsRef = useRef( 0 );
+
+	/**
+	 * Forgets the venue a failed save created, since a changed venue is a new one.
+	 *
+	 * @since TBD
+	 */
+	const forgetCreatedVenue = () => {
+		inputsRef.current += 1;
+		createdSlugRef.current = null;
+	};
 
 	const { goTo } = useNavigator();
 
@@ -306,20 +328,28 @@ function CreateVenueForm( { search, ...props } ) {
 		newPostSlug,
 		wpUpdateVenueTaxonomyIds,
 	) => {
-		try {
-			const terms = await apiFetch( {
-				path: `/wp/v2/${ venueTaxonomy }?slug=${ newPostSlug }`,
-			} );
+		const terms = await apiFetch( {
+			path: `/wp/v2/${ venueTaxonomy }?slug=${ newPostSlug }`,
+		} );
 
-			if ( 0 < terms.length ) {
-				const term = terms[ 0 ];
-				// Update the currently edited event with the venue taxonomy term.
-				wpUpdateVenueTaxonomyIds( [ term.id ] );
-			}
-		} catch ( error ) {
-			// eslint-disable-next-line no-console
-			console.error( 'Error fetching term:', error );
+		if ( ! terms?.length ) {
+			throw new Error(
+				sprintf(
+					/* translators: %s: Singular post type label, e.g. "Venue". */
+					__( 'The new %s could not be assigned. Try again.', 'gatherpress' ),
+					singularLabel,
+				),
+			);
 		}
+
+		const isOnline =
+			!! onlineEventTermId &&
+			( venueTaxonomyIds ?? [] ).some( ( id ) => String( id ) === String( onlineEventTermId ) );
+
+		// Update the currently edited event with the venue taxonomy term, keeping it online if it is.
+		wpUpdateVenueTaxonomyIds(
+			isOnline ? [ terms[ 0 ].id, Number( onlineEventTermId ) ] : [ terms[ 0 ].id ],
+		);
 	};
 
 	/**
@@ -327,7 +357,10 @@ function CreateVenueForm( { search, ...props } ) {
 	 * creating a new venue post and updating the event post with the venue term.
 	 */
 	const updateVenueTermOnEventPost = async () => {
-		try {
+		const inputs = inputsRef.current;
+		let slug = createdSlugRef.current;
+
+		if ( ! slug ) {
 			// Geocode the address to get lat/long coordinates.
 			const { latitude, longitude } = await geocodeAddress( address );
 
@@ -337,15 +370,16 @@ function CreateVenueForm( { search, ...props } ) {
 				latitude,
 				longitude,
 			);
-			const newPostSlug = '_' + newPost.slug;
-			await fetchTermAndUpdateEvent( newPostSlug, updateVenueTaxonomyIds );
-		} catch ( error ) {
-			// eslint-disable-next-line no-console
-			console.error(
-				'Error in the updateVenueTermOnEventPost process:',
-				error,
-			);
+			slug = '_' + newPost.slug;
+
+			// Kept for a retry only while the name and address are still the ones it was made from.
+			if ( inputs === inputsRef.current ) {
+				createdSlugRef.current = slug;
+			}
 		}
+
+		await fetchTermAndUpdateEvent( slug, updateVenueTaxonomyIds );
+		createdSlugRef.current = null;
 	};
 
 	/**
@@ -382,8 +416,10 @@ function CreateVenueForm( { search, ...props } ) {
 		}
 		isSavingRef.current = true;
 		setIsCreating( true );
+		setSaveError( null );
 		try {
-			if ( isPostTypeSupporting( 'gatherpress-venue' ) ) {
+			// The post being edited, or in one date's editor its event, takes the venue as a term.
+			if ( isPostTypeSupporting( 'gatherpress-venue', getEventPostType() ) ) {
 				// This should only run for the VenueTermsCombobox.
 				await updateVenueTermOnEventPost();
 			} else {
@@ -392,6 +428,9 @@ function CreateVenueForm( { search, ...props } ) {
 			}
 			// In both cases, go home.
 			navigateBack();
+		} catch ( error ) {
+			// Stay on the form, showing why.
+			setSaveError( error );
 		} finally {
 			isSavingRef.current = false;
 			setIsCreating( false );
@@ -407,11 +446,14 @@ function CreateVenueForm( { search, ...props } ) {
 			onChangeTitle={ handleTitleChange }
 			titleError={ titleError }
 			address={ address ?? '' }
-			onChangeAddress={ setAddress }
+			onChangeAddress={ ( value ) => {
+				setAddress( value );
+				forgetCreatedVenue();
+			} }
 			hasEdits={ !! title }
 			hasValidationErrors={ hasValidationErrors }
 			onSave={ saveBogus }
-			lastError={ lastError }
+			lastError={ saveError ?? lastError }
 			onCancel={ navigateBack }
 			isSaving={ isSaving }
 		/>

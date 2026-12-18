@@ -962,6 +962,7 @@ final class Rest_Api {
 	 * @since 0.34.0
 	 * @since TBD    Saves the RSVP for the requested date of a repeating event, and names that date in the response.
 	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
+	 * @since TBD    Signs an RSVP session's holder up only for a date that allows open RSVP.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -1032,10 +1033,16 @@ final class Rest_Api {
 			$user_identifier = $rsvp_token->get_email();
 		}
 
+		// A session proves the holder's email for the event, so it signs them up only for a date open to guests.
+		$is_closed_to_session = $rsvp_token
+			&& ! $rsvp->allows_open_rsvp()
+			&& null === $rsvp->get( $user_identifier );
+
 		// A magic-link token supplies an email address; every other path supplies a user ID,
 		// so each identifier is checked against the one thing it can be.
 		if (
 			$this->is_valid_rsvp_identifier( $user_identifier )
+			&& ! $is_closed_to_session
 			&& ! ( new Event_Status( $post_id ) )->is_canceled()
 			&& ! $event->has_event_past()
 		) {

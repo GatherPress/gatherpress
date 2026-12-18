@@ -118,7 +118,7 @@ const DateSearch = () => {
 				help={ sprintf(
 					/* translators: %s: Singular post type label, e.g. "event". */
 					__(
-						'Give one date its own title, description or image. The other dates follow the %s.',
+						'Give one date its own title, description, image, venue or RSVP settings. The other dates follow the %s.',
 						'gatherpress',
 					),
 					singular.toLowerCase(),
