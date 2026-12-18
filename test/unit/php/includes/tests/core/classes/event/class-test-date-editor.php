@@ -2065,13 +2065,14 @@ class Test_Date_Editor extends Base {
 
 		$this->assertEquals(
 			(object) array(
-				'ID'           => $override_id,
-				'post_title'   => '',
-				'post_content' => 'Guest speaker.',
-				'post_status'  => Date_Overrides::STATUS,
+				'ID'            => $override_id,
+				'post_title'    => '',
+				'post_content'  => 'Guest speaker.',
+				'post_status'   => Date_Overrides::STATUS,
+				'post_password' => '',
 			),
 			Date_Editor::get_instance()->keep_changes( $prepared ),
-			'Publishing stores the inherit status.'
+			'Publishing stores the inherit status, and no password.'
 		);
 
 		foreach ( array( 'future', 'private' ) as $status ) {
@@ -2101,10 +2102,149 @@ class Test_Date_Editor extends Base {
 		);
 
 		$this->assertEquals(
-			$prepared,
+			(object) array(
+				'ID'            => $orphan,
+				'post_title'    => 'Weekly Huddle',
+				'post_password' => '',
+			),
 			Date_Editor::get_instance()->keep_changes( clone $prepared ),
-			'An override without an event keeps what was sent.'
+			'An override without an event keeps what was sent, without a password.'
 		);
+	}
+
+	/**
+	 * A date can't have a password of its own, whatever its status, and an empty one saves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 * @covers ::refused_password
+	 *
+	 * @return void
+	 */
+	public function test_keep_changes_refuses_a_password(): void {
+		$instance = Date_Editor::get_instance();
+
+		foreach ( array( 'publish', 'draft' ) as $status ) {
+			$refused = $instance->keep_changes(
+				(object) array(
+					'post_status'   => $status,
+					'post_password' => 'secret',
+				)
+			);
+
+			$this->assertInstanceOf( WP_Error::class, $refused, "A password is refused for the {$status} status." );
+			$this->assertSame( 'gatherpress_date_password', $refused->get_error_code() );
+			$this->assertSame( array( 'status' => 400 ), $refused->get_error_data() );
+			$this->assertStringContainsString( 'password', $refused->get_error_message() );
+		}
+
+		$this->assertSame(
+			'gatherpress_date_status',
+			$instance->keep_changes(
+				(object) array(
+					'post_status'   => 'private',
+					'post_password' => 'secret',
+				)
+			)->get_error_code(),
+			'A refused status is named first.'
+		);
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+
+		$this->assertEquals(
+			(object) array(
+				'ID'            => $override_id,
+				'post_status'   => Date_Overrides::STATUS,
+				'post_password' => '',
+			),
+			$instance->keep_changes(
+				(object) array(
+					'ID'            => $override_id,
+					'post_status'   => 'publish',
+					'post_password' => '',
+				)
+			),
+			'An empty password, as the editor sends when switching back to Public, saves.'
+		);
+	}
+
+	/**
+	 * Through the REST API the editor saves with, a date's own password is refused, and a stored one is cleared.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 * @covers ::refused_password
+	 *
+	 * @return void
+	 */
+	public function test_rest_save_refuses_a_password(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST, Date_Overrides::DRAFT );
+		$save        = static function ( array $params ) use ( $override_id ): WP_REST_Response {
+			$request = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			return rest_do_request( $request );
+		};
+
+		$response = $save(
+			array(
+				'title'    => 'Guest night',
+				'status'   => 'publish',
+				'password' => 'secret',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gatherpress_date_password', $response->as_error()->get_error_code() );
+		$this->assertSame( '', get_post( $override_id )->post_password, 'No password is stored.' );
+		$this->assertSame( Date_Overrides::DRAFT, get_post( $override_id )->post_status, 'The date is not published.' );
+		$this->assertSame( '', get_post( $override_id )->post_title, 'Nothing of the refused save is stored.' );
+
+		$response = $save(
+			array(
+				'status'   => 'publish',
+				'password' => '',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), 'An empty password saves.' );
+		$this->assertSame( Date_Overrides::STATUS, get_post( $override_id )->post_status );
+
+		// A password stored before dates refused one.
+		wp_update_post(
+			array(
+				'ID'            => $override_id,
+				'post_password' => 'stored',
+			)
+		);
+
+		$response = $save( array( 'title' => 'Guest night' ) );
+
+		$this->assertSame( 200, $response->get_status(), 'A save without a password goes through.' );
+		$this->assertSame( 'Guest night', get_post( $override_id )->post_title );
+		$this->assertSame( '', get_post( $override_id )->post_password, 'The stored password is cleared.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'event',
+			)
+		);
+
+		$response = $save( array( 'title' => 'Members night' ) );
+
+		$this->assertSame( 200, $response->get_status(), 'A date of a protected event saves.' );
+		$this->assertSame( 'Members night', get_post( $override_id )->post_title );
+		$this->assertSame( '', get_post( $override_id )->post_password );
 	}
 
 	/**

@@ -651,9 +651,10 @@ final class Date_Editor {
 	 * the editor, not to code such as `Date_Overrides::carry()` that moves an
 	 * override with its date. A title, content or excerpt the same as the
 	 * event's is saved empty, so the date keeps following the event. Publishing
-	 * stores the `inherit` status, a schedule or private visibility is refused,
-	 * and any other status sent, such as pending review, stores a draft. The
-	 * parent and slug sent are dropped, so the override stays with its date.
+	 * stores the `inherit` status, a schedule, private visibility or a password
+	 * is refused, and any other status sent, such as pending review, stores a
+	 * draft. The parent and slug sent are dropped, so the override stays with
+	 * its date, and the password is saved empty.
 	 *
 	 * @since TBD
 	 *
@@ -662,13 +663,20 @@ final class Date_Editor {
 	 * @return stdClass|WP_Error The override to save, or why it can't be saved.
 	 */
 	public function keep_changes( stdClass|WP_Error $prepared_post ): stdClass|WP_Error {
-		$refused = is_wp_error( $prepared_post ) ? $prepared_post : self::refused_status( $prepared_post );
+		if ( is_wp_error( $prepared_post ) ) {
+			return $prepared_post;
+		}
+
+		$refused = self::refused_status( $prepared_post ) ?? self::refused_password( $prepared_post );
 
 		if ( $refused ) {
 			return $refused;
 		}
 
 		unset( $prepared_post->post_parent, $prepared_post->post_name );
+
+		// Also clears a password saved before dates refused one, which the editor would go on showing.
+		$prepared_post->post_password = '';
 
 		if ( isset( $prepared_post->post_status ) ) {
 			$prepared_post->post_status = 'publish' === $prepared_post->post_status
@@ -713,6 +721,35 @@ final class Date_Editor {
 			'gatherpress_date_status',
 			__(
 				"A date's changes can't be scheduled or made private. Publish them now, or save a draft.",
+				'gatherpress'
+			),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
+	 * Why a date's changes can't be saved with the password sent, if one is.
+	 *
+	 * A date's page shows its event's password form when the event has a
+	 * password, and doesn't read a password of the date's own, so one would
+	 * protect nothing. An empty password, which the editor sends when the
+	 * date is set back to public, saves.
+	 *
+	 * @since TBD
+	 *
+	 * @param stdClass $prepared_post The override as the request would save it.
+	 *
+	 * @return WP_Error|null The error, or null when no password is sent.
+	 */
+	protected static function refused_password( stdClass $prepared_post ): ?WP_Error {
+		if ( '' === (string) ( $prepared_post->post_password ?? '' ) ) {
+			return null;
+		}
+
+		return new WP_Error(
+			'gatherpress_date_password',
+			__(
+				"A date can't have its own password. Its page uses its event's password, so protect the event.",
 				'gatherpress'
 			),
 			array( 'status' => 400 )
