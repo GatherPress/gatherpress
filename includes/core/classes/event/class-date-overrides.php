@@ -894,13 +894,15 @@ final class Date_Overrides {
 	 *
 	 * @since TBD
 	 *
-	 * @param string  $excerpt The excerpt.
-	 * @param WP_Post $post    The post.
+	 * @param mixed $excerpt The excerpt.
+	 * @param mixed $post    The post. Some callers leave it out, for the global post, or pass an ID.
 	 *
-	 * @return string The override's excerpt when it sets one, or the excerpt.
+	 * @return mixed The override's excerpt when it sets one, or the excerpt unchanged.
 	 */
-	public function excerpt( string $excerpt, WP_Post $post ): string {
-		$override = $this->current( $post );
+	public function excerpt( mixed $excerpt, mixed $post = null ): mixed {
+		$post     = is_numeric( $post ) ? (int) $post : $post;
+		$post     = is_int( $post ) || $post instanceof WP_Post || null === $post ? get_post( $post ) : null;
+		$override = $post ? $this->current( $post ) : null;
 
 		return $override && '' !== $override->post_excerpt ? $override->post_excerpt : $excerpt;
 	}

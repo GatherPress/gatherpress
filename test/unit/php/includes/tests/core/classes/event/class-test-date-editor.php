@@ -20,6 +20,7 @@ use GatherPress\Core\Event\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Admin_Bar;
+use WP_Error;
 use WP_Post;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -187,6 +188,7 @@ class Test_Date_Editor extends Base {
 		$hooks    = array(
 			array( 'action', 'admin_post_' . Date_Editor::ACTION, 10, array( $instance, 'open' ) ),
 			array( 'action', 'load-post.php', 10, array( $instance, 'name_after_event' ) ),
+			array( 'action', 'load-edit.php', 10, array( $instance, 'leave_list' ) ),
 			array( 'action', 'admin_bar_menu', 81, array( $instance, 'admin_bar' ) ),
 			array( 'filter', 'map_meta_cap', 10, array( $instance, 'map_meta_cap' ) ),
 			array( 'action', 'rest_api_init', 10, array( $instance, 'register_rest_field' ) ),
@@ -273,6 +275,54 @@ class Test_Date_Editor extends Base {
 			$this->redirect,
 			'The same override opens again.'
 		);
+	}
+
+	/**
+	 * The list of dates sends the editor's back button to the date's event, and anything else to the events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::leave_list
+	 *
+	 * @return void
+	 */
+	public function test_leave_list(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$server      = $_SERVER;
+		$events      = admin_url( 'edit.php?post_type=' . Event::POST_TYPE );
+		$leave       = function ( string $referer ): string {
+			$this->redirect          = '';
+			$_SERVER['HTTP_REFERER'] = $referer;
+			Date_Editor::get_instance()->leave_list();
+
+			return $this->redirect;
+		};
+
+		$_SERVER['REQUEST_URI'] = '/wp-admin/edit.php?post_type=' . Date_Overrides::POST_TYPE;
+
+		try {
+			$this->set_url_params( array( 'post_type' => Event::POST_TYPE ) );
+			$editing = admin_url( 'post.php?post=' . $override_id . '&action=edit' );
+
+			$this->assertSame( '', $leave( $editing ), 'Another list.' );
+
+			$this->set_url_params( array( 'post_type' => Date_Overrides::POST_TYPE ) );
+			$this->assertSame( get_edit_post_link( $series, 'raw' ), $leave( $editing ), "From a date's editor." );
+			$this->assertSame(
+				$events,
+				$leave( admin_url( 'post.php?post=' . $series . '&action=edit' ) ),
+				'From an event.'
+			);
+			$this->assertSame( $events, $leave( '' ), 'From nowhere.' );
+
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+			$this->assertSame( $events, $leave( $editing ), 'Without the right to edit the event.' );
+		} finally {
+			$_SERVER = $server; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		}
 	}
 
 	/**
@@ -1178,6 +1228,7 @@ class Test_Date_Editor extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::keep_changes
+	 * @covers ::refused_status
 	 *
 	 * @return void
 	 */
@@ -1203,6 +1254,18 @@ class Test_Date_Editor extends Base {
 			Date_Editor::get_instance()->keep_changes( $prepared ),
 			'Publishing stores the inherit status.'
 		);
+
+		foreach ( array( 'future', 'private' ) as $status ) {
+			$refused = Date_Editor::get_instance()->keep_changes( (object) array( 'post_status' => $status ) );
+
+			$this->assertInstanceOf( WP_Error::class, $refused, 'A schedule or private visibility is refused.' );
+			$this->assertSame( 'gatherpress_date_status', $refused->get_error_code() );
+			$this->assertSame( array( 'status' => 400 ), $refused->get_error_data() );
+		}
+
+		$error = new WP_Error( 'earlier', 'An earlier filter refused it.' );
+
+		$this->assertSame( $error, Date_Editor::get_instance()->keep_changes( $error ), "An earlier filter's error." );
 
 		foreach ( array( 'draft', 'pending' ) as $status ) {
 			$this->assertSame(
