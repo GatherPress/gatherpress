@@ -534,7 +534,7 @@ class Test_Rsvp_Form extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::get_form_schema_id
-	 * @covers ::get_shown_content
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Shown_Content::content
 	 *
 	 * @return void
 	 */
