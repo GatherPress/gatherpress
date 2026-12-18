@@ -66,6 +66,9 @@ class Test_Setup extends Base {
 	public function tear_down(): void {
 		$_SERVER = $this->saved_server;
 
+		// Resolve RSVP defaults a test queued for shutdown, so the shared instance is left clean.
+		Setup::get_instance()->resolve_pending_rsvp_defaults();
+
 		parent::tear_down();
 	}
 
@@ -1529,18 +1532,130 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_maybe_set_rsvp_meta_default_delegates_to_rsvp(): void {
-		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$instance = Setup::get_instance();
+		$post_id  = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		// Clear any meta set by the wp_after_insert_post hook during post creation.
-		delete_post_meta( $post_id, 'gatherpress_enable_rsvp' );
-
-		// Default mode is enabled; the delegation should write 1.
-		Setup::get_instance()->maybe_set_rsvp_meta_default( $post_id );
+		// Default mode is enabled; the delegation should write 1 at shutdown.
+		$instance->maybe_set_rsvp_meta_default( $post_id );
+		$instance->resolve_pending_rsvp_defaults();
 
 		$this->assertSame(
-			'1',
-			get_post_meta( $post_id, 'gatherpress_enable_rsvp', true ),
+			array( '1' ),
+			get_post_meta( $post_id, 'gatherpress_enable_rsvp', false ),
 			'Delegation to Rsvp::initialize_enabled should write meta as 1 in enabled mode.'
+		);
+	}
+
+	/**
+	 * The RSVP default is not written during the insert, only at shutdown.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_set_rsvp_meta_default
+	 * @covers ::resolve_pending_rsvp_defaults
+	 *
+	 * @return void
+	 */
+	public function test_maybe_set_rsvp_meta_default_waits_for_shutdown(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->assertFalse(
+			metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ),
+			'Failed to assert the insert left no seeded row to collide with.'
+		);
+		$this->assertSame(
+			10,
+			has_action( 'shutdown', array( Setup::get_instance(), 'resolve_pending_rsvp_defaults' ) ),
+			'Failed to assert the default is queued for shutdown.'
+		);
+
+		Setup::get_instance()->resolve_pending_rsvp_defaults();
+
+		$this->assertSame(
+			array( '1' ),
+			get_post_meta( $post_id, 'gatherpress_enable_rsvp', false ),
+			'Failed to assert the default was written at shutdown.'
+		);
+	}
+
+	/**
+	 * A duplicated event keeps the source event's RSVP setting, in a single row.
+	 *
+	 * Duplicate and import tools insert the post first and copy meta afterwards
+	 * with add_post_meta(), which appends. A default seeded during the insert
+	 * left two rows, so the copy read the default and its REST meta update
+	 * failed with a 500.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_set_rsvp_meta_default
+	 * @covers ::resolve_pending_rsvp_defaults
+	 *
+	 * @return void
+	 */
+	public function test_maybe_set_rsvp_meta_default_keeps_a_duplicated_events_setting(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		// The duplicate's meta copy lands after the insert: the source had RSVP off.
+		add_post_meta( $post_id, 'gatherpress_enable_rsvp', 0 );
+
+		Setup::get_instance()->resolve_pending_rsvp_defaults();
+
+		$this->assertSame(
+			array( '0' ),
+			get_post_meta( $post_id, 'gatherpress_enable_rsvp', false ),
+			'Failed to assert the copied setting is the only stored value.'
+		);
+	}
+
+	/**
+	 * A post that already has its RSVP setting is not queued.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_set_rsvp_meta_default
+	 *
+	 * @return void
+	 */
+	public function test_maybe_set_rsvp_meta_default_skips_stored_meta(): void {
+		$instance = Setup::get_instance();
+		$post_id  = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$instance->resolve_pending_rsvp_defaults();
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 0 );
+
+		$instance->maybe_set_rsvp_meta_default( $post_id );
+
+		$this->assertSame(
+			array(),
+			Utility::get_hidden_property( $instance, 'pending_rsvp_defaults' ),
+			'Failed to assert a post with stored meta is not queued.'
+		);
+		$this->assertSame(
+			array( '0' ),
+			get_post_meta( $post_id, 'gatherpress_enable_rsvp', false ),
+			'Failed to assert the stored setting is unchanged.'
+		);
+	}
+
+	/**
+	 * A post deleted before shutdown is skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve_pending_rsvp_defaults
+	 *
+	 * @return void
+	 */
+	public function test_resolve_pending_rsvp_defaults_skips_deleted_post(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_delete_post( $post_id, true );
+		Setup::get_instance()->resolve_pending_rsvp_defaults();
+
+		$this->assertFalse(
+			metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ),
+			'Failed to assert no meta was written for a deleted post.'
 		);
 	}
 

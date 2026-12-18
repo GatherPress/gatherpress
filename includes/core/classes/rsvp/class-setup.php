@@ -68,6 +68,19 @@ final class Setup {
 	protected $list_table = null;
 
 	/**
+	 * Post IDs awaiting their RSVP default at shutdown.
+	 *
+	 * Keyed by post ID so a post saved more than once in a request is only
+	 * resolved once. See `maybe_set_rsvp_meta_default()` for why the default
+	 * is deferred.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, bool>
+	 */
+	protected array $pending_rsvp_defaults = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * Instantiates the sibling Rsvp\* singletons before wiring hooks so
@@ -390,21 +403,62 @@ final class Setup {
 	}
 
 	/**
-	 * Delegates to Rsvp::initialize_enabled() for the wp_after_insert_post hook.
+	 * Queues the RSVP default of a post saved without one.
+	 *
+	 * Runs on wp_after_insert_post. The default is written at shutdown by
+	 * `resolve_pending_rsvp_defaults()` through Rsvp::initialize_enabled().
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Writes the default at shutdown instead of during the insert.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
 	 * @return void
 	 */
 	public function maybe_set_rsvp_meta_default( int $post_id ): void {
-		// Skip non-event post types early to avoid an unnecessary Rsvp instantiation.
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+		// Nothing to queue for other post types, or when the meta is already stored.
+		if (
+			! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
+			|| metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' )
+		) {
 			return;
 		}
 
-		( new Rsvp( $post_id ) )->initialize_enabled();
+		// This hook fires from inside wp_insert_post(), before the caller
+		// writes any meta. Duplicate and import tools copy meta afterwards
+		// with add_post_meta(), which appends: a default seeded here would
+		// leave two rows, the first one winning every single-value read, and
+		// the REST meta update of the copy failing with a 500. Decide at
+		// shutdown instead, as Event\Setup::set_datetimes() does (#2116).
+		$this->pending_rsvp_defaults[ $post_id ] = true;
+
+		add_action( 'shutdown', array( $this, 'resolve_pending_rsvp_defaults' ) );
+	}
+
+	/**
+	 * Writes the RSVP default of every post that is still without one.
+	 *
+	 * Runs on shutdown, once the request's meta writes are done, so a value
+	 * copied or imported after the insert is kept.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function resolve_pending_rsvp_defaults(): void {
+		$pending                     = $this->pending_rsvp_defaults;
+		$this->pending_rsvp_defaults = array();
+
+		foreach ( array_keys( $pending ) as $post_id ) {
+			// The post can be gone by shutdown: a duplicate that failed, or
+			// an insert rolled back after this hook ran.
+			if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+				continue;
+			}
+
+			// Writes only when the meta still does not exist.
+			( new Rsvp( $post_id ) )->initialize_enabled();
+		}
 	}
 
 	/**
