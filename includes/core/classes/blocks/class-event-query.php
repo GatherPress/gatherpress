@@ -15,6 +15,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Date_Rest_Fields;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -153,20 +155,31 @@ final class Event_Query {
 			sprintf( 'rest_%s_collection_params', $post_type ),
 			array( $this, 'rest_collection_params' )
 		);
-		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 2 );
+		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 3 );
 	}
 
 	/**
 	 * Adds the date a row of a list of each date stands for, so the editor's Event Query can show it.
 	 *
+	 * When the date has its own title, content, excerpt, featured image, terms
+	 * or meta, they come in `override`, which the editor's blocks show in place
+	 * of the event's, and an edit response's own fields stay the event's. A
+	 * request whose `_fields` leaves out `override` doesn't render them.
+	 *
 	 * @since TBD
 	 *
-	 * @param WP_REST_Response $response The response.
-	 * @param WP_Post          $post     The event, with its row's date when the list has one per date.
+	 * @param WP_REST_Response     $response The response.
+	 * @param WP_Post              $post     The event, with its row's date when the list has one per date.
+	 * @param WP_REST_Request|null $request  The request, for what a protected event hides.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
 	 *
 	 * @return WP_REST_Response The response, with `gatherpress_occurrence` for a dated row.
 	 */
-	public function rest_prepare_occurrence( WP_REST_Response $response, WP_Post $post ): WP_REST_Response {
+	public function rest_prepare_occurrence(
+		WP_REST_Response $response,
+		WP_Post $post,
+		?WP_REST_Request $request = null
+	): WP_REST_Response {
 		$occurrence = Current_Occurrence::from_post( $post );
 
 		if ( null === $occurrence ) {
@@ -181,6 +194,23 @@ final class Event_Query {
 			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
 			'timezone'      => $occurrence['timezone'],
 		);
+
+		$overrides = Date_Overrides::get_instance();
+		$fields    = $request ? wp_parse_list( $request['_fields'] ?? '' ) : array();
+		// Rendering a date's content runs its blocks, so only for a request that asks for its values.
+		$override = ! $fields || rest_is_field_included( 'gatherpress_occurrence.override', $fields )
+			? Date_Rest_Fields::get_instance()->rest_fields( $post, $request )
+			: array();
+
+		if ( $override ) {
+			$data['gatherpress_occurrence']['override'] = $override;
+		}
+
+		// The editor's record of the event is the event's own, so another date's values don't show on this one.
+		if ( $request && 'edit' === $request['context'] && ( $override || $overrides->current( $post ) ) ) {
+			$data = array_merge( $data, Date_Rest_Fields::get_instance()->own_rest_fields( $post, $request ) );
+		}
+
 		$response->set_data( $data );
 
 		return $response;

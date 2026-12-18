@@ -266,6 +266,23 @@ describe( 'useVenuePostFromTermId', () => {
 		expect( wpSelect ).not.toHaveBeenCalled();
 	} );
 
+	it( "doesn't query venues until the term's slug is known, so no unrelated venue shows", () => {
+		const getEntityRecords = jest.fn( () => [ { id: 99, title: 'Any venue' } ] );
+
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEntityRecord: jest.fn( () => undefined ),
+				getEntityRecords,
+				getPostType: jest.fn( () => ( { supports: {} } ) ),
+			} ) ),
+		);
+
+		const { result } = renderHook( () => useVenuePostFromTermId( 7 ) );
+
+		expect( result.current ).toBeUndefined();
+		expect( getEntityRecords ).not.toHaveBeenCalled();
+	} );
+
 	it( 'does not throw when the venue term resolves without a slug', () => {
 		// Guards the `venueTerm?.slug?.replace( /^_/, '' )` chain — without
 		// the inner optional chain, a term object lacking a `slug` would
@@ -675,6 +692,117 @@ describe( 'GetVenuePostFromEventId', () => {
 
 		const { result } = renderHook( () => GetVenuePostFromEventId( 200, 'gatherpress_shindig' ) );
 		expect( result.current ).toEqual( mockVenuePost );
+	} );
+
+	it( "uses a date's own venue term, without querying the event's", () => {
+		const eventTerms = jest.fn( () => [ { id: 5, slug: '_event-venue' } ] );
+		const termIds = [];
+		const mockVenuePost = [ { id: 30, title: 'Park' } ];
+
+		let callCount = 0;
+		useSelect.mockImplementation( ( callback ) => {
+			callCount++;
+			if ( 1 === callCount ) {
+				const wpSelect = jest.fn( ( store ) => {
+					if ( 'core/editor' === store ) {
+						return {
+							getEditorSettings: () => ( {
+								gatherpress: {
+									config: {
+										venuePostTypes: { gatherpress_event: 'gatherpress_venue' },
+										onlineEventTermIds: { gatherpress_venue: 3 },
+									},
+								},
+							} ),
+						};
+					}
+					return { getEntityRecords: eventTerms };
+				} );
+				return callback( wpSelect );
+			}
+			const wpSelect = jest.fn( () => ( {
+				getEntityRecord: jest.fn( ( kind, taxonomy, id ) => {
+					termIds.push( id );
+					return { id, slug: '_park' };
+				} ),
+				getEntityRecords: jest.fn( () => mockVenuePost ),
+				getPostType: jest.fn( () => ( { supports: {} } ) ),
+			} ) );
+			return callback( wpSelect );
+		} );
+
+		const { result } = renderHook( () =>
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 3, 7 ] } ),
+		);
+
+		expect( result.current ).toEqual( mockVenuePost );
+		expect( termIds ).toEqual( [ 7 ] );
+		expect( eventTerms ).not.toHaveBeenCalled();
+	} );
+
+	it( "uses a date's own venue term when no online term is configured", () => {
+		const eventTerms = jest.fn( () => [ { id: 5, slug: '_event-venue' } ] );
+		const termIds = [];
+		const mockVenuePost = [ { id: 30, title: 'Park' } ];
+
+		let callCount = 0;
+		useSelect.mockImplementation( ( callback ) => {
+			callCount++;
+			if ( 1 === callCount ) {
+				return callback(
+					jest.fn( ( store ) =>
+						'core/editor' === store
+							? { getEditorSettings: () => ( { gatherpress: { config: {} } } ) }
+							: { getEntityRecords: eventTerms },
+					),
+				);
+			}
+			return callback(
+				jest.fn( () => ( {
+					getEntityRecord: jest.fn( ( kind, taxonomy, id ) => {
+						termIds.push( id );
+						return { id, slug: '_park' };
+					} ),
+					getEntityRecords: jest.fn( () => mockVenuePost ),
+					getPostType: jest.fn( () => ( { supports: {} } ) ),
+				} ) ),
+			);
+		} );
+
+		const { result } = renderHook( () =>
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 7 ] } ),
+		);
+
+		expect( result.current ).toEqual( mockVenuePost );
+		expect( termIds ).toEqual( [ 7 ] );
+		expect( eventTerms ).not.toHaveBeenCalled();
+	} );
+
+	it( 'gives no venue for a date whose only own venue term is the online one', () => {
+		useSelect.mockImplementation( ( callback ) =>
+			callback(
+				jest.fn( ( store ) =>
+					'core/editor' === store
+						? {
+							getEditorSettings: () => ( {
+								gatherpress: {
+									config: {
+										venuePostTypes: { gatherpress_event: 'gatherpress_venue' },
+										onlineEventTermIds: { gatherpress_venue: 3 },
+									},
+								},
+							} ),
+						}
+						: { getEntityRecords: jest.fn( () => [ { id: 5, slug: '_event-venue' } ] ) },
+				),
+			),
+		);
+
+		const { result } = renderHook( () =>
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 3 ] } ),
+		);
+
+		expect( result.current ).toBeUndefined();
 	} );
 
 	it( 'skips the online-event sentinel and uses the physical venue term', () => {

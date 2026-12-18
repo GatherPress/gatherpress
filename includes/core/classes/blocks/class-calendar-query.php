@@ -17,6 +17,9 @@ use Exception;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Rest_Fields;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Traits\Singleton;
@@ -163,6 +166,10 @@ final class Calendar_Query {
 	 * date on those days, whatever the event's timezone. The editor keeps the days it shows. Only editors
 	 * get the dates, and only when `_fields` names them, so they stay out of the editor's stored event.
 	 *
+	 * A date with its own title, content, excerpt, featured image, terms or meta
+	 * carries them in `override`, as a row of the Event Query does, so the
+	 * calendar's blocks show them in place of the event's.
+	 *
 	 * @since TBD
 	 *
 	 * @param WP_REST_Response $response The response.
@@ -205,13 +212,21 @@ final class Calendar_Query {
 		$dates       = array();
 
 		foreach ( $occurrences as $occurrence ) {
-			$dates[] = array(
+			$date = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'start'         => $occurrence->start->format( 'Y-m-d H:i:s' ),
 				'end'           => $occurrence->end->format( 'Y-m-d H:i:s' ),
 				'is_all_day'    => $occurrence->is_all_day,
 				'timezone'      => $occurrence->start->getTimezone()->getName(),
 			);
+
+			$override = Date_Rest_Fields::get_instance()->rest_fields( self::date_row( $post, $occurrence ), $request );
+
+			if ( $override ) {
+				$date['override'] = $override;
+			}
+
+			$dates[] = $date;
 		}
 
 		$data                      = (array) $response->get_data();
@@ -219,6 +234,26 @@ final class Calendar_Query {
 		$response->set_data( $data );
 
 		return $response;
+	}
+
+	/**
+	 * A copy of the event that carries one of its dates, as a row of a list of each date does.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post    $post       The event.
+	 * @param Occurrence $occurrence The date.
+	 *
+	 * @return WP_Post The copy.
+	 */
+	protected static function date_row( WP_Post $post, Occurrence $occurrence ): WP_Post {
+		$row = clone $post;
+
+		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		return $row;
 	}
 
 	/**

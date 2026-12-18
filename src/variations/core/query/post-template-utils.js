@@ -174,3 +174,25 @@ export function buildRows( posts ) {
 		},
 	} ) );
 }
+
+/**
+ * The row whose blocks are edited: the one picked, or else the first whose date sets nothing of its own.
+ *
+ * A row showing a date's own values shows them in place of the blocks that
+ * edit the event, so the first row that shows the event as it is comes first.
+ *
+ * @since TBD
+ *
+ * @param {Array<Object>}    rows   The rows, from `buildRows()`.
+ * @param {string|undefined} picked The key of the row picked.
+ *
+ * @return {string|undefined} The row's key, or undefined without rows.
+ */
+export function editableRowKey( rows, picked ) {
+	const row =
+		rows.find( ( { key } ) => key === picked ) ??
+		rows.find( ( { context } ) => ! context[ 'gatherpress/occurrence' ]?.override ) ??
+		rows[ 0 ];
+
+	return row?.key;
+}

@@ -11,7 +11,10 @@ namespace GatherPress\Tests\Core\Blocks;
 use GatherPress\Core\Blocks\Calendar_Query;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -314,6 +317,175 @@ class Test_Calendar_Query extends Base {
 		$request->set_param( 'start_date', '2026-01-01' );
 		$request->set_param( 'end_date', '2026-01-31' );
 		$this->assertSame( array(), $dates(), 'Failed to assert no dates before the series.' );
+	}
+
+	/**
+	 * A date with its own values carries them, so the calendar editor shows them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rest_dates
+	 * @covers ::date_row
+	 *
+	 * @return void
+	 */
+	public function test_add_rest_dates_with_a_date_override(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2026-12-07',
+					'ends_on'   => null,
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, '20261214T190000' );
+
+		wp_update_post(
+			array(
+				'ID'         => $override_id,
+				'post_title' => 'Holiday huddle',
+			)
+		);
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( 'start_date', '2026-12-10' );
+		$request->set_param( 'end_date', '2026-12-21' );
+		$request->set_param( '_fields', 'id,gatherpress_dates' );
+
+		$response = Calendar_Query::get_instance()->add_rest_dates(
+			new WP_REST_Response( array( 'id' => $post_id ) ),
+			get_post( $post_id ),
+			$request
+		);
+		$dates    = array_column( $response->get_data()['gatherpress_dates'], null, 'recurrence_id' );
+
+		$this->assertSame( array( '20261214T190000', '20261221T190000' ), array_keys( $dates ) );
+		$this->assertArrayNotHasKey(
+			'override',
+			$dates['20261221T190000'],
+			"Failed to assert the next date doesn't carry the one before's values."
+		);
+		$this->assertSame(
+			array( '20261214T190000' ),
+			array_keys( array_filter( $dates, static fn( array $date ): bool => isset( $date['override'] ) ) ),
+			'Failed to assert only the date with its own values carries an override.'
+		);
+		$this->assertSame(
+			'Holiday huddle',
+			$dates['20261214T190000']['override']['title'],
+			'Failed to assert the date carries its own title.'
+		);
+	}
+
+	/**
+	 * A date's own venue is left out while its password hides it, as the event's own venue is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rest_dates
+	 * @covers ::date_row
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_add_rest_dates_hides_a_dates_protected_venue(): void {
+		// Someone who can make posts, but can't edit this event, so a venue's password applies to them.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
+		register_taxonomy_for_object_type( Venue::TAXONOMY, Event::POST_TYPE );
+		Date_Overrides::get_instance()->register_taxonomies();
+
+		$owner    = $this->factory()->user->create( array( 'role' => 'editor' ) );
+		$post_id  = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_author' => $owner,
+			)
+		);
+		$venue_id = $this->factory()->post->create(
+			array(
+				'post_type'     => Venue::POST_TYPE,
+				'post_status'   => 'publish',
+				'post_title'    => 'Hidden Hall',
+				'post_password' => 'secret',
+				'post_author'   => $owner,
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2026-12-07',
+					'ends_on'   => null,
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, '20261214T190000' );
+		$topic       = wp_insert_term( 'Book club', Topic::TAXONOMY );
+
+		wp_set_post_terms( $override_id, ( new Venue( $venue_id ) )->get_term_slug(), Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $topic['term_id'] ), Topic::TAXONOMY );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( 'start_date', '2026-12-14' );
+		$request->set_param( 'end_date', '2026-12-14' );
+		$request->set_param( '_fields', 'id,gatherpress_dates' );
+
+		// Through the calendar's REST route, as the calendar block asks for it.
+		$route = static function () use ( $post_id, $request ): array {
+			$response = rest_do_request( $request );
+			$event    = array_column( $response->get_data(), null, 'id' )[ $post_id ] ?? array();
+
+			return $event['gatherpress_dates'][0]['override']['terms'] ?? array();
+		};
+		// And called directly, without the context the route sets.
+		$direct = static function () use ( $post_id, $request ): array {
+			$response = Calendar_Query::get_instance()->add_rest_dates(
+				new WP_REST_Response( array( 'id' => $post_id ) ),
+				get_post( $post_id ),
+				$request
+			);
+
+			return $response->get_data()['gatherpress_dates'][0]['override']['terms'] ?? array();
+		};
+
+		// Directly first, so nothing the route sets carries over.
+		$locked = array_reverse( array( $direct(), $route() ) );
+
+		wp_update_post(
+			array(
+				'ID'            => $venue_id,
+				'post_password' => '',
+			)
+		);
+
+		foreach ( array_reverse( array( $direct(), $route() ) ) as $i => $open ) {
+			$hidden = $locked[ $i ];
+
+			$this->assertArrayNotHasKey( Venue::TAXONOMY, $hidden, "Failed to assert the date's venue is hidden." );
+			$this->assertSame( array( $topic['term_id'] ), $hidden[ Topic::TAXONOMY ] ?? array(), 'Other terms stay.' );
+			$this->assertCount( 1, $open[ Venue::TAXONOMY ] ?? array(), 'Failed to assert an open venue is given.' );
+			$this->assertSame( array( $topic['term_id'] ), $open[ Topic::TAXONOMY ] ?? array() );
+		}
 	}
 
 	/**

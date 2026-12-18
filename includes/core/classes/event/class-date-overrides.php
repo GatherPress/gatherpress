@@ -90,6 +90,14 @@ final class Date_Overrides {
 	const DELETE_BATCH = 100;
 
 	/**
+	 * The most words the Excerpt block shows, so a list row's excerpt made from content has enough for it.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const EXCERPT_LENGTH = 100;
+
+	/**
 	 * Meta always read from the series: its dates and schedule, which the date itself supplies.
 	 *
 	 * @since TBD
@@ -857,7 +865,7 @@ final class Date_Overrides {
 	 *
 	 * @return string[] The pages.
 	 */
-	protected static function paginate( string $content ): array {
+	public static function paginate( string $content ): array {
 		if ( ! str_contains( $content, '<!--nextpage-->' ) ) {
 			return array( $content );
 		}
@@ -964,7 +972,7 @@ final class Date_Overrides {
 	 *
 	 * @return bool False for the keys always read from the series.
 	 */
-	protected static function overridable( string $meta_key ): bool {
+	public static function overridable( string $meta_key ): bool {
 		foreach ( self::SERIES_META_PREFIXES as $prefix ) {
 			if ( str_starts_with( $meta_key, $prefix ) ) {
 				return false;
@@ -983,7 +991,7 @@ final class Date_Overrides {
 	 *
 	 * @return array<string, string[]> Each key's stored values.
 	 */
-	protected static function raw_meta( int $post_id ): array {
+	public static function raw_meta( int $post_id ): array {
 		$meta = wp_cache_get( $post_id, 'post_meta' );
 
 		if ( ! is_array( $meta ) ) {

@@ -10,9 +10,13 @@ namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Date_Rest_Fields;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Status;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -24,6 +28,7 @@ use WP_Block;
 use WP_Error;
 use WP_Post;
 use WP_Query;
+use WP_REST_Request;
 
 /**
  * Class Test_Date_Overrides.
@@ -136,6 +141,27 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertNotNull( $occurrence, 'The series has the date.' );
 		Current_Occurrence::get_instance()->set( $post_id, Current_Occurrence::from_occurrence( $occurrence ) );
+	}
+
+	/**
+	 * A copy of a series carrying one of its dates, as a list row of each date does.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return WP_Post The row.
+	 */
+	protected function row( int $post_id, string $recurrence_id ): WP_Post {
+		$post       = clone get_post( $post_id );
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+			$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		return $post;
 	}
 
 	/**
@@ -1041,6 +1067,841 @@ class Test_Date_Overrides extends Base {
 
 		$this->show( $series, self::FIRST );
 		$this->assertSame( array( 'Hall' ), $names( $series ), 'A date without an override.' );
+	}
+
+	/**
+	 * A list row's date hides what the event's own response hides, and keeps a title of "0".
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_hides_what_the_event_hides(): void {
+		$instance    = Date_Overrides::get_instance();
+		$rest        = Date_Rest_Fields::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'   => '0',
+				'post_content' => 'Nilo brings cake.',
+				'post_excerpt' => 'Nilo hosts.',
+			)
+		);
+		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+		$row         = static function () use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+
+		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
+		$instance->register_taxonomies();
+		$tag = wp_insert_term( 'Hidden', 'gp_not_in_rest' );
+		wp_set_object_terms( $override_id, array( $hall['term_id'] ), Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $tag['term_id'] ), 'gp_not_in_rest' );
+
+		$open = $rest->rest_fields( $row() );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$locked  = $rest->rest_fields( $row() );
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( 'password', 'secret' );
+		$unlocked = $rest->rest_fields( $row(), $request );
+
+		unregister_taxonomy( 'gp_not_in_rest' );
+
+		$this->assertSame( '0', $open['title'], 'A title of "0" is the date\'s own, as on the front end.' );
+		$this->assertSame( 'Nilo hosts.', $open['excerpt'] );
+		$this->assertSame(
+			array( Venue::TAXONOMY => array( $hall['term_id'] ) ),
+			$open['terms'],
+			'Only taxonomies in REST.'
+		);
+		$this->assertStringContainsString( 'Nilo brings cake.', $open['content'] );
+		$this->assertArrayNotHasKey( 'content', $locked, "The event's password hides the content." );
+		$this->assertStringContainsString( 'Nilo brings cake.', $unlocked['content'], 'The password unlocks it.' );
+		$this->assertArrayNotHasKey( 'excerpt', $locked, "The event's password hides the excerpt." );
+		$this->assertArrayNotHasKey( 'terms', $locked, "The event's password hides the venue." );
+		$this->assertSame( '0', $locked['title'], 'The title shows, as for the event.' );
+		$this->assertSame( 'Nilo hosts.', $unlocked['excerpt'], 'The password unlocks the excerpt.' );
+		$this->assertSame( array( Venue::TAXONOMY => array( $hall['term_id'] ) ), $unlocked['terms'] );
+	}
+
+	/**
+	 * A post type outside the REST API has no response, so it has no fields of its own to give.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::own_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_own_rest_fields_without_a_rest_controller(): void {
+		register_post_type( 'gp_hidden_event', array( 'show_in_rest' => false ) );
+
+		try {
+			$post = get_post( $this->factory()->post->create( array( 'post_type' => 'gp_hidden_event' ) ) );
+
+			$this->assertSame(
+				array(),
+				Date_Rest_Fields::get_instance()->own_rest_fields( $post, new WP_REST_Request( 'GET', '/' ) )
+			);
+		} finally {
+			unregister_post_type( 'gp_hidden_event' );
+		}
+	}
+
+	/**
+	 * A list row's date sends only what its override sets, for the editor's blocks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields(): void {
+		$instance    = Date_Overrides::get_instance();
+		$rest        = Date_Rest_Fields::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'   => 'Huddle with Nilo',
+				'post_content' => 'Nilo brings <em>cake</em>.<!--nextpage-->Page two.',
+				'post_excerpt' => 'Nilo hosts.',
+			)
+		);
+		$park        = wp_insert_term( 'Park', Venue::TAXONOMY, array( 'slug' => '_park' ) );
+		$row         = static function ( string $recurrence_id ) use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( $recurrence_id );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+
+		// Someone who can edit the event, who gets its online link.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->override( $series, self::THIRD );
+		$instance->register_taxonomies();
+		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
+		update_post_meta( $override_id, '_thumbnail_id', 42 );
+		// Core's test case unregisters meta between tests.
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $series, 'gatherpress_guest_limit', 1 );
+		update_post_meta( $override_id, 'gatherpress_guest_limit', '3' );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.org/nilo' );
+		// Not the date's to set, hidden behind a password, and not in the REST API.
+		update_post_meta( $override_id, 'gatherpress_timezone', 'Europe/Paris' );
+		update_post_meta( $override_id, 'geo_address', 'Somewhere' );
+		update_post_meta( $override_id, 'gp_not_in_rest', 'private' );
+
+		$this->assertSame( array(), $rest->rest_fields( get_post( $series ) ), 'No date.' );
+		$this->assertSame( array(), $rest->rest_fields( $row( self::FIRST ) ), 'A date without an override.' );
+		$this->assertSame( array(), $rest->rest_fields( $row( self::THIRD ) ), 'An override that sets nothing.' );
+
+		$fields  = $rest->rest_fields( $row( self::SECOND ) );
+		$content = $fields['content'] ?? '';
+
+		unset( $fields['content'] );
+
+		$this->assertSame(
+			array(
+				'title'          => 'Huddle with Nilo',
+				'excerpt'        => 'Nilo hosts.',
+				'featured_media' => 42,
+				'terms'          => array( Venue::TAXONOMY => array( $park['term_id'] ) ),
+				'meta'           => array(
+					'gatherpress_guest_limit'       => 3,
+					'gatherpress_online_event_link' => 'https://example.org/nilo',
+				),
+			),
+			$fields,
+			"Only the meta the date sets, typed as the event's response types it."
+		);
+		$this->assertSame( '<p>Nilo brings <em>cake</em>.</p>', trim( $content ), 'The first page, rendered.' );
+		$this->assertNull(
+			Current_Occurrence::get_instance()->get( $series ),
+			'The event shows no date once its meta is read.'
+		);
+
+		// A date shown without a row, as on its own page, sends the same meta.
+		$this->show( $series, self::SECOND );
+		$this->assertSame( 3, $rest->rest_fields( get_post( $series ) )['meta']['gatherpress_guest_limit'] );
+		$this->assertSame(
+			self::SECOND,
+			Current_Occurrence::get_instance()->get( $series )['recurrence_id'] ?? '',
+			'The date shown before is shown again.'
+		);
+	}
+
+	/**
+	 * A list row's online event link is only given to an editor, or to whoever may see it on the date's page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_hides_the_online_event_link(): void {
+		$instance    = Date_Rest_Fields::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$row         = static function () use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+		$link        = static fn(): string => $instance->rest_fields( $row() )['meta']['gatherpress_online_event_link'];
+
+		// Core's test case unregisters meta between tests.
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.org/series' );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.org/nilo' );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( '', $link(), 'Failed to assert a visitor who is not attending gets no link.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( '', $link(), 'Nor does a member who is not attending.' );
+
+		add_filter( 'gatherpress_force_online_event_link', '__return_true' );
+		$this->assertSame( 'https://example.org/nilo', $link(), "Shown on the date's terms, with the date's link." );
+		remove_filter( 'gatherpress_force_online_event_link', '__return_true' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 'https://example.org/nilo', $link(), 'An editor gets the link to edit.' );
+	}
+
+	/**
+	 * A list row's online event link follows the viewer's RSVP to that date, not to another.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_gives_the_link_of_the_date_attended(): void {
+		$instance = Date_Rest_Fields::get_instance();
+		$series   = $this->series();
+		$second   = $this->override( $series, self::SECOND );
+		$third    = $this->override( $series, self::THIRD );
+		$member   = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+		$link     = fn( string $date ): string => $instance->rest_fields( $this->row( $series, $date ) )['meta']
+			['gatherpress_online_event_link'] ?? 'missing';
+
+		// Core's test case unregisters meta between tests.
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $second, 'gatherpress_online_event_link', 'https://example.org/second' );
+		update_post_meta( $third, 'gatherpress_online_event_link', 'https://example.org/third' );
+		( new Rsvp( $series, self::SECOND ) )->save( $member, 'attending' );
+		wp_set_current_user( $member );
+
+		$this->assertSame(
+			'https://example.org/second',
+			$link( self::SECOND ),
+			'Failed to assert the date attended gives its link.'
+		);
+		$this->assertSame( '', $link( self::THIRD ), 'Failed to assert a date not attended gives none.' );
+	}
+
+	/**
+	 * A date's content renders as its own date, so a block showing the date shows the row's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_renders_content_as_the_rows_date(): void {
+		$instance = Date_Rest_Fields::get_instance();
+		$series   = $this->series();
+		$block    = '<!-- wp:gatherpress/event-date {"displayType":"start"} /-->';
+		$global   = $GLOBALS['post'] ?? null;
+
+		$this->override( $series, self::SECOND, array( 'post_content' => $block ) );
+		$this->override( $series, self::THIRD, array( 'post_content' => $block ) );
+		$this->show( $series, self::FIRST );
+
+		$second = $instance->rest_fields( $this->row( $series, self::SECOND ) )['content'] ?? '';
+		$third  = $instance->rest_fields( $this->row( $series, self::THIRD ) )['content'] ?? '';
+
+		$this->assertStringContainsString( 'January 12, 2099', $second, "Failed to assert the second date's own day." );
+		$this->assertStringContainsString( 'January 19, 2099', $third, "Failed to assert the third date's own day." );
+		$this->assertSame(
+			self::FIRST,
+			Current_Occurrence::get_instance()->get( $series )['recurrence_id'] ?? '',
+			'The date shown before is shown again.'
+		);
+		$this->assertSame( $global, $GLOBALS['post'] ?? null, 'So is the global post.' );
+	}
+
+	/**
+	 * An excerpt made from a date's content is long enough for the Excerpt block's longest setting.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_makes_an_excerpt_the_block_can_trim(): void {
+		$instance = Date_Rest_Fields::get_instance();
+		$series   = $this->series();
+		$words    = static fn( int $count ): string => implode( ' ', array_fill( 0, $count, 'word' ) );
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_excerpt' => '',
+			)
+		);
+		$override_id = $this->override( $series, self::SECOND, array( 'post_content' => $words( 70 ) ) );
+		$excerpt     = fn(): string => $instance->rest_fields( $this->row( $series, self::SECOND ) )['excerpt'] ?? '';
+
+		$this->assertSame( $words( 70 ), $excerpt(), "Failed to assert it isn't cut at WordPress's 55 words." );
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_content' => $words( 120 ),
+			)
+		);
+
+		$this->assertSame( 100, substr_count( $excerpt(), 'word' ), "Failed to assert it's cut at the block's most." );
+		$this->assertFalse( has_filter( 'excerpt_length' ), 'The length is put back.' );
+	}
+
+	/**
+	 * A date's meta keeps the name its key has in the REST API.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_names
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_keeps_a_meta_keys_rest_name(): void {
+		$instance = Date_Rest_Fields::get_instance();
+		$series   = $this->series();
+
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_note',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => 'meetupNote' ),
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_room',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => true,
+			)
+		);
+
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $override_id, 'meetup_note', 'Bring cake.' );
+		update_post_meta( $override_id, 'meetup_room', 'Room 2' );
+
+		$meta = $instance->rest_fields( $this->row( $series, self::SECOND ) )['meta'] ?? array();
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_note' );
+		unregister_post_meta( Event::POST_TYPE, 'meetup_room' );
+
+		$this->assertSame(
+			array(
+				'meetupNote'  => 'Bring cake.',
+				'meetup_room' => 'Room 2',
+			),
+			$meta,
+			'Failed to assert a renamed key is given by its REST name.'
+		);
+	}
+
+	/**
+	 * A date's meta keeps to the request's context, as the event's own does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_meta_follows_the_requests_context(): void {
+		$series = $this->series();
+
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_secret',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'schema' => array( 'context' => array( 'edit' ) ) ),
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_room',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => true,
+			)
+		);
+
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $override_id, 'meetup_secret', 'Door code 1234.' );
+		update_post_meta( $override_id, 'meetup_room', 'Room 2' );
+		$this->show( $series, self::SECOND );
+
+		$meta = function ( string $context ) use ( $series, $override_id ): array {
+			$request = null;
+
+			if ( '' !== $context ) {
+				$request = new WP_REST_Request( 'GET' );
+				$request->set_param( 'context', $context );
+			}
+
+			return Utility::invoke_hidden_method(
+				Date_Rest_Fields::get_instance(),
+				'rest_meta',
+				array( get_post( $series ), get_post( $override_id ), $request )
+			);
+		};
+
+		$view = $meta( 'view' );
+		$edit = $meta( 'edit' );
+		$none = $meta( '' );
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_secret' );
+		unregister_post_meta( Event::POST_TYPE, 'meetup_room' );
+
+		$this->assertSame( array( 'meetup_room' => 'Room 2' ), $view, 'Failed to assert an edit-only key is hidden.' );
+		$this->assertSame( 'Door code 1234.', $edit['meetup_secret'] ?? null, 'Given for an edit request.' );
+		$this->assertSame( $view, $none, 'Without a request, read as a view.' );
+	}
+
+	/**
+	 * A date's online event link is hidden under the name a plugin gives it in the REST API too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_names
+	 *
+	 * @return void
+	 */
+	public function test_rest_meta_hides_a_renamed_online_event_link(): void {
+		$series = $this->series();
+
+		unregister_post_meta( Event::POST_TYPE, 'gatherpress_online_event_link' );
+		register_post_meta(
+			Event::POST_TYPE,
+			'gatherpress_online_event_link',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => 'joinUrl' ),
+			)
+		);
+
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.org/series' );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.org/nilo' );
+		$this->show( $series, self::SECOND );
+
+		$link = static fn(): ?string => Utility::invoke_hidden_method(
+			Date_Rest_Fields::get_instance(),
+			'rest_meta',
+			array( get_post( $series ), get_post( $override_id ), null )
+		)['joinUrl'] ?? null;
+
+		wp_set_current_user( 0 );
+		$hidden = $link();
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$shown = $link();
+
+		unregister_post_meta( Event::POST_TYPE, 'gatherpress_online_event_link' );
+
+		$this->assertSame( '', $hidden, 'Failed to assert a visitor gets no link under its REST name.' );
+		$this->assertSame( 'https://example.org/nilo', $shown, 'An editor gets the link to edit.' );
+	}
+
+	/**
+	 * A date's meta is empty when it sets none of the keys it may.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_meta_without_own_meta(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Date_Rest_Fields::get_instance(),
+				'rest_meta',
+				array( get_post( $series ), get_post( $override_id ), null )
+			)
+		);
+	}
+
+	/**
+	 * Meta keys go by their REST names, or their own where they have none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_names
+	 *
+	 * @return void
+	 */
+	public function test_rest_names(): void {
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_note',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => 'meetupNote' ),
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_room',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'name' => '' ),
+			)
+		);
+
+		$names = Utility::invoke_hidden_method(
+			Date_Rest_Fields::get_instance(),
+			'rest_names',
+			array( Event::POST_TYPE, array( 'meetup_note', 'meetup_room', 'meetup_unregistered' ) )
+		);
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_note' );
+		unregister_post_meta( Event::POST_TYPE, 'meetup_room' );
+
+		$this->assertSame( array( 'meetupNote', 'meetup_room', 'meetup_unregistered' ), $names );
+	}
+
+	/**
+	 * A row's venue terms are hidden when any venue its date sets has a password, not only the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::is_venue_hidden
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_is_venue_hidden(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$owner       = $this->factory()->user->create( array( 'role' => 'editor' ) );
+		$venue       = function ( string $title, string $password ) use ( $owner ): string {
+			$venue_id = $this->factory()->post->create(
+				array(
+					'post_type'     => Venue::POST_TYPE,
+					'post_status'   => 'publish',
+					'post_title'    => $title,
+					'post_password' => $password,
+					'post_author'   => $owner,
+				)
+			);
+
+			return ( new Venue( $venue_id ) )->get_term_slug();
+		};
+		$hidden      = static fn( ?int $id = null ): bool => Utility::invoke_hidden_method(
+			Date_Rest_Fields::get_instance(),
+			'is_venue_hidden',
+			array( get_post( $series ), get_post( $id ?? $override_id ), null )
+		);
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_author' => $owner,
+			)
+		);
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
+		$this->show( $series, self::SECOND );
+
+		$open = $venue( 'Avenue Hall', '' );
+
+		wp_set_post_terms( $override_id, array( $open ), Venue::TAXONOMY );
+		$this->assertFalse( $hidden(), 'Failed to assert an open venue shows.' );
+
+		// The protected venue sorts after the open one, so only checking the first would miss it.
+		wp_set_post_terms( $override_id, array( $open, $venue( 'Zed Hall', 'secret' ) ), Venue::TAXONOMY );
+		$this->assertTrue( $hidden(), 'Failed to assert any protected venue hides the terms.' );
+		$this->assertArrayNotHasKey(
+			Venue::TAXONOMY,
+			Utility::invoke_hidden_method(
+				Date_Rest_Fields::get_instance(),
+				'date_rest_fields',
+				array( get_post( $series ), get_post( $override_id ), null )
+			)['terms'] ?? array(),
+			"Failed to assert the row leaves the date's venue terms out."
+		);
+
+		wp_set_current_user( $owner );
+		$this->assertFalse( $hidden(), 'Someone who can edit the event sees them.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'event',
+			)
+		);
+		wp_set_current_user( 0 );
+		$this->assertTrue( $hidden(), "The event's own password hides them, as for its venue." );
+	}
+
+	/**
+	 * A date's content is rendered from its first page, and left to the event when it has none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_content
+	 *
+	 * @return void
+	 */
+	public function test_rest_content(): void {
+		$series  = $this->series();
+		$content = static fn( int $override_id ): string => Utility::invoke_hidden_method(
+			Date_Rest_Fields::get_instance(),
+			'rest_content',
+			array( get_post( $override_id ) )
+		);
+		$empty   = $this->override( $series, self::SECOND );
+		$paged   = $this->override(
+			$series,
+			self::FIRST,
+			array( 'post_content' => "First ]]> page.\n<!--nextpage-->\nSecond page." )
+		);
+
+		$this->assertSame( '', $content( $empty ), "Failed to assert a date without content shows the event's." );
+		$this->assertStringContainsString( 'First ]]&gt; page.', $content( $paged ) );
+		$this->assertStringNotContainsString( 'Second page.', $content( $paged ), 'Only its first page.' );
+	}
+
+	/**
+	 * A date's excerpt is its own, nothing, or one made from its content where neither it nor the event has one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
+	 *
+	 * @return void
+	 */
+	public function test_rest_excerpt(): void {
+		$series  = $this->series();
+		$excerpt = fn( array $fields ): string => Utility::invoke_hidden_method(
+			Date_Rest_Fields::get_instance(),
+			'rest_excerpt',
+			array( $this->row( $series, self::SECOND ), get_post( $this->override( $series, self::SECOND, $fields ) ) )
+		);
+
+		$this->assertSame( 'Own.', $excerpt( array( 'post_excerpt' => 'Own.' ) ), 'Its own excerpt.' );
+		$this->assertSame( '', $excerpt( array( 'post_excerpt' => '' ) ), 'Without content, the event shows its own.' );
+		$this->assertSame(
+			'',
+			$excerpt( array( 'post_content' => 'Date body.' ) ),
+			"Failed to assert the event's own excerpt comes before one made from the date's content."
+		);
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_excerpt' => '',
+			)
+		);
+		$this->show( $series, self::SECOND );
+
+		$made = $excerpt( array( 'post_content' => 'Date body.' ) );
+
+		$this->assertSame( 'Date body.', $made, "Made from the date's content." );
+	}
+
+	/**
+	 * The fields a date gives its list row: only what it sets, and not what the event's password hides.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_date_rest_fields(): void {
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'   => 'Huddle with Nilo',
+				'post_content' => 'Date body.',
+				'post_excerpt' => 'Date summary.',
+			)
+		);
+		$bare_id     = $this->override( $series, self::FIRST );
+		$image_id    = $this->factory()->attachment->create();
+		$topic       = wp_insert_term( 'Book club', Topic::TAXONOMY );
+		$fields      = static fn( int $id ): array => Utility::invoke_hidden_method(
+			Date_Rest_Fields::get_instance(),
+			'date_rest_fields',
+			array( get_post( $series ), get_post( $id ), null )
+		);
+
+		wp_set_object_terms( $override_id, array( $topic['term_id'] ), Topic::TAXONOMY );
+		Meta::get_instance()->register( Event::POST_TYPE );
+		update_post_meta( $override_id, 'gatherpress_guest_limit', 3 );
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, $image_id );
+		$this->show( $series, self::SECOND );
+
+		$own = $fields( $override_id );
+
+		$this->assertSame( 'Date summary.', $own['excerpt'] ?? null, "Failed to assert the date's own excerpt." );
+		$this->assertSame( $image_id, $own['featured_media'] ?? null, "The date's own featured image." );
+
+		$this->assertSame( 'Huddle with Nilo', $own['title'] );
+		$this->assertStringContainsString( 'Date body.', $own['content'] );
+		$this->assertSame( array( $topic['term_id'] ), $own['terms'][ Topic::TAXONOMY ] ?? null );
+		$this->assertSame( 3, $own['meta']['gatherpress_guest_limit'] ?? null );
+		$this->assertSame( array(), $fields( $bare_id ), 'Failed to assert a date that sets nothing gives nothing.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$hidden = $fields( $override_id );
+
+		$this->assertArrayNotHasKey( 'content', $hidden, "Failed to assert the event's password hides the content." );
+		$this->assertArrayNotHasKey( 'excerpt', $hidden, "Failed to assert the event's password hides the excerpt." );
+		$this->assertSame( $image_id, $hidden['featured_media'] ?? null, 'Its image still shows.' );
+		$this->assertSame( 'Huddle with Nilo', $hidden['title'], 'Its title still shows, as the event\'s does.' );
+	}
+
+	/**
+	 * A list row's date sends an excerpt made from its own content only where the front end makes one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_excerpt
+	 *
+	 * @return void
+	 */
+	public function test_rest_fields_makes_an_excerpt_from_the_dates_content(): void {
+		$instance    = Date_Rest_Fields::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND, array( 'post_content' => 'Nilo brings cake.' ) );
+		$row         = static function () use ( $series ): WP_Post {
+			$post       = clone get_post( $series );
+			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
+
+			foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+				$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+			}
+
+			return $post;
+		};
+
+		$this->assertArrayNotHasKey( 'excerpt', $instance->rest_fields( $row() ), "The series' excerpt shows." );
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_excerpt' => '',
+			)
+		);
+
+		$this->assertSame(
+			'Nilo brings cake.',
+			$instance->rest_fields( $row() )['excerpt'] ?? '',
+			"Made from the date's content when neither has an excerpt."
+		);
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_excerpt' => 'Nilo hosts.',
+			)
+		);
+
+		$this->assertSame( 'Nilo hosts.', $instance->rest_fields( $row() )['excerpt'] ?? '' );
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_content' => '',
+				'post_excerpt' => '',
+			)
+		);
+
+		$fields = $instance->rest_fields( $row() );
+
+		$this->assertArrayNotHasKey( 'excerpt', $fields, 'A date without content or excerpt shows the series\'.' );
+		$this->assertArrayNotHasKey( 'content', $fields );
 	}
 
 	/**
