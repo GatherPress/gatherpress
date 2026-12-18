@@ -135,7 +135,7 @@ The blocks also have the usual design tools, for example colors, borders and spa
 ## On the front end
 
 - The Previous and Next links change the calendar without a page reload. Then the focus moves to the heading.
-- Visitors can go forward from the first dates of the calendar, and back to them, but not to earlier dates. To start the calendar at earlier dates, set a negative Date Offset.
+- Visitors can go back and forward from the first dates of the calendar.
 - Today has a mark. The marks for today, past days and future days use the date of the visitor's browser, so a cached page stays correct.
 - When the calendar is 600 pixels wide or less, the events show as dots and bars, as in the Colored Dots style. A calendar of one day keeps the event names if the day and the entries use the Classic style and the time grid is off.
 - When you point to an event, its title is underlined on all of its days.

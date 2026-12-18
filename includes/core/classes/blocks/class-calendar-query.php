@@ -47,19 +47,20 @@ final class Calendar_Query {
 	use Singleton;
 
 	/**
-	 * The query of each Query block that contains a calendar, by queryId, seen during this render pass.
+	 * The queries of the Query blocks being rendered, by queryId, innermost last.
 	 *
 	 * Recorded in `allow_core_pagination()`, where the parsed Query block shows whether it holds
-	 * a calendar. The pagination blocks of a Query block nested in another block, such as a Group,
-	 * get their context from attributes that WordPress read before `render_block_data` ran, so
-	 * their `query` context has no calendar marker. Their `queryId` context still matches.
+	 * a calendar. A Query block without a calendar records null. The pagination blocks of a Query
+	 * block nested in another block, such as a Group, get their context from attributes that
+	 * WordPress read before `render_block_data` ran, so their `query` context has no calendar
+	 * marker. Their `queryId` context still finds the innermost Query block with that queryId.
 	 *
 	 * Removed in `forget_calendar_query()` when the Query block has rendered, because a queryId is
 	 * unique only inside one post. An archive that shows the content of several posts can repeat it.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Holds the query, with its date range, in place of `true`.
-	 * @var array<int, array<string, mixed>>
+	 * @since TBD    Holds the query, with its date range, of each Query block being rendered.
+	 * @var array<int, array<int, array<string, mixed>|null>>
 	 */
 	protected array $calendar_queries = array();
 
@@ -93,8 +94,8 @@ final class Calendar_Query {
 			10,
 			3
 		);
-		add_filter( 'render_block_core/query-pagination-previous', array( $this, 'render_pagination_link' ), 10, 3 );
-		add_filter( 'render_block_core/query-pagination-next', array( $this, 'render_pagination_link' ), 10, 3 );
+		// Priority 9, so the block supports on 10 can still hide the link or add their classes to it.
+		add_filter( 'render_block', array( $this, 'render_pagination_link' ), 9, 3 );
 		add_filter( 'query_loop_block_query_vars', array( $this, 'query_loop_block_query_vars' ), 10, 2 );
 	}
 
@@ -394,7 +395,10 @@ final class Calendar_Query {
 
 		$query_id = $context['queryId'] ?? null;
 
-		return is_numeric( $query_id ) ? ( $this->calendar_queries[ (int) $query_id ] ?? null ) : null;
+		$queries = is_numeric( $query_id ) ? ( $this->calendar_queries[ (int) $query_id ] ?? array() ) : array();
+		$query   = end( $queries );
+
+		return is_array( $query ) ? $query : null;
 	}
 
 	/**
@@ -436,11 +440,29 @@ final class Calendar_Query {
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_NEXT ]       = $range->get_adjacent_date( 1 );
 		$parsed_block['attrs']                                      = $attrs;
 
-		if ( is_numeric( $query_id ) ) {
-			$this->calendar_queries[ (int) $query_id ] = $attrs['query'];
+		return $parsed_block;
+	}
+
+	/**
+	 * Records the query of a Query block that starts to render, or null if it has no calendar.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $parsed_block Parsed query block data, with the calendar marker.
+	 *
+	 * @return void
+	 */
+	private function remember_query_block( array $parsed_block ): void {
+		$attrs    = is_array( $parsed_block['attrs'] ?? null ) ? $parsed_block['attrs'] : array();
+		$query    = $attrs['query'] ?? null;
+		$query_id = $attrs['queryId'] ?? null;
+
+		if ( ! is_numeric( $query_id ) ) {
+			return;
 		}
 
-		return $parsed_block;
+		$this->calendar_queries[ (int) $query_id ][] =
+			is_array( $query ) && ! empty( $query[ Query_Builder::CALENDAR_QUERY_PARAM ] ) ? $query : null;
 	}
 
 	/**
@@ -493,7 +515,10 @@ final class Calendar_Query {
 		$block_name = $parsed_block['blockName'] ?? '';
 
 		if ( 'core/query' === $block_name ) {
-			return $this->paginate_query_block( $parsed_block, $parent_block );
+			$parsed_block = $this->paginate_query_block( $parsed_block, $parent_block );
+			$this->remember_query_block( $parsed_block );
+
+			return $parsed_block;
 		}
 
 		if ( 'gatherpress/calendar' === $block_name ) {
@@ -504,29 +529,31 @@ final class Calendar_Query {
 	}
 
 	/**
-	 * Forgets the queryId of a calendar Query block when that block has rendered.
+	 * Forgets the query of a Query block when that block has rendered.
 	 *
-	 * The pagination blocks render inside the Query block, so they still find the queryId.
+	 * The pagination blocks render inside the Query block, so they still find its query.
 	 * A later Query block with the same queryId, for example in the content of another post,
 	 * is not a calendar query.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Forgets the query of any Query block, so the Query block around it is found again.
 	 *
 	 * @param string               $block_content The rendered Query block.
-	 * @param array<string, mixed> $parsed_block  The parsed Query block, with the calendar marker.
+	 * @param array<string, mixed> $parsed_block  The parsed Query block.
 	 *
 	 * @return string The rendered Query block, unchanged.
 	 */
 	public function forget_calendar_query( string $block_content, array $parsed_block ): string {
 		$attrs    = is_array( $parsed_block['attrs'] ?? null ) ? $parsed_block['attrs'] : array();
-		$query    = $attrs['query'] ?? null;
 		$query_id = $attrs['queryId'] ?? null;
 
-		if (
-			is_array( $query ) &&
-			! empty( $query[ Query_Builder::CALENDAR_QUERY_PARAM ] ) &&
-			is_numeric( $query_id )
-		) {
+		if ( ! is_numeric( $query_id ) || empty( $this->calendar_queries[ (int) $query_id ] ) ) {
+			return $block_content;
+		}
+
+		array_pop( $this->calendar_queries[ (int) $query_id ] );
+
+		if ( empty( $this->calendar_queries[ (int) $query_id ] ) ) {
 			unset( $this->calendar_queries[ (int) $query_id ] );
 		}
 
@@ -566,11 +593,12 @@ final class Calendar_Query {
 	 *
 	 * @since TBD
 	 *
-	 * @param string               $block_content The rendered Previous Page or Next Page block.
+	 * @param string               $block_content The rendered block.
 	 * @param array<string, mixed> $parsed_block  The parsed block.
 	 * @param WP_Block             $instance      The block instance.
 	 *
-	 * @return string The link to the date range before or after in a calendar query, otherwise the block unchanged.
+	 * @return string The link to the date range before or after in a calendar query, or no link past
+	 *                year 9999 or before year 1. Otherwise the block unchanged.
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $parsed_block is required by the filter signature.
 	 */
@@ -579,13 +607,23 @@ final class Calendar_Query {
 		array $parsed_block,
 		WP_Block $instance
 	): string {
-		$query   = $this->get_calendar_query( $instance->context );
 		$is_next = 'core/query-pagination-next' === $instance->name;
-		$key     = $is_next ? Query_Builder::CALENDAR_QUERY_NEXT : Query_Builder::CALENDAR_QUERY_PREVIOUS;
-		$date    = is_array( $query ) ? ( $query[ $key ] ?? null ) : null;
+
+		if ( ! $is_next && 'core/query-pagination-previous' !== $instance->name ) {
+			return $block_content;
+		}
+
+		$query = $this->get_calendar_query( $instance->context );
+		$key   = $is_next ? Query_Builder::CALENDAR_QUERY_NEXT : Query_Builder::CALENDAR_QUERY_PREVIOUS;
+
+		if ( null === $query || ! array_key_exists( $key, $query ) ) {
+			return $block_content;
+		}
+
+		$date = $query[ $key ];
 
 		if ( ! is_string( $date ) ) {
-			return $block_content;
+			return '';
 		}
 
 		$query_id = $instance->context['queryId'] ?? null;
@@ -640,7 +678,7 @@ final class Calendar_Query {
 	 */
 	private static function pagination_label( WP_Block $block, bool $is_next ): array {
 		$label = $block->attributes['label'] ?? '';
-		$text  = is_string( $label ) && '' !== $label
+		$text  = is_string( $label ) && ! empty( $label )
 			? esc_html( $label )
 			: ( $is_next ? __( 'Next Page', 'default' ) : __( 'Previous Page', 'default' ) );
 		$shown = (bool) ( $block->context['showLabel'] ?? true ) ? $text : '';

@@ -149,14 +149,8 @@ class Test_Calendar_Query extends Base {
 			),
 			array(
 				'type'     => 'filter',
-				'name'     => 'render_block_core/query-pagination-previous',
-				'priority' => 10,
-				'callback' => array( $instance, 'render_pagination_link' ),
-			),
-			array(
-				'type'     => 'filter',
-				'name'     => 'render_block_core/query-pagination-next',
-				'priority' => 10,
+				'name'     => 'render_block',
+				'priority' => 9,
 				'callback' => array( $instance, 'render_pagination_link' ),
 			),
 			array(
@@ -674,6 +668,7 @@ class Test_Calendar_Query extends Base {
 	 *
 	 * @covers ::allow_core_pagination
 	 * @covers ::paginate_query_block
+	 * @covers ::remember_query_block
 	 *
 	 * @return void
 	 */
@@ -693,7 +688,13 @@ class Test_Calendar_Query extends Base {
 
 		$no_query = $this->get_calendar_query_block( array( 'queryId' => 5 ) );
 		$this->assertSame( $no_query, $instance->allow_core_pagination( $no_query, $no_query ) );
-		$this->assertSame( array(), $this->get_calendar_query_ids() );
+		$this->assertSame(
+			array( 5 => array( null ) ),
+			Utility::get_hidden_property( $instance, 'calendar_queries' ),
+			'Failed to assert a Query block without a query records null.'
+		);
+
+		Utility::set_and_get_hidden_property( $instance, 'calendar_queries', array() );
 
 		$this->set_url_params( array( 'query-5-page' => '2' ) );
 		$block = $this->get_calendar_query_block(
@@ -717,9 +718,24 @@ class Test_Calendar_Query extends Base {
 		$this->assertSame( '2026-12', $query[ Query_Builder::CALENDAR_QUERY_NEXT ] );
 		$this->assertSame( array( 5 ), $this->get_calendar_query_ids() );
 		$this->assertSame(
-			$query,
+			array( $query ),
 			Utility::get_hidden_property( $instance, 'calendar_queries' )[5],
 			'Failed to assert the query is recorded with its date range.'
+		);
+
+		$nested = array(
+			'blockName' => 'core/query',
+			'attrs'     => array(
+				'queryId' => 5,
+				'query'   => array( 'perPage' => 1 ),
+			),
+		);
+		$instance->allow_core_pagination( $nested, $nested );
+
+		$this->assertSame(
+			array( $query, null ),
+			Utility::get_hidden_property( $instance, 'calendar_queries' )[5],
+			'Failed to assert a Query block without a calendar records null.'
 		);
 
 		$this->set_url_params(
@@ -856,6 +872,13 @@ class Test_Calendar_Query extends Base {
 			'query'   => array( 'perPage' => 1 ),
 		);
 		$next     = new WP_Block( array( 'blockName' => 'core/query-pagination-next' ), $plain );
+		$other    = new WP_Block( array( 'blockName' => 'core/paragraph' ), array( 'query' => $dates ) );
+
+		$this->assertSame(
+			'<p>Text</p>',
+			$instance->render_pagination_link( '<p>Text</p>', array(), $other ),
+			'Failed to assert another block is unchanged.'
+		);
 
 		$this->assertSame(
 			$core,
@@ -864,7 +887,15 @@ class Test_Calendar_Query extends Base {
 		);
 
 		$_SERVER['REQUEST_URI'] = '/calendar/?query-5-page=3&other=1';
-		Utility::set_and_get_hidden_property( $instance, 'calendar_queries', array( 5 => $dates ) );
+		Utility::set_and_get_hidden_property( $instance, 'calendar_queries', array( 5 => array( $dates, null ) ) );
+
+		$this->assertSame(
+			$core,
+			$instance->render_pagination_link( $core, array(), $next ),
+			'Failed to assert a plain Query Loop inside a calendar\'s Query block keeps core\'s link.'
+		);
+
+		Utility::set_and_get_hidden_property( $instance, 'calendar_queries', array( 5 => array( $dates ) ) );
 
 		$link = $instance->render_pagination_link( $core, array(), $next );
 
@@ -907,6 +938,19 @@ class Test_Calendar_Query extends Base {
 			)
 		);
 		$link  = $instance->render_pagination_link( '', array(), $shown );
+		$zero  = new WP_Block(
+			array(
+				'blockName' => 'core/query-pagination-next',
+				'attrs'     => array( 'label' => '0' ),
+			),
+			array( 'query' => $dates )
+		);
+
+		$this->assertStringContainsString(
+			'>Next Page</a>',
+			$instance->render_pagination_link( '', array(), $zero ),
+			'Failed to assert a label of 0 shows core\'s default label, as core does.'
+		);
 
 		$this->assertStringContainsString( 'query-date=2026-11', $link, 'Failed to assert the key without a queryId.' );
 		$this->assertStringContainsString( 'Next Month<span', $link, 'Failed to assert the arrow follows the label.' );
@@ -923,6 +967,22 @@ class Test_Calendar_Query extends Base {
 			$instance->render_pagination_link( $core, array(), $undated ),
 			'Failed to assert a calendar query without dates keeps core\'s link.'
 		);
+
+		$last = new WP_Block(
+			array( 'blockName' => 'core/query-pagination-next' ),
+			array(
+				'query' => array(
+					Query_Builder::CALENDAR_QUERY_PARAM => true,
+					Query_Builder::CALENDAR_QUERY_NEXT  => null,
+				),
+			)
+		);
+
+		$this->assertSame(
+			'',
+			$instance->render_pagination_link( $core, array(), $last ),
+			'Failed to assert no link after year 9999.'
+		);
 	}
 
 	/**
@@ -934,37 +994,35 @@ class Test_Calendar_Query extends Base {
 	 */
 	public function test_forget_calendar_query(): void {
 		$instance = Calendar_Query::get_instance();
-		$calendar = array(
+		$calendar = array( Query_Builder::CALENDAR_QUERY_PARAM => true );
+		$block    = array(
 			'blockName' => 'core/query',
-			'attrs'     => array(
-				'queryId' => 5,
-				'query'   => array( Query_Builder::CALENDAR_QUERY_PARAM => true ),
-			),
-		);
-		$plain    = array(
-			'blockName' => 'core/query',
-			'attrs'     => array(
-				'queryId' => 5,
-				'query'   => array( 'perPage' => 1 ),
-			),
+			'attrs'     => array( 'queryId' => 5 ),
 		);
 
-		Utility::set_and_get_hidden_property(
-			$instance,
-			'calendar_queries',
-			array( 5 => array( Query_Builder::CALENDAR_QUERY_PARAM => true ) )
-		);
+		Utility::set_and_get_hidden_property( $instance, 'calendar_queries', array( 5 => array( $calendar, null ) ) );
 
-		$this->assertSame( '<div>plain</div>', $instance->forget_calendar_query( '<div>plain</div>', $plain ) );
+		$this->assertSame( '<div>plain</div>', $instance->forget_calendar_query( '<div>plain</div>', $block ) );
 		$this->assertSame(
-			array( 5 ),
-			$this->get_calendar_query_ids(),
-			'Failed to assert a plain Query block does not forget a calendar query.'
+			array( $calendar ),
+			Utility::get_hidden_property( $instance, 'calendar_queries' )[5],
+			'Failed to assert the Query block around it is found again.'
 		);
 		$this->assertSame( '', $instance->forget_calendar_query( '', array( 'blockName' => 'core/query' ) ) );
+		$this->assertSame(
+			'',
+			$instance->forget_calendar_query(
+				'',
+				array(
+					'blockName' => 'core/query',
+					'attrs'     => array( 'queryId' => 6 ),
+				)
+			),
+			'Failed to assert a queryId that was not recorded changes nothing.'
+		);
 		$this->assertSame( array( 5 ), $this->get_calendar_query_ids() );
 
-		$this->assertSame( '<div>cal</div>', $instance->forget_calendar_query( '<div>cal</div>', $calendar ) );
+		$this->assertSame( '<div>cal</div>', $instance->forget_calendar_query( '<div>cal</div>', $block ) );
 		$this->assertSame(
 			array(),
 			$this->get_calendar_query_ids(),
@@ -1004,7 +1062,7 @@ class Test_Calendar_Query extends Base {
 		Utility::set_and_get_hidden_property(
 			$instance,
 			'calendar_queries',
-			array( 5 => array( Query_Builder::CALENDAR_QUERY_PARAM => true ) )
+			array( 5 => array( array( Query_Builder::CALENDAR_QUERY_PARAM => true ) ) )
 		);
 
 		$this->assertSame( '', $instance->hide_query_pagination_numbers( $numbers, array(), $plain ) );
@@ -1073,7 +1131,7 @@ class Test_Calendar_Query extends Base {
 		Utility::set_and_get_hidden_property(
 			$instance,
 			'calendar_queries',
-			array( 5 => array( Query_Builder::CALENDAR_QUERY_PARAM => true ) )
+			array( 5 => array( array( Query_Builder::CALENDAR_QUERY_PARAM => true ) ) )
 		);
 
 		$received = null;
@@ -1133,12 +1191,12 @@ class Test_Calendar_Query extends Base {
 	}
 
 	/**
-	 * A plain Query Loop after a calendar keeps its own pagination.
+	 * A plain Query Loop inside or after a calendar keeps its own pagination.
 	 *
 	 * The calendar's Query block is inside a Group, so its pagination blocks get their
 	 * `query` context from attributes that WordPress read before `render_block_data` ran.
-	 * The last plain Query Loop has the same queryId as the calendar, as in an archive that
-	 * shows the content of several posts.
+	 * The plain Query Loop inside it and the last one have the same queryId as the calendar,
+	 * as in an archive that shows the content of several posts.
 	 *
 	 * @covers ::allow_core_pagination
 	 * @covers ::forget_calendar_query
@@ -1158,6 +1216,8 @@ class Test_Calendar_Query extends Base {
 		$content    = '<!-- wp:group --><div class="wp-block-group">'
 			. '<!-- wp:query {"queryId":8,' . $query . '} -->'
 			. '<div class="wp-block-query"><!-- wp:gatherpress/calendar {"selectedDate":"2026-10-15"} /-->'
+			. '<!-- wp:query {"queryId":8,' . $query . '} -->'
+			. '<div class="wp-block-query">' . $pagination . '</div><!-- /wp:query -->'
 			. $pagination . '</div><!-- /wp:query --></div><!-- /wp:group -->'
 			. '<!-- wp:query {"queryId":7,' . $query . '} -->'
 			. '<div class="wp-block-query">' . $pagination . '</div><!-- /wp:query -->'
@@ -1212,5 +1272,29 @@ class Test_Calendar_Query extends Base {
 		$this->assertStringContainsString( 'December 2025', $output, 'Failed to assert the requested month shows.' );
 		$this->assertStringContainsString( 'query-5-date=2025-11', $output );
 		$this->assertStringContainsString( 'query-5-date=2026-01', $output );
+	}
+
+	/**
+	 * A hidden Previous Page or Next Page block of a calendar stays hidden.
+	 *
+	 * @covers ::render_pagination_link
+	 *
+	 * @return void
+	 */
+	public function test_rendered_hidden_pagination(): void {
+		$output = do_blocks(
+			'<!-- wp:query {"queryId":5,"query":{"perPage":1,"postType":"post","inherit":false}} -->'
+			. '<div class="wp-block-query"><!-- wp:gatherpress/calendar {"selectedDate":"2026-10-15"} /-->'
+			. '<!-- wp:query-pagination --><!-- wp:query-pagination-previous '
+			. '{"metadata":{"blockVisibility":false}} /--><!-- wp:query-pagination-next /-->'
+			. '<!-- /wp:query-pagination --></div><!-- /wp:query -->'
+		);
+
+		$this->assertStringNotContainsString(
+			'query-5-date=2026-09',
+			$output,
+			'Failed to assert Previous stays hidden.'
+		);
+		$this->assertStringContainsString( 'query-5-date=2026-11', $output );
 	}
 }

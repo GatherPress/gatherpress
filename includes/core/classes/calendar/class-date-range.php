@@ -398,10 +398,16 @@ final class Date_Range {
 	 *
 	 * @param int $direction -1 for the range before this one, 1 for the range after it.
 	 *
-	 * @return string The first month (Y-m) of that range in month view, otherwise its first day (Y-m-d).
+	 * @return string|null The first month (Y-m) of that range in month view, otherwise its first day (Y-m-d).
+	 *                     Null if that range starts after year 9999 or before year 1, which no URL can ask for.
 	 */
-	public function get_adjacent_date( int $direction ): string {
+	public function get_adjacent_date( int $direction ): ?string {
 		$date = $this->start->modify( sprintf( '%+d %s', $direction * $this->unit_count, $this->view_type ) );
+		$year = (int) $date->format( 'Y' );
+
+		if ( 1 > $year || 9999 < $year ) {
+			return null;
+		}
 
 		return $date->format( 'month' === $this->view_type ? 'Y-m' : self::DATE_FORMAT );
 	}

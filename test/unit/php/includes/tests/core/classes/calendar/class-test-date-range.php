@@ -658,6 +658,16 @@ class Test_Date_Range extends Base {
 
 		$this->assertSame( '2026-10-12', $days->get_adjacent_date( -1 ) );
 		$this->assertSame( '2026-10-18', $days->get_adjacent_date( 1 ) );
+
+		$last = Date_Range::from_attributes( array( 'selectedDate' => '9999-12-15' ) );
+
+		$this->assertSame( '9999-11', $last->get_adjacent_date( -1 ) );
+		$this->assertNull( $last->get_adjacent_date( 1 ), 'Failed to assert no date after year 9999.' );
+
+		$first = Date_Range::from_attributes( array( 'selectedDate' => '0001-01-15' ) );
+
+		$this->assertNull( $first->get_adjacent_date( -1 ), 'Failed to assert no date before year 1.' );
+		$this->assertSame( '0001-02', $first->get_adjacent_date( 1 ) );
 	}
 
 	/**
