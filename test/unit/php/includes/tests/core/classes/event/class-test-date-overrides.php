@@ -555,7 +555,10 @@ class Test_Date_Overrides extends Base {
 				'post_password' => 'secret',
 			)
 		);
+		// The visitor entered the password, so the date's title shows.
+		add_filter( 'post_password_required', '__return_false' );
 		$this->assertSame( 'Protected: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+		remove_filter( 'post_password_required', '__return_false' );
 
 		wp_update_post(
 			array(
@@ -565,6 +568,49 @@ class Test_Date_Overrides extends Base {
 			)
 		);
 		$this->assertSame( 'Private: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+	}
+
+	/**
+	 * A password-protected event shows its own title until the visitor enters the password.
+	 *
+	 * The event feed reads the next date's title outside the date's page, so
+	 * the title filters check the password themselves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::title
+	 * @covers ::single_title
+	 *
+	 * @return void
+	 */
+	public function test_title_of_protected_event(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		$this->show( $series, self::SECOND );
+
+		$this->assertSame( 'Protected: Weekly Huddle', get_the_title( $series ), 'No password entered.' );
+		$this->assertSame(
+			'Weekly Huddle',
+			$instance->single_title( 'Weekly Huddle', get_post( $series ) ),
+			'No password entered, as a page title.'
+		);
+
+		add_filter( 'post_password_required', '__return_false' );
+		$this->assertSame( 'Protected: Huddle with Nilo', get_the_title( $series ), 'Password entered.' );
+		$this->assertSame(
+			'Huddle with Nilo',
+			$instance->single_title( 'Weekly Huddle', get_post( $series ) ),
+			'Password entered, as a page title.'
+		);
+		remove_filter( 'post_password_required', '__return_false' );
 	}
 
 	/**

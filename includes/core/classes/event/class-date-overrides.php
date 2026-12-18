@@ -705,20 +705,27 @@ final class Date_Overrides {
 	 *
 	 * Hooked to `the_title`. The date's title goes through `get_the_title()`,
 	 * so it gets the event's Protected or Private label and the same title
-	 * filters as the event's title.
+	 * filters as the event's title. An event still behind its password keeps
+	 * its own title: a date is shown outside its own page too, such as in the
+	 * event feed, where nothing else checks the password first.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $title   The title.
 	 * @param mixed  $post_id The post ID. Some callers leave it out or pass null.
 	 *
-	 * @return string The override's title when it sets one, or the title.
+	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
 	 */
 	public function title( string $title, mixed $post_id = 0 ): string {
 		$override = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->current( (int) $post_id ) : null;
 		$post     = $override ? get_post( (int) $post_id ) : null;
 
-		if ( ! $override || '' === $override->post_title || ! $post instanceof WP_Post ) {
+		if (
+			! $override
+			|| '' === $override->post_title
+			|| ! $post instanceof WP_Post
+			|| post_password_required( $post )
+		) {
 			return $title;
 		}
 
@@ -736,19 +743,22 @@ final class Date_Overrides {
 	/**
 	 * A date's own title, on the date's page.
 	 *
-	 * Hooked to `single_post_title`, which the document title reads.
+	 * Hooked to `single_post_title`, which the document title reads. An event
+	 * still behind its password keeps its own title, as in `title()`.
 	 *
 	 * @since TBD
 	 *
 	 * @param string  $title The title.
 	 * @param WP_Post $post  The post.
 	 *
-	 * @return string The override's title when it sets one, or the title.
+	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
 	 */
 	public function single_title( string $title, WP_Post $post ): string {
 		$override = $this->current( $post );
 
-		return $override && '' !== $override->post_title ? $override->post_title : $title;
+		return $override && '' !== $override->post_title && ! post_password_required( $post )
+			? $override->post_title
+			: $title;
 	}
 
 	/**
