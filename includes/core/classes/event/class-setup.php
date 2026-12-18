@@ -106,6 +106,7 @@ final class Setup {
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();
+		Occurrence_Lookahead::get_instance();
 		Query::get_instance();
 		Reminder::get_instance();
 		Repeat_Field::get_instance();

@@ -313,6 +313,7 @@ final class Occurrence_Index {
 			// Unready for the whole build, so a build that stops leaves nothing to skip the retry.
 			delete_option( self::SCHEMA_OPTION );
 			delete_option( self::STALE_OPTION );
+			delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 			// A daily run left mid-way would continue over the new index, which the build makes whole anyway.
 			update_option( self::EXTEND_OPTION, array(), true );
 			$this->create_table();
@@ -675,7 +676,7 @@ final class Occurrence_Index {
 	 *
 	 * @return int[]|null Up to `$limit` post IDs, in order, or null if the query failed.
 	 */
-	protected function repeating( int $after, bool $published_only, int $limit = self::BATCH_SIZE ): ?array {
+	public function repeating( int $after, bool $published_only, int $limit = self::BATCH_SIZE ): ?array {
 		global $wpdb;
 
 		$statuses = '';
@@ -760,6 +761,11 @@ final class Occurrence_Index {
 			$this->invalidate();
 
 			throw $error;
+		}
+
+		// A repeating event's rows now end at the horizon, so a view past it indexes its dates again.
+		if ( ( new Event( $post_id ) )->rules()->all() ) {
+			delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 		}
 
 		if ( ! $written ) {
@@ -949,6 +955,9 @@ final class Occurrence_Index {
 			$written = $this->extend_rows( $post_id ) && $written;
 		}
 
+		// Rows past the horizon were trimmed, so a view past it indexes the dates again.
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+
 		if ( ! $written ) {
 			$this->invalidate();
 
@@ -977,32 +986,44 @@ final class Occurrence_Index {
 	}
 
 	/**
-	 * Add an event's dates from its last row up to the horizon.
+	 * Add an event's dates from its last row up to the horizon, or further.
 	 *
-	 * Rows past the horizon, left by a longer one, are deleted. An event
-	 * without rows is rebuilt.
+	 * Rows past the horizon, left by a longer one or by a view further
+	 * ahead, are deleted. An event without rows is rebuilt. With a moment,
+	 * as a view asks, rows are only added: an event without rows is indexed
+	 * from its first date, so a view never deletes another view's rows.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event's post ID.
+	 * @param int                    $post_id The event's post ID.
+	 * @param DateTimeImmutable|null $until   Add dates up to this moment, if later than the horizon.
 	 *
 	 * @return bool True if written.
 	 */
-	protected function extend_rows( int $post_id ): bool {
+	public function extend_rows( int $post_id, ?DateTimeImmutable $until = null ): bool {
 		$last = $this->last_indexed( $post_id );
 
-		if ( ! $last ) {
+		if ( ! $last && ! $until ) {
 			return $this->rebuild_rows( $post_id );
 		}
 
 		$event = new Event( $post_id );
-		$end   = $this->rows_end( $event->get_saved_datetime() );
-		$next  = $last->modify( '+1 second' );
+		$data  = $event->get_saved_datetime();
+		$end   = $this->rows_end( $data );
+		$end   = $until ? max( $end, $until ) : $end;
+		$first = empty( $data['datetime_start_gmt'] ) ? null : $this->utc( $data['datetime_start_gmt'] );
+		$next  = $last ? $last->modify( '+1 second' ) : $first;
+
+		if ( ! $next ) {
+			return true;
+		}
 
 		// One read finds whether any date follows, so a series that ended isn't read a month at a time every day.
 		$ahead = $next < $end && array() !== $event->occurrences()->starting_in( $next, $end );
 
-		return $this->delete_rows( $post_id, $end ) && ( ! $ahead || $this->insert( $event, $next, $end ) );
+		// A view only adds rows, so views reading different distances never undo each other; the daily run trims.
+		return ( $until || $this->delete_rows( $post_id, $end ) )
+			&& ( ! $ahead || $this->insert( $event, $next, $end ) );
 	}
 
 	/**
@@ -1104,6 +1125,7 @@ final class Occurrence_Index {
 	 */
 	public function invalidate(): void {
 		delete_option( self::SCHEMA_OPTION );
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 		update_option( self::STALE_OPTION, (string) time(), false );
 	}
 
