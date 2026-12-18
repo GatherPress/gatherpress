@@ -320,7 +320,8 @@ final class Meta {
 	 */
 	public function get_event_only_meta(): array {
 		// Always register gatherpress_enable_rsvp so it can be written in all modes.
-		// Missing meta is treated as "on"; only an explicit 0 disables RSVP per event.
+		// Missing meta follows the RSVP mode, as `Rsvp::is_enabled()` reads it, until its default is written at
+		// shutdown.
 		return array(
 			'gatherpress_enable_rsvp'           => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
@@ -328,7 +329,7 @@ final class Meta {
 				'show_in_rest'      => true,
 				'single'            => true,
 				'type'              => 'integer',
-				'default'           => 1,
+				'default'           => 'per_event_disabled' === Settings::get_instance()->get( 'rsvp_mode' ) ? 0 : 1,
 			),
 			'gatherpress_guest_limit'           => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),

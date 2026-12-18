@@ -68,15 +68,16 @@ final class Setup {
 	protected $list_table = null;
 
 	/**
-	 * Post IDs awaiting their RSVP default at shutdown.
+	 * Post IDs awaiting their RSVP default at shutdown, keyed by site ID.
 	 *
 	 * Keyed by post ID so a post saved more than once in a request is only
-	 * resolved once. See `maybe_set_rsvp_meta_default()` for why the default
-	 * is deferred.
+	 * resolved once, and by site so a post inserted inside switch_to_blog()
+	 * is resolved on its own site. See `maybe_set_rsvp_meta_default()` for
+	 * why the default is deferred.
 	 *
 	 * @since TBD
 	 *
-	 * @var array<int, bool>
+	 * @var array<int, array<int, bool>>
 	 */
 	protected array $pending_rsvp_defaults = array();
 
@@ -430,7 +431,7 @@ final class Setup {
 		// leave two rows, the first one winning every single-value read, and
 		// the REST meta update of the copy failing with a 500. Decide at
 		// shutdown instead, as Event\Setup::set_datetimes() does (#2116).
-		$this->pending_rsvp_defaults[ $post_id ] = true;
+		$this->pending_rsvp_defaults[ get_current_blog_id() ][ $post_id ] = true;
 
 		add_action( 'shutdown', array( $this, 'resolve_pending_rsvp_defaults' ) );
 	}
@@ -448,16 +449,30 @@ final class Setup {
 	public function resolve_pending_rsvp_defaults(): void {
 		$pending                     = $this->pending_rsvp_defaults;
 		$this->pending_rsvp_defaults = array();
+		$current                     = get_current_blog_id();
 
-		foreach ( array_keys( $pending ) as $post_id ) {
-			// The post can be gone by shutdown: a duplicate that failed, or
-			// an insert rolled back after this hook ran.
-			if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
-				continue;
+		foreach ( $pending as $site_id => $post_ids ) {
+			// The post may have been inserted inside switch_to_blog().
+			$switched = $site_id !== $current;
+
+			if ( $switched ) {
+				switch_to_blog( $site_id );
 			}
 
-			// Writes only when the meta still does not exist.
-			( new Rsvp( $post_id ) )->initialize_enabled();
+			foreach ( array_keys( $post_ids ) as $post_id ) {
+				// The post can be gone by shutdown: a duplicate that failed, or
+				// an insert rolled back after this hook ran.
+				if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+					continue;
+				}
+
+				// Writes only when the meta still does not exist.
+				( new Rsvp( $post_id ) )->initialize_enabled();
+			}
+
+			if ( $switched ) {
+				restore_current_blog();
+			}
 		}
 	}
 

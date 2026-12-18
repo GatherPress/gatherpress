@@ -1528,6 +1528,8 @@ class Test_Setup extends Base {
 	 * Test maybe_set_rsvp_meta_default delegates to Rsvp::initialize_enabled.
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
+	 * @covers ::resolve_pending_rsvp_defaults
+	 * @covers \GatherPress\Core\Rsvp::initialize_enabled
 	 *
 	 * @return void
 	 */
@@ -1553,6 +1555,7 @@ class Test_Setup extends Base {
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 * @covers ::resolve_pending_rsvp_defaults
+	 * @covers \GatherPress\Core\Rsvp::initialize_enabled
 	 *
 	 * @return void
 	 */
@@ -1590,6 +1593,7 @@ class Test_Setup extends Base {
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 * @covers ::resolve_pending_rsvp_defaults
+	 * @covers \GatherPress\Core\Rsvp::initialize_enabled
 	 *
 	 * @return void
 	 */
@@ -1606,6 +1610,52 @@ class Test_Setup extends Base {
 			get_post_meta( $post_id, 'gatherpress_enable_rsvp', false ),
 			'Failed to assert the copied setting is the only stored value.'
 		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/gatherpress_events/' . $post_id );
+
+		$request->set_param( 'meta', array( 'gatherpress_enable_rsvp' => 0 ) );
+
+		$this->assertSame(
+			200,
+			rest_get_server()->dispatch( $request )->get_status(),
+			'Failed to assert the copy saves its unchanged setting over REST.'
+		);
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * A post inserted inside switch_to_blog() gets its RSVP default on its own site.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::maybe_set_rsvp_meta_default
+	 * @covers ::resolve_pending_rsvp_defaults
+	 *
+	 * @return void
+	 */
+	public function test_resolve_pending_rsvp_defaults_on_the_posts_site(): void {
+		$current = get_current_blog_id();
+		$site_id = $this->factory()->blog->create();
+		$here    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		switch_to_blog( $site_id );
+		$there = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		restore_current_blog();
+
+		Setup::get_instance()->resolve_pending_rsvp_defaults();
+
+		$this->assertSame( $current, get_current_blog_id(), 'Failed to assert the site was restored.' );
+		$this->assertSame( array( '1' ), get_post_meta( $here, 'gatherpress_enable_rsvp', false ) );
+
+		switch_to_blog( $site_id );
+		$stored = get_post_meta( $there, 'gatherpress_enable_rsvp', false );
+		restore_current_blog();
+
+		$this->assertSame( array( '1' ), $stored, 'Failed to assert the other site\'s post got its default.' );
 	}
 
 	/**
@@ -1625,12 +1675,8 @@ class Test_Setup extends Base {
 		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 0 );
 
 		$instance->maybe_set_rsvp_meta_default( $post_id );
+		$instance->resolve_pending_rsvp_defaults();
 
-		$this->assertSame(
-			array(),
-			Utility::get_hidden_property( $instance, 'pending_rsvp_defaults' ),
-			'Failed to assert a post with stored meta is not queued.'
-		);
 		$this->assertSame(
 			array( '0' ),
 			get_post_meta( $post_id, 'gatherpress_enable_rsvp', false ),
