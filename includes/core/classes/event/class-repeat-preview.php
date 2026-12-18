@@ -264,8 +264,14 @@ final class Repeat_Preview {
 	 */
 	protected function removed_beyond( int $post_id, ?Occurrence $through, callable $gone, array $map ): array {
 		$removed = array();
-		$current = $through ? ( new Event( $post_id ) )->occurrences() : null;
-		$ids     = $current ? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id ) : array();
+
+		// Every date was compared, so the compared lists already hold every removed date.
+		if ( ! $through ) {
+			return $removed;
+		}
+
+		$current = ( new Event( $post_id ) )->occurrences();
+		$ids     = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
 
 		foreach ( array_diff( $ids, array_keys( $map ) ) as $id ) {
 			$date = $current->find( $id );
