@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Calendar\External\Sitewide_Feed;
 use GatherPress\Core\Calendar\External\Template;
 use GatherPress\Tests\Base;
@@ -91,6 +92,62 @@ class Test_Sitewide_Feed extends Base {
 			Utility::invoke_hidden_method( $instance, 'get_regex_pattern' ),
 			'Failed to assert that the generated sitewide regex pattern matches.'
 		);
+	}
+
+	/**
+	 * With index permalinks the sitewide feed URL reaches its own rewrite rule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_regex_pattern
+	 *
+	 * @return void
+	 */
+	public function test_sitewide_feed_with_index_permalinks(): void {
+		global $wp_rewrite;
+
+		$permalink_structure = (string) $wp_rewrite->permalink_structure;
+
+		try {
+			$wp_rewrite->set_permalink_structure( '/index.php/%postname%/' );
+			Setup::get_instance()->register_endpoints();
+			$wp_rewrite->flush_rules();
+
+			$this->assertSame(
+				'index.php/feed/(ical)/?$',
+				Utility::invoke_hidden_method(
+					new Sitewide_Feed(
+						array( new Template( Setup::ICAL_SLUG, '__return_empty_array' ) ),
+						Setup::QUERY_VAR
+					),
+					'get_regex_pattern'
+				),
+				'With index permalinks the pattern should start with the rewrite root.'
+			);
+			$this->assertSame(
+				home_url( '/index.php/feed/ical/' ),
+				get_feed_link( Setup::ICAL_SLUG ),
+				'With index permalinks the feed URL should start with index.php.'
+			);
+
+			// Without PATH_INFO, as on many servers.
+			$this->go_to( get_feed_link( Setup::ICAL_SLUG ) );
+
+			$this->assertSame(
+				'index.php/feed/(ical)/?$',
+				$GLOBALS['wp']->matched_rule,
+				'The feed URL should match the sitewide feed rule.'
+			);
+			$this->assertSame( Setup::ICAL_SLUG, get_query_var( 'feed' ), 'The request should be a feed.' );
+			$this->assertSame(
+				Setup::ICAL_SLUG,
+				get_query_var( Setup::QUERY_VAR ),
+				'The request should reach the calendar endpoint.'
+			);
+		} finally {
+			$wp_rewrite->set_permalink_structure( $permalink_structure );
+			$wp_rewrite->flush_rules();
+		}
 	}
 
 	/**
