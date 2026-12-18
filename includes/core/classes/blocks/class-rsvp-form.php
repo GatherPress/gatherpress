@@ -21,6 +21,8 @@ use GatherPress\Core\Blocks\General_Block;
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Capability;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
@@ -864,9 +866,10 @@ final class Rsvp_Form {
 	 * Get the form schema ID for a specific RSVP Form block.
 	 *
 	 * Determines the position-based schema ID for this form block
-	 * by parsing the current post content and finding its index.
+	 * by parsing the content shown and finding its index.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Parses the shown date's own content, for a date of a repeating event that has its own.
 	 *
 	 * @param int                  $post_id The post ID.
 	 * @param array<string, mixed> $block   The current block being rendered.
@@ -874,14 +877,79 @@ final class Rsvp_Form {
 	 * @return string The form schema ID (e.g., 'form_0', 'form_2', '4_form_1' for a nested form).
 	 */
 	private function get_form_schema_id( int $post_id, array $block ): string {
-		$post = get_post( $post_id );
-		if ( ! $post || empty( $post->post_content ) ) {
+		$content = $this->get_shown_content( $post_id );
+		if ( '' === $content ) {
 			return 'form_0'; // Fallback.
 		}
 
-		$blocks = array_values( parse_blocks( $post->post_content ) );
+		$blocks = array_values( parse_blocks( $content ) );
 
 		return $this->find_form_schema_id_in_blocks( $blocks, $block ) ?? 'form_0';
+	}
+
+	/**
+	 * The content an event shows: the shown date's own content, or the event's.
+	 *
+	 * The same choice `Date_Overrides::content()` makes for the page, so the
+	 * form's schema ID comes from the blocks it renders among. The date's
+	 * schemas are stored from that content when the date is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string The content, empty for a post that has none or doesn't exist.
+	 */
+	private function get_shown_content( int $post_id ): string {
+		$override = Date_Overrides::get_instance()->current( $post_id );
+
+		if ( $override && '' !== $override->post_content ) {
+			return $override->post_content;
+		}
+
+		$post = get_post( $post_id );
+
+		return $post ? $post->post_content : '';
+	}
+
+	/**
+	 * The stored RSVP Form schemas for the content an event shows.
+	 *
+	 * A shown date whose own content has an RSVP Form reads only its own
+	 * schemas, and none when its forms have no custom fields, since those
+	 * store none. Any other date reads the event's: one whose content follows
+	 * its event's again has its own schemas left from the content it had,
+	 * keyed by that content's block positions, and one whose own content has
+	 * no form may get a form sent from a page loaded before the date had
+	 * content of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return mixed The stored schemas, or an empty string when there are none. Not type-checked.
+	 */
+	private function get_form_schemas( int $post_id ): mixed {
+		$override = Date_Overrides::get_instance()->current( $post_id );
+
+		if ( ! $override ) {
+			return get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		}
+
+		if ( has_block( self::BLOCK_NAME, $override->post_content ) ) {
+			// The override's own meta, which an override doesn't read through to its event.
+			return get_post_meta( $override->ID, 'gatherpress_rsvp_form_schemas', true );
+		}
+
+		// The event's saved dates, so the date's meta doesn't fall through.
+		$current  = Current_Occurrence::get_instance();
+		$previous = $current->replace( $post_id, array() );
+
+		try {
+			return get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		} finally {
+			$current->replace( $post_id, $previous );
+		}
 	}
 
 	/**
@@ -1022,6 +1090,7 @@ final class Rsvp_Form {
 	 * Get the custom field definitions for a stored form schema.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
 	 *
 	 * @param int    $post_id        The event post ID the schema belongs to.
 	 * @param string $form_schema_id The submitted form-schema id.
@@ -1037,7 +1106,7 @@ final class Rsvp_Form {
 		// Bail when the form-schema id is missing, when no schemas are stored
 		// for this post, when the requested schema id isn't one of them, or
 		// when the matched schema has no usable field definitions.
-		$schemas = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		$schemas = $this->get_form_schemas( $post_id );
 
 		if ( '' === $form_schema_id
 			|| ! is_array( $schemas )
@@ -1068,6 +1137,7 @@ final class Rsvp_Form {
 	 * here is rejected outright rather than stored with answers missing.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
 	 *
 	 * @param int                  $post_id        The event post ID the schema belongs to.
 	 * @param string               $form_schema_id The submitted form-schema id.
@@ -1077,7 +1147,7 @@ final class Rsvp_Form {
 	 */
 	public function validate_custom_fields( int $post_id, string $form_schema_id, array $values ): array {
 		$errors  = array();
-		$schemas = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		$schemas = $this->get_form_schemas( $post_id );
 
 		// An event with no stored schemas has no custom fields to answer for.
 		// A schema meta value that is not an array is corrupt rather than

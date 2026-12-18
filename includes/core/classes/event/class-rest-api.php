@@ -1213,8 +1213,8 @@ final class Rest_Api {
 	 * using the centralized Rsvp\Form class for consistency.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Saves the RSVP for the requested date of a repeating event. The success body leaves out
-	 *               `comment_id`.
+	 * @since TBD    Saves the RSVP for the requested date of a repeating event, with the fields of the date's
+	 *               own forms. The success body leaves out `comment_id`.
 	 *
 	 * @param WP_REST_Request $request The REST API request object.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -1245,6 +1245,9 @@ final class Rest_Api {
 			}
 		}
 
+		// Before the schema is read, so a date with its own content reads the fields of its own forms.
+		$date = $this->show_requested_date( (int) $data['post_id'], $request, Occurrence_Link::FORM_FIELD );
+
 		// Also include custom fields defined in form schema.
 		$form_schema_id = $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '';
 
@@ -1264,8 +1267,6 @@ final class Rest_Api {
 				}
 			}
 		}
-
-		$date = $this->show_requested_date( (int) $data['post_id'], $request, Occurrence_Link::FORM_FIELD );
 
 		// Pre-flight: bail with a structured error before processing if the
 		// event is not viewable, its password hasn't been entered, the date
