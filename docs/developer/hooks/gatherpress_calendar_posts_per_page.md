@@ -33,7 +33,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/calendar/class-query-builder.php:127](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/class-query-builder.php#L127)
+- [includes/core/classes/calendar/class-query-builder.php:143](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/class-query-builder.php#L143)
 ```php
 apply_filters( 'gatherpress_calendar_posts_per_page', 500 )
 ```
