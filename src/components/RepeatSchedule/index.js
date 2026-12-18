@@ -27,7 +27,7 @@ import {
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useEffect, useRef } from '@wordpress/element';
+import { useEffect, useMemo, useRef } from '@wordpress/element';
 import { useInstanceId } from '@wordpress/compose';
 import { speak } from '@wordpress/a11y';
 
@@ -47,6 +47,7 @@ import {
 	defaultPattern,
 	editablePattern,
 	formatDate,
+	datesChanged,
 	hasStarted,
 	intervalLabel,
 	matchingChoice,
@@ -57,6 +58,7 @@ import {
 	tomorrowIn,
 	weekdayName,
 } from '../../helpers/repeat';
+import Preview from './Preview';
 
 /**
  * A weekday's one- or two-letter abbreviation for a compact button.
@@ -170,6 +172,32 @@ const DateField = ( { label, value, min, onChange, describedBy } ) => {
 };
 
 /**
+ * The value the preview asks about: the edited field, or the saved pattern a dates-only edit replans.
+ *
+ * @since TBD
+ *
+ * @param {Object}      state             The panel's state.
+ * @param {boolean}     state.isEdited    Whether the field is edited.
+ * @param {Object|null} state.edited      The edited field.
+ * @param {boolean}     state.datesEdited Whether only the dates or the all-day flag are edited, on a series that follows them.
+ * @param {Object}      state.followed    The saved pattern, as the field's value.
+ * @param {boolean}     state.endTooEarly Whether the end comes before the first date, which can't be saved.
+ *
+ * @return {Object|null} The value, or null for no preview.
+ */
+const previewValue = ( { isEdited, edited, datesEdited, followed, endTooEarly } ) => {
+	if ( endTooEarly ) {
+		return null;
+	}
+
+	if ( isEdited ) {
+		return edited;
+	}
+
+	return datesEdited ? followed : null;
+};
+
+/**
  * RepeatSchedule component.
  *
  * The Repeat schedule panel's controls: how an event repeats, from its
@@ -201,14 +229,21 @@ const RepeatSchedule = () => {
 			edited: editor.getEditedPostAttribute( REPEAT_FIELD ),
 			status: editor.getCurrentPostAttribute( 'status' ),
 			savedJson: editor.getCurrentPostAttribute( 'meta' )?.gatherpress_datetime,
+			editedJson: editor.getEditedPostAttribute( 'meta' )?.gatherpress_datetime,
+			savedAllDay: Boolean( editor.getCurrentPostAttribute( 'meta' )?.gatherpress_is_all_day ),
 			dateTimeStart: datetime.getDateTimeStart(),
 			timezone: datetime.getTimezone(),
 			isAllDay: Boolean( editor.getEditedPostAttribute( 'meta' )?.gatherpress_is_all_day ),
 		};
 	}, [] );
-	const { saved, edited, status, savedJson, dateTimeStart, timezone, isAllDay } = state;
+	const { saved, edited, status, savedJson, editedJson, savedAllDay, dateTimeStart, timezone, isAllDay } = state;
 	const started = hasStarted( status, savedJson );
 	const isEdited = edited !== saved;
+	// A save that moves an unstarted series' dates, or turns all day on or off, replans it from its saved
+	// pattern, as the server does, so that's what the preview asks about. Kept as one object between renders.
+	const followed = useMemo( () => ( { pattern: saved?.pattern } ), [ saved ] );
+	const datesEdited = ! started && Boolean( saved?.pattern ) && ! saved?.ended &&
+		( datesChanged( savedJson, editedJson ) || savedAllDay !== isAllDay );
 	const tomorrow = tomorrowIn( timezone );
 	// A change date left from before midnight moves to tomorrow.
 	const editedFrom = isEdited && edited?.from;
@@ -509,6 +544,7 @@ const RepeatSchedule = () => {
 			<Text weight={ 500 } aria-live="polite">
 				{ summarize( pattern ) }
 			</Text>
+			<Preview value={ previewValue( { isEdited, edited, datesEdited, followed, endTooEarly } ) } />
 			{ showScheduled && (
 				<VStack spacing={ 1 }>
 					<Text variant="muted">

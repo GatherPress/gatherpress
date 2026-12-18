@@ -26,6 +26,13 @@ use GatherPress\Core\Traits\Singleton;
  * so whatever is bound to a date, such as its RSVPs, can follow it.
  *
  * @since TBD
+ *
+ * @phpstan-type Compared array{
+ *     before: Occurrence[],
+ *     after: Occurrence[],
+ *     map: array<string, string>,
+ *     through: ?Occurrence
+ * }
  */
 final class Date_Aliases {
 
@@ -104,27 +111,12 @@ final class Date_Aliases {
 			return $carried;
 		}
 
-		$utc   = new DateTimeZone( 'UTC' );
-		$start = new DateTimeImmutable( 'now', $utc );
-		$keep  = static fn( Occurrence $occurrence ): bool => $occurrence->start >= $start;
-
-		// A change from a date takes that local date's dates, in any timezone.
-		if ( null !== $from ) {
-			$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
-			$start  = ( new DateTimeImmutable( $from, $utc ) )->modify( $offset );
-			$keep   = static fn( Occurrence $date ): bool => $date->start->format( Rule::DATE_FORMAT ) >= $from;
-		}
-
-		$event  = new Event( $post_id );
-		$before = self::upcoming( $previous, $post_id, $start, $keep );
-		$after  = self::upcoming( $event->rules()->all(), $post_id, $start, $keep );
-		$last   = end( $before );
-		$beyond = $last ? self::first_after( $previous, $post_id, $last->start ) : null;
+		$event = new Event( $post_id );
+		$dates = $event->occurrences();
 
 		// A date past the end of the new list may still be on the schedule, so only one it doesn't have moves.
-		$dates = $event->occurrences();
-		$gone  = static fn( Occurrence $date ): bool => null === $dates->find( $date->recurrence_id );
-		$map   = self::pair( $before, $after, $beyond, $gone );
+		$gone = static fn( Occurrence $date ): bool => null === $dates->find( $date->recurrence_id );
+		$map  = $this->compare( $post_id, $previous, $event->rules()->all(), $from, $gone )['map'];
 
 		$published = in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true );
 
@@ -153,6 +145,90 @@ final class Date_Aliases {
 			$map,
 			self::first_id( $previous, $post_id )
 		);
+	}
+
+	/**
+	 * Compare two schedules' upcoming dates, and pair the dates only the old one has with those only the new one has.
+	 *
+	 * What `carry()` does after a write, without writing, so the editor can
+	 * show a change's dates before it is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id  The event post ID.
+	 * @param Rule[]      $previous The schedule before the change.
+	 * @param Rule[]      $next     The schedule after the change.
+	 * @param string|null $from     The first local date the change applies to, or null for a whole schedule.
+	 * @param callable    $gone     Whether a date of the old schedule missing from the new list is gone from the
+	 *                              new schedule too, given the date.
+	 *
+	 * @return array<string, mixed> The dates each schedule has from the change on, as `before` and `after`, each
+	 *                              carried date's old ID to its new one, as `map`, and the last date both lists
+	 *                              hold in full, as `through`, or null when neither schedule goes on past its list.
+	 * @phpstan-return Compared
+	 */
+	public function compare( int $post_id, array $previous, array $next, ?string $from, callable $gone ): array {
+		$utc   = new DateTimeZone( 'UTC' );
+		$start = new DateTimeImmutable( 'now', $utc );
+		$keep  = static fn( Occurrence $occurrence ): bool => $occurrence->start >= $start;
+
+		// A change from a date takes that local date's dates, in any timezone.
+		if ( null !== $from ) {
+			$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
+			$start  = ( new DateTimeImmutable( $from, $utc ) )->modify( $offset );
+			$keep   = static fn( Occurrence $date ): bool => $date->start->format( Rule::DATE_FORMAT ) >= $from;
+		}
+
+		$before = self::upcoming( $previous, $post_id, $start, $keep );
+		$after  = self::upcoming( $next, $post_id, $start, $keep );
+		$last   = end( $before );
+		$beyond = $last ? self::first_after( $previous, $post_id, $last->start ) : null;
+
+		return array(
+			'before'  => $before,
+			'after'   => $after,
+			'map'     => self::pair( $before, $after, $beyond, $gone ),
+			'through' => self::through( $before, $beyond, $after, $next, $post_id ),
+		);
+	}
+
+	/**
+	 * The last date two schedules' lists both hold in full, when either schedule goes on past its list.
+	 *
+	 * A list stops at `LIMIT` dates or `WINDOW` ahead, so a long schedule
+	 * has dates past it, and past the earlier of two such ends the lists
+	 * can't tell a date one schedule has from one it lacks.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[]    $before  The old schedule's dates, in start order.
+	 * @param Occurrence|null $beyond  The old schedule's first date past its list, if any.
+	 * @param Occurrence[]    $after   The new schedule's dates, in start order.
+	 * @param Rule[]          $next    The new schedule.
+	 * @param int             $post_id The event post ID.
+	 *
+	 * @return Occurrence|null The date, or null when both lists hold every date their schedules have from the change.
+	 */
+	protected static function through(
+		array $before,
+		?Occurrence $beyond,
+		array $after,
+		array $next,
+		int $post_id
+	): ?Occurrence {
+		$last = end( $after );
+		$ends = array_values(
+			array_filter(
+				array(
+					$beyond ? end( $before ) : false,
+					$last && self::first_after( $next, $post_id, $last->start ) ? $last : false,
+				)
+			)
+		);
+
+		usort( $ends, array( Occurrences::class, 'compare_start' ) );
+
+		return $ends[0] ?? null;
 	}
 
 	/**
