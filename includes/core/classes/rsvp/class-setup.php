@@ -851,6 +851,10 @@ final class Setup {
 	/**
 	 * Show the page with the button that confirms an RSVP, and stop.
 	 *
+	 * A level-one heading and a link to the event orient the person who
+	 * opened the emailed link. The link is a plain GET to the event, so
+	 * following it cannot confirm the RSVP. Only the form's POST does.
+	 *
 	 * The form posts back to the link it was opened from, so the token, and
 	 * any date in the URL, come with it. `wp_die()` sends the page with
 	 * no-cache headers and `noindex`, whatever the request method.
@@ -862,16 +866,29 @@ final class Setup {
 	 * @return void
 	 */
 	private function show_confirm_page( WP_Post $post ): void {
+		$event_title = wp_strip_all_tags( get_the_title( $post ) );
+
+		// The heading and the link label are translated through the project's i18n functions.
+		// The event title is localizable post content, escaped before it goes into the link.
+		$event_link = sprintf(
+			'<p>%1$s <a href="%2$s">%3$s</a></p>',
+			esc_html__( 'See the event before you confirm:', 'gatherpress' ),
+			esc_url( (string) get_permalink( $post ) ),
+			esc_html( $event_title )
+		);
+
 		$message = sprintf(
-			'<p>%1$s</p><form method="post"><input type="hidden" name="%2$s" value="1" />'
-				. '<p><button type="submit" class="button button-large">%3$s</button></p></form>',
+			'<h1>%1$s</h1><p>%2$s</p>%3$s<form method="post"><input type="hidden" name="%4$s" value="1" />'
+				. '<p><button type="submit" class="button button-large">%5$s</button></p></form>',
+			esc_html__( 'Confirm your RSVP', 'gatherpress' ),
 			esc_html(
 				sprintf(
 					/* translators: %s: Event title. */
 					__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
-					wp_strip_all_tags( get_the_title( $post ) )
+					$event_title
 				)
 			),
+			$event_link,
 			esc_attr( self::CONFIRM_FIELD ),
 			esc_html__( 'Confirm RSVP', 'gatherpress' )
 		);
