@@ -13,8 +13,12 @@ use DateTimeZone;
 use GatherPress\Core\Blocks\Event_Query;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PasswordHash;
 use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_Post;
@@ -186,6 +190,98 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
+	 * A dated row whose date has its own values carries them in `override`.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::own_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_prepare_occurrence_with_an_override(): void {
+		$series = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Weekly Huddle',
+			)
+		);
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Date_Overrides::get_instance()->save( $series, '20990112T190000' );
+
+		wp_update_post(
+			array(
+				'ID'         => $override_id,
+				'post_title' => 'Huddle with Nilo',
+			)
+		);
+
+		$row        = clone get_post( $series );
+		$occurrence = ( new Event( $series ) )->occurrences()->find( '20990112T190000' );
+
+		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		$data = (array) Event_Query::get_instance()
+			->rest_prepare_occurrence( new WP_REST_Response( array( 'id' => $series ) ), $row )
+			->get_data();
+
+		$this->assertSame( '20990112T190000', $data['gatherpress_occurrence']['recurrence_id'] );
+		$this->assertSame(
+			array( 'title' => 'Huddle with Nilo' ),
+			$data['gatherpress_occurrence']['override'],
+			'Failed to assert the row carries its date\'s own title.'
+		);
+		// Only rendered for a request whose fields ask for it.
+		$fields = static function ( string $fields, string $context = 'view' ) use ( $series, $row ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( '_fields', $fields );
+			$request->set_param( 'context', $context );
+
+			return (array) Event_Query::get_instance()
+				->rest_prepare_occurrence( new WP_REST_Response( array( 'id' => $series ) ), $row, $request )
+				->get_data();
+		};
+
+		$this->assertArrayNotHasKey(
+			'override',
+			$fields( 'id,gatherpress_occurrence.start' )['gatherpress_occurrence'],
+			"Failed to assert a request that doesn't ask for the date's values doesn't get them."
+		);
+		$this->assertArrayHasKey( 'override', $fields( 'id,gatherpress_occurrence' )['gatherpress_occurrence'] );
+		$nested = $fields( 'gatherpress_occurrence.override.title' );
+
+		$this->assertArrayHasKey( 'override', $nested['gatherpress_occurrence'] );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame(
+			'Weekly Huddle',
+			$fields( 'id,title', 'edit' )['title']['raw'] ?? null,
+			"Failed to assert an edit response's own fields stay the event's without the date's values."
+		);
+	}
+
+	/**
 	 * The REST API lists a repeating event once for each date, each row with its date.
 	 *
 	 * @since TBD
@@ -240,6 +336,303 @@ class Test_Event_Query extends Base {
 			array_map( static fn( string $date ): string => $date . ' 18:00:00', $dates ),
 			wp_list_pluck( $rows, 'start' )
 		);
+	}
+
+	/**
+	 * In an edit response, a row's own fields are its event's, and its date's values come in `override`.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::own_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_edit_response_keeps_the_event_fields(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_status'  => 'draft',
+				'post_title'   => 'Weekly Huddle',
+				'post_excerpt' => 'Every Wednesday.',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $first->format( 'Ymd' ) . 'T180000' );
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_title'   => 'Holiday Huddle',
+				'post_excerpt' => 'Holiday party.',
+			)
+		);
+
+		$rows = array();
+
+		foreach ( array( 'view', 'edit' ) as $context ) {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'context', $context );
+			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( 'orderby', 'datetime' );
+			$request->set_param( 'order', 'asc' );
+
+			$rows[ $context ] = rest_do_request( $request )->get_data()[0];
+		}
+
+		$this->assertSame(
+			'Holiday Huddle',
+			$rows['view']['title']['rendered'],
+			'Failed to assert a view response shows the date\'s own title.'
+		);
+		$this->assertSame(
+			'Weekly Huddle',
+			$rows['edit']['title']['rendered'],
+			'Failed to assert an edit response keeps the event\'s own title.'
+		);
+		$this->assertSame(
+			"<p>Every Wednesday.</p>\n",
+			$rows['edit']['excerpt']['rendered'],
+			'Failed to assert an edit response keeps the event\'s own excerpt.'
+		);
+		$this->assertSame(
+			array(
+				'title'   => 'Holiday Huddle',
+				'excerpt' => 'Holiday party.',
+			),
+			$rows['edit']['gatherpress_occurrence']['override'],
+			'Failed to assert the date\'s own values still come in its override.'
+		);
+	}
+
+	/**
+	 * Through the REST route, a date's edit-only meta is given only to an edit request.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_override_keeps_edit_only_meta_to_edit_requests(): void {
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_secret',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'schema' => array( 'context' => array( 'edit' ) ) ),
+			)
+		);
+
+		$date        = $first->format( 'Ymd' ) . 'T180000';
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $date );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $override_id, 'meetup_secret', 'Door code 1234.' );
+
+		$meta = static function ( string $context ) use ( $date ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'context', $context );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+
+			$rows = array_column(
+				wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' ),
+				null,
+				'recurrence_id'
+			);
+
+			return $rows[ $date ]['override']['meta'] ?? array();
+		};
+
+		wp_set_current_user( 0 );
+		$public = $meta( 'view' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$edit = $meta( 'edit' );
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_secret' );
+
+		$this->assertArrayNotHasKey( 'meetup_secret', $public, 'Failed to assert a public view request hides it.' );
+		$this->assertSame( 'Door code 1234.', $edit['meetup_secret'] ?? null, 'Given to an edit request.' );
+	}
+
+	/**
+	 * Through the REST route, a date's own values hide what its event's response hides.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_rest_override_hides_what_the_event_hides(): void {
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$hall    = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Secret Hall',
+				'post_name'   => 'secret-hall',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Date_Overrides::get_instance()->register_taxonomies();
+
+		$date        = $first->format( 'Ymd' ) . 'T180000';
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $date );
+		$topic       = wp_insert_term( 'Jazz', Topic::TAXONOMY );
+
+		$this->assertIsInt( $override_id );
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_excerpt' => 'Room 4.',
+			)
+		);
+		wp_set_object_terms( $override_id, '_secret-hall', Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $topic['term_id'] ), Topic::TAXONOMY );
+
+		$override = static function ( string $password = '' ) use ( $date ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+
+			if ( '' !== $password ) {
+				$request->set_param( 'password', $password );
+			}
+
+			$rows = array_column(
+				wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' ),
+				null,
+				'recurrence_id'
+			);
+
+			return $rows[ $date ]['override'] ?? array();
+		};
+
+		wp_set_current_user( 0 );
+		$public = $override();
+
+		wp_update_post(
+			array(
+				'ID'            => $hall,
+				'post_password' => 'venue-secret',
+			)
+		);
+		$venue_locked = $override();
+
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new PasswordHash( 8, true ) )->HashPassword( 'venue-secret' );
+
+		try {
+			$venue_unlocked = $override();
+		} finally {
+			unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
+		}
+
+		wp_update_post(
+			array(
+				'ID'            => $hall,
+				'post_password' => '',
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+		$event_locked = $override();
+		$unlocked     = $override( 'secret' );
+
+		$this->assertSame( 'Room 4.', $public['excerpt'] );
+		$this->assertArrayHasKey( Venue::TAXONOMY, $public['terms'] );
+		$this->assertArrayNotHasKey(
+			Venue::TAXONOMY,
+			$venue_locked['terms'],
+			"The date's own venue's password hides it."
+		);
+		$this->assertSame( array( $topic['term_id'] ), $venue_locked['terms'][ Topic::TAXONOMY ], 'Other terms stay.' );
+		$this->assertSame(
+			$public['terms'][ Venue::TAXONOMY ],
+			$venue_unlocked['terms'][ Venue::TAXONOMY ],
+			"The venue's password unlocks it."
+		);
+		$this->assertArrayNotHasKey( 'excerpt', $event_locked, "The event's password hides the excerpt." );
+		$this->assertSame( 'Room 4.', $unlocked['excerpt'], 'The password unlocks it.' );
 	}
 
 	/**

@@ -88,6 +88,7 @@ final class Setup {
 	 * Setup. Each subclass is a singleton, so repeat calls are safe.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Starts the classes that edit and save each date's own values.
 	 *
 	 * @return void
 	 */
@@ -97,7 +98,10 @@ final class Setup {
 		Change::get_instance();
 		Current_Occurrence::get_instance();
 		Date_Aliases::get_instance();
+		Date_Editor::get_instance();
+		Date_Overrides::get_instance();
 		Date_Pages::get_instance();
+		Date_Settings::get_instance();
 		Repeat_Admin::get_instance();
 		Email::get_instance();
 		Meta::get_instance();

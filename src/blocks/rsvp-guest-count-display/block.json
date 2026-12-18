@@ -10,7 +10,7 @@
 	"icon": "yes",
 	"example": {},
 	"attributes": {},
-	"usesContext": [ "commentId", "postId", "postType", "gatherpress/rsvpResponses" ],
+	"usesContext": [ "commentId", "postId", "postType", "gatherpress/rsvpResponses", "gatherpress/occurrence" ],
 	"supports": {
 		"align": [ "left", "center", "right" ],
 		"spacing": {

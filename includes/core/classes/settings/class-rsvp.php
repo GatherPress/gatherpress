@@ -62,12 +62,15 @@ final class Rsvp extends Base {
 	/**
 	 * Get the priority for displaying the RSVP settings page.
 	 *
+	 * After Venues (1) and Maps (2).
+	 *
 	 * @since 0.34.0
+	 * @since TBD After the Maps page.
 	 *
 	 * @return int The priority for displaying the RSVP settings page.
 	 */
 	protected function get_priority(): int {
-		return 2;
+		return 3;
 	}
 
 	/**

@@ -238,6 +238,7 @@ final class Rest_Api {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Adds the route the email modal reads a repeating event's dates from.
+	 * @since TBD    Adds the route the event editor searches a repeating event's dates to come with.
 	 *
 	 * @return array<int, RouteDefinition> An array of route definitions for GatherPress events.
 	 */
@@ -250,6 +251,7 @@ final class Rest_Api {
 			$this->rsvp_responses_route(),
 			$this->nonce_route(),
 			$this->email_dates_route(),
+			$this->dates_route(),
 		);
 	}
 
@@ -480,7 +482,7 @@ final class Rest_Api {
 							return is_string( $param ) && is_email( $param );
 						},
 					),
-					'gatherpress_form_schema_id'       => array(
+					Rsvp_Form::SCHEMA_ID_FIELD         => array(
 						'required'          => false,
 						'validate_callback' => function ( $param ) {
 							return is_string( $param ) && preg_match( '/^(\d+_)*form_\d+$/', $param );
@@ -608,6 +610,37 @@ final class Rest_Api {
 					'post_id' => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Define the REST route the event editor searches a repeating event's dates to come with.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function dates_route(): array {
+		return array(
+			'route' => 'dates',
+			'args'  => array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( Date_Editor::get_instance(), 'dates' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
+					Event::edit_capability(),
+					(int) $request['post_id']
+				),
+				'args'                => array(
+					'post_id' => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'search'  => array(
+						'type'    => 'string',
+						'default' => '',
 					),
 				),
 			),
@@ -929,6 +962,7 @@ final class Rest_Api {
 	 * @since 0.34.0
 	 * @since TBD    Saves the RSVP for the requested date of a repeating event, and names that date in the response.
 	 * @since TBD    Sends the roster without IDs, times or identity details to whoever cannot edit the event.
+	 * @since TBD    Signs an RSVP session's holder up only for a date that allows open RSVP.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -999,10 +1033,16 @@ final class Rest_Api {
 			$user_identifier = $rsvp_token->get_email();
 		}
 
+		// A session proves the holder's email for the event, so it signs them up only for a date open to guests.
+		$is_closed_to_session = $rsvp_token
+			&& ! $rsvp->allows_open_rsvp()
+			&& null === $rsvp->get( $user_identifier );
+
 		// A magic-link token supplies an email address; every other path supplies a user ID,
 		// so each identifier is checked against the one thing it can be.
 		if (
 			$this->is_valid_rsvp_identifier( $user_identifier )
+			&& ! $is_closed_to_session
 			&& ! ( new Event_Status( $post_id ) )->is_canceled()
 			&& ! $event->has_event_past()
 		) {
@@ -1195,7 +1235,7 @@ final class Rest_Api {
 			'gatherpress_event_updates_opt_in' => $request->get_param( 'gatherpress_event_updates_opt_in' ),
 			'gatherpress_rsvp_guests'          => $request->get_param( 'gatherpress_rsvp_form_guests' ),
 			'gatherpress_rsvp_anonymous'       => $request->get_param( 'gatherpress_rsvp_form_anonymous' ),
-			'gatherpress_form_schema_id'       => $request->get_param( 'gatherpress_form_schema_id' ),
+			Rsvp_Form::SCHEMA_ID_FIELD         => $request->get_param( Rsvp_Form::SCHEMA_ID_FIELD ),
 		);
 
 		// Add custom fields to data.
@@ -1206,7 +1246,7 @@ final class Rest_Api {
 		}
 
 		// Also include custom fields defined in form schema.
-		$form_schema_id = $data['gatherpress_form_schema_id'] ?? '';
+		$form_schema_id = $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '';
 
 		if ( ! empty( $form_schema_id ) ) {
 			// Read the schema through the shared accessor, which type-checks

@@ -117,6 +117,7 @@ final class Setup {
 		Rsvp_Response::get_instance();
 		Rsvp_Template::get_instance();
 		Venue::get_instance();
+		Map::get_instance();
 	}
 
 	/**

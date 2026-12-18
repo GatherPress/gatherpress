@@ -15,8 +15,9 @@ namespace GatherPress\Core;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Legacy\Map_Settings;
+use GatherPress\Core\Map\Carto;
 use GatherPress\Core\Traits\Singleton;
-use GatherPress\Core\Venue\Map\Carto;
 
 /**
  * Class Settings.
@@ -168,6 +169,7 @@ class Settings {
 	protected function instantiate_classes(): void {
 		Settings\Credits::get_instance();
 		Settings\Events::get_instance();
+		Settings\Maps::get_instance();
 		Settings\Network::get_instance();
 		Settings\Roles::get_instance();
 		Settings\Rsvp::get_instance();
@@ -209,6 +211,7 @@ class Settings {
 	 * - getFromConfig( key ) for infrastructure values.
 	 *
 	 * @since 0.34.0
+	 * @since TBD The Maps settings URL is `mapsSettingsUrl` and names the Maps page.
 	 *
 	 * @param array<string, mixed> $settings The block editor settings array.
 	 *
@@ -234,22 +237,22 @@ class Settings {
 		$settings['gatherpress']['config'] = array_merge(
 			$settings['gatherpress']['config'] ?? array(),
 			array(
-				'nonTimeFormatChars'    => Utility::non_time_format_chars(),
-				'timeFormatChars'       => Utility::time_format_chars(),
-				'dateFormatChoices'     => Utility::date_format_choices(),
-				'timeFormatChoices'     => Utility::time_format_choices(),
-				'timezoneChoices'       => Utility::timezone_choices(),
-				'siteTimezone'          => Utility::get_system_timezone(),
-				'pluginUrl'             => GATHERPRESS_CORE_URL,
-				'homeUrl'               => get_home_url(),
-				'mapTileUrl'            => self::get_map_tile_url(),
-				'mapTileAttribution'    => self::get_map_tile_attribution(),
-				'datetimeSeparator'     => Event::get_datetime_separator(),
-				'venuesMapsSettingsUrl' => admin_url(
+				'nonTimeFormatChars' => Utility::non_time_format_chars(),
+				'timeFormatChars'    => Utility::time_format_chars(),
+				'dateFormatChoices'  => Utility::date_format_choices(),
+				'timeFormatChoices'  => Utility::time_format_choices(),
+				'timezoneChoices'    => Utility::timezone_choices(),
+				'siteTimezone'       => Utility::get_system_timezone(),
+				'pluginUrl'          => GATHERPRESS_CORE_URL,
+				'homeUrl'            => get_home_url(),
+				'mapTileUrl'         => self::get_map_tile_url(),
+				'mapTileAttribution' => self::get_map_tile_attribution(),
+				'datetimeSeparator'  => Event::get_datetime_separator(),
+				'mapsSettingsUrl'    => admin_url(
 					sprintf(
 						'edit.php?post_type=%s&page=%s',
 						Event::POST_TYPE,
-						sprintf( 'gatherpress_event_page_%s', Utility::prefix_key( 'venues_settings' ) )
+						Utility::prefix_key( 'maps_settings' )
 					)
 				),
 			)
@@ -1412,6 +1415,7 @@ class Settings {
 	 * along with version metadata.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Exports map settings saved under their old names under the new ones.
 	 *
 	 * @param string $scope Storage scope: 'blog' (default) or 'network'.
 	 *                      'network' reads the network-wide site option,
@@ -1424,7 +1428,8 @@ class Settings {
 			'exported_at' => current_time( 'c' ),
 			'scope'       => $scope,
 			'settings'    => array_diff_key(
-				$this->read_stored_options( $scope ),
+				// Remove in 0.39.0, keeping the read.
+				Map_Settings::rename_old_keys( $this->read_stored_options( $scope ) ),
 				array_flip( $this->get_non_exportable_keys() )
 			),
 		);
@@ -1491,6 +1496,7 @@ class Settings {
 	 * would change if the import were applied.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Map settings under their old names count under the new ones.
 	 *
 	 * @param array<string, mixed> $data  The parsed import data.
 	 * @param string               $scope Storage scope: 'blog' (default) or 'network'.
@@ -1513,6 +1519,9 @@ class Settings {
 
 			return $result;
 		}
+
+		// Remove in 0.39.0.
+		$data['settings'] = Map_Settings::rename_old_keys( $data['settings'] );
 
 		if ( isset( $data['version'] ) && GATHERPRESS_VERSION !== $data['version'] ) {
 			$result['warnings'][] = sprintf(
@@ -1561,6 +1570,7 @@ class Settings {
 	 * merge (preserves existing) and replace (overwrites all) modes.
 	 *
 	 * @since 0.34.0
+	 * @since TBD Imports map settings under their old names under the new ones.
 	 *
 	 * @param array<string, mixed> $data  The parsed import data.
 	 * @param string               $mode  Import mode: 'merge' or 'replace'.
@@ -1589,6 +1599,9 @@ class Settings {
 		$result['warnings']       = $validation['warnings'];
 		$result['skipped']        = $validation['unknown'];
 		$result['not_importable'] = $validation['not_importable'];
+
+		// Remove in 0.39.0.
+		$data['settings'] = Map_Settings::rename_old_keys( $data['settings'] );
 
 		$field_type_map = $this->build_field_type_map( $this->get_sub_pages() );
 		$sanitize       = $this->sanitize_page_settings( $field_type_map, $scope );

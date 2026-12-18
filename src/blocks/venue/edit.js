@@ -27,6 +27,7 @@ import { useMemo, useState } from '@wordpress/element';
 import { getCurrentContextualPostId, hasValidBlockContext, isInFSETemplate, usePostTypeLabel } from '../../helpers/editor';
 import { usePostTypeSupports, findEventPostById, DISABLED_FIELD_OPACITY } from '../../helpers/event';
 import { useVenuePostFromTermId, GetVenuePostFromEventId, findVenuePostById, getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../helpers/venue';
+import { getDateOverride } from '../../helpers/date-override';
 import VenueNavigator from '../../components/VenueNavigator';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { TEMPLATE_WITH_TITLE, TEMPLATE_WITHOUT_TITLE } from './templates/venue-details';
@@ -230,9 +231,11 @@ const Edit = ( props ) => {
 	// resolve the right post type — without it the helper defaults to
 	// gatherpress_venue and the wrong CPT is queried.
 	const venuePostFromTerm = useVenuePostFromTermId( venueTermId, venuePostType );
+	// A row of a list of each date may have its own venue, in its date's override.
 	const venuePostFromEvent = GetVenuePostFromEventId(
 		isDescendentOfQueryLoop ? context?.postId : null,
 		context?.postType,
+		getDateOverride( context )?.terms,
 	);
 
 	// Use Query Loop result if available, otherwise use direct editing result.
@@ -321,7 +324,7 @@ const Edit = ( props ) => {
 	 *         name: 'my-plugin/map-only',
 	 *         title: __( 'Map only', 'my-plugin' ),
 	 *         description: __( '...', 'my-plugin' ),
-	 *         template: [ [ 'gatherpress/venue-map' ] ],
+	 *         template: [ [ 'gatherpress/map' ] ],
 	 *       } ];
 	 *     }
 	 *   );

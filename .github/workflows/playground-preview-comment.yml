@@ -33,7 +33,7 @@ jobs:
       # enough — no artifact download or pr-number.txt payload file needed.
       - name: Read PR number from artifact name
         id: pr
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -56,7 +56,7 @@ jobs:
       # github-script step below can require .github/scripts/playground-preview
       # from the merged base, never from the PR.
       - name: Checkout base repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: base
@@ -74,7 +74,7 @@ jobs:
       # working copy of fork code, so the guard never applies. Written to the
       # path the script already expects, so its interface is unchanged.
       - name: Fetch PR blueprint override
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
         with:
@@ -107,7 +107,7 @@ jobs:
             }
 
       - name: Add Preview Links comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PHP_VERSIONS: '["8.4","8.2","8.1"]'
           PR_NUMBER: ${{ steps.pr.outputs.number }}

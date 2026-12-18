@@ -35,6 +35,16 @@ const pathFor = ( postId ) =>
 	`/gatherpress/v1/event/rsvp-responses?post_id=${ postId }`;
 
 /**
+ * Counts the mocked fetches made for one path.
+ *
+ * @param {string} path The request path.
+ *
+ * @return {number} How many times the path was fetched.
+ */
+const fetchesOf = ( path ) =>
+	apiFetch.mock.calls.filter( ( [ arg ] ) => arg.path === path ).length;
+
+/**
  * Counts the mocked fetches made for one post.
  *
  * The registry resolves selectors asynchronously, so fetches triggered by
@@ -127,6 +137,36 @@ describe( 'RSVP counts store', () => {
 			await resolveSelect( RSVP_COUNTS_STORE ).getCounts( 0 );
 
 			expect( fetchesFor( 0 ) ).toBe( 0 );
+		} );
+
+		it( "getCounts fetches and keeps one date's counts apart from the event's", async () => {
+			apiFetch.mockResolvedValue( {
+				data: { attending: { count: 4 } },
+			} );
+
+			expect(
+				await resolveSelect( RSVP_COUNTS_STORE ).getCounts( 14, '20990112T190000' ),
+			).toEqual( { attending: { count: 4 } } );
+			expect(
+				fetchesOf( `${ pathFor( 14 ) }&recurrence_id=20990112T190000` ),
+			).toBe( 1 );
+			expect( select( RSVP_COUNTS_STORE ).getCounts( 14 ) ).toBeNull();
+			expect(
+				select( RSVP_COUNTS_STORE ).getCount( 14, 'attending', '20990112T190000' ),
+			).toBe( 4 );
+		} );
+
+		it( "getCount resolves one date's counts", async () => {
+			apiFetch.mockResolvedValue( {
+				data: { not_attending: { count: 1 } },
+			} );
+
+			expect(
+				await resolveSelect( RSVP_COUNTS_STORE ).getCount( 15, 'not_attending', '20990119T190000' ),
+			).toBe( 1 );
+			expect(
+				fetchesOf( `${ pathFor( 15 ) }&recurrence_id=20990119T190000` ),
+			).toBe( 1 );
 		} );
 
 		it( 'getCount delegates to the getCounts resolution', async () => {

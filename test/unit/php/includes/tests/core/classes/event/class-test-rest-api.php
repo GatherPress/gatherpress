@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -375,6 +376,7 @@ class Test_Rest_Api extends Base {
 	 * @covers ::email_route
 	 * @covers ::email_recurrence_id_arg
 	 * @covers ::email_dates_route
+	 * @covers ::dates_route
 	 * @covers ::email_route
 	 * @covers ::rsvp_route
 	 *
@@ -416,6 +418,9 @@ class Test_Rest_Api extends Base {
 		);
 		$this->assertSame( 'email-dates', $routes[6]['route'], 'Failed to assert route is email-dates.' );
 		$this->assertSame( WP_REST_Server::READABLE, $routes[6]['args']['methods'] );
+		$this->assertSame( 'dates', $routes[7]['route'], 'Failed to assert route is dates.' );
+		$this->assertSame( WP_REST_Server::READABLE, $routes[7]['args']['methods'] );
+		$this->assertSame( array( Date_Editor::get_instance(), 'dates' ), $routes[7]['args']['callback'] );
 	}
 
 	/**
@@ -1161,7 +1166,7 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'comment_post_ID', $post_id );
 		$request->set_param( 'author', 'Test Author' );
 		$request->set_param( 'email', 'test@example.com' );
-		$request->set_param( 'gatherpress_form_schema_id', 'form_0' );
+		$request->set_param( 'gatherpress_rsvp_form_schema_id', 'form_0' );
 
 		$response = $instance->handle_rsvp_form_submission( $request );
 
@@ -1210,7 +1215,7 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'comment_post_ID', $post_id );
 		$request->set_param( 'author', 'Test Author' );
 		$request->set_param( 'email', 'test@example.com' );
-		$request->set_param( 'gatherpress_form_schema_id', 'form_0' );
+		$request->set_param( 'gatherpress_rsvp_form_schema_id', 'form_0' );
 
 		$response = $instance->handle_rsvp_form_submission( $request );
 		$data     = $response->get_data();
@@ -1263,7 +1268,7 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'author', 'Test Author' );
 		$request->set_param( 'email', 'test@example.com' );
 		$request->set_param( 'gatherpress_event_updates_opt_in', true );
-		$request->set_param( 'gatherpress_form_schema_id', 'form_0' );
+		$request->set_param( 'gatherpress_rsvp_form_schema_id', 'form_0' );
 		$request->set_param( 'custom_field', 'Test value' );
 
 		$response = $instance->handle_rsvp_form_submission( $request );
@@ -3403,7 +3408,7 @@ class Test_Rest_Api extends Base {
 		$instance = Rest_Api::get_instance();
 		$route    = Utility::invoke_hidden_method( $instance, 'rsvp_form_route' );
 
-		$validate_callback = $route['args']['args']['gatherpress_form_schema_id']['validate_callback'];
+		$validate_callback = $route['args']['args']['gatherpress_rsvp_form_schema_id']['validate_callback'];
 
 		// Test with valid form_0.
 		$result = call_user_func( $validate_callback, 'form_0' );

@@ -12,6 +12,8 @@ use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
@@ -1455,10 +1457,103 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A `get_terms()` error carries no terms to walk, so the collector emits
+	 * One date's page links to the feed of that date's own venue, and other dates to the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_event_term_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_collect_event_term_alternate_links_uses_a_dates_venue(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$park     = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Series Park',
+				'post_name'  => 'series-park',
+			)
+		)->get()->ID;
+		$hall     = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Date Hall',
+				'post_name'  => 'date-hall',
+			)
+		)->get()->ID;
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_post_terms( $event_id, '_series-park', Venue::TAXONOMY );
+
+		$override_id = Date_Overrides::get_instance()->save( $event_id, '20990112T190000' );
+
+		$this->assertIsInt( $override_id );
+		wp_set_post_terms( $override_id, '_date-hall', Venue::TAXONOMY );
+
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+		$urls     = function ( string $recurrence_id ) use ( $instance, $args, $event_id ): array {
+			$occurrence = ( new Event( $event_id ) )->occurrences()->find( $recurrence_id );
+
+			$this->assertNotNull( $occurrence, 'The event has the date.' );
+			Current_Occurrence::get_instance()->set( $event_id, Current_Occurrence::from_occurrence( $occurrence ) );
+
+			return wp_list_pluck(
+				Utility::invoke_hidden_method(
+					$instance,
+					'collect_event_term_alternate_links',
+					array( get_post( $event_id ), $args )
+				),
+				'url'
+			);
+		};
+
+		try {
+			$this->assertSame(
+				array( get_post_comments_feed_link( $hall, Setup::ICAL_SLUG ) ),
+				$urls( '20990112T190000' )
+			);
+			$this->assertSame(
+				array( get_post_comments_feed_link( $park, Setup::ICAL_SLUG ) ),
+				$urls( '20990105T190000' ),
+				'A date without its own venue has the event\'s.'
+			);
+
+			wp_update_post(
+				array(
+					'ID'            => $hall,
+					'post_password' => 'secret',
+				)
+			);
+			wp_set_current_user( 0 );
+
+			$this->assertSame(
+				array(),
+				$urls( '20990112T190000' ),
+				"A date's own password-protected venue isn't linked, nor the event's in its place."
+			);
+		} finally {
+			Current_Occurrence::get_instance()->clear( $event_id );
+		}
+	}
+
+	/**
+	 * A `get_the_terms()` error carries no terms to walk, so the collector emits
 	 * nothing rather than iterating the WP_Error object.
 	 *
 	 * @since 0.36.0
+	 * @since TBD The error comes from `get_the_terms()`.
 	 * @covers ::collect_event_term_alternate_links
 	 *
 	 * @return void
@@ -1479,7 +1574,7 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
 
-		add_filter( 'get_terms', $error );
+		add_filter( 'get_the_terms', $error );
 
 		$links = Utility::invoke_hidden_method(
 			$instance,
@@ -1487,7 +1582,7 @@ class Test_Setup extends Base {
 			array( get_post( $event_id ), $args )
 		);
 
-		remove_filter( 'get_terms', $error );
+		remove_filter( 'get_the_terms', $error );
 
 		$this->assertSame(
 			array(),

@@ -28,7 +28,7 @@ import { addQueryArgs } from '@wordpress/url';
  * Internal dependencies
  */
 import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '../../../helpers/rest';
-import { buildEventDatesArgs, buildRows, listsEventDates } from './post-template-utils';
+import { buildEventDatesArgs, buildRows, editableRowKey, listsEventDates } from './post-template-utils';
 
 /**
  * An empty list that keeps its identity between renders.
@@ -102,7 +102,8 @@ const MemoizedRowPreview = memo( RowPreview );
 /**
  * Core's Post Template in the editor, with a row for each date of a repeating event, as the site lists them.
  *
- * Each row gives its blocks the date through the `gatherpress/occurrence` context.
+ * Each row gives its blocks the date through the `gatherpress/occurrence` context, with what the date
+ * sets for itself, so every row shows what the site shows for its date.
  *
  * @since TBD
  *
@@ -179,7 +180,7 @@ function EventDatesTemplate( {
 		return <p { ...blockProps }>{ __( 'No results found.', 'gatherpress' ) }</p>;
 	}
 
-	const editable = rows.some( ( row ) => row.key === activeRow ) ? activeRow : rows[ 0 ].key;
+	const editable = editableRowKey( rows, activeRow );
 	const setLayout = ( layout ) => setAttributes( { layout: { ...attributes.layout, ...layout } } );
 	const layoutControls = [
 		{

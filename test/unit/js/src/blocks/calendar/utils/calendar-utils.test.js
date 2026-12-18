@@ -178,6 +178,15 @@ describe( 'entryOccurrence', () => {
 		} );
 	} );
 
+	it( 'gives an entry what its date sets for itself', () => {
+		const override = { title: 'Holiday special' };
+
+		expect( entryOccurrence( { gatherpress_recurrence_id: '20261216', gatherpress_date_override: override }, 5, false ) ).toMatchObject( {
+			post_id: 5,
+			override,
+		} );
+	} );
+
 	it( 'gives other entries no date', () => {
 		expect( entryOccurrence( { id: 5 }, 5, false ) ).toBeUndefined();
 		expect( entryOccurrence( 5, 5, false ) ).toBeUndefined();
@@ -217,9 +226,23 @@ describe( 'expandEventDates', () => {
 				gatherpress_timezone: 'Europe/Paris',
 			},
 		} );
+		expect( expanded[ 0 ] ).not.toHaveProperty( 'gatherpress_date_override' );
 		expect( expanded[ 2 ] ).toBe( other );
 		expect( expanded[ 3 ] ).toBe( empty );
 		expect( post.meta.gatherpress_datetime_start ).toBe( '2026-12-02 18:00:00' );
+	} );
+
+	it( 'keeps what a date sets for itself on its entry', () => {
+		const override = { title: 'Holiday special', terms: { gatherpress_topic: [ 3 ] } };
+		const expanded = expandEventDates( [ { id: 5, meta: {} } ], {
+			5: [
+				{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', override },
+				{ recurrence_id: '20261223T180000', start: '2026-12-23 18:00:00' },
+			],
+		} );
+
+		expect( expanded[ 0 ].gatherpress_date_override ).toBe( override );
+		expect( expanded[ 1 ] ).not.toHaveProperty( 'gatherpress_date_override' );
 	} );
 } );
 

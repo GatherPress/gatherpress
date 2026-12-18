@@ -26,7 +26,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/map/class-map.php:1558](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-map.php#L1558)
+- [includes/core/classes/venue/map/class-map.php:1454](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-map.php#L1454)
 ```php
 apply_filters( 'gatherpress_static_map_generate_2x', true )
 ```

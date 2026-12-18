@@ -1,7 +1,7 @@
 # gatherpress_register_static_map_providers
 
 
-Fires when venue map providers are being registered.
+Fires when static map providers are being registered.
 
 Fires on `init` priority 0 — after all plugins have loaded but
 before any default-priority `init` listener observes the
@@ -28,7 +28,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/venue/map/class-manager.php:274](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-manager.php#L274)
+- [includes/core/classes/map/class-manager.php:274](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/map/class-manager.php#L274)
 ```php
 do_action( 'gatherpress_register_static_map_providers', $this )
 ```

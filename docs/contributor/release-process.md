@@ -8,11 +8,12 @@ This page is the single source of truth for release managers cutting a stable re
   **squash-merged** (branch protection enforces linear history and signed
   commits), and every PR carries either a `.github/changelog/` entry file or
   the `Skip Changelog` label.
-- **`main`** reflects the released state. Only release-train PRs target it: the develop→main release merge, patch release branches, and changelog parity syncs. Release merges into main use **merge commits: never squash** a develop→main PR (squashing 1,000+ commits into one guarantees the branches permanently diverge). If main's protection has "Require linear history" enabled, it must be unchecked for the release merge to land.
+- **`main`** reflects the released state. Only release-train PRs target it: the develop→main release merge, patch release branches, changelog parity syncs, and backports of workflow changes. Release merges into main use **merge commits: never squash** a develop→main PR (squashing 1,000+ commits into one guarantees the branches permanently diverge). If main's protection has "Require linear history" enabled, it must be unchecked for the release merge to land.
 - **Fixes are born on `develop`.** Patch releases receive them as
   cherry-picks (see [Patch release flow](#patch-release-flow)); nothing
   original should be written on a patch branch unless the bug doesn't exist
   on develop.
+- **Workflow changes reach `main` by backport.** Release tags run `main`'s copy of `.github/workflows`, so a workflow fix or an action update on `develop` does nothing for a release until it reaches `main`. Label the `develop` PR `Backport to main`: when it merges, [`backport-to-main.yml`](../../.github/workflows/backport-to-main.yml) cherry-picks it onto a branch off `main` and opens a draft PR. Merge that PR with a merge commit. If the cherry-pick conflicts, the workflow comments on the `develop` PR with the commands to do it by hand. To backport a PR labeled after it merged, run the workflow from the Actions tab with its number. Dependabot's GitHub Actions updates carry the label.
 - **GatherPress Alpha is versioned in lockstep.** It refuses to run when its version differs from core's, so every core release (stable or patch) needs a matching version sync and release in [gatherpress-alpha](https://github.com/GatherPress/gatherpress-alpha). Alpha mirrors this branch model for exactly that reason: its `develop` carries whatever core's `develop` carries and is where pre-releases are tagged, its `main` is the released state. The pairing is one rule (core develop with alpha develop, core main with alpha main), and because the version check is exact string equality, mixing them across branches makes Alpha inert.
 
 ## What gets automated
@@ -537,6 +538,7 @@ The workflow uses these secrets from the repo / org settings:
 - `SVN_USERNAME`: wp.org SVN username (used by the wp.org deploy step only).
 - `SVN_PASSWORD`: wp.org SVN password (used by the wp.org deploy step only).
 - `GITHUB_TOKEN`: auto-provisioned; the workflow declares least-privilege scopes per job (`contents: write` for the rollup commit + Release creation, `pull-requests: write` for the auto-PR).
+- `BACKPORT_TOKEN`: used by `backport-to-main.yml` only. A fine-grained personal access token for this repository with Contents, Pull requests and Workflows set to read and write. `GITHUB_TOKEN` can't push commits that change `.github/workflows`, and PRs it opens don't start CI.
 
 If the `permissions:` block on `release.yml` is ever loosened, double-check
 that no job ends up with broader scopes than it needs.

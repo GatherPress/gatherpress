@@ -274,6 +274,7 @@ final class Mailer {
 	 * Send an email to a single recipient.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keeps backslashes in the subject, and removes line breaks from it.
 	 *
 	 * @param string             $email   Recipient email address.
 	 * @param string             $subject Email subject line.
@@ -283,9 +284,15 @@ final class Mailer {
 	 * @return bool True when WordPress accepted the email for sending.
 	 */
 	private function deliver( string $email, string $subject, string $body, array $headers = array() ): bool {
-		// Subject lines arrive from translators and filters, so decode entities
-		// and strip the slashes WordPress adds on input before handing them off.
-		$subject = stripslashes_deep( html_entity_decode( $subject, ENT_QUOTES, 'UTF-8' ) );
+		// A subject is a plain-text header, so decode the entities that
+		// `get_the_title()` and `sanitize_text_field()` add. It is not slashed:
+		// the REST API unslashes its input, so stripping slashes here would drop
+		// backslashes the subject really has.
+		$subject = html_entity_decode( $subject, ENT_QUOTES, 'UTF-8' );
+
+		// A decoded `&#10;` or `&#13;` is a line break, which a mailer that
+		// replaces PHPMailer might put in the header as it is.
+		$subject = str_replace( array( "\r", "\n" ), '', $subject );
 
 		return wp_mail( $email, $subject, $body, $headers );
 	}
@@ -410,8 +417,27 @@ final class Mailer {
 	 * @return bool True when the first batch is queued, false for an unknown type or a failed enqueue.
 	 */
 	public function queue( string $type, array $payload ): bool {
-		return isset( $this->types[ $type ] )
+		$queued = isset( $this->types[ $type ] )
 			&& $this->schedule( self::JOB_HOOK, array( $type, $payload, self::FIRST_BATCH ) );
+
+		if ( $queued ) {
+			/**
+			 * Fires after a GatherPress email is queued.
+			 *
+			 * No recipient has been looked up yet: they are found batch by
+			 * batch when the job runs. Lets a plugin keep a record of the
+			 * email from the moment it is queued.
+			 *
+			 * @since TBD
+			 *
+			 * @param string $type    The mail type, e.g. `event` or `site_message`.
+			 * @param array  $payload Plain data the email was queued with.
+			 * @phpstan-param Payload $payload
+			 */
+			do_action( 'gatherpress_email_queued', $type, $payload );
+		}
+
+		return $queued;
 	}
 
 	/**
@@ -510,11 +536,43 @@ final class Mailer {
 			$this->schedule( self::JOB_HOOK, array( $type, $payload, $batch['next'] ), 1 );
 		}
 
-		$this->bulk_send(
+		$sent = $this->bulk_send(
 			$batch['recipients'],
 			fn( array $recipient ): array => $definition['compose']( $recipient, $payload ),
 			$definition['context']
 		);
+
+		/**
+		 * Fires after one batch of a GatherPress email is sent.
+		 *
+		 * `$sent` counts the emails handed to `wp_mail()`, after the consent
+		 * check, so adding it up over every batch gives how many people the
+		 * email reached. The last batch can be empty, with `$sent` of 0: when
+		 * a batch fills up, the mailer runs one more to find out it was the last.
+		 *
+		 * @since TBD
+		 *
+		 * @param string $type    The mail type, e.g. `event` or `site_message`.
+		 * @param array  $payload Plain data the email was queued with.
+		 * @param int    $sent    How many emails this batch delivered.
+		 * @param array  $cursor  Where this batch started.
+		 * @phpstan-param Payload $payload
+		 * @phpstan-param Cursor $cursor
+		 */
+		do_action( 'gatherpress_email_batch_sent', $type, $payload, $sent, $cursor );
+
+		if ( null === $batch['next'] ) {
+			/**
+			 * Fires after the last batch of a GatherPress email is sent.
+			 *
+			 * @since TBD
+			 *
+			 * @param string $type    The mail type, e.g. `event` or `site_message`.
+			 * @param array  $payload Plain data the email was queued with.
+			 * @phpstan-param Payload $payload
+			 */
+			do_action( 'gatherpress_email_completed', $type, $payload );
+		}
 	}
 
 	/**
