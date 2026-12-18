@@ -616,6 +616,48 @@ class Test_Occurrence_Lookahead extends Base {
 	}
 
 	/**
+	 * A claim replaced after the walk, by a trim then another view, isn't overwritten by this view's note.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_keeps_a_later_claim(): void {
+		global $wpdb;
+
+		$this->series();
+
+		$until    = Occurrence_Index::get_instance()->horizon()->modify( '+3 months' );
+		$replaced = false;
+		// Another view's claim lands just before this view writes its note.
+		$replace = static function ( string $query ) use ( $wpdb, &$replaced ): string {
+			$noting = str_starts_with( $query, 'UPDATE' )
+				&& str_contains( $query, Occurrence_Lookahead::THROUGH_OPTION );
+
+			if ( ! $replaced && $noting ) {
+				$replaced = true;
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->update(
+					$wpdb->options,
+					array( 'option_value' => 'another-claim' ),
+					array( 'option_name' => Occurrence_Lookahead::THROUGH_OPTION )
+				);
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $replace );
+		Occurrence_Lookahead::get_instance()->extend_through( $until );
+		remove_filter( 'query', $replace );
+
+		$this->assertTrue( $replaced );
+		$this->assertSame( 'another-claim', get_option( Occurrence_Lookahead::THROUGH_OPTION ) );
+	}
+
+	/**
 	 * A query's date window, or the admin list's month, reaches past the horizon and indexes that far ahead.
 	 *
 	 * @since TBD

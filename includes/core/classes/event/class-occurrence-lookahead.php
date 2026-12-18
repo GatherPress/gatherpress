@@ -128,6 +128,8 @@ final class Occurrence_Lookahead {
 	 * @return void
 	 */
 	public function extend_through( DateTimeImmutable $until ): void {
+		global $wpdb;
+
 		$index = Occurrence_Index::get_instance();
 		$until = min( $until->setTimezone( new DateTimeZone( 'UTC' ) ), $this->browse_limit() );
 		// To the second, as the note stores it, so the same view finds itself noted.
@@ -158,15 +160,23 @@ final class Occurrence_Lookahead {
 			return;
 		}
 
-		// Read again past the cache, which another request's delete doesn't reach.
-		wp_cache_delete( self::THROUGH_OPTION, 'options' );
+		$claimed = array(
+			'option_name'  => self::THROUGH_OPTION,
+			'option_value' => $claim,
+		);
+		$note    = array( 'option_value' => $until->format( Event::DATETIME_FORMAT ) );
 
-		// Noted only once every event is indexed that far; a walk that stopped leaves no claim behind.
-		if ( get_option( self::THROUGH_OPTION ) === $claim && true === $written ) {
-			update_option( self::THROUGH_OPTION, $until->format( Event::DATETIME_FORMAT ), false );
-		} elseif ( get_option( self::THROUGH_OPTION ) === $claim ) {
-			delete_option( self::THROUGH_OPTION );
+		// Only where the claim is still stored, in one statement, so a claim deleted or replaced meanwhile stays
+		// so. Noted only once every event is indexed that far; a walk that stopped leaves no claim behind.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( true === $written ) {
+			$wpdb->update( $wpdb->options, $note, $claimed );
+		} else {
+			$wpdb->delete( $wpdb->options, $claimed );
 		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		wp_cache_delete( self::THROUGH_OPTION, 'options' );
 
 		// New dates change what a cached date-window query finds, even after a later batch failed, and WordPress
 		// keys that cache on posts changing.
