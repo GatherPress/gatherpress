@@ -7,6 +7,7 @@ import { addFilter } from '@wordpress/hooks';
  * Internal dependencies
  */
 import { RSVP_COUNTS_STORE } from '../../../helpers/namespace';
+import { getDateSeries, getEditedDate } from '../../../helpers/event';
 
 /**
  * Maps the classes this block seeds onto its filter items to the response
@@ -53,6 +54,7 @@ export function getRsvpFilterStatus( className ) {
  * attribute actually stores.
  *
  * @since 0.36.0
+ * @since TBD    In one date's editor, counts the date's RSVPs.
  *
  * @param {string}   text               The item's stored text.
  * @param {Object}   details            Filter payload from the dropdown item.
@@ -70,16 +72,21 @@ export function resolveRsvpFilterCount( text, { attributes, context, select } ) 
 	const status = getRsvpFilterStatus( attributes?.className );
 
 	// Block context carries `postId` only inside a Query Loop; the plain post
-	// editor provides none, so fall back to the post being edited. Knowing
-	// which post to count is this handler's problem, not the dropdown item's.
+	// editor provides none, so fall back to the event being edited, which for
+	// one date is its repeating event. Knowing which post to count is this
+	// handler's problem, not the dropdown item's.
 	const postId =
-		context?.postId ?? select( 'core/editor' )?.getCurrentPostId() ?? null;
+		context?.postId ??
+		getDateSeries( select )?.id ??
+		select( 'core/editor' )?.getCurrentPostId() ??
+		null;
 
 	if ( ! status || ! postId ) {
 		return text;
 	}
 
-	const count = select( RSVP_COUNTS_STORE )?.getCount( postId, status ) ?? null;
+	const date = getEditedDate( postId, false, select );
+	const count = select( RSVP_COUNTS_STORE )?.getCount( postId, status, date ) ?? null;
 
 	return null === count ? text : text.replace( '%d', String( count ) );
 }

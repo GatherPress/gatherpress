@@ -32,10 +32,17 @@ import RsvpManager from './rsvp-manager';
 import ATTENDEE_GRID_WITH_FILTER_TEMPLATE from './templates/attendee-grid-with-filter';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { getDateOverride } from '../../helpers/date-override';
-import { hasValidEventId, usePostTypeSupports, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent } from '../../helpers/event';
+import {
+	hasValidEventId,
+	usePostTypeSupports,
+	DISABLED_FIELD_OPACITY,
+	getEditedDate,
+	getEventMeta,
+	getRsvpResponsesPath,
+	isRsvpEnabledForEvent,
+} from '../../helpers/event';
 import { getEditorDocument, isInFSETemplate } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { EVENT_REST_API } from '../../helpers/namespace';
 
 /**
  * Recursively turn an InnerBlocks-shape `[ name, attrs, inner ]` template
@@ -118,13 +125,16 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpResponsePatterns', [
 /**
  * Fetch RSVP responses from the API.
  *
- * @param {number} postId The post ID for which to fetch RSVP responses.
+ * @since TBD Takes the date.
+ *
+ * @param {number}      postId The post ID for which to fetch RSVP responses.
+ * @param {string|null} date   The date's recurrence ID, or null for the event's usual date.
  *
  * @return {Promise<Object>} The RSVP responses data.
  */
-async function fetchRsvpResponses( postId ) {
+async function fetchRsvpResponses( postId, date ) {
 	return apiFetch( {
-		path: `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`,
+		path: getRsvpResponsesPath( postId, date ),
 	} );
 }
 
@@ -142,6 +152,7 @@ async function fetchRsvpResponses( postId ) {
  * @param {string}   root0.clientId      - The unique ID of this block instance, used to seed inner blocks when a pattern is picked.
  * @since 0.33.0
  * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
+ * @since TBD In one date's editor, shows the date's RSVPs.
  *
  * @return {JSX.Element} The rendered edit interface for the block.
  */
@@ -275,6 +286,12 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		return () => observer.disconnect();
 	}, [ showEmptyRsvpBlock, responses ] );
 
+	// In one date's editor, the date's RSVPs.
+	const date = useSelect(
+		( select ) => getEditedDate( postId, isDescendentOfQueryLoop, select ),
+		[ postId, isDescendentOfQueryLoop ],
+	);
+
 	// Fetch responses when postId changes.
 	useEffect( () => {
 		if ( ! postId ) {
@@ -286,7 +303,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		setLoading( true );
 		setError( null );
 
-		fetchRsvpResponses( postId )
+		fetchRsvpResponses( postId, date )
 			.then( ( response ) => {
 				setResponses( response.data );
 				setLoading( false );
@@ -295,7 +312,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 				setError( err.message );
 				setLoading( false );
 			} );
-	}, [ postId ] );
+	}, [ postId, date ] );
 
 	const onEditClick = ( e ) => {
 		e.preventDefault();

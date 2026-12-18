@@ -17,6 +17,7 @@ import { getPostTypeLabel } from './editor';
 import { getVenueTaxonomy, getVenuePostType, getOnlineEventTermId } from './venue';
 import { findPublishedPostBySupport } from './post';
 import { REPEAT_FIELD } from './repeat';
+import { EVENT_REST_API } from './namespace';
 
 /**
  * Opacity value for disabled form fields and elements.
@@ -80,6 +81,42 @@ export function isEditedEvent( eventId, inQueryLoop, selectFn = select ) {
 		selectFn( 'core/editor' )?.getCurrentPostId?.() === eventId ||
 		( ! inQueryLoop && getDateSeries( selectFn )?.id === eventId )
 	);
+}
+
+/**
+ * The date a block shows of its repeating event, in one date's editor.
+ *
+ * A block in the date's content that shows the date's event shows that
+ * date, as on its page. A Query Loop's row shows the date its row gives.
+ *
+ * @since TBD
+ *
+ * @param {number|null} eventId     The event the block shows.
+ * @param {boolean}     inQueryLoop Whether the block is in a Query Loop's row.
+ * @param {Function}    selectFn    The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {string|null} The date's recurrence ID, or null when the block shows the event's usual date.
+ */
+export function getEditedDate( eventId, inQueryLoop, selectFn = select ) {
+	const series = inQueryLoop ? null : getDateSeries( selectFn );
+
+	return ( eventId && series?.id === eventId && series.recurrence_id ) || null;
+}
+
+/**
+ * The REST path of an event's RSVPs, for one of its dates when given.
+ *
+ * @since TBD
+ *
+ * @param {number}      postId The event post ID.
+ * @param {string|null} date   The date's recurrence ID, or null for the event's usual date.
+ *
+ * @return {string} The path.
+ */
+export function getRsvpResponsesPath( postId, date = null ) {
+	const path = `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`;
+
+	return date ? `${ path }&recurrence_id=${ encodeURIComponent( date ) }` : path;
 }
 
 /**

@@ -12,21 +12,31 @@ import apiFetch from '@wordpress/api-fetch';
  * Internal dependencies
  */
 import { getDateOverride } from '../../helpers/date-override';
-import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
-import { EVENT_REST_API } from '../../helpers/namespace';
+import {
+	hasValidEventId,
+	DISABLED_FIELD_OPACITY,
+	getEditedDate,
+	getEventMeta,
+	getRsvpResponsesPath,
+	usePostTypeSupports,
+	isRsvpEnabledForEvent,
+} from '../../helpers/event';
 import { isInFSETemplate } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
 
 /**
  * Fetch RSVP responses from the API.
  *
- * @param {number} postId The post ID for which to fetch RSVP responses.
+ * @since TBD Takes the date.
+ *
+ * @param {number}      postId The post ID for which to fetch RSVP responses.
+ * @param {string|null} date   The date's recurrence ID, or null for the event's usual date.
  *
  * @return {Promise<Object>} The RSVP responses data.
  */
-async function fetchRsvpResponses( postId ) {
+async function fetchRsvpResponses( postId, date ) {
 	return apiFetch( {
-		path: `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`,
+		path: getRsvpResponsesPath( postId, date ),
 	} );
 }
 
@@ -41,6 +51,7 @@ async function fetchRsvpResponses( postId ) {
  * @param {Object}   root0.context       - Block context data.
  * @since 0.34.0
  * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
+ * @since TBD In one date's editor, shows the date's RSVPs.
  *
  * @return {JSX.Element} The rendered edit interface.
  */
@@ -114,6 +125,12 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		},
 	} );
 
+	// In one date's editor, the date's RSVPs.
+	const date = useSelect(
+		( select ) => getEditedDate( postId, isDescendentOfQueryLoop, select ),
+		[ postId, isDescendentOfQueryLoop ],
+	);
+
 	// Fetch responses when postId changes.
 	useEffect( () => {
 		// Only fetch if we have a postId from event context.
@@ -125,7 +142,7 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 
 		setLoading( true );
 
-		fetchRsvpResponses( postId )
+		fetchRsvpResponses( postId, date )
 			.then( ( response ) => {
 				setResponses( response.data );
 				setLoading( false );
@@ -133,7 +150,7 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 			.catch( () => {
 				setLoading( false );
 			} );
-	}, [ postId, isDescendentOfQueryLoop, isEventContext ] );
+	}, [ postId, date, isDescendentOfQueryLoop, isEventContext ] );
 
 	// Map status to response key.
 	const statusMap = {

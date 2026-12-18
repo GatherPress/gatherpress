@@ -50,6 +50,8 @@ import {
 	getDateSeries,
 	getEventPostType,
 	isEditedEvent,
+	getEditedDate,
+	getRsvpResponsesPath,
 	useIsPostTypeLoaded,
 	isEventPostType,
 	isRsvpPostType,
@@ -2794,5 +2796,56 @@ describe( 'isEditedEvent', () => {
 
 		expect( isEditedEvent( 7, false, select ) ).toBe( true );
 		expect( isEditedEvent( 7, true, select ) ).toBe( false );
+	} );
+} );
+
+describe( 'getEditedDate', () => {
+	const series = { id: 7, post_type: 'gatherpress_event', recurrence_id: '20990112T190000' };
+
+	/**
+	 * A `select` for an editor on a post of the given type.
+	 *
+	 * @param {string}      postType The edited post's type.
+	 * @param {Object|null} field    The post's `gatherpress_series` field.
+	 *
+	 * @return {Function} The `select`.
+	 */
+	const editorOn = ( postType, field = series ) => () => ( {
+		getCurrentPostType: () => postType,
+		getCurrentPostAttribute: () => field,
+	} );
+
+	it( "is the date being edited for a block showing the date's event", () => {
+		expect( getEditedDate( 7, false, editorOn( DATE_POST_TYPE ) ) ).toBe( '20990112T190000' );
+	} );
+
+	it( "is no date in a Query Loop's row, for another event, or without an event", () => {
+		expect( getEditedDate( 7, true, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
+		expect( getEditedDate( 8, false, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
+		expect( getEditedDate( null, false, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
+	} );
+
+	it( "is no date outside a date's editor, or before the date is known", () => {
+		expect( getEditedDate( 7, false, editorOn( 'gatherpress_event' ) ) ).toBeNull();
+		expect( getEditedDate( 7, false, editorOn( DATE_POST_TYPE, { id: 7 } ) ) ).toBeNull();
+	} );
+
+	it( "reads the editor's own state by default", () => {
+		require( '@wordpress/data' ).select.mockImplementation( editorOn( DATE_POST_TYPE ) );
+
+		expect( getEditedDate( 7, false ) ).toBe( '20990112T190000' );
+	} );
+} );
+
+describe( 'getRsvpResponsesPath', () => {
+	it( "is the event's RSVPs without a date", () => {
+		expect( getRsvpResponsesPath( 7 ) ).toBe( '/gatherpress/v1/event/rsvp-responses?post_id=7' );
+		expect( getRsvpResponsesPath( 7, null ) ).toBe( '/gatherpress/v1/event/rsvp-responses?post_id=7' );
+	} );
+
+	it( "is one date's RSVPs with a date", () => {
+		expect( getRsvpResponsesPath( 7, '20990112T190000' ) ).toBe(
+			'/gatherpress/v1/event/rsvp-responses?post_id=7&recurrence_id=20990112T190000',
+		);
 	} );
 } );
