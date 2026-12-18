@@ -192,7 +192,7 @@ const weekly = {
  *
  * @since TBD
  *
- * @param {Object} state The saved and edited field, status, saved JSON, dates and all-day flag.
+ * @param {Object} state The saved and edited field, status, saved and edited JSON, dates, and saved and edited all-day flag.
  *
  * @return {void}
  */
@@ -202,14 +202,16 @@ const mockEditor = ( state ) => {
 		edited = saved,
 		status = 'draft',
 		json = future,
+		editedJson = json,
 		start = '2099-01-05 19:00:00',
 		end = '2099-01-05 20:30:00',
 		isAllDay = false,
+		savedAllDay = isAllDay,
 	} = state;
 	const current = {
 		gatherpress_repeat: saved,
 		status,
-		meta: { gatherpress_datetime: json },
+		meta: { gatherpress_datetime: json, gatherpress_is_all_day: savedAllDay },
 	};
 
 	useSelect.mockImplementation( ( callback ) =>
@@ -218,7 +220,7 @@ const mockEditor = ( state ) => {
 				? {
 					getCurrentPostAttribute: ( key ) => current[ key ],
 					getEditedPostAttribute: ( key ) =>
-						'meta' === key ? { gatherpress_is_all_day: isAllDay } : edited,
+						'meta' === key ? { gatherpress_datetime: editedJson, gatherpress_is_all_day: isAllDay } : edited,
 				}
 				: {
 					getDateTimeStart: () => start,
@@ -320,6 +322,44 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( JSON.stringify( edited ) );
 
 		mockEditor( { saved: { pattern: weekly, showable: true }, edited: { pattern: { ...weekly, ends_on: '2099-01-01' } } } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
+	} );
+
+	it( 'previews the saved pattern when only an unstarted series\' dates or all-day flag are edited', () => {
+		const saved = { pattern: weekly, showable: true };
+		const moved = JSON.stringify( { dateTimeStart: '2099-01-06 19:00:00', timezone: 'UTC' } );
+		const followed = JSON.stringify( { pattern: weekly } );
+
+		mockEditor( { saved, editedJson: moved } );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( followed );
+
+		mockEditor( { saved, isAllDay: true, savedAllDay: false } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( followed );
+
+		// The meta written back in another form, with the same dates, isn't an edit.
+		mockEditor( { saved, editedJson: JSON.stringify( { timezone: 'UTC', dateTimeStart: '2099-01-05 19:00:00' } ) } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
+
+		// A started series' first date is fixed, and an ended or one-off event has no pattern to follow.
+		mockEditor( { saved, status: 'publish', json: past, editedJson: moved } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
+
+		mockEditor( { saved: { pattern: { ...weekly, ends_on: '2098-12-01' }, showable: true, ended: true }, editedJson: moved } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
+
+		mockEditor( { saved: { pattern: null, showable: true }, editedJson: moved } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
+
+		// Nor with an end before the first date.
+		mockEditor( { saved: { pattern: { ...weekly, ends_on: '2099-01-01' }, showable: true }, editedJson: moved } );
 		rerender( <RepeatSchedule /> );
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
 	} );

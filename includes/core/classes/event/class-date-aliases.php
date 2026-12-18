@@ -26,6 +26,13 @@ use GatherPress\Core\Traits\Singleton;
  * so whatever is bound to a date, such as its RSVPs, can follow it.
  *
  * @since TBD
+ *
+ * @phpstan-type Compared array{
+ *     before: Occurrence[],
+ *     after: Occurrence[],
+ *     map: array<string, string>,
+ *     through: ?Occurrence
+ * }
  */
 final class Date_Aliases {
 
@@ -155,9 +162,10 @@ final class Date_Aliases {
 	 * @param callable    $gone     Whether a date of the old schedule missing from the new list is gone from the
 	 *                              new schedule too, given the date.
 	 *
-	 * @return array<string, mixed> The dates each schedule has from the change on, as `before` and `after`, and
-	 *                              each carried date's old ID to its new one, as `map`.
-	 * @phpstan-return array{before: Occurrence[], after: Occurrence[], map: array<string, string>}
+	 * @return array<string, mixed> The dates each schedule has from the change on, as `before` and `after`, each
+	 *                              carried date's old ID to its new one, as `map`, and the last date both lists
+	 *                              hold in full, as `through`, or null when neither schedule goes on past its list.
+	 * @phpstan-return Compared
 	 */
 	public function compare( int $post_id, array $previous, array $next, ?string $from, callable $gone ): array {
 		$utc   = new DateTimeZone( 'UTC' );
@@ -177,10 +185,50 @@ final class Date_Aliases {
 		$beyond = $last ? self::first_after( $previous, $post_id, $last->start ) : null;
 
 		return array(
-			'before' => $before,
-			'after'  => $after,
-			'map'    => self::pair( $before, $after, $beyond, $gone ),
+			'before'  => $before,
+			'after'   => $after,
+			'map'     => self::pair( $before, $after, $beyond, $gone ),
+			'through' => self::through( $before, $beyond, $after, $next, $post_id ),
 		);
+	}
+
+	/**
+	 * The last date two schedules' lists both hold in full, when either schedule goes on past its list.
+	 *
+	 * A list stops at `LIMIT` dates or `WINDOW` ahead, so a long schedule
+	 * has dates past it, and past the earlier of two such ends the lists
+	 * can't tell a date one schedule has from one it lacks.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[]    $before  The old schedule's dates, in start order.
+	 * @param Occurrence|null $beyond  The old schedule's first date past its list, if any.
+	 * @param Occurrence[]    $after   The new schedule's dates, in start order.
+	 * @param Rule[]          $next    The new schedule.
+	 * @param int             $post_id The event post ID.
+	 *
+	 * @return Occurrence|null The date, or null when both lists hold every date their schedules have from the change.
+	 */
+	protected static function through(
+		array $before,
+		?Occurrence $beyond,
+		array $after,
+		array $next,
+		int $post_id
+	): ?Occurrence {
+		$last = end( $after );
+		$ends = array_values(
+			array_filter(
+				array(
+					$beyond ? end( $before ) : false,
+					$last && self::first_after( $next, $post_id, $last->start ) ? $last : false,
+				)
+			)
+		);
+
+		usort( $ends, array( Occurrences::class, 'compare_start' ) );
+
+		return $ends[0] ?? null;
 	}
 
 	/**

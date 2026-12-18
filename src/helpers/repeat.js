@@ -542,6 +542,40 @@ export function tomorrowIn( timezone ) {
 }
 
 /**
+ * Whether the edited dates differ from the saved ones: the start, the end or the timezone.
+ *
+ * Each is read, not the whole meta, since the editor writes the meta back
+ * in its own form when an event opens.
+ *
+ * @since TBD
+ *
+ * @param {string|undefined} savedJson  The saved `gatherpress_datetime` meta.
+ * @param {string|undefined} editedJson The edited `gatherpress_datetime` meta.
+ *
+ * @return {boolean} True when a save would change the event's dates.
+ */
+export function datesChanged( savedJson, editedJson ) {
+	if ( ! savedJson || ! editedJson || savedJson === editedJson ) {
+		return false;
+	}
+
+	const read = ( json ) => {
+		try {
+			const { dateTimeStart, dateTimeEnd, timezone } = JSON.parse( json ) ?? {};
+
+			return [ dateTimeStart, dateTimeEnd, timezone ];
+		} catch {
+			// Unreadable meta isn't a change the preview can show.
+			return null;
+		}
+	};
+	const saved = read( savedJson );
+	const edited = read( editedJson );
+
+	return Boolean( saved && edited ) && saved.some( ( part, index ) => part !== edited[ index ] );
+}
+
+/**
  * Whether a saved event was published and its saved start has passed.
  *
  * The saved state decides, as on the server, so the first publish of an

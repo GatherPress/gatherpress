@@ -54,27 +54,64 @@ export const dateWithRsvps = ( { label, rsvps } ) =>
 		: label;
 
 /**
- * What saving a change would do, in one sentence for a screen reader to announce.
+ * How far the preview compared, when it couldn't compare every date.
  *
  * @since TBD
  *
- * @param {Object} changes         The preview's groups.
- * @param {Object} changes.removed The removed dates, with their `total`.
- * @param {Object} changes.moved   The moved dates, with their `total`.
- * @param {Object} changes.added   The added dates, with their `total`.
+ * @param {string|null|undefined} through The last date compared, or nothing when every date was.
+ *
+ * @return {string} Such as "This preview covers dates through December 18, 2031.", or nothing.
+ */
+export const coverage = ( through ) =>
+	through
+		? sprintf(
+			/* translators: %s: A date. */
+			__( 'This preview covers dates through %s.', 'gatherpress' ),
+			through,
+		)
+		: '';
+
+/**
+ * Whether saving a change would keep every date the preview compared.
+ *
+ * @since TBD
+ *
+ * @param {string|null|undefined} through The last date compared, or nothing when every date was.
+ *
+ * @return {string} Such as "Saving this change keeps every upcoming date.".
+ */
+const keepsEveryDate = ( through ) =>
+	through
+		? sprintf(
+			/* translators: %s: A date. */
+			__( 'Saving this change keeps every date through %s.', 'gatherpress' ),
+			through,
+		)
+		: __( 'Saving this change keeps every upcoming date.', 'gatherpress' );
+
+/**
+ * What saving a change would do, for a screen reader to announce.
+ *
+ * @since TBD
+ *
+ * @param {Object}      changes         The preview's groups.
+ * @param {Object}      changes.removed The removed dates, with their `total`.
+ * @param {Object}      changes.moved   The moved dates, with their `total`.
+ * @param {Object}      changes.added   The added dates, with their `total`.
+ * @param {string|null} changes.through The last date compared, or null when every date was.
  *
  * @return {string} Such as "Saving this change removes 2 dates, moves 1 date and adds 1 date.".
  */
-export const changeSummary = ( { removed, moved, added } ) => {
+export const changeSummary = ( { removed, moved, added, through } ) => {
 	const removes = removed?.total ?? 0;
 	const moves = moved?.total ?? 0;
 	const adds = added?.total ?? 0;
 
 	if ( ! removes && ! moves && ! adds ) {
-		return __( 'Saving this change keeps every upcoming date.', 'gatherpress' );
+		return keepsEveryDate( through );
 	}
 
-	return sprintf(
+	const summary = sprintf(
 		/* translators: 1: Removed dates, such as "2 dates". 2: Moved dates. 3: Added dates. */
 		__( 'Saving this change removes %1$s, moves %2$s and adds %3$s.', 'gatherpress' ),
 		/* translators: %d: A number of dates. */
@@ -84,6 +121,8 @@ export const changeSummary = ( { removed, moved, added } ) => {
 		/* translators: %d: A number of dates. */
 		sprintf( _n( '%d date', '%d dates', adds, 'gatherpress' ), adds ),
 	);
+
+	return through ? `${ summary } ${ coverage( through ) }` : summary;
 };
 
 /**
@@ -156,14 +195,19 @@ const Preview = ( { value } ) => {
 		};
 	}, [] );
 	const [ result, setResult ] = useState( null );
+	// Whether the result shown is for an earlier edit, while the next one is on its way.
+	const [ pending, setPending ] = useState( false );
 
 	useEffect( () => {
 		// The last result stays until the next one arrives, so the panel doesn't jump
-		// and a warning that stays isn't announced again on every edit.
+		// and a warning that stays isn't announced again on every edit. It says it's out of date.
 		if ( ! value ) {
 			setResult( null );
+			setPending( false );
 			return;
 		}
+
+		setPending( true );
 
 		// A response to an earlier edit is ignored.
 		let current = true;
@@ -181,6 +225,7 @@ const Preview = ( { value } ) => {
 				.then( ( changes ) => {
 					if ( current ) {
 						setResult( { changes } );
+						setPending( false );
 						speak( changeSummary( changes ) );
 					}
 				} )
@@ -189,6 +234,7 @@ const Preview = ( { value } ) => {
 						const message = error?.message ?? '';
 
 						setResult( { error: message } );
+						setPending( false );
 
 						if ( message ) {
 							speak( message );
@@ -207,20 +253,34 @@ const Preview = ( { value } ) => {
 		return null;
 	}
 
+	const updating = pending && (
+		<Text variant="muted">
+			{ __( 'Updating the preview. What follows is for the edit before.', 'gatherpress' ) }
+		</Text>
+	);
+
 	if ( undefined !== result.error ) {
-		return result.error ? <Text variant="muted">{ result.error }</Text> : null;
+		return result.error || pending ? (
+			<VStack spacing={ 3 } aria-busy={ pending }>
+				{ updating }
+				{ result.error && <Text variant="muted">{ result.error }</Text> }
+			</VStack>
+		) : null;
 	}
 
-	const { removed, moved, added } = result.changes;
+	const { removed, moved, added, through } = result.changes;
 	const flagged = removed?.dates?.some( ( date ) => date.rsvps );
+	const changed = removed?.total || moved?.total || added?.total;
 
 	return (
-		<VStack spacing={ 3 }>
-			{ removed?.total || moved?.total || added?.total ? (
+		<VStack spacing={ 3 } aria-busy={ pending }>
+			{ updating }
+			{ changed ? (
 				<Text variant="muted">{ __( 'Saving this change will:', 'gatherpress' ) }</Text>
 			) : (
-				<Text variant="muted">{ __( 'Saving this change keeps every upcoming date.', 'gatherpress' ) }</Text>
+				<Text variant="muted">{ keepsEveryDate( through ) }</Text>
 			) }
+			{ changed && through ? <Text variant="muted">{ coverage( through ) }</Text> : null }
 			{ flagged && (
 				<Notice status="warning" isDismissible={ false }>
 					{ __(

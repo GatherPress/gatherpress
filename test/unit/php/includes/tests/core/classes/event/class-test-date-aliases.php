@@ -114,6 +114,88 @@ class Test_Date_Aliases extends Base {
 	}
 
 	/**
+	 * Compared schedules say the last date both lists hold, when either goes on past its list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::through
+	 *
+	 * @return void
+	 */
+	public function test_compare_through(): void {
+		$aliases  = Date_Aliases::get_instance();
+		$gone     = static fn(): bool => true;
+		$post_id  = $this->series();
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$earlier  = array( Rule::from_meta( $this->row( array( 'times' => array( '18:00' ) ) ) ) );
+		$short    = array( Rule::from_meta( $this->row( array( 'ends_on' => '2099-03-02' ) ) ) );
+		$both     = $aliases->compare( $post_id, $previous, $earlier, null, $gone );
+		$one      = $aliases->compare( $post_id, $previous, $short, null, $gone );
+		$finite   = $this->series_of( $this->row( array( 'ends_on' => '2099-06-01' ) ) );
+		$neither  = $aliases->compare(
+			$finite,
+			( new Event( $finite ) )->rules()->all(),
+			array(
+				Rule::from_meta(
+					$this->row(
+						array(
+							'ends_on' => '2099-06-01',
+							'times'   => array( '18:00' ),
+						)
+					)
+				),
+			),
+			null,
+			$gone
+		);
+
+		// Both go on past their lists, which end on the same day: the earlier time is the last both hold.
+		$this->assertSame( end( $both['after'] )->recurrence_id, $both['through']->recurrence_id );
+		$this->assertSame( end( $one['before'] )->recurrence_id, $one['through']->recurrence_id );
+		$this->assertNull( $neither['through'] );
+	}
+
+	/**
+	 * The last date both lists hold, called directly, since xdebug misses it when `compare()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::through
+	 *
+	 * @return void
+	 */
+	public function test_through(): void {
+		$post_id = $this->series();
+		$rules   = ( new Event( $post_id ) )->rules()->all();
+		$dates   = $rules[0]->starting(
+			new DateTimeImmutable( '2099-01-01' ),
+			new DateTimeImmutable( '2099-02-01' ),
+			$post_id,
+			'scheduled',
+			10
+		);
+		$through = static fn( ...$args ) => Utility::invoke_hidden_method(
+			Date_Aliases::get_instance(),
+			'through',
+			$args
+		);
+
+		$first  = array_slice( $dates, 0, 2 );
+		$finite = array( Rule::from_meta( $this->row( array( 'ends_on' => '2099-01-26' ) ) ) );
+
+		$this->assertCount( 4, $dates );
+		// Both lists stop short of their schedules: the earlier end wins.
+		$this->assertSame( $dates[1], $through( $first, $dates[2], $dates, $rules, $post_id ) );
+		$this->assertSame( $dates[3], $through( $dates, $dates[0], $dates, $rules, $post_id ) );
+		// Only the new list stops short.
+		$this->assertSame( $dates[1], $through( $dates, null, $first, $rules, $post_id ) );
+		// Neither does: the new schedule has nothing past its list, or no dates at all.
+		$this->assertNull( $through( $dates, null, $dates, $finite, $post_id ) );
+		$this->assertNull( $through( $dates, null, array(), $rules, $post_id ) );
+	}
+
+	/**
 	 * A change of day carries each date, in order, to the new day.
 	 *
 	 * @since TBD

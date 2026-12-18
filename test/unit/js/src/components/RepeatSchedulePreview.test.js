@@ -15,7 +15,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import Preview, { PREVIEW_DELAY, changeSummary, dateWithRsvps } from '@src/components/RepeatSchedule/Preview';
+import Preview, { PREVIEW_DELAY, changeSummary, coverage, dateWithRsvps } from '@src/components/RepeatSchedule/Preview';
 
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
@@ -163,18 +163,139 @@ describe( 'RepeatSchedule Preview', () => {
 		rerender( <Preview value={ { pattern: { frequency: 'WEEKLY', interval: 3 } } } /> );
 		await settle();
 
-		// Asked again, but still showing the last result, with the same warning.
+		// Asked again, but still showing the last result, with the same warning, marked as out of date.
 		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 		expect( screen.getByRole( 'note' ) ).toBe( warning );
 		expect( screen.getByText( 'January 12, 2099 7:00 pm (3 RSVPs)' ) ).toBeInTheDocument();
+		expect( screen.getByText( /^Updating the preview\./ ) ).toBeInTheDocument();
 
 		await act( async () => {
 			resolveNext( { removed: none, moved: none, added: none } );
 		} );
 
+		expect( screen.queryByText( /^Updating the preview\./ ) ).not.toBeInTheDocument();
 		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
 		expect( screen.getByText( 'Saving this change keeps every upcoming date.' ) ).toBeInTheDocument();
 		expect( speak ).toHaveBeenLastCalledWith( 'Saving this change keeps every upcoming date.' );
+	} );
+
+	it( 'marks a refusal as out of date while the next answer is on its way', async () => {
+		let resolveNext;
+
+		apiFetch
+			.mockRejectedValueOnce( { message: 'The end date has passed.' } )
+			.mockImplementationOnce( () => new Promise( ( resolve ) => {
+				resolveNext = resolve;
+			} ) );
+
+		const { rerender } = render( <Preview value={ value } /> );
+
+		await settle();
+		expect( screen.queryByText( /^Updating the preview\./ ) ).not.toBeInTheDocument();
+
+		rerender( <Preview value={ { pattern: null } } /> );
+		expect( screen.getByText( 'The end date has passed.' ) ).toBeInTheDocument();
+		expect( screen.getByText( /^Updating the preview\./ ) ).toBeInTheDocument();
+
+		await settle();
+		await act( async () => {
+			resolveNext( { removed: none, moved: none, added: none } );
+		} );
+
+		expect( screen.queryByText( 'The end date has passed.' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( /^Updating the preview\./ ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'marks an empty refusal as out of date while the next answer is on its way', async () => {
+		apiFetch.mockRejectedValueOnce( undefined ).mockImplementationOnce( () => new Promise( () => {} ) );
+
+		const { container, rerender } = render( <Preview value={ value } /> );
+
+		await settle();
+		expect( container ).toBeEmptyDOMElement();
+
+		rerender( <Preview value={ { pattern: null } } /> );
+		expect( container ).toHaveTextContent( /^Updating the preview\./ );
+	} );
+
+	it( 'asks once for edits made before the delay passes, with the last of them', async () => {
+		const last = { pattern: { frequency: 'WEEKLY', interval: 4 } };
+
+		apiFetch.mockResolvedValue( { removed: none, moved: none, added: none } );
+
+		const { rerender } = render( <Preview value={ value } /> );
+
+		await act( async () => {
+			jest.advanceTimersByTime( PREVIEW_DELAY - 1 );
+		} );
+		rerender( <Preview value={ { pattern: { frequency: 'WEEKLY', interval: 3 } } } /> );
+		await act( async () => {
+			jest.advanceTimersByTime( PREVIEW_DELAY - 1 );
+		} );
+		rerender( <Preview value={ last } /> );
+		await settle();
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( apiFetch.mock.calls[ 0 ][ 0 ].data.gatherpress_repeat ).toBe( last );
+	} );
+
+	it( 'asks nothing once closed before the delay passes', async () => {
+		const { unmount } = render( <Preview value={ value } /> );
+
+		unmount();
+		await settle();
+
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'asks again when the event\'s dates or all-day flag change', async () => {
+		apiFetch.mockResolvedValue( { removed: none, moved: none, added: none } );
+
+		const { rerender } = render( <Preview value={ value } /> );
+
+		await settle();
+
+		mockEditor( { gatherpress_datetime: '{"dateTimeStart":"2099-01-06 19:00:00"}', gatherpress_is_all_day: 1 } );
+		rerender( <Preview value={ value } /> );
+		await settle();
+
+		mockEditor( { gatherpress_datetime: '{"dateTimeStart":"2099-01-06 19:00:00"}', gatherpress_is_all_day: 0 } );
+		rerender( <Preview value={ value } /> );
+		await settle();
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+		expect( apiFetch.mock.calls[ 1 ][ 0 ].data.meta ).toEqual( {
+			gatherpress_datetime: '{"dateTimeStart":"2099-01-06 19:00:00"}',
+			gatherpress_is_all_day: true,
+		} );
+		expect( apiFetch.mock.calls[ 2 ][ 0 ].data.meta.gatherpress_is_all_day ).toBe( false );
+	} );
+
+	it( 'says how far it compared when it couldn\'t compare every date', async () => {
+		const through = 'December 17, 2031 7:00 pm';
+
+		apiFetch
+			.mockResolvedValueOnce( { removed: none, moved: none, added: none, through } )
+			.mockResolvedValueOnce( {
+				removed: { total: 1, dates: [ { id: '20990112T190000', label: 'January 12, 2099 7:00 pm', rsvps: 0 } ] },
+				moved: none,
+				added: none,
+				through,
+			} );
+
+		const { rerender } = render( <Preview value={ value } /> );
+
+		await settle();
+		expect( screen.getByText( `Saving this change keeps every date through ${ through }.` ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenLastCalledWith( `Saving this change keeps every date through ${ through }.` );
+
+		rerender( <Preview value={ { pattern: null } } /> );
+		await settle();
+		expect( screen.getByText( 'Saving this change will:' ) ).toBeInTheDocument();
+		expect( screen.getByText( `This preview covers dates through ${ through }.` ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenLastCalledWith(
+			`Saving this change removes 1 date, moves 0 dates and adds 0 dates. This preview covers dates through ${ through }.`,
+		);
 	} );
 
 	it( 'says when a change keeps every date, without a warning, and clears once the change is gone', async () => {
@@ -276,6 +397,13 @@ describe( 'changeSummary', () => {
 			'Saving this change removes 0 dates, moves 0 dates and adds 3 dates.',
 		);
 		expect( changeSummary( {} ) ).toBe( 'Saving this change keeps every upcoming date.' );
+	} );
+} );
+
+describe( 'coverage', () => {
+	it( 'says how far the preview compared, and nothing when it compared every date', () => {
+		expect( coverage( 'June 1, 2031' ) ).toBe( 'This preview covers dates through June 1, 2031.' );
+		expect( coverage( null ) ).toBe( '' );
 	} );
 } );
 

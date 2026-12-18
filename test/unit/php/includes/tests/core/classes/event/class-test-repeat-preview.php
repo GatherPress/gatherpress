@@ -13,7 +13,9 @@ use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Repeat_Preview;
+use GatherPress\Core\Event\Rule;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
@@ -113,6 +115,30 @@ class Test_Repeat_Preview extends Base {
 	}
 
 	/**
+	 * A value the field's schema refuses, as a save would, isn't previewed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register
+	 *
+	 * @return void
+	 */
+	public function test_value_checked_against_the_schema(): void {
+		$post_id = $this->series();
+
+		foreach ( array( 0, Rule::MAX_INTERVAL + 1 ) as $interval ) {
+			$response = $this->preview(
+				$post_id,
+				array( 'pattern' => array_merge( $this->weekly(), array( 'interval' => $interval ) ) ),
+				$this->meta()
+			);
+
+			$this->assertSame( 400, $response->get_status(), "Interval {$interval}." );
+			$this->assertSame( 'rest_invalid_param', $response->get_data()['code'] );
+		}
+	}
+
+	/**
 	 * Sending the saved schedule back changes no dates.
 	 *
 	 * @since TBD
@@ -130,6 +156,8 @@ class Test_Repeat_Preview extends Base {
 			$this->assertSame( 0, $data[ $group ]['total'] );
 			$this->assertSame( array(), $data[ $group ]['dates'] );
 		}
+
+		$this->assertNull( $data['through'] );
 	}
 
 	/**
@@ -154,6 +182,7 @@ class Test_Repeat_Preview extends Base {
 
 		$this->rsvp( $post_id, '20990112T190000' );
 		$this->rsvp( $post_id, '20990112T190000' );
+		$this->rsvp( $post_id, '20990601T190000' );
 
 		$data  = $this->preview_data(
 			$post_id,
@@ -165,13 +194,128 @@ class Test_Repeat_Preview extends Base {
 		$this->assertSame( 0, $data['removed']['total'] );
 		$this->assertSame( 0, $data['added']['total'] );
 		$this->assertGreaterThan( Repeat_Preview::SHOWN, $moved['total'] );
-		$this->assertCount( Repeat_Preview::SHOWN, $moved['dates'] );
+		// The first few, and every one with RSVPs past them.
+		$this->assertCount( Repeat_Preview::SHOWN + 1, $moved['dates'] );
+		$this->assertSame( '20990601T190000', $moved['dates'][ Repeat_Preview::SHOWN ]['from']['id'] );
+		$this->assertSame( 1, $moved['dates'][ Repeat_Preview::SHOWN ]['from']['rsvps'] );
+		$this->assertSame( '20990601T200000', $moved['dates'][ Repeat_Preview::SHOWN ]['to']['id'] );
 		$this->assertSame( '20990105T190000', $moved['dates'][0]['from']['id'] );
 		$this->assertSame( 0, $moved['dates'][0]['from']['rsvps'], 'Listed among dates with RSVPs, but has none.' );
 		$this->assertSame( '20990105T200000', $moved['dates'][0]['to']['id'] );
 		$this->assertSame( 2, $moved['dates'][1]['from']['rsvps'] );
 		$this->assertSame( '20990112T200000', $moved['dates'][1]['to']['id'] );
 		$this->assertNotSame( '', $moved['dates'][1]['to']['label'] );
+		// The series goes on past the dates compared, so the preview says how far it compared.
+		$this->assertIsString( $data['through'] );
+	}
+
+	/**
+	 * A series whose dates all fit in the comparison is compared in full.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_series_compared_in_full(): void {
+		$post_id = $this->series( array( 'ends_on' => '2099-06-01' ) );
+		$data    = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '2099-06-01' ) ) ),
+			$this->meta( '20:00:00', '21:00:00' )
+		);
+
+		$this->assertNull( $data['through'] );
+		$this->assertSame( 22, $data['moved']['total'], 'Every Monday from January 5 to June 1.' );
+		$this->assertSame( 0, $data['removed']['total'] );
+		$this->assertSame( 0, $data['added']['total'] );
+	}
+
+	/**
+	 * A removed date with RSVPs past the dates compared is still listed, and a kept one isn't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 * @covers ::rsvp_counts
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond_the_dates_compared(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '21050105T190000' );
+		$this->orphan_rsvp( $post_id, '21050106T190000' );
+
+		$ended   = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '2099-01-25' ) ) ),
+			$this->meta()
+		);
+		$removed = array_column( $ended['removed']['dates'], 'rsvps', 'id' );
+
+		$this->assertIsString( $ended['through'] );
+		$this->assertSame( 1, $removed['21050105T190000'] ?? null );
+		$this->assertArrayNotHasKey( '21050106T190000', $removed, 'Not a date of the series.' );
+		$this->assertSame( count( $ended['removed']['dates'] ), Repeat_Preview::SHOWN + 1 );
+
+		$kept = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'MO', 'WE' ) ) ) ),
+			$this->meta()
+		);
+
+		$this->assertSame( 0, $kept['removed']['total'], 'Every Monday stays.' );
+	}
+
+	/**
+	 * The removed dates past those compared, called directly, since xdebug misses it when `changes()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '21050105T190000' );
+		$this->rsvp( $post_id, '21050112T190000' );
+		$this->orphan_rsvp( $post_id, '21050106T190000' );
+
+		$event   = new Event( $post_id );
+		$through = $event->occurrences()->find( '21050105T190000' );
+		$earlier = $event->occurrences()->find( '20990105T190000' );
+		$beyond  = static fn( ?Occurrence $last, callable $gone, array $map = array() ): array => array_keys(
+			Utility::invoke_hidden_method(
+				Repeat_Preview::get_instance(),
+				'removed_beyond',
+				array( $post_id, $last, $gone, $map )
+			)
+		);
+		$all     = static fn(): bool => true;
+
+		$this->assertSame( array(), $beyond( null, $all ), 'Every date was compared.' );
+		$this->assertSame(
+			array( '21050112T190000' ),
+			$beyond( $through, $all ),
+			'Only the dates past the last one compared.'
+		);
+		$this->assertSame(
+			array( '21050105T190000', '21050112T190000' ),
+			$beyond( $earlier, $all ),
+			'Not the orphaned RSVP\'s date, which the series lacks.'
+		);
+		$this->assertSame( array(), $beyond( $earlier, static fn(): bool => false ), 'Kept dates aren\'t removed.' );
+		$this->assertSame(
+			array( '21050105T190000' ),
+			$beyond( $earlier, $all, array( '21050112T190000' => '21050113T190000' ) ),
+			'A moved date isn\'t removed.'
+		);
 	}
 
 	/**
@@ -549,6 +693,28 @@ class Test_Repeat_Preview extends Base {
 		);
 
 		return $post_id;
+	}
+
+	/**
+	 * An RSVP linked to a date the series doesn't have.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $date    The date's recurrence ID.
+	 *
+	 * @return void
+	 */
+	protected function orphan_rsvp( int $post_id, string $date ): void {
+		$comment_id = $this->factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 1,
+			)
+		);
+
+		$this->assertTrue( Occurrence_Link::get_instance()->link( $comment_id, $post_id, $date ) );
 	}
 
 	/**

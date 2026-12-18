@@ -11,8 +11,8 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Validate;
 use WP_Error;
@@ -94,8 +94,9 @@ final class Repeat_Preview {
 	 * Register the route.
 	 *
 	 * It takes what a save sends: the event's ID, the `gatherpress_repeat`
-	 * value, and the event's dates as `meta`, which the saved ones stand in
-	 * for when left out. Only someone who can edit the event may ask.
+	 * value, checked against the field's schema as a save checks it, and
+	 * the event's dates as `meta`, which the saved ones stand in for when
+	 * left out. Only someone who can edit the event may ask.
 	 *
 	 * @since TBD
 	 *
@@ -117,9 +118,12 @@ final class Repeat_Preview {
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
-					Repeat_Field::FIELD => array(
-						'required' => true,
-						'type'     => 'object',
+					Repeat_Field::FIELD => array_merge(
+						Repeat_Field::get_instance()->schema(),
+						array(
+							'required' => true,
+							'type'     => 'object',
+						)
 					),
 					'meta'              => array(
 						'required' => false,
@@ -188,8 +192,9 @@ final class Repeat_Preview {
 	 * @param WP_REST_Request      $request The request, for the event's dates in it.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return array<string, mixed> The `removed`, `moved` and `added` groups, each with its `total` and `dates`.
-	 * @phpstan-return array{removed: PreviewGroup, moved: PreviewGroup, added: PreviewGroup}
+	 * @return array<string, mixed> The `removed`, `moved` and `added` groups, each with its `total` and `dates`,
+	 *                              and `through`, the last date compared in full, or null when every date was.
+	 * @phpstan-return array{removed: PreviewGroup, moved: PreviewGroup, added: PreviewGroup, through: ?string}
 	 */
 	protected function changes( int $post_id, array $plan, array $next, WP_REST_Request $request ): array {
 		$empty = array(
@@ -202,6 +207,7 @@ final class Repeat_Preview {
 				'removed' => $empty,
 				'moved'   => $empty,
 				'added'   => $empty,
+				'through' => null,
 			);
 		}
 
@@ -211,15 +217,19 @@ final class Repeat_Preview {
 		$gone     = $this->gone( $post_id, $next, $request );
 		$compared = Date_Aliases::get_instance()->compare( $post_id, $event->rules()->all(), $next, $from, $gone );
 		$map      = $compared['map'];
+		$through  = $compared['through'];
 		$before   = self::by_id( $compared['before'] );
 		$after    = self::by_id( $compared['after'] );
+		// Past the last date both lists hold, a date missing from one may only be past its end.
+		$within = static fn( Occurrence $date ): bool => ! $through || $date->start <= $through->start;
 
 		// As `Date_Aliases` pairs them: only a date the new schedule doesn't have is removed, and a date the
 		// event already has, such as a one-off event's own date, isn't added.
 		$removed = array_diff_key( array_filter( array_diff_key( $before, $after ), $gone ), $map );
+		$removed = array_filter( $removed, $within ) + $this->removed_beyond( $post_id, $through, $gone, $map );
 		$added   = array_filter(
 			array_diff_key( $after, $before, array_flip( $map ) ),
-			static fn( Occurrence $date ): bool => null === $current->find( $date->recurrence_id )
+			static fn( Occurrence $date ): bool => $within( $date ) && null === $current->find( $date->recurrence_id )
 		);
 		$moved   = array_map(
 			static fn( string $from_id, string $to_id ): array => array( $before[ $from_id ], $after[ $to_id ] ),
@@ -232,7 +242,40 @@ final class Repeat_Preview {
 			'removed' => $this->group( array_values( $removed ), $rsvps ),
 			'moved'   => $this->moved_group( $moved, $rsvps ),
 			'added'   => $this->group( array_values( $added ), array() ),
+			'through' => $through?->label(),
 		);
+	}
+
+	/**
+	 * The dates with RSVPs past the dates compared that a plan would remove.
+	 *
+	 * Each list compared stops at a limit, and a removed date's RSVPs stay
+	 * with a date the series no longer has, so these are found by their
+	 * RSVPs instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                   $post_id The event's post ID.
+	 * @param Occurrence|null       $through The last date compared in full, or null when every date was.
+	 * @param callable              $gone    Whether a date of the current schedule would be gone, given the date.
+	 * @param array<string, string> $map     Each moved date's old ID to its new one.
+	 *
+	 * @return array<string, Occurrence> The dates by ID, in start order.
+	 */
+	protected function removed_beyond( int $post_id, ?Occurrence $through, callable $gone, array $map ): array {
+		$removed = array();
+		$current = $through ? ( new Event( $post_id ) )->occurrences() : null;
+		$ids     = $current ? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id ) : array();
+
+		foreach ( array_diff( $ids, array_keys( $map ) ) as $id ) {
+			$date = $current->find( $id );
+
+			if ( $date && $date->start > $through->start && $gone( $date ) ) {
+				$removed[ $id ] = $date;
+			}
+		}
+
+		return $removed;
 	}
 
 	/**
@@ -283,8 +326,16 @@ final class Repeat_Preview {
 		$dates  = array_intersect( $ids, Occurrence_Link::get_instance()->dates_with_rsvps( $post_id ) );
 
 		foreach ( $dates as $id ) {
-			// The first date has RSVPs without a row, so it can be listed without any.
-			$count = count( ( new Rsvp( $post_id, $id ) )->responses()['all']['records'] );
+			// A count, so a long roster isn't loaded. The first date has RSVPs without a row, so it can be
+			// listed without any.
+			$count = (int) Query::get_instance()->get_rsvps(
+				array(
+					'post_id'                  => $post_id,
+					'status'                   => 'approve',
+					'count'                    => true,
+					Occurrence_Link::QUERY_VAR => $id,
+				)
+			);
 
 			if ( 0 < $count ) {
 				$counts[ $id ] = $count;
