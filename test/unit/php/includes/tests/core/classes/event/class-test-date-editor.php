@@ -1395,6 +1395,54 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A save an earlier filter refused, such as a scheduled one, leaves the date's settings alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Settings::keep_meta_changes
+	 * @covers ::keep_changes
+	 * @covers ::refused_status
+	 *
+	 * @return void
+	 */
+	public function test_refused_save_keeps_the_date_settings(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$link        = 'https://example.com/live';
+		$error       = new WP_Error( 'gatherpress_date_status', 'Refused.' );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+		update_post_meta( $series, 'gatherpress_online_event_link', $link );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', $link );
+		$request->set_param( 'meta', array( 'gatherpress_online_event_link' => $link ) );
+
+		$this->assertSame( $error, Date_Settings::get_instance()->keep_meta_changes( $error, $request ) );
+		$this->assertTrue(
+			metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ),
+			'Nothing is deleted.'
+		);
+
+		$request->set_param( 'status', 'future' );
+		$request->set_param( 'date', '2099-01-01T00:00:00' );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gatherpress_date_status', $response->as_error()->get_error_code() );
+		$this->assertTrue(
+			metadata_exists( 'post', $override_id, 'gatherpress_online_event_link' ),
+			'A scheduled save through REST deletes nothing.'
+		);
+		$this->assertSame(
+			Date_Overrides::STATUS,
+			get_post( $override_id )->post_status,
+			'The date keeps its status.'
+		);
+	}
+
+	/**
 	 * A save that fails before a marked write, or whose delete fails, leaves the date's setting as it was.
 	 *
 	 * @since TBD

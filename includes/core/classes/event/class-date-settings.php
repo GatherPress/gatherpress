@@ -18,6 +18,7 @@ use GatherPress\Core\Rsvp\Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
+use WP_Error;
 use WP_Post;
 use WP_REST_Request;
 
@@ -123,19 +124,20 @@ final class Date_Settings {
 	 * a save that fails leaves the date's settings as they were. A stored value
 	 * already equal to the sent one, which the REST API doesn't write again,
 	 * is deleted here, which leaves the date's settings in effect unchanged.
+	 * A save an earlier filter refused changes nothing.
 	 *
 	 * @since TBD
 	 *
-	 * @param stdClass        $prepared_post The override as the request would save it.
-	 * @param WP_REST_Request $request       The request.
+	 * @param stdClass|WP_Error $prepared_post The override as the request would save it, or an earlier filter's error.
+	 * @param WP_REST_Request   $request       The request.
 	 *
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return stdClass The override to save, unchanged.
+	 * @return stdClass|WP_Error The override to save, or the error, unchanged.
 	 */
-	public function keep_meta_changes( stdClass $prepared_post, WP_REST_Request $request ): stdClass {
-		$post_id = (int) ( $prepared_post->ID ?? 0 );
-		$series  = Date_Editor::series_of( get_post( $post_id ) );
+	public function keep_meta_changes( stdClass|WP_Error $prepared_post, WP_REST_Request $request ): stdClass|WP_Error {
+		$post_id = is_wp_error( $prepared_post ) ? 0 : (int) ( $prepared_post->ID ?? 0 );
+		$series  = $post_id ? Date_Editor::series_of( get_post( $post_id ) ) : null;
 		$meta    = $request['meta'];
 
 		if ( ! $series || ! is_array( $meta ) ) {
