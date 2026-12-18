@@ -36,9 +36,9 @@ jest.mock( '@wordpress/components', () => ( {
 		),
 	ExternalLink: ( { children, href } ) => <a href={ href }>{ children }</a>,
 	Notice: ( { children, status } ) => <div role="note" data-status={ status }>{ children }</div>,
-	__experimentalConfirmDialog: ( { isOpen, onConfirm, onCancel, confirmButtonText, children } ) =>
+	__experimentalConfirmDialog: ( { isOpen, onConfirm, onCancel, contentLabel, confirmButtonText, children } ) =>
 		isOpen ? (
-			<div role="dialog">
+			<div role="dialog" aria-label={ contentLabel }>
 				{ children }
 				<button type="button" onClick={ onConfirm }>
 					{ confirmButtonText }
@@ -172,7 +172,9 @@ describe( 'DateOverridePanel', () => {
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Use the details of the production' } ) );
 
-		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent( 'and it shows those of the production again.' );
+		expect( screen.getByRole( 'dialog', { name: 'Use the details of the production?' } ) ).toHaveTextContent(
+			'and it shows those of the production again.',
+		);
 		expect( panel ).not.toHaveTextContent( /\bevent\b/i );
 	} );
 
@@ -183,6 +185,14 @@ describe( 'DateOverridePanel', () => {
 			'Anything left as the event has it keeps following the event.',
 		);
 		expect( screen.getByRole( 'button', { name: 'Use the details of the event' } ) ).toBeInTheDocument();
+	} );
+
+	it( 'names the reset dialog for screen readers', () => {
+		render( <DateOverridePanel /> );
+
+		fireEvent.click( resetButton() );
+
+		expect( screen.getByRole( 'dialog', { name: 'Use the details of the event?' } ) ).toBeInTheDocument();
 	} );
 
 	it( 'resets nothing when the confirmation is cancelled', () => {
