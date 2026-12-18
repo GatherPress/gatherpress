@@ -156,7 +156,7 @@ describe( 'OpenStreetMap tile error', () => {
 		mockMarker.mockClear();
 	} );
 
-	it( 'shows the tile error with its class names, the old one too until 0.39.0', async () => {
+	it( 'shows the tile error with its class name', async () => {
 		await renderMap(
 			<OpenStreetMap
 				location="1 Main Street"
@@ -173,7 +173,7 @@ describe( 'OpenStreetMap tile error', () => {
 		await act( async () => onError() );
 
 		expect(
-			document.querySelector( '.gatherpress-map__tile-error.gatherpress-venue-map__tile-error' ),
+			document.querySelector( '.gatherpress-map__tile-error' ),
 		).not.toBeNull();
 	} );
 } );

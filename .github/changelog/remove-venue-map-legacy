@@ -1,0 +1,4 @@
+Significance: minor
+Type: removed
+
+Remove the old `gatherpress/venue-map` block name, the `gatherpress-venue-map*` CSS class names, and the `--gatherpress--venue-map--*` custom properties, kept since 0.38.0 when the block became the Map block (`gatherpress/map`). Also remove the former names of the map classes that moved from `GatherPress\Core\Venue\Map` to `GatherPress\Core\Map` in 0.38.0 (`Carto`, `Dimensions`, `Manager`, and `Provider\Base`, `Provider\Google` and `Provider\OSM`), deprecated since then. Also stop reading map settings saved under their names from before 0.38.0 (`venue_map_zoom` and the other `venue_map_*` block defaults, now `map_*`), in saved settings, multisite network inheritance and imported exports. Run the GatherPress Alpha 0.38.0 migration, which renames saved settings, update theme templates and CSS to the new names, and update code that uses the former class names.
