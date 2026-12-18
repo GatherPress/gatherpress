@@ -1,0 +1,1469 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Date_Overrides.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Status;
+use GatherPress\Core\Rsvp\Lock;
+use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use ReflectionProperty;
+use WP_Block;
+use WP_Error;
+use WP_Post;
+use WP_Query;
+
+/**
+ * Class Test_Date_Overrides.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Date_Overrides
+ */
+class Test_Date_Overrides extends Base {
+
+	/**
+	 * The series' first date.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const FIRST = '20990105T190000';
+
+	/**
+	 * The series' second date.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const SECOND = '20990112T190000';
+
+	/**
+	 * The series' third date.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const THIRD = '20990119T190000';
+
+	/**
+	 * Start each test without a date shown.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * Leave no date shown for later tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * A published event titled "Weekly Huddle", repeating every Monday at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series(): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_status'  => 'draft',
+				'post_title'   => 'Weekly Huddle',
+				'post_content' => 'Series content.',
+				'post_excerpt' => 'Series excerpt.',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Show one of a series' dates for the rest of the test.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return void
+	 */
+	protected function show( int $post_id, string $recurrence_id ): void {
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		$this->assertNotNull( $occurrence, 'The series has the date.' );
+		Current_Occurrence::get_instance()->set( $post_id, Current_Occurrence::from_occurrence( $occurrence ) );
+	}
+
+	/**
+	 * A date's override, with the given post fields.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id       The event post ID.
+	 * @param string               $recurrence_id The date's recurrence ID.
+	 * @param array<string, mixed> $fields        Post fields to set.
+	 *
+	 * @return int The override's post ID.
+	 */
+	protected function override( int $post_id, string $recurrence_id, array $fields = array() ): int {
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $recurrence_id );
+
+		$this->assertIsInt( $override_id );
+
+		if ( $fields ) {
+			wp_update_post( array_merge( array( 'ID' => $override_id ), $fields ) );
+		}
+
+		return $override_id;
+	}
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Date_Overrides::get_instance();
+		$hooks    = array(
+			array( 'action', 'init', 10, 'register_post_type' ),
+			array( 'action', 'init', 12, 'register_taxonomies' ),
+			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
+			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
+			array( 'action', 'clean_post_cache', 10, 'flush' ),
+			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
+			array( 'filter', 'gatherpress_event_dates_carried', 10, 'carry' ),
+			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
+			array( 'filter', 'single_post_title', 9, 'single_title' ),
+			array( 'filter', 'content_pagination', 10, 'content' ),
+			array( 'filter', 'pre_handle_404', 10, 'check_page' ),
+			array( 'filter', 'render_block_core/post-content', 10, 'page_links' ),
+			array( 'filter', 'get_the_excerpt', 9, 'excerpt' ),
+			array( 'filter', 'get_the_terms', 10, 'terms' ),
+			array( 'filter', 'get_post_metadata', 10, 'meta' ),
+		);
+
+		$this->assert_hooks(
+			array_map(
+				static fn( array $hook ): array => array(
+					'type'     => $hook[0],
+					'name'     => $hook[1],
+					'priority' => $hook[2],
+					'callback' => array( $instance, $hook[3] ),
+				),
+				$hooks
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * The post type is hidden, hierarchical, and has the event post types' taxonomies.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_post_type
+	 * @covers ::register_taxonomies
+	 *
+	 * @return void
+	 */
+	public function test_post_type(): void {
+		// Registered on init before any test runs, so register it again here.
+		unregister_post_type( Date_Overrides::POST_TYPE );
+		Date_Overrides::get_instance()->register_post_type();
+
+		$post_type = get_post_type_object( Date_Overrides::POST_TYPE );
+
+		$this->assertNotNull( $post_type );
+		$this->assertFalse( $post_type->public );
+		$this->assertTrue( $post_type->hierarchical );
+		$this->assertTrue( $post_type->can_export );
+		$this->assertFalse(
+			post_type_supports( Date_Overrides::POST_TYPE, Event::SUPPORT ),
+			'An override never gets dates of its own.'
+		);
+
+		Date_Overrides::get_instance()->register_taxonomies();
+
+		$taxonomies = get_object_taxonomies( Date_Overrides::POST_TYPE );
+
+		$this->assertContains( Venue::TAXONOMY, $taxonomies );
+		$this->assertContains( Topic::TAXONOMY, $taxonomies );
+		$this->assertNotContains( Event::TAXONOMY_STATUS, $taxonomies, "A date's status is its series'." );
+	}
+
+	/**
+	 * A date of a canceled series stays canceled, though an administrator created its override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_taxonomies
+	 *
+	 * @return void
+	 */
+	public function test_a_dates_status_is_its_series(): void {
+		$default = term_exists( Status::default_slug(), Event::TAXONOMY_STATUS )
+			?? wp_insert_term( 'Scheduled', Event::TAXONOMY_STATUS, array( 'slug' => Status::default_slug() ) );
+
+		// The status taxonomy's default term, as registering it saves on a site.
+		update_option( 'default_term_' . Event::TAXONOMY_STATUS, (int) $default['term_id'] );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Overrides::get_instance()->register_taxonomies();
+
+		$series = $this->series();
+
+		$this->assertTrue( ( new Status( $series ) )->set( 'canceled' ) );
+
+		$this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		$this->show( $series, self::SECOND );
+
+		$this->assertSame(
+			array( 'canceled' ),
+			( new Status( $series ) )->get_all(),
+			'Failed to assert the date canceled with its series.'
+		);
+	}
+
+	/**
+	 * A date's override is created once, found by its date, and removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::find
+	 * @covers ::lookup
+	 * @covers ::delete
+	 * @covers ::flush
+	 *
+	 * @return void
+	 */
+	public function test_save_find_and_delete(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+
+		$this->assertNull( $instance->find( $series, self::FIRST ) );
+
+		$override_id = $instance->save( $series, self::FIRST );
+		$override    = get_post( $override_id );
+
+		$this->assertSame( Date_Overrides::POST_TYPE, $override->post_type );
+		$this->assertSame( Date_Overrides::STATUS, $override->post_status );
+		$this->assertSame( $series, $override->post_parent );
+		$this->assertSame( strtolower( self::FIRST ), $override->post_name );
+		$this->assertSame( (int) get_post_field( 'post_author', $series ), (int) $override->post_author );
+
+		$this->assertSame( $override_id, $instance->find( $series, self::FIRST )->ID, 'Found once created.' );
+		$this->assertSame( $override_id, $instance->save( $series, self::FIRST ), 'Saved again, it is the same post.' );
+		$this->assertNull( $instance->find( $series, self::SECOND ), 'Another date has none.' );
+
+		$other = $this->series();
+		$this->assertNotSame(
+			$override_id,
+			$instance->save( $other, self::FIRST ),
+			'Another series has its own for the same date.'
+		);
+
+		$this->assertTrue( $instance->delete( $series, self::FIRST ) );
+		$this->assertNull( $instance->find( $series, self::FIRST ), 'Gone once deleted.' );
+		$this->assertFalse( $instance->delete( $series, self::FIRST ), 'Nothing left to delete.' );
+	}
+
+	/**
+	 * Only a date the event has, of an event, gets an override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_save_refuses_a_date_the_event_lacks(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$page     = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$missing  = $instance->save( $series, '20990106T190000' );
+
+		$this->assertInstanceOf( WP_Error::class, $missing );
+		$this->assertSame( 'gatherpress_date_not_found', $missing->get_error_code() );
+		$this->assertSame( 'The event has no such date.', $missing->get_error_message() );
+
+		$not_an_event = $instance->save( $page, self::FIRST );
+
+		$this->assertInstanceOf( WP_Error::class, $not_an_event, 'Not an event.' );
+		$this->assertSame(
+			'The page has no such date.',
+			$not_an_event->get_error_message(),
+			'Failed to assert the message names the post\'s own type.'
+		);
+		$this->assertSame(
+			'The event has no such date.',
+			$instance->save( PHP_INT_MAX, self::FIRST )->get_error_message(),
+			'Failed to assert a missing post falls back to "event".'
+		);
+
+		// A date a schedule change removed keeps its override, but it isn't opened again.
+		$kept = $this->raw_override( $series, '20990106t190000' );
+
+		$this->assertInstanceOf(
+			WP_Error::class,
+			$instance->save( $series, '20990106T190000' ),
+			'Failed to assert a removed date is refused, though its override is kept.'
+		);
+		$this->assertSame( $kept, $instance->find( $series, '20990106T190000' )->ID, 'Still kept.' );
+	}
+
+	/**
+	 * Empty overrides can be saved, and only overrides.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::allow_empty
+	 *
+	 * @return void
+	 */
+	public function test_allow_empty(): void {
+		$instance = Date_Overrides::get_instance();
+
+		$this->assertFalse( $instance->allow_empty( true, array( 'post_type' => Date_Overrides::POST_TYPE ) ) );
+		$this->assertTrue( $instance->allow_empty( true, array( 'post_type' => 'post' ) ) );
+		$this->assertTrue( $instance->allow_empty( true, array() ) );
+		$this->assertFalse( $instance->allow_empty( false, array( 'post_type' => 'post' ) ) );
+	}
+
+	/**
+	 * An override keeps its date as its slug, even an all-digit all-day one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_slug
+	 *
+	 * @return void
+	 */
+	public function test_keep_slug(): void {
+		$instance = Date_Overrides::get_instance();
+
+		$this->assertSame(
+			'20990105',
+			$instance->keep_slug( '20990105-2', 1, Date_Overrides::STATUS, Date_Overrides::POST_TYPE, 2, '20990105' )
+		);
+		$this->assertSame( 'hello-2', $instance->keep_slug( 'hello-2', 1, 'publish', 'post', 0, 'hello' ) );
+	}
+
+	/**
+	 * A post carrying a date, as a list row does, reads that date's override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::current
+	 *
+	 * @return void
+	 */
+	public function test_current(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$row         = get_post( $series );
+		$occurrence  = ( new Event( $series ) )->occurrences()->find( self::SECOND );
+
+		$this->assertNull( $instance->current( $series ), 'No date shown.' );
+		$this->assertNull( $instance->current( $override_id ), 'An override is not an event.' );
+
+		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		$this->assertSame( $override_id, $instance->current( $row )->ID );
+
+		$this->show( $series, self::FIRST );
+		$this->assertNull( $instance->current( $series ), 'The first date has none.' );
+		$this->assertSame( $override_id, $instance->current( $row )->ID, "The row's own date wins." );
+	}
+
+	/**
+	 * A date with its own title shows it, and one without shows the series'.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::title
+	 * @covers ::single_title
+	 *
+	 * @return void
+	 */
+	public function test_title(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		$this->override( $series, self::THIRD );
+
+		$this->assertSame( 'Weekly Huddle', get_the_title( $series ), 'No date shown.' );
+
+		$this->show( $series, self::SECOND );
+		$this->assertSame( 'Huddle with Nilo', get_the_title( $series ) );
+		$this->assertSame( 'Huddle with Nilo', $instance->single_title( 'Weekly Huddle', get_post( $series ) ) );
+		$this->assertSame( 'Weekly Huddle', $instance->title( 'Weekly Huddle' ), 'No post ID.' );
+		$this->assertSame( 'Weekly Huddle', $instance->title( 'Weekly Huddle', null ), 'A null post ID.' );
+
+		$this->show( $series, self::THIRD );
+		$this->assertSame( 'Weekly Huddle', get_the_title( $series ), 'An override without a title.' );
+		$this->assertSame( 'Weekly Huddle', $instance->single_title( 'Weekly Huddle', get_post( $series ) ) );
+
+		$this->show( $series, self::FIRST );
+		$this->assertSame( 'Weekly Huddle', get_the_title( $series ), 'A date without an override.' );
+	}
+
+	/**
+	 * A date's own title gets the event's Protected or Private label and the title formatting.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::title
+	 * @covers ::single_title
+	 *
+	 * @return void
+	 */
+	public function test_title_is_labeled_and_formatted(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_title' => "Nilo's <b>night</b>" ) );
+		$this->show( $series, self::SECOND );
+
+		$this->assertSame( 'Nilo&#8217;s <b>night</b>', get_the_title( $series ), 'Formatted as a title.' );
+		$this->assertSame(
+			'Nilo&#8217;s night',
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's filter.
+			apply_filters( 'single_post_title', 'Weekly Huddle', get_post( $series ) ),
+			'Formatted, without tags, as a page title.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertSame( 'Protected: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => '',
+				'post_status'   => 'private',
+			)
+		);
+		$this->assertSame( 'Private: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+	}
+
+	/**
+	 * A date with its own content renders it, split at its own page breaks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::content
+	 * @covers ::paginate
+	 *
+	 * @return void
+	 */
+	public function test_content(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$post     = get_post( $series );
+
+		$this->override( $series, self::SECOND, array( 'post_content' => 'Date content.' ) );
+		$this->override( $series, self::THIRD, array( 'post_title' => 'Title only' ) );
+
+		$this->show( $series, self::SECOND );
+		$this->assertSame( 'Date content.', get_the_content( null, false, $post ) );
+
+		$this->show( $series, self::THIRD );
+		$this->assertSame( 'Series content.', get_the_content( null, false, $post ), 'An override without content.' );
+
+		$this->assertSame(
+			array( "One\n", "\nTwo" ),
+			Utility::invoke_hidden_method(
+				$instance,
+				'paginate',
+				array( "<!--nextpage-->\nOne\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\nTwo" )
+			),
+			'Split at each break as core splits a page break block, ignoring one at the start.'
+		);
+		$this->assertSame( array( 'Whole' ), Utility::invoke_hidden_method( $instance, 'paginate', array( 'Whole' ) ) );
+		$this->assertSame(
+			array( 'One', 'Two' ),
+			Utility::invoke_hidden_method( $instance, 'paginate', array( 'One<!--nextpage-->Two' ) ),
+			'A break after text.'
+		);
+	}
+
+	/**
+	 * The Post Content block links a date's own pages when only the date's content has page breaks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::page_links
+	 *
+	 * @return void
+	 */
+	public function test_page_links(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$paged    = '<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->'
+			. "\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n"
+			. '<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->';
+		$render   = static function ( string $tag ) use ( $series ): string {
+			$parsed = parse_blocks( sprintf( '<!-- wp:post-content {"tagName":"%s"} /-->', $tag ) )[0];
+
+			return ( new WP_Block( $parsed, array( 'postId' => $series ) ) )->render();
+		};
+		$wrapped  = static fn( mixed $tag ): string => $instance->page_links(
+			'<div class="wrapped"><p>One</p></div>',
+			array( 'attrs' => array( 'tagName' => $tag ) ),
+			new WP_Block( array( 'blockName' => 'core/post-content' ), array( 'postId' => $series ) )
+		);
+		$show     = function ( string $recurrence_id ) use ( $series ): void {
+			$this->show( $series, $recurrence_id );
+			setup_postdata( get_post( $series ) );
+		};
+
+		$this->override( $series, self::SECOND, array( 'post_content' => $paged ) );
+		$this->override( $series, self::THIRD, array( 'post_content' => 'One page.' ) );
+
+		$this->go_to( get_permalink( $series ) );
+		the_post();
+
+		$show( self::SECOND );
+		$in_div   = $render( 'div' );
+		$in_main  = $render( 'main' );
+		$fallback = array( $wrapped( '' ), $wrapped( 5 ), $wrapped( 'main><script' ) );
+
+		$show( self::THIRD );
+		$one_page = $render( 'div' );
+
+		wp_update_post(
+			array(
+				'ID'           => $series,
+				'post_content' => $paged,
+			)
+		);
+		$this->go_to( get_permalink( $series ) );
+		the_post();
+		$show( self::SECOND );
+		$both = $render( 'div' );
+
+		wp_reset_postdata();
+
+		$this->assertMatchesRegularExpression( '#>One</p>.*post-page-numbers.*</p></div>$#s', $in_div );
+		$this->assertMatchesRegularExpression(
+			'#^<main .*post-page-numbers.*</p></main>$#s',
+			$in_main,
+			"Inside the block's own wrapper, whatever its tag."
+		);
+
+		foreach ( $fallback as $content ) {
+			$this->assertMatchesRegularExpression(
+				'#<p>One</p>.*post-page-numbers.*</p></div>$#s',
+				$content,
+				'An empty, non-string or unsafe tag is a div, as the block makes it.'
+			);
+		}
+
+		$this->assertStringNotContainsString( 'post-page-numbers', $one_page, 'A date without page breaks.' );
+		$this->assertSame(
+			1,
+			substr_count( $both, 'post-nav-links' ),
+			'Failed to assert one set of links when the series has page breaks too.'
+		);
+		$this->assertSame(
+			'No wrapper',
+			$instance->page_links( 'No wrapper', array(), new WP_Block( array( 'blockName' => 'core/post-content' ) ) )
+		);
+	}
+
+	/**
+	 * A save checks the date once it holds the schedule's lock, so a date removed meanwhile gets no override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::has_date
+	 * @covers ::no_such_date
+	 *
+	 * @return void
+	 */
+	public function test_save_checks_the_date_under_the_schedule_lock(): void {
+		$series  = $this->series();
+		$changed = false;
+
+		// The schedule moves to Tuesdays just as the save asks for the lock.
+		$change = static function ( string $query ) use ( $series, &$changed ): string {
+			if ( ! $changed && str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				$changed = true;
+
+				( new Event( $series ) )->rules()->replace(
+					array(
+						array(
+							'starts_on' => '2099-01-06',
+							'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+							'times'     => array( '19:00' ),
+							'timezone'  => 'UTC',
+							'duration'  => 60,
+						),
+					)
+				);
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $change );
+		$result = Date_Overrides::get_instance()->save( $series, self::SECOND );
+		remove_filter( 'query', $change );
+
+		$this->assertTrue( $changed );
+		$this->assertWPError( $result, 'Failed to assert the removed date is refused.' );
+		$this->assertSame( 'gatherpress_date_not_found', $result->get_error_code() );
+		$this->assertSame(
+			array(),
+			get_posts(
+				array(
+					'post_type'   => Date_Overrides::POST_TYPE,
+					'post_status' => 'any',
+					'post_parent' => $series,
+					'fields'      => 'ids',
+				)
+			)
+		);
+	}
+
+	/**
+	 * A delete finds and removes the override while holding the schedule's lock, and removes nothing without it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete
+	 *
+	 * @return void
+	 */
+	public function test_delete_holds_the_schedule_lock(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$held        = new ReflectionProperty( Lock::class, 'held' );
+		$lock        = ( new Lock( $series, 'rules' ) )->name;
+		$busy        = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		add_filter( 'query', $busy );
+		$refused = Date_Overrides::get_instance()->delete( $series, self::SECOND );
+		remove_filter( 'query', $busy );
+
+		$this->assertFalse( $refused, 'Failed to assert a busy lock removes nothing.' );
+		$this->assertInstanceOf( WP_Post::class, get_post( $override_id ) );
+
+		$locked = array();
+		$record = static function ( string $query ) use ( $held, $lock, &$locked ): string {
+			if ( preg_match( '/^DELETE FROM `?\w*posts`? /', $query ) ) {
+				$locked[] = isset( $held->getValue()[ $lock ] );
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $record );
+		$deleted = Date_Overrides::get_instance()->delete( $series, self::SECOND );
+		remove_filter( 'query', $record );
+
+		$this->assertTrue( $deleted );
+		$this->assertSame( array( true ), $locked, 'Failed to assert the delete holds the schedule lock.' );
+	}
+
+	/**
+	 * The second page of a date keeps its date through core's canonical redirect.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Pages::setup_hooks
+	 * @covers \GatherPress\Core\Event\Date_Pages::resolve
+	 *
+	 * @return void
+	 */
+	public function test_date_page_two_keeps_its_date(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_content' => self::two_pages() ) );
+
+		$this->with_pretty_permalinks(
+			function () use ( $series ): void {
+				$url        = Date_Pages::url( get_permalink( $series ), self::SECOND ) . '2/';
+				$redirected = array();
+				$capture    = static function ( $to ) use ( &$redirected ) {
+					$redirected[] = $to;
+
+					return false;
+				};
+
+				$this->go_to( $url );
+				add_filter( 'redirect_canonical', $capture );
+				// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+				do_action( 'template_redirect' );
+				remove_filter( 'redirect_canonical', $capture );
+
+				$this->assertSame( array(), array_diff( $redirected, array( $url ) ), 'Failed to assert it stays.' );
+				$this->assertFalse( is_404() );
+			}
+		);
+	}
+
+	/**
+	 * A repeating event's plain URL counts the pages of the date it shows, and its page links lead to them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_page
+	 *
+	 * @return void
+	 */
+	public function test_check_page_on_the_plain_url(): void {
+		$series = $this->series();
+
+		// The next date, which the plain URL shows.
+		$this->override( $series, self::FIRST, array( 'post_content' => self::two_pages() ) );
+
+		$this->with_pretty_permalinks(
+			function () use ( $series ): void {
+				$this->go_to( get_permalink( $series ) );
+				Date_Pages::get_instance()->resolve();
+				$GLOBALS['post'] = get_queried_object(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+				$this->assertMatchesRegularExpression( '#href="([^"]+)"#', _wp_link_page( 2 ) );
+				preg_match( '#href="([^"]+)"#', _wp_link_page( 2 ), $link );
+
+				$this->go_to( $link[1] );
+				$this->assertFalse( is_404(), "Failed to assert the plain URL's second page is found." );
+				$this->assertSame( 2, (int) get_query_var( 'page' ) );
+
+				$this->go_to( get_permalink( $series ) . '3/' );
+				$this->assertTrue( is_404(), 'A page the date does not have.' );
+			}
+		);
+	}
+
+	/**
+	 * An event behind its password has its pages counted by core, so its dates' page counts aren't revealed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_page
+	 *
+	 * @return void
+	 */
+	public function test_check_page_behind_a_password(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_content' => self::two_pages() ) );
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->with_pretty_permalinks(
+			function () use ( $series ): void {
+				$this->go_to( Date_Pages::url( get_permalink( $series ), self::SECOND ) . '2/' );
+
+				$this->assertTrue( is_404(), "Failed to assert the event's own page count answers." );
+			}
+		);
+	}
+
+	/**
+	 * A date can set its own value for an ordinary key, not for one always read from its series.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::overridable
+	 *
+	 * @return void
+	 */
+	public function test_overridable(): void {
+		$overridable = static fn( string $key ): bool => Utility::invoke_hidden_method(
+			Date_Overrides::get_instance(),
+			'overridable',
+			array( $key )
+		);
+
+		$this->assertTrue( $overridable( 'gatherpress_capacity' ), 'An ordinary key.' );
+		$this->assertFalse( $overridable( 'gatherpress_timezone' ), 'A series-only key.' );
+		$this->assertFalse( $overridable( '_edit_lock' ), 'An editing key.' );
+		$this->assertFalse( $overridable( '_wp_old_slug' ), "A key of WordPress's own." );
+	}
+
+	/**
+	 * A date's page is found by its own page count, with pretty and plain permalinks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_page
+	 * @covers \GatherPress\Core\Event\Date_Pages::add_rewrite_rules
+	 *
+	 * @return void
+	 */
+	public function test_check_page(): void {
+		global $wp_rewrite;
+
+		$series = $this->series();
+		$paged  = '<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->'
+			. "\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n"
+			. '<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->';
+
+		$this->override( $series, self::SECOND, array( 'post_content' => $paged ) );
+		$this->override( $series, self::THIRD, array( 'post_title' => 'Title only' ) );
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			// Registered while permalinks were plain, so the event type gets its pretty link now.
+			get_post_type_object( Event::POST_TYPE )->add_rewrite_rules();
+			Date_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
+
+			$date = Date_Pages::url( get_permalink( $series ), self::SECOND );
+
+			$this->go_to( $date . '2/' );
+			$this->assertFalse( is_404(), "Failed to assert the date's second page is found." );
+			$this->assertSame( 2, (int) get_query_var( 'page' ) );
+
+			$this->go_to( $date . '3/' );
+			$this->assertTrue( is_404(), 'A page the date does not have.' );
+
+			$this->go_to( Date_Pages::url( get_permalink( $series ), self::THIRD ) . '2/' );
+			$this->assertTrue( is_404(), "A date without content of its own has the series' pages." );
+		} finally {
+			$wp_rewrite->remove_permastruct( Event::POST_TYPE );
+			$this->set_permalink_structure( '' );
+		}
+
+		$this->go_to( add_query_arg( 'page', 2, Date_Pages::url( get_permalink( $series ), self::SECOND ) ) );
+		$this->assertFalse( is_404(), 'And with plain permalinks.' );
+
+		$instance = Date_Overrides::get_instance();
+		$query    = new WP_Query( array( 'p' => $this->factory()->post->create() ) );
+
+		$query->set( 'page', 2 );
+		$query->set( Date_Pages::QUERY_VAR, self::SECOND );
+
+		$this->assertTrue( $instance->check_page( true, $query ), 'Handled already.' );
+		$this->assertFalse( $instance->check_page( false, $query ), 'A post that is not an event.' );
+
+		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$query   = new WP_Query(
+			array(
+				'p'         => $one_off,
+				'post_type' => Event::POST_TYPE,
+			)
+		);
+
+		$query->set( 'page', 2 );
+		$this->assertFalse( $instance->check_page( false, $query ), 'An event without repeat rules.' );
+
+		$query = new WP_Query(
+			array(
+				'p'         => $series,
+				'post_type' => Event::POST_TYPE,
+			)
+		);
+
+		$query->set( 'page', 2 );
+		$query->set( Date_Pages::QUERY_VAR, '20990101T000000' );
+		$this->assertFalse( $instance->check_page( false, $query ), 'A date not on the schedule.' );
+	}
+
+	/**
+	 * A date with its own excerpt shows it, and one without shows the series'.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::excerpt
+	 *
+	 * @return void
+	 */
+	public function test_excerpt(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_excerpt' => 'Date excerpt.' ) );
+		$this->override( $series, self::THIRD, array( 'post_title' => 'Title only' ) );
+
+		$this->show( $series, self::SECOND );
+		$this->assertSame( 'Date excerpt.', get_the_excerpt( $series ) );
+
+		$this->show( $series, self::THIRD );
+		$this->assertSame( 'Series excerpt.', get_the_excerpt( $series ), 'An override without an excerpt.' );
+	}
+
+	/**
+	 * The excerpt filter takes what older callers pass: no post, a post ID or a missing excerpt.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::excerpt
+	 *
+	 * @return void
+	 */
+	public function test_excerpt_from_older_callers(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_excerpt' => 'Date excerpt.' ) );
+		$this->show( $series, self::SECOND );
+
+		// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook.
+		$this->assertSame( 'Theme text.', apply_filters( 'get_the_excerpt', 'Theme text.' ), 'No post.' );
+		$this->assertSame( 'Date excerpt.', apply_filters( 'get_the_excerpt', 'Theme text.', $series ), 'A post ID.' );
+		$this->assertSame( 'Date excerpt.', apply_filters( 'get_the_excerpt', null, (string) $series ), 'No excerpt.' );
+		$this->assertSame(
+			'Theme text.',
+			apply_filters( 'get_the_excerpt', 'Theme text.', array( $series ) ),
+			'Not a post.'
+		);
+		// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+	}
+
+	/**
+	 * A date with its own venue shows it, and one without shows the series'.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::terms
+	 *
+	 * @return void
+	 */
+	public function test_terms(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+		$park        = wp_insert_term( 'Park', Venue::TAXONOMY, array( 'slug' => '_park' ) );
+		$names       = static fn( int $post_id ): array => wp_list_pluck(
+			(array) get_the_terms( $post_id, Venue::TAXONOMY ),
+			'name'
+		);
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_object_terms( $series, array( $hall['term_id'] ), Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $park['term_id'] ), Venue::TAXONOMY );
+
+		$this->assertSame( array( 'Hall' ), $names( $series ), 'No date shown.' );
+
+		$this->show( $series, self::SECOND );
+		$this->assertSame( array( 'Park' ), $names( $series ) );
+		$this->assertFalse( get_the_terms( $series, Topic::TAXONOMY ), 'No topics on either.' );
+
+		$this->show( $series, self::FIRST );
+		$this->assertSame( array( 'Hall' ), $names( $series ), 'A date without an override.' );
+	}
+
+	/**
+	 * Whether a date is online follows its own venue terms.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Event::is_online
+	 * @covers ::terms
+	 *
+	 * @return void
+	 */
+	public function test_is_online_reads_a_dates_terms(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$slug        = Venue_Setup::ONLINE_EVENT_TERM_SLUG;
+		$online      = term_exists( $slug, Venue::TAXONOMY )
+			?? wp_insert_term( 'Online', Venue::TAXONOMY, array( 'slug' => $slug ) );
+		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_object_terms( $series, array( (int) $hall['term_id'] ), Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( (int) $online['term_id'] ), Venue::TAXONOMY );
+
+		$this->assertFalse( ( new Event( $series ) )->is_online(), 'The series is in person.' );
+
+		$this->show( $series, self::SECOND );
+		$this->assertTrue( ( new Event( $series ) )->is_online(), 'Failed to assert the date online on its own.' );
+
+		$this->show( $series, self::FIRST );
+		$this->assertFalse( ( new Event( $series ) )->is_online(), 'A date without an override follows the series.' );
+	}
+
+	/**
+	 * A date's own meta is read for keys it has, except the series' dates, and the series' for the rest.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::meta
+	 * @covers ::overridable
+	 * @covers ::raw_meta
+	 *
+	 * @return void
+	 */
+	public function test_meta(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$timezone    = get_post_meta( $series, 'gatherpress_timezone', true );
+
+		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.com/series' );
+		update_post_meta( $series, 'gatherpress_guest_limit', 2 );
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/date' );
+		update_post_meta( $override_id, 'gatherpress_timezone', 'Europe/Paris' );
+		update_post_meta( $override_id, '_edit_lock', '1:1' );
+		update_post_meta( $series, '_wp_page_template', 'series-template' );
+		update_post_meta( $override_id, '_wp_page_template', 'date-template' );
+		update_post_meta( $override_id, 'gatherpress_test_list', array( 'a', 'b' ) );
+
+		$this->show( $series, self::SECOND );
+		wp_cache_delete( $override_id, 'post_meta' );
+
+		$link = 'gatherpress_online_event_link';
+
+		$this->assertSame( 'https://example.com/date', get_post_meta( $series, $link, true ) );
+		$this->assertSame( array( 'https://example.com/date' ), get_post_meta( $series, $link, false ) );
+		$this->assertSame( array( 'a', 'b' ), get_post_meta( $series, 'gatherpress_test_list', true ), 'Unserialized' );
+		$this->assertSame(
+			'2',
+			get_post_meta( $series, 'gatherpress_guest_limit', true ),
+			"A key the date doesn't set."
+		);
+		$this->assertSame(
+			$timezone,
+			get_post_meta( $series, 'gatherpress_timezone', true ),
+			"The series' dates stay."
+		);
+		$this->assertFalse( metadata_exists( 'post', $series, '_edit_lock' ), "WordPress's bookkeeping stays." );
+		$this->assertSame(
+			'series-template',
+			get_post_meta( $series, '_wp_page_template', true ),
+			"WordPress's own _wp_ meta stays the series'."
+		);
+
+		$all = get_post_meta( $series );
+
+		$this->assertSame( array( 'https://example.com/date' ), $all['gatherpress_online_event_link'] );
+		$this->assertSame( array( '2' ), $all['gatherpress_guest_limit'] );
+		$this->assertArrayNotHasKey( '_edit_lock', $all );
+		$this->assertSame(
+			'short',
+			$instance->meta( 'short', $series, 'gatherpress_online_event_link' ),
+			'Something else already answered.'
+		);
+
+		$this->show( $series, self::FIRST );
+		$this->assertSame(
+			'https://example.com/series',
+			get_post_meta( $series, 'gatherpress_online_event_link', true ),
+			'A date without an override.'
+		);
+	}
+
+	/**
+	 * Raw meta loads the meta cache when it is empty, and reads it when it is primed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::raw_meta
+	 *
+	 * @return void
+	 */
+	public function test_raw_meta(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/date' );
+		wp_cache_delete( $override_id, 'post_meta' );
+
+		$loaded = Utility::invoke_hidden_method( Date_Overrides::get_instance(), 'raw_meta', array( $override_id ) );
+
+		$this->assertSame( array( 'https://example.com/date' ), $loaded['gatherpress_online_event_link'] );
+		$this->assertIsArray( wp_cache_get( $override_id, 'post_meta' ), 'Failed to assert the cache was loaded.' );
+
+		$cached = Utility::invoke_hidden_method( Date_Overrides::get_instance(), 'raw_meta', array( $override_id ) );
+
+		$this->assertSame( $loaded, $cached );
+	}
+
+	/**
+	 * Deleting a series deletes its overrides, and deleting anything else leaves them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_for_series
+	 *
+	 * @return void
+	 */
+	public function test_delete_for_series(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$page        = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+
+		wp_delete_post( $page, true );
+		$this->assertInstanceOf( WP_Post::class, get_post( $override_id ) );
+
+		wp_delete_post( $series, true );
+		$this->assertNull( get_post( $override_id ) );
+	}
+
+	/**
+	 * Deleting a series deletes its overrides in batches, and stops when a delete fails.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_for_series
+	 *
+	 * @return void
+	 */
+	public function test_delete_for_series_in_batches(): void {
+		$series = $this->series();
+		$ids    = array();
+
+		for ( $i = 0; $i <= Date_Overrides::DELETE_BATCH; $i++ ) {
+			$ids[] = $this->raw_override( $series, 'date-' . $i );
+		}
+
+		// A delete that fails stops the loop rather than finding the same overrides forever.
+		add_filter( 'pre_delete_post', '__return_false' );
+		Date_Overrides::get_instance()->delete_for_series( $series, get_post( $series ) );
+		remove_filter( 'pre_delete_post', '__return_false' );
+
+		$this->assertInstanceOf( WP_Post::class, get_post( $ids[0] ) );
+
+		Date_Overrides::get_instance()->delete_for_series( $series, get_post( $series ) );
+
+		$this->assertSame( array(), array_filter( array_map( 'get_post', $ids ) ), 'Every batch is deleted.' );
+	}
+
+	/**
+	 * A series' overrides are looked up at once, by slug, the first created winning, and remembered.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find
+	 * @covers ::lookup
+	 *
+	 * @return void
+	 */
+	public function test_lookup(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$key      = strtolower( self::SECOND );
+
+		$this->assertSame( array(), Utility::invoke_hidden_method( $instance, 'lookup', array( $series ) ) );
+
+		$first = $this->raw_override( $series, $key );
+		$this->raw_override( $series, $key );
+		$third = $this->raw_override( $series, strtolower( self::THIRD ) );
+		$this->raw_override( $this->series(), $key );
+
+		$this->assertSame(
+			array(
+				$key                      => $first,
+				strtolower( self::THIRD ) => $third,
+			),
+			Utility::invoke_hidden_method( $instance, 'lookup', array( $series ) ),
+			"The first created wins, and another series' override is left out."
+		);
+
+		wp_cache_delete( $series, Date_Overrides::CACHE_GROUP );
+
+		$this->assertSame( $first, $instance->find( $series, self::SECOND )->ID );
+
+		$queries = get_num_queries();
+
+		$this->assertSame( $third, $instance->find( $series, self::THIRD )->ID );
+		$this->assertNull( $instance->find( $series, '20990202T190000' ) );
+		$this->assertNull( $instance->find( $series, '20990209T190000' ) );
+		$this->assertSame(
+			$queries,
+			get_num_queries(),
+			'Failed to assert one lookup answers for every date of the series.'
+		);
+	}
+
+	/**
+	 * A save looks again once it has the lock, so a date another request just gave an override gets no second.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_save_looks_again_under_the_lock(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$other    = $this->raw_override( $series, strtolower( self::SECOND ) );
+
+		// This request looked before the other request's insert.
+		wp_cache_set( $series, array(), Date_Overrides::CACHE_GROUP );
+
+		$this->assertSame( $other, $instance->save( $series, self::SECOND ), 'Failed to assert the same override.' );
+		$this->assertCount(
+			1,
+			get_posts(
+				array(
+					'post_type'   => Date_Overrides::POST_TYPE,
+					'post_status' => 'any',
+					'post_parent' => $series,
+					'fields'      => 'ids',
+				)
+			)
+		);
+	}
+
+	/**
+	 * A save that can't get the lock creates nothing and says why.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_save_while_another_request_holds_the_lock(): void {
+		$series = $this->series();
+		// Another request holds the lock: GET_LOCK times out.
+		$busy = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+
+		add_filter( 'query', $busy );
+		$result = Date_Overrides::get_instance()->save( $series, self::SECOND );
+		remove_filter( 'query', $busy );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'gatherpress_date_busy', $result->get_error_code() );
+		$this->assertNull( Date_Overrides::get_instance()->find( $series, self::SECOND ) );
+	}
+
+	/**
+	 * Content with two pages.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The content.
+	 */
+	private static function two_pages(): string {
+		return '<!-- wp:paragraph --><p>One</p><!-- /wp:paragraph -->'
+			. "\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n"
+			. '<!-- wp:paragraph --><p>Two</p><!-- /wp:paragraph -->';
+	}
+
+	/**
+	 * Run a test with pretty permalinks, the event type's and its dates' rules registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $test The test.
+	 *
+	 * @return void
+	 */
+	private function with_pretty_permalinks( callable $test ): void {
+		global $wp_rewrite;
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			// Registered while permalinks were plain, so the event type gets its pretty link now.
+			get_post_type_object( Event::POST_TYPE )->add_rewrite_rules();
+			Date_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
+
+			$test();
+		} finally {
+			$wp_rewrite->remove_permastruct( Event::POST_TYPE );
+			$this->set_permalink_structure( '' );
+		}
+	}
+
+	/**
+	 * Insert an override directly, without `save()`'s check that the event has the date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series The series post ID.
+	 * @param string $slug   The override's slug.
+	 *
+	 * @return int The override's post ID.
+	 */
+	private function raw_override( int $series, string $slug ): int {
+		return (int) wp_insert_post(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => Date_Overrides::STATUS,
+				'post_parent' => $series,
+				'post_name'   => $slug,
+			)
+		);
+	}
+
+	/**
+	 * An override carried onto a date that kept one from an earlier schedule shows there, and the other is set aside.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_carry_sets_aside_an_override_at_the_new_date(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$retained = $this->raw_override( $series, strtolower( self::THIRD ) );
+		$carried  = $this->override( $series, self::FIRST );
+
+		$this->assertTrue( $instance->carry( true, $series, array( self::FIRST => self::THIRD ) ) );
+		$this->assertSame(
+			$carried,
+			$instance->find( $series, self::THIRD )->ID,
+			'Failed to assert the carried one shows.'
+		);
+		$this->assertSame(
+			strtolower( self::THIRD ) . '-' . $retained,
+			get_post_field( 'post_name', $retained ),
+			'Set aside, not deleted.'
+		);
+	}
+
+	/**
+	 * A schedule change that fails after renaming an override leaves it at its old date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::flush
+	 *
+	 * @return void
+	 */
+	public function test_an_undone_carry_drops_the_renamed_overrides(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$carried  = $this->override( $series, self::SECOND );
+		$moved    = '20990112T200000';
+		$fail     = static fn(): bool => false;
+
+		// A listener after the overrides' that can't follow, so the write is rolled back.
+		add_filter( 'gatherpress_event_dates_carried', $fail, 20 );
+		$refused = ( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		remove_filter( 'gatherpress_event_dates_carried', $fail, 20 );
+
+		$this->assertInstanceOf( WP_Error::class, $refused );
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+		$this->assertSame(
+			strtolower( self::SECOND ),
+			get_post_field( 'post_name', $carried ),
+			'Failed to assert the override has its old slug.'
+		);
+		$this->assertSame(
+			$carried,
+			$instance->find( $series, self::SECOND )?->ID,
+			'Failed to assert the date has it again.'
+		);
+		$this->assertNull( $instance->find( $series, $moved ), 'Failed to assert the new date has none.' );
+	}
+
+	/**
+	 * Overrides follow the dates a schedule change carries over.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_carry(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$first    = $this->override( $series, self::FIRST );
+		$second   = $this->override( $series, self::SECOND );
+		$error    = new WP_Error( 'earlier' );
+		$refuse   = static fn(): bool => true;
+
+		$this->assertSame( $error, $instance->carry( $error, $series, array() ), 'An earlier failure stands.' );
+		$this->assertFalse( $instance->carry( false, $series, array() ) );
+
+		// Swapped, so neither rename can take the other's date first. A date without an override is skipped.
+		$this->assertTrue(
+			$instance->carry(
+				true,
+				$series,
+				array(
+					self::FIRST  => self::SECOND,
+					self::SECOND => self::FIRST,
+					self::THIRD  => '20990120T190000',
+				)
+			)
+		);
+		$this->assertSame( strtolower( self::SECOND ), get_post_field( 'post_name', $first ) );
+		$this->assertSame( strtolower( self::FIRST ), get_post_field( 'post_name', $second ) );
+
+		// Hooked after allow_empty(), so the rename is refused.
+		add_filter( 'wp_insert_post_empty_content', $refuse, 11 );
+		$this->assertFalse( $instance->carry( true, $series, array( self::FIRST => self::THIRD ) ) );
+		remove_filter( 'wp_insert_post_empty_content', $refuse, 11 );
+	}
+}

@@ -12,6 +12,7 @@ namespace GatherPress\Core\Uninstall;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Occurrence_Index;
 
 /**
@@ -56,11 +57,13 @@ final class Events extends Post_Type {
 	 * Remove the current site's events and drop its event date table.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Also removes the events' per-date overrides.
 	 *
 	 * @return void
 	 */
 	protected function uninstall_site(): void {
 		$this->remove_posts();
+		$this->remove_posts( Date_Overrides::POST_TYPE );
 		$this->drop_table();
 	}
 
