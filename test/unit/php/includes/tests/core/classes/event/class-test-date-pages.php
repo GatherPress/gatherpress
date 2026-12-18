@@ -361,6 +361,36 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
+	 * The date a URL names, read before the page resolves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::requested
+	 *
+	 * @return void
+	 */
+	public function test_requested(): void {
+		$post_id  = $this->series();
+		$instance = Date_Pages::get_instance();
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261218T190000', get_permalink( $post_id ) ) );
+
+		$this->assertSame(
+			'20261218T190000',
+			$instance->requested( $post_id )?->recurrence_id,
+			'A date the series has.'
+		);
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261216T190000', get_permalink( $post_id ) ) );
+
+		$this->assertNull( $instance->requested( $post_id ), 'A date the series does not have.' );
+
+		$this->go_to( get_permalink( $post_id ) );
+
+		$this->assertNull( $instance->requested( $post_id ), 'No date in the URL.' );
+	}
+
+	/**
 	 * A date's URL is a path segment with pretty permalinks, and a query arg without.
 	 *
 	 * @since TBD

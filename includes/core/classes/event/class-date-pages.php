@@ -186,6 +186,25 @@ final class Date_Pages {
 	}
 
 	/**
+	 * The date of an event that the request's URL names.
+	 *
+	 * For code that runs before `resolve()` has set the page's date, such as
+	 * content negotiation. A key the event doesn't have gives null, as does a
+	 * URL without one.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return Occurrence|null The date, or null if the URL names none of the event's.
+	 */
+	public function requested( int $post_id ): ?Occurrence {
+		$key = (string) get_query_var( self::QUERY_VAR );
+
+		return '' === $key ? null : ( new Event( $post_id ) )->occurrences()->find( $key );
+	}
+
+	/**
 	 * Link a repeating event's row, or its date page, to the date it shows.
 	 *
 	 * Hooked to `post_type_link`. Lists and the calendar call
