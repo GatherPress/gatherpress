@@ -90,7 +90,8 @@ final class Occurrence_Lookahead {
 	 */
 	public function prepare_query( WP_Query $query ): void {
 		$window = $query->get( Query::EVENT_DATE_WINDOW_PARAM );
-		$month  = $query->get( Query::EVENT_DATE_QUERY_PARAM );
+		// The month is a public query var, but only the admin event list filters by it.
+		$month  = self::is_admin_event_list( $query ) ? $query->get( Query::EVENT_DATE_QUERY_PARAM ) : '';
 		$bounds = Date_Query::month_bounds( is_scalar( $month ) ? (string) $month : '' );
 		$local  = true;
 		$closes = $bounds[1] ?? '';
@@ -132,15 +133,22 @@ final class Occurrence_Lookahead {
 		// To the second, as the note stores it, so the same view finds itself noted.
 		$until = new DateTimeImmutable( $until->format( Event::DATETIME_FORMAT ), new DateTimeZone( 'UTC' ) );
 		$noted = get_option( self::THROUGH_OPTION );
+		$noted = is_string( $noted ) ? $noted : '';
+		// A claim left by a walk that's still running, or that stopped, notes nothing.
+		$noted = date_create_immutable_from_format( Event::DATETIME_FORMAT, $noted ) ? $noted : '';
 
 		// Within the horizon every date is indexed already, and before the index is ready nothing reads it.
 		if (
 			$until <= $index->horizon()
 			|| ! $index->is_ready()
-			|| ( is_string( $noted ) && $noted >= $until->format( Event::DATETIME_FORMAT ) )
+			|| $noted >= $until->format( Event::DATETIME_FORMAT )
 		) {
 			return;
 		}
+
+		// Anything that drops rows past the horizon deletes the claim, so the note isn't written over dropped rows.
+		$claim = wp_generate_uuid4();
+		update_option( self::THROUGH_OPTION, $claim, false );
 
 		$written = $this->extend_all( $index, $until );
 
@@ -150,12 +158,18 @@ final class Occurrence_Lookahead {
 			return;
 		}
 
-		// Noted only once every event is indexed that far, but events listed before a later batch failed may have new dates.
-		if ( true === $written ) {
+		// Read again past the cache, which another request's delete doesn't reach.
+		wp_cache_delete( self::THROUGH_OPTION, 'options' );
+
+		// Noted only once every event is indexed that far; a walk that stopped leaves no claim behind.
+		if ( get_option( self::THROUGH_OPTION ) === $claim && true === $written ) {
 			update_option( self::THROUGH_OPTION, $until->format( Event::DATETIME_FORMAT ), false );
+		} elseif ( get_option( self::THROUGH_OPTION ) === $claim ) {
+			delete_option( self::THROUGH_OPTION );
 		}
 
-		// New dates change what a cached date-window query finds, and WordPress keys that cache on posts changing.
+		// New dates change what a cached date-window query finds, even after a later batch failed, and WordPress
+		// keys that cache on posts changing.
 		wp_cache_set_posts_last_changed();
 	}
 
@@ -219,8 +233,27 @@ final class Occurrence_Lookahead {
 		 * @return int The number of months.
 		 */
 		$months = (int) apply_filters( 'gatherpress_event_occurrence_index_browse_limit', self::BROWSE_MONTHS );
-		$limit  = new DateTimeImmutable( sprintf( '+%d months', max( 1, $months ) ), new DateTimeZone( 'UTC' ) );
+		// From the start of the day, so it holds all day and a view capped to it finds itself noted.
+		$limit = new DateTimeImmutable( sprintf( 'today +%d months', max( 1, $months ) ), new DateTimeZone( 'UTC' ) );
 
 		return max( Occurrence_Index::get_instance()->horizon(), $limit );
+	}
+
+	/**
+	 * Whether a query is the admin's list of an event post type, the one place that filters by month.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query.
+	 *
+	 * @return bool True on the admin event list.
+	 */
+	private static function is_admin_event_list( WP_Query $query ): bool {
+		$screen = is_admin() && function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+		return $screen
+			&& 'edit' === $screen->base
+			&& post_type_supports( $screen->post_type, Event::SUPPORT )
+			&& $query->get( 'post_type' ) === $screen->post_type;
 	}
 }

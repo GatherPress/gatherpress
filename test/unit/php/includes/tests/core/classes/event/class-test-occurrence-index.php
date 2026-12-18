@@ -1042,11 +1042,11 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * A rebuild, a build and a failed write each drop the note of how far ahead the dates are indexed.
+	 * A repeating event's rebuild, a build and a failed write each drop the note of how far ahead dates are indexed.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rebuild_rows
+	 * @covers ::rebuild
 	 * @covers ::invalidate
 	 * @covers ::maybe_install
 	 *
@@ -1063,6 +1063,15 @@ class Test_Occurrence_Index extends Base {
 		);
 
 		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'A rebuild drops it.' );
+
+		$note();
+		$index->rebuild( $this->event( 'publish' ) );
+
+		$this->assertSame(
+			'2099-01-01 00:00:00',
+			get_option( Occurrence_Lookahead::THROUGH_OPTION ),
+			'An event that doesn\'t repeat has no dates past the horizon, so its rebuild keeps it.'
+		);
 
 		$note();
 		$index->invalidate();

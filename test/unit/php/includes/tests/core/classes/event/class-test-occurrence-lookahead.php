@@ -244,6 +244,8 @@ class Test_Occurrence_Lookahead extends Base {
 	 * @covers ::extend_through
 	 * @covers ::extend_all
 	 * @covers \GatherPress\Core\Event\Occurrence_Index::extend_rows
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::extend
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::repeating
 	 *
 	 * @return void
 	 */
@@ -360,15 +362,15 @@ class Test_Occurrence_Lookahead extends Base {
 	public function test_browse_limit(): void {
 		$index     = Occurrence_Index::get_instance();
 		$lookahead = Occurrence_Lookahead::get_instance();
-		$now       = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		$today     = new DateTimeImmutable( 'today', new DateTimeZone( 'UTC' ) );
 		$day       = static fn( DateTimeImmutable $moment ): string => $moment->format( 'Y-m-d' );
 
-		$this->assertSame( $day( $now->modify( '+60 months' ) ), $day( $lookahead->browse_limit() ) );
+		$this->assertEquals( $today->modify( '+60 months' ), $lookahead->browse_limit(), 'From the start of the day.' );
 
 		$months = static fn(): int => 24;
 
 		add_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
-		$this->assertSame( $day( $now->modify( '+24 months' ) ), $day( $lookahead->browse_limit() ) );
+		$this->assertEquals( $today->modify( '+24 months' ), $lookahead->browse_limit() );
 		remove_filter( 'gatherpress_event_occurrence_index_browse_limit', $months );
 
 		$months = static fn(): int => 0;
@@ -454,6 +456,8 @@ class Test_Occurrence_Lookahead extends Base {
 	 *
 	 * @covers ::extend_through
 	 * @covers ::extend_all
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::extend
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::repeating
 	 *
 	 * @return void
 	 */
@@ -533,11 +537,91 @@ class Test_Occurrence_Lookahead extends Base {
 	}
 
 	/**
+	 * A view nearer than an earlier one keeps the rows the earlier one added.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::extend_rows
+	 *
+	 * @return void
+	 */
+	public function test_a_nearer_view_keeps_further_rows(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$series    = $this->series();
+		$horizon   = Occurrence_Index::get_instance()->horizon();
+
+		$lookahead->extend_through( $horizon->modify( '+6 months' ) );
+		$far = $this->last( $series );
+
+		// As after an event is saved.
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+		$lookahead->extend_through( $horizon->modify( '+2 months' ) );
+
+		$this->assertEquals( $far, $this->last( $series ), 'Only the daily run trims.' );
+		$this->assertSame(
+			$horizon->modify( '+2 months' )->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+	}
+
+	/**
+	 * Rows trimmed while a view is indexing leave nothing noted, and a claim left behind notes nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::rebuild
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_notes_nothing_over_trimmed_rows(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$first     = $this->series();
+		$second    = $this->series();
+		$horizon   = $index->horizon();
+		$until     = $horizon->modify( '+6 months' );
+		$saved     = false;
+
+		// Another request saves the first series while this one reaches the second.
+		$save = static function ( string $query ) use ( $index, $first, $second, &$saved ): string {
+			$reaches = str_contains( $query, 'MAX( datetime_start_gmt )' ) && str_ends_with( $query, ' = ' . $second );
+
+			if ( ! $saved && $reaches ) {
+				$saved = true;
+				$index->rebuild( $first );
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $save );
+		$lookahead->extend_through( $until );
+		remove_filter( 'query', $save );
+
+		$this->assertTrue( $saved );
+		$this->assertLessThan( $horizon, $this->last( $first ), 'The save trimmed the first series.' );
+		$this->assertGreaterThan( $horizon, $this->last( $second ) );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'So nothing is noted.' );
+
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, wp_generate_uuid4(), false );
+		$lookahead->extend_through( $until );
+
+		$this->assertGreaterThan( $horizon, $this->last( $first ), 'A claim left behind isn\'t read as a note.' );
+		$this->assertSame(
+			$until->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+	}
+
+	/**
 	 * A query's date window, or the admin list's month, reaches past the horizon and indexes that far ahead.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::prepare_query
+	 * @covers ::is_admin_event_list
 	 *
 	 * @return void
 	 */
@@ -584,7 +668,22 @@ class Test_Occurrence_Lookahead extends Base {
 		);
 
 		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
-		$lookahead->prepare_query( $query( array( Query::EVENT_DATE_QUERY_PARAM => $far->format( 'Ym' ) ) ) );
+		$month = array(
+			'post_type'                   => Event::POST_TYPE,
+			Query::EVENT_DATE_QUERY_PARAM => $far->format( 'Ym' ),
+		);
+
+		$lookahead->prepare_query( $query( $month ) );
+
+		$this->assertFalse( $noted(), 'Outside the admin, anyone can send the month, so it adds nothing.' );
+
+		set_current_screen( 'edit-' . Event::POST_TYPE );
+		$lookahead->prepare_query( $query( array_merge( $month, array( 'post_type' => 'post' ) ) ) );
+
+		$this->assertFalse( $noted(), 'Nor on another post type\'s list.' );
+
+		$lookahead->prepare_query( $query( $month ) );
+		set_current_screen( 'front' );
 
 		$this->assertSame(
 			$far->modify( 'last day of this month' )->modify( '+1 day' )->format( 'Y-m-d 14:00:00' ),

@@ -763,6 +763,11 @@ final class Occurrence_Index {
 			throw $error;
 		}
 
+		// A repeating event's rows now end at the horizon, so a view past it indexes its dates again.
+		if ( ( new Event( $post_id ) )->rules()->all() ) {
+			delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+		}
+
 		if ( ! $written ) {
 			$this->invalidate();
 		}
@@ -794,9 +799,6 @@ final class Occurrence_Index {
 		if ( $first ) {
 			$written = $this->insert( $event, max( $first, $from ?? $first ), $this->rows_end( $data ) ) && $written;
 		}
-
-		// The rows now end at the horizon, so a view past it indexes this event's dates again.
-		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 
 		return $written;
 	}
@@ -1019,7 +1021,10 @@ final class Occurrence_Index {
 		// One read finds whether any date follows, so a series that ended isn't read a month at a time every day.
 		$ahead = $next < $end && array() !== $event->occurrences()->starting_in( $next, $end );
 
-		return $written && $this->delete_rows( $post_id, $end ) && ( ! $ahead || $this->insert( $event, $next, $end ) );
+		// A view only adds rows, so views reading different distances never undo each other; the daily run trims.
+		return $written
+			&& ( $until || $this->delete_rows( $post_id, $end ) )
+			&& ( ! $ahead || $this->insert( $event, $next, $end ) );
 	}
 
 	/**

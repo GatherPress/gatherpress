@@ -4569,6 +4569,7 @@ class Test_Query extends Base {
 			'Every date starting in that GMT month is indexed.'
 		);
 
+		set_current_screen( 'edit-' . Event::POST_TYPE );
 		new WP_Query(
 			array(
 				'post_type'                   => Event::POST_TYPE,
@@ -4576,6 +4577,7 @@ class Test_Query extends Base {
 				Query::EVENT_DATE_QUERY_PARAM => $farthest->format( 'Ym' ),
 			)
 		);
+		set_current_screen( 'front' );
 
 		$this->assertGreaterThanOrEqual(
 			4,
