@@ -178,6 +178,7 @@ class Test_Date_Overrides extends Base {
 			array( 'action', 'init', 12, 'register_taxonomies' ),
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
+			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
 			array( 'filter', 'gatherpress_event_dates_carried', 10, 'carry' ),
@@ -211,6 +212,7 @@ class Test_Date_Overrides extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::register_post_type
+	 * @covers ::labels
 	 * @covers ::register_taxonomies
 	 *
 	 * @return void
@@ -224,8 +226,15 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertNotNull( $post_type );
 		$this->assertFalse( $post_type->public );
+		$this->assertTrue( $post_type->show_ui, 'Edited in the block editor.' );
+		$this->assertFalse( $post_type->show_in_menu );
+		$this->assertTrue( $post_type->show_in_rest );
+		$this->assertSame( 'do_not_allow', $post_type->cap->create_posts, 'Only created for a date its event has.' );
 		$this->assertTrue( $post_type->hierarchical );
 		$this->assertTrue( $post_type->can_export );
+		$this->assertSame( 'Event Dates', $post_type->label );
+		$this->assertSame( 'Edit Event Date', $post_type->labels->edit_item, 'Named after the Event post type.' );
+		$this->assertSame( 'Event Date updated.', $post_type->labels->item_updated );
 		$this->assertFalse(
 			post_type_supports( Date_Overrides::POST_TYPE, Event::SUPPORT ),
 			'An override never gets dates of its own.'
@@ -361,6 +370,25 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * An override can't be trashed, so its date never gets a second; other posts can.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refuse_trash
+	 *
+	 * @return void
+	 */
+	public function test_refuse_trash(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+
+		$this->assertFalse( wp_trash_post( $override_id ), 'Failed to assert an override is refused.' );
+		$this->assertSame( Date_Overrides::STATUS, get_post_status( $override_id ) );
+		$this->assertSame( $override_id, Date_Overrides::get_instance()->save( $series, self::SECOND ) );
+		$this->assertInstanceOf( WP_Post::class, wp_trash_post( $series ), 'Another post is trashed.' );
+	}
+
+	/**
 	 * Empty overrides can be saved, and only overrides.
 	 *
 	 * @since TBD
@@ -425,6 +453,12 @@ class Test_Date_Overrides extends Base {
 		$this->show( $series, self::FIRST );
 		$this->assertNull( $instance->current( $series ), 'The first date has none.' );
 		$this->assertSame( $override_id, $instance->current( $row )->ID, "The row's own date wins." );
+
+		$draft = $instance->save( $series, self::FIRST, Date_Overrides::DRAFT );
+
+		$this->assertSame( Date_Overrides::DRAFT, get_post_status( $draft ) );
+		$this->assertNull( $instance->current( $series ), "A draft doesn't change its date." );
+		$this->assertSame( $draft, $instance->save( $series, self::FIRST ), 'A draft is found, so no second is made.' );
 	}
 
 	/**
@@ -1148,6 +1182,7 @@ class Test_Date_Overrides extends Base {
 	public function test_delete_for_series(): void {
 		$series      = $this->series();
 		$override_id = $this->override( $series, self::SECOND );
+		$draft       = Date_Overrides::get_instance()->save( $series, self::THIRD, Date_Overrides::DRAFT );
 		$page        = $this->factory()->post->create( array( 'post_type' => 'page' ) );
 
 		wp_delete_post( $page, true );
@@ -1155,6 +1190,7 @@ class Test_Date_Overrides extends Base {
 
 		wp_delete_post( $series, true );
 		$this->assertNull( get_post( $override_id ) );
+		$this->assertNull( get_post( $draft ), 'Drafts go too.' );
 	}
 
 	/**

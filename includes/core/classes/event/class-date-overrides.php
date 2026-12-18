@@ -31,9 +31,11 @@ use WP_Term;
  *
  * An override is a child of its series, named by the date's recurrence ID.
  * Its post type doesn't declare event dates, so it never gets a row in the
- * events table or the date index, and its `inherit` status keeps it out of
- * term counts. It moves with its date when a schedule change carries the
- * date over, and goes when its series is deleted.
+ * events table or the date index. A published override has the `inherit`
+ * status and a draft the `draft` status, neither of which term counts
+ * include. Only a published override changes what its date shows, except in
+ * a preview. It moves with its date when a schedule change carries the date
+ * over, and goes when its series is deleted.
  *
  * @since TBD
  */
@@ -53,12 +55,23 @@ final class Date_Overrides {
 	const POST_TYPE = 'gatherpress_date';
 
 	/**
-	 * The status every override has, as revisions do, since an override is only data for its series.
+	 * The status of a published override, whose changes its date shows.
+	 *
+	 * `inherit`, as revisions have, rather than `publish`, since an override
+	 * is only data for its series: it keeps the override out of term counts.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
 	const STATUS = 'inherit';
+
+	/**
+	 * The status of a draft override, whose date shows its series' details until it is published.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const DRAFT = 'draft';
 
 	/**
 	 * Cache group holding, for each series by post ID, the dates looked up so far and their override IDs, 0 for none.
@@ -144,6 +157,7 @@ final class Date_Overrides {
 		add_action( 'init', array( $this, 'register_taxonomies' ), 12 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
+		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
 		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
@@ -163,7 +177,8 @@ final class Date_Overrides {
 	/**
 	 * Register the override post type.
 	 *
-	 * Not public and not listed anywhere: an override is only read through its series.
+	 * Not public and not listed anywhere: an override is only read through its
+	 * series, and edited from the date's page.
 	 *
 	 * @since TBD
 	 *
@@ -173,19 +188,80 @@ final class Date_Overrides {
 		register_post_type(
 			self::POST_TYPE,
 			array(
-				'labels'       => array(
-					'name'          => _x( 'Event Dates', 'Post type general name', 'gatherpress' ),
-					'singular_name' => _x( 'Event Date', 'Post type singular name', 'gatherpress' ),
-				),
-				'public'       => false,
+				// The date editor names a date after its own event's post type.
+				'labels'                => self::labels( _x( 'Event', 'Post type singular name', 'gatherpress' ) ),
+				'public'                => false,
+				// Edited in the block editor, opened from the date's page rather than from a menu.
+				'show_ui'               => true,
+				'show_in_menu'          => false,
+				'show_in_rest'          => true,
+				// Only the date's editor reads overrides over REST.
+				'rest_controller_class' => Date_Rest_Controller::class,
+				'map_meta_cap'          => true,
+				// Only created for a date its event has, by Date_Editor::open().
+				'capabilities'          => array( 'create_posts' => 'do_not_allow' ),
 				// Hierarchical so a slug only has to be unique among its series' overrides.
-				'hierarchical' => true,
-				'rewrite'      => false,
-				'query_var'    => false,
-				'can_export'   => true,
-				'supports'     => array( 'title', 'editor', 'excerpt', 'thumbnail', 'custom-fields' ),
+				'hierarchical'          => true,
+				'rewrite'               => false,
+				'query_var'             => false,
+				'can_export'            => true,
+				'supports'              => array( 'title', 'editor', 'excerpt', 'thumbnail', 'custom-fields' ),
 			)
 		);
+	}
+
+	/**
+	 * The override post type's labels, naming a date after its event's post type.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $singular The singular name of the event's post type, such as "Event".
+	 *
+	 * @return array<string, string> The labels.
+	 */
+	public static function labels( string $singular ): array {
+		$formats = array(
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'name'                     => _x( '%s Dates', 'Post type general name', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'singular_name'            => _x( '%s Date', 'Post type singular name', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'edit_item'                => __( 'Edit %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'view_item'                => __( 'View %s Date', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'view_items'               => __( 'View %s Dates', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'all_items'                => __( 'All %s Dates', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'search_items'             => __( 'Search %s Dates', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'not_found'                => __( 'No %s dates found.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'not_found_in_trash'       => __( 'No %s dates found in Trash.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'attributes'               => __( '%s Date Attributes', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_published'           => __( '%s Date published.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_published_privately' => __( '%s Date published privately.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_reverted_to_draft'   => __( '%s Date reverted to draft.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_scheduled'           => __( '%s Date scheduled.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_updated'             => __( '%s Date updated.', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_link'                => _x( '%s Date Link', 'navigation link block title', 'gatherpress' ),
+			/* translators: %s: Singular name of the event's post type, such as "Event". */
+			'item_link_description'    => _x(
+				'A link to a %s date.',
+				'navigation link block description',
+				'gatherpress',
+			),
+		);
+
+		return array_map( static fn( string $format ): string => sprintf( $format, $singular ), $formats );
 	}
 
 	/**
@@ -240,7 +316,8 @@ final class Date_Overrides {
 	 *
 	 * @param WP_Post|int $post The event post, or its ID. A post carrying a date, as a list row does, shows that date.
 	 *
-	 * @return WP_Post|null The override, or null when no date is shown or the date has none.
+	 * @return WP_Post|null The override, or null when no date is shown or the date has no published
+	 *                      override. A preview shows a draft, and the previewer's unsaved changes.
 	 */
 	public function current( WP_Post|int $post ): ?WP_Post {
 		$post_id = $post instanceof WP_Post ? $post->ID : $post;
@@ -253,7 +330,9 @@ final class Date_Overrides {
 		$date = ( $post instanceof WP_Post ? Current_Occurrence::from_post( $post ) : null )
 			?? Current_Occurrence::get_instance()->get( $post_id );
 
-		return null === $date ? null : $this->find( $post_id, $date['recurrence_id'] );
+		$override = null === $date ? null : $this->find( $post_id, $date['recurrence_id'] );
+
+		return $override ? Date_Editor::get_instance()->shown( $override ) : null;
 	}
 
 	/**
@@ -275,11 +354,13 @@ final class Date_Overrides {
 	 *
 	 * @param int    $series_id     The event post ID.
 	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $status        The status a new override gets: `STATUS` to publish it, or `DRAFT`.
+	 *                              An existing override keeps its own.
 	 *
 	 * @return int|WP_Error The override's post ID, or why it couldn't be created, such as another
 	 *                      request saving the date for longer than the lock waits.
 	 */
-	public function save( int $series_id, string $recurrence_id ): int|WP_Error {
+	public function save( int $series_id, string $recurrence_id, string $status = self::STATUS ): int|WP_Error {
 		$busy = static fn(): WP_Error => new WP_Error(
 			'gatherpress_date_busy',
 			__( 'Another request is saving this date. Try again in a moment.', 'gatherpress' ),
@@ -287,7 +368,7 @@ final class Date_Overrides {
 		);
 
 		return ( new Lock( $series_id, 'rules' ) )->run(
-			function () use ( $series_id, $recurrence_id ): int|WP_Error {
+			function () use ( $series_id, $recurrence_id, $status ): int|WP_Error {
 				// Read fresh, as a schedule change or another save may have run meanwhile.
 				wp_cache_delete( $series_id, 'post_meta' );
 				wp_cache_delete( $series_id, self::CACHE_GROUP );
@@ -301,7 +382,7 @@ final class Date_Overrides {
 				return $existing ? $existing->ID : wp_insert_post(
 					array(
 						'post_type'   => self::POST_TYPE,
-						'post_status' => self::STATUS,
+						'post_status' => self::DRAFT === $status ? self::DRAFT : self::STATUS,
 						'post_parent' => $series_id,
 						'post_name'   => strtolower( $recurrence_id ),
 						'post_author' => (int) get_post_field( 'post_author', $series_id ),
@@ -396,7 +477,7 @@ final class Date_Overrides {
 		$overrides = get_posts(
 			array(
 				'post_type'      => self::POST_TYPE,
-				'post_status'    => self::STATUS,
+				'post_status'    => array( self::STATUS, self::DRAFT ),
 				'post_parent'    => $series_id,
 				'posts_per_page' => -1,
 				'orderby'        => 'ID',
@@ -411,6 +492,25 @@ final class Date_Overrides {
 		}
 
 		return $lookup;
+	}
+
+	/**
+	 * Keep overrides out of the trash.
+	 *
+	 * Hooked to `pre_trash_post`. A trashed override would leave its date
+	 * free for `save()` to give it a second, and restoring the first would
+	 * leave the date with two. Removing a date's changes deletes its
+	 * override instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool|null $trash Whether to go ahead, or null to let WordPress decide.
+	 * @param WP_Post   $post  The post being trashed.
+	 *
+	 * @return bool|null False for an override.
+	 */
+	public function refuse_trash( ?bool $trash, WP_Post $post ): ?bool {
+		return self::POST_TYPE === $post->post_type ? false : $trash;
 	}
 
 	/**
@@ -510,7 +610,7 @@ final class Date_Overrides {
 			$ids = get_posts(
 				array(
 					'post_type'      => self::POST_TYPE,
-					'post_status'    => self::STATUS,
+					'post_status'    => array( self::STATUS, self::DRAFT ),
 					'post_parent'    => $post_id,
 					'posts_per_page' => self::DELETE_BATCH,
 					'fields'         => 'ids',

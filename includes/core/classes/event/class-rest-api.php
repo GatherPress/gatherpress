@@ -238,6 +238,7 @@ final class Rest_Api {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Adds the route the email modal reads a repeating event's dates from.
+	 * @since TBD    Adds the route the event editor searches a repeating event's dates to come with.
 	 *
 	 * @return array<int, RouteDefinition> An array of route definitions for GatherPress events.
 	 */
@@ -250,6 +251,7 @@ final class Rest_Api {
 			$this->rsvp_responses_route(),
 			$this->nonce_route(),
 			$this->email_dates_route(),
+			$this->dates_route(),
 		);
 	}
 
@@ -608,6 +610,37 @@ final class Rest_Api {
 					'post_id' => array(
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Define the REST route the event editor searches a repeating event's dates to come with.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function dates_route(): array {
+		return array(
+			'route' => 'dates',
+			'args'  => array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( Date_Editor::get_instance(), 'dates' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
+					Event::edit_capability(),
+					(int) $request['post_id']
+				),
+				'args'                => array(
+					'post_id' => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'search'  => array(
+						'type'    => 'string',
+						'default' => '',
 					),
 				),
 			),
