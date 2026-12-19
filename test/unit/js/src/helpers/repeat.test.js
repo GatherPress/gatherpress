@@ -14,10 +14,12 @@ import { useSelect } from '@wordpress/data';
  */
 import {
 	REPEAT_FIELD,
+	dateFieldOrder,
 	defaultEndDate,
 	defaultPattern,
 	editablePattern,
 	formatDate,
+	datesChanged,
 	hasStarted,
 	intervalLabel,
 	listOf,
@@ -29,6 +31,7 @@ import {
 	summarize,
 	toRequest,
 	tomorrowIn,
+	typedDate,
 	useIsStartedSeries,
 	weekdayName,
 	weekdayOf,
@@ -210,6 +213,42 @@ describe( 'repeat helpers', () => {
 		expect( formatDate( '2027-03-01' ) ).toBe( 'March 1, 2027' );
 	} );
 
+	it( 'orders a date\'s fields as a date format does', () => {
+		expect( dateFieldOrder( 'F j, Y' ) ).toEqual( [ 'month', 'day', 'year' ] );
+		expect( dateFieldOrder( 'Y-m-d' ) ).toEqual( [ 'year', 'month', 'day' ] );
+		expect( dateFieldOrder( 'd/m/Y' ) ).toEqual( [ 'day', 'month', 'year' ] );
+		expect( dateFieldOrder( 'n/j/y' ) ).toEqual( [ 'month', 'day', 'year' ] );
+		// An escaped letter is text: "\\d\\e" here is the word "de", not a day.
+		expect( dateFieldOrder( 'Y \\d\\e F j' ) ).toEqual( [ 'year', 'month', 'day' ] );
+		// A part the format leaves out comes last, and parts left out together keep their usual order.
+		expect( dateFieldOrder( 'F Y' ) ).toEqual( [ 'month', 'year', 'day' ] );
+		expect( dateFieldOrder( 'Y' ) ).toEqual( [ 'year', 'day', 'month' ] );
+		expect( dateFieldOrder( '' ) ).toEqual( [ 'day', 'month', 'year' ] );
+	} );
+
+	it( 'makes a date of a typed day, month and year', () => {
+		expect( typedDate( { day: 5, month: 3, year: 2029 } ) ).toBe( '2029-03-05' );
+		expect( typedDate( { day: 31, month: 12, year: 9999 } ) ).toBe( '9999-12-31' );
+		// A year before 1000 is the year typed, not one in the 1900s.
+		expect( typedDate( { day: 1, month: 1, year: 29 } ) ).toBe( '0029-01-01' );
+		// A day past the month's end is its last day.
+		expect( typedDate( { day: 31, month: 2, year: 2028 } ) ).toBe( '2028-02-29' );
+		expect( typedDate( { day: 31, month: 2, year: 2029 } ) ).toBe( '2029-02-28' );
+		expect( typedDate( { day: 99, month: 4, year: 2029 } ) ).toBe( '2029-04-30' );
+	} );
+
+	it( 'makes no date of parts that are missing or out of range', () => {
+		expect( typedDate( { day: NaN, month: 3, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: NaN, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 3, year: NaN } ) ).toBeNull();
+		expect( typedDate( { day: 1.5, month: 3, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 0, month: 3, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 0, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 13, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 3, year: 0 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 3, year: 10000 } ) ).toBeNull();
+	} );
+
 	it( 'joins a list for a sentence', () => {
 		expect( listOf( [] ) ).toBe( '' );
 		expect( listOf( [ 'Monday' ] ) ).toBe( 'Monday' );
@@ -240,6 +279,24 @@ describe( 'repeat helpers', () => {
 		expect( hasStarted( 'publish', '{not json' ) ).toBe( false );
 		expect( hasStarted( 'publish', '' ) ).toBe( false );
 		expect( hasStarted( 'publish', JSON.stringify( { dateTimeStart: '2020-01-10 19:00:00' } ) ) ).toBe( true );
+	} );
+
+	it( 'tells whether the edited dates differ from the saved ones', () => {
+		const saved = JSON.stringify( { dateTimeStart: '2099-01-10 19:00:00', dateTimeEnd: '2099-01-10 20:00:00', timezone: 'UTC' } );
+		const edit = ( changes ) => JSON.stringify( { ...JSON.parse( saved ), ...changes } );
+
+		expect( datesChanged( saved, edit( { dateTimeStart: '2099-01-11 19:00:00' } ) ) ).toBe( true );
+		expect( datesChanged( saved, edit( { dateTimeEnd: '2099-01-10 21:00:00' } ) ) ).toBe( true );
+		expect( datesChanged( saved, edit( { timezone: 'Asia/Tokyo' } ) ) ).toBe( true );
+		// The same dates written in another form, or with other keys, aren't a change.
+		expect(
+			datesChanged( saved, JSON.stringify( { timezone: 'UTC', dateTimeEnd: '2099-01-10 20:00:00', dateTimeStart: '2099-01-10 19:00:00', other: 1 } ) ),
+		).toBe( false );
+		expect( datesChanged( saved, saved ) ).toBe( false );
+		expect( datesChanged( undefined, saved ) ).toBe( false );
+		expect( datesChanged( saved, undefined ) ).toBe( false );
+		expect( datesChanged( saved, '{not json' ) ).toBe( false );
+		expect( datesChanged( saved, 'null' ) ).toBe( true );
 	} );
 
 	it( 'builds the field value to save', () => {
