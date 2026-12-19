@@ -43,11 +43,21 @@ final class Occurrence_Lookahead {
 	const BROWSE_MONTHS = 60;
 
 	/**
+	 * How many seconds one view can spend indexing repeating events' dates, by default.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const BUDGET_SECONDS = 1;
+
+	/**
 	 * Option noting how far past the horizon every published repeating event has been indexed.
 	 *
-	 * Holds a GMT datetime. Anything that can drop rows past the horizon, a
-	 * rebuild, the daily run, a build or a failed write, deletes it, so the
-	 * next list or calendar that reads that far ahead adds the dates again.
+	 * Holds a GMT datetime, followed by `|` and a post ID while only the
+	 * events up to that one are indexed that far. Anything that can drop rows
+	 * past the horizon, a rebuild, the daily run, a build or a failed write,
+	 * deletes it, so the next list or calendar that reads that far ahead adds
+	 * the dates again.
 	 *
 	 * @since TBD
 	 * @var string
@@ -117,9 +127,12 @@ final class Occurrence_Lookahead {
 	 * Index every published repeating event's dates up to a moment past the horizon.
 	 *
 	 * The moment is capped at `browse_limit()`, so a view of a far-off page
-	 * writes no more than that. How far ahead every event has been indexed
-	 * is noted in `THROUGH_OPTION`, so a view that reads no further costs one
-	 * read. Drafts and trashed events aren't listed, as in the daily run.
+	 * writes no more than that, and one view works no longer than `budget()`.
+	 * How far ahead every event has been indexed is noted in
+	 * `THROUGH_OPTION`, so a view that reads no further costs one read. A
+	 * view that ran out of time notes the event it stopped after instead,
+	 * and the next view that reads that far carries on from there. Drafts
+	 * and trashed events aren't listed, as in the daily run.
 	 *
 	 * @since TBD
 	 *
@@ -131,28 +144,36 @@ final class Occurrence_Lookahead {
 		global $wpdb;
 
 		$index = Occurrence_Index::get_instance();
-		$until = min( $until->setTimezone( new DateTimeZone( 'UTC' ) ), $this->browse_limit() );
+		$utc   = new DateTimeZone( 'UTC' );
+		$until = min( $until->setTimezone( $utc ), $this->browse_limit() );
 		// To the second, as the note stores it, so the same view finds itself noted.
-		$until = new DateTimeImmutable( $until->format( Event::DATETIME_FORMAT ), new DateTimeZone( 'UTC' ) );
-		$noted = get_option( self::THROUGH_OPTION );
-		$noted = is_string( $noted ) ? $noted : '';
-		// A claim left by a walk that's still running, or that stopped, notes nothing.
-		$noted = date_create_immutable_from_format( Event::DATETIME_FORMAT, $noted ) ? $noted : '';
+		$until  = new DateTimeImmutable( $until->format( Event::DATETIME_FORMAT ), $utc );
+		$stored = get_option( self::THROUGH_OPTION );
+		$stored = is_string( $stored ) ? $stored : '';
+
+		list( $noted, $after ) = self::read_note( $stored );
+
+		$reaches = $noted >= $until->format( Event::DATETIME_FORMAT );
 
 		// Within the horizon every date is indexed already, and before the index is ready nothing reads it.
 		if (
 			$until <= $index->horizon()
 			|| ! $index->is_ready()
-			|| $noted >= $until->format( Event::DATETIME_FORMAT )
+			|| ( $reaches && null === $after )
 		) {
 			return;
 		}
 
+		// A walk that stopped part-way carries on from where it stopped, to where it was going.
+		$until = $reaches ? new DateTimeImmutable( $noted, $utc ) : $until;
 		// Anything that drops rows past the horizon deletes the claim, so the note isn't written over dropped rows.
-		$claim = wp_generate_uuid4();
-		update_option( self::THROUGH_OPTION, $claim, false );
+		$claim = $this->claim( $stored, $reaches );
 
-		$written = $this->extend_all( $index, $until );
+		if ( null === $claim ) {
+			return;
+		}
+
+		list( $written, $stopped ) = $this->extend_all( $index, $until, $reaches ? (int) $after : 0 );
 
 		if ( false === $written ) {
 			$index->invalidate();
@@ -164,13 +185,13 @@ final class Occurrence_Lookahead {
 			'option_name'  => self::THROUGH_OPTION,
 			'option_value' => $claim,
 		);
-		$note    = array( 'option_value' => $until->format( Event::DATETIME_FORMAT ) );
+		$note    = $until->format( Event::DATETIME_FORMAT ) . ( null === $stopped ? '' : '|' . $stopped );
 
 		// Only where the claim is still stored, in one statement, so a claim deleted or replaced meanwhile stays
-		// so. Noted only once every event is indexed that far; a walk that stopped leaves no claim behind.
+		// so. Noted only for the events indexed that far; a walk that couldn't list them leaves no claim behind.
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		if ( true === $written ) {
-			$wpdb->update( $wpdb->options, $note, $claimed );
+			$wpdb->update( $wpdb->options, array( 'option_value' => $note ), $claimed );
 		} else {
 			$wpdb->delete( $wpdb->options, $claimed );
 		}
@@ -184,19 +205,91 @@ final class Occurrence_Lookahead {
 	}
 
 	/**
-	 * Add every published repeating event's dates up to a moment, a batch at a time.
+	 * Read what `THROUGH_OPTION` notes.
+	 *
+	 * A finished walk notes the moment it indexed every event up to. A walk
+	 * that ran out of time adds `|` and the ID of the event it stopped
+	 * after: events up to that one are indexed that far.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $stored The option's value.
+	 *
+	 * @return array{0: string, 1: int|null} The moment as a GMT datetime and the event the walk stopped after, null
+	 *                                       once it finished. A claim, or no note, reads as an empty moment.
+	 */
+	private static function read_note( string $stored ): array {
+		$parts = explode( '|', $stored, 2 );
+
+		// A claim left by a walk that's still running, or that died, notes nothing.
+		if ( ! date_create_immutable_from_format( Event::DATETIME_FORMAT, $parts[0] ) ) {
+			return array( '', null );
+		}
+
+		return array( $parts[0], isset( $parts[1] ) ? (int) $parts[1] : null );
+	}
+
+	/**
+	 * Store a claim in `THROUGH_OPTION` for a walk about to start.
+	 *
+	 * A walk that carries on from a note relies on that note still being
+	 * true, so its claim replaces exactly that note, in one statement. If a
+	 * trim deleted the note meanwhile, or another view claimed it, this view
+	 * leaves the walk to the next one.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $stored The option's value as this view read it.
+	 * @param bool   $resume Whether the walk carries on from that value.
+	 *
+	 * @return string|null The claim, or null if the note to carry on from is gone.
+	 */
+	private function claim( string $stored, bool $resume ): ?string {
+		global $wpdb;
+
+		$claim = wp_generate_uuid4();
+
+		if ( ! $resume ) {
+			update_option( self::THROUGH_OPTION, $claim, false );
+
+			return $claim;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$swapped = $wpdb->update(
+			$wpdb->options,
+			array( 'option_value' => $claim ),
+			array(
+				'option_name'  => self::THROUGH_OPTION,
+				'option_value' => $stored,
+			)
+		);
+
+		wp_cache_delete( self::THROUGH_OPTION, 'options' );
+
+		return $swapped ? $claim : null;
+	}
+
+	/**
+	 * Add every published repeating event's dates up to a moment, a batch at a time, until the budget runs out.
+	 *
+	 * At least one event is indexed, so every view gets further.
 	 *
 	 * @since TBD
 	 *
 	 * @param Occurrence_Index  $index The date index.
 	 * @param DateTimeImmutable $until The moment, in UTC.
+	 * @param int               $after Index the events after this post ID.
 	 *
-	 * @return bool|null True if every event was written, false if a write failed, null if the events couldn't be
-	 *                   listed and no write had failed.
+	 * @return array{0: bool|null, 1: int|null} First, true if every event reached was written, false if a write
+	 *                                          failed, null if the events couldn't be listed and no write had
+	 *                                          failed. Second, the event the walk stopped after when its time ran
+	 *                                          out, null if it reached the last one.
 	 */
-	private function extend_all( Occurrence_Index $index, DateTimeImmutable $until ): ?bool {
-		$after   = 0;
+	private function extend_all( Occurrence_Index $index, DateTimeImmutable $until, int $after ): array {
+		$stop    = microtime( true ) + $this->budget();
 		$written = true;
+		$walked  = 0;
 		$more    = true;
 
 		while ( $more ) {
@@ -204,19 +297,56 @@ final class Occurrence_Lookahead {
 
 			// A failed write comes first, so the index is marked unready even if a later batch can't be listed.
 			if ( null === $batch ) {
-				return $written ? null : false;
+				return array( $written ? null : false, null );
 			}
 
 			foreach ( $batch as $post_id ) {
+				// Checked only with another event still to index, so a walk that fits its budget is noted as finished.
+				if ( $walked > 0 && microtime( true ) >= $stop ) {
+					return array( $written, $after );
+				}
+
 				$written = $index->extend_rows( $post_id, $until ) && $written;
+				$after   = $post_id;
+				++$walked;
 			}
 
 			// A full batch may have more after it.
-			$more  = Occurrence_Index::BATCH_SIZE === count( $batch );
-			$after = (int) end( $batch );
+			$more = Occurrence_Index::BATCH_SIZE === count( $batch );
 		}
 
-		return $written;
+		return array( $written, null );
+	}
+
+	/**
+	 * How long one view can spend indexing repeating events' dates.
+	 *
+	 * @since TBD
+	 *
+	 * @return float The seconds, never negative.
+	 */
+	public function budget(): float {
+		/**
+		 * Filters how many seconds one view can spend indexing repeating events' dates past the index horizon.
+		 *
+		 * A list or calendar that reads past the horizon indexes the dates
+		 * it needs before its query runs, one event at a time. Once this
+		 * long has passed it stops, and the next view that reads that far
+		 * carries on from the event it stopped after, so on a site with
+		 * many repeating events the first views of a far-off page can miss
+		 * some of their dates. At least one event is indexed per view, even
+		 * at 0. A longer budget fills a page in fewer views, and lets one
+		 * view work longer.
+		 *
+		 * @since TBD
+		 *
+		 * @param int|float $seconds The number of seconds. Defaults to 1.
+		 *
+		 * @return int|float The number of seconds.
+		 */
+		$seconds = (float) apply_filters( 'gatherpress_event_occurrence_index_browse_budget', self::BUDGET_SECONDS );
+
+		return max( 0.0, $seconds );
 	}
 
 	/**

@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Occurrence_Lookahead;
 use GatherPress\Core\Event\Query;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP_Query;
 
 /**
@@ -25,7 +26,7 @@ use WP_Query;
 class Test_Occurrence_Lookahead extends Base {
 
 	/**
-	 * Start each test with an empty, ready index and nothing noted.
+	 * Start each test with an empty, ready index, nothing noted and time to index every series in one view.
 	 *
 	 * @since TBD
 	 *
@@ -41,6 +42,18 @@ class Test_Occurrence_Lookahead extends Base {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 		delete_option( Occurrence_Index::STALE_OPTION );
 		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+		add_filter( 'gatherpress_event_occurrence_index_browse_budget', array( $this, 'an_hour' ) );
+	}
+
+	/**
+	 * A budget no test runs out of.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The seconds.
+	 */
+	public function an_hour(): int {
+		return HOUR_IN_SECONDS;
 	}
 
 	/**
@@ -536,6 +549,240 @@ class Test_Occurrence_Lookahead extends Base {
 			$until->format( Event::DATETIME_FORMAT ),
 			get_option( Occurrence_Lookahead::THROUGH_OPTION )
 		);
+	}
+
+	/**
+	 * A view that runs out of time notes the series it stopped after, and later views carry on from there.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::extend_all
+	 * @covers ::read_note
+	 * @covers ::claim
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_stops_when_the_budget_runs_out(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$horizon   = $index->horizon();
+		$until     = $horizon->modify( '+3 months' );
+		$noted     = $until->format( Event::DATETIME_FORMAT );
+		$series    = array( $this->series(), $this->series(), $this->series() );
+
+		add_filter( 'gatherpress_event_occurrence_index_browse_budget', '__return_zero', 11 );
+		wp_cache_set( 'last_changed', 'before', 'posts' );
+		$lookahead->extend_through( $until );
+
+		$this->assertGreaterThan( $horizon, $this->last( $series[0] ), 'One series is indexed even with no time.' );
+		$this->assertLessThan( $horizon, $this->last( $series[1] ), 'The view stops before the next.' );
+		$this->assertSame(
+			$noted . '|' . $series[0],
+			get_option( Occurrence_Lookahead::THROUGH_OPTION ),
+			'The series it stopped after is noted.'
+		);
+		$this->assertNotSame( 'before', wp_cache_get( 'last_changed', 'posts' ), 'Cached queries see the new dates.' );
+
+		// A nearer view carries the walk on to where it was going.
+		$lookahead->extend_through( $horizon->modify( '+1 month' ) );
+
+		$this->assertGreaterThan( $until->modify( '-7 days' ), $this->last( $series[1] ), 'As far as the first view.' );
+		$this->assertLessThan( $horizon, $this->last( $series[2] ) );
+		$this->assertSame( $noted . '|' . $series[1], get_option( Occurrence_Lookahead::THROUGH_OPTION ) );
+
+		$lookahead->extend_through( $until );
+
+		$this->assertGreaterThan( $horizon, $this->last( $series[2] ) );
+		$this->assertSame( $noted, get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'The last view finishes.' );
+
+		// A view further ahead than a walk that stopped starts again, since no series is indexed that far.
+		$further = $until->modify( '+3 months' );
+
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, $noted . '|' . $series[1], false );
+		$lookahead->extend_through( $further );
+
+		$this->assertGreaterThan( $until, $this->last( $series[0] ), 'From the first series.' );
+		$this->assertLessThan( $until, $this->last( $series[1] ) );
+		$this->assertSame(
+			$further->format( Event::DATETIME_FORMAT ) . '|' . $series[0],
+			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+	}
+
+	/**
+	 * A view doesn't carry on from a note that a trim deleted, or another view claimed, after it was read.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::claim
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_carries_on_only_from_a_note_still_stored(): void {
+		global $wpdb;
+
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$horizon   = Occurrence_Index::get_instance()->horizon();
+		$until     = $horizon->modify( '+3 months' );
+		$first     = $this->series();
+		$second    = $this->series();
+		$trimmed   = false;
+		// The daily run deletes the note just before this view claims it.
+		$trim = static function ( string $query ) use ( $wpdb, &$trimmed ): string {
+			$claiming = str_starts_with( $query, 'UPDATE' )
+				&& str_contains( $query, Occurrence_Lookahead::THROUGH_OPTION );
+
+			if ( ! $trimmed && $claiming ) {
+				$trimmed = true;
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->delete( $wpdb->options, array( 'option_name' => Occurrence_Lookahead::THROUGH_OPTION ) );
+			}
+
+			return $query;
+		};
+
+		update_option(
+			Occurrence_Lookahead::THROUGH_OPTION,
+			$until->format( Event::DATETIME_FORMAT ) . '|' . $first,
+			false
+		);
+		add_filter( 'query', $trim );
+		$lookahead->extend_through( $until );
+		remove_filter( 'query', $trim );
+
+		$this->assertTrue( $trimmed );
+		$this->assertLessThan( $horizon, $this->last( $second ), 'Nothing is indexed from where the note stopped.' );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'And nothing is noted.' );
+
+		$lookahead->extend_through( $until );
+
+		$this->assertGreaterThan( $horizon, $this->last( $first ), 'The next view starts from the first series.' );
+		$this->assertGreaterThan( $horizon, $this->last( $second ) );
+	}
+
+	/**
+	 * The note reads as a moment, with the series a walk stopped after if it did, and a claim reads as nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::read_note
+	 *
+	 * @return void
+	 */
+	public function test_read_note(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$read      = static fn( string $stored ): array => Utility::invoke_hidden_method(
+			$lookahead,
+			'read_note',
+			array( $stored )
+		);
+
+		$this->assertSame( array( '2030-01-02 03:04:05', null ), $read( '2030-01-02 03:04:05' ), 'A finished walk.' );
+		$this->assertSame( array( '2030-01-02 03:04:05', 12 ), $read( '2030-01-02 03:04:05|12' ), 'One that stopped.' );
+		$this->assertSame( array( '', null ), $read( wp_generate_uuid4() ), 'A claim.' );
+		$this->assertSame( array( '', null ), $read( '' ), 'No note.' );
+	}
+
+	/**
+	 * A claim is stored outright for a new walk, and only over the note it read for one that carries on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::claim
+	 *
+	 * @return void
+	 */
+	public function test_claim(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$claim     = static fn( string $stored, bool $resume ): ?string => Utility::invoke_hidden_method(
+			$lookahead,
+			'claim',
+			array( $stored, $resume )
+		);
+		$note      = '2030-01-02 03:04:05|12';
+
+		$new = $claim( '', false );
+
+		$this->assertTrue( wp_is_uuid( (string) $new, 4 ) );
+		$this->assertSame( $new, get_option( Occurrence_Lookahead::THROUGH_OPTION ) );
+
+		$this->assertNull( $claim( $note, true ), 'The note it read is no longer stored.' );
+		$this->assertSame( $new, get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'So what is stored stays.' );
+
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, $note, false );
+
+		$carried = $claim( $note, true );
+
+		$this->assertTrue( wp_is_uuid( (string) $carried, 4 ) );
+		$this->assertSame( $carried, get_option( Occurrence_Lookahead::THROUGH_OPTION ) );
+	}
+
+	/**
+	 * The walk starts after a given series, and reports where it stopped, whether it wrote, and a failed listing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_all
+	 *
+	 * @return void
+	 */
+	public function test_extend_all(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$horizon   = $index->horizon();
+		$until     = $horizon->modify( '+3 months' );
+		$series    = array( $this->series(), $this->series(), $this->series() );
+		$walk      = static fn( int $after ): array => Utility::invoke_hidden_method(
+			$lookahead,
+			'extend_all',
+			array( $index, $until, $after )
+		);
+
+		$this->assertSame( array( true, null ), $walk( $series[1] ), 'With time, the walk reaches the last series.' );
+		$this->assertLessThan( $horizon, $this->last( $series[1] ), 'Starting after the one given.' );
+		$this->assertGreaterThan( $horizon, $this->last( $series[2] ) );
+
+		add_filter( 'gatherpress_event_occurrence_index_browse_budget', '__return_zero', 11 );
+
+		$this->assertSame( array( true, $series[0] ), $walk( 0 ), 'Without, it stops after one.' );
+		$this->assertSame( array( true, null ), $walk( $series[2] ), 'Nothing left to index is a finished walk.' );
+		$this->assertSame(
+			array( false, $series[1] ),
+			$this->while_broken( 'INSERT IGNORE INTO', static fn() => $walk( $series[0] ) ),
+			'A failed write is reported with where it stopped.'
+		);
+		$this->assertSame(
+			array( null, null ),
+			$this->while_broken( 'ORDER BY e.post_id LIMIT', static fn() => $walk( 0 ) ),
+			'So is a listing that failed.'
+		);
+	}
+
+	/**
+	 * The budget defaults to one second, can be changed, and is never negative.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::budget
+	 *
+	 * @return void
+	 */
+	public function test_budget(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+
+		$this->assertSame( (float) HOUR_IN_SECONDS, $lookahead->budget(), 'A filtered budget.' );
+
+		remove_filter( 'gatherpress_event_occurrence_index_browse_budget', array( $this, 'an_hour' ) );
+
+		$this->assertSame( 1.0, $lookahead->budget(), 'The default.' );
+
+		add_filter( 'gatherpress_event_occurrence_index_browse_budget', static fn(): float => 0.25 );
+		$this->assertSame( 0.25, $lookahead->budget(), 'Part of a second.' );
+
+		add_filter( 'gatherpress_event_occurrence_index_browse_budget', static fn(): int => -5, 11 );
+		$this->assertSame( 0.0, $lookahead->budget(), 'Never negative.' );
 	}
 
 	/**
