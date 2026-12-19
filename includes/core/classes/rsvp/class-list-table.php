@@ -11,18 +11,14 @@
 
 namespace GatherPress\Core\Rsvp;
 
-use GatherPress\Core\Rsvp\Response\Provider\Email;
-use GatherPress\Core\Rsvp\Response\Provider\User;
-use GatherPress\Core\Rsvp\Response\Provider_Registry;
-
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Utility;
-use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
+use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use WP_List_Table;
 
@@ -674,12 +670,17 @@ final class List_Table extends WP_List_Table {
 		$args['orderby'] = '' !== $orderby ? $orderby : 'comment_date';
 		$args['order']   = '' !== $order ? $order : 'DESC';
 
-		$items = $rsvp_query->get_rsvps( Check_In_Controls::filter_query( $this->add_response_filter( $args ) ) );
+		$items  = $rsvp_query->get_rsvps( Check_In_Controls::filter_query( $this->add_response_filter( $args ) ) );
+		$states = Storage::hydrate_many( $items );
+
+		// The names and avatars below read these users: one query instead of one per row.
+		cache_users( array_unique( array_filter( array_map( 'intval', wp_list_pluck( $items, 'user_id' ) ) ) ) );
 
 		return array_map(
-			static function ( $item ): array {
+			static function ( $item ) use ( $states ): array {
 				$item_array                = (array) $item;
 				$item_array['event_title'] = get_the_title( (int) $item->comment_post_ID );
+				$item_array['state']       = $states[ (int) $item->comment_ID ] ?? null;
 
 				return $item_array;
 			},
@@ -772,16 +773,10 @@ final class List_Table extends WP_List_Table {
 
 		switch ( $column_name ) {
 			case 'response':
-				$terms = wp_get_object_terms( $comment_id, Status::TAXONOMY );
-
-				// An unregistered taxonomy yields WP_Error rather than a term list.
-				if ( is_wp_error( $terms ) || empty( $terms ) ) {
-					return '-';
-				}
-
-				$status = Status::tryFrom( $terms[0]->slug );
-				$output = ( $status && Status::NO_STATUS !== $status ) ? $status->label() : '-';
-
+				$state  = $item['state'] ?? null;
+				$output = $state instanceof State && Status::NO_STATUS !== $state->data->status
+					? $state->data->status->label()
+					: '-';
 				break;
 			case 'event':
 				$event_title = is_scalar( $item['event_title'] ?? null ) ? (string) $item['event_title'] : '';
@@ -824,21 +819,9 @@ final class List_Table extends WP_List_Table {
 				);
 				break;
 			case 'type':
-				$terms = wp_get_object_terms( $comment_id, Provider::TAXONOMY );
-
-				// Prefer the authoritative provider term when present, but
-				// fall back to inferring the provider from the comment so
-				// the column is correct for rows that never carried the
-				// term - the open/email front-end form doesn't stamp it,
-				// and RSVPs saved before the term existed predate it.
-				// An unregistered taxonomy yields WP_Error rather than a term list.
-				if ( is_wp_error( $terms ) || empty( $terms ) ) {
-					$provider = $this->infer_provider_from_item( $item );
-					$output   = $provider ? $provider::get_label() : '';
-				} else {
-					$provider = Provider_Registry::get_instance()->get( $terms[0]->slug );
-					$output   = $provider ? $provider::get_label() : '-';
-				}
+				$state    = $item['state'] ?? null;
+				$provider = $state instanceof State ? $state->provider : null;
+				$output   = $provider ? $provider::get_label() : '-';
 				break;
 			default:
 				// Default assignment already covers this arm.
@@ -846,35 +829,6 @@ final class List_Table extends WP_List_Table {
 		}
 
 		return $output;
-	}
-
-	/**
-	 * Infer the RSVP provider from a row when no provider term is stamped.
-	 *
-	 * Mirrors the fallback in {@see \GatherPress\Core\Rsvp\Storage}: a real
-	 * user id maps to the user provider, a valid author email to the email
-	 * provider. Covers RSVPs written by paths that don't stamp the provider
-	 * term (the open/email front-end form) and rows saved before the term
-	 * existed.
-	 *
-	 * @since 0.35.0
-	 *
-	 * @param array<string, mixed> $item Row data (a comment cast to an array).
-	 *
-	 * @return Provider|null The inferred provider, or null when none applies.
-	 */
-	private function infer_provider_from_item( array $item ): ?Provider {
-		$registry = Provider_Registry::get_instance();
-
-		if ( ! empty( $item['user_id'] ) && (int) $item['user_id'] > 0 ) {
-			return $registry->get( User::get_slug() );
-		}
-
-		if ( ! empty( $item['comment_author_email'] ) && is_email( (string) $item['comment_author_email'] ) ) {
-			return $registry->get( Email::get_slug() );
-		}
-
-		return null;
 	}
 
 	/**
@@ -928,21 +882,20 @@ final class List_Table extends WP_List_Table {
 	 * @return string The attendee's display name.
 	 */
 	protected function get_attendee_name( array $item ): string {
-		$username = (string) ( $item['comment_author'] ?? '' );
+		$state = $item['state'] ?? null;
+		$name  = '';
 
-		if ( ! empty( $item['user_id'] ) ) {
-			$user = get_userdata( $item['user_id'] );
-
-			if ( $user && '' !== trim( (string) $user->display_name ) ) {
-				$username = $user->display_name;
-			}
+		// The provider knows how to name its own identities: an account's display
+		// name for users, nothing for an address or URL.
+		if ( $state instanceof State ) {
+			$name = trim( $state->provider->get_display_name( $state->data->identity ) );
 		}
 
-		if ( '' === trim( $username ) ) {
-			$username = __( 'Unknown', 'gatherpress' );
+		if ( '' === $name ) {
+			$name = trim( (string) ( $item['comment_author'] ?? '' ) );
 		}
 
-		return $username;
+		return '' !== $name ? $name : __( 'Unknown', 'gatherpress' );
 	}
 
 	/**
@@ -953,7 +906,11 @@ final class List_Table extends WP_List_Table {
 	 * The method creates different action links based on the current status of the RSVP comment
 	 * and handles security by creating nonces for each action.
 	 *
+	 * The avatar and profile link come from the RSVP's provider, so any provider,
+	 * including external ones, shows what it knows about its identities.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Reads the name, avatar and profile link from the RSVP's provider.
 	 *
 	 * @param array<string, mixed> $item RSVP comment data for the RSVP entry.
 	 *
@@ -1023,13 +980,26 @@ final class List_Table extends WP_List_Table {
 			}
 		}
 
-		$username = $item['comment_author'];
-		$email    = $item['comment_author_email'];
+		$state       = $item['state'] ?? null;
+		$email       = (string) $item['comment_author_email'];
+		$avatar_url  = null;
+		$profile_url = null;
 
+		// The provider knows how to show its own identities.
+		if ( $state instanceof State ) {
+			$avatar_url  = $state->provider->get_avatar_url( $state->data->identity );
+			$profile_url = $state->provider->get_url( $state->data->identity );
+		}
+
+		// An account's address is the account's, not the one the RSVP was filled in with.
+		// `cache_users()` primed the user in get_rsvps(). A deleted account keeps the RSVP's own address.
 		if ( ! empty( $item['user_id'] ) ) {
-			$user     = get_userdata( $item['user_id'] );
-			$username = $user->display_name ?? __( 'Unknown', 'gatherpress' );
-			$email    = $user->user_email ?? '';
+			$user = get_userdata( (int) $item['user_id'] );
+
+			if ( $user ) {
+				$email         = $user->user_email;
+				$profile_url ??= get_edit_user_link( $user->ID ); // Only when the provider has no profile URL.
+			}
 		}
 
 		$ip_search_url = add_query_arg(
@@ -1045,8 +1015,10 @@ final class List_Table extends WP_List_Table {
 			sprintf( '%s/includes/templates/admin/rsvp/attendee.php', GATHERPRESS_CORE_PATH ),
 			array(
 				'comment'       => $item,
-				'username'      => $username,
+				'username'      => $this->get_attendee_name( $item ),
 				'email'         => $email,
+				'avatar_url'    => $avatar_url,
+				'profile_url'   => $profile_url,
 				'ip_search_url' => $ip_search_url,
 			),
 			false
