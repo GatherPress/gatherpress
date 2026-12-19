@@ -70,6 +70,10 @@ const monthOptions = () =>
  * allowed isn't applied, and the fields say so and keep what was typed,
  * so it can be corrected.
  *
+ * Core has these fields only inside `TimePicker`, with its hours and
+ * minutes. A date-only component from `@wordpress/components` should
+ * replace this one when there is one.
+ *
  * @since TBD
  *
  * @param {Object}   props          Component props.
