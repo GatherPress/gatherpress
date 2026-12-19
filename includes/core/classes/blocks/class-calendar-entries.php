@@ -12,10 +12,12 @@ namespace GatherPress\Core\Blocks;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Calendar\Style_Processor;
+use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
+use WP_HTML_Tag_Processor;
 use WP_Post;
 
 /**
@@ -257,7 +259,8 @@ final class Calendar_Entries {
 	 * Render a single entry with its innerBlocks content.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Keys the entry's directives by its date of a repeating event.
+	 * @since TBD    Keys the entry's directives by its date of a repeating event, and shows a date past the date
+	 *               index's horizon without links.
 	 *
 	 * @param int                  $post_id   Post ID.
 	 * @param WP_Block             $block     The Calendar Entries block instance.
@@ -282,6 +285,12 @@ final class Calendar_Entries {
 			$extra_classes[] = 'gatherpress--is-timed-event';
 		}
 
+		// A repeating event's date past the date index's horizon is a note that it is due, not a way in to it.
+		if ( Projection::is_projected( $post_id, $span_data['occurrence'] ?? null ) ) {
+			$extra_classes[] = 'gatherpress--is-projected';
+			$inner_content   = $this->remove_links( $inner_content );
+		}
+
 		$classnames = trim( $entry_styles['classnames'] . ' ' . implode( ' ', $extra_classes ) );
 
 		return sprintf(
@@ -292,6 +301,30 @@ final class Calendar_Entries {
 			$this->build_entry_iapi_directives( $post_id, $span_data ),
 			$inner_content
 		);
+	}
+
+	/**
+	 * Take the destination off every link in an entry's content.
+	 *
+	 * A link without `href` is a placeholder: it keeps its text and its
+	 * styles, and can't be followed or focused.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $content The entry's rendered content.
+	 *
+	 * @return string The content, with no link to follow.
+	 */
+	private function remove_links( string $content ): string {
+		$tags = new WP_HTML_Tag_Processor( $content );
+
+		while ( $tags->next_tag( array( 'tag_name' => 'a' ) ) ) {
+			$tags->remove_attribute( 'href' );
+			$tags->remove_attribute( 'target' );
+			$tags->remove_attribute( 'rel' );
+		}
+
+		return $tags->get_updated_html();
 	}
 
 	/**

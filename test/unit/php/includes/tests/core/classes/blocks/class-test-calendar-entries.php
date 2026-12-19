@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Blocks\Calendar_Entries;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event;
@@ -141,6 +142,92 @@ class Test_Calendar_Entries extends Base {
 
 		$this->assertStringContainsString( 'gatherpress--has-time-grid', $output );
 		$this->assertStringEndsWith( '></div>', $output, 'Failed to assert an empty time grid column.' );
+	}
+
+	/**
+	 * A repeating event's date past the date index's horizon renders without links, and one within it keeps them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry
+	 * @covers ::remove_links
+	 *
+	 * @return void
+	 */
+	public function test_render_entry_past_the_horizon(): void {
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Repeating Calendar Event',
+			)
+		)->get()->ID;
+		$horizon  = Occurrence_Index::get_instance()->horizon();
+		$date     = static fn( string $modify ): array => Current_Occurrence::from_occurrence(
+			( new Event( $event_id ) )->occurrences()->starting_in(
+				$horizon->modify( $modify ),
+				$horizon->modify( $modify . ' +7 days' )
+			)[0]
+		);
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '-7 days' ) ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		$template = '<!-- wp:post-title {"isLink":true,"linkTarget":"_blank","rel":"nofollow"} /-->';
+		$entry    = static fn( array $occurrence ): array => array(
+			array(
+				'id'         => $event_id,
+				'occurrence' => $occurrence,
+			),
+		);
+		$within   = $this->render_entries( $template, $entry( $date( '-2 months' ) ) );
+		$past     = $this->render_entries( $template, $entry( $date( '+2 months' ) ) );
+
+		$this->assertStringContainsString( 'href=', $within );
+		$this->assertStringNotContainsString( 'gatherpress--is-projected', $within );
+
+		$this->assertStringContainsString( 'gatherpress--is-projected', $past );
+		$this->assertStringContainsString( 'Repeating Calendar Event', $past, 'The entry still names the event.' );
+		$this->assertStringContainsString( '<a', $past, 'Its link stays as a placeholder.' );
+		$this->assertStringNotContainsString( 'href=', $past, 'With nowhere to go.' );
+		$this->assertStringNotContainsString( 'target=', $past );
+		$this->assertStringNotContainsString( 'rel=', $past );
+	}
+
+	/**
+	 * A link loses its destination, and content without links is unchanged.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remove_links
+	 *
+	 * @return void
+	 */
+	public function test_remove_links(): void {
+		$instance = Calendar_Entries::get_instance();
+		$remove   = static fn( string $content ): string => Utility::invoke_hidden_method(
+			$instance,
+			'remove_links',
+			array( $content )
+		);
+
+		$this->assertSame(
+			'<p><a class="one"  >One</a> and <a  >two</a></p>',
+			$remove(
+				'<p><a class="one" href="/one/" target="_blank">One</a> and <a rel="nofollow" href="/two/">two</a></p>'
+			)
+		);
+		$this->assertSame( '<p>No links</p>', $remove( '<p>No links</p>' ) );
+		$this->assertSame( '', $remove( '' ) );
 	}
 
 	/**

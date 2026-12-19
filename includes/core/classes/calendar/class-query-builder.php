@@ -285,7 +285,8 @@ final class Query_Builder {
 	 * Queries the entries of the calendar: each post, and each date of a repeating event.
 	 *
 	 * The query joins the date index, so a repeating event comes back once
-	 * per date in range, each row with its date.
+	 * per date in range, each row with its date. The index ends at its
+	 * horizon, so `Projection` adds the dates past it.
 	 *
 	 * @since TBD
 	 *
@@ -317,6 +318,9 @@ final class Query_Builder {
 				);
 			}
 		}
+
+		// Past the date index's horizon, a repeating event's dates are worked out from its rules.
+		$entries = ( new Projection( $this->date_range ) )->add_entries( $entries, $query_args );
 
 		// Each post loads once, however many dates it has.
 		_prime_post_caches( array_unique( array_column( $entries, 'post_id' ) ) );

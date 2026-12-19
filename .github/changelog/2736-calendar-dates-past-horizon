@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Calendars now show a repeating event's dates more than 12 months ahead. Past the date index's horizon the dates are worked out from the event's repeat rules when the calendar is viewed, up to 60 months ahead by default, which the new `gatherpress_calendar_projection_months` filter changes. Nothing more is stored, and those dates show as notes without links.
