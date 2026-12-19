@@ -406,9 +406,8 @@ final class Calendar_Entries {
 			: array();
 
 		// A repeating event's date past the date index's horizon is a note, so it opens no modal.
-		if ( Projection::is_projected( $post->ID, $occurrence ) ) {
-			$inner_blocks = $this->without_modals( $inner_blocks );
-		}
+		$is_note      = Projection::is_projected( $post->ID, $occurrence );
+		$inner_blocks = $is_note ? $this->without_modals( $inner_blocks ) : $inner_blocks;
 
 		// Finally: an entry rendered inside another entry of the same event, or one that throws,
 		// puts back the date and post that were there before.
