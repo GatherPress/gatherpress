@@ -12,7 +12,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp\Lock;
-use GatherPress\Core\Rsvp\Setup as Rsvp_Setup;
+use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
@@ -25,8 +25,8 @@ use WP_REST_Request;
  *
  * Saves a date's RSVP settings and online link, and resets a date, while
  * holding its event's RSVP lock, so they can't change the capacity while
- * its waiting list is filled, and has `Rsvp\Setup` fill the spots a change
- * frees.
+ * its waiting list is filled, and has `Rsvp\Waiting_List` fill the spots a
+ * change frees.
  *
  * @since TBD
  */
@@ -276,7 +276,7 @@ final class Date_Settings {
 			}
 
 			if ( $deleted ) {
-				Rsvp_Setup::get_instance()->maybe_process_waiting_list( $series->ID, strtoupper( $post->post_name ) );
+				Waiting_List::get_instance()->process( $series->ID, strtoupper( $post->post_name ) );
 			}
 
 			return $deleted;
@@ -372,7 +372,7 @@ final class Date_Settings {
 			if ( $result && 'gatherpress_capacity' === $meta_key ) {
 				$post = get_post( $object_id );
 
-				Rsvp_Setup::get_instance()->maybe_process_waiting_list(
+				Waiting_List::get_instance()->process(
 					$series->ID,
 					strtoupper( (string) ( $post->post_name ?? '' ) )
 				);

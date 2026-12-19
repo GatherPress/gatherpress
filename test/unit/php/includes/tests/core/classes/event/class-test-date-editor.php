@@ -1557,7 +1557,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
 	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
-	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process
 	 *
 	 * @return void
 	 */
@@ -1592,7 +1592,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Setup::fill_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
 	 *
 	 * @return void
 	 */
@@ -1665,7 +1665,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Setup::fill_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
 	 *
 	 * @return void
 	 */
@@ -1711,11 +1711,11 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Setup::fill_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
 	 *
 	 * @return void
 	 */
-	public function test_fill_on_publish_only_when_published(): void {
+	public function test_process_on_publish_only_when_published(): void {
 		$series  = $this->series();
 		$waiting = static fn(): int => ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'];
 
