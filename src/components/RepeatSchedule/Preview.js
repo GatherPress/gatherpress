@@ -249,8 +249,17 @@ const Preview = ( { value } ) => {
 		};
 	}, [ value, postId, datetime, isAllDay ] );
 
-	if ( ! value || ! result ) {
+	if ( ! value ) {
 		return null;
+	}
+
+	// The first answer has nothing before it to keep showing, so the panel says one is on its way.
+	if ( ! result ) {
+		return pending ? (
+			<output>
+				<Text variant="muted">{ __( 'Loading the preview.', 'gatherpress' ) }</Text>
+			</output>
+		) : null;
 	}
 
 	const updating = pending && (

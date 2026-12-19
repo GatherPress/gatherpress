@@ -106,9 +106,10 @@ describe( 'RepeatSchedule Preview', () => {
 
 		const { container } = render( <Preview value={ value } /> );
 
-		// Nothing until the delay passes.
+		// Nothing is asked until the delay passes, and the panel says an answer is on its way.
 		expect( apiFetch ).not.toHaveBeenCalled();
-		expect( container ).toBeEmptyDOMElement();
+		expect( container ).toHaveTextContent( /^Loading the preview\.$/ );
+		expect( screen.getByRole( 'status' ) ).toBeInTheDocument();
 
 		await settle();
 
