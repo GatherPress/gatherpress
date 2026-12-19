@@ -27,6 +27,8 @@ use WP_REST_Request;
  * Most of these ask the preview's route, as the editor does, so what is
  * worked out is checked as it is answered.
  *
+ * @since TBD
+ *
  * @coversDefaultClass \GatherPress\Core\Event\Repeat_Changes
  */
 class Test_Repeat_Changes extends Base {
@@ -654,6 +656,77 @@ class Test_Repeat_Changes extends Base {
 		$this->assertTrue( $within( $before['20990105T190000'], $before['20990112T190000'] ) );
 		$this->assertTrue( $within( $before['20990112T190000'], $before['20990112T190000'] ) );
 		$this->assertFalse( $within( $before['20990112T190000'], $before['20990105T190000'] ) );
+	}
+
+	/**
+	 * The rules a plan leaves and whether a date is gone, called directly, for the plans a change can make.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_rules
+	 * @covers ::gone
+	 *
+	 * @return void
+	 */
+	public function test_next_rules_and_gone(): void {
+		$post_id = $this->series();
+		$changes = $this->changes( $post_id, array(), $this->meta() );
+		$saved   = ( new Event( $post_id ) )->rules()->all();
+		$row     = array( 'ends_on' => '2099-01-19' ) + $saved[0]->to_meta();
+		$next    = static fn( array $plan ): array => Utility::invoke_hidden_method(
+			$changes,
+			'next_rules',
+			array( $plan )
+		);
+		$dates   = $this->dates( '20990105T190000', '20990119T190000', '20990126T190000' );
+
+		$this->assertEquals( $saved, $next( array( 'action' => 'none' ) ), 'The saved rules.' );
+
+		$replaced = $next(
+			array(
+				'action' => 'replace',
+				'rows'   => array( $row ),
+			)
+		);
+
+		$this->assertCount( 1, $replaced );
+		$this->assertSame( '2099-01-19', $replaced[0]->ends_on?->format( 'Y-m-d' ) );
+		$this->assertSame( array(), $next( array( 'action' => 'replace' ) ), 'A plan without rows leaves none.' );
+
+		// With rules left, a date is gone when none of them has it.
+		$gone = Utility::invoke_hidden_method( $changes, 'gone', array( $replaced ) );
+
+		$this->assertFalse( $gone( $dates['20990119T190000'] ) );
+		$this->assertTrue( $gone( $dates['20990126T190000'] ) );
+
+		// With none left, only the event's own date, the start the request leaves it with, stays.
+		$gone = Utility::invoke_hidden_method( $changes, 'gone', array( array() ) );
+
+		$this->assertFalse( $gone( $dates['20990105T190000'] ) );
+		$this->assertTrue( $gone( $dates['20990119T190000'] ) );
+	}
+
+	/**
+	 * Dates by ID keep the first date of each ID, called directly, since the series here have no ID twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::by_id
+	 *
+	 * @return void
+	 */
+	public function test_by_id(): void {
+		$first  = $this->dates( '20990105T190000' )['20990105T190000'];
+		$second = $this->dates( '20990105T190000' )['20990105T190000'];
+		$other  = $this->dates( '20990112T190000' )['20990112T190000'];
+		$by_id  = Utility::invoke_hidden_method(
+			$this->changes( $this->series() ),
+			'by_id',
+			array( array( $first, $second, $other ) )
+		);
+
+		$this->assertSame( array( '20990105T190000', '20990112T190000' ), array_keys( $by_id ) );
+		$this->assertSame( $first, $by_id['20990105T190000'] );
 	}
 
 	/**
