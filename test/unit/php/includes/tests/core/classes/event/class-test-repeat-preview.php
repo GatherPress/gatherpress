@@ -260,7 +260,7 @@ class Test_Repeat_Preview extends Base {
 		$this->assertIsString( $ended['through'] );
 		$this->assertSame( 1, $removed['21050105T190000'] ?? null );
 		$this->assertArrayNotHasKey( '21050106T190000', $removed, 'Not a date of the series.' );
-		$this->assertSame( count( $ended['removed']['dates'] ), Repeat_Preview::SHOWN + 1 );
+		$this->assertCount( Repeat_Preview::SHOWN + 1, $ended['removed']['dates'] );
 
 		$kept = $this->preview_data(
 			$post_id,

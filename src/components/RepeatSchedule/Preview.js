@@ -260,9 +260,10 @@ const Preview = ( { value } ) => {
 	);
 
 	if ( undefined !== result.error ) {
+		// An error without a message shows nothing, so there is nothing for the note to say is out of date.
 		return result.error || pending ? (
 			<VStack spacing={ 3 } aria-busy={ pending }>
-				{ updating }
+				{ result.error ? updating : <Text variant="muted">{ __( 'Updating the preview.', 'gatherpress' ) }</Text> }
 				{ result.error && <Text variant="muted">{ result.error }</Text> }
 			</VStack>
 		) : null;

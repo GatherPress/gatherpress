@@ -215,7 +215,7 @@ describe( 'RepeatSchedule Preview', () => {
 		expect( container ).toBeEmptyDOMElement();
 
 		rerender( <Preview value={ { pattern: null } } /> );
-		expect( container ).toHaveTextContent( /^Updating the preview\./ );
+		expect( container ).toHaveTextContent( /^Updating the preview\.$/ );
 	} );
 
 	it( 'asks once for edits made before the delay passes, with the last of them', async () => {

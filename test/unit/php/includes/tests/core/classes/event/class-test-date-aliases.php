@@ -11,9 +11,11 @@ namespace GatherPress\Tests\Core\Event;
 use DateTimeImmutable;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionMethod;
 
 /**
  * Class Test_Date_Aliases.
@@ -175,33 +177,24 @@ class Test_Date_Aliases extends Base {
 			'scheduled',
 			10
 		);
-		$start   = new DateTimeImmutable( '2099-01-01' );
-		$through = static fn( ...$args ) => Utility::invoke_hidden_method(
+		$through = static fn( array $listed, array $ends ): ?Occurrence => Utility::invoke_hidden_method(
 			Date_Aliases::get_instance(),
 			'through',
-			array( ...$args, $post_id, $start )
+			array( $listed, $ends, $post_id )
 		);
 
-		$first  = array_slice( $dates, 0, 2 );
-		$finite = array( Rule::from_meta( $this->row( array( 'ends_on' => '2099-01-26' ) ) ) );
-
 		$this->assertCount( 4, $dates );
-		// Both lists stop short of their schedules: the earlier end wins.
-		$this->assertSame( $dates[1], $through( $first, $rules, $dates, $rules ) );
-		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $rules ) );
-		// Only the new list stops short.
-		$this->assertSame( $dates[1], $through( $dates, $finite, $first, $rules ) );
-		// Only the old one does.
-		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $finite ) );
-		// Neither does: the schedules have nothing past their lists, or no dates at all.
-		$this->assertNull( $through( $dates, $finite, $dates, $finite ) );
-		$this->assertNull( $through( array(), array(), array(), array() ) );
+		$this->assertNull( $through( $dates, array() ), 'Both lists hold every date.' );
+		// The earliest end wins, and the last listed date by then is named.
+		$this->assertSame( $dates[1], $through( $dates, array( $dates[3]->start, $dates[1]->start ) ) );
+		$this->assertSame( $dates[2], $through( $dates, array( $dates[3]->start->modify( '-1 day' ) ) ) );
 
-		// Lists without a date, of a schedule that goes on: the end of its window, as a date.
-		$window = $through( array(), $rules, array(), array() );
+		// No listed date by then: the day before, which the lists hold in full, as an all-day date.
+		$day = $through( $dates, array( new DateTimeImmutable( '2099-01-04 09:59:59' ) ) );
 
-		$this->assertSame( '2104-01-04 09:59:59', $window->start->format( 'Y-m-d H:i:s' ) );
-		$this->assertSame( '21040104T095959', $window->recurrence_id );
+		$this->assertSame( '2099-01-03 23:59:59', $day->start->format( 'Y-m-d H:i:s' ) );
+		$this->assertSame( '20990103', $day->recurrence_id );
+		$this->assertTrue( $day->is_all_day );
 	}
 
 	/**
@@ -249,6 +242,73 @@ class Test_Date_Aliases extends Base {
 			$covered( $dates, array( $sparse, $later ) ),
 			'The first rule\'s window ends before the dates the second adds, and misses its 2105 and 2111 dates.'
 		);
+
+		// A rule read up to the limit stops there, though the list goes on with a later rule's dates.
+		$read = static fn( array $rows, array $cut ): ?string => Utility::invoke_hidden_method(
+			Date_Aliases::get_instance(),
+			'covered',
+			array( $dates, array_map( array( Rule::class, 'from_meta' ), $rows ), $post_id, $start, $cut )
+		)?->format( 'Y-m-d H:i:s' );
+		$stop = new DateTimeImmutable( '2099-01-12 19:00:00' );
+
+		$more = array( $this->row( array( 'ends_on' => '2112-12-31' ) ) );
+		$done = array( $this->row( array( 'ends_on' => '2099-01-12' ) ) );
+
+		$this->assertSame( '2099-01-12 19:00:00', $read( $more, array( $stop ) ) );
+		$this->assertNull( $read( $done, array( $stop ) ), 'It had no more.' );
+	}
+
+	/**
+	 * A rule cut at the limit is compared only to its last date read, though a later rule's date ends the list.
+	 *
+	 * A change from a date leaves out the date read from the day before, which makes room for the later rule's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::upcoming
+	 * @covers ::covered
+	 *
+	 * @return void
+	 */
+	public function test_compare_through_a_cut_rule(): void {
+		$daily    = array(
+			'rrule'   => 'FREQ=DAILY',
+			'ends_on' => '2102-12-31',
+		);
+		$post_id  = $this->series_of( $this->row( $daily ), $this->row( array( 'starts_on' => '2103-01-05' ) ) );
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$next     = array( Rule::from_meta( $this->row( array( 'ends_on' => '2099-01-19' ) + $daily ) ) );
+		$gone     = static fn(): bool => true;
+		$compared = Date_Aliases::get_instance()->compare( $post_id, $previous, $next, '2099-01-20', $gone );
+
+		$this->assertSame( '21030105T190000', end( $compared['before'] )->recurrence_id, 'The later rule\'s.' );
+		$this->assertSame( '21011015T190000', $compared['through']?->recurrence_id, 'The last daily date read.' );
+	}
+
+	/**
+	 * A schedule's dates, called directly, since xdebug misses it when `compare()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::upcoming
+	 *
+	 * @return void
+	 */
+	public function test_upcoming(): void {
+		$post_id = $this->series();
+		$start   = new DateTimeImmutable( '2099-01-01' );
+		$cut     = array();
+		$rules   = array(
+			Rule::from_meta( $this->row() ),
+			Rule::from_meta( $this->row( array( 'rrule' => 'FREQ=DAILY' ) ) ),
+		);
+		$method  = new ReflectionMethod( Date_Aliases::class, 'upcoming' );
+		$dates   = $method->invokeArgs( null, array( $rules, $post_id, $start, static fn(): bool => true, &$cut ) );
+
+		$this->assertCount( Date_Aliases::LIMIT, $dates );
+		$this->assertSame( array( 1 ), array_keys( $cut ), 'Only the daily rule reached the limit.' );
+		$this->assertSame( '2101-10-01 19:00:00', $cut[1]->format( 'Y-m-d H:i:s' ) );
 	}
 
 	/**
