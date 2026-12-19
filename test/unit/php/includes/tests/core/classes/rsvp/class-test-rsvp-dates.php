@@ -2274,6 +2274,387 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * An RSVP Form block's markup, with one text field per name.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, bool> $fields Whether each field is required, keyed by field name.
+	 *
+	 * @return string The block markup.
+	 */
+	protected function rsvp_form_markup( array $fields ): string {
+		$markup = '';
+
+		foreach ( $fields as $name => $required ) {
+			$attrs   = array(
+				'fieldName' => $name,
+				'fieldType' => 'text',
+				'label'     => ucfirst( $name ),
+				'required'  => $required,
+			);
+			$markup .= sprintf(
+				'<!-- wp:gatherpress/form-field %s -->' . "\n" .
+				'<div class="wp-block-gatherpress-form-field"></div>' . "\n" .
+				'<!-- /wp:gatherpress/form-field -->',
+				wp_json_encode( $attrs )
+			);
+		}
+
+		return '<!-- wp:gatherpress/rsvp-form -->' . "\n" .
+			'<div class="wp-block-gatherpress-rsvp-form">' . $markup . '</div>' . "\n" .
+			'<!-- /wp:gatherpress/rsvp-form -->';
+	}
+
+	/**
+	 * A paragraph block's markup.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $text The paragraph's text.
+	 *
+	 * @return string The block markup.
+	 */
+	protected function paragraph_markup( string $text ): string {
+		return '<!-- wp:paragraph -->' . "\n" . '<p>' . $text . '</p>' . "\n" . '<!-- /wp:paragraph -->';
+	}
+
+	/**
+	 * Set a post's content as an editor saving it does, so its RSVP Form schemas are stored.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The post ID: an event, or a date's override.
+	 * @param string $content The content.
+	 *
+	 * @return void
+	 */
+	protected function save_content( int $post_id, string $content ): void {
+		wp_update_post(
+			array(
+				'ID'           => $post_id,
+				'post_content' => wp_slash( $content ),
+			)
+		);
+	}
+
+	/**
+	 * The schema IDs the RSVP Forms in some content render, in order, for an event's shown date.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $content The content the forms come from: the content shown for the date.
+	 *
+	 * @return string[] The rendered schema IDs.
+	 */
+	protected function rendered_schema_ids( int $post_id, string $content ): array {
+		$ids   = array();
+		$forms = static function ( array $blocks ) use ( &$forms ): array {
+			$found = array();
+
+			foreach ( $blocks as $block ) {
+				if ( Rsvp_Form::BLOCK_NAME === $block['blockName'] ) {
+					$found[] = $block;
+				}
+
+				$found = array_merge( $found, $forms( $block['innerBlocks'] ?? array() ) );
+			}
+
+			return $found;
+		};
+
+		foreach ( $forms( parse_blocks( $content ) ) as $block ) {
+			$block['attrs']['postId'] = $post_id;
+			$html                     = Rsvp_Form::get_instance()->transform_block_content(
+				'<div class="wp-block-gatherpress-rsvp-form"></div>',
+				$block
+			);
+
+			preg_match( '/name="gatherpress_rsvp_form_schema_id" value="([^"]*)"/', $html, $matches );
+
+			$ids[] = $matches[1] ?? '';
+		}
+
+		Utility::set_and_get_hidden_property( Rsvp_Form::get_instance(), 'form_ids', array() );
+
+		return $ids;
+	}
+
+	/**
+	 * A date with its own content takes RSVPs from the forms in its content, wherever they sit.
+	 *
+	 * Its forms render schema IDs from the date's content, and those IDs name
+	 * the schemas stored for that content, so a filled form passes and an
+	 * empty required field gets its own message. Other dates keep the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::transform_block_content
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_form_schema_id
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::content
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
+	 *
+	 * @return void
+	 */
+	public function test_date_content_forms_take_rsvps(): void {
+		$series = $this->series();
+		$event  = $this->rsvp_form_markup( array( 'dietary' => true ) );
+		$own    = $this->paragraph_markup( 'Bring a friend.' ) . "\n\n" .
+			$this->rsvp_form_markup( array( 'dietary' => true ) ) . "\n\n" .
+			'<!-- wp:group -->' . "\n" . '<div class="wp-block-group">' .
+			$this->rsvp_form_markup( array( 'shirt' => true ) ) .
+			'</div>' . "\n" . '<!-- /wp:group -->';
+		$form   = Rsvp_Form::get_instance();
+
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->save_content( $series, $event );
+
+		$override_id = (int) Date_Overrides::get_instance()->save( $series, '20990112T190000' );
+
+		$this->save_content( $override_id, $own );
+		Occurrence_Link::get_instance()->show( $series, '20990112T190000' );
+
+		// The blank lines between blocks parse as blocks too, so the paragraph is 0 and the form 2.
+		$this->assertSame(
+			array( 'form_2', '4_form_0' ),
+			$this->rendered_schema_ids( $series, $own ),
+			'Failed to assert the date\'s forms render IDs from the date\'s content.'
+		);
+		$this->assertSame( array(), $form->validate_custom_fields( $series, 'form_2', array( 'dietary' => 'None' ) ) );
+		$this->assertSame(
+			array( 'dietary' => 'Dietary is required.' ),
+			$form->validate_custom_fields( $series, 'form_2', array( 'dietary' => '' ) ),
+			'Failed to assert an empty required field gets its own message on the date.'
+		);
+		$this->assertSame( array(), $form->validate_custom_fields( $series, '4_form_0', array( 'shirt' => 'L' ) ) );
+		$this->assertSame(
+			array( 'shirt' => 'Shirt is required.' ),
+			$form->validate_custom_fields( $series, '4_form_0', array() ),
+			'Failed to assert the nested form checks its own field.'
+		);
+
+		// A date without its own content shows the event's form.
+		$this->forget_shown_dates();
+		Occurrence_Link::get_instance()->show( $series, '20990119T190000' );
+
+		$this->assertSame( array( 'form_0' ), $this->rendered_schema_ids( $series, $event ) );
+		$this->assertSame( array(), $form->validate_custom_fields( $series, 'form_0', array( 'dietary' => 'None' ) ) );
+		$this->assertSame(
+			array( 'dietary' => 'Dietary is required.' ),
+			$form->validate_custom_fields( $series, 'form_0', array() )
+		);
+	}
+
+	/**
+	 * A date that follows its event's content again reads the event's schemas, not the ones its own content had.
+	 *
+	 * Saving the date with no content of its own leaves the schemas stored
+	 * for its old content behind, and they are keyed by the old content's
+	 * block positions.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_form_schema_id
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::content
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
+	 *
+	 * @return void
+	 */
+	public function test_date_following_its_event_reads_the_event_schemas(): void {
+		$series  = $this->series();
+		$event   = $this->rsvp_form_markup( array( 'dietary' => true ) );
+		$form    = Rsvp_Form::get_instance();
+		$current = Current_Occurrence::get_instance();
+
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->save_content( $series, $event );
+
+		$override_id = (int) Date_Overrides::get_instance()->save( $series, '20990112T190000' );
+
+		$this->save_content(
+			$override_id,
+			$this->paragraph_markup( 'Bring a friend.' ) . "\n\n" . $this->rsvp_form_markup( array( 'shirt' => true ) )
+		);
+		$this->save_content( $override_id, '' );
+
+		$this->assertArrayHasKey(
+			'form_2',
+			(array) get_post_meta( $override_id, 'gatherpress_rsvp_form_schemas', true ),
+			'The date keeps the schemas of the content it had.'
+		);
+
+		Occurrence_Link::get_instance()->show( $series, '20990112T190000' );
+		$shown = $current->get( $series );
+
+		$this->assertSame( array( 'form_0' ), $this->rendered_schema_ids( $series, $event ) );
+		$this->assertSame( array( 'dietary' ), array_keys( $form->get_schema_fields( $series, 'form_0' ) ) );
+		$this->assertSame( array(), $form->validate_custom_fields( $series, 'form_0', array( 'dietary' => 'None' ) ) );
+		$this->assertSame(
+			array( 'dietary' => 'Dietary is required.' ),
+			$form->validate_custom_fields( $series, 'form_0', array( 'shirt' => 'L' ) )
+		);
+		$this->assertSame( $shown, $current->get( $series ), 'Failed to assert the shown date is put back.' );
+	}
+
+	/**
+	 * A date whose own content has no RSVP Form leaves a form from its event's content working.
+	 *
+	 * Such as a page loaded before the date had content of its own: the date
+	 * stores no schemas, so the event's are read, as before.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
+	 *
+	 * @return void
+	 */
+	public function test_date_content_without_a_form_reads_the_event_schemas(): void {
+		$series = $this->series();
+		$form   = Rsvp_Form::get_instance();
+
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->save_content( $series, $this->rsvp_form_markup( array( 'dietary' => true ) ) );
+
+		$override_id = (int) Date_Overrides::get_instance()->save( $series, '20990112T190000' );
+
+		$this->save_content( $override_id, $this->paragraph_markup( 'No form on this date.' ) );
+		Occurrence_Link::get_instance()->show( $series, '20990112T190000' );
+
+		$this->assertSame( array(), $this->rendered_schema_ids( $series, get_post( $override_id )->post_content ) );
+		$this->assertSame( array(), $form->validate_custom_fields( $series, 'form_0', array( 'dietary' => 'None' ) ) );
+		$this->assertSame(
+			array( 'dietary' => 'Dietary is required.' ),
+			$form->validate_custom_fields( $series, 'form_0', array() )
+		);
+	}
+
+	/**
+	 * A date whose own forms have no custom fields asks for none of its event's.
+	 *
+	 * Such forms store no schemas, so reading through to the event's would
+	 * ask for the event's fields, or refuse a form ID the event doesn't have.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
+	 *
+	 * @return void
+	 */
+	public function test_date_form_without_custom_fields_asks_for_none(): void {
+		$series = $this->series();
+		$form   = Rsvp_Form::get_instance();
+
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->save_content( $series, $this->rsvp_form_markup( array( 'dietary' => true ) ) );
+
+		$first  = (int) Date_Overrides::get_instance()->save( $series, '20990112T190000' );
+		$second = (int) Date_Overrides::get_instance()->save( $series, '20990119T190000' );
+
+		// The form at the same place as the event's, and after a paragraph.
+		$this->save_content( $first, $this->rsvp_form_markup( array() ) );
+		$this->save_content(
+			$second,
+			$this->paragraph_markup( 'Just say you are coming.' ) . "\n\n" . $this->rsvp_form_markup( array() )
+		);
+
+		Occurrence_Link::get_instance()->show( $series, '20990112T190000' );
+		$this->assertSame( array( 'form_0' ), $this->rendered_schema_ids( $series, get_post( $first )->post_content ) );
+		$this->assertSame(
+			array(),
+			$form->validate_custom_fields( $series, 'form_0', array() ),
+			'Failed to assert the date asks for none of the event\'s fields.'
+		);
+		$this->assertSame( array(), $form->get_schema_fields( $series, 'form_0' ) );
+
+		Occurrence_Link::get_instance()->show( $series, '20990119T190000' );
+		// The paragraph and the whitespace after it are blocks 0 and 1.
+		$this->assertSame(
+			array( 'form_2' ),
+			$this->rendered_schema_ids( $series, get_post( $second )->post_content )
+		);
+		$this->assertSame(
+			array(),
+			$form->validate_custom_fields( $series, 'form_2', array() ),
+			'Failed to assert the date takes a form ID its event doesn\'t have.'
+		);
+	}
+
+	/**
+	 * The form endpoint saves the answer to a field only the date's own form has.
+	 *
+	 * The endpoint picks the submitted fields from the schema, so it shows
+	 * the date before it reads the schema.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_saves_a_field_only_the_date_has(): void {
+		$series = $this->series();
+
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->save_content( $series, $this->rsvp_form_markup( array( 'dietary' => true ) ) );
+
+		$override_id = (int) Date_Overrides::get_instance()->save( $series, '20990112T190000' );
+
+		$this->save_content(
+			$override_id,
+			$this->paragraph_markup( 'Bring a friend.' ) . "\n\n" .
+				$this->rsvp_form_markup(
+					array(
+						'dietary' => true,
+						'shirt'   => false,
+					)
+				)
+		);
+		wp_set_current_user( 0 );
+
+		$result = $this->dispatch(
+			'POST',
+			'rsvp-form',
+			array(
+				'comment_post_ID'           => $series,
+				'author'                    => 'Sam',
+				'email'                     => 'sam@example.org',
+				Rsvp_Form::SCHEMA_ID_FIELD  => 'form_2',
+				'dietary'                   => 'None',
+				'shirt'                     => 'L',
+				Occurrence_Link::FORM_FIELD => '20990112T190000',
+			)
+		);
+
+		$this->assertSame( 200, $result[0], 'Date form refused: ' . wp_json_encode( $result[1] ) );
+
+		$comment_id = (int) Rsvp\Query::get_instance()->get_rsvps(
+			array(
+				'post_id'      => $series,
+				'author_email' => 'sam@example.org',
+				'status'       => 'hold',
+				'fields'       => 'ids',
+			)
+		)[0];
+
+		$this->assertSame( 'L', get_comment_meta( $comment_id, 'gatherpress_custom_shirt', true ) );
+		$this->assertSame( 'None', get_comment_meta( $comment_id, 'gatherpress_custom_dietary', true ) );
+		$this->assertSame( '20990112T190000', Occurrence_Link::get_instance()->date_of( $comment_id ) );
+	}
+
+	/**
 	 * How many date rows an event has.
 	 *
 	 * @since TBD

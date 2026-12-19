@@ -164,6 +164,7 @@ final class Date_Overrides {
 		// After Shadow_Source attaches the venue taxonomy to event post types at 12.
 		add_action( 'init', array( $this, 'register_taxonomies' ), 13 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'drop_password' ) );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
@@ -545,6 +546,28 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * Keep an override from storing a password, which would protect nothing.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as an
+	 * import or XML-RPC, and clears a password already stored. A date's page
+	 * uses its event's password. The date editor's REST saves are refused
+	 * with a reason before this, by `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The post's columns about to be saved, slashed.
+	 *
+	 * @return array<string, mixed> The columns, without a password for an override.
+	 */
+	public function drop_password( array $data ): array {
+		if ( self::POST_TYPE === ( $data['post_type'] ?? '' ) ) {
+			$data['post_password'] = '';
+		}
+
+		return $data;
+	}
+
+	/**
 	 * Keep an override's slug its date's recurrence ID.
 	 *
 	 * Hooked to `wp_unique_post_slug`. Core suffixes an all-digit slug, such
@@ -705,20 +728,27 @@ final class Date_Overrides {
 	 *
 	 * Hooked to `the_title`. The date's title goes through `get_the_title()`,
 	 * so it gets the event's Protected or Private label and the same title
-	 * filters as the event's title.
+	 * filters as the event's title. An event still behind its password keeps
+	 * its own title: a date is shown outside its own page too, such as in the
+	 * event feed, where nothing else checks the password first.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $title   The title.
 	 * @param mixed  $post_id The post ID. Some callers leave it out or pass null.
 	 *
-	 * @return string The override's title when it sets one, or the title.
+	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
 	 */
 	public function title( string $title, mixed $post_id = 0 ): string {
 		$override = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->current( (int) $post_id ) : null;
 		$post     = $override ? get_post( (int) $post_id ) : null;
 
-		if ( ! $override || '' === $override->post_title || ! $post instanceof WP_Post ) {
+		if (
+			! $override
+			|| '' === $override->post_title
+			|| ! $post instanceof WP_Post
+			|| post_password_required( $post )
+		) {
 			return $title;
 		}
 
@@ -736,19 +766,22 @@ final class Date_Overrides {
 	/**
 	 * A date's own title, on the date's page.
 	 *
-	 * Hooked to `single_post_title`, which the document title reads.
+	 * Hooked to `single_post_title`, which the document title reads. An event
+	 * still behind its password keeps its own title, as in `title()`.
 	 *
 	 * @since TBD
 	 *
 	 * @param string  $title The title.
 	 * @param WP_Post $post  The post.
 	 *
-	 * @return string The override's title when it sets one, or the title.
+	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
 	 */
 	public function single_title( string $title, WP_Post $post ): string {
 		$override = $this->current( $post );
 
-		return $override && '' !== $override->post_title ? $override->post_title : $title;
+		return $override && '' !== $override->post_title && ! post_password_required( $post )
+			? $override->post_title
+			: $title;
 	}
 
 	/**

@@ -203,6 +203,7 @@ class Test_Date_Overrides extends Base {
 			array( 'action', 'init', 10, 'register_post_type' ),
 			array( 'action', 'init', 13, 'register_taxonomies' ),
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
+			array( 'filter', 'wp_insert_post_data', 10, 'drop_password' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
@@ -438,6 +439,52 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * No save stores a password on an override, and other posts keep theirs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::drop_password
+	 *
+	 * @return void
+	 */
+	public function test_drop_password(): void {
+		$instance = Date_Overrides::get_instance();
+		$data     = array(
+			'post_type'     => 'post',
+			'post_password' => 'secret',
+		);
+
+		$this->assertSame( $data, $instance->drop_password( $data ), 'Another post type keeps its password.' );
+		$this->assertSame( array(), $instance->drop_password( array() ), 'Data without a post type is left alone.' );
+
+		$data['post_type'] = Date_Overrides::POST_TYPE;
+
+		$this->assertSame( '', $instance->drop_password( $data )['post_password'] );
+
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'    => 'Guest night',
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertSame( 'Guest night', get_post( $override_id )->post_title, 'The rest of the save is stored.' );
+		$this->assertSame( '', get_post( $override_id )->post_password, 'A save from code stores no password.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'event',
+			)
+		);
+
+		$this->assertSame( 'event', get_post( $series )->post_password, 'The event keeps its password.' );
+	}
+
+	/**
 	 * An override keeps its date as its slug, even an all-digit all-day one.
 	 *
 	 * @since TBD
@@ -555,7 +602,10 @@ class Test_Date_Overrides extends Base {
 				'post_password' => 'secret',
 			)
 		);
+		// The viewer entered the password, so the date's title shows.
+		add_filter( 'post_password_required', '__return_false' );
 		$this->assertSame( 'Protected: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+		remove_filter( 'post_password_required', '__return_false' );
 
 		wp_update_post(
 			array(
@@ -565,6 +615,102 @@ class Test_Date_Overrides extends Base {
 			)
 		);
 		$this->assertSame( 'Private: Nilo&#8217;s <b>night</b>', get_the_title( $series ) );
+	}
+
+	/**
+	 * A password-protected event shows its own title until the viewer enters the password.
+	 *
+	 * The event feed reads the next date's title outside the date's page, so
+	 * the title filters check the password themselves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::title
+	 * @covers ::single_title
+	 *
+	 * @return void
+	 */
+	public function test_title_of_protected_event(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		$this->show( $series, self::SECOND );
+
+		$this->assertSame( 'Protected: Weekly Huddle', get_the_title( $series ), 'No password entered.' );
+		$this->assertSame(
+			'Weekly Huddle',
+			$instance->single_title( 'Weekly Huddle', get_post( $series ) ),
+			'No password entered, as a page title.'
+		);
+
+		add_filter( 'post_password_required', '__return_false' );
+		$this->assertSame( 'Protected: Huddle with Nilo', get_the_title( $series ), 'Password entered.' );
+		$this->assertSame(
+			'Huddle with Nilo',
+			$instance->single_title( 'Weekly Huddle', get_post( $series ) ),
+			'Password entered, as a page title.'
+		);
+		remove_filter( 'post_password_required', '__return_false' );
+	}
+
+	/**
+	 * The event feed names a protected event's next date by the event's title until the password is entered.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::title
+	 *
+	 * @return void
+	 */
+	public function test_feed_title_of_protected_event(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::FIRST, array( 'post_title' => 'Huddle with Nilo' ) );
+		// Tests register the post type before pretty permalinks are on, so it has no feed rule of its own.
+		add_filter(
+			'rewrite_rules_array',
+			static fn( array $rules ): array => array_merge(
+				array( 'event/feed/?$' => 'index.php?post_type=' . Event::POST_TYPE . '&feed=feed' ),
+				$rules
+			)
+		);
+		flush_rewrite_rules( false );
+
+		$titles = function (): array {
+			$this->go_to( home_url( '/event/feed/' ) );
+			$this->assertTrue( is_feed(), 'The request is for a feed.' );
+			$this->assertTrue( is_post_type_archive( Event::POST_TYPE ), 'The feed is the event feed.' );
+
+			$titles = array();
+
+			while ( have_posts() ) {
+				the_post();
+				$titles[] = get_the_title_rss();
+			}
+
+			return $titles;
+		};
+
+		$this->assertSame( array( 'Huddle with Nilo' ), $titles(), 'Without a password.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertSame( array( 'Protected: Weekly Huddle' ), $titles(), 'No password entered.' );
+
+		add_filter( 'post_password_required', '__return_false' );
+		$this->assertSame( array( 'Protected: Huddle with Nilo' ), $titles(), 'Password entered.' );
+		remove_filter( 'post_password_required', '__return_false' );
 	}
 
 	/**
@@ -1145,7 +1291,8 @@ class Test_Date_Overrides extends Base {
 		$this->assertStringContainsString( 'Nilo brings cake.', $unlocked['content'], 'The password unlocks it.' );
 		$this->assertArrayNotHasKey( 'excerpt', $locked, "The event's password hides the excerpt." );
 		$this->assertArrayNotHasKey( 'terms', $locked, "The event's password hides the venue." );
-		$this->assertSame( '0', $locked['title'], 'The title shows, as for the event.' );
+		$this->assertArrayNotHasKey( 'title', $locked, "The event's password hides the title." );
+		$this->assertSame( '0', $unlocked['title'], 'The password unlocks the title.' );
 		$this->assertSame( 'Nilo hosts.', $unlocked['excerpt'], 'The password unlocks the excerpt.' );
 		$this->assertSame( array( Venue::TAXONOMY => array( $hall['term_id'] ) ), $unlocked['terms'] );
 	}
@@ -1843,7 +1990,7 @@ class Test_Date_Overrides extends Base {
 		$this->assertArrayNotHasKey( 'content', $hidden, "Failed to assert the event's password hides the content." );
 		$this->assertArrayNotHasKey( 'excerpt', $hidden, "Failed to assert the event's password hides the excerpt." );
 		$this->assertSame( $image_id, $hidden['featured_media'] ?? null, 'Its image still shows.' );
-		$this->assertSame( 'Huddle with Nilo', $hidden['title'], 'Its title still shows, as the event\'s does.' );
+		$this->assertArrayNotHasKey( 'title', $hidden, "Failed to assert the event's password hides the title." );
 	}
 
 	/**
