@@ -18,6 +18,7 @@ import {
 	defaultPattern,
 	editablePattern,
 	formatDate,
+	datesChanged,
 	hasStarted,
 	intervalLabel,
 	listOf,
@@ -240,6 +241,24 @@ describe( 'repeat helpers', () => {
 		expect( hasStarted( 'publish', '{not json' ) ).toBe( false );
 		expect( hasStarted( 'publish', '' ) ).toBe( false );
 		expect( hasStarted( 'publish', JSON.stringify( { dateTimeStart: '2020-01-10 19:00:00' } ) ) ).toBe( true );
+	} );
+
+	it( 'tells whether the edited dates differ from the saved ones', () => {
+		const saved = JSON.stringify( { dateTimeStart: '2099-01-10 19:00:00', dateTimeEnd: '2099-01-10 20:00:00', timezone: 'UTC' } );
+		const edit = ( changes ) => JSON.stringify( { ...JSON.parse( saved ), ...changes } );
+
+		expect( datesChanged( saved, edit( { dateTimeStart: '2099-01-11 19:00:00' } ) ) ).toBe( true );
+		expect( datesChanged( saved, edit( { dateTimeEnd: '2099-01-10 21:00:00' } ) ) ).toBe( true );
+		expect( datesChanged( saved, edit( { timezone: 'Asia/Tokyo' } ) ) ).toBe( true );
+		// The same dates written in another form, or with other keys, aren't a change.
+		expect(
+			datesChanged( saved, JSON.stringify( { timezone: 'UTC', dateTimeEnd: '2099-01-10 20:00:00', dateTimeStart: '2099-01-10 19:00:00', other: 1 } ) ),
+		).toBe( false );
+		expect( datesChanged( saved, saved ) ).toBe( false );
+		expect( datesChanged( undefined, saved ) ).toBe( false );
+		expect( datesChanged( saved, undefined ) ).toBe( false );
+		expect( datesChanged( saved, '{not json' ) ).toBe( false );
+		expect( datesChanged( saved, 'null' ) ).toBe( true );
 	} );
 
 	it( 'builds the field value to save', () => {
