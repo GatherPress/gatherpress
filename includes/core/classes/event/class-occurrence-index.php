@@ -1184,7 +1184,8 @@ final class Occurrence_Index {
 		 *
 		 * Lists and calendars show a repeating event's dates up to this far
 		 * ahead. A longer horizon stores more rows; dates beyond it still
-		 * resolve by key for per-date pages and RSVPs.
+		 * resolve by key for per-date pages, show on calendars as notes, and
+		 * take no RSVPs until the horizon reaches them.
 		 *
 		 * @since TBD
 		 *

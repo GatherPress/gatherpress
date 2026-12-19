@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -749,8 +750,13 @@ final class Rsvp {
 	 * `per_event_enabled` defaults to enabled, `per_event_disabled` defaults
 	 * to disabled.
 	 *
+	 * A date of a repeating event at or past the date index's horizon never
+	 * has RSVP enabled. The index holds no occurrence for it yet, so it opens
+	 * for RSVPs once the horizon reaches it.
+	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default, and reads a date's own.
+	 * @since TBD    Tells unset meta from its registered default, and reads a date's own. False for a date of a
+	 *               repeating event at or past the date index's horizon.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -758,9 +764,11 @@ final class Rsvp {
 		$post_id   = $this->post->ID ?? 0;
 		$rsvp_mode = Settings::get_instance()->get( 'rsvp_mode' );
 
+		// A date past the date index's horizon has no occurrence yet, so there is nothing to respond to.
 		if (
 			'disabled' === $rsvp_mode
 			|| ! post_type_supports( (string) get_post_type( $post_id ), self::SUPPORT )
+			|| $this->is_past_horizon()
 		) {
 			return false;
 		}
@@ -1168,12 +1176,37 @@ final class Rsvp {
 	private function on_date( callable $read ): mixed {
 		$post_id = $this->post->ID ?? 0;
 
+		return Current_Occurrence::get_instance()->with( $post_id, $this->occurrence(), $read );
+	}
+
+	/**
+	 * These RSVPs' date, looked up once.
+	 *
+	 * @since TBD
+	 *
+	 * @return Occurrence|null The date's occurrence, or null for an event whose RSVPs aren't kept per date, or a
+	 *                         date its schedule doesn't have.
+	 */
+	private function occurrence(): ?Occurrence {
 		if ( false === $this->occurrence ) {
 			$this->occurrence = null === $this->recurrence_id
 				? null
-				: ( new Event( $post_id ) )->occurrences()->find( $this->recurrence_id );
+				: ( new Event( $this->post->ID ?? 0 ) )->occurrences()->find( $this->recurrence_id );
 		}
 
-		return Current_Occurrence::get_instance()->with( $post_id, $this->occurrence, $read );
+		return $this->occurrence;
+	}
+
+	/**
+	 * Whether these RSVPs' date starts at or past the date index's horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a date of a repeating event the index doesn't reach yet.
+	 */
+	private function is_past_horizon(): bool {
+		$occurrence = $this->occurrence();
+
+		return null !== $occurrence && $occurrence->start >= Occurrence_Index::get_instance()->horizon();
 	}
 }

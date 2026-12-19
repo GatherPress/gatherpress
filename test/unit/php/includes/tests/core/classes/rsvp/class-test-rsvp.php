@@ -112,6 +112,8 @@ class Test_Rsvp extends Base {
 	 * @return void
 	 */
 	public function test_anonymous_rsvp_follows_the_dates_setting(): void {
+		$this->extend_index_horizon();
+
 		$post_id = $this->repeating_event();
 		$own     = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
 		$saved   = function ( string $recurrence_id ) use ( $post_id ): int {
@@ -149,6 +151,8 @@ class Test_Rsvp extends Base {
 	 * @return void
 	 */
 	public function test_waiting_list_reads_the_capacity_under_the_lock(): void {
+		$this->extend_index_horizon();
+
 		global $wpdb;
 
 		$post_id = $this->repeating_event();
@@ -307,6 +311,75 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * A date of a repeating event past the date index's horizon takes no RSVPs until the horizon reaches it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_enabled
+	 * @covers ::is_past_horizon
+	 * @covers ::occurrence
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_refuses_a_date_past_the_horizon(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$single  = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$user_id = $this->factory()->user->create();
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+
+		$rsvp = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
+		$this->assertFalse( $rsvp->is_enabled(), 'The index holds no occurrence for the date yet.' );
+		$this->assertSame( 'no_status', $rsvp->save( $user_id, 'attending' )['status'], 'So nothing is saved.' );
+		$this->assertSame( array(), $rsvp->responses()['all']['records'] ?? array() );
+
+		$this->assertNull( Utility::invoke_hidden_method( new Rsvp( $single ), 'occurrence' ) );
+		$this->assertFalse(
+			Utility::invoke_hidden_method( new Rsvp( $single ), 'is_past_horizon' ),
+			'An event whose RSVPs aren\'t kept per date has no horizon to pass.'
+		);
+		$this->assertTrue( ( new Rsvp( $single ) )->is_enabled() );
+
+		$this->extend_index_horizon();
+
+		$rsvp = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertFalse( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
+		$this->assertTrue( $rsvp->is_enabled(), 'Once the horizon reaches the date, it takes RSVPs.' );
+		$this->assertSame( 'attending', $rsvp->save( $user_id, 'attending' )['status'] );
+	}
+
+	/**
 	 * Whether a date takes RSVPs, and open RSVPs, follows its own settings, set or not.
 	 *
 	 * @since TBD
@@ -319,6 +392,8 @@ class Test_Rsvp extends Base {
 	 * @return void
 	 */
 	public function test_reads_the_dates_own_rsvp_switches(): void {
+		$this->extend_index_horizon();
+
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,

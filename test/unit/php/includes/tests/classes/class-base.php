@@ -228,6 +228,21 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Put the fixed far-future dates tests use, such as 2099, within the date index's horizon.
+	 *
+	 * A date of a repeating event past the horizon takes no RSVPs, so a
+	 * test that responds to one first extends the horizon. WordPress removes
+	 * the filter after the test.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function extend_index_horizon(): void {
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 1200 );
+	}
+
+	/**
 	 * Give the request URL parameters, as `Utility::get_http_input()` reads them.
 	 *
 	 * @since 0.37.0
