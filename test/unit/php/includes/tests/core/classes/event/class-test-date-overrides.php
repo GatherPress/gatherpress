@@ -203,6 +203,7 @@ class Test_Date_Overrides extends Base {
 			array( 'action', 'init', 10, 'register_post_type' ),
 			array( 'action', 'init', 13, 'register_taxonomies' ),
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
+			array( 'filter', 'wp_insert_post_data', 10, 'drop_password' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
@@ -435,6 +436,52 @@ class Test_Date_Overrides extends Base {
 		$this->assertTrue( $instance->allow_empty( true, array( 'post_type' => 'post' ) ) );
 		$this->assertTrue( $instance->allow_empty( true, array() ) );
 		$this->assertFalse( $instance->allow_empty( false, array( 'post_type' => 'post' ) ) );
+	}
+
+	/**
+	 * No save stores a password on an override, and other posts keep theirs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::drop_password
+	 *
+	 * @return void
+	 */
+	public function test_drop_password(): void {
+		$instance = Date_Overrides::get_instance();
+		$data     = array(
+			'post_type'     => 'post',
+			'post_password' => 'secret',
+		);
+
+		$this->assertSame( $data, $instance->drop_password( $data ), 'Another post type keeps its password.' );
+		$this->assertSame( array(), $instance->drop_password( array() ), 'Data without a post type is left alone.' );
+
+		$data['post_type'] = Date_Overrides::POST_TYPE;
+
+		$this->assertSame( '', $instance->drop_password( $data )['post_password'] );
+
+		$series      = $this->series();
+		$override_id = $this->override(
+			$series,
+			self::SECOND,
+			array(
+				'post_title'    => 'Guest night',
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertSame( 'Guest night', get_post( $override_id )->post_title, 'The rest of the save is stored.' );
+		$this->assertSame( '', get_post( $override_id )->post_password, 'A save from code stores no password.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'event',
+			)
+		);
+
+		$this->assertSame( 'event', get_post( $series )->post_password, 'The event keeps its password.' );
 	}
 
 	/**
