@@ -5,8 +5,6 @@ import { __, _nx, _x, sprintf } from '@wordpress/i18n';
 import {
 	BaseControl,
 	Button,
-	DatePicker,
-	Dropdown,
 	Notice,
 	RadioControl,
 	SelectControl,
@@ -32,14 +30,8 @@ import { useInstanceId } from '@wordpress/compose';
 import { speak } from '@wordpress/a11y';
 
 /**
- * External dependencies
- */
-import moment from 'moment';
-
-/**
  * Internal dependencies
  */
-import { getStartOfWeek } from '../../helpers/editor';
 import {
 	REPEAT_FIELD,
 	WEEKDAYS,
@@ -58,6 +50,7 @@ import {
 	tomorrowIn,
 	weekdayName,
 } from '../../helpers/repeat';
+import DateField from './DateField';
 import Preview from './Preview';
 
 /**
@@ -118,57 +111,6 @@ const intervalSuffix = ( frequency, count ) => {
 		default:
 			return _nx( 'year', 'years', count, 'unit after an interval number', 'gatherpress' );
 	}
-};
-
-/**
- * A date field that opens the same date picker as the event's own dates.
- *
- * @since TBD
- *
- * @param {Object}   props             Component props.
- * @param {string}   props.label       The field's label.
- * @param {string}   props.value       The date, as `YYYY-MM-DD`.
- * @param {string}   props.min         The earliest date allowed, as `YYYY-MM-DD`.
- * @param {Function} props.onChange    Called with the picked date, as `YYYY-MM-DD`.
- * @param {string}   props.describedBy The id of an element that describes the field, if any.
- *
- * @return {JSX.Element} The field.
- */
-const DateField = ( { label, value, min, onChange, describedBy } ) => {
-	const id = useInstanceId( DateField, 'gatherpress-repeat-schedule-date' );
-
-	return (
-		<BaseControl id={ id } label={ label }>
-			<Dropdown
-				popoverProps={ { placement: 'bottom-end' } }
-				renderToggle={ ( { isOpen, onToggle } ) => (
-					<Button
-						id={ id }
-						variant="link"
-						onClick={ onToggle }
-						aria-expanded={ isOpen }
-						aria-describedby={ describedBy }
-						aria-label={ sprintf(
-						/* translators: 1: A field's label. 2: A date. */
-							__( '%1$s: %2$s', 'gatherpress' ),
-							label,
-							formatDate( value ),
-						) }
-					>
-						{ formatDate( value ) }
-					</Button>
-				) }
-				renderContent={ () => (
-					<DatePicker
-						currentDate={ value }
-						isInvalidDate={ ( date ) => moment( date ).format( 'YYYY-MM-DD' ) < min }
-						onChange={ ( date ) => onChange( moment( date ).format( 'YYYY-MM-DD' ) ) }
-						startOfWeek={ getStartOfWeek() }
-					/>
-				) }
-			/>
-		</BaseControl>
-	);
 };
 
 /**

@@ -9,7 +9,7 @@ A recurring event is one event with many dates, such as a user group that meets 
 3. Under **Repeats**, choose **Daily**, **Weekly**, **Monthly** or **Yearly**. **Does not repeat** turns it off.
 4. Set how often it repeats, such as every 2 weeks.
 5. For a weekly event, choose the days under **Repeats on**. For a monthly event, choose a day of the month, such as day 15, or a weekday, such as the second Friday.
-6. Under **Ends**, choose **Never**, or **On a date** and pick the last date.
+6. Under **Ends**, choose **Never**, or **On a date** and set the last date: type its day, month and year, or pick it from the calendar.
 7. Save the event.
 
 The panel sums the schedule up in a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027."
