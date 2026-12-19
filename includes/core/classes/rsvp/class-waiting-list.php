@@ -53,6 +53,14 @@ final class Waiting_List {
 	private const MAX_RETRIES = 5;
 
 	/**
+	 * The statuses of an event whose waiting list fills: those that take RSVPs.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	private const OPEN_STATUSES = array( 'publish', 'private' );
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -77,6 +85,7 @@ final class Waiting_List {
 	/**
 	 * Fill the free spots of an event, or of one of its dates, from the waiting list.
 	 *
+	 * Only a published or private event that hasn't ended fills its waiting list.
 	 * Hooked to `wp_after_insert_post`, so an event's save processes every
 	 * date with RSVPs, with the capacity the save leaves. When another
 	 * request holds the event's RSVP lock, this runs again a minute later,
@@ -91,7 +100,11 @@ final class Waiting_List {
 	 * @return void
 	 */
 	public function process( int $post_id, ?string $recurrence_id = null, int $retries = 0 ): void {
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+		// A draft, scheduled or trashed event takes no RSVPs, so publishing it fills its waiting list instead.
+		if (
+			! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
+			|| ! in_array( get_post_status( $post_id ), self::OPEN_STATUSES, true )
+		) {
 			return;
 		}
 
@@ -160,26 +173,30 @@ final class Waiting_List {
 	/**
 	 * The dates whose waiting lists may fill their free spots.
 	 *
-	 * A date that has ended, or that the schedule no longer has, keeps its waiting list.
+	 * A date that has ended, or that the schedule no longer has, keeps its
+	 * waiting list, as does an event that doesn't repeat once it has ended.
 	 *
 	 * @since TBD
 	 *
 	 * @param int         $post_id       The event's post ID.
 	 * @param string|null $recurrence_id The recurrence ID of the only date to check, or null for every date with RSVPs.
 	 *
-	 * @return array<string|null> The recurrence IDs, or only null for an event whose RSVPs aren't kept per date.
+	 * @return array<string|null> The recurrence IDs, or null for an event whose RSVPs aren't kept per date.
 	 */
 	private function dates_to_process( int $post_id, ?string $recurrence_id ): array {
 		$dates = null === $recurrence_id
 			? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id )
 			: array( $recurrence_id );
 
-		if ( ! $dates ) {
-			return array( null );
-		}
-
 		$occurrences = ( new Event( $post_id ) )->occurrences();
 		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+
+		if ( ! $dates ) {
+			$occurrence = $occurrences->primary();
+
+			// An event without a date can't have ended.
+			return null === $occurrence || $occurrence->end > $now ? array( null ) : array();
+		}
 
 		$is_open = static function ( string $date ) use ( $occurrences, $now ): bool {
 			$occurrence = $occurrences->find( $date );
