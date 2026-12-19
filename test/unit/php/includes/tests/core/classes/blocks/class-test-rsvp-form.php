@@ -530,6 +530,40 @@ class Test_Rsvp_Form extends Base {
 	}
 
 	/**
+	 * Tests a form with no content to find it in gets the first schema ID.
+	 *
+	 * @since TBD
+	 * @covers ::get_form_schema_id
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::content
+	 *
+	 * @return void
+	 */
+	public function test_get_form_schema_id_without_content(): void {
+		$instance = Rsvp_Form::get_instance();
+		$block    = array( 'blockName' => Rsvp_Form::BLOCK_NAME );
+		$empty    = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_content' => '',
+			)
+		);
+		$deleted  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_delete_post( $deleted, true );
+
+		$this->assertSame(
+			'form_0',
+			Utility::invoke_hidden_method( $instance, 'get_form_schema_id', array( $empty, $block ) ),
+			'Failed to assert an event without content gets the first schema ID.'
+		);
+		$this->assertSame(
+			'form_0',
+			Utility::invoke_hidden_method( $instance, 'get_form_schema_id', array( $deleted, $block ) ),
+			'Failed to assert a post that does not exist gets the first schema ID.'
+		);
+	}
+
+	/**
 	 * Data provider for test_rendered_schema_id_matches_saved_schema.
 	 *
 	 * @return array<string, array{0: string}>

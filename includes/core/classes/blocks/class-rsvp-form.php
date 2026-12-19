@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
+use GatherPress\Core\Blocks\Rsvp_Form\Schema_Source;
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Capability;
 use GatherPress\Core\Event;
@@ -864,9 +865,10 @@ final class Rsvp_Form {
 	 * Get the form schema ID for a specific RSVP Form block.
 	 *
 	 * Determines the position-based schema ID for this form block
-	 * by parsing the current post content and finding its index.
+	 * by parsing the content shown and finding its index.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Parses the shown date's own content, for a date of a repeating event that has its own.
 	 *
 	 * @param int                  $post_id The post ID.
 	 * @param array<string, mixed> $block   The current block being rendered.
@@ -874,12 +876,12 @@ final class Rsvp_Form {
 	 * @return string The form schema ID (e.g., 'form_0', 'form_2', '4_form_1' for a nested form).
 	 */
 	private function get_form_schema_id( int $post_id, array $block ): string {
-		$post = get_post( $post_id );
-		if ( ! $post || empty( $post->post_content ) ) {
+		$content = Schema_Source::content( $post_id );
+		if ( '' === $content ) {
 			return 'form_0'; // Fallback.
 		}
 
-		$blocks = array_values( parse_blocks( $post->post_content ) );
+		$blocks = array_values( parse_blocks( $content ) );
 
 		return $this->find_form_schema_id_in_blocks( $blocks, $block ) ?? 'form_0';
 	}
@@ -1022,6 +1024,7 @@ final class Rsvp_Form {
 	 * Get the custom field definitions for a stored form schema.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
 	 *
 	 * @param int    $post_id        The event post ID the schema belongs to.
 	 * @param string $form_schema_id The submitted form-schema id.
@@ -1037,7 +1040,7 @@ final class Rsvp_Form {
 		// Bail when the form-schema id is missing, when no schemas are stored
 		// for this post, when the requested schema id isn't one of them, or
 		// when the matched schema has no usable field definitions.
-		$schemas = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		$schemas = Schema_Source::schemas( $post_id );
 
 		if ( '' === $form_schema_id
 			|| ! is_array( $schemas )
@@ -1068,6 +1071,7 @@ final class Rsvp_Form {
 	 * here is rejected outright rather than stored with answers missing.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
 	 *
 	 * @param int                  $post_id        The event post ID the schema belongs to.
 	 * @param string               $form_schema_id The submitted form-schema id.
@@ -1077,7 +1081,7 @@ final class Rsvp_Form {
 	 */
 	public function validate_custom_fields( int $post_id, string $form_schema_id, array $values ): array {
 		$errors  = array();
-		$schemas = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		$schemas = Schema_Source::schemas( $post_id );
 
 		// An event with no stored schemas has no custom fields to answer for.
 		// A schema meta value that is not an array is corrupt rather than
