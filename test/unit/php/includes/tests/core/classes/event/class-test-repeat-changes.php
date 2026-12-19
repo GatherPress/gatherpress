@@ -1,0 +1,578 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Repeat_Changes.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Repeat_Changes;
+use GatherPress\Core\Event\Repeat_Field;
+use GatherPress\Core\Event\Repeat_Planner;
+use GatherPress\Core\Event\Repeat_Preview;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP_Error;
+use WP_REST_Request;
+
+/**
+ * Class Test_Repeat_Changes.
+ *
+ * Most of these ask the preview's route, as the editor does, so what is
+ * worked out is checked as it is answered.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Repeat_Changes
+ */
+class Test_Repeat_Changes extends Base {
+
+	/**
+	 * The series, RSVPs and requests the tests need.
+	 */
+	use Repeat_Preview_Fixture;
+
+	/**
+	 * Log in as an administrator, who can edit events, and add the route again.
+	 *
+	 * The REST server is built once and kept, while hooks are restored after
+	 * each test, so `rest_api_init` wouldn't add the route again on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Repeat_Preview::get_instance()->register();
+	}
+
+	/**
+	 * Asked directly, a change gives its dates, and one a save would refuse gives the save's error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::get
+	 * @covers ::for_plan
+	 *
+	 * @return void
+	 */
+	public function test_get(): void {
+		$post_id = $this->series();
+		$added   = array( 'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'MO', 'TH' ) ) ) );
+		$data    = $this->changes( $post_id, $added, $this->meta() )->get();
+		$refused = $this->changes( $post_id, array( 'from' => '2099-01-01' ) )->get();
+
+		$this->assertIsArray( $data );
+		$this->assertSame( '20990108T190000', $data['added']['dates'][0]['id'] );
+		$this->assertInstanceOf( WP_Error::class, $refused );
+		$this->assertSame( 'gatherpress_invalid_repeat', $refused->get_error_code() );
+	}
+
+	/**
+	 * Sending the saved schedule back changes no dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get
+	 * @covers ::for_plan
+	 * @covers ::next_rules
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_unchanged_schedule(): void {
+		$data = $this->preview_data( $this->series(), array( 'pattern' => $this->weekly() ), $this->meta() );
+
+		foreach ( array( 'removed', 'moved', 'added' ) as $group ) {
+			$this->assertSame( 0, $data[ $group ]['total'] );
+			$this->assertSame( array(), $data[ $group ]['dates'] );
+		}
+
+		$this->assertNull( $data['through'] );
+	}
+
+	/**
+	 * A new time moves every date, with its RSVPs, to the same day's new time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get
+	 * @covers ::for_plan
+	 * @covers ::next_rules
+	 * @covers ::changes
+	 * @covers ::gone
+	 * @covers ::rsvp_counts
+	 * @covers ::moved_group
+	 * @covers ::entry
+	 * @covers ::by_id
+	 * @covers \GatherPress\Core\Event\Date_Aliases::compare
+	 *
+	 * @return void
+	 */
+	public function test_new_time_moves_dates(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '20990112T190000' );
+		$this->rsvp( $post_id, '20990112T190000' );
+		$this->rsvp( $post_id, '20990601T190000' );
+
+		$data  = $this->preview_data(
+			$post_id,
+			array( 'pattern' => $this->weekly() ),
+			$this->meta( '20:00:00', '21:00:00' )
+		);
+		$moved = $data['moved'];
+
+		$this->assertSame( 0, $data['removed']['total'] );
+		$this->assertSame( 0, $data['added']['total'] );
+		$this->assertGreaterThan( Repeat_Changes::SHOWN, $moved['total'] );
+		// The first few, and every one with RSVPs past them.
+		$this->assertCount( Repeat_Changes::SHOWN + 1, $moved['dates'] );
+		$this->assertSame( '20990601T190000', $moved['dates'][ Repeat_Changes::SHOWN ]['from']['id'] );
+		$this->assertSame( 1, $moved['dates'][ Repeat_Changes::SHOWN ]['from']['rsvps'] );
+		$this->assertSame( '20990601T200000', $moved['dates'][ Repeat_Changes::SHOWN ]['to']['id'] );
+		$this->assertSame( '20990105T190000', $moved['dates'][0]['from']['id'] );
+		$this->assertSame( 0, $moved['dates'][0]['from']['rsvps'], 'Listed among dates with RSVPs, but has none.' );
+		$this->assertSame( '20990105T200000', $moved['dates'][0]['to']['id'] );
+		$this->assertSame( 2, $moved['dates'][1]['from']['rsvps'] );
+		$this->assertSame( '20990112T200000', $moved['dates'][1]['to']['id'] );
+		$this->assertNotSame( '', $moved['dates'][1]['to']['label'] );
+		// The series goes on past the dates compared, so the preview says how far it compared.
+		$this->assertIsString( $data['through'] );
+	}
+
+	/**
+	 * A series whose dates all fit in the comparison is compared in full.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_series_compared_in_full(): void {
+		$post_id = $this->series( array( 'ends_on' => '2099-06-01' ) );
+		$data    = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '2099-06-01' ) ) ),
+			$this->meta( '20:00:00', '21:00:00' )
+		);
+
+		$this->assertNull( $data['through'] );
+		$this->assertSame( 22, $data['moved']['total'], 'Every Monday from January 5 to June 1.' );
+		$this->assertSame( 0, $data['removed']['total'] );
+		$this->assertSame( 0, $data['added']['total'] );
+	}
+
+	/**
+	 * A removed date with RSVPs past the dates compared is still listed, and a kept one isn't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 * @covers ::rsvp_counts
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond_the_dates_compared(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '21050105T190000' );
+		$this->orphan_rsvp( $post_id, '21050106T190000' );
+
+		$ended   = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '2099-01-25' ) ) ),
+			$this->meta()
+		);
+		$removed = array_column( $ended['removed']['dates'], 'rsvps', 'id' );
+
+		$this->assertIsString( $ended['through'] );
+		$this->assertSame( 1, $removed['21050105T190000'] ?? null );
+		$this->assertArrayNotHasKey( '21050106T190000', $removed, 'Not a date of the series.' );
+		$this->assertCount( Repeat_Changes::SHOWN + 1, $ended['removed']['dates'] );
+
+		$kept = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'MO', 'WE' ) ) ) ),
+			$this->meta()
+		);
+
+		$this->assertSame( 0, $kept['removed']['total'], 'Every Monday stays.' );
+	}
+
+	/**
+	 * A removed date with RSVPs is listed when the series' dates are further apart than the comparison looks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond_sparse_dates(): void {
+		$post_id = $this->series( array( 'rrule' => 'FREQ=YEARLY;INTERVAL=6' ) );
+		$pattern = array(
+			'frequency' => 'YEARLY',
+			'interval'  => 6,
+			'weekdays'  => array(),
+			'ends_on'   => '2101-01-01',
+		);
+
+		$this->rsvp( $post_id, '21050105T190000' );
+
+		$data = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), $pattern ) ),
+			$this->meta()
+		);
+
+		$this->assertIsString( $data['through'], 'The next date, in 2105, is past the dates compared.' );
+		$this->assertSame( array( '21050105T190000' => 1 ), array_column( $data['removed']['dates'], 'rsvps', 'id' ) );
+	}
+
+	/**
+	 * A started series whose next date is past the comparison still has that date's RSVPs listed when it stops.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond_without_dates_compared(): void {
+		$today   = new DateTimeImmutable( 'today', new DateTimeZone( 'UTC' ) );
+		$start   = $today->modify( '-1 year' );
+		$next    = $start->modify( '+8 years' )->format( 'Ymd' ) . 'T190000';
+		$post_id = $this->series(
+			array(
+				'starts_on' => $start->format( 'Y-m-d' ),
+				'rrule'     => 'FREQ=YEARLY;INTERVAL=8',
+			)
+		);
+
+		$this->rsvp( $post_id, $next );
+
+		$data = $this->preview_data(
+			$post_id,
+			array(
+				'pattern' => null,
+				'from'    => $today->modify( '+1 day' )->format( 'Y-m-d' ),
+			)
+		);
+
+		$this->assertIsString( $data['through'], 'The next date, in seven years, is past the dates compared.' );
+		$this->assertSame( array( $next => 1 ), array_column( $data['removed']['dates'], 'rsvps', 'id' ) );
+	}
+
+	/**
+	 * The removed dates past those compared, called directly, since xdebug misses it when `changes()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '21050105T190000' );
+		$this->rsvp( $post_id, '21050112T190000' );
+		$this->orphan_rsvp( $post_id, '21050106T190000' );
+
+		$event   = new Event( $post_id );
+		$through = $event->occurrences()->find( '21050105T190000' );
+		$earlier = $event->occurrences()->find( '20990105T190000' );
+		$changes = $this->changes( $post_id );
+		$beyond  = static fn( ?Occurrence $last, callable $gone, array $map = array() ): array => array_keys(
+			Utility::invoke_hidden_method( $changes, 'removed_beyond', array( $last, $gone, $map ) )
+		);
+		$all     = static fn(): bool => true;
+
+		$this->assertSame( array(), $beyond( null, $all ), 'Every date was compared.' );
+		$this->assertSame(
+			array( '21050112T190000' ),
+			$beyond( $through, $all ),
+			'Only the dates past the last one compared.'
+		);
+		$this->assertSame(
+			array( '21050105T190000', '21050112T190000' ),
+			$beyond( $earlier, $all ),
+			'Not the orphaned RSVP\'s date, which the series lacks.'
+		);
+		$this->assertSame( array(), $beyond( $earlier, static fn(): bool => false ), 'Kept dates aren\'t removed.' );
+		$this->assertSame(
+			array( '21050105T190000' ),
+			$beyond( $earlier, $all, array( '21050112T190000' => '21050113T190000' ) ),
+			'A moved date isn\'t removed.'
+		);
+	}
+
+	/**
+	 * An earlier end removes the later dates, and lists every one with RSVPs past the first few.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::group
+	 * @covers ::rsvp_counts
+	 *
+	 * @return void
+	 */
+	public function test_earlier_end_removes_dates(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '20990601T190000' );
+
+		$data    = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '2099-01-25' ) ) ),
+			$this->meta()
+		);
+		$removed = $data['removed'];
+
+		$this->assertSame( 0, $data['moved']['total'], 'With no dates added, nothing moves.' );
+		$this->assertSame( 0, $data['added']['total'] );
+		$this->assertCount( Repeat_Changes::SHOWN + 1, $removed['dates'] );
+		$this->assertSame( '20990126T190000', $removed['dates'][0]['id'] );
+		$this->assertSame( 0, $removed['dates'][0]['rsvps'] );
+		$this->assertSame( '20990601T190000', $removed['dates'][ Repeat_Changes::SHOWN ]['id'] );
+		$this->assertSame( 1, $removed['dates'][ Repeat_Changes::SHOWN ]['rsvps'] );
+	}
+
+	/**
+	 * An all-day series' dates, whose IDs are numbers, are removed the same way.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::group
+	 * @covers ::rsvp_counts
+	 *
+	 * @return void
+	 */
+	public function test_all_day_dates(): void {
+		$post_id = $this->series(
+			array(
+				'is_all_day' => true,
+				'times'      => array(),
+				'duration'   => 1440,
+			)
+		);
+
+		update_post_meta( $post_id, 'gatherpress_is_all_day', 1 );
+		$this->rsvp( $post_id, '20990119' );
+
+		$meta = array_merge( $this->meta( '00:00:00', '23:59:59' ), array( 'gatherpress_is_all_day' => true ) );
+		$data = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '2099-01-12' ) ) ),
+			$meta
+		);
+
+		$this->assertSame( '20990119', $data['removed']['dates'][0]['id'] );
+		$this->assertSame( 1, $data['removed']['dates'][0]['rsvps'] );
+	}
+
+	/**
+	 * A second weekday adds dates, and a one-off event's own date isn't added when it starts repeating.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::group
+	 *
+	 * @return void
+	 */
+	public function test_added_dates(): void {
+		$data = $this->preview_data(
+			$this->series(),
+			array( 'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'MO', 'TH' ) ) ) ),
+			$this->meta()
+		);
+
+		$this->assertSame( 0, $data['removed']['total'] );
+		$this->assertSame( 0, $data['moved']['total'] );
+		$this->assertSame( '20990108T190000', $data['added']['dates'][0]['id'] );
+		$this->assertCount( Repeat_Changes::SHOWN, $data['added']['dates'] );
+
+		$one_off = $this->one_off();
+		$data    = $this->preview_data( $one_off, array( 'pattern' => $this->weekly() ), $this->meta() );
+
+		$this->assertSame( '20990112T190000', $data['added']['dates'][0]['id'], 'Its own date is already there.' );
+	}
+
+	/**
+	 * Stopping an unstarted series keeps only the event's own date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_rules
+	 * @covers ::gone
+	 *
+	 * @return void
+	 */
+	public function test_stop_keeps_own_date(): void {
+		$data = $this->preview_data( $this->series(), array( 'pattern' => null ), $this->meta() );
+
+		$this->assertSame( '20990112T190000', $data['removed']['dates'][0]['id'], 'The first date stays.' );
+		$this->assertSame( 0, $data['moved']['total'] );
+		$this->assertSame( 0, $data['added']['total'] );
+	}
+
+	/**
+	 * Without a valid date to keep, every date is gone once a series stops.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::gone
+	 *
+	 * @return void
+	 */
+	public function test_gone_without_a_date(): void {
+		$changes = $this->changes( 0, array(), array( 'gatherpress_datetime' => '{"dateTimeStart":"soon"}' ) );
+
+		$gone  = Utility::invoke_hidden_method( $changes, 'gone', array( array() ) );
+		$utc   = new DateTimeZone( 'UTC' );
+		$start = new DateTimeImmutable( '2099-01-05 19:00:00', $utc );
+
+		$this->assertTrue( $gone( new Occurrence( 0, '20990105T190000', $start, $start ) ) );
+	}
+
+	/**
+	 * Rows a change can't leave are an error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::for_plan
+	 * @covers ::next_rules
+	 *
+	 * @return void
+	 */
+	public function test_next_rules_refusal(): void {
+		$changes = $this->changes( $this->series() );
+		$plan    = array(
+			'action' => 'change',
+			'from'   => '2099-02-01',
+			'rows'   => array( 'not a rule' ),
+		);
+
+		foreach (
+			array(
+				$changes->for_plan( $plan ),
+				Utility::invoke_hidden_method( $changes, 'next_rules', array( $plan ) ),
+			) as $result
+		) {
+			$this->assertInstanceOf( WP_Error::class, $result );
+			$this->assertSame( 'gatherpress_invalid_rule', $result->get_error_code() );
+		}
+	}
+
+	/**
+	 * A started series changes from tomorrow: a new time moves the dates from then on, and a stop removes them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_rules
+	 * @covers ::changes
+	 * @covers \GatherPress\Core\Event\Rules::rows_after
+	 *
+	 * @return void
+	 */
+	public function test_started_series(): void {
+		$zone     = new DateTimeZone( 'America/New_York' );
+		$today    = new DateTimeImmutable( 'today', $zone );
+		$start    = $today->modify( '-14 days' )->format( 'Y-m-d' );
+		$tomorrow = $today->modify( '+1 day' )->format( 'Y-m-d' );
+		$post_id  = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$row      = array(
+			'starts_on' => $start,
+			'rrule'     => 'FREQ=WEEKLY',
+			'times'     => array( '19:00' ),
+			'timezone'  => 'America/New_York',
+			'duration'  => 60,
+		);
+
+		( new Event( $post_id ) )->rules()->replace( array( $row ) );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$pattern = array_merge(
+			$this->weekly(),
+			array(
+				'weekdays' => array( strtoupper( substr( $today->modify( '-14 days' )->format( 'D' ), 0, 2 ) ) ),
+				'times'    => array( '20:00' ),
+				'duration' => 60,
+			)
+		);
+		$moved   = $this->preview_data(
+			$post_id,
+			array(
+				'pattern' => $pattern,
+				'from'    => $tomorrow,
+			)
+		);
+
+		$this->assertGreaterThan( 0, $moved['moved']['total'] );
+		$this->assertSame( 0, $moved['removed']['total'] );
+		$this->assertStringEndsWith( 'T200000', $moved['moved']['dates'][0]['to']['id'] );
+
+		$stopped = $this->preview_data(
+			$post_id,
+			array(
+				'pattern' => null,
+				'from'    => $tomorrow,
+			)
+		);
+
+		$this->assertGreaterThan( 0, $stopped['removed']['total'] );
+		$this->assertSame( 0, $stopped['moved']['total'] );
+		$this->assertSame( 0, $stopped['added']['total'] );
+	}
+
+	/**
+	 * An event's change, as a request describes it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event post ID.
+	 * @param array<string, mixed> $value   The `gatherpress_repeat` value.
+	 * @param array<string, mixed> $meta    The event's dates, if any.
+	 *
+	 * @return Repeat_Changes The change.
+	 */
+	protected function changes( int $post_id, array $value = array(), array $meta = array() ): Repeat_Changes {
+		$request = new WP_REST_Request();
+
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( Repeat_Field::FIELD, $value );
+
+		if ( $meta ) {
+			$request->set_param( 'meta', $meta );
+		}
+
+		return new Repeat_Changes( $post_id, $request, new Repeat_Planner() );
+	}
+}
