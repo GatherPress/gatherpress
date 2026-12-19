@@ -164,6 +164,7 @@ final class Date_Overrides {
 		// After Shadow_Source attaches the venue taxonomy to event post types at 12.
 		add_action( 'init', array( $this, 'register_taxonomies' ), 13 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'drop_password' ) );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
@@ -542,6 +543,28 @@ final class Date_Overrides {
 	 */
 	public function allow_empty( bool $maybe_empty, array $postarr ): bool {
 		return self::POST_TYPE !== ( $postarr['post_type'] ?? '' ) && $maybe_empty;
+	}
+
+	/**
+	 * Keep an override from storing a password, which would protect nothing.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as an
+	 * import or XML-RPC, and clears a password already stored. A date's page
+	 * uses its event's password. The date editor's REST saves are refused
+	 * with a reason before this, by `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The post's columns about to be saved, slashed.
+	 *
+	 * @return array<string, mixed> The columns, without a password for an override.
+	 */
+	public function drop_password( array $data ): array {
+		if ( self::POST_TYPE === ( $data['post_type'] ?? '' ) ) {
+			$data['post_password'] = '';
+		}
+
+		return $data;
 	}
 
 	/**

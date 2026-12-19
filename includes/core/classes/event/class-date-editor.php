@@ -654,7 +654,7 @@ final class Date_Editor {
 	 * stores the `inherit` status, a schedule, private visibility or a password
 	 * is refused, and any other status sent, such as pending review, stores a
 	 * draft. The parent and slug sent are dropped, so the override stays with
-	 * its date, and the password is saved empty.
+	 * its date.
 	 *
 	 * @since TBD
 	 *
@@ -663,20 +663,15 @@ final class Date_Editor {
 	 * @return stdClass|WP_Error The override to save, or why it can't be saved.
 	 */
 	public function keep_changes( stdClass|WP_Error $prepared_post ): stdClass|WP_Error {
-		if ( is_wp_error( $prepared_post ) ) {
-			return $prepared_post;
-		}
-
-		$refused = self::refused_status( $prepared_post ) ?? self::refused_password( $prepared_post );
+		$refused = is_wp_error( $prepared_post )
+			? $prepared_post
+			: self::refused_status( $prepared_post ) ?? self::refused_password( $prepared_post );
 
 		if ( $refused ) {
 			return $refused;
 		}
 
 		unset( $prepared_post->post_parent, $prepared_post->post_name );
-
-		// Also clears a password saved before dates refused one, which the editor would go on showing.
-		$prepared_post->post_password = '';
 
 		if ( isset( $prepared_post->post_status ) ) {
 			$prepared_post->post_status = 'publish' === $prepared_post->post_status
@@ -732,8 +727,9 @@ final class Date_Editor {
 	 *
 	 * A date's page shows its event's password form when the event has a
 	 * password, and doesn't read a password of the date's own, so one would
-	 * protect nothing. An empty password, which the editor sends when the
-	 * date is set back to public, saves.
+	 * protect nothing. `Date_Overrides::drop_password()` keeps one from being
+	 * stored by any save; this tells the organizer why. An empty password,
+	 * which the editor sends when the date is set back to public, saves.
 	 *
 	 * @since TBD
 	 *
@@ -749,7 +745,7 @@ final class Date_Editor {
 		return new WP_Error(
 			'gatherpress_date_password',
 			__(
-				"A date can't have its own password. Its page uses its event's password, so protect the event.",
+				"A date can't have its own password. Set one on the event instead, which protects all of its dates.",
 				'gatherpress'
 			),
 			array( 'status' => 400 )
