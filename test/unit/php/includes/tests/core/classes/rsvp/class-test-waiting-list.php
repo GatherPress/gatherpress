@@ -110,6 +110,30 @@ class Test_Waiting_List extends Base {
 	}
 
 	/**
+	 * A published event that doesn't repeat, lasting an hour from the given time.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $start When it starts, relative to now.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function single( string $start ): int {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$start   = new DateTimeImmutable( $start, new DateTimeZone( 'UTC' ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $start->format( 'Y-m-d H:i:s' ),
+				'datetime_end'   => $start->modify( '+1 hour' )->format( 'Y-m-d H:i:s' ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
 	 * A user.
 	 *
 	 * @since TBD
@@ -367,6 +391,73 @@ class Test_Waiting_List extends Base {
 	}
 
 	/**
+	 * Only an event that takes RSVPs fills its waiting list: not a draft or trashed one, but a private one does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_closed_events_keep_their_waiting_list(): void {
+		$post_id = $this->single( '+1 day' );
+		$status  = static fn( string $status ): int => wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => $status,
+			)
+		);
+		$waiting = static fn(): int => ( new Rsvp( $post_id ) )->responses()['waiting_list']['count'];
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+		( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+		( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+		$status( 'draft' );
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+		Waiting_List::get_instance()->process( $post_id );
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert a draft keeps its waiting list.' );
+
+		wp_trash_post( $post_id );
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert trashing the event moves no one up.' );
+
+		wp_untrash_post( $post_id );
+		$status( 'private' );
+
+		$this->assertSame( 0, $waiting(), 'Failed to assert a private event fills.' );
+	}
+
+	/**
+	 * Saving an event that doesn't repeat moves no one up once it has ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_ended_event_keeps_its_waiting_list(): void {
+		$post_id = $this->single( '-1 day' );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+		( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+
+		$waiting = ( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+		wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => 'Renamed',
+			)
+		);
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
+	}
+
+	/**
 	 * Only dates on the schedule that haven't ended are processed, and an event that doesn't repeat always is.
 	 *
 	 * @since TBD
@@ -384,7 +475,9 @@ class Test_Waiting_List extends Base {
 			array( $post_id, $date )
 		);
 
-		$this->assertSame( array( null ), $dates( $single, null ) );
+		$this->assertSame( array( null ), $dates( $single, null ), 'Failed to assert an event without a date fills.' );
+		$this->assertSame( array( null ), $dates( $this->single( '+1 day' ), null ) );
+		$this->assertSame( array(), $dates( $this->single( '-1 day' ), null ), 'An ended event keeps its list.' );
 		$this->assertSame( array( '20990105T190000' ), $dates( $series, null ) );
 		$this->assertSame( array( '20990112T190000' ), $dates( $series, '20990112T190000' ) );
 		$this->assertSame( array(), $dates( $series, '20990106T190000' ), 'Not on the schedule.' );
