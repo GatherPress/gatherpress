@@ -559,6 +559,7 @@ class Test_Event_Query extends Base {
 		wp_update_post(
 			array(
 				'ID'           => $override_id,
+				'post_title'   => 'Huddle with Nilo',
 				'post_excerpt' => 'Room 4.',
 			)
 		);
@@ -618,6 +619,7 @@ class Test_Event_Query extends Base {
 		$event_locked = $override();
 		$unlocked     = $override( 'secret' );
 
+		$this->assertSame( 'Huddle with Nilo', $public['title'] );
 		$this->assertSame( 'Room 4.', $public['excerpt'] );
 		$this->assertArrayHasKey( Venue::TAXONOMY, $public['terms'] );
 		$this->assertArrayNotHasKey(
@@ -631,6 +633,8 @@ class Test_Event_Query extends Base {
 			$venue_unlocked['terms'][ Venue::TAXONOMY ],
 			"The venue's password unlocks it."
 		);
+		$this->assertArrayNotHasKey( 'title', $event_locked, "The event's password hides the title." );
+		$this->assertSame( 'Huddle with Nilo', $unlocked['title'], 'The password unlocks the title.' );
 		$this->assertArrayNotHasKey( 'excerpt', $event_locked, "The event's password hides the excerpt." );
 		$this->assertSame( 'Room 4.', $unlocked['excerpt'], 'The password unlocks it.' );
 	}
