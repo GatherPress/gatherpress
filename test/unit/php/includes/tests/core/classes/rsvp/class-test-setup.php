@@ -179,6 +179,18 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'action',
+				'name'     => 'wp_after_insert_post',
+				'priority' => 10,
+				'callback' => array( $instance, 'fill_on_publish' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => Setup::FILL_ACTION,
+				'priority' => 10,
+				'callback' => array( $instance, 'fill_freed_spots' ),
+			),
+			array(
+				'type'     => 'action',
 				'name'     => 'transition_comment_status',
 				'priority' => 10,
 				'callback' => array( $instance, 'enforce_capacity_on_approval' ),

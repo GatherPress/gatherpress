@@ -304,6 +304,90 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * A date's freed spots are filled only while it is to come, and tried again later when the lock is busy.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Setup::fill_freed_spots
+	 *
+	 * @return void
+	 */
+	public function test_fill_freed_spots(): void {
+		$series = $this->series();
+		$first  = '20990105T190000';
+		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$deny   = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+		$ended  = '20990112T190000';
+		$queued = static fn( int $post_id, string $date ): bool => (bool) wp_next_scheduled(
+			Setup::FILL_ACTION,
+			array( $post_id, $date )
+		);
+		// One date of the event that has already ended.
+		$past = static fn( ?Occurrence $occurrence, int $post_id, string $key ): ?Occurrence => $ended === $key
+			? new Occurrence(
+				$post_id,
+				$key,
+				new DateTimeImmutable( '-2 hours', new DateTimeZone( 'UTC' ) ),
+				new DateTimeImmutable( '-1 hour', new DateTimeZone( 'UTC' ) )
+			)
+			: $occurrence;
+
+		add_filter( 'gatherpress_event_occurrence_by_key', $past, 10, 3 );
+		add_filter( 'query', $deny );
+
+		foreach (
+			array(
+				array( $series, $first ),
+				array( $series, '20990106T190000' ),
+				array( $series, $ended ),
+				array( $page, $first ),
+			) as list( $post_id, $date )
+		) {
+			Setup::get_instance()->fill_freed_spots( $post_id, $date );
+		}
+
+		remove_filter( 'query', $deny );
+		remove_filter( 'gatherpress_event_occurrence_by_key', $past, 10 );
+
+		$this->assertTrue( $queued( $series, $first ), 'Failed to assert a busy fill is tried again.' );
+		$this->assertFalse( $queued( $series, '20990106T190000' ), 'An unscheduled date keeps its waiting list.' );
+		$this->assertFalse( $queued( $series, $ended ), 'Failed to assert an ended date keeps its waiting list.' );
+		$this->assertFalse( $queued( $page, $first ), 'Not an event that takes RSVPs.' );
+
+		wp_unschedule_hook( Setup::FILL_ACTION );
+	}
+
+	/**
+	 * Only a date on the schedule that hasn't ended fills its free spots.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Setup::can_fill
+	 *
+	 * @return void
+	 */
+	public function test_can_fill(): void {
+		$can_fill = static fn( ?Occurrence $date ): bool => Utility::invoke_hidden_method(
+			Setup::get_instance(),
+			'can_fill',
+			array( $date )
+		);
+		$date     = static fn( string $start, string $end ): Occurrence => new Occurrence(
+			1,
+			'20990105T190000',
+			new DateTimeImmutable( $start, new DateTimeZone( 'UTC' ) ),
+			new DateTimeImmutable( $end, new DateTimeZone( 'UTC' ) )
+		);
+
+		$this->assertFalse( $can_fill( null ), 'Failed to assert an unscheduled date fills nothing.' );
+		$this->assertFalse( $can_fill( $date( '-2 hours', '-1 hour' ) ), 'An ended date fills nothing.' );
+		$this->assertTrue( $can_fill( $date( '-1 hour', '+1 hour' ) ), 'Failed to assert a date under way fills.' );
+		$this->assertTrue( $can_fill( $date( '+1 hour', '+2 hours' ) ), 'Failed to assert a coming date fills.' );
+	}
+
+	/**
 	 * The form's duplicate check is per date, and form RSVPs link to the date shown.
 	 *
 	 * @since TBD
