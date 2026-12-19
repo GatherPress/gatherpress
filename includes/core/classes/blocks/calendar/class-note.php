@@ -1,6 +1,6 @@
 <?php
 /**
- * Turns a calendar entry's content into a note: no link to the event.
+ * Turns a calendar entry's content into a note: no link to the event, and no way to RSVP.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -11,6 +11,8 @@ namespace GatherPress\Core\Blocks\Calendar;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Rsvp;
+use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Utility;
 use WP_HTML_Tag_Processor;
 
@@ -35,6 +37,15 @@ final class Note {
 	const TRIGGER_CLASS = 'gatherpress-modal--trigger-open';
 
 	/**
+	 * The blocks a viewer responds to an event with.
+	 *
+	 * @since TBD
+	 *
+	 * @var string[]
+	 */
+	const RSVP_BLOCKS = array( Rsvp::BLOCK_NAME, Rsvp_Form::BLOCK_NAME );
+
+	/**
 	 * The class of a Calendar block's wrapper.
 	 *
 	 * @since TBD
@@ -44,20 +55,26 @@ final class Note {
 	const CALENDAR_CLASS = 'wp-block-gatherpress-calendar';
 
 	/**
-	 * Take the event's link off a block that opens a modal, so it only opens the modal.
+	 * Change one block of a note as it renders: no way to RSVP, and a modal's trigger that only opens the modal.
 	 *
-	 * The link stays as an element without `href`. The modal manager wires
-	 * its trigger after this, and gives such a link the keyboard focus and
-	 * the address that opens the modal without JavaScript.
+	 * A note says a date is due, and its modal can give the details, but
+	 * the date isn't one to respond to yet. A trigger's link stays as an
+	 * element without `href`: the modal manager wires its trigger after
+	 * this, and gives such a link the keyboard focus and the address that
+	 * opens the modal without JavaScript.
 	 *
 	 * @since TBD
 	 *
 	 * @param string               $block_content Rendered block HTML.
 	 * @param array<string, mixed> $parsed_block  Parsed block.
 	 *
-	 * @return string A trigger without link destinations, or else the HTML unchanged.
+	 * @return string Nothing for an RSVP block, a trigger without link destinations, or else the HTML unchanged.
 	 */
-	public static function without_trigger_link( string $block_content, array $parsed_block ): string {
+	public static function block( string $block_content, array $parsed_block ): string {
+		if ( in_array( $parsed_block['blockName'] ?? '', self::RSVP_BLOCKS, true ) ) {
+			return '';
+		}
+
 		if ( ! Utility::has_css_class( $parsed_block['attrs']['className'] ?? '', self::TRIGGER_CLASS ) ) {
 			return $block_content;
 		}

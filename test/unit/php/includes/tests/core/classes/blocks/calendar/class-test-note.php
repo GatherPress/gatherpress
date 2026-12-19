@@ -20,15 +20,16 @@ use PMC\Unit_Test\Utility;
 class Test_Note extends Base {
 
 	/**
-	 * A block that opens a modal loses the event's link, and other blocks are left for the entry's last pass.
+	 * An RSVP block goes, a block that opens a modal loses the event's link, and other blocks stay as they are.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::without_trigger_link
+	 * @covers ::block
+	 * @covers ::remove_destination
 	 *
 	 * @return void
 	 */
-	public function test_without_trigger_link(): void {
+	public function test_block(): void {
 		$trigger = array(
 			'blockName' => 'core/post-title',
 			'attrs'     => array( 'className' => 'is-style-x gatherpress-modal--trigger-open' ),
@@ -37,10 +38,17 @@ class Test_Note extends Base {
 
 		$this->assertSame(
 			'<h2 class="is-style-x gatherpress-modal--trigger-open"><a >Title</a></h2>',
-			Note::without_trigger_link( $html, $trigger )
+			Note::block( $html, $trigger )
 		);
-		$this->assertSame( $html, Note::without_trigger_link( $html, array( 'blockName' => 'core/group' ) ) );
-		$this->assertSame( '<p>Text</p>', Note::without_trigger_link( '<p>Text</p>', array() ) );
+		$this->assertSame( $html, Note::block( $html, array( 'blockName' => 'core/group' ) ) );
+		$this->assertSame( '<p>Text</p>', Note::block( '<p>Text</p>', array() ) );
+		$this->assertSame( '', Note::block( '<div>RSVP</div>', array( 'blockName' => 'gatherpress/rsvp' ) ) );
+		$this->assertSame( '', Note::block( '<form></form>', array( 'blockName' => 'gatherpress/rsvp-form' ) ) );
+		$this->assertSame(
+			'<div>Who is going</div>',
+			Note::block( '<div>Who is going</div>', array( 'blockName' => 'gatherpress/rsvp-response' ) ),
+			'Who has responded is a detail.'
+		);
 	}
 
 	/**
