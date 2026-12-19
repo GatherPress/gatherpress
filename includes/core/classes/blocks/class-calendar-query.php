@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Exception;
 use GatherPress\Core\Calendar\Date_Range;
+use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
@@ -407,7 +408,8 @@ final class Calendar_Query {
 	 * The range starts from the date a Previous or Next link asked for, or else moves by the page.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Starts from the requested date, and adds the dates of the Previous and Next links.
+	 * @since TBD    Starts from the requested date, and adds the dates of the Previous and Next links. The Next link
+	 *               stops where no later date range has anything to show.
 	 *
 	 * @param array<string, mixed> $parsed_block Parsed query block data.
 	 * @param WP_Block|null        $parent_block Parent block instance.
@@ -431,13 +433,17 @@ final class Calendar_Query {
 			Query_Builder::get_requested_date( $query_id )
 		);
 
+		// Past the limit a calendar shows repeating events to, a Next link with nothing after it would lead nowhere.
+		$continues = Projection::continues_after( $range, $attrs['query']['postType'] ?? 'post' );
+		$next      = $continues ? $range->get_adjacent_date( 1 ) : null;
+
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_PARAM ]      = true;
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_VIEW_TYPE ]  = $range->view_type;
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_START_DATE ] = $range->start_date;
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_END_DATE ]   = $range->end_date;
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_HEADING ]    = $range->heading;
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_PREVIOUS ]   = $range->get_adjacent_date( -1 );
-		$attrs['query'][ Query_Builder::CALENDAR_QUERY_NEXT ]       = $range->get_adjacent_date( 1 );
+		$attrs['query'][ Query_Builder::CALENDAR_QUERY_NEXT ]       = $next;
 		$parsed_block['attrs']                                      = $attrs;
 
 		return $parsed_block;

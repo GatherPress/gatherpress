@@ -304,6 +304,47 @@ final class Calendar_Entries {
 	}
 
 	/**
+	 * Take the modals out of an entry template, leaving what was around them.
+	 *
+	 * A modal becomes an empty block, so its parent's content still lines
+	 * up. A modal manager becomes a plain wrapper of its other blocks, so
+	 * nothing wires its trigger to a modal that isn't there.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $blocks Parsed blocks.
+	 *
+	 * @return array<int, array<string, mixed>> The blocks, without modals.
+	 */
+	private function without_modals( array $blocks ): array {
+		foreach ( $blocks as $index => $block ) {
+			$name = $block['blockName'] ?? '';
+
+			if ( Modal::BLOCK_NAME === $name ) {
+				$blocks[ $index ] = array(
+					'blockName'    => 'core/null',
+					'attrs'        => array(),
+					'innerBlocks'  => array(),
+					'innerHTML'    => '',
+					'innerContent' => array(),
+				);
+
+				continue;
+			}
+
+			if ( Modal_Manager::BLOCK_NAME === $name ) {
+				$block['blockName'] = 'core/null';
+			}
+
+			$inner                = is_array( $block['innerBlocks'] ?? null ) ? $block['innerBlocks'] : array();
+			$block['innerBlocks'] = $this->without_modals( $inner );
+			$blocks[ $index ]     = $block;
+		}
+
+		return $blocks;
+	}
+
+	/**
 	 * Take the destination off every link in an entry's content.
 	 *
 	 * A link without `href` is a placeholder: it keeps its text and its
@@ -363,6 +404,11 @@ final class Calendar_Entries {
 		$inner_blocks = is_array( $block->parsed_block['innerBlocks'] ?? null )
 			? $block->parsed_block['innerBlocks']
 			: array();
+
+		// A repeating event's date past the date index's horizon is a note, so it opens no modal.
+		if ( Projection::is_projected( $post->ID, $occurrence ) ) {
+			$inner_blocks = $this->without_modals( $inner_blocks );
+		}
 
 		// Finally: an entry rendered inside another entry of the same event, or one that throws,
 		// puts back the date and post that were there before.

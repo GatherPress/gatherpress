@@ -338,4 +338,53 @@ class Test_Projection extends Base {
 		$this->assertFalse( Projection::is_projected( $series, array( 'datetime_start_gmt' => '' ) ) );
 		$this->assertFalse( Projection::is_projected( $series, array( 'datetime_start_gmt' => 5 ) ) );
 	}
+
+	/**
+	 * A calendar's Next link stops past the limit, unless an event that is stored whole comes later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::continues_after
+	 *
+	 * @return void
+	 */
+	public function test_continues_after(): void {
+		$this->series();
+
+		$near = $this->month( 1 );
+		$far  = $this->month( Projection::LIMIT_MONTHS );
+
+		$this->assertTrue( Projection::continues_after( $near, Event::POST_TYPE ), 'Before the limit.' );
+		$this->assertTrue( Projection::continues_after( $far, 'post' ), 'A calendar of posts has no limit.' );
+		$this->assertFalse(
+			Projection::continues_after( $far, Event::POST_TYPE ),
+			'Past the limit a repeating event has nothing to show.'
+		);
+
+		$single = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$start  = $far->end->modify( '+3 months' )->setTime( 12, 0 );
+
+		( new Event( $single ) )->save_datetimes(
+			array(
+				'datetime_start' => $start->format( Event::DATETIME_FORMAT ),
+				'datetime_end'   => $start->modify( '+1 hour' )->format( Event::DATETIME_FORMAT ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$this->assertTrue(
+			Projection::continues_after( $far, Event::POST_TYPE ),
+			'An event with one date past the limit is still there to reach.'
+		);
+		$later = Date_Range::from_attributes(
+			array( 'selectedDate' => $start->modify( '+1 month' )->format( 'Y-m-d' ) )
+		);
+
+		$this->assertFalse( Projection::continues_after( $later, Event::POST_TYPE ), 'Nothing comes after it.' );
+	}
 }

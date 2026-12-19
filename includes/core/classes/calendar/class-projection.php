@@ -219,6 +219,50 @@ final class Projection {
 	}
 
 	/**
+	 * Whether the date range after a calendar's can show anything, so its Next link has somewhere to lead.
+	 *
+	 * Up to the limit, a repeating event may have a date there. Past it,
+	 * only an event stored whole can, one that doesn't repeat, so the events
+	 * table is asked for one. A calendar of another post type always
+	 * continues, as it did before.
+	 *
+	 * @since TBD
+	 *
+	 * @param Date_Range $date_range The date range of the calendar.
+	 * @param mixed      $post_type  The post type, or post types, of the calendar's query.
+	 *
+	 * @return bool False if the next range starts past the limit and no event starts in or after it.
+	 */
+	public static function continues_after( Date_Range $date_range, mixed $post_type ): bool {
+		$next   = $date_range->end->modify( '+1 day' )->setTime( 0, 0 );
+		$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
+
+		if ( ! Query_Builder::is_event_post_type( $post_type ) || $next->modify( $offset ) < self::limit() ) {
+			return true;
+		}
+
+		$query = new WP_Query(
+			array(
+				'post_type'              => $post_type,
+				'posts_per_page'         => 1,
+				'fields'                 => 'ids',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+				Query::EVENT_QUERY_PARAM => 'all',
+				'date_query'             => array(
+					array(
+						'after'     => $next->format( Event::DATETIME_FORMAT ),
+						'inclusive' => true,
+					),
+				),
+			)
+		);
+
+		return array() !== $query->posts;
+	}
+
+	/**
 	 * Whether a date was worked out from repeat rules, so a calendar shows it as a note without links.
 	 *
 	 * An event that doesn't repeat is stored whole, however far ahead it is,

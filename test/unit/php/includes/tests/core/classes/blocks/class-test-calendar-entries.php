@@ -201,6 +201,69 @@ class Test_Calendar_Entries extends Base {
 		$this->assertStringNotContainsString( 'href=', $past, 'With nowhere to go.' );
 		$this->assertStringNotContainsString( 'target=', $past );
 		$this->assertStringNotContainsString( 'rel=', $past );
+
+		$modal  = '<!-- wp:gatherpress/modal-manager --><div class="wp-block-gatherpress-modal-manager">'
+			. '<!-- wp:post-title {"isLink":true,"className":"gatherpress-modal--trigger-open"} /-->'
+			. '<!-- wp:gatherpress/modal --><div class="wp-block-gatherpress-modal">'
+			. '<!-- wp:gatherpress/modal-content --><div class="wp-block-gatherpress-modal-content">'
+			. '<!-- wp:paragraph --><p>In the modal</p><!-- /wp:paragraph -->'
+			. '</div><!-- /wp:gatherpress/modal-content --></div><!-- /wp:gatherpress/modal -->'
+			. '</div><!-- /wp:gatherpress/modal-manager -->';
+		$within = $this->render_entries( $modal, $entry( $date( '-2 months' ) ) );
+		$past   = $this->render_entries( $modal, $entry( $date( '+2 months' ) ) );
+
+		$this->assertStringContainsString( 'In the modal', $within );
+		$this->assertStringContainsString( 'actions.openModal', $within );
+
+		$this->assertStringContainsString( 'Repeating Calendar Event', $past, 'The trigger still names the event.' );
+		$this->assertStringNotContainsString( 'In the modal', $past, 'A date past the horizon has no modal.' );
+		$this->assertStringNotContainsString( 'actions.openModal', $past, 'And nothing that opens one.' );
+		$this->assertStringNotContainsString( 'href=', $past );
+	}
+
+	/**
+	 * Modals come out of an entry template at any depth, and a modal manager stops being one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::without_modals
+	 *
+	 * @return void
+	 */
+	public function test_without_modals(): void {
+		$blocks = parse_blocks(
+			'<!-- wp:group --><div class="wp-block-group">'
+			. '<!-- wp:gatherpress/modal-manager --><div class="wp-block-gatherpress-modal-manager">'
+			. '<!-- wp:post-title /-->'
+			. '<!-- wp:gatherpress/modal --><div class="wp-block-gatherpress-modal">'
+			. '<!-- wp:paragraph --><p>In the modal</p><!-- /wp:paragraph -->'
+			. '</div><!-- /wp:gatherpress/modal -->'
+			. '</div><!-- /wp:gatherpress/modal-manager -->'
+			. '</div><!-- /wp:group -->'
+		);
+		$result = Utility::invoke_hidden_method( Calendar_Entries::get_instance(), 'without_modals', array( $blocks ) );
+		$inner  = $result[0]['innerBlocks'][0];
+
+		$this->assertSame( 'core/group', $result[0]['blockName'] );
+		$this->assertSame( 'core/null', $inner['blockName'], 'The modal manager is a plain wrapper.' );
+		$this->assertSame( 'core/post-title', $inner['innerBlocks'][0]['blockName'] );
+		$this->assertSame( 'core/null', $inner['innerBlocks'][1]['blockName'] );
+		$this->assertSame( array(), $inner['innerBlocks'][1]['innerBlocks'], 'The modal is empty.' );
+		$this->assertSame( array(), $inner['innerBlocks'][1]['innerContent'] );
+		$this->assertCount( 2, $inner['innerBlocks'], 'The blocks still line up with their parent.' );
+
+		$plain = array( array( 'blockName' => 'core/paragraph' ) );
+
+		$this->assertSame(
+			array(
+				array(
+					'blockName'   => 'core/paragraph',
+					'innerBlocks' => array(),
+				),
+			),
+			Utility::invoke_hidden_method( Calendar_Entries::get_instance(), 'without_modals', array( $plain ) ),
+			'A block without inner blocks gets none.'
+		);
 	}
 
 	/**
@@ -626,6 +689,8 @@ class Test_Calendar_Entries extends Base {
 	 */
 	public function test_cell_hides_the_repeat_sentence(): void {
 		$instance = Calendar_Entries::get_instance();
+		// A date the date index holds: one past its horizon is a note, without a modal.
+		$day      = gmdate( 'Y-m-d', strtotime( 'next monday' ) );
 		$event_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -636,7 +701,7 @@ class Test_Calendar_Entries extends Base {
 		( new Event( $event_id ) )->rules()->replace(
 			array(
 				array(
-					'starts_on' => '2099-01-05',
+					'starts_on' => $day,
 					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
 					'times'     => array( '19:00' ),
 					'timezone'  => 'UTC',
@@ -658,11 +723,11 @@ class Test_Calendar_Entries extends Base {
 			array(
 				'id'         => $event_id,
 				'occurrence' => array(
-					'recurrence_id'      => '20990105T190000',
-					'datetime_start'     => '2099-01-05 19:00:00',
-					'datetime_start_gmt' => '2099-01-05 19:00:00',
-					'datetime_end'       => '2099-01-05 20:00:00',
-					'datetime_end_gmt'   => '2099-01-05 20:00:00',
+					'recurrence_id'      => str_replace( '-', '', $day ) . 'T190000',
+					'datetime_start'     => $day . ' 19:00:00',
+					'datetime_start_gmt' => $day . ' 19:00:00',
+					'datetime_end'       => $day . ' 20:00:00',
+					'datetime_end_gmt'   => $day . ' 20:00:00',
 					'timezone'           => 'UTC',
 				),
 			),
