@@ -1,6 +1,6 @@
 <?php
 /**
- * Reads the content an RSVP Form renders among, and the schemas stored for it.
+ * Resolves whether an RSVP Form's schemas come from the shown date or its event.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -16,7 +16,9 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 
 /**
- * Class Shown_Content.
+ * Class Schema_Source.
+ *
+ * Resolves whether an RSVP Form's schemas come from the shown date or its event.
  *
  * On a date of a repeating event with content of its own, the RSVP Form
  * renders among the date's blocks, and its schema ID and its schemas must
@@ -24,7 +26,7 @@ use GatherPress\Core\Event\Date_Overrides;
  *
  * @since TBD
  */
-final class Shown_Content {
+final class Schema_Source {
 
 	/**
 	 * The post meta key RSVP Form schemas are stored under.

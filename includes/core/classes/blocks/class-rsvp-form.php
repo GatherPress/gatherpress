@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
-use GatherPress\Core\Blocks\Rsvp_Form\Shown_Content;
+use GatherPress\Core\Blocks\Rsvp_Form\Schema_Source;
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Capability;
 use GatherPress\Core\Event;
@@ -876,7 +876,7 @@ final class Rsvp_Form {
 	 * @return string The form schema ID (e.g., 'form_0', 'form_2', '4_form_1' for a nested form).
 	 */
 	private function get_form_schema_id( int $post_id, array $block ): string {
-		$content = Shown_Content::content( $post_id );
+		$content = Schema_Source::content( $post_id );
 		if ( '' === $content ) {
 			return 'form_0'; // Fallback.
 		}
@@ -1040,7 +1040,7 @@ final class Rsvp_Form {
 		// Bail when the form-schema id is missing, when no schemas are stored
 		// for this post, when the requested schema id isn't one of them, or
 		// when the matched schema has no usable field definitions.
-		$schemas = Shown_Content::schemas( $post_id );
+		$schemas = Schema_Source::schemas( $post_id );
 
 		if ( '' === $form_schema_id
 			|| ! is_array( $schemas )
@@ -1081,7 +1081,7 @@ final class Rsvp_Form {
 	 */
 	public function validate_custom_fields( int $post_id, string $form_schema_id, array $values ): array {
 		$errors  = array();
-		$schemas = Shown_Content::schemas( $post_id );
+		$schemas = Schema_Source::schemas( $post_id );
 
 		// An event with no stored schemas has no custom fields to answer for.
 		// A schema meta value that is not an array is corrupt rather than

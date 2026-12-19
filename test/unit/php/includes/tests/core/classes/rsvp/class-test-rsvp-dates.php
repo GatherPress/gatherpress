@@ -2419,8 +2419,8 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::transform_block_content
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_form_schema_id
-	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Shown_Content::content
-	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Shown_Content::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::content
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
 	 *
@@ -2486,8 +2486,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_form_schema_id
-	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Shown_Content::content
-	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Shown_Content::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::content
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
 	 *
@@ -2538,7 +2538,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Shown_Content::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
 	 *
 	 * @return void
@@ -2572,7 +2572,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Shown_Content::schemas
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::schemas
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::validate_custom_fields
 	 *
