@@ -1,6 +1,6 @@
 <?php
 /**
- * Turns a calendar entry's content into a note: no link to follow to the event.
+ * Turns a calendar entry's content into a note: no link to the event.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -46,9 +46,9 @@ final class Note {
 	/**
 	 * Take the event's link off a block that opens a modal, so it only opens the modal.
 	 *
-	 * The modal manager wires its trigger after this, and gives a link
-	 * without `href` the keyboard focus and the address that opens the modal
-	 * without JavaScript.
+	 * The link stays as an element without `href`. The modal manager wires
+	 * its trigger after this, and gives such a link the keyboard focus and
+	 * the address that opens the modal without JavaScript.
 	 *
 	 * @since TBD
 	 *
@@ -58,28 +58,36 @@ final class Note {
 	 * @return string A trigger without link destinations, or else the HTML unchanged.
 	 */
 	public static function without_trigger_link( string $block_content, array $parsed_block ): string {
-		$is_trigger = Utility::has_css_class( $parsed_block['attrs']['className'] ?? '', self::TRIGGER_CLASS );
+		if ( ! Utility::has_css_class( $parsed_block['attrs']['className'] ?? '', self::TRIGGER_CLASS ) ) {
+			return $block_content;
+		}
 
-		return $is_trigger ? self::without_links( $block_content ) : $block_content;
+		$tags = new WP_HTML_Tag_Processor( $block_content );
+
+		while ( $tags->next_tag( array( 'tag_name' => 'a' ) ) ) {
+			self::remove_destination( $tags );
+		}
+
+		return $tags->get_updated_html();
 	}
 
 	/**
-	 * Take the destination off every link in an entry's content.
+	 * Take every link to the event out of an entry's content, leaving its text.
 	 *
-	 * A link without `href` is a placeholder: it keeps its text and its
-	 * styles, and can't be followed or focused. The links of a calendar
-	 * inside the entry stay, since its entries decide for themselves, and so
-	 * do the modal manager's own links, which open and close a modal.
+	 * Three kinds of link stay: one that opens a modal, the modal manager's
+	 * own, which stay on this page, and those of a calendar inside the
+	 * entry, since its entries decide for themselves.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $content The entry's rendered content.
 	 *
-	 * @return string The content, with no link of its own to follow.
+	 * @return string The content, with no link of its own to follow to the event.
 	 */
 	public static function without_links( string $content ): string {
 		$tags  = new WP_HTML_Tag_Processor( $content );
 		$depth = 0;
+		$drops = array();
 
 		while ( $tags->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
 			$tag     = $tags->get_tag();
@@ -90,26 +98,88 @@ final class Note {
 			if ( 0 < $depth || ( $is_div && $is_open && $tags->has_class( self::CALENDAR_CLASS ) ) ) {
 				$step   = $is_open ? 1 : -1;
 				$depth += $is_div ? $step : 0;
-			} elseif ( 'A' === $tag && $is_open && ! self::stays_on_page( $tags->get_attribute( 'href' ) ) ) {
-				$tags->remove_attribute( 'href' );
-				$tags->remove_attribute( 'target' );
-				$tags->remove_attribute( 'rel' );
+			}
+
+			if ( 'A' === $tag && $is_open ) {
+				$drops[] = 0 === $depth && self::leads_to_event( $tags );
+			}
+
+			if ( 'A' === $tag && $is_open && end( $drops ) ) {
+				self::remove_destination( $tags );
 			}
 		}
 
-		return $tags->get_updated_html();
+		return self::unwrap( $tags->get_updated_html(), $drops );
 	}
 
 	/**
-	 * Whether a link stays on this page, as the modal manager's links that open and close a modal do.
+	 * Whether a link leads to the event: not one that opens a modal, and not one that stays on this page.
 	 *
 	 * @since TBD
 	 *
-	 * @param mixed $href The link's `href`.
+	 * @param WP_HTML_Tag_Processor $tags Processor positioned on the link.
 	 *
-	 * @return bool True for a link to this page, whatever its query and fragment, which leads to no event.
+	 * @return bool True for a link a note leaves out.
 	 */
-	private static function stays_on_page( mixed $href ): bool {
-		return is_string( $href ) && strtok( $href, '?#' ) === strtok( Utility::get_current_url(), '?#' );
+	private static function leads_to_event( WP_HTML_Tag_Processor $tags ): bool {
+		$href = $tags->get_attribute( 'href' );
+
+		return null === $tags->get_attribute( 'data-wp-on--click' )
+			&& ! ( is_string( $href ) && strtok( $href, '?#' ) === strtok( Utility::get_current_url(), '?#' ) );
+	}
+
+	/**
+	 * Take a link's destination off it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_HTML_Tag_Processor $tags Processor positioned on the link.
+	 *
+	 * @return void
+	 */
+	private static function remove_destination( WP_HTML_Tag_Processor $tags ): void {
+		$tags->remove_attribute( 'href' );
+		$tags->remove_attribute( 'target' );
+		$tags->remove_attribute( 'rel' );
+	}
+
+	/**
+	 * Take the chosen links' tags out of HTML, leaving what they wrapped.
+	 *
+	 * Links don't nest, so each closing tag belongs to the link opened last.
+	 * If the links found here aren't the ones chosen, for example when an
+	 * attribute holds a `>`, the HTML is returned as it is, where the chosen
+	 * links are already without their destinations.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $html  The HTML.
+	 * @param bool[] $drops For each link in order, whether to take its tags out.
+	 *
+	 * @return string The HTML without those tags.
+	 */
+	private static function unwrap( string $html, array $drops ): string {
+		$index = 0;
+		$drop  = false;
+
+		if ( count( $drops ) !== preg_match_all( '/<a[\s>]/i', $html ) ) {
+			return $html;
+		}
+
+		// An opening tag's quoted attribute values can hold a `>`.
+		$result = preg_replace_callback(
+			'/<a(?:\s(?:[^>"\']|"[^"]*"|\'[^\']*\')*)?>|<\/a\s*>/i',
+			static function ( array $found ) use ( $drops, &$index, &$drop ): string {
+				if ( '/' !== $found[0][1] ) {
+					$drop = $drops[ $index ] ?? false;
+					++$index;
+				}
+
+				return $drop ? '' : $found[0];
+			},
+			$html
+		);
+
+		return $result ?? $html;
 	}
 }

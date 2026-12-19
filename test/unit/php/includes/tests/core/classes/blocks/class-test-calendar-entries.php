@@ -198,8 +198,8 @@ class Test_Calendar_Entries extends Base {
 
 		$this->assertStringContainsString( 'gatherpress--is-projected', $past );
 		$this->assertStringContainsString( 'Repeating Calendar Event', $past, 'The entry still names the event.' );
-		$this->assertStringContainsString( '<a', $past, 'Its link stays as a placeholder.' );
-		$this->assertStringNotContainsString( 'href=', $past, 'With nowhere to go.' );
+		$this->assertStringNotContainsString( '<a', $past, 'Without its link.' );
+		$this->assertStringNotContainsString( 'href=', $past );
 		$this->assertStringNotContainsString( 'target=', $past );
 		$this->assertStringNotContainsString( 'rel=', $past );
 
