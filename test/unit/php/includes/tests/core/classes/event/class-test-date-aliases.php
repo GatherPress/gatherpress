@@ -175,10 +175,11 @@ class Test_Date_Aliases extends Base {
 			'scheduled',
 			10
 		);
+		$start   = new DateTimeImmutable( '2099-01-01' );
 		$through = static fn( ...$args ) => Utility::invoke_hidden_method(
 			Date_Aliases::get_instance(),
 			'through',
-			$args
+			array( ...$args, $post_id, $start )
 		);
 
 		$first  = array_slice( $dates, 0, 2 );
@@ -186,15 +187,68 @@ class Test_Date_Aliases extends Base {
 
 		$this->assertCount( 4, $dates );
 		// Both lists stop short of their schedules: the earlier end wins.
-		$this->assertSame( $dates[1], $through( $first, $rules, $dates, $rules, $post_id ) );
-		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $rules, $post_id ) );
+		$this->assertSame( $dates[1], $through( $first, $rules, $dates, $rules ) );
+		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $rules ) );
 		// Only the new list stops short.
-		$this->assertSame( $dates[1], $through( $dates, $finite, $first, $rules, $post_id ) );
+		$this->assertSame( $dates[1], $through( $dates, $finite, $first, $rules ) );
 		// Only the old one does.
-		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $finite, $post_id ) );
+		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $finite ) );
 		// Neither does: the schedules have nothing past their lists, or no dates at all.
-		$this->assertNull( $through( $dates, $finite, $dates, $finite, $post_id ) );
-		$this->assertNull( $through( array(), $rules, array(), $rules, $post_id ) );
+		$this->assertNull( $through( $dates, $finite, $dates, $finite ) );
+		$this->assertNull( $through( array(), array(), array(), array() ) );
+
+		// Lists without a date, of a schedule that goes on: the end of its window, as a date.
+		$window = $through( array(), $rules, array(), array() );
+
+		$this->assertSame( '2104-01-04 09:59:59', $window->start->format( 'Y-m-d H:i:s' ) );
+		$this->assertSame( '21040104T095959', $window->recurrence_id );
+	}
+
+	/**
+	 * A list is complete only to the end of the earliest window a rule goes on past.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::covered
+	 *
+	 * @return void
+	 */
+	public function test_covered(): void {
+		$post_id = $this->series();
+		$start   = new DateTimeImmutable( '2099-01-01' );
+		$covered = static fn( array $dates, array $rows ): ?string => Utility::invoke_hidden_method(
+			Date_Aliases::get_instance(),
+			'covered',
+			array( $dates, array_map( array( Rule::class, 'from_meta' ), $rows ), $post_id, $start )
+		)?->format( 'Y-m-d H:i:s' );
+		$sparse  = $this->row(
+			array(
+				'rrule'   => 'FREQ=YEARLY;INTERVAL=6',
+				'ends_on' => '2112-12-31',
+			)
+		);
+		$later   = $this->row( array( 'starts_on' => '2113-01-05' ) );
+		$ended   = $this->row( array( 'ends_on' => '2099-01-26' ) );
+		$dates   = Rule::from_meta( $later )->starting(
+			new DateTimeImmutable( '2113-01-01' ),
+			new DateTimeImmutable( '2113-02-01' ),
+			$post_id,
+			'scheduled',
+			10
+		);
+
+		$this->assertNull( $covered( array(), array( $ended ) ), 'Nothing past the window.' );
+		$this->assertNull( $covered( array(), array() ), 'No rules.' );
+		$this->assertSame(
+			end( $dates )->start->format( 'Y-m-d H:i:s' ),
+			$covered( $dates, array( $later ) ),
+			'The list\'s last date comes before the end of the rule\'s window.'
+		);
+		$this->assertSame(
+			'2104-01-04 09:59:59',
+			$covered( $dates, array( $sparse, $later ) ),
+			'The first rule\'s window ends before the dates the second adds, and misses its 2105 and 2111 dates.'
+		);
 	}
 
 	/**

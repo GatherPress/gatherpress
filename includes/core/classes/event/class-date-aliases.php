@@ -164,7 +164,8 @@ final class Date_Aliases {
 	 *
 	 * @return array<string, mixed> The dates each schedule has from the change on, as `before` and `after`, each
 	 *                              carried date's old ID to its new one, as `map`, and the last date both lists
-	 *                              hold in full, as `through`, or null when neither schedule goes on past its list.
+	 *                              are complete to, as `through`, or null when neither schedule has dates its
+	 *                              list lacks.
 	 * @phpstan-return Compared
 	 */
 	public function compare( int $post_id, array $previous, array $next, ?string $from, callable $gone ): array {
@@ -188,48 +189,105 @@ final class Date_Aliases {
 			'before'  => $before,
 			'after'   => $after,
 			'map'     => self::pair( $before, $after, $beyond, $gone ),
-			'through' => self::through( $before, $previous, $after, $next, $post_id ),
+			'through' => self::through( $before, $previous, $after, $next, $post_id, $start ),
 		);
 	}
 
 	/**
 	 * The last date two schedules' lists both hold in full, when either schedule goes on past its list.
 	 *
-	 * A list stops at `LIMIT` dates or `WINDOW` ahead, so a long schedule
-	 * has dates past it, and past the earlier of two such ends the lists
-	 * can't tell a date one schedule has from one it lacks.
+	 * A list stops at `LIMIT` dates, and holds each rule's dates only
+	 * `WINDOW` ahead, so a long schedule has dates the lists lack, and past
+	 * the earliest such end the lists can't tell a date one schedule has
+	 * from one it lacks.
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence[] $before   The old schedule's dates, in start order.
-	 * @param Rule[]       $previous The old schedule.
-	 * @param Occurrence[] $after    The new schedule's dates, in start order.
-	 * @param Rule[]       $next     The new schedule.
-	 * @param int          $post_id  The event post ID.
+	 * @param Occurrence[]      $before   The old schedule's dates, in start order.
+	 * @param Rule[]            $previous The old schedule.
+	 * @param Occurrence[]      $after    The new schedule's dates, in start order.
+	 * @param Rule[]            $next     The new schedule.
+	 * @param int               $post_id  The event post ID.
+	 * @param DateTimeImmutable $start    The earliest start the lists were read from.
 	 *
-	 * @return Occurrence|null The date, or null when both lists hold every date their schedules have from the change.
+	 * @return Occurrence|null The last listed date both lists are complete to. Without one, such as when a
+	 *                         schedule's next date is past its window, the moment they are complete to, as
+	 *                         a date. Null when both lists hold every date their schedules have from the change.
 	 */
 	protected static function through(
 		array $before,
 		array $previous,
 		array $after,
 		array $next,
-		int $post_id
+		int $post_id,
+		DateTimeImmutable $start
 	): ?Occurrence {
-		$old  = end( $before );
-		$new  = end( $after );
-		$ends = array_values(
-			array_filter(
-				array(
-					$old && self::goes_on( $previous, $post_id, $old->start ) ? $old : false,
-					$new && self::goes_on( $next, $post_id, $new->start ) ? $new : false,
-				)
+		$ends = array_filter(
+			array(
+				self::covered( $before, $previous, $post_id, $start ),
+				self::covered( $after, $next, $post_id, $start ),
 			)
 		);
 
-		usort( $ends, array( Occurrences::class, 'compare_start' ) );
+		if ( ! $ends ) {
+			return null;
+		}
 
-		return $ends[0] ?? null;
+		$end  = min( $ends );
+		$last = null;
+
+		foreach ( array_merge( $before, $after ) as $date ) {
+			if ( $date->start <= $end && ( ! $last || $date->start > $last->start ) ) {
+				$last = $date;
+			}
+		}
+
+		return $last ?? new Occurrence( $post_id, Occurrences::recurrence_id( $end ), $end, $end );
+	}
+
+	/**
+	 * The moment a schedule's list is complete to, when the schedule has dates the list lacks.
+	 *
+	 * The list lacks the dates after its last one, when it was cut short,
+	 * and each rule's dates past that rule's own window. A rule's window can
+	 * end before the list does, since a later rule's window starts later, and
+	 * can hold no date at all, since a rule's dates can be further apart
+	 * than the window is long.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[]      $dates   The schedule's list, in start order.
+	 * @param Rule[]            $rules   The schedule.
+	 * @param int               $post_id The event post ID.
+	 * @param DateTimeImmutable $start   The earliest start the list was read from.
+	 *
+	 * @return DateTimeImmutable|null The moment, or null when the list holds every date the schedule has.
+	 */
+	protected static function covered(
+		array $dates,
+		array $rules,
+		int $post_id,
+		DateTimeImmutable $start
+	): ?DateTimeImmutable {
+		$ends   = array();
+		$last   = end( $dates );
+		$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
+
+		if ( $last && self::goes_on( $rules, $post_id, $last->start ) ) {
+			$ends[] = $last->start;
+		}
+
+		foreach ( $rules as $rule ) {
+			// The last moment of the window `upcoming()` reads the rule's dates in, shown in the rule's timezone.
+			$until = max( $start, $rule->starts_on->modify( $offset ) )->modify( self::WINDOW )->modify( '-1 second' );
+			$until = $until->setTimezone( $rule->timezone );
+
+			if ( self::goes_on( array( $rule ), $post_id, $until ) ) {
+				$ends[] = $until;
+			}
+		}
+
+		return $ends ? min( $ends ) : null;
 	}
 
 	/**

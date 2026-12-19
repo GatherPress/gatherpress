@@ -303,6 +303,41 @@ class Test_Repeat_Preview extends Base {
 	}
 
 	/**
+	 * A started series whose next date is past the comparison still has that date's RSVPs listed when it stops.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond_without_dates_compared(): void {
+		$today   = new DateTimeImmutable( 'today', new DateTimeZone( 'UTC' ) );
+		$start   = $today->modify( '-1 year' );
+		$next    = $start->modify( '+8 years' )->format( 'Ymd' ) . 'T190000';
+		$post_id = $this->series(
+			array(
+				'starts_on' => $start->format( 'Y-m-d' ),
+				'rrule'     => 'FREQ=YEARLY;INTERVAL=8',
+			)
+		);
+
+		$this->rsvp( $post_id, $next );
+
+		$data = $this->preview_data(
+			$post_id,
+			array(
+				'pattern' => null,
+				'from'    => $today->modify( '+1 day' )->format( 'Y-m-d' ),
+			)
+		);
+
+		$this->assertIsString( $data['through'], 'The next date, in seven years, is past the dates compared.' );
+		$this->assertSame( array( $next => 1 ), array_column( $data['removed']['dates'], 'rsvps', 'id' ) );
+	}
+
+	/**
 	 * The removed dates past those compared, called directly, since xdebug misses it when `changes()` calls it.
 	 *
 	 * @since TBD
