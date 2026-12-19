@@ -19,7 +19,6 @@ use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
-use ReflectionClassConstant;
 
 /**
  * Class Test_Waiting_List.
@@ -338,7 +337,7 @@ class Test_Waiting_List extends Base {
 	}
 
 	/**
-	 * A retry that finds the lock busy again is tried again, but not forever.
+	 * A retry that finds the lock busy again is tried again, five times at most.
 	 *
 	 * @since TBD
 	 *
@@ -348,7 +347,6 @@ class Test_Waiting_List extends Base {
 	 */
 	public function test_retries_stop(): void {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$max     = ( new ReflectionClassConstant( Waiting_List::class, 'MAX_RETRIES' ) )->getValue();
 		$deny    = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
 			? 'SELECT 0'
 			: $query;
@@ -358,12 +356,12 @@ class Test_Waiting_List extends Base {
 		);
 
 		add_filter( 'query', $deny );
-		Waiting_List::get_instance()->process( $post_id, null, $max - 1 );
-		Waiting_List::get_instance()->process( $post_id, null, $max );
+		Waiting_List::get_instance()->process( $post_id, null, 4 );
+		Waiting_List::get_instance()->process( $post_id, null, 5 );
 		remove_filter( 'query', $deny );
 
-		$this->assertTrue( $queued( $max ), 'Failed to assert a retry that is busy again is tried again.' );
-		$this->assertFalse( $queued( $max + 1 ), 'Failed to assert the last retry is not tried again.' );
+		$this->assertTrue( $queued( 5 ), 'Failed to assert the fourth retry is tried again.' );
+		$this->assertFalse( $queued( 6 ), 'Failed to assert the fifth retry is not tried again.' );
 
 		wp_unschedule_hook( Waiting_List::RETRY_ACTION );
 	}
