@@ -17,7 +17,6 @@ use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Date_Settings;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rule;
 use GatherPress\Core\Rsvp\Lock;
@@ -1558,7 +1557,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
 	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
-	 * @covers \GatherPress\Core\Event\Date_Settings::fill_freed_spots
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process
 	 *
 	 * @return void
 	 */
@@ -1593,7 +1592,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Date_Settings::fill_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
 	 *
 	 * @return void
 	 */
@@ -1666,7 +1665,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Date_Settings::fill_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
 	 *
 	 * @return void
 	 */
@@ -1712,11 +1711,11 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Date_Settings::fill_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
 	 *
 	 * @return void
 	 */
-	public function test_fill_on_publish_only_when_published(): void {
+	public function test_process_on_publish_only_when_published(): void {
 		$series  = $this->series();
 		$waiting = static fn(): int => ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'];
 
@@ -1980,61 +1979,6 @@ class Test_Date_Editor extends Base {
 			$request['meta'],
 			'Failed to assert the value is left to save as sent.'
 		);
-	}
-
-	/**
-	 * A date's freed spots are filled only while it is to come, and tried again later when the lock is busy.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Date_Settings::fill_freed_spots
-	 *
-	 * @return void
-	 */
-	public function test_fill_freed_spots(): void {
-		$series = $this->series();
-		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
-		$deny   = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
-			? 'SELECT 0'
-			: $query;
-		$ended  = '20990112T190000';
-		$queued = static fn( int $post_id, string $date ): bool => (bool) wp_next_scheduled(
-			Date_Settings::FILL_ACTION,
-			array( $post_id, $date )
-		);
-		// One date of the event that has already ended.
-		$past = static fn( ?Occurrence $occurrence, int $post_id, string $key ): ?Occurrence => $ended === $key
-			? new Occurrence(
-				$post_id,
-				$key,
-				new DateTimeImmutable( '-2 hours', new DateTimeZone( 'UTC' ) ),
-				new DateTimeImmutable( '-1 hour', new DateTimeZone( 'UTC' ) )
-			)
-			: $occurrence;
-
-		add_filter( 'gatherpress_event_occurrence_by_key', $past, 10, 3 );
-		add_filter( 'query', $deny );
-
-		foreach (
-			array(
-				array( $series, self::FIRST ),
-				array( $series, '20990106T190000' ),
-				array( $series, $ended ),
-				array( $page, self::FIRST ),
-			) as list( $post_id, $date )
-		) {
-			Date_Settings::get_instance()->fill_freed_spots( $post_id, $date );
-		}
-
-		remove_filter( 'query', $deny );
-		remove_filter( 'gatherpress_event_occurrence_by_key', $past, 10 );
-
-		$this->assertTrue( $queued( $series, self::FIRST ), 'Failed to assert a busy fill is tried again.' );
-		$this->assertFalse( $queued( $series, '20990106T190000' ), 'An unscheduled date keeps its waiting list.' );
-		$this->assertFalse( $queued( $series, $ended ), 'Failed to assert an ended date keeps its waiting list.' );
-		$this->assertFalse( $queued( $page, self::FIRST ), 'Not an event that takes RSVPs.' );
-
-		wp_unschedule_hook( Date_Settings::FILL_ACTION );
 	}
 
 	/**

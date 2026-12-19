@@ -14,8 +14,6 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use DateTimeImmutable;
-use DateTimeZone;
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
@@ -119,6 +117,7 @@ final class Setup {
 		Occurrence_Link::get_instance();
 		Query::get_instance();
 		Provider_Registry::get_instance();
+		Waiting_List::get_instance();
 	}
 
 	/**
@@ -146,7 +145,6 @@ final class Setup {
 		add_action( 'init', array( $this, 'handle_rsvp_token' ) );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
-		add_action( 'wp_after_insert_post', array( $this, 'maybe_process_waiting_list' ) );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
@@ -360,46 +358,6 @@ final class Setup {
 		// A date taken off the schedule has no capacity, and another date's mustn't decide.
 		if ( null === $date || $link->has_date( $post_id, $date ) ) {
 			( new Rsvp( $post_id, $date ) )->enforce_capacity( $comment_id );
-		}
-	}
-
-	/**
-	 * Process the waiting list for an event after it has been saved.
-	 *
-	 * Checks if the saved post is an event and not an autosave,
-	 * then processes any waiting list entries if applicable, on each date
-	 * with RSVPs that hasn't ended for a repeating event.
-	 *
-	 * @since 0.34.0
-	 * @since TBD    Processes each date of a repeating event.
-	 *
-	 * @param int $post_id The ID of the post being saved.
-	 *
-	 * @return void
-	 */
-	public function maybe_process_waiting_list( int $post_id ): void {
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
-			return;
-		}
-
-		$dates = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
-
-		if ( ! $dates ) {
-			( new Rsvp( $post_id ) )->check_waiting_list();
-
-			return;
-		}
-
-		$occurrences = ( new Event( $post_id ) )->occurrences();
-		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
-
-		foreach ( $dates as $date ) {
-			$occurrence = $occurrences->find( $date );
-
-			// A date that has ended, or that the schedule no longer has, keeps its waiting list.
-			if ( $occurrence && $occurrence->end > $now ) {
-				( new Rsvp( $post_id, $date ) )->check_waiting_list();
-			}
 		}
 	}
 

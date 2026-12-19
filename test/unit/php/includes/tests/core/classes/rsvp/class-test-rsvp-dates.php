@@ -28,8 +28,8 @@ use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Status;
-use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
+use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -265,7 +265,7 @@ class Test_Rsvp_Dates extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Rsvp\Setup::enforce_capacity_on_approval
-	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process
 	 *
 	 * @return void
 	 */
@@ -273,7 +273,6 @@ class Test_Rsvp_Dates extends Base {
 		$series = $this->series();
 		$first  = $this->user();
 		$second = $this->user();
-		$setup  = Setup::get_instance();
 
 		update_post_meta( $series, 'gatherpress_capacity', 1 );
 
@@ -298,7 +297,7 @@ class Test_Rsvp_Dates extends Base {
 
 		update_post_meta( $series, 'gatherpress_capacity', 0 );
 		$this->forget_shown_dates();
-		$setup->maybe_process_waiting_list( $series );
+		Waiting_List::get_instance()->process( $series );
 
 		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T190000' ) )->get( $second )['status'] );
 	}
@@ -2037,33 +2036,6 @@ class Test_Rsvp_Dates extends Base {
 
 		$this->assertSame( 'attending', ( new Rsvp( $series, '20990112T200000' ) )->get( $user )['status'] );
 		$this->assertNull( Date_Aliases::get_instance()->follow( $series, '20990112T190000' ), 'No draft alias.' );
-	}
-
-	/**
-	 * An event save leaves the waiting list of a date that has ended.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_ended_dates_keep_their_waiting_list(): void {
-		$series = $this->series( '2020-01-06' );
-
-		update_post_meta( $series, 'gatherpress_capacity', 1 );
-
-		( new Rsvp( $series, '20200113T190000' ) )->save( $this->user(), 'attending' );
-
-		$waiting = ( new Rsvp( $series, '20200113T190000' ) )->save( $this->user(), 'attending' );
-
-		$this->assertSame( 'waiting_list', $waiting['status'] );
-
-		update_post_meta( $series, 'gatherpress_capacity', 0 );
-		$this->forget_shown_dates();
-		Setup::get_instance()->maybe_process_waiting_list( $series );
-
-		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
 	}
 
 	/**
