@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+A repeating event can have more than one time of day, such as showtimes at 4:00 PM, 6:30 PM and 9:15 PM. In the Repeat schedule panel, **Other times of day** adds times after the start time; every date gets every time, with the same length. A link to just the day, such as `/event/film-night/20270105/`, lists that day's times, each linking to its own page.

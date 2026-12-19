@@ -656,7 +656,7 @@ class Test_Repeat_Field extends Base {
 		$two_coming = array( $this->rule_row( $this->day( 5 ) ), $this->rule_row( $this->day( 9 ) ) );
 		$cases      = array(
 			'No rules'          => array( array(), true ),
-			'Two times'         => array( $two_times, false ),
+			'Two times'         => array( $two_times, true ),
 			'Another timezone'  => array( $other_zone, false ),
 			'Two apply today'   => array( $two_today, false ),
 			'Two still to come' => array( $two_coming, false ),
@@ -1442,6 +1442,88 @@ class Test_Repeat_Field extends Base {
 
 		$this->assertSame( array( '18:00' ), $rule->times );
 		$this->assertSame( 45, $rule->duration );
+	}
+
+	/**
+	 * A draft's rule keeps a pattern's later times of day, after the event's start time.
+	 *
+	 * The pattern's earliest time stands for the start, so the event's own
+	 * start time replaces it, also when the dates move without the field.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::plan_replace
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::first_day_times
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::shows_rule
+	 * @covers ::follow_moved_dates
+	 *
+	 * @return void
+	 */
+	public function test_draft_keeps_several_times(): void {
+		$post_id = $this->event();
+		$date    = $this->day( 7 );
+		$pattern = array(
+			'frequency' => 'DAILY',
+			// Out of order, with the first standing for an earlier start, and a repeat.
+			'times'     => array( '21:15', '17:00', '18:30', '21:15' ),
+			'duration'  => 120,
+		);
+
+		$response = $this->save(
+			$post_id,
+			array(
+				'meta'              => array(
+					'gatherpress_datetime' => $this->datetime_json( $date, '16:00:00', '16:45:00' ),
+				),
+				Repeat_Field::FIELD => array( 'pattern' => $pattern ),
+			)
+		);
+		$rule     = ( new Event( $post_id ) )->rules()->all()[0];
+		$schedule = $this->schedule( $post_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( '16:00', '18:30', '21:15' ), $rule->times, 'The start time, then the later ones.' );
+		$this->assertSame( 45, $rule->duration, 'Every time lasts as long as the event.' );
+		$this->assertTrue( $schedule['showable'], 'The editor can show several times.' );
+		$this->assertSame( array( '16:00', '18:30', '21:15' ), $schedule['pattern']['times'] );
+
+		// From the Event Date block, which sends the dates without the field.
+		$response = $this->save(
+			$post_id,
+			array( 'meta' => array( 'gatherpress_datetime' => $this->datetime_json( $date, '17:00:00', '17:45:00' ) ) )
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array( '17:00', '18:30', '21:15' ),
+			( new Event( $post_id ) )->rules()->all()[0]->times,
+			'A moved start moves only the first time.'
+		);
+
+		// A start after a later time would no longer be the first date, so it's refused.
+		$response = $this->save(
+			$post_id,
+			array( 'meta' => array( 'gatherpress_datetime' => $this->datetime_json( $date, '19:00:00', '19:45:00' ) ) )
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString(
+			'must be later than its start time',
+			(string) ( $response->get_data()['message'] ?? '' )
+		);
+		$this->assertSame(
+			array( '17:00', '18:30', '21:15' ),
+			( new Event( $post_id ) )->rules()->all()[0]->times,
+			'Nothing is saved.'
+		);
+
+		// Removing the later times goes back to one time.
+		$this->save(
+			$post_id,
+			array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'DAILY' ) ) )
+		);
+
+		$this->assertSame( array( '17:00' ), ( new Event( $post_id ) )->rules()->all()[0]->times );
 	}
 
 	/**

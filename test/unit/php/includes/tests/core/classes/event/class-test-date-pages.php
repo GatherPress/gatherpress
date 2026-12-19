@@ -64,6 +64,7 @@ class Test_Date_Pages extends Base {
 			'noticed' => Utility::get_hidden_property( Date_Pages::get_instance(), 'noticed' ),
 		);
 		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'noticed', false );
+		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'listed', false );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 	}
 
@@ -198,6 +199,12 @@ class Test_Date_Pages extends Base {
 					'name'     => 'the_content',
 					'priority' => 10,
 					'callback' => array( $instance, 'add_notice' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'the_content',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_day_times' ),
 				),
 				array(
 					'type'     => 'filter',
@@ -562,6 +569,87 @@ class Test_Date_Pages extends Base {
 		$this->redirected = null;
 		$this->visit( $post_id, '20261214T200000' );
 		$this->assertSame( array( $target, 302 ), $this->redirected );
+	}
+
+	/**
+	 * A date-only URL for a day with several times shows the first and lists every time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers ::add_day_times
+	 * @covers ::all_on
+	 *
+	 * @return void
+	 */
+	public function test_day_with_several_times(): void {
+		$instance = Date_Pages::get_instance();
+		$times    = array( '16:00', '18:30', '21:15' );
+		$rule     = $this->rule( '2026-11-30', 'FREQ=WEEKLY;BYDAY=MO', array( 'times' => $times ) );
+		$event    = $this->event_with( array( $rule ) );
+		$post_id  = $event->post->ID;
+		$plain    = get_permalink( $post_id );
+		$links    = array(
+			'20261214T160000' => '4:00 pm',
+			'20261214T183000' => '6:30 pm',
+			'20261214T211500' => '9:15 pm',
+		);
+
+		update_option( 'date_format', 'F j, Y' );
+		update_option( 'time_format', 'g:i a' );
+		$this->visit( $post_id, '20261214' );
+
+		$this->assertNull( $this->redirected, 'The day is shown, not redirected.' );
+		$this->assertSame(
+			'2026-12-14 16:00:00',
+			Current_Occurrence::get_instance()->get( $post_id )['datetime_start'] ?? null,
+			'The page shows the day\'s first time.'
+		);
+
+		setup_postdata( get_post( $post_id ) );
+		$content = $instance->add_day_times( '<p>Body</p>' );
+
+		$this->assertStringContainsString(
+			'<nav class="gatherpress-day-times" aria-labelledby="gatherpress-day-times-label">'
+				. '<p id="gatherpress-day-times-label">Times on December 14, 2026</p>',
+			$content,
+			'The paragraph names the list, once.'
+		);
+
+		$shown = array_key_first( $links );
+
+		foreach ( $links as $key => $time ) {
+			$this->assertStringContainsString(
+				sprintf(
+					'<a href="%s"%s>%s</a>',
+					esc_url( Date_Pages::url( $plain, $key ) ),
+					$key === $shown ? ' aria-current="true"' : '',
+					$time
+				),
+				$content,
+				sprintf( 'The list links %s to its own page, and marks the time shown.', $time )
+			);
+		}
+
+		$this->assertSame( 1, substr_count( $content, 'aria-current' ), 'Only the time shown is marked.' );
+
+		$this->assertStringEndsWith( '<p>Body</p>', $content );
+		$this->assertSame( '<p>Again</p>', $instance->add_day_times( '<p>Again</p>' ), 'Once per page.' );
+
+		// A time's own page has no list.
+		Utility::set_and_get_hidden_property( $instance, 'listed', false );
+		$this->visit( $post_id, '20261214T183000' );
+		setup_postdata( get_post( $post_id ) );
+
+		$this->assertNull( $this->redirected );
+		$this->assertSame( '<p>Body</p>', $instance->add_day_times( '<p>Body</p>' ), 'No list on a time\'s page.' );
+
+		// A day without dates still goes to the next date.
+		$this->visit( $post_id, '20261215' );
+
+		$this->assertSame( 302, $this->redirected[1] ?? null, 'A day without dates redirects.' );
+
+		wp_reset_postdata();
 	}
 
 	/**

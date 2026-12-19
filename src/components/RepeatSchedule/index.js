@@ -52,6 +52,9 @@ import {
 	matchingChoice,
 	monthlyChoices,
 	monthlyLabel,
+	laterTimes,
+	laterTimesAreValid,
+	nextTime,
 	summarize,
 	toRequest,
 	tomorrowIn,
@@ -170,6 +173,123 @@ const DateField = ( { label, value, min, onChange, describedBy } ) => {
 };
 
 /**
+ * The times of day after the first, each with a Remove button, and a button to add one.
+ *
+ * Every date of the schedule gets each time, with the same length.
+ *
+ * @since TBD
+ *
+ * @param {Object}   props          Component props.
+ * @param {string}   props.first    The first time, as `HH:mm`.
+ * @param {string[]} props.later    The later times.
+ * @param {string}   props.error    The message when the later times can't be saved, or empty.
+ * @param {Function} props.onChange Called with the new later times.
+ *
+ * @return {JSX.Element} The controls.
+ */
+const LaterTimes = ( { first, later, error, onChange } ) => {
+	const id = useInstanceId( LaterTimes, 'gatherpress-repeat-schedule-times' );
+	const added = nextTime( [ first, ...later ] );
+	const fields = useRef( [] );
+	const addButton = useRef();
+	// Where focus goes once the list has changed: a row's index, or -1 for Add a time.
+	const focusTo = useRef( null );
+
+	// Adding or removing a row would leave focus on the button or on the page, so it moves to a field.
+	useEffect( () => {
+		if ( null === focusTo.current ) {
+			return;
+		}
+
+		const target = 0 > focusTo.current ? addButton.current : fields.current[ focusTo.current ];
+
+		focusTo.current = null;
+		target?.focus();
+	}, [ later.length ] );
+
+	/**
+	 * Whether a later time can't be saved: empty, not after the first, or a repeat.
+	 *
+	 * @param {string} time  The time.
+	 * @param {number} index Its place in the later times.
+	 *
+	 * @return {boolean} Whether it's invalid.
+	 */
+	const isInvalid = ( time, index ) => ! time || time <= first || later.indexOf( time ) !== index;
+
+	return (
+		<fieldset aria-describedby={ `${ id }__help` } style={ { border: 0, margin: 0, padding: 0 } }>
+			<BaseControl.VisualLabel as="legend">{ __( 'Other times of day', 'gatherpress' ) }</BaseControl.VisualLabel>
+			<VStack spacing={ 2 }>
+				{ later.map( ( time, index ) => (
+					<HStack key={ index } spacing={ 2 } alignment="bottom">
+						<TextControl
+							type="time"
+							label={ sprintf(
+								/* translators: %d: The time's place in the day's list, from 2. */
+								__( 'Time %d', 'gatherpress' ),
+								index + 2,
+							) }
+							ref={ ( element ) => {
+								fields.current[ index ] = element;
+							} }
+							value={ time }
+							aria-invalid={ Boolean( error ) && isInvalid( time, index ) }
+							aria-describedby={ error ? `${ id }__error` : undefined }
+							onChange={ ( value ) => onChange( later.map( ( old, at ) => ( at === index ? value : old ) ) ) }
+							// Spoken on leaving the field, not while a time is half typed.
+							onBlur={ () => error && isInvalid( time, index ) && speak( error ) }
+							__next40pxDefaultSize
+						/>
+						<Button
+							variant="secondary"
+							isDestructive
+							__next40pxDefaultSize
+							label={ sprintf(
+								/* translators: %d: The time's place in the day's list, from 2. */
+								__( 'Remove time %d', 'gatherpress' ),
+								index + 2,
+							) }
+							onClick={ () => {
+								// The row before, or the one that moves up, or Add a time when none are left.
+								focusTo.current = 1 === later.length ? -1 : Math.max( 0, index - 1 );
+								onChange( later.filter( ( _, at ) => at !== index ) );
+								speak( __( 'Time removed. Save the event to apply it.', 'gatherpress' ) );
+							} }
+						>
+							{ __( 'Remove', 'gatherpress' ) }
+						</Button>
+					</HStack>
+				) ) }
+				<Button
+					variant="secondary"
+					__next40pxDefaultSize
+					disabled={ null === added }
+					accessibleWhenDisabled
+					ref={ addButton }
+					onClick={ () => {
+						// The new field's label and value tell the author what was added.
+						focusTo.current = later.length;
+						onChange( [ ...later, added ] );
+					} }
+					style={ { alignSelf: 'flex-start' } }
+				>
+					{ __( 'Add a time', 'gatherpress' ) }
+				</Button>
+				<Text id={ `${ id }__help` } variant="muted">
+					{ __( 'Each date gets every time, with the same length.', 'gatherpress' ) }
+				</Text>
+				{ error && (
+					<Text id={ `${ id }__error` } isDestructive>
+						{ error }
+					</Text>
+				) }
+			</VStack>
+		</fieldset>
+	);
+};
+
+/**
  * RepeatSchedule component.
  *
  * The Repeat schedule panel's controls: how an event repeats, from its
@@ -225,6 +345,11 @@ const RepeatSchedule = () => {
 	const readOnly = mixedAllDay || false === saved?.showable;
 	// An end before the first date would be refused, so it can't be saved while the controls show.
 	const endTooEarly = ! readOnly && Boolean( pattern?.ends_on && pattern.ends_on < firstDate );
+	// The first time is the event's start, or for a started series the time the change sets.
+	const firstTime = started ? pattern?.times?.[ 0 ] ?? '' : ( dateTimeStart ?? '' ).slice( 11, 16 );
+	const otherTimes = laterTimes( pattern );
+	const timesValid = ! pattern || isAllDay || laterTimesAreValid( firstTime, otherTimes );
+	const timesError = __( 'Each time must be later than the first time and different from the others.', 'gatherpress' );
 	const endError = started
 		? sprintf(
 			/* translators: %s: A date. */
@@ -256,6 +381,15 @@ const RepeatSchedule = () => {
 	};
 
 	useEffect( () => {
+		if ( ! readOnly && ! timesValid ) {
+			// Spoken by the field when the author leaves it, so typing isn't interrupted.
+			lockPostSaving( 'gatherpress-repeat-times' );
+		} else {
+			unlockPostSaving( 'gatherpress-repeat-times' );
+		}
+	}, [ readOnly, timesValid, lockPostSaving, unlockPostSaving ] );
+
+	useEffect( () => {
 		if ( endTooEarly ) {
 			lockPostSaving( 'gatherpress-repeat-end' );
 			// The error appears beside a field the author may not be on, so it's announced.
@@ -266,7 +400,13 @@ const RepeatSchedule = () => {
 	}, [ endTooEarly, endError, lockPostSaving, unlockPostSaving ] );
 
 	// Closing the panel lets the save through, and the server says what's wrong.
-	useEffect( () => () => unlockPostSaving( 'gatherpress-repeat-end' ), [ unlockPostSaving ] );
+	useEffect(
+		() => () => {
+			unlockPostSaving( 'gatherpress-repeat-end' );
+			unlockPostSaving( 'gatherpress-repeat-times' );
+		},
+		[ unlockPostSaving ],
+	);
 
 	// A change date stored before midnight would be refused, so it moves to tomorrow.
 	useEffect( () => {
@@ -350,11 +490,12 @@ const RepeatSchedule = () => {
 				] }
 				onChange={ ( frequency ) =>
 					// The event's own date gives a new pattern's day, even on a started series, which keeps
-					// the time and length chosen for the change.
+					// the time and length chosen for the change. A draft keeps its other times of day.
 					update(
 						frequency
 							? {
 								...defaultPattern( frequency, dateTimeStart ),
+								...( ! started && 1 < ( pattern?.times?.length ?? 0 ) ? { times: pattern.times } : {} ),
 								...( started && pattern ? { times: pattern.times, duration: pattern.duration } : {} ),
 							}
 							: null,
@@ -485,7 +626,7 @@ const RepeatSchedule = () => {
 										type="time"
 										label={ __( 'Time from then on', 'gatherpress' ) }
 										value={ pattern.times?.[ 0 ] ?? '' }
-										onChange={ ( value ) => change( value ? { times: [ value ] } : {} ) }
+										onChange={ ( value ) => change( value ? { times: [ value, ...otherTimes ] } : {} ) }
 										__next40pxDefaultSize
 									/>
 									<NumberControl
@@ -503,6 +644,14 @@ const RepeatSchedule = () => {
 								</HStack>
 							) }
 						</>
+					) }
+					{ ! isAllDay && firstTime && (
+						<LaterTimes
+							first={ firstTime }
+							later={ otherTimes }
+							error={ timesValid ? '' : timesError }
+							onChange={ ( later ) => change( { times: [ firstTime, ...later ] } ) }
+						/>
 					) }
 				</>
 			) }
