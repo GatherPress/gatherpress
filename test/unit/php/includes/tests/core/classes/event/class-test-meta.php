@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
@@ -272,6 +273,35 @@ class Test_Meta extends Base {
 			has_filter( 'rest_pre_insert_post', array( $instance, 'filter_readonly_meta' ) ),
 			'No filter should wire for a post type without event-date support.'
 		);
+	}
+
+	/**
+	 * An event without its RSVP setting reads the RSVP mode's default, as `Rsvp::is_enabled()` does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register
+	 * @covers ::register_event_only_meta
+	 *
+	 * @return void
+	 */
+	public function test_enable_rsvp_default_follows_the_rsvp_mode(): void {
+		$meta    = Meta::get_instance();
+		$default = static function () use ( $meta ): mixed {
+			unregister_post_meta( Event::POST_TYPE, 'gatherpress_enable_rsvp' );
+			$meta->register( Event::POST_TYPE );
+
+			return get_registered_meta_keys( 'post', Event::POST_TYPE )['gatherpress_enable_rsvp']['default'];
+		};
+
+		$this->assertSame( 1, $default(), 'Failed to assert RSVP is on by default.' );
+
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_disabled' );
+		$off = $default();
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		$default();
+
+		$this->assertSame( 0, $off, 'Failed to assert RSVP is off by default when each event turns it on.' );
 	}
 
 	/**
