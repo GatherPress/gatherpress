@@ -186,13 +186,67 @@ class Test_Date_Aliases extends Base {
 
 		$this->assertCount( 4, $dates );
 		// Both lists stop short of their schedules: the earlier end wins.
-		$this->assertSame( $dates[1], $through( $first, $dates[2], $dates, $rules, $post_id ) );
-		$this->assertSame( $dates[3], $through( $dates, $dates[0], $dates, $rules, $post_id ) );
+		$this->assertSame( $dates[1], $through( $first, $rules, $dates, $rules, $post_id ) );
+		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $rules, $post_id ) );
 		// Only the new list stops short.
-		$this->assertSame( $dates[1], $through( $dates, null, $first, $rules, $post_id ) );
-		// Neither does: the new schedule has nothing past its list, or no dates at all.
-		$this->assertNull( $through( $dates, null, $dates, $finite, $post_id ) );
-		$this->assertNull( $through( $dates, null, array(), $rules, $post_id ) );
+		$this->assertSame( $dates[1], $through( $dates, $finite, $first, $rules, $post_id ) );
+		// Only the old one does.
+		$this->assertSame( $dates[3], $through( $dates, $rules, $dates, $finite, $post_id ) );
+		// Neither does: the schedules have nothing past their lists, or no dates at all.
+		$this->assertNull( $through( $dates, $finite, $dates, $finite, $post_id ) );
+		$this->assertNull( $through( array(), $rules, array(), $rules, $post_id ) );
+	}
+
+	/**
+	 * A schedule whose next date is past the comparison's window still goes on past its list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::through
+	 * @covers ::goes_on
+	 *
+	 * @return void
+	 */
+	public function test_compare_through_sparse_dates(): void {
+		$sparse   = array( 'rrule' => 'FREQ=YEARLY;INTERVAL=6' );
+		$post_id  = $this->series_of( $this->row( $sparse ) );
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$ended    = array( Rule::from_meta( $this->row( $sparse + array( 'ends_on' => '2101-01-01' ) ) ) );
+		$gone     = static fn(): bool => true;
+		$compared = Date_Aliases::get_instance()->compare( $post_id, $previous, $ended, null, $gone );
+
+		$this->assertCount( 1, $compared['before'], 'The next date, in 2105, is past the window.' );
+		$this->assertSame( '20990105T190000', $compared['through']?->recurrence_id );
+	}
+
+	/**
+	 * Whether a schedule goes on, called directly, since xdebug misses it when `through()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::goes_on
+	 *
+	 * @return void
+	 */
+	public function test_goes_on(): void {
+		$post_id = $this->series();
+		$goes_on = static fn( array $rows, string $after ): bool => Utility::invoke_hidden_method(
+			Date_Aliases::get_instance(),
+			'goes_on',
+			array(
+				array_map( array( Rule::class, 'from_meta' ), $rows ),
+				$post_id,
+				new DateTimeImmutable( $after ),
+			)
+		);
+		$sparse  = $this->row( array( 'rrule' => 'FREQ=YEARLY;INTERVAL=6' ) );
+		$ended   = $this->row( array( 'ends_on' => '2099-01-26' ) );
+
+		$this->assertTrue( $goes_on( array( $this->row() ), '2099-01-05 19:00:00' ), 'A date within the window.' );
+		$this->assertTrue( $goes_on( array( $ended, $sparse ), '2099-01-26 19:00:00' ), 'A date past the window.' );
+		$this->assertFalse( $goes_on( array( $ended ), '2099-01-26 19:00:00' ), 'Past the schedule\'s end.' );
+		$this->assertFalse( $goes_on( array(), '2099-01-05 19:00:00' ), 'No rules.' );
 	}
 
 	/**

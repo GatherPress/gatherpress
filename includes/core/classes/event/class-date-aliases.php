@@ -188,7 +188,7 @@ final class Date_Aliases {
 			'before'  => $before,
 			'after'   => $after,
 			'map'     => self::pair( $before, $after, $beyond, $gone ),
-			'through' => self::through( $before, $beyond, $after, $next, $post_id ),
+			'through' => self::through( $before, $previous, $after, $next, $post_id ),
 		);
 	}
 
@@ -201,27 +201,28 @@ final class Date_Aliases {
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence[]    $before  The old schedule's dates, in start order.
-	 * @param Occurrence|null $beyond  The old schedule's first date past its list, if any.
-	 * @param Occurrence[]    $after   The new schedule's dates, in start order.
-	 * @param Rule[]          $next    The new schedule.
-	 * @param int             $post_id The event post ID.
+	 * @param Occurrence[] $before   The old schedule's dates, in start order.
+	 * @param Rule[]       $previous The old schedule.
+	 * @param Occurrence[] $after    The new schedule's dates, in start order.
+	 * @param Rule[]       $next     The new schedule.
+	 * @param int          $post_id  The event post ID.
 	 *
 	 * @return Occurrence|null The date, or null when both lists hold every date their schedules have from the change.
 	 */
 	protected static function through(
 		array $before,
-		?Occurrence $beyond,
+		array $previous,
 		array $after,
 		array $next,
 		int $post_id
 	): ?Occurrence {
-		$last = end( $after );
+		$old  = end( $before );
+		$new  = end( $after );
 		$ends = array_values(
 			array_filter(
 				array(
-					$beyond ? end( $before ) : false,
-					$last && self::first_after( $next, $post_id, $last->start ) ? $last : false,
+					$old && self::goes_on( $previous, $post_id, $old->start ) ? $old : false,
+					$new && self::goes_on( $next, $post_id, $new->start ) ? $new : false,
 				)
 			)
 		);
@@ -430,6 +431,40 @@ final class Date_Aliases {
 		}
 
 		return $first;
+	}
+
+	/**
+	 * Whether a schedule has a date after a moment, however far off.
+	 *
+	 * `first_after()` looks only `WINDOW` ahead, which finds a later time on
+	 * the same date but misses a schedule whose dates are further apart, such
+	 * as one that repeats every six years. So each rule is also asked for its
+	 * next date, which has no such limit.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule[]            $rules   The schedule.
+	 * @param int               $post_id The event post ID.
+	 * @param DateTimeImmutable $after   The moment.
+	 *
+	 * @return bool True when the schedule goes on.
+	 */
+	protected static function goes_on( array $rules, int $post_id, DateTimeImmutable $after ): bool {
+		if ( self::first_after( $rules, $post_id, $after ) ) {
+			return true;
+		}
+
+		foreach ( $rules as $rule ) {
+			// The rule's dates are local ones at midnight UTC, so the day after the moment's local date.
+			$local = $after->setTimezone( $rule->timezone )->format( Rule::DATE_FORMAT );
+			$day   = ( new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) ) )->modify( '+1 day' );
+
+			if ( null !== $rule->next_date( $day ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

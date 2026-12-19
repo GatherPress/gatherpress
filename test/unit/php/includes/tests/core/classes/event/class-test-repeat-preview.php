@@ -272,6 +272,37 @@ class Test_Repeat_Preview extends Base {
 	}
 
 	/**
+	 * A removed date with RSVPs is listed when the series' dates are further apart than the comparison looks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::removed_beyond
+	 *
+	 * @return void
+	 */
+	public function test_removed_beyond_sparse_dates(): void {
+		$post_id = $this->series( array( 'rrule' => 'FREQ=YEARLY;INTERVAL=6' ) );
+		$pattern = array(
+			'frequency' => 'YEARLY',
+			'interval'  => 6,
+			'weekdays'  => array(),
+			'ends_on'   => '2101-01-01',
+		);
+
+		$this->rsvp( $post_id, '21050105T190000' );
+
+		$data = $this->preview_data(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), $pattern ) ),
+			$this->meta()
+		);
+
+		$this->assertIsString( $data['through'], 'The next date, in 2105, is past the dates compared.' );
+		$this->assertSame( array( '21050105T190000' => 1 ), array_column( $data['removed']['dates'], 'rsvps', 'id' ) );
+	}
+
+	/**
 	 * The removed dates past those compared, called directly, since xdebug misses it when `changes()` calls it.
 	 *
 	 * @since TBD
