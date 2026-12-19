@@ -213,15 +213,18 @@ class Test_Calendar_Entries extends Base {
 		$within = $this->render_entries( $modal, $entry( $date( '-2 months' ) ) );
 		$past   = $this->render_entries( $modal, $entry( $date( '+2 months' ) ) );
 
+		$link = get_permalink( $event_id );
+
 		$this->assertStringContainsString( 'In the modal', $within );
 		$this->assertStringContainsString( 'actions.openModal', $within );
+		$this->assertStringContainsString( $link, $within );
 
-		$this->assertStringContainsString( 'Repeating Calendar Event', $past, 'The trigger still names the event.' );
-		$this->assertStringNotContainsString( 'In the modal', $past, 'A date past the horizon has no modal.' );
-		$this->assertStringNotContainsString( 'actions.openModal', $past, 'And nothing that opens one.' );
-		$this->assertStringNotContainsString( 'href=', $past );
+		$this->assertStringContainsString( 'In the modal', $past, 'A date past the horizon still has its modal.' );
+		$this->assertStringContainsString( 'actions.openModal', $past, 'And its title still opens it.' );
+		$this->assertStringContainsString( 'tabindex="0"', $past, 'From the keyboard too.' );
+		$this->assertStringNotContainsString( $link, $past, 'Nothing in it leads to the event.' );
 
-		// A synced pattern brings its modal in only as it renders.
+		// A synced pattern brings its trigger in only as it renders.
 		$pattern_id = $this->factory()->post->create(
 			array(
 				'post_type'    => 'wp_block',
@@ -230,13 +233,11 @@ class Test_Calendar_Entries extends Base {
 			)
 		);
 		$pattern    = sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id );
-		$within     = $this->render_entries( $pattern, $entry( $date( '-2 months' ) ) );
 		$past       = $this->render_entries( $pattern, $entry( $date( '+2 months' ) ) );
 
-		$this->assertStringContainsString( 'In the modal', $within );
-		$this->assertStringContainsString( 'Repeating Calendar Event', $past );
-		$this->assertStringNotContainsString( 'In the modal', $past, 'A modal from a synced pattern goes too.' );
-		$this->assertStringNotContainsString( 'actions.openModal', $past );
+		$this->assertStringContainsString( 'In the modal', $past );
+		$this->assertStringContainsString( 'tabindex="0"', $past, 'A trigger from a synced pattern is wired too.' );
+		$this->assertStringNotContainsString( $link, $past );
 		$this->assertFalse( Utility::get_hidden_property( Calendar_Entries::get_instance(), 'current_is_note' ) );
 		$this->assertFalse(
 			has_filter( 'render_block', array( Calendar_Entries::get_instance(), 'filter_note_block' ) )
@@ -254,13 +255,14 @@ class Test_Calendar_Entries extends Base {
 	 */
 	public function test_filter_note_block(): void {
 		$instance = Calendar_Entries::get_instance();
-		$modal    = array( 'blockName' => 'gatherpress/modal' );
+		$trigger  = array( 'attrs' => array( 'className' => 'gatherpress-modal--trigger-open' ) );
+		$html     = '<a href="/event/">Title</a>';
 
-		$this->assertSame( '<div>Modal</div>', $instance->filter_note_block( '<div>Modal</div>', $modal ) );
+		$this->assertSame( $html, $instance->filter_note_block( $html, $trigger ) );
 
 		Utility::set_and_get_hidden_property( $instance, 'current_is_note', true );
 
-		$this->assertSame( '', $instance->filter_note_block( '<div>Modal</div>', $modal ) );
+		$this->assertSame( '<a >Title</a>', $instance->filter_note_block( $html, $trigger ) );
 
 		Utility::set_and_get_hidden_property( $instance, 'current_is_note', false );
 	}

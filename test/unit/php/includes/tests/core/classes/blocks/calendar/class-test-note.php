@@ -19,33 +19,27 @@ use GatherPress\Tests\Base;
 class Test_Note extends Base {
 
 	/**
-	 * A note drops its modal and its trigger's class.
+	 * A block that opens a modal loses the event's link, and other blocks are left for the entry's last pass.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::without_modal
+	 * @covers ::without_trigger_link
 	 *
 	 * @return void
 	 */
-	public function test_without_modal(): void {
+	public function test_without_trigger_link(): void {
 		$trigger = array(
 			'blockName' => 'core/post-title',
 			'attrs'     => array( 'className' => 'is-style-x gatherpress-modal--trigger-open' ),
 		);
-		$html    = '<h2 class="is-style-x gatherpress-modal--trigger-open"><a>Title</a></h2>';
+		$html    = '<h2 class="is-style-x gatherpress-modal--trigger-open"><a href="/event/">Title</a></h2>';
 
-		$this->assertSame( '', Note::without_modal( '<div>Modal</div>', array( 'blockName' => 'gatherpress/modal' ) ) );
 		$this->assertSame(
-			'<h2 class="is-style-x"><a>Title</a></h2>',
-			Note::without_modal( $html, $trigger ),
-			'The trigger is plain content.'
+			'<h2 class="is-style-x gatherpress-modal--trigger-open"><a >Title</a></h2>',
+			Note::without_trigger_link( $html, $trigger )
 		);
-		$this->assertSame(
-			$html,
-			Note::without_modal( $html, array( 'blockName' => 'core/group' ) ),
-			'A block around the trigger leaves it to the trigger\'s own block.'
-		);
-		$this->assertSame( '<p>Text</p>', Note::without_modal( '<p>Text</p>', array() ) );
+		$this->assertSame( $html, Note::without_trigger_link( $html, array( 'blockName' => 'core/group' ) ) );
+		$this->assertSame( '<p>Text</p>', Note::without_trigger_link( '<p>Text</p>', array() ) );
 	}
 
 	/**
@@ -54,6 +48,7 @@ class Test_Note extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::without_links
+	 * @covers ::stays_on_page
 	 *
 	 * @return void
 	 */
@@ -66,6 +61,18 @@ class Test_Note extends Base {
 		);
 		$this->assertSame( '<p>No links</p>', Note::without_links( '<p>No links</p>' ) );
 		$this->assertSame( '', Note::without_links( '' ) );
+
+		$_SERVER['REQUEST_URI'] = '/calendar/?query-0-page=14';
+
+		$open = '<a href="' . home_url( '/calendar/?gatherpress_modal=6-1#modal' ) . '">Open</a>';
+
+		$this->assertSame(
+			$open . '<a >Event</a>',
+			Note::without_links( $open . '<a href="' . home_url( '/event/weekly/' ) . '">Event</a>' ),
+			'A link that stays on this page, as the modal manager\'s do, leads to no event.'
+		);
+
+		unset( $_SERVER['REQUEST_URI'] );
 
 		$calendar = '<div class="wp-block-gatherpress-calendar"><div><span><a href="/in/">In</a></span></div>'
 			. '<div><a href="/in-too/">In too</a></div></div>';

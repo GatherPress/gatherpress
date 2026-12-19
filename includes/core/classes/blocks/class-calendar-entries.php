@@ -312,22 +312,22 @@ final class Calendar_Entries {
 	}
 
 	/**
-	 * Leave the modal, and what opens it, out of an entry that is a note.
+	 * Make a block that opens a modal, in an entry that is a note, open it without leading to the event.
 	 *
 	 * Hooked to render_block only while an entry renders, and it reads the
-	 * entry that renders now. So it reaches a modal that a synced pattern
+	 * entry that renders now. So it reaches a trigger that a synced pattern
 	 * brings in, and leaves the entries of a calendar inside this entry to
-	 * decide for themselves.
+	 * decide for themselves. The modal still opens, with the event's details.
 	 *
 	 * @since TBD
 	 *
 	 * @param string               $block_content Rendered block HTML.
 	 * @param array<string, mixed> $parsed_block  Parsed block.
 	 *
-	 * @return string The block HTML, as `Note::without_modal()` gives it for a note, or else unchanged.
+	 * @return string The block HTML, as `Note::without_trigger_link()` gives it for a note, or else unchanged.
 	 */
 	public function filter_note_block( string $block_content, array $parsed_block ): string {
-		return $this->current_is_note ? Note::without_modal( $block_content, $parsed_block ) : $block_content;
+		return $this->current_is_note ? Note::without_trigger_link( $block_content, $parsed_block ) : $block_content;
 	}
 
 	/**
