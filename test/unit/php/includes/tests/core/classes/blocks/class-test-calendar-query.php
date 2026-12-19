@@ -761,7 +761,7 @@ class Test_Calendar_Query extends Base {
 			)
 		);
 
-		$this->set_url_params( array( 'query-5-date' => gmdate( 'Y-m', strtotime( '+2 months' ) ) ) );
+		$this->set_url_params( array( 'query-5-date' => gmdate( 'Y-m', strtotime( 'first day of +2 months' ) ) ) );
 		$query = $instance->allow_core_pagination( $events, $events )['attrs']['query'];
 
 		$this->assertSame(
@@ -770,7 +770,7 @@ class Test_Calendar_Query extends Base {
 			'Failed to assert a calendar of events has a Next link within the limit.'
 		);
 
-		$this->set_url_params( array( 'query-5-date' => gmdate( 'Y-m', strtotime( '+10 years' ) ) ) );
+		$this->set_url_params( array( 'query-5-date' => gmdate( 'Y-m', strtotime( 'first day of +10 years' ) ) ) );
 		$query = $instance->allow_core_pagination( $events, $events )['attrs']['query'];
 
 		$this->assertNull(

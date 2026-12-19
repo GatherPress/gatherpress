@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Query;
@@ -57,6 +58,15 @@ final class Projection {
 	const OVERLAP_DAYS = 7;
 
 	/**
+	 * How many repeating events are read at a time.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const BATCH = 100;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since TBD
@@ -96,32 +106,78 @@ final class Projection {
 			$known[ $entry['post_id'] . ':' . ( $entry['occurrence']['recurrence_id'] ?? '' ) ] = true;
 		}
 
-		$limit = Query_Builder::get_posts_per_page();
+		$dates = array();
 
 		foreach ( $this->series( $query_args ) as $post_id ) {
-			foreach ( ( new Event( $post_id ) )->occurrences()->starting_in( $range[0], $range[1] ) as $occurrence ) {
-				$day = $occurrence->start->format( 'Y-m-d' );
+			// Dates that overlap the range, as the index gives them: one that began earlier may still run.
+			foreach ( ( new Event( $post_id ) )->occurrences()->in_range( $range[0], $range[1] ) as $occurrence ) {
 				$key = $post_id . ':' . $occurrence->recurrence_id;
 
-				// The range allows for every timezone, so a date is kept only if its own day is in the calendar.
-				if (
-					count( $entries ) >= $limit
-					|| isset( $known[ $key ] )
-					|| $day < $this->date_range->start_date
-					|| $day > $this->date_range->end_date
-				) {
+				if ( isset( $known[ $key ] ) || ! $this->shows( $occurrence ) ) {
 					continue;
 				}
 
 				$known[ $key ] = true;
-				$entries[]     = array(
+				$dates[]       = array(
 					'post_id'    => $post_id,
 					'occurrence' => Current_Occurrence::from_occurrence( $occurrence ),
 				);
 			}
 		}
 
-		return $entries;
+		return self::within_limit( array_merge( $entries, $dates ) );
+	}
+
+	/**
+	 * Whether a date's own days, in its own timezone, reach the calendar's.
+	 *
+	 * The range dates are worked out for allows for every timezone, so it
+	 * holds dates a day either side of the calendar.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The date.
+	 *
+	 * @return bool True if it starts on or before the calendar's last day and ends on or after its first.
+	 */
+	private function shows( Occurrence $occurrence ): bool {
+		// A date that ends at midnight doesn't reach the day that starts then.
+		$last = $occurrence->end > $occurrence->start ? $occurrence->end->modify( '-1 second' ) : $occurrence->start;
+
+		return $occurrence->start->format( 'Y-m-d' ) <= $this->date_range->end_date
+			&& $last->format( 'Y-m-d' ) >= $this->date_range->start_date;
+	}
+
+	/**
+	 * Keep the earliest entries when there are more than a calendar shows.
+	 *
+	 * @since TBD
+	 *
+	 * @param list<array{post_id: int, occurrence: array<string, string>|null}> $entries The entries read from the
+	 *                                                                                   index, then those added.
+	 *
+	 * @return list<array{post_id: int, occurrence: array<string, string>|null}> The entries, unchanged within the
+	 *                                                                          limit, or else the earliest.
+	 */
+	private static function within_limit( array $entries ): array {
+		$limit = Query_Builder::get_posts_per_page();
+
+		if ( count( $entries ) <= $limit ) {
+			return $entries;
+		}
+
+		usort(
+			$entries,
+			static fn( array $one, array $other ): int => array(
+				$one['occurrence']['datetime_start_gmt'] ?? '',
+				$one['post_id'],
+			) <=> array(
+				$other['occurrence']['datetime_start_gmt'] ?? '',
+				$other['post_id'],
+			)
+		);
+
+		return array_slice( $entries, 0, $limit );
 	}
 
 	/**
@@ -180,12 +236,24 @@ final class Projection {
 				$repeats,
 			);
 		// phpcs:enable WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-		$query_args['fields']        = 'ids';
-		$query_args['orderby']       = 'ID';
-		$query_args['order']         = 'ASC';
-		$query_args['no_found_rows'] = true;
+		$query_args['fields']         = 'ids';
+		$query_args['orderby']        = 'ID';
+		$query_args['order']          = 'ASC';
+		$query_args['no_found_rows']  = true;
+		$query_args['posts_per_page'] = self::BATCH;
+		$query_args['paged']          = 0;
+		$series                       = array();
 
-		return wp_parse_id_list( ( new WP_Query( $query_args ) )->posts );
+		// The calendar's limit counts dates, not events, so every repeating event is read, a batch at a time.
+		do {
+			++$query_args['paged'];
+
+			$batch  = wp_parse_id_list( ( new WP_Query( $query_args ) )->posts );
+			$series = array_merge( $series, $batch );
+			$more   = self::BATCH === count( $batch );
+		} while ( $more );
+
+		return $series;
 	}
 
 	/**
@@ -222,44 +290,39 @@ final class Projection {
 	 * Whether the date range after a calendar's can show anything, so its Next link has somewhere to lead.
 	 *
 	 * Up to the limit, a repeating event may have a date there. Past it,
-	 * only an event stored whole can, one that doesn't repeat, so the events
-	 * table is asked for one. A calendar of another post type always
-	 * continues, as it did before.
+	 * only an event stored whole can, one that doesn't repeat, so the
+	 * calendar's own query is asked for one that starts later. A calendar of
+	 * another post type always continues, as it did before.
 	 *
 	 * @since TBD
 	 *
-	 * @param Date_Range $date_range The date range of the calendar.
-	 * @param mixed      $post_type  The post type, or post types, of the calendar's query.
+	 * @param Date_Range           $date_range The date range of the calendar.
+	 * @param array<string, mixed> $query_args The calendar's WP_Query arguments, from `Query_Builder::get_args()`.
 	 *
-	 * @return bool False if the next range starts past the limit and no event starts in or after it.
+	 * @return bool False if the next range starts past the limit and the calendar has no event in or after it.
 	 */
-	public static function continues_after( Date_Range $date_range, mixed $post_type ): bool {
+	public static function continues_after( Date_Range $date_range, array $query_args ): bool {
 		$next   = $date_range->end->modify( '+1 day' )->setTime( 0, 0 );
 		$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
+		$clause = is_array( $query_args['date_query'][0] ?? null ) ? $query_args['date_query'][0] : array();
 
-		if ( ! Query_Builder::is_event_post_type( $post_type ) || $next->modify( $offset ) < self::limit() ) {
+		if (
+			! Query_Builder::is_event_post_type( $query_args['post_type'] ?? 'post' )
+			|| $next->modify( $offset ) < self::limit()
+		) {
 			return true;
 		}
 
-		$query = new WP_Query(
-			array(
-				'post_type'              => $post_type,
-				'posts_per_page'         => 1,
-				'fields'                 => 'ids',
-				'no_found_rows'          => true,
-				'update_post_meta_cache' => false,
-				'update_post_term_cache' => false,
-				Query::EVENT_QUERY_PARAM => 'all',
-				'date_query'             => array(
-					array(
-						'after'     => $next->format( Event::DATETIME_FORMAT ),
-						'inclusive' => true,
-					),
-				),
-			)
-		);
+		unset( $clause['before'] );
 
-		return array() !== $query->posts;
+		// The calendar's own clause, so the date is compared as the calendar compares it.
+		$clause['after']              = $next->format( Event::DATETIME_FORMAT );
+		$query_args['date_query']     = array( $clause );
+		$query_args['posts_per_page'] = 1;
+		$query_args['fields']         = 'ids';
+		$query_args['no_found_rows']  = true;
+
+		return array() !== ( new WP_Query( $query_args ) )->posts;
 	}
 
 	/**

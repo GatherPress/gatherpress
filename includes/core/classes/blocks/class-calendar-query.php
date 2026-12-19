@@ -434,8 +434,14 @@ final class Calendar_Query {
 		);
 
 		// Past the limit a calendar shows repeating events to, a Next link with nothing after it would lead nowhere.
-		$continues = Projection::continues_after( $range, $attrs['query']['postType'] ?? 'post' );
-		$next      = $continues ? $range->get_adjacent_date( 1 ) : null;
+		// The calendar's own query decides, so its post status and its other filters count.
+		$block          = new WP_Block( $calendar );
+		$block->context = array(
+			'query'   => $attrs['query'],
+			'queryId' => $query_id,
+		);
+		$continues      = Projection::continues_after( $range, ( new Query_Builder( $block, $range ) )->get_args() );
+		$next           = $continues ? $range->get_adjacent_date( 1 ) : null;
 
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_PARAM ]      = true;
 		$attrs['query'][ Query_Builder::CALENDAR_QUERY_VIEW_TYPE ]  = $range->view_type;

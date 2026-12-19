@@ -13,6 +13,7 @@ use DateTimeZone;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -351,13 +352,24 @@ class Test_Projection extends Base {
 	public function test_continues_after(): void {
 		$this->series();
 
-		$near = $this->month( 1 );
-		$far  = $this->month( Projection::LIMIT_MONTHS );
+		$near   = $this->month( 1 );
+		$far    = $this->month( Projection::LIMIT_MONTHS );
+		$events = array(
+			'post_type'  => Event::POST_TYPE,
+			'date_query' => array(
+				array(
+					'after'     => '2000-01-01 00:00:00',
+					'before'    => '2000-01-31 23:59:59',
+					'inclusive' => true,
+					'column'    => 'datetime_start',
+				),
+			),
+		);
 
-		$this->assertTrue( Projection::continues_after( $near, Event::POST_TYPE ), 'Before the limit.' );
-		$this->assertTrue( Projection::continues_after( $far, 'post' ), 'A calendar of posts has no limit.' );
+		$this->assertTrue( Projection::continues_after( $near, $events ), 'Before the limit.' );
+		$this->assertTrue( Projection::continues_after( $far, array() ), 'A calendar of posts has no limit.' );
 		$this->assertFalse(
-			Projection::continues_after( $far, Event::POST_TYPE ),
+			Projection::continues_after( $far, $events ),
 			'Past the limit a repeating event has nothing to show.'
 		);
 
@@ -378,13 +390,138 @@ class Test_Projection extends Base {
 		);
 
 		$this->assertTrue(
-			Projection::continues_after( $far, Event::POST_TYPE ),
+			Projection::continues_after( $far, $events ),
 			'An event with one date past the limit is still there to reach.'
 		);
+		$this->assertTrue(
+			Projection::continues_after( $far, array( 'post_type' => Event::POST_TYPE ) ),
+			'Without a date clause to start from.'
+		);
+		$this->assertFalse(
+			Projection::continues_after( $far, array_merge( $events, array( 'post_status' => 'future' ) ) ),
+			'The calendar\'s own query decides, so an event it doesn\'t show doesn\'t count.'
+		);
+
 		$later = Date_Range::from_attributes(
 			array( 'selectedDate' => $start->modify( '+1 month' )->format( 'Y-m-d' ) )
 		);
 
-		$this->assertFalse( Projection::continues_after( $later, Event::POST_TYPE ), 'Nothing comes after it.' );
+		$this->assertFalse( Projection::continues_after( $later, $events ), 'Nothing comes after it.' );
+	}
+
+	/**
+	 * A date shows if its own days reach the calendar's, whenever it began.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shows
+	 *
+	 * @return void
+	 */
+	public function test_shows(): void {
+		$range      = $this->month( 2 );
+		$projection = new Projection( $range );
+		$date       = static fn( string $start, string $end ): Occurrence => new Occurrence(
+			1,
+			'x',
+			$range->start->modify( $start ),
+			$range->start->modify( $end )
+		);
+		$shows      = static fn( Occurrence $occurrence ): bool => Utility::invoke_hidden_method(
+			$projection,
+			'shows',
+			array( $occurrence )
+		);
+
+		$this->assertTrue( $shows( $date( '+1 day', '+1 day +1 hour' ) ) );
+		$this->assertTrue( $shows( $date( '-1 day', '+1 day' ) ), 'It began before the calendar and still runs.' );
+		$this->assertTrue( $shows( $date( '+0 days', '+0 days' ) ), 'A date without a length.' );
+		$this->assertFalse( $shows( $date( '-1 day', '+0 days' ) ), 'It ended as the first day began.' );
+		$this->assertFalse( $shows( $date( '-2 days', '-1 day' ) ) );
+		$this->assertFalse( $shows( $date( '+2 months', '+2 months +1 hour' ) ), 'It begins after the last day.' );
+	}
+
+	/**
+	 * More entries than a calendar shows are cut to the earliest, wherever they came from.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::within_limit
+	 * @covers ::add_entries
+	 *
+	 * @return void
+	 */
+	public function test_within_limit(): void {
+		$entry   = static fn( int $post_id, ?string $start ): array => array(
+			'post_id'    => $post_id,
+			'occurrence' => null === $start ? null : array( 'datetime_start_gmt' => $start ),
+		);
+		$entries = array(
+			$entry( 3, '2030-01-25 10:00:00' ),
+			$entry( 2, '2030-01-02 10:00:00' ),
+			$entry( 1, '2030-01-02 10:00:00' ),
+			$entry( 4, '2030-01-01 10:00:00' ),
+		);
+		$limit   = static fn(): int => 3;
+
+		$this->assertSame(
+			$entries,
+			Utility::invoke_hidden_method( new Projection( $this->month( 1 ) ), 'within_limit', array( $entries ) ),
+			'Within the limit, the order stays.'
+		);
+
+		add_filter( 'gatherpress_calendar_posts_per_page', $limit );
+
+		$this->assertSame(
+			array( $entries[3], $entries[2], $entries[1] ),
+			Utility::invoke_hidden_method( new Projection( $this->month( 1 ) ), 'within_limit', array( $entries ) ),
+			'Past it, the latest goes.'
+		);
+		$this->assertSame(
+			array( $entry( 9, null ), $entries[3], $entries[2] ),
+			Utility::invoke_hidden_method(
+				new Projection( $this->month( 1 ) ),
+				'within_limit',
+				array( array_merge( $entries, array( $entry( 9, null ) ) ) )
+			),
+			'An entry without a date sorts first.'
+		);
+
+		// A date in the calendar's last week, from the index, gives way to the dates worked out before it.
+		$post_id = $this->series( 'FREQ=DAILY' );
+		$range   = $this->month( 2 );
+		$late    = $entry( $post_id + 100, $range->end->modify( '-2 days' )->format( Event::DATETIME_FORMAT ) );
+		$added   = ( new Projection( $range ) )->add_entries( array( $late ), $this->args() );
+
+		remove_filter( 'gatherpress_calendar_posts_per_page', $limit );
+
+		$this->assertCount( 3, $added );
+		$this->assertSame( array( $post_id, $post_id, $post_id ), array_column( $added, 'post_id' ) );
+	}
+
+	/**
+	 * Every repeating event is read, however many a calendar shows.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::series
+	 *
+	 * @return void
+	 */
+	public function test_series_reads_every_batch(): void {
+		$post_ids = array();
+
+		for ( $count = 0; $count <= Projection::BATCH; $count++ ) {
+			$post_ids[] = $this->series();
+		}
+
+		$this->assertSame(
+			$post_ids,
+			Utility::invoke_hidden_method(
+				new Projection( $this->month( 1 ) ),
+				'series',
+				array( $this->args( array( 'posts_per_page' => 2 ) ) )
+			)
+		);
 	}
 }
