@@ -185,9 +185,9 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'action',
-				'name'     => Setup::FILL_ACTION,
+				'name'     => Setup::WAITING_LIST_ACTION,
 				'priority' => 10,
-				'callback' => array( $instance, 'fill_freed_spots' ),
+				'callback' => array( $instance, 'maybe_process_waiting_list' ),
 			),
 			array(
 				'type'     => 'action',

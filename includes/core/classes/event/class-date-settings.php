@@ -276,7 +276,7 @@ final class Date_Settings {
 			}
 
 			if ( $deleted ) {
-				Rsvp_Setup::get_instance()->fill_freed_spots( $series->ID, strtoupper( $post->post_name ) );
+				Rsvp_Setup::get_instance()->maybe_process_waiting_list( $series->ID, strtoupper( $post->post_name ) );
 			}
 
 			return $deleted;
@@ -372,7 +372,7 @@ final class Date_Settings {
 			if ( $result && 'gatherpress_capacity' === $meta_key ) {
 				$post = get_post( $object_id );
 
-				Rsvp_Setup::get_instance()->fill_freed_spots(
+				Rsvp_Setup::get_instance()->maybe_process_waiting_list(
 					$series->ID,
 					strtoupper( (string) ( $post->post_name ?? '' ) )
 				);

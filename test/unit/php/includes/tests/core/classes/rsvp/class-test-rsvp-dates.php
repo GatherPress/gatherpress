@@ -308,11 +308,11 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Setup::fill_freed_spots
+	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
 	 *
 	 * @return void
 	 */
-	public function test_fill_freed_spots(): void {
+	public function test_one_date_tries_again_when_busy(): void {
 		$series = $this->series();
 		$first  = '20990105T190000';
 		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
@@ -321,7 +321,7 @@ class Test_Rsvp_Dates extends Base {
 			: $query;
 		$ended  = '20990112T190000';
 		$queued = static fn( int $post_id, string $date ): bool => (bool) wp_next_scheduled(
-			Setup::FILL_ACTION,
+			Setup::WAITING_LIST_ACTION,
 			array( $post_id, $date )
 		);
 		// One date of the event that has already ended.
@@ -345,7 +345,7 @@ class Test_Rsvp_Dates extends Base {
 				array( $page, $first ),
 			) as list( $post_id, $date )
 		) {
-			Setup::get_instance()->fill_freed_spots( $post_id, $date );
+			Setup::get_instance()->maybe_process_waiting_list( $post_id, $date );
 		}
 
 		remove_filter( 'query', $deny );
@@ -356,35 +356,101 @@ class Test_Rsvp_Dates extends Base {
 		$this->assertFalse( $queued( $series, $ended ), 'Failed to assert an ended date keeps its waiting list.' );
 		$this->assertFalse( $queued( $page, $first ), 'Not an event that takes RSVPs.' );
 
-		wp_unschedule_hook( Setup::FILL_ACTION );
+		wp_unschedule_hook( Setup::WAITING_LIST_ACTION );
 	}
 
 	/**
-	 * Only a date on the schedule that hasn't ended fills its free spots.
+	 * An event save that can't have the lock tries once for all its dates, and fills them all later.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Setup::can_fill
+	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
 	 *
 	 * @return void
 	 */
-	public function test_can_fill(): void {
-		$can_fill = static fn( ?Occurrence $date ): bool => Utility::invoke_hidden_method(
-			Setup::get_instance(),
-			'can_fill',
-			array( $date )
+	public function test_event_save_tries_again_when_busy(): void {
+		$series  = $this->series();
+		$single  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rosters = array(
+			array( $series, '20990105T190000' ),
+			array( $series, '20990112T190000' ),
+			array( $single, null ),
 		);
-		$date     = static fn( string $start, string $end ): Occurrence => new Occurrence(
-			1,
-			'20990105T190000',
-			new DateTimeImmutable( $start, new DateTimeZone( 'UTC' ) ),
-			new DateTimeImmutable( $end, new DateTimeZone( 'UTC' ) )
+		$tries   = 0;
+		$deny    = static function ( string $query ) use ( &$tries ): string {
+			if ( ! str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				return $query;
+			}
+
+			++$tries;
+
+			return 'SELECT 0';
+		};
+		$waiting = static fn(): array => array_map(
+			static fn( array $roster ): int => ( new Rsvp( ...$roster ) )->responses()['waiting_list']['count'],
+			$rosters
 		);
 
-		$this->assertFalse( $can_fill( null ), 'Failed to assert an unscheduled date fills nothing.' );
-		$this->assertFalse( $can_fill( $date( '-2 hours', '-1 hour' ) ), 'An ended date fills nothing.' );
-		$this->assertTrue( $can_fill( $date( '-1 hour', '+1 hour' ) ), 'Failed to assert a date under way fills.' );
-		$this->assertTrue( $can_fill( $date( '+1 hour', '+2 hours' ) ), 'Failed to assert a coming date fills.' );
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+		update_post_meta( $single, 'gatherpress_capacity', 1 );
+
+		foreach ( $rosters as $roster ) {
+			( new Rsvp( ...$roster ) )->save( $this->user(), 'attending' );
+			( new Rsvp( ...$roster ) )->save( $this->user(), 'attending' );
+		}
+
+		$this->assertSame( array( 1, 1, 1 ), $waiting() );
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		update_post_meta( $single, 'gatherpress_capacity', 2 );
+		add_filter( 'query', $deny );
+		Setup::get_instance()->maybe_process_waiting_list( $series );
+
+		$this->assertSame( 1, $tries, 'Failed to assert the dates after a busy one do not wait too.' );
+
+		Setup::get_instance()->maybe_process_waiting_list( $single );
+		remove_filter( 'query', $deny );
+
+		$this->assertSame( array( 1, 1, 1 ), $waiting(), 'Failed to assert a busy event moves no one.' );
+
+		foreach ( array( $series, $single ) as $post_id ) {
+			$this->assertNotFalse(
+				wp_next_scheduled( Setup::WAITING_LIST_ACTION, array( $post_id, null ) ),
+				'Failed to assert a busy event is tried again.'
+			);
+
+			// As cron runs it.
+			do_action( 'gatherpress_process_waiting_list', $post_id, null );
+		}
+
+		$this->assertSame( array( 0, 0, 0 ), $waiting(), 'Failed to assert the next try fills every date.' );
+
+		wp_unschedule_hook( Setup::WAITING_LIST_ACTION );
+	}
+
+	/**
+	 * Only dates on the schedule that haven't ended are processed, and an event that doesn't repeat always is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Setup::dates_to_process
+	 *
+	 * @return void
+	 */
+	public function test_dates_to_process(): void {
+		$series = $this->series();
+		$single = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$dates  = static fn( int $post_id, ?string $date ): array => Utility::invoke_hidden_method(
+			Setup::get_instance(),
+			'dates_to_process',
+			array( $post_id, $date )
+		);
+
+		$this->assertSame( array( null ), $dates( $single, null ) );
+		$this->assertSame( array( '20990105T190000' ), $dates( $series, null ) );
+		$this->assertSame( array( '20990112T190000' ), $dates( $series, '20990112T190000' ) );
+		$this->assertSame( array(), $dates( $series, '20990106T190000' ), 'Not on the schedule.' );
+		$this->assertSame( array(), $dates( $this->series( '2020-01-06' ), '20200106T190000' ), 'Ended.' );
 	}
 
 	/**
@@ -2146,6 +2212,38 @@ class Test_Rsvp_Dates extends Base {
 		update_post_meta( $series, 'gatherpress_capacity', 0 );
 		$this->forget_shown_dates();
 		Setup::get_instance()->maybe_process_waiting_list( $series );
+
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
+	}
+
+	/**
+	 * Saving an event moves no one up on its first date once that has ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_event_save_leaves_an_ended_first_date(): void {
+		$series = $this->series( '2020-01-06' );
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		( new Rsvp( $series, '20200106T190000' ) )->save( $this->user(), 'attending' );
+
+		$waiting = ( new Rsvp( $series, '20200106T190000' ) )->save( $this->user(), 'attending' );
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		$this->forget_shown_dates();
+		wp_update_post(
+			array(
+				'ID'         => $series,
+				'post_title' => 'Renamed',
+			)
+		);
 
 		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
 	}

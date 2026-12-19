@@ -1557,7 +1557,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
 	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
-	 * @covers \GatherPress\Core\Rsvp\Setup::fill_freed_spots
+	 * @covers \GatherPress\Core\Rsvp\Setup::maybe_process_waiting_list
 	 *
 	 * @return void
 	 */

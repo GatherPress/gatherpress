@@ -20,7 +20,6 @@ use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Date_Editor;
 use GatherPress\Core\Event\Date_Overrides;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
 use GatherPress\Core\Rsvp\Flag\Rest_Api as Flag_Rest_Api;
@@ -63,12 +62,12 @@ final class Setup {
 	public const CONFIRM_FIELD = 'gatherpress_rsvp_confirm';
 
 	/**
-	 * The scheduled action that fills a date's freed spots from its waiting list, when a save couldn't.
+	 * The scheduled action that processes an event's or a date's waiting list, when a save couldn't.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
-	public const FILL_ACTION = 'gatherpress_fill_date_waiting_list';
+	public const WAITING_LIST_ACTION = 'gatherpress_process_waiting_list';
 
 	/**
 	 * The RSVP list table instance.
@@ -159,7 +158,7 @@ final class Setup {
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_process_waiting_list' ) );
 		add_action( 'wp_after_insert_post', array( $this, 'fill_on_publish' ), 10, 4 );
-		add_action( self::FILL_ACTION, array( $this, 'fill_freed_spots' ), 10, 2 );
+		add_action( self::WAITING_LIST_ACTION, array( $this, 'maybe_process_waiting_list' ), 10, 2 );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
@@ -377,39 +376,71 @@ final class Setup {
 	}
 
 	/**
-	 * Process the waiting list for an event after it has been saved.
+	 * Fill the free spots of an event, or of one of its dates, from the waiting list.
 	 *
-	 * Checks if the saved post is an event and not an autosave,
-	 * then processes any waiting list entries if applicable, on each date
-	 * with RSVPs that hasn't ended for a repeating event.
+	 * Hooked to `wp_after_insert_post`, so an event's save processes every
+	 * date with RSVPs, with the capacity the save leaves. When another
+	 * request holds the event's RSVP lock, this runs again a minute later,
+	 * through `WAITING_LIST_ACTION`.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Processes each date of a repeating event.
+	 * @since TBD    Processes each date of a repeating event, or the one given, and tries again when the lock is busy.
 	 *
-	 * @param int $post_id The ID of the post being saved.
+	 * @param int         $post_id       The event's post ID.
+	 * @param string|null $recurrence_id Optional. The recurrence ID of the only date to process.
 	 *
 	 * @return void
 	 */
-	public function maybe_process_waiting_list( int $post_id ): void {
+	public function maybe_process_waiting_list( int $post_id, ?string $recurrence_id = null ): void {
 		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
 			return;
 		}
 
-		$dates = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
+		$try_later = static function () use ( $post_id, $recurrence_id ): int {
+			wp_schedule_single_event(
+				time() + MINUTE_IN_SECONDS,
+				self::WAITING_LIST_ACTION,
+				array( $post_id, $recurrence_id )
+			);
+
+			return -1;
+		};
+
+		foreach ( $this->dates_to_process( $post_id, $recurrence_id ) as $date ) {
+			// The dates share the event's lock, so the rest would wait for it too. The next try processes them.
+			if ( -1 === ( new Rsvp( $post_id, $date ) )->check_waiting_list( $try_later ) ) {
+				break;
+			}
+		}
+	}
+
+	/**
+	 * The dates whose waiting lists may fill their free spots.
+	 *
+	 * A date that has ended, or that the schedule no longer has, keeps its waiting list.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event's post ID.
+	 * @param string|null $recurrence_id The recurrence ID of the only date to check, or null for every date with RSVPs.
+	 *
+	 * @return array<string|null> The recurrence IDs, or only null for an event whose RSVPs aren't kept per date.
+	 */
+	private function dates_to_process( int $post_id, ?string $recurrence_id ): array {
+		$dates = null === $recurrence_id
+			? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id )
+			: array( $recurrence_id );
 
 		if ( ! $dates ) {
-			( new Rsvp( $post_id ) )->check_waiting_list();
-
-			return;
+			return array( null );
 		}
 
 		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
 
-		foreach ( $dates as $date ) {
-			if ( $this->can_fill( $occurrences->find( $date ) ) ) {
-				( new Rsvp( $post_id, $date ) )->check_waiting_list();
-			}
-		}
+		return array_values(
+			array_filter( $dates, static fn( string $date ): bool => $occurrences->find( $date )?->end > $now )
+		);
 	}
 
 	/**
@@ -446,53 +477,7 @@ final class Setup {
 		}
 
 		// The slug is the recurrence ID in lowercase.
-		$this->fill_freed_spots( $series->ID, strtoupper( $post->post_name ) );
-	}
-
-	/**
-	 * Fill a date's free spots from its waiting list, as an event's save does for its dates.
-	 *
-	 * A date that has ended, or that the schedule no longer has, keeps its
-	 * waiting list. When another request holds the event's RSVP lock, the
-	 * fill is scheduled to run again a minute later, through `FILL_ACTION`.
-	 *
-	 * @since TBD
-	 *
-	 * @param int    $series_id     The event's post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
-	 *
-	 * @return void
-	 */
-	public function fill_freed_spots( int $series_id, string $recurrence_id ): void {
-		if (
-			! post_type_supports( (string) get_post_type( $series_id ), Rsvp::SUPPORT )
-			|| ! $this->can_fill( ( new Event( $series_id ) )->occurrences()->find( $recurrence_id ) )
-		) {
-			return;
-		}
-
-		( new Rsvp( $series_id, $recurrence_id ) )->check_waiting_list(
-			static fn(): bool => (bool) wp_schedule_single_event(
-				time() + MINUTE_IN_SECONDS,
-				self::FILL_ACTION,
-				array( $series_id, $recurrence_id )
-			)
-		);
-	}
-
-	/**
-	 * Whether a date's waiting list may fill its free spots.
-	 *
-	 * A date that has ended, or that the schedule no longer has, keeps its waiting list.
-	 *
-	 * @since TBD
-	 *
-	 * @param Occurrence|null $date The date, or null when the schedule doesn't have it.
-	 *
-	 * @return bool Whether it may.
-	 */
-	private function can_fill( ?Occurrence $date ): bool {
-		return $date && $date->end > new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		$this->maybe_process_waiting_list( $series->ID, strtoupper( $post->post_name ) );
 	}
 
 	/**
