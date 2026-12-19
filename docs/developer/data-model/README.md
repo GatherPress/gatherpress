@@ -147,7 +147,11 @@ CREATE TABLE {$prefix}gatherpress_occurrence_index (
 
 **It is a cache.** The rules and the saved dates are the source of truth, and any event's rows can be rebuilt from them. Nothing keys on a row: per-date pages and RSVPs find a date by its event and key through `Occurrences::find()`, so a date beyond the index still works.
 
-**It stays small.** Rows hold dates only, never post content. Past rows are kept, since they are history. Future rows reach only as far as the horizon, 12 months by default (filter `gatherpress_event_occurrence_index_horizon`), so an open-ended series never fills the table. The local columns are in each occurrence's own timezone, named in `timezone`.
+**It stays small.** Rows hold dates only, never post content. Past rows are kept, since they are history. Future rows reach only as far as the horizon, 12 months by default (filter `gatherpress_event_occurrence_index_horizon`), so an open-ended series never fills the table.
+
+**It reaches further when someone looks.** A calendar or date-filtered list that reads past the horizon first adds the rows it needs for every published repeating event, up to 60 months ahead by default (filter `gatherpress_event_occurrence_index_browse_limit`). Each query spends up to a second on this (filter `gatherpress_event_occurrence_index_browse_budget`), and the next view carries on where it stopped. The daily run drops those rows again, so between one far-ahead view and the next daily run the table can hold up to the browse limit's worth of rows rather than the horizon's. A site that would rather not grow that far lowers the limit.
+
+The local columns are in each occurrence's own timezone, named in `timezone`.
 
 **It keeps itself current:**
 

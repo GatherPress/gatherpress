@@ -611,6 +611,46 @@ class Test_Occurrence_Lookahead extends Base {
 	}
 
 	/**
+	 * A walk carried on after the browse limit was lowered stops at the new limit, and keeps its place.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::walk
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_carries_on_no_further_than_the_browse_limit(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$horizon   = Occurrence_Index::get_instance()->horizon();
+		$first     = $this->series();
+		$second    = $this->series();
+		$third     = $this->series();
+
+		// A walk to six months past the horizon stopped after the first series, then the limit became 14 months.
+		update_option(
+			Occurrence_Lookahead::THROUGH_OPTION,
+			$horizon->modify( '+6 months' )->format( Event::DATETIME_FORMAT ) . '|' . $first,
+			false
+		);
+		add_filter( 'gatherpress_event_occurrence_index_browse_limit', static fn(): int => 14 );
+		add_filter( 'gatherpress_event_occurrence_index_browse_budget', '__return_zero', 11 );
+
+		$limit = $lookahead->browse_limit();
+
+		$lookahead->extend_through( $horizon->modify( '+1 month' ) );
+
+		$this->assertGreaterThan( $horizon, $this->last( $second ), 'The walk carries on after the first series.' );
+		$this->assertLessThan( $limit, $this->last( $second ), 'But no further than the limit now allows.' );
+		$this->assertLessThan( $horizon, $this->last( $third ) );
+		$this->assertSame(
+			$limit->format( Event::DATETIME_FORMAT ) . '|' . $second,
+			get_option( Occurrence_Lookahead::THROUGH_OPTION ),
+			'The limit is what it notes.'
+		);
+	}
+
+	/**
 	 * A view doesn't carry on from a note that a trim deleted, or another view claimed, after it was read.
 	 *
 	 * @since TBD
@@ -705,7 +745,7 @@ class Test_Occurrence_Lookahead extends Base {
 
 		$new = $claim( '', false );
 
-		$this->assertTrue( wp_is_uuid( (string) $new, 4 ) );
+		$this->assertMatchesRegularExpression( '/^\d+:[0-9a-f-]{36}$/', (string) $new, 'When, and a token.' );
 		$this->assertSame( $new, get_option( Occurrence_Lookahead::THROUGH_OPTION ) );
 
 		$this->assertNull( $claim( $note, true ), 'The note it read is no longer stored.' );
@@ -715,8 +755,196 @@ class Test_Occurrence_Lookahead extends Base {
 
 		$carried = $claim( $note, true );
 
-		$this->assertTrue( wp_is_uuid( (string) $carried, 4 ) );
+		$this->assertMatchesRegularExpression( '/^\d+:[0-9a-f-]{36}$/', (string) $carried );
 		$this->assertSame( $carried, get_option( Occurrence_Lookahead::THROUGH_OPTION ) );
+
+		// A persistent object cache still holds a note whose row another request deleted.
+		delete_option( Occurrence_Lookahead::THROUGH_OPTION );
+		wp_cache_set( Occurrence_Lookahead::THROUGH_OPTION, $note, 'options' );
+
+		$fresh = $claim( '', false );
+
+		$this->assertSame(
+			$fresh,
+			Occurrence_Index::get_instance()->stored( Occurrence_Lookahead::THROUGH_OPTION ),
+			'The claim is stored all the same.'
+		);
+	}
+
+	/**
+	 * A claim keeps other views from walking for its budget and a margin, and a note or an old claim doesn't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_claimed
+	 *
+	 * @return void
+	 */
+	public function test_is_claimed(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$claimed   = static fn( string $stored ): bool => Utility::invoke_hidden_method(
+			$lookahead,
+			'is_claimed',
+			array( $stored )
+		);
+		$token     = wp_generate_uuid4();
+		$margin    = HOUR_IN_SECONDS + Occurrence_Lookahead::CLAIM_SECONDS;
+
+		$this->assertTrue( $claimed( time() . ':' . $token ), 'A walk that just started.' );
+		$this->assertTrue( $claimed( ( time() - $margin + 60 ) . ':' . $token ), 'One still within its time.' );
+		$this->assertFalse( $claimed( ( time() - $margin - 60 ) . ':' . $token ), 'One that died.' );
+		$this->assertFalse( $claimed( $token ), 'A token without a time.' );
+		$this->assertFalse( $claimed( '2030-01-02 03:04:05' ), 'A note.' );
+		$this->assertFalse( $claimed( '2030-01-02 03:04:05|12' ), 'A note of a walk that stopped.' );
+		$this->assertFalse( $claimed( '' ), 'Nothing.' );
+	}
+
+	/**
+	 * A view leaves a walk that is running to finish, takes over from one that died, and trusts the row over a cache.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers ::walk
+	 * @covers ::is_claimed
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_leaves_a_running_walk_alone(): void {
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$horizon   = $index->horizon();
+		$until     = $horizon->modify( '+3 months' );
+		$series    = $this->series();
+		$running   = time() . ':' . wp_generate_uuid4();
+
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, $running, false );
+		wp_cache_set( 'last_changed', 'before', 'posts' );
+		$lookahead->extend_through( $until );
+
+		$this->assertLessThan( $horizon, $this->last( $series ), 'Nothing is indexed while another view is.' );
+		$this->assertSame( $running, get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'Its claim stays.' );
+		$this->assertSame( 'before', wp_cache_get( 'last_changed', 'posts' ) );
+
+		$died = ( time() - DAY_IN_SECONDS ) . ':' . wp_generate_uuid4();
+
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, $died, false );
+		$lookahead->extend_through( $until );
+
+		$this->assertGreaterThan( $horizon, $this->last( $series ), 'A claim left by a walk that died is replaced.' );
+		$this->assertSame(
+			$until->format( Event::DATETIME_FORMAT ),
+			get_option( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+
+		// The daily run trims the rows and deletes the note, but a persistent object cache still holds it.
+		$index->extend();
+		wp_cache_set( Occurrence_Lookahead::THROUGH_OPTION, $until->format( Event::DATETIME_FORMAT ), 'options' );
+		$lookahead->extend_through( $until );
+
+		$this->assertGreaterThan( $horizon, $this->last( $series ), 'The note is read from its row.' );
+		$this->assertSame(
+			$until->format( Event::DATETIME_FORMAT ),
+			$index->stored( Occurrence_Lookahead::THROUGH_OPTION )
+		);
+	}
+
+	/**
+	 * Each way a walk ends, called directly: xdebug doesn't trace these lines through `extend_through()`.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::walk
+	 *
+	 * @return void
+	 */
+	public function test_walk(): void {
+		global $wpdb;
+
+		$index     = Occurrence_Index::get_instance();
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$horizon   = $index->horizon();
+		$until     = $horizon->modify( '+3 months' );
+		$noted     = $until->format( Event::DATETIME_FORMAT );
+		$series    = $this->series();
+		$walk      = static fn() => Utility::invoke_hidden_method( $lookahead, 'walk', array( $index, $until ) );
+		$stored    = static fn() => $index->stored( Occurrence_Lookahead::THROUGH_OPTION );
+
+		$this->while_broken( 'ORDER BY e.post_id LIMIT', $walk );
+
+		$this->assertNull( $stored(), 'A walk that couldn\'t list the series leaves no claim.' );
+
+		// The note to carry on from is deleted just before the walk claims it.
+		$trimmed = false;
+		$trim    = static function ( string $query ) use ( $wpdb, &$trimmed ): string {
+			$claiming = str_starts_with( $query, 'UPDATE' )
+				&& str_contains( $query, Occurrence_Lookahead::THROUGH_OPTION );
+
+			if ( ! $trimmed && $claiming ) {
+				$trimmed = true;
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->delete( $wpdb->options, array( 'option_name' => Occurrence_Lookahead::THROUGH_OPTION ) );
+			}
+
+			return $query;
+		};
+
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, $noted . '|0', false );
+		add_filter( 'query', $trim );
+		$walk();
+		remove_filter( 'query', $trim );
+
+		$this->assertTrue( $trimmed );
+		$this->assertLessThan( $horizon, $this->last( $series ), 'Without its note, the walk doesn\'t start.' );
+
+		$walk();
+
+		$this->assertGreaterThan( $horizon, $this->last( $series ) );
+		$this->assertSame( $noted, $stored(), 'A finished walk is noted.' );
+
+		$walk();
+
+		$this->assertSame( $noted, $stored(), 'And not walked again.' );
+
+		$index->extend();
+		$this->while_broken( 'INSERT IGNORE INTO', $walk );
+
+		$this->assertFalse( $index->is_ready(), 'A failed write marks the index unready.' );
+		$this->assertNull( $stored() );
+	}
+
+	/**
+	 * A view within the horizon doesn't read the note, and a finished build leaves no note or claim behind.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend_through
+	 * @covers \GatherPress\Core\Event\Occurrence_Index::build_batch
+	 *
+	 * @return void
+	 */
+	public function test_extend_through_within_the_horizon_and_after_a_build(): void {
+		$index = Occurrence_Index::get_instance();
+		$reads = 0;
+		$count = static function ( string $query ) use ( &$reads ): string {
+			$reads += (int) str_contains( $query, Occurrence_Lookahead::THROUGH_OPTION );
+
+			return $query;
+		};
+
+		add_filter( 'query', $count );
+		Occurrence_Lookahead::get_instance()->extend_through( $index->horizon()->modify( '-1 month' ) );
+		remove_filter( 'query', $count );
+
+		$this->assertSame( 0, $reads, 'An ordinary view costs no read.' );
+
+		update_option( Occurrence_Lookahead::THROUGH_OPTION, time() . ':' . wp_generate_uuid4(), false );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		$index->build_batch();
+
+		$this->assertTrue( $index->is_ready() );
+		$this->assertFalse( get_option( Occurrence_Lookahead::THROUGH_OPTION ), 'The build cleared the rows.' );
 	}
 
 	/**
@@ -894,6 +1122,8 @@ class Test_Occurrence_Lookahead extends Base {
 				&& 1 === preg_match( '/^\s*(DELETE|INSERT)/', $query )
 			) {
 				$state = 'done';
+				// This view's claim is gone, as after a trim, or the other view would leave it to finish.
+				delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 				$lookahead->extend_through( $further );
 			}
 
@@ -1028,6 +1258,23 @@ class Test_Occurrence_Lookahead extends Base {
 
 		$this->assertFalse( $noted(), 'Nor on another post type\'s list.' );
 
+		$lookahead->prepare_query(
+			$query( array_merge( $month, array( Query::EVENT_DATE_QUERY_PARAM => array( $far->format( 'Ym' ) ) ) ) )
+		);
+
+		$this->assertFalse( $noted(), 'Nor a month that isn\'t one value.' );
+
+		set_current_screen( 'dashboard' );
+		$lookahead->prepare_query( $query( $month ) );
+
+		$this->assertFalse( $noted(), 'Nor on an admin screen that isn\'t a list.' );
+
+		set_current_screen( 'edit-post' );
+		$lookahead->prepare_query( $query( array_merge( $month, array( 'post_type' => 'post' ) ) ) );
+
+		$this->assertFalse( $noted(), 'Nor on the list of a post type without event dates.' );
+
+		set_current_screen( 'edit-' . Event::POST_TYPE );
 		$lookahead->prepare_query( $query( $month ) );
 		set_current_screen( 'front' );
 
@@ -1036,5 +1283,39 @@ class Test_Occurrence_Lookahead extends Base {
 			$noted(),
 			'The admin list\'s month is read as local.'
 		);
+	}
+
+	/**
+	 * Only the admin's list of an event post type, querying that post type, is the admin event list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_admin_event_list
+	 *
+	 * @return void
+	 */
+	public function test_is_admin_event_list(): void {
+		$lookahead = Occurrence_Lookahead::get_instance();
+		$is_list   = static function ( string $post_type ) use ( $lookahead ): bool {
+			$query = new WP_Query();
+
+			$query->set( 'post_type', $post_type );
+
+			return Utility::invoke_hidden_method( $lookahead, 'is_admin_event_list', array( $query ) );
+		};
+
+		$this->assertFalse( $is_list( Event::POST_TYPE ), 'Not outside the admin.' );
+
+		set_current_screen( 'dashboard' );
+		$this->assertFalse( $is_list( Event::POST_TYPE ), 'Not on a screen that isn\'t a list.' );
+
+		set_current_screen( 'edit-post' );
+		$this->assertFalse( $is_list( 'post' ), 'Not on the list of a post type without event dates.' );
+
+		set_current_screen( 'edit-' . Event::POST_TYPE );
+		$this->assertFalse( $is_list( 'post' ), 'Not for a query of another post type.' );
+		$this->assertTrue( $is_list( Event::POST_TYPE ) );
+
+		set_current_screen( 'front' );
 	}
 }

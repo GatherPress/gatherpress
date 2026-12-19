@@ -30,7 +30,8 @@ use WP_Post;
  * key through `Occurrences::find()`, so a date past the horizon needs no row.
  * Rows hold dates only, never post content. Past rows are kept as history,
  * and future rows reach only as far as the horizon, so an open-ended series
- * never fills the table.
+ * never fills the table. `Occurrence_Lookahead` adds rows past the horizon
+ * while a list or calendar reads that far, and the daily run drops them.
  *
  * @since TBD
  */
@@ -381,6 +382,8 @@ final class Occurrence_Index {
 				update_option( self::BUILD_OPTION, (string) end( $batch ), false );
 			} else {
 				delete_option( self::BUILD_OPTION );
+				// A view that claimed the note before the build cleared the rows finds its claim gone.
+				delete_option( Occurrence_Lookahead::THROUGH_OPTION );
 				update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
 			}
 
@@ -555,9 +558,10 @@ final class Occurrence_Index {
 	/**
 	 * An option's value, read from its row.
 	 *
-	 * The lock, build and stale options are set by other requests, and a
-	 * persistent object cache can still list one as missing after this site
-	 * deleted it, so `get_option()` can't be trusted for them.
+	 * The lock, build and stale options, and the lookahead's note, are set by
+	 * other requests, and a persistent object cache can still list one as
+	 * missing after this site deleted it, so `get_option()` can't be trusted
+	 * for them.
 	 *
 	 * @since TBD
 	 *
@@ -565,7 +569,7 @@ final class Occurrence_Index {
 	 *
 	 * @return string|null The value, or null if there is no row.
 	 */
-	protected function stored( string $name ): ?string {
+	public function stored( string $name ): ?string {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Another request may have set it since this one cached its options.
