@@ -28,17 +28,25 @@ export const DATE_SAVE_REFUSAL_CODES = [ 'gatherpress_date_status', 'gatherpress
 /**
  * Show the reason a date's save was refused in place of the generic save error.
  *
- * The editor posts "Updating failed. Keep this page open and try updating
- * again." for any failed save and tucks the server's message behind "Show
- * details". A date's refusals carry a message that already says what to do,
- * so it replaces the generic notice, under the same id, as soon as the editor
- * posts it.
+ * On WordPress 7.2 the editor posts "Updating failed. Keep this page open and
+ * try updating again." for any failed save and tucks the server's message
+ * behind "Show details". On 7.1 and earlier it posts only "Updating failed."
+ * with no reason at all. A date's refusals carry a message that already says
+ * what to do, so it replaces the generic notice, under the same id, as soon as
+ * the editor posts it.
+ *
+ * Each failed save stores a new error object, so a refusal that has already
+ * been shown is not shown again. Otherwise a later save that fails before it
+ * reaches the server, such as one an `editor.preSavePost` filter stops, would
+ * still find the old refusal as the last save error and show its reason.
  *
  * @since TBD
  *
  * @return {Function} Stops watching.
  */
 export function watchDateSaveRefusal() {
+	let shown = null;
+
 	return subscribe( () => {
 		const notice = select( 'core/notices' )
 			?.getNotices?.()
@@ -61,13 +69,20 @@ export function watchDateSaveRefusal() {
 		);
 		const message = 'string' === typeof error?.message ? error.message : '';
 
-		// Stop when there is no message to show, or when the notice already
-		// says the reason. The second case is the store update that this
-		// notice's own replacement triggers.
-		if ( ! DATE_SAVE_REFUSAL_CODES.includes( error?.code ) || ! message || message === notice.content ) {
+		// Stop when there is no message to show, when this refusal was already
+		// shown for an earlier failed save, or when the notice already says the
+		// reason. The last case is the store update that this notice's own
+		// replacement triggers.
+		if (
+			! DATE_SAVE_REFUSAL_CODES.includes( error?.code ) ||
+			! message ||
+			error === shown ||
+			message === notice.content
+		) {
 			return;
 		}
 
+		shown = error;
 		dispatch( 'core/notices' ).createErrorNotice( message, { id: SAVE_ERROR_NOTICE_ID } );
 	}, 'core/notices' );
 }

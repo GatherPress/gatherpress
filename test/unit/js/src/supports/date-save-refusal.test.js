@@ -131,7 +131,7 @@ describe( 'date save refusal', () => {
 		expect( notices ).toEqual( [ { id: 'editor-save', status: 'error', content: message, spokenMessage: message } ] );
 	} );
 
-	it( 'replaces the notice older editors post with the reason inside its details', () => {
+	it( 'replaces a notice that carries the reason inside HTML details', () => {
 		saveFailed(
 			{ code: 'gatherpress_date_status', message: STATUS_REFUSAL },
 			{
@@ -140,6 +140,25 @@ describe( 'date save refusal', () => {
 		);
 
 		expect( createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( notices[ 0 ].content ).toBe( STATUS_REFUSAL );
+	} );
+
+	it( 'shows each new refusal, but not an old one again for a later failed save', () => {
+		const refusal = { code: 'gatherpress_date_status', message: STATUS_REFUSAL };
+
+		saveFailed( refusal );
+
+		// A save that fails before it reaches the server leaves the old
+		// refusal as the last save error.
+		saveFailed( refusal );
+
+		expect( createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( notices[ 0 ].content ).toBe( GENERIC_ERROR );
+
+		// Saving again and being refused again stores a new error object.
+		saveFailed( { ...refusal } );
+
+		expect( createErrorNotice ).toHaveBeenCalledTimes( 2 );
 		expect( notices[ 0 ].content ).toBe( STATUS_REFUSAL );
 	} );
 
