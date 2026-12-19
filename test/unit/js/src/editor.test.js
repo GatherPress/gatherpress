@@ -7,6 +7,7 @@ import { describe, expect, it, jest } from '@jest/globals';
  * Internal dependencies
  */
 import { hasEventPastNotice, watchEventPast } from '@src/helpers/event';
+import { watchDateSaveRefusal } from '@src/supports/date-save-refusal';
 
 jest.mock( '@wordpress/dom-ready', () => ( callback ) => callback() );
 
@@ -21,6 +22,9 @@ jest.mock( '@src/helpers/event', () => ( {
 } ) );
 
 jest.mock( '@src/components/EmailNotificationManager', () => () => null );
+jest.mock( '@src/supports/date-save-refusal', () => ( {
+	watchDateSaveRefusal: jest.fn(),
+} ) );
 jest.mock( '@src/commands', () => ( {} ) );
 jest.mock( '@src/stores', () => ( {} ) );
 jest.mock( '@src/supports/post-id-override', () => ( {} ) );
@@ -41,5 +45,6 @@ describe( 'editor startup', () => {
 
 		expect( hasEventPastNotice ).toHaveBeenCalledTimes( 1 );
 		expect( watchEventPast ).toHaveBeenCalledTimes( 1 );
+		expect( watchDateSaveRefusal ).toHaveBeenCalledTimes( 1 );
 	} );
 } );
