@@ -10,7 +10,7 @@ import {
 	useInnerBlocksProps,
 } from '@wordpress/block-editor';
 import { useSelect } from '@wordpress/data';
-import { memo, useEffect, useRef, useState } from '@wordpress/element';
+import { memo, useCallback, useEffect, useRef, useState } from '@wordpress/element';
 
 /**
  * Internal dependencies
@@ -21,45 +21,42 @@ const TemplateInnerBlocks = ( {
 	response,
 	blocks,
 	activeRsvpId,
-	setActiveRsvpId,
+	activateRsvp,
+	activatedRsvpId,
 	firstRsvpId,
 } ) => {
 	const { children, ...innerBlocksProps } = useInnerBlocksProps(
 		{},
 		{ template: TEMPLATE },
 	);
+	const isActive = response.commentId === ( activeRsvpId || firstRsvpId );
 
 	// Activating a preview hides its own button (display: none), which strands
 	// keyboard focus. When this response becomes the active one, move focus to
 	// the revealed template content so focus follows the keyboard interaction.
 	const childrenRef = useRef( null );
 
-	const isSkippedInitial = useRef( false );
 	useEffect( () => {
-		// Skip the initial render so the default first-active preview never
-		// steals focus on editor load, and only focus after this response has
-		// just become active.
-		if ( ! isSkippedInitial.current ) {
-			isSkippedInitial.current = true;
-			return;
-		}
-
-		if ( response.commentId === ( activeRsvpId || firstRsvpId ) ) {
+		// Only a preview the user activated moves focus. Effects also run when
+		// the block mounts as the editor opens, and twice in React's Strict
+		// Mode, and none of those may take focus from where the user is.
+		if ( isActive && response.commentId === activatedRsvpId.current ) {
+			activatedRsvpId.current = null;
 			childrenRef.current?.focus();
 		}
-	}, [ activeRsvpId, firstRsvpId, response.commentId ] );
+	}, [ isActive, activatedRsvpId, response.commentId ] );
 
 	return (
 		<div { ...innerBlocksProps }>
-			{ response.commentId === ( activeRsvpId || firstRsvpId )
+			{ isActive
 				? <div ref={ childrenRef } tabIndex={ -1 }>{ children }</div>
 				: null }
 
 			<MemoizedRsvpTemplatePreview
 				blocks={ blocks }
 				commentId={ response.commentId }
-				setActiveRsvpId={ setActiveRsvpId }
-				isHidden={ response.commentId === ( activeRsvpId || firstRsvpId ) }
+				setActiveRsvpId={ activateRsvp }
+				isHidden={ isActive }
 			/>
 		</div>
 	);
@@ -125,7 +122,8 @@ const List = ( {
 	blocks,
 	blockProps,
 	activeRsvpId,
-	setActiveRsvpId,
+	activateRsvp,
+	activatedRsvpId,
 	firstRsvpId,
 	postId,
 } ) => (
@@ -151,7 +149,8 @@ const List = ( {
 						blockProps={ blockProps }
 						blocks={ blocks }
 						activeRsvpId={ activeRsvpId }
-						setActiveRsvpId={ setActiveRsvpId }
+						activateRsvp={ activateRsvp }
+						activatedRsvpId={ activatedRsvpId }
 						firstRsvpId={ firstRsvpId }
 					/>
 				</BlockContextProvider>
@@ -173,6 +172,13 @@ const Edit = ( { clientId, context } ) => {
 	const [ activeRsvpId, setActiveRsvpId ] = useState(
 		parseInt( rsvpResponses?.attending?.records?.[ 0 ]?.commentId, 10 ) ?? null,
 	);
+
+	// The RSVP whose preview the user activated, until its template takes focus.
+	const activatedRsvpId = useRef( null );
+	const activateRsvp = useCallback( ( commentId ) => {
+		activatedRsvpId.current = commentId;
+		setActiveRsvpId( commentId );
+	}, [] );
 
 	// Get the block's inner blocks.
 	const { blocks } = useSelect(
@@ -203,7 +209,8 @@ const Edit = ( { clientId, context } ) => {
 			blockProps={ blockProps }
 			blocks={ blocks }
 			activeRsvpId={ activeRsvpId }
-			setActiveRsvpId={ setActiveRsvpId }
+			activateRsvp={ activateRsvp }
+			activatedRsvpId={ activatedRsvpId }
 			firstRsvpId={ rsvps[ 0 ]?.commentId }
 			postId={ postId }
 		/>
