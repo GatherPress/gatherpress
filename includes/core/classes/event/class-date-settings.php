@@ -27,7 +27,8 @@ use WP_REST_Request;
  *
  * Saves a date's RSVP settings and online link, and resets a date, while
  * holding its event's RSVP lock, so they can't change the capacity while
- * its waiting list is filled, and fills the spots a change frees.
+ * its waiting list is filled, and fills the spots a change, or publishing a
+ * date's draft, frees.
  *
  * @since TBD
  */
@@ -95,7 +96,45 @@ final class Date_Settings {
 		add_filter( 'update_post_metadata', array( $this, 'lock_meta_update' ), 10, 5 );
 		add_filter( 'delete_post_metadata', array( $this, 'lock_meta_delete' ), 10, 5 );
 		add_filter( 'pre_delete_post', array( $this, 'lock_reset' ), 10, 3 );
+		add_action( 'wp_after_insert_post', array( $this, 'fill_on_publish' ), 10, 4 );
 		add_action( self::FILL_ACTION, array( $this, 'fill_freed_spots' ), 10, 2 );
+	}
+
+	/**
+	 * Fill a date's free spots from its waiting list once its override is published.
+	 *
+	 * Hooked to `wp_after_insert_post`, which a REST save fires after it
+	 * writes the meta, so the fill reads the capacity the save leaves. A
+	 * draft's capacity isn't shown, so the write that saved it filled
+	 * nothing, and the editor's Publish sends no capacity it left unchanged.
+	 * Only an existing override that changes to the published status,
+	 * `inherit`, fills. A new override, or one moved with its date by
+	 * `Date_Overrides::carry()`, changes no capacity the date shows, and
+	 * switching to a draft moves no one down.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @param int          $post_id     The post ID.
+	 * @param WP_Post      $post        The post, as saved.
+	 * @param bool         $update      Whether an existing post was updated.
+	 * @param WP_Post|null $post_before The post before the save, or null for a new one.
+	 *
+	 * @return void
+	 */
+	public function fill_on_publish( int $post_id, WP_Post $post, bool $update, ?WP_Post $post_before ): void {
+		$is_published = $post_before
+			&& Date_Overrides::STATUS !== $post_before->post_status
+			&& Date_Overrides::STATUS === $post->post_status;
+		$series       = $is_published ? Date_Editor::series_of( $post ) : null;
+
+		if ( ! $series ) {
+			return;
+		}
+
+		// The slug is the recurrence ID in lowercase.
+		$this->fill_freed_spots( $series->ID, strtoupper( $post->post_name ) );
 	}
 
 	/**

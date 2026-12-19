@@ -41,6 +41,7 @@ class Test_Date_Settings extends Base {
 			array( 'filter', 'update_post_metadata', 10, 'lock_meta_update' ),
 			array( 'filter', 'delete_post_metadata', 10, 'lock_meta_delete' ),
 			array( 'filter', 'pre_delete_post', 10, 'lock_reset' ),
+			array( 'action', 'wp_after_insert_post', 10, 'fill_on_publish' ),
 			array( 'action', Date_Settings::FILL_ACTION, 10, 'fill_freed_spots' ),
 		);
 
