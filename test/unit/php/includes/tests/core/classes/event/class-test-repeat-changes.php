@@ -553,6 +553,130 @@ class Test_Repeat_Changes extends Base {
 	}
 
 	/**
+	 * The removed dates, called directly, since xdebug misses it when `changes()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::removed
+	 *
+	 * @return void
+	 */
+	public function test_removed(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '20990202T190000' );
+
+		$changes = $this->changes( $post_id );
+		$before  = $this->dates( '20990105T190000', '20990112T190000', '20990119T190000', '20990126T190000' );
+		$after   = $this->dates( '20990105T190000' );
+		$map     = array( '20990112T190000' => '20990113T190000' );
+		$removed = static fn( ?Occurrence $through, callable $gone ): array => array_keys(
+			Utility::invoke_hidden_method( $changes, 'removed', array( $before, $after, $map, $through, $gone ) )
+		);
+		$all     = static fn(): bool => true;
+
+		$this->assertSame(
+			array( '20990119T190000', '20990126T190000' ),
+			$removed( null, $all ),
+			'Not the date the new schedule has, nor the one that moved.'
+		);
+		$this->assertSame(
+			array( '20990119T190000', '20990202T190000' ),
+			$removed( $before['20990119T190000'], $all ),
+			'Past the last date compared, only a date with RSVPs.'
+		);
+		$this->assertSame( array(), $removed( null, static fn(): bool => false ), 'The new schedule still has them.' );
+	}
+
+	/**
+	 * The added dates, called directly, since xdebug misses it when `changes()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::added
+	 *
+	 * @return void
+	 */
+	public function test_added(): void {
+		$changes = $this->changes( $this->series() );
+		$before  = $this->dates( '20990105T190000' );
+		$after   = $this->dates(
+			'20990105T190000',
+			'20990106T190000',
+			'20990112T190000',
+			'20990113T190000',
+			'20990120T190000'
+		);
+		$map     = array( '20990107T190000' => '20990113T190000' );
+		$added   = static fn( ?Occurrence $through ): array => array_keys(
+			Utility::invoke_hidden_method( $changes, 'added', array( $before, $after, $map, $through ) )
+		);
+
+		$this->assertSame(
+			array( '20990106T190000', '20990120T190000' ),
+			$added( null ),
+			'Not a date the old schedule has, one the event already has, or one a date moved to.'
+		);
+		$this->assertSame(
+			array( '20990106T190000' ),
+			$added( $after['20990113T190000'] ),
+			'Nor a date past the last one compared.'
+		);
+	}
+
+	/**
+	 * The moved dates and whether a date was compared, called directly, since xdebug misses them from `changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::moved
+	 * @covers ::within
+	 *
+	 * @return void
+	 */
+	public function test_moved_and_within(): void {
+		$changes = $this->changes( $this->series() );
+		$before  = $this->dates( '20990105T190000', '20990112T190000' );
+		$after   = $this->dates( '20990106T190000', '20990112T190000' );
+		$moved   = Utility::invoke_hidden_method(
+			$changes,
+			'moved',
+			array( $before, $after, array( '20990105T190000' => '20990106T190000' ) )
+		);
+		$within  = static fn( Occurrence $date, ?Occurrence $through ): bool => Utility::invoke_hidden_method(
+			$changes,
+			'within',
+			array( $date, $through )
+		);
+
+		$this->assertSame( array( array( $before['20990105T190000'], $after['20990106T190000'] ) ), $moved );
+		$this->assertTrue( $within( $before['20990112T190000'], null ), 'Every date was compared.' );
+		$this->assertTrue( $within( $before['20990105T190000'], $before['20990112T190000'] ) );
+		$this->assertTrue( $within( $before['20990112T190000'], $before['20990112T190000'] ) );
+		$this->assertFalse( $within( $before['20990112T190000'], $before['20990105T190000'] ) );
+	}
+
+	/**
+	 * Dates by ID, each an hour long in UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param string ...$ids The dates' IDs, such as `20990105T190000`.
+	 *
+	 * @return array<string, Occurrence> The dates.
+	 */
+	protected function dates( string ...$ids ): array {
+		$dates = array();
+
+		foreach ( $ids as $id ) {
+			$start        = new DateTimeImmutable( $id, new DateTimeZone( 'UTC' ) );
+			$dates[ $id ] = new Occurrence( 0, $id, $start, $start->modify( '+1 hour' ) );
+		}
+
+		return $dates;
+	}
+
+	/**
 	 * An event's change, as a request describes it.
 	 *
 	 * @since TBD

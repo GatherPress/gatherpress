@@ -157,7 +157,6 @@ final class Repeat_Changes {
 			);
 		}
 
-		$current  = $this->event->occurrences();
 		$previous = $this->event->rules()->all();
 		$from     = 'replace' === $plan['action'] ? null : (string) $plan['from'];
 		$gone     = $this->gone( $next );
@@ -166,30 +165,107 @@ final class Repeat_Changes {
 		$through  = $compared['through'];
 		$before   = self::by_id( $compared['before'] );
 		$after    = self::by_id( $compared['after'] );
-		// Past the last date both lists hold, a date missing from one may only be past its end.
-		$within = static fn( Occurrence $date ): bool => ! $through || $date->start <= $through->start;
+		$removed  = $this->removed( $before, $after, $map, $through, $gone );
+		$rsvps    = $this->rsvp_counts( array_merge( array_keys( $removed ), array_keys( $map ) ) );
 
-		// As `Date_Aliases` pairs them: only a date the new schedule doesn't have is removed, and a date the
-		// event already has, such as a one-off event's own date, isn't added.
-		$removed = array_diff_key( array_filter( array_diff_key( $before, $after ), $gone ), $map );
-		$removed = array_filter( $removed, $within ) + $this->removed_beyond( $through, $gone, $map );
-		$added   = array_filter(
-			array_diff_key( $after, $before, array_flip( $map ) ),
-			static fn( Occurrence $date ): bool => $within( $date ) && null === $current->find( $date->recurrence_id )
+		return array(
+			'removed' => $this->group( array_values( $removed ), $rsvps ),
+			'moved'   => $this->moved_group( self::moved( $before, $after, $map ), $rsvps ),
+			'added'   => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
+			'through' => $through?->label(),
 		);
-		$moved   = array_map(
+	}
+
+	/**
+	 * The dates a change removes.
+	 *
+	 * A date is removed when the old schedule has it, the new one doesn't,
+	 * and it didn't move to a new date. A date missing from the new list
+	 * may only be past that list's end, so `$gone` has the last word on
+	 * whether the new schedule lacks it. Past the last date compared in
+	 * full, only the dates with RSVPs are found.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $before  The old schedule's dates, by ID.
+	 * @param array<string, Occurrence> $after   The new schedule's dates, by ID.
+	 * @param array<string, string>     $map     Each moved date's old ID to its new one.
+	 * @param Occurrence|null           $through The last date compared in full, or null when every date was.
+	 * @param callable                  $gone    Whether a date of the old schedule would be gone, given the date.
+	 *
+	 * @return array<string, Occurrence> The removed dates, by ID.
+	 */
+	protected function removed( array $before, array $after, array $map, ?Occurrence $through, callable $gone ): array {
+		$missing  = array_filter( array_diff_key( $before, $after, $map ), $gone );
+		$compared = array_filter( $missing, static fn( Occurrence $date ): bool => self::within( $date, $through ) );
+
+		return $compared + $this->removed_beyond( $through, $gone, $map );
+	}
+
+	/**
+	 * The dates a change adds.
+	 *
+	 * A date is added when the new schedule has it, the old one doesn't,
+	 * and no old date moved to it. A date the event already has, such as a
+	 * one-off event's own date, isn't added. Nor is one past the last date
+	 * compared in full, which the old schedule may have too.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $before  The old schedule's dates, by ID.
+	 * @param array<string, Occurrence> $after   The new schedule's dates, by ID.
+	 * @param array<string, string>     $map     Each moved date's old ID to its new one.
+	 * @param Occurrence|null           $through The last date compared in full, or null when every date was.
+	 *
+	 * @return array<string, Occurrence> The added dates, by ID.
+	 */
+	protected function added( array $before, array $after, array $map, ?Occurrence $through ): array {
+		$current = $this->event->occurrences();
+
+		return array_filter(
+			array_diff_key( $after, $before, array_flip( $map ) ),
+			static fn( Occurrence $date ): bool => self::within( $date, $through )
+				&& null === $current->find( $date->recurrence_id )
+		);
+	}
+
+	/**
+	 * The dates a change moves, each as its old date and its new one.
+	 *
+	 * `Date_Aliases` pairs them, as it does on a save, so a moved date is
+	 * one whose RSVPs would follow it.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $before The old schedule's dates, by ID.
+	 * @param array<string, Occurrence> $after  The new schedule's dates, by ID.
+	 * @param array<string, string>     $map    Each moved date's old ID to its new one.
+	 *
+	 * @return array<int, Occurrence[]> Each moved date's old and new occurrence, in start order.
+	 */
+	protected static function moved( array $before, array $after, array $map ): array {
+		return array_map(
 			static fn( string $from_id, string $to_id ): array => array( $before[ $from_id ], $after[ $to_id ] ),
 			array_keys( $map ),
 			$map
 		);
-		$rsvps   = $this->rsvp_counts( array_merge( array_keys( $removed ), array_keys( $map ) ) );
+	}
 
-		return array(
-			'removed' => $this->group( array_values( $removed ), $rsvps ),
-			'moved'   => $this->moved_group( $moved, $rsvps ),
-			'added'   => $this->group( array_values( $added ), array() ),
-			'through' => $through?->label(),
-		);
+	/**
+	 * Whether a date is one the comparison held in full.
+	 *
+	 * Past the last date both lists hold, a date missing from one may only
+	 * be past its end.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence      $date    The date.
+	 * @param Occurrence|null $through The last date compared in full, or null when every date was.
+	 *
+	 * @return bool True when it is.
+	 */
+	protected static function within( Occurrence $date, ?Occurrence $through ): bool {
+		return ! $through || $date->start <= $through->start;
 	}
 
 	/**
