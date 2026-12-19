@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Blocks\Calendar;
 use GatherPress\Core\Blocks\Calendar\Note;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Block_Type_Registry;
 
 /**
  * Class Test_Note.
@@ -20,7 +21,7 @@ use PMC\Unit_Test\Utility;
 class Test_Note extends Base {
 
 	/**
-	 * An RSVP block goes, a block that opens a modal loses the event's link, and other blocks stay as they are.
+	 * A block to act with goes, a block that opens a modal loses the event's link, and other blocks stay.
 	 *
 	 * @since TBD
 	 *
@@ -42,12 +43,18 @@ class Test_Note extends Base {
 		);
 		$this->assertSame( $html, Note::block( $html, array( 'blockName' => 'core/group' ) ) );
 		$this->assertSame( '<p>Text</p>', Note::block( '<p>Text</p>', array() ) );
-		$this->assertSame( '', Note::block( '<div>RSVP</div>', array( 'blockName' => 'gatherpress/rsvp' ) ) );
-		$this->assertSame( '', Note::block( '<form></form>', array( 'blockName' => 'gatherpress/rsvp-form' ) ) );
+
+		foreach ( Note::ACTION_BLOCKS as $name ) {
+			$this->assertSame( '', Note::block( '<div>Act</div>', array( 'blockName' => $name ) ), $name );
+			$this->assertTrue( WP_Block_Type_Registry::get_instance()->is_registered( $name ), $name );
+		}
+
+		$this->assertContains( 'gatherpress/rsvp', Note::ACTION_BLOCKS );
+		$this->assertContains( 'gatherpress/add-to-calendar', Note::ACTION_BLOCKS );
 		$this->assertSame(
-			'<div>Who is going</div>',
-			Note::block( '<div>Who is going</div>', array( 'blockName' => 'gatherpress/rsvp-response' ) ),
-			'Who has responded is a detail.'
+			'<div>When</div>',
+			Note::block( '<div>When</div>', array( 'blockName' => 'gatherpress/event-date' ) ),
+			'A block that describes the event stays.'
 		);
 	}
 

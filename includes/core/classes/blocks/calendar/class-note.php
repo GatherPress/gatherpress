@@ -1,6 +1,6 @@
 <?php
 /**
- * Turns a calendar entry's content into a note: no link to the event, and no way to RSVP.
+ * Turns a calendar entry's content into a note: no link to the event, and nothing to act on it with.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -11,8 +11,6 @@ namespace GatherPress\Core\Blocks\Calendar;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use GatherPress\Core\Blocks\Rsvp;
-use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Utility;
 use WP_HTML_Tag_Processor;
 
@@ -37,13 +35,28 @@ final class Note {
 	const TRIGGER_CLASS = 'gatherpress-modal--trigger-open';
 
 	/**
-	 * The blocks a viewer responds to an event with.
+	 * The blocks a viewer acts on a date with, or that show what others did: responding, saving it, joining it.
+	 *
+	 * A note's date has no occurrence yet, so there is nothing to act on.
+	 * The blocks that only describe the event, such as its date and venue,
+	 * aren't listed.
 	 *
 	 * @since TBD
 	 *
 	 * @var string[]
 	 */
-	const RSVP_BLOCKS = array( Rsvp::BLOCK_NAME, Rsvp_Form::BLOCK_NAME );
+	const ACTION_BLOCKS = array(
+		'gatherpress/rsvp',
+		'gatherpress/rsvp-form',
+		'gatherpress/rsvp-response',
+		'gatherpress/rsvp-response-toggle',
+		'gatherpress/rsvp-template',
+		'gatherpress/rsvp-count',
+		'gatherpress/rsvp-guest-count-display',
+		'gatherpress/add-to-calendar',
+		'gatherpress/online-event',
+		'gatherpress/online-event-link',
+	);
 
 	/**
 	 * The class of a Calendar block's wrapper.
@@ -55,7 +68,7 @@ final class Note {
 	const CALENDAR_CLASS = 'wp-block-gatherpress-calendar';
 
 	/**
-	 * Change one block of a note as it renders: no way to RSVP, and a modal's trigger that only opens the modal.
+	 * Change one block of a note as it renders: nothing to act with, and a modal's trigger that only opens the modal.
 	 *
 	 * A note says a date is due, and its modal can give the details, but
 	 * the date isn't one to respond to yet. A trigger's link stays as an
@@ -68,10 +81,10 @@ final class Note {
 	 * @param string               $block_content Rendered block HTML.
 	 * @param array<string, mixed> $parsed_block  Parsed block.
 	 *
-	 * @return string Nothing for an RSVP block, a trigger without link destinations, or else the HTML unchanged.
+	 * @return string Nothing for an action block, a trigger without link destinations, or else the HTML unchanged.
 	 */
 	public static function block( string $block_content, array $parsed_block ): string {
-		if ( in_array( $parsed_block['blockName'] ?? '', self::RSVP_BLOCKS, true ) ) {
+		if ( in_array( $parsed_block['blockName'] ?? '', self::ACTION_BLOCKS, true ) ) {
 			return '';
 		}
 

@@ -312,7 +312,7 @@ final class Calendar_Entries {
 	}
 
 	/**
-	 * Change the blocks of an entry that is a note: no way to RSVP, and a trigger that only opens its modal.
+	 * Change the blocks of an entry that is a note: nothing to act with, and a trigger that only opens its modal.
 	 *
 	 * Hooked to render_block only while an entry renders, and it reads the
 	 * entry that renders now. So it reaches a block that a synced pattern
