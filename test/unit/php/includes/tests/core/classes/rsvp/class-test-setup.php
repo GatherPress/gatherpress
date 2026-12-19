@@ -21,6 +21,7 @@ use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Token;
+use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -93,21 +94,25 @@ class Test_Setup extends Base {
 		Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
 
 		$expected_hooks = array(
-			Cleanup::class    => array(
+			Cleanup::class      => array(
 				'gatherpress_rsvp_cleanup',
 				array( Cleanup::get_instance(), 'rsvp_cleanup' ),
 			),
-			Flag_Setup::class => array(
+			Flag_Setup::class   => array(
 				'deleted_comment',
 				array( Flag_Setup::get_instance(), 'delete_flags' ),
 			),
-			Form::class       => array(
+			Form::class         => array(
 				'init',
 				array( Form::get_instance(), 'initialize_rsvp_form_handling' ),
 			),
-			Query::class      => array(
+			Query::class        => array(
 				'pre_get_comments',
 				array( Query::get_instance(), 'exclude_rsvp_from_comment_query' ),
+			),
+			Waiting_List::class => array(
+				'wp_after_insert_post',
+				array( Waiting_List::get_instance(), 'process' ),
 			),
 		);
 
@@ -173,12 +178,6 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'action',
-				'name'     => 'wp_after_insert_post',
-				'priority' => 10,
-				'callback' => array( $instance, 'maybe_process_waiting_list' ),
-			),
-			array(
-				'type'     => 'action',
 				'name'     => 'transition_comment_status',
 				'priority' => 10,
 				'callback' => array( $instance, 'enforce_capacity_on_approval' ),
@@ -235,7 +234,6 @@ class Test_Setup extends Base {
 
 		$this->assert_hooks( $hooks, $instance );
 	}
-
 
 	/**
 	 * Coverage for register_taxonomy method.
@@ -350,28 +348,6 @@ class Test_Setup extends Base {
 		$result = $instance->remove_rsvp_notification_emails( $emails, (string) $regular_comment_id );
 		$this->assertSame( $emails, $result );
 	}
-
-	/**
-	 * Coverage for maybe_process_waiting_list method.
-	 *
-	 * @covers ::maybe_process_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_maybe_process_waiting_list(): void {
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		$instance = Setup::get_instance();
-		$instance->maybe_process_waiting_list( $post_id );
-
-		// This method should run without errors for event posts.
-		$this->assertTrue( true );
-	}
-
 
 	/**
 	 * Coverage for get_user_identifier method.
@@ -919,23 +895,6 @@ class Test_Setup extends Base {
 
 		// Should return original count for non-event posts.
 		$this->assertSame( 5, $result );
-	}
-
-	/**
-	 * Coverage for maybe_process_waiting_list with non-event post.
-	 *
-	 * @covers ::maybe_process_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_maybe_process_waiting_list_non_event_post(): void {
-		$post_id = $this->factory->post->create();
-
-		$instance = Setup::get_instance();
-
-		// Should not process waiting list for non-event posts.
-		$instance->maybe_process_waiting_list( $post_id );
-		$this->assertTrue( true );
 	}
 
 	/**

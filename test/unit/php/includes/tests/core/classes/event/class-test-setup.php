@@ -205,12 +205,6 @@ class Test_Setup extends Base {
 				'callback' => array( $instance, 'set_datetimes' ),
 			),
 			array(
-				'type'     => 'action',
-				'name'     => 'save_post',
-				'priority' => 10,
-				'callback' => array( $instance, 'check_waiting_list' ),
-			),
-			array(
 				'type'     => 'filter',
 				'name'     => 'get_the_date',
 				'priority' => 10,
@@ -869,40 +863,6 @@ class Test_Setup extends Base {
 			get_post_meta( $post_id, 'gatherpress_timezone', true ),
 			'Failed to assert that timezone is expected value.'
 		);
-	}
-
-	/**
-	 * Coverage for check_waiting_list method.
-	 *
-	 * @covers ::check_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_check_waiting_list(): void {
-		$instance = Setup::get_instance();
-		$post_id  = $this->mock->post(
-			array( 'post_type' => Event::POST_TYPE )
-		)->get()->ID;
-
-		// Method should execute without error.
-		$instance->check_waiting_list( $post_id );
-		$this->assertTrue( true, 'check_waiting_list executed without error.' );
-	}
-
-	/**
-	 * Coverage for check_waiting_list method with non-rsvp post type.
-	 *
-	 * @covers ::check_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_check_waiting_list_skips_non_rsvp_post_type(): void {
-		$instance = Setup::get_instance();
-		$post_id  = $this->mock->post()->get()->ID;
-
-		// A plain post does not support gatherpress-rsvp so the method returns early.
-		$instance->check_waiting_list( $post_id );
-		$this->assertTrue( true, 'check_waiting_list returned early for non-rsvp post type without error.' );
 	}
 
 	/**
