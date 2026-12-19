@@ -150,7 +150,8 @@ class Test_Calendar_Entries extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::render_entry
-	 * @covers ::remove_links
+	 * @covers ::filter_note_block
+	 * @covers ::render_entry_template
 	 *
 	 * @return void
 	 */
@@ -219,78 +220,49 @@ class Test_Calendar_Entries extends Base {
 		$this->assertStringNotContainsString( 'In the modal', $past, 'A date past the horizon has no modal.' );
 		$this->assertStringNotContainsString( 'actions.openModal', $past, 'And nothing that opens one.' );
 		$this->assertStringNotContainsString( 'href=', $past );
-	}
 
-	/**
-	 * Modals come out of an entry template at any depth, and a modal manager stops being one.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::without_modals
-	 *
-	 * @return void
-	 */
-	public function test_without_modals(): void {
-		$blocks = parse_blocks(
-			'<!-- wp:group --><div class="wp-block-group">'
-			. '<!-- wp:gatherpress/modal-manager --><div class="wp-block-gatherpress-modal-manager">'
-			. '<!-- wp:post-title /-->'
-			. '<!-- wp:gatherpress/modal --><div class="wp-block-gatherpress-modal">'
-			. '<!-- wp:paragraph --><p>In the modal</p><!-- /wp:paragraph -->'
-			. '</div><!-- /wp:gatherpress/modal -->'
-			. '</div><!-- /wp:gatherpress/modal-manager -->'
-			. '</div><!-- /wp:group -->'
-		);
-		$result = Utility::invoke_hidden_method( Calendar_Entries::get_instance(), 'without_modals', array( $blocks ) );
-		$inner  = $result[0]['innerBlocks'][0];
-
-		$this->assertSame( 'core/group', $result[0]['blockName'] );
-		$this->assertSame( 'core/null', $inner['blockName'], 'The modal manager is a plain wrapper.' );
-		$this->assertSame( 'core/post-title', $inner['innerBlocks'][0]['blockName'] );
-		$this->assertSame( 'core/null', $inner['innerBlocks'][1]['blockName'] );
-		$this->assertSame( array(), $inner['innerBlocks'][1]['innerBlocks'], 'The modal is empty.' );
-		$this->assertSame( array(), $inner['innerBlocks'][1]['innerContent'] );
-		$this->assertCount( 2, $inner['innerBlocks'], 'The blocks still line up with their parent.' );
-
-		$plain = array( array( 'blockName' => 'core/paragraph' ) );
-
-		$this->assertSame(
+		// A synced pattern brings its modal in only as it renders.
+		$pattern_id = $this->factory()->post->create(
 			array(
-				array(
-					'blockName'   => 'core/paragraph',
-					'innerBlocks' => array(),
-				),
-			),
-			Utility::invoke_hidden_method( Calendar_Entries::get_instance(), 'without_modals', array( $plain ) ),
-			'A block without inner blocks gets none.'
-		);
-	}
-
-	/**
-	 * A link loses its destination, and content without links is unchanged.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::remove_links
-	 *
-	 * @return void
-	 */
-	public function test_remove_links(): void {
-		$instance = Calendar_Entries::get_instance();
-		$remove   = static fn( string $content ): string => Utility::invoke_hidden_method(
-			$instance,
-			'remove_links',
-			array( $content )
-		);
-
-		$this->assertSame(
-			'<p><a class="one"  >One</a> and <a  >two</a></p>',
-			$remove(
-				'<p><a class="one" href="/one/" target="_blank">One</a> and <a rel="nofollow" href="/two/">two</a></p>'
+				'post_type'    => 'wp_block',
+				'post_status'  => 'publish',
+				'post_content' => $modal,
 			)
 		);
-		$this->assertSame( '<p>No links</p>', $remove( '<p>No links</p>' ) );
-		$this->assertSame( '', $remove( '' ) );
+		$pattern    = sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id );
+		$within     = $this->render_entries( $pattern, $entry( $date( '-2 months' ) ) );
+		$past       = $this->render_entries( $pattern, $entry( $date( '+2 months' ) ) );
+
+		$this->assertStringContainsString( 'In the modal', $within );
+		$this->assertStringContainsString( 'Repeating Calendar Event', $past );
+		$this->assertStringNotContainsString( 'In the modal', $past, 'A modal from a synced pattern goes too.' );
+		$this->assertStringNotContainsString( 'actions.openModal', $past );
+		$this->assertFalse( Utility::get_hidden_property( Calendar_Entries::get_instance(), 'current_is_note' ) );
+		$this->assertFalse(
+			has_filter( 'render_block', array( Calendar_Entries::get_instance(), 'filter_note_block' ) )
+		);
+	}
+
+	/**
+	 * Only an entry that is a note has its blocks changed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_note_block
+	 *
+	 * @return void
+	 */
+	public function test_filter_note_block(): void {
+		$instance = Calendar_Entries::get_instance();
+		$modal    = array( 'blockName' => 'gatherpress/modal' );
+
+		$this->assertSame( '<div>Modal</div>', $instance->filter_note_block( '<div>Modal</div>', $modal ) );
+
+		Utility::set_and_get_hidden_property( $instance, 'current_is_note', true );
+
+		$this->assertSame( '', $instance->filter_note_block( '<div>Modal</div>', $modal ) );
+
+		Utility::set_and_get_hidden_property( $instance, 'current_is_note', false );
 	}
 
 	/**

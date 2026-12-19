@@ -11,13 +11,13 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Calendar\Note;
 use GatherPress\Core\Blocks\Calendar\Style_Processor;
 use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
-use WP_HTML_Tag_Processor;
 use WP_Post;
 
 /**
@@ -92,6 +92,14 @@ final class Calendar_Entries {
 	 * @var int
 	 */
 	private int $modal_depth = 0;
+
+	/**
+	 * Whether the entry that renders now is a note: a repeating event's date past the date index's horizon.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	private bool $current_is_note = false;
 
 	/**
 	 * Number of entry templates that render now, more than 1 for a calendar inside an entry.
@@ -288,7 +296,7 @@ final class Calendar_Entries {
 		// A repeating event's date past the date index's horizon is a note that it is due, not a way in to it.
 		if ( Projection::is_projected( $post_id, $span_data['occurrence'] ?? null ) ) {
 			$extra_classes[] = 'gatherpress--is-projected';
-			$inner_content   = $this->remove_links( $inner_content );
+			$inner_content   = Note::without_links( $inner_content );
 		}
 
 		$classnames = trim( $entry_styles['classnames'] . ' ' . implode( ' ', $extra_classes ) );
@@ -304,68 +312,22 @@ final class Calendar_Entries {
 	}
 
 	/**
-	 * Take the modals out of an entry template, leaving what was around them.
+	 * Leave the modal, and what opens it, out of an entry that is a note.
 	 *
-	 * A modal becomes an empty block, so its parent's content still lines
-	 * up. A modal manager becomes a plain wrapper of its other blocks, so
-	 * nothing wires its trigger to a modal that isn't there.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<int, array<string, mixed>> $blocks Parsed blocks.
-	 *
-	 * @return array<int, array<string, mixed>> The blocks, without modals.
-	 */
-	private function without_modals( array $blocks ): array {
-		foreach ( $blocks as $index => $block ) {
-			$name = $block['blockName'] ?? '';
-
-			if ( Modal::BLOCK_NAME === $name ) {
-				$blocks[ $index ] = array(
-					'blockName'    => 'core/null',
-					'attrs'        => array(),
-					'innerBlocks'  => array(),
-					'innerHTML'    => '',
-					'innerContent' => array(),
-				);
-
-				continue;
-			}
-
-			if ( Modal_Manager::BLOCK_NAME === $name ) {
-				$block['blockName'] = 'core/null';
-			}
-
-			$inner                = is_array( $block['innerBlocks'] ?? null ) ? $block['innerBlocks'] : array();
-			$block['innerBlocks'] = $this->without_modals( $inner );
-			$blocks[ $index ]     = $block;
-		}
-
-		return $blocks;
-	}
-
-	/**
-	 * Take the destination off every link in an entry's content.
-	 *
-	 * A link without `href` is a placeholder: it keeps its text and its
-	 * styles, and can't be followed or focused.
+	 * Hooked to render_block only while an entry renders, and it reads the
+	 * entry that renders now. So it reaches a modal that a synced pattern
+	 * brings in, and leaves the entries of a calendar inside this entry to
+	 * decide for themselves.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $content The entry's rendered content.
+	 * @param string               $block_content Rendered block HTML.
+	 * @param array<string, mixed> $parsed_block  Parsed block.
 	 *
-	 * @return string The content, with no link to follow.
+	 * @return string The block HTML, as `Note::without_modal()` gives it for a note, or else unchanged.
 	 */
-	private function remove_links( string $content ): string {
-		$tags = new WP_HTML_Tag_Processor( $content );
-
-		while ( $tags->next_tag( array( 'tag_name' => 'a' ) ) ) {
-			$tags->remove_attribute( 'href' );
-			$tags->remove_attribute( 'target' );
-			$tags->remove_attribute( 'rel' );
-		}
-
-		return $tags->get_updated_html();
+	public function filter_note_block( string $block_content, array $parsed_block ): string {
+		return $this->current_is_note ? Note::without_modal( $block_content, $parsed_block ) : $block_content;
 	}
 
 	/**
@@ -404,10 +366,6 @@ final class Calendar_Entries {
 		$inner_blocks = is_array( $block->parsed_block['innerBlocks'] ?? null )
 			? $block->parsed_block['innerBlocks']
 			: array();
-
-		// A repeating event's date past the date index's horizon is a note, so it opens no modal.
-		$is_note      = Projection::is_projected( $post->ID, $occurrence );
-		$inner_blocks = $is_note ? $this->without_modals( $inner_blocks ) : $inner_blocks;
 
 		// Finally: an entry rendered inside another entry of the same event, or one that throws,
 		// puts back the date and post that were there before.
@@ -663,12 +621,14 @@ final class Calendar_Entries {
 		$previous_span_data        = $this->current_span_data;
 		$previous_shows_post_title = $this->current_shows_post_title;
 		$previous_modal_depth      = $this->modal_depth;
+		$previous_is_note          = $this->current_is_note;
 
 		$this->current_post_id          = $post_id;
 		$this->current_post_type        = $post_type;
 		$this->current_span_data        = $span_data;
 		$this->current_shows_post_title = $this->template_shows_post_title( $inner_blocks );
 		$this->modal_depth              = 0;
+		$this->current_is_note          = Projection::is_projected( $post_id, $span_data['occurrence'] ?? null );
 
 		if ( 0 === $this->render_depth ) {
 			$this->add_entry_filters();
@@ -711,6 +671,7 @@ final class Calendar_Entries {
 			$this->current_span_data        = $previous_span_data;
 			$this->current_shows_post_title = $previous_shows_post_title;
 			$this->modal_depth              = $previous_modal_depth;
+			$this->current_is_note          = $previous_is_note;
 		}
 	}
 
@@ -736,6 +697,7 @@ final class Calendar_Entries {
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10, 2 );
 		add_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
+		add_filter( 'render_block', array( $this, 'filter_note_block' ), 10, 2 );
 	}
 
 	/**
@@ -746,6 +708,7 @@ final class Calendar_Entries {
 	 * @return void
 	 */
 	private function remove_entry_filters(): void {
+		remove_filter( 'render_block', array( $this, 'filter_note_block' ), 10 );
 		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ), 10 );
