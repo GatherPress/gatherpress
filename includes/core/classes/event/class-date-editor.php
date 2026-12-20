@@ -83,6 +83,14 @@ final class Date_Editor {
 	const THUMBNAIL_KEY = '_thumbnail_id';
 
 	/**
+	 * Featured image ID a date stores to show no image, where an empty one follows the event's.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const NO_THUMBNAIL = -1;
+
+	/**
 	 * How many dates the event editor's date search offers at once.
 	 *
 	 * @since TBD
@@ -143,7 +151,7 @@ final class Date_Editor {
 		add_filter( 'post_type_link', array( $this, 'date_link' ), 10, 2 );
 		add_action( 'pre_get_posts', array( $this, 'keep_series_saved' ) );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
-		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ) );
+		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ), 10, 2 );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_term_changes' ) );
 		add_action( 'init', array( $this, 'register_meta' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'hide_add_new' ) );
@@ -621,7 +629,9 @@ final class Date_Editor {
 			}
 		}
 
-		if ( isset( $data['featured_media'] ) && ! $data['featured_media'] ) {
+		if ( self::NO_THUMBNAIL === ( $data['featured_media'] ?? null ) ) {
+			$data['featured_media'] = 0;
+		} elseif ( isset( $data['featured_media'] ) && ! $data['featured_media'] ) {
 			$data['featured_media'] = (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true );
 		}
 
@@ -757,17 +767,26 @@ final class Date_Editor {
 	 *
 	 * Hooked to `rest_after_insert_gatherpress_date`, after the REST API sets
 	 * the image the editor sent, which is the event's when the organizer left it.
+	 * A removed image is stored as `NO_THUMBNAIL`, since an empty one would show
+	 * the event's again.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The override.
+	 * @param WP_Post         $post    The override.
+	 * @param WP_REST_Request $request The request.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return void
 	 */
-	public function keep_thumbnail_change( WP_Post $post ): void {
-		$own = (int) get_post_meta( $post->ID, self::THUMBNAIL_KEY, true );
+	public function keep_thumbnail_change( WP_Post $post, WP_REST_Request $request ): void {
+		$own    = (int) get_post_meta( $post->ID, self::THUMBNAIL_KEY, true );
+		$series = (int) get_post_meta( $post->post_parent, self::THUMBNAIL_KEY, true );
 
-		if ( $own && (int) get_post_meta( $post->post_parent, self::THUMBNAIL_KEY, true ) === $own ) {
+		// The editor sends the image only when the organizer changes it, and 0 when they remove it.
+		if ( $series && isset( $request['featured_media'] ) && ! (int) $request['featured_media'] ) {
+			update_post_meta( $post->ID, self::THUMBNAIL_KEY, self::NO_THUMBNAIL );
+		} elseif ( $own && $series === $own ) {
 			delete_post_meta( $post->ID, self::THUMBNAIL_KEY );
 		}
 	}
