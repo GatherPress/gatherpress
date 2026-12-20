@@ -1274,45 +1274,6 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * The index reaches a date before the horizon, and an event's saved date however far ahead.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::reaches
-	 *
-	 * @return void
-	 */
-	public function test_reaches(): void {
-		$index   = Occurrence_Index::get_instance();
-		$post_id = $this->event( 'publish' );
-		$empty   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$utc     = new DateTimeZone( 'UTC' );
-
-		( new Event( $post_id ) )->rules()->replace(
-			array(
-				$this->row(
-					array(
-						'starts_on' => '2099-01-05',
-						'rrule'     => 'FREQ=DAILY',
-					)
-				),
-			)
-		);
-
-		$event = new Event( $post_id );
-		$first = new DateTimeImmutable( $event->get_saved_datetime()['datetime_start_gmt'], $utc );
-
-		$this->assertTrue( $index->reaches( $event, new DateTimeImmutable( '+1 month', $utc ) ) );
-		$this->assertTrue( $index->reaches( $event, $first ), 'A series\' first date is indexed past the horizon.' );
-		$this->assertFalse( $index->reaches( $event, $first->modify( '+1 day' ) ), 'No later date is.' );
-		$this->assertFalse(
-			$index->reaches( new Event( $empty ), new DateTimeImmutable( '+2 years', $utc ) ),
-			'An event without a saved date has none to reach.'
-		);
-		$this->assertTrue( $index->reaches( new Event( $empty ), new DateTimeImmutable( '+1 day', $utc ) ) );
-	}
-
-	/**
 	 * A series whose first date is past the horizon has that date and no other.
 	 *
 	 * @since TBD

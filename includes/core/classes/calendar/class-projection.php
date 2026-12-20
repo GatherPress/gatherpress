@@ -341,7 +341,7 @@ final class Projection {
 	 * @param int   $post_id    The event post ID.
 	 * @param mixed $occurrence One date of the event, as the date index gives it.
 	 *
-	 * @return bool True if the event repeats and the index doesn't reach the date.
+	 * @return bool True if the event repeats and the index doesn't hold the date.
 	 */
 	public static function is_projected( int $post_id, mixed $occurrence ): bool {
 		$start = is_array( $occurrence ) ? ( $occurrence['datetime_start_gmt'] ?? '' ) : '';
@@ -353,6 +353,6 @@ final class Projection {
 		$event = new Event( $post_id );
 		$start = new DateTimeImmutable( $start, new DateTimeZone( 'UTC' ) );
 
-		return ! Occurrence_Index::get_instance()->reaches( $event, $start ) && array() !== $event->rules()->all();
+		return ! $event->occurrences()->is_indexed( $start ) && array() !== $event->rules()->all();
 	}
 }

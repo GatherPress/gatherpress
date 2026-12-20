@@ -15,7 +15,6 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -1212,6 +1211,6 @@ final class Rsvp {
 		$occurrence = $this->occurrence();
 		$event      = new Event( $this->post->ID ?? 0 );
 
-		return null !== $occurrence && ! Occurrence_Index::get_instance()->reaches( $event, $occurrence->start );
+		return null !== $occurrence && ! $event->occurrences()->is_indexed( $occurrence->start );
 	}
 }
