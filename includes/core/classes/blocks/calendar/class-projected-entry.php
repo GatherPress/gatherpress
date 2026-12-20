@@ -84,7 +84,7 @@ final class Projected_Entry {
 	 * @return string Nothing for an action block, a trigger without link destinations, or else the HTML unchanged.
 	 */
 	public static function block( string $block_content, array $parsed_block ): string {
-		if ( in_array( $parsed_block['blockName'] ?? '', self::ACTION_BLOCKS, true ) ) {
+		if ( in_array( $parsed_block['blockName'] ?? '', self::action_blocks(), true ) ) {
 			return '';
 		}
 
@@ -99,6 +99,35 @@ final class Projected_Entry {
 		}
 
 		return $tags->get_updated_html();
+	}
+
+	/**
+	 * The blocks left out of a projected entry.
+	 *
+	 * @since TBD
+	 *
+	 * @return string[] Block names.
+	 */
+	public static function action_blocks(): array {
+		/**
+		 * Filters the blocks a calendar leaves out of a repeating event's date past the date index's horizon.
+		 *
+		 * Such a date has no occurrence yet, so a calendar shows its details
+		 * without anything to act on it with. Add a block of your own that
+		 * responds to an event's date, saves it or joins it, so it doesn't
+		 * show for a date it can't work for. Remove one to show it again.
+		 * The default list is the RSVP blocks, Add to Calendar, and the Online
+		 * Event blocks.
+		 *
+		 * @since TBD
+		 *
+		 * @param string[] $blocks Block names, such as `gatherpress/rsvp`.
+		 *
+		 * @return string[] Block names.
+		 */
+		$blocks = (array) apply_filters( 'gatherpress_calendar_projection_action_blocks', self::ACTION_BLOCKS );
+
+		return array_values( array_filter( $blocks, 'is_string' ) );
 	}
 
 	/**

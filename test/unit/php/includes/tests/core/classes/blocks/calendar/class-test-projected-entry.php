@@ -59,6 +59,51 @@ class Test_Projected_Entry extends Base {
 	}
 
 	/**
+	 * A companion plugin adds its own block to those a projected entry leaves out, or takes one away.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::action_blocks
+	 * @covers ::block
+	 *
+	 * @return void
+	 */
+	public function test_action_blocks(): void {
+		$this->assertSame( Projected_Entry::ACTION_BLOCKS, Projected_Entry::action_blocks() );
+
+		$add = static fn( array $blocks ): array => array_merge(
+			array_diff( $blocks, array( 'gatherpress/add-to-calendar' ) ),
+			array( 'my-plugin/tickets', 5 )
+		);
+
+		add_filter( 'gatherpress_calendar_projection_action_blocks', $add );
+
+		$blocks = Projected_Entry::action_blocks();
+
+		$this->assertContains( 'my-plugin/tickets', $blocks );
+		$this->assertNotContains( 'gatherpress/add-to-calendar', $blocks );
+		$this->assertNotContains( 5, $blocks, 'Only names are kept.' );
+		$this->assertSame( array_values( $blocks ), $blocks );
+		$this->assertSame(
+			'',
+			Projected_Entry::block( '<div>Buy</div>', array( 'blockName' => 'my-plugin/tickets' ) )
+		);
+		$this->assertSame(
+			'<div>Save</div>',
+			Projected_Entry::block( '<div>Save</div>', array( 'blockName' => 'gatherpress/add-to-calendar' ) )
+		);
+
+		remove_filter( 'gatherpress_calendar_projection_action_blocks', $add );
+		add_filter( 'gatherpress_calendar_projection_action_blocks', '__return_empty_array' );
+
+		$this->assertSame( array(), Projected_Entry::action_blocks(), 'An empty list leaves every block in.' );
+		$this->assertSame(
+			'<div>RSVP</div>',
+			Projected_Entry::block( '<div>RSVP</div>', array( 'blockName' => 'gatherpress/rsvp' ) )
+		);
+	}
+
+	/**
 	 * Links to the event go, text and all else staying, except those that open a modal or belong to a calendar inside.
 	 *
 	 * @since TBD
