@@ -11,6 +11,8 @@ namespace GatherPress\Core\Blocks\Calendar;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Modal_Manager;
+use GatherPress\Core\Blocks\Rsvp;
 use GatherPress\Core\Utility;
 use WP_HTML_Tag_Processor;
 
@@ -182,9 +184,14 @@ final class Projected_Entry {
 	 */
 	private static function leads_to_event( WP_HTML_Tag_Processor $tags ): bool {
 		$href = $tags->get_attribute( 'href' );
+		$args = array( Modal_Manager::OPEN_QUERY_ARG, Rsvp::ERROR_QUERY_ARG );
 
+		// The modal manager's links are this page's address, with or without the modal to open, and a fragment.
 		return null === $tags->get_attribute( 'data-wp-on--click' )
-			&& ! ( is_string( $href ) && strtok( $href, '?#' ) === strtok( Utility::get_current_url(), '?#' ) );
+			&& ! (
+				is_string( $href )
+				&& remove_query_arg( $args, (string) strtok( $href, '#' ) ) === Utility::get_current_url( $args )
+			);
 	}
 
 	/**

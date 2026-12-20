@@ -271,7 +271,21 @@ class Test_Projection extends Base {
 
 		$at = $range( $this->month( 0 ) );
 
-		$this->assertSame( $day( $horizon->modify( '-7 days' ) ), $day( $at[0] ), 'From a week before the horizon.' );
+		$overlap = $horizon->modify( sprintf( '-%d days', Projection::OVERLAP_DAYS ) );
+		$opens   = ( new DateTimeImmutable( $this->month( 0 )->start_date, new DateTimeZone( 'UTC' ) ) )
+			->modify( '-14 hours' );
+
+		// Whichever is later, on any day of the month this runs.
+		$this->assertSame(
+			$day( max( $overlap, $opens ) ),
+			$day( $at[0] ),
+			'From a while before the horizon, or the calendar\'s first day.'
+		);
+		$this->assertSame(
+			$day( $overlap ),
+			$day( $range( $this->month( -1 ) )[0] ?? $overlap ),
+			'A calendar of the month before starts where the overlap does, if it reaches the horizon.'
+		);
 
 		$far   = $this->month( 3 );
 		$past  = $range( $far );

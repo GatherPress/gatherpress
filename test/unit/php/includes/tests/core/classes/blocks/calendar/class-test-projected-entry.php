@@ -21,6 +21,52 @@ use WP_Block_Type_Registry;
 class Test_Projected_Entry extends Base {
 
 	/**
+	 * The request URI before a test set its own.
+	 *
+	 * @since TBD
+	 *
+	 * @var string|null|false
+	 */
+	private $request_uri = false;
+
+	/**
+	 * Give the request an address, and remember the one it had.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $uri The path and query.
+	 *
+	 * @return void
+	 */
+	private function set_request_uri( string $uri ): void {
+		if ( false === $this->request_uri ) {
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Kept as it is, to put back.
+			$this->request_uri = $_SERVER['REQUEST_URI'] ?? null;
+		}
+
+		$_SERVER['REQUEST_URI'] = $uri;
+	}
+
+	/**
+	 * Put back the request URI a test changed, whether or not it passed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		if ( is_string( $this->request_uri ) ) {
+			$_SERVER['REQUEST_URI'] = $this->request_uri;
+		} elseif ( null === $this->request_uri ) {
+			unset( $_SERVER['REQUEST_URI'] );
+		}
+
+		$this->request_uri = false;
+
+		parent::tear_down();
+	}
+
+	/**
 	 * A block to act with goes, a block that opens a modal loses the event's link, and other blocks stay.
 	 *
 	 * @since TBD
@@ -139,17 +185,31 @@ class Test_Projected_Entry extends Base {
 			'A link that opens a modal stays.'
 		);
 
-		$_SERVER['REQUEST_URI'] = '/calendar/?query-0-page=14';
+		$this->set_request_uri( '/calendar/?query-0-page=14' );
 
-		$open = '<a href="' . home_url( '/calendar/?gatherpress_modal=6-1#modal' ) . '">Open</a>';
+		$link  = static fn( string $path, string $text ): string => sprintf(
+			'<a href="%s">%s</a>',
+			esc_url( home_url( $path ) ),
+			$text
+		);
+		$open  = $link( '/calendar/?query-0-page=14&gatherpress_modal=6-1#modal', 'Open' );
+		$close = $link( '/calendar/?query-0-page=14#modal', 'Close' );
 
 		$this->assertSame(
-			$open . 'Event',
-			Projected_Entry::without_links( $open . '<a href="' . home_url( '/event/weekly/' ) . '">Event</a>' ),
-			'A link that stays on this page, as the modal manager\'s do, leads to no event.'
+			$open . $close . 'Event',
+			Projected_Entry::without_links( $open . $close . $link( '/event/weekly/', 'Event' ) ),
+			'The modal manager\'s own links, which open and close a modal on this page, stay.'
+		);
+		$this->assertSame(
+			'Other page of this calendar',
+			Projected_Entry::without_links( $link( '/calendar/?query-0-page=15', 'Other page of this calendar' ) ),
+			'A link with another query isn\'t one of them.'
 		);
 
-		unset( $_SERVER['REQUEST_URI'] );
+		// With plain permalinks every address has the same path, and only the query tells them apart.
+		$this->set_request_uri( '/?page_id=7' );
+
+		$this->assertSame( 'Event', Projected_Entry::without_links( $link( '/?gatherpress_event=weekly', 'Event' ) ) );
 
 		$calendar = '<div class="wp-block-gatherpress-calendar"><div><span><a href="/in/">In</a></span></div>'
 			. '<div><a href="/in-too/">In too</a></div></div>';

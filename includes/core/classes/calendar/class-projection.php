@@ -50,12 +50,13 @@ final class Projection {
 	 *
 	 * The index reaches the horizon as it stood at the last daily run, so
 	 * the newest dates before the horizon may not be in it yet. Dates worked
-	 * out from here on fill that gap, and any the index has are left out.
+	 * out from here on fill that gap, and any the index has are left out. A
+	 * month covers a site whose scheduled runs have been missed for weeks.
 	 *
 	 * @since TBD
 	 * @var int
 	 */
-	const OVERLAP_DAYS = 7;
+	const OVERLAP_DAYS = 31;
 
 	/**
 	 * How many repeating events are read at a time.
@@ -250,7 +251,10 @@ final class Projection {
 
 			$batch  = wp_parse_id_list( ( new WP_Query( $query_args ) )->posts );
 			$series = array_merge( $series, $batch );
-			$more   = self::BATCH === count( $batch );
+
+			// A query for IDs reads no meta, and each event's rules are meta: one read for the batch.
+			update_postmeta_cache( $batch );
+			$more = self::BATCH === count( $batch );
 		} while ( $more );
 
 		return $series;
