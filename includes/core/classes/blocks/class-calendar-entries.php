@@ -643,7 +643,7 @@ final class Calendar_Entries {
 			 *
 			 * The calendar has added its filters for this event. Callbacks can
 			 * add their own filters, or remove one of the calendar's, for example:
-			 * remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ), 10 );
+			 * remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ) );
 			 * The calendar removes its own filters after the entry renders. For a
 			 * calendar inside an entry template, that is after the outer entry. The
 			 * action fires once for each entry, so a multi-day event fires it once
@@ -708,14 +708,14 @@ final class Calendar_Entries {
 	 * @return void
 	 */
 	private function remove_entry_filters(): void {
-		remove_filter( 'render_block', array( $this, 'filter_projected_block' ), 10 );
-		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ), 10 );
-		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10 );
-		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ), 10 );
-		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ), 10 );
+		remove_filter( 'render_block', array( $this, 'filter_projected_block' ) );
+		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
+		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ) );
+		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
+		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ) );
 		remove_filter( 'render_block', array( $this, 'track_modal_depth_post' ), PHP_INT_MAX );
-		remove_filter( 'pre_render_block', array( $this, 'track_modal_depth_pre' ), 10 );
-		remove_filter( 'the_title', array( $this, 'filter_empty_title' ), 10 );
+		remove_filter( 'pre_render_block', array( $this, 'track_modal_depth_pre' ) );
+		remove_filter( 'the_title', array( $this, 'filter_empty_title' ) );
 		remove_filter( 'render_block_context', array( $this, 'filter_entry_context' ), PHP_INT_MIN );
 	}
 

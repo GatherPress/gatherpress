@@ -872,7 +872,7 @@ class Test_Calendar_Entries extends Base {
 
 		add_action( 'gatherpress_calendar_entry_render', $callback, 10, 4 );
 		$this->render_entries( '<!-- wp:post-title /-->', array( array( 'id' => $post_id ) ) );
-		remove_action( 'gatherpress_calendar_entry_render', $callback, 10 );
+		remove_action( 'gatherpress_calendar_entry_render', $callback );
 
 		$this->assertSame( $post_id, $received[0] );
 		$this->assertSame( 'post', $received[1] );
