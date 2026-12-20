@@ -150,7 +150,7 @@ class Test_Calendar_Entries extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::render_entry
-	 * @covers ::filter_note_block
+	 * @covers ::filter_projected_block
 	 * @covers ::render_entry_template
 	 *
 	 * @return void
@@ -238,9 +238,9 @@ class Test_Calendar_Entries extends Base {
 		$this->assertStringContainsString( 'In the modal', $past );
 		$this->assertStringContainsString( 'tabindex="0"', $past, 'A trigger from a synced pattern is wired too.' );
 		$this->assertStringNotContainsString( $link, $past );
-		$this->assertFalse( Utility::get_hidden_property( Calendar_Entries::get_instance(), 'current_is_note' ) );
+		$this->assertFalse( Utility::get_hidden_property( Calendar_Entries::get_instance(), 'current_is_projected' ) );
 		$this->assertFalse(
-			has_filter( 'render_block', array( Calendar_Entries::get_instance(), 'filter_note_block' ) )
+			has_filter( 'render_block', array( Calendar_Entries::get_instance(), 'filter_projected_block' ) )
 		);
 	}
 
@@ -249,22 +249,22 @@ class Test_Calendar_Entries extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::filter_note_block
+	 * @covers ::filter_projected_block
 	 *
 	 * @return void
 	 */
-	public function test_filter_note_block(): void {
+	public function test_filter_projected_block(): void {
 		$instance = Calendar_Entries::get_instance();
 		$trigger  = array( 'attrs' => array( 'className' => 'gatherpress-modal--trigger-open' ) );
 		$html     = '<a href="/event/">Title</a>';
 
-		$this->assertSame( $html, $instance->filter_note_block( $html, $trigger ) );
+		$this->assertSame( $html, $instance->filter_projected_block( $html, $trigger ) );
 
-		Utility::set_and_get_hidden_property( $instance, 'current_is_note', true );
+		Utility::set_and_get_hidden_property( $instance, 'current_is_projected', true );
 
-		$this->assertSame( '<a >Title</a>', $instance->filter_note_block( $html, $trigger ) );
+		$this->assertSame( '<a >Title</a>', $instance->filter_projected_block( $html, $trigger ) );
 
-		Utility::set_and_get_hidden_property( $instance, 'current_is_note', false );
+		Utility::set_and_get_hidden_property( $instance, 'current_is_projected', false );
 	}
 
 	/**

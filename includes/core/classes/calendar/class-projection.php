@@ -31,7 +31,7 @@ use WP_Query;
  * each event's repeat rules instead, so the calendar can show that an event
  * is due there. Nothing is written: the index still ends at the horizon, and
  * the daily run moves it forward. A calendar shows a date past the horizon
- * as a note, without links.
+ * without links to the event.
  *
  * @since TBD
  */
@@ -270,7 +270,7 @@ final class Projection {
 		 * Dates up to the date index's horizon are stored. A calendar that
 		 * shows days past the horizon works the dates out from each event's
 		 * repeat rules when it is viewed, up to this far, and shows them as
-		 * notes without links. Raise it to let people look further ahead,
+		 * projected dates, without links. Raise it to let people look further ahead,
 		 * or lower it so a crawler following a calendar's next link stops
 		 * sooner. A limit shorter than the horizon has no effect.
 		 *
@@ -326,7 +326,7 @@ final class Projection {
 	}
 
 	/**
-	 * Whether a date was worked out from repeat rules, so a calendar shows it as a note without links.
+	 * Whether a date was worked out from repeat rules, so a calendar shows it without links to the event.
 	 *
 	 * An event that doesn't repeat is stored whole, however far ahead it is,
 	 * so its date is never one of these.

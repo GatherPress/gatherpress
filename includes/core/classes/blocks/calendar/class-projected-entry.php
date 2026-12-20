@@ -1,6 +1,6 @@
 <?php
 /**
- * Turns a calendar entry's content into a note: no link to the event, and nothing to act on it with.
+ * Shows a calendar entry for a projected date: its details, with no link to the event and nothing to act on.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -15,15 +15,15 @@ use GatherPress\Core\Utility;
 use WP_HTML_Tag_Processor;
 
 /**
- * Class Note.
+ * Class Projected_Entry.
  *
  * A repeating event's date past the date index's horizon shows on a calendar
- * as a note that it is due, not as a way in to it. `Calendar_Entries`
+ * to say it is due, not as a way in to it. `Calendar_Entries`
  * decides which entries those are, and this class changes their content.
  *
  * @since TBD
  */
-final class Note {
+final class Projected_Entry {
 
 	/**
 	 * The class of a block that opens its modal manager's modal.
@@ -37,7 +37,7 @@ final class Note {
 	/**
 	 * The blocks a viewer acts on a date with, or that show what others did: responding, saving it, joining it.
 	 *
-	 * A note's date has no occurrence yet, so there is nothing to act on.
+	 * A projected date has no occurrence yet, so there is nothing to act on.
 	 * The blocks that only describe the event, such as its date and venue,
 	 * aren't listed.
 	 *
@@ -68,9 +68,9 @@ final class Note {
 	const CALENDAR_CLASS = 'wp-block-gatherpress-calendar';
 
 	/**
-	 * Change one block of a note as it renders: nothing to act with, and a modal's trigger that only opens the modal.
+	 * Change one block of a projected entry as it renders: nothing to act with, and a trigger that only opens a modal.
 	 *
-	 * A note says a date is due, and its modal can give the details, but
+	 * A projected entry says a date is due, and its modal can give the details, but
 	 * the date isn't one to respond to yet. A trigger's link stays as an
 	 * element without `href`: the modal manager wires its trigger after
 	 * this, and gives such a link the keyboard focus and the address that
@@ -149,7 +149,7 @@ final class Note {
 	 *
 	 * @param WP_HTML_Tag_Processor $tags Processor positioned on the link.
 	 *
-	 * @return bool True for a link a note leaves out.
+	 * @return bool True for a link a projected entry leaves out.
 	 */
 	private static function leads_to_event( WP_HTML_Tag_Processor $tags ): bool {
 		$href = $tags->get_attribute( 'href' );

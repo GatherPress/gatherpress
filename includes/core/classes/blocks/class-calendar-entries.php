@@ -11,7 +11,7 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use GatherPress\Core\Blocks\Calendar\Note;
+use GatherPress\Core\Blocks\Calendar\Projected_Entry;
 use GatherPress\Core\Blocks\Calendar\Style_Processor;
 use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Time_Grid;
@@ -94,12 +94,12 @@ final class Calendar_Entries {
 	private int $modal_depth = 0;
 
 	/**
-	 * Whether the entry that renders now is a note: a repeating event's date past the date index's horizon.
+	 * Whether the entry that renders now is projected: a repeating event's date past the date index's horizon.
 	 *
 	 * @since TBD
 	 * @var bool
 	 */
-	private bool $current_is_note = false;
+	private bool $current_is_projected = false;
 
 	/**
 	 * Number of entry templates that render now, more than 1 for a calendar inside an entry.
@@ -293,10 +293,10 @@ final class Calendar_Entries {
 			$extra_classes[] = 'gatherpress--is-timed-event';
 		}
 
-		// A repeating event's date past the date index's horizon is a note that it is due, not a way in to it.
+		// A repeating event's date past the date index's horizon says it is due, and is not a way in to it.
 		if ( Projection::is_projected( $post_id, $span_data['occurrence'] ?? null ) ) {
 			$extra_classes[] = 'gatherpress--is-projected';
-			$inner_content   = Note::without_links( $inner_content );
+			$inner_content   = Projected_Entry::without_links( $inner_content );
 		}
 
 		$classnames = trim( $entry_styles['classnames'] . ' ' . implode( ' ', $extra_classes ) );
@@ -312,7 +312,7 @@ final class Calendar_Entries {
 	}
 
 	/**
-	 * Change the blocks of an entry that is a note: nothing to act with, and a trigger that only opens its modal.
+	 * Change the blocks of a projected entry: nothing to act with, and a trigger that only opens its modal.
 	 *
 	 * Hooked to render_block only while an entry renders, and it reads the
 	 * entry that renders now. So it reaches a block that a synced pattern
@@ -324,10 +324,10 @@ final class Calendar_Entries {
 	 * @param string               $block_content Rendered block HTML.
 	 * @param array<string, mixed> $parsed_block  Parsed block.
 	 *
-	 * @return string The block HTML, as `Note::block()` gives it for a note, or else unchanged.
+	 * @return string The block HTML, as `Projected_Entry::block()` gives it for a projected entry, or else unchanged.
 	 */
-	public function filter_note_block( string $block_content, array $parsed_block ): string {
-		return $this->current_is_note ? Note::block( $block_content, $parsed_block ) : $block_content;
+	public function filter_projected_block( string $block_content, array $parsed_block ): string {
+		return $this->current_is_projected ? Projected_Entry::block( $block_content, $parsed_block ) : $block_content;
 	}
 
 	/**
@@ -621,14 +621,14 @@ final class Calendar_Entries {
 		$previous_span_data        = $this->current_span_data;
 		$previous_shows_post_title = $this->current_shows_post_title;
 		$previous_modal_depth      = $this->modal_depth;
-		$previous_is_note          = $this->current_is_note;
+		$previous_is_projected     = $this->current_is_projected;
 
 		$this->current_post_id          = $post_id;
 		$this->current_post_type        = $post_type;
 		$this->current_span_data        = $span_data;
 		$this->current_shows_post_title = $this->template_shows_post_title( $inner_blocks );
 		$this->modal_depth              = 0;
-		$this->current_is_note          = Projection::is_projected( $post_id, $span_data['occurrence'] ?? null );
+		$this->current_is_projected     = Projection::is_projected( $post_id, $span_data['occurrence'] ?? null );
 
 		if ( 0 === $this->render_depth ) {
 			$this->add_entry_filters();
@@ -671,7 +671,7 @@ final class Calendar_Entries {
 			$this->current_span_data        = $previous_span_data;
 			$this->current_shows_post_title = $previous_shows_post_title;
 			$this->modal_depth              = $previous_modal_depth;
-			$this->current_is_note          = $previous_is_note;
+			$this->current_is_projected     = $previous_is_projected;
 		}
 	}
 
@@ -697,7 +697,7 @@ final class Calendar_Entries {
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10, 2 );
 		add_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
-		add_filter( 'render_block', array( $this, 'filter_note_block' ), 10, 2 );
+		add_filter( 'render_block', array( $this, 'filter_projected_block' ), 10, 2 );
 	}
 
 	/**
@@ -708,7 +708,7 @@ final class Calendar_Entries {
 	 * @return void
 	 */
 	private function remove_entry_filters(): void {
-		remove_filter( 'render_block', array( $this, 'filter_note_block' ), 10 );
+		remove_filter( 'render_block', array( $this, 'filter_projected_block' ), 10 );
 		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10 );
 		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ), 10 );
