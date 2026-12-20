@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
+use DateTimeInterface;
 use DateTimeZone;
 use GatherPress\Core\Traits\Singleton;
 use Throwable;
@@ -1169,6 +1170,28 @@ final class Occurrence_Index {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where is prepared above.
 		return false !== $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE ', self::table() ) . $where );
+	}
+
+	/**
+	 * Whether the index reaches a date of an event: it starts before the horizon, or it is the event's saved date.
+	 *
+	 * The saved date is a series' first occurrence, and an event that
+	 * doesn't repeat has no other, so it is indexed however far ahead it is.
+	 * A date the index doesn't reach has no occurrence yet: a calendar can
+	 * say it is due, and nothing can act on it.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeInterface $start When the date starts.
+	 *
+	 * @return bool True for a date the index holds, or will once the event is indexed.
+	 */
+	public function reaches( Event $event, DateTimeInterface $start ): bool {
+		$saved = $event->get_saved_datetime()['datetime_start_gmt'];
+
+		return $start < $this->horizon()
+			|| ( '' !== $saved && $this->utc( $saved )->getTimestamp() === $start->getTimestamp() );
 	}
 
 	/**

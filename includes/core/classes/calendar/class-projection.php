@@ -333,21 +333,26 @@ final class Projection {
 	 * Whether a date was worked out from repeat rules, so a calendar shows it without links to the event.
 	 *
 	 * An event that doesn't repeat is stored whole, however far ahead it is,
-	 * so its date is never one of these.
+	 * so its date is never one of these. Nor is a series' first date, which
+	 * the index holds even past the horizon.
 	 *
 	 * @since TBD
 	 *
 	 * @param int   $post_id    The event post ID.
 	 * @param mixed $occurrence One date of the event, as the date index gives it.
 	 *
-	 * @return bool True if the event repeats and the date starts at or after the horizon.
+	 * @return bool True if the event repeats and the index doesn't reach the date.
 	 */
 	public static function is_projected( int $post_id, mixed $occurrence ): bool {
 		$start = is_array( $occurrence ) ? ( $occurrence['datetime_start_gmt'] ?? '' ) : '';
 
-		return is_string( $start )
-			&& '' !== $start
-			&& $start >= Occurrence_Index::get_instance()->horizon()->format( Event::DATETIME_FORMAT )
-			&& array() !== ( new Event( $post_id ) )->rules()->all();
+		if ( ! is_string( $start ) || '' === $start ) {
+			return false;
+		}
+
+		$event = new Event( $post_id );
+		$start = new DateTimeImmutable( $start, new DateTimeZone( 'UTC' ) );
+
+		return ! Occurrence_Index::get_instance()->reaches( $event, $start ) && array() !== $event->rules()->all();
 	}
 }

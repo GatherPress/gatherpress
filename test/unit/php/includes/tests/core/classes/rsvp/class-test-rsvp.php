@@ -311,7 +311,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * A date of a repeating event past the date index's horizon takes no RSVPs until the horizon reaches it.
+	 * A date of a repeating event past the date index's horizon, other than its first, takes no RSVPs yet.
 	 *
 	 * @since TBD
 	 *
@@ -356,7 +356,17 @@ class Test_Rsvp extends Base {
 		);
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
 
-		$rsvp = new Rsvp( $post_id, '20990105T190000' );
+		$first = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $first, 'is_past_horizon' ),
+			'The first date of a series is in the index, however far ahead.'
+		);
+		$this->assertTrue( $first->is_enabled() );
+		$this->assertTrue( ( new Rsvp( $post_id ) )->is_enabled(), 'As it is on the event\'s own page.' );
+		$this->assertSame( 'attending', $first->save( $user_id, 'attending' )['status'] );
+
+		$rsvp = new Rsvp( $post_id, '20990112T190000' );
 
 		$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
 		$this->assertFalse( $rsvp->is_enabled(), 'The index holds no occurrence for the date yet.' );
@@ -372,7 +382,7 @@ class Test_Rsvp extends Base {
 
 		$this->extend_index_horizon();
 
-		$rsvp = new Rsvp( $post_id, '20990105T190000' );
+		$rsvp = new Rsvp( $post_id, '20990112T190000' );
 
 		$this->assertFalse( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
 		$this->assertTrue( $rsvp->is_enabled(), 'Once the horizon reaches the date, it takes RSVPs.' );

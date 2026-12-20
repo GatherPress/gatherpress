@@ -348,6 +348,30 @@ class Test_Projection extends Base {
 		$this->assertTrue( Projection::is_projected( $series, $date( '+1 month' ) ) );
 		$this->assertFalse( Projection::is_projected( $series, $date( '-1 month' ) ), 'A date the index holds.' );
 		$this->assertFalse( Projection::is_projected( $single, $date( '+1 month' ) ), 'An event with one date.' );
+		$far   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$start = $horizon->modify( '+2 months' )->setTime( 19, 0 );
+
+		( new Event( $far ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		$at = static fn( DateTimeImmutable $moment ): array => array(
+			'datetime_start_gmt' => $moment->format( Event::DATETIME_FORMAT ),
+		);
+
+		$this->assertFalse(
+			Projection::is_projected( $far, $at( $start ) ),
+			'The first date of a series is in the index, however far ahead.'
+		);
+		$this->assertTrue( Projection::is_projected( $far, $at( $start->modify( '+7 days' ) ) ), 'Its next isn\'t.' );
 		$this->assertFalse( Projection::is_projected( $series, null ), 'An entry without a date.' );
 		$this->assertFalse( Projection::is_projected( $series, array() ) );
 		$this->assertFalse( Projection::is_projected( $series, array( 'datetime_start_gmt' => '' ) ) );
