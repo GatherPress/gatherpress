@@ -310,6 +310,21 @@ final class Date_Overrides {
 	 * @return WP_Post|null The override, or null when the date has none.
 	 */
 	public function find( int $series_id, string $recurrence_id ): ?WP_Post {
+		$id = $this->overrides_of( $series_id )[ strtolower( $recurrence_id ) ] ?? 0;
+
+		return $id ? get_post( $id ) : null;
+	}
+
+	/**
+	 * A series' override IDs by slug, cached.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return array<string, int> Each override's post ID, by its slug.
+	 */
+	private function overrides_of( int $series_id ): array {
 		$lookup = wp_cache_get( $series_id, self::CACHE_GROUP );
 
 		// All of a series' overrides at once, since a list or calendar asks about many of its dates.
@@ -319,9 +334,7 @@ final class Date_Overrides {
 			wp_cache_set( $series_id, $lookup, self::CACHE_GROUP );
 		}
 
-		$id = $lookup[ strtolower( $recurrence_id ) ] ?? 0;
-
-		return $id ? get_post( $id ) : null;
+		return $lookup;
 	}
 
 	/**
@@ -348,6 +361,40 @@ final class Date_Overrides {
 		$override = null === $date ? null : $this->find( $post_id, $date['recurrence_id'] );
 
 		return $override ? Date_Editor::get_instance()->shown( $override ) : null;
+	}
+
+	/**
+	 * When the changes of the date a series is showing, or of an earlier one, were last modified, in GMT.
+	 *
+	 * For a calendar entry's sequence. A series' dates share one UID, so the
+	 * earlier dates count too: without them the sequence would drop as the
+	 * entry moves on from a changed date, and a client ignores an entry whose
+	 * sequence dropped. A draft counts, so that unpublishing a date's changes
+	 * raises the sequence too.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event post. One carrying a date, as a list row does, shows that date.
+	 *
+	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no date up to the shown one has changes.
+	 */
+	public function latest_change( WP_Post $post ): string {
+		$date = Current_Occurrence::from_post( $post ) ?? Current_Occurrence::get_instance()->get( $post->ID );
+
+		if ( null === $date ) {
+			return '';
+		}
+
+		$shown  = strtolower( $date['recurrence_id'] );
+		$latest = '';
+
+		foreach ( $this->overrides_of( $post->ID ) as $slug => $override_id ) {
+			if ( strcmp( (string) $slug, $shown ) <= 0 ) {
+				$latest = max( $latest, (string) ( get_post( $override_id )->post_modified_gmt ?? '' ) );
+			}
+		}
+
+		return $latest;
 	}
 
 	/**
@@ -414,6 +461,8 @@ final class Date_Overrides {
 	 *
 	 * Removed while holding the schedule's lock, so a schedule change can't
 	 * carry the override to another date between finding and deleting it.
+	 * The series is then marked modified, since calendars read its
+	 * modification time and the override's is gone.
 	 *
 	 * @since TBD
 	 *
@@ -423,7 +472,7 @@ final class Date_Overrides {
 	 * @return bool True if the date had an override and it was removed.
 	 */
 	public function delete( int $series_id, string $recurrence_id ): bool {
-		return (bool) ( new Lock( $series_id, 'rules' ) )->run(
+		$deleted = (bool) ( new Lock( $series_id, 'rules' ) )->run(
 			function () use ( $series_id, $recurrence_id ): bool {
 				wp_cache_delete( $series_id, self::CACHE_GROUP );
 
@@ -433,6 +482,12 @@ final class Date_Overrides {
 			},
 			static fn(): bool => false
 		);
+
+		if ( $deleted ) {
+			wp_update_post( array( 'ID' => $series_id ) );
+		}
+
+		return $deleted;
 	}
 
 	/**
