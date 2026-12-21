@@ -48,7 +48,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-shadow-source.php:338](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-shadow-source.php#L338)
+- [includes/core/classes/class-shadow-source.php:347](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-shadow-source.php#L347)
 ```php
 apply_filters(
 				'gatherpress_shadow_taxonomy_object_types',
