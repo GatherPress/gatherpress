@@ -318,6 +318,46 @@ Because every patch commit on main is a content-identical cherry-pick of a
 develop commit, the next minor's develop→main release merge auto-resolves
 everything except the usual version-string conflicts.
 
+## Security release flow
+
+**Use case.** Shipping fixes for vulnerabilities that were found and fixed
+in private, in `GatherPress/gatherpress-private`, so they stay out of
+public view until they ship. It is a patch release whose fixes are born in
+the private repo instead of on `develop`, and it differs from the patch
+flow in four ways. 0.37.3, the first full security audit, ran into each
+of them.
+
+- **Ship on a Monday.** The WordPress.org plugin team asks that security
+  patches go out on a working day, so they can deal with any fallout.
+  Other releases can still go out on a Friday.
+- **The private repo runs no CI.** Its pull requests get no Actions runs,
+  so a fix there has only been tested locally. Run the full PHP suites,
+  single-site and multisite, with the coverage check on every branch you
+  carry the fixes to. Then open the public release PR
+  (`version-X.Y.N` → `main`) as soon as that branch is pushed, before the
+  Version Bump, so every other check (spell check, PHPMD, `@since` tags)
+  runs while there is still time to fix what it finds.
+- **The patch branch lacks what `develop` has.** A fix written against
+  `develop` can depend on configuration that came with work the release
+  line doesn't have. In 0.37.3 the spell check rejected WordPress's
+  `get_post_stati()` on the patch branch because `develop` had allowed it
+  in `.typos.toml` with a feature that never reached 0.37. Fix that on the
+  patch branch directly.
+- **Changelog entries name private PRs.** The rollup stamps each entry with
+  the PR number in the subject of the commit that added it, and on the
+  patch branch those commits are cherry-picks of private PRs. Their numbers
+  then link to unrelated public PRs. Before the tag, end each such entry
+  with the public PR that brought the fixes to `develop`, for example
+  ` [#2916]`; `add-changelog-pr-nums.php` leaves an entry that already ends
+  in a marker alone. Check the Release preview comment for the result.
+
+The fixes reach public `develop` through one PR from a branch that merges
+the private fixes with current `develop`. Merge it before the tag, so the
+tag's rollup deletes its entry files from `develop` instead of leaving them
+for the next minor. Write the changelog entries and the public PR
+descriptions in terms of what each fix protects, not how the vulnerability
+could be exploited.
+
 ## Troubleshooting
 
 ### "Rolled-up CHANGELOG.md does not contain a `[X.Y.Z]` section"
