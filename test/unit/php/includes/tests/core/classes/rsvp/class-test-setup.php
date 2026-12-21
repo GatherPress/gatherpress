@@ -185,6 +185,12 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'action',
+				'name'     => 'transition_comment_status',
+				'priority' => 10,
+				'callback' => array( $instance, 'track_unapproval' ),
+			),
+			array(
+				'type'     => 'action',
 				'name'     => 'wp_after_insert_post',
 				'priority' => 10,
 				'callback' => array( $instance, 'maybe_set_rsvp_meta_default' ),
@@ -699,6 +705,142 @@ class Test_Setup extends Base {
 		return array(
 			'spam'  => array( 'spam' ),
 			'trash' => array( 'trash' ),
+		);
+	}
+
+	/**
+	 * A link does nothing for an RSVP a moderator unapproved, even on the
+	 * button, and works again once a moderator approves the RSVP.
+	 *
+	 * @since TBD
+	 * @covers ::handle_rsvp_token
+	 * @covers ::track_unapproval
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_leaves_an_unapproved_rsvp(): void {
+		$comment_id = $this->prepare_magic_link( 1 );
+
+		wp_set_comment_status( $comment_id, 'hold' );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler(), 'No confirm page.' );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP stays unapproved.' );
+
+		wp_set_comment_status( $comment_id, 'approve' );
+
+		$this->assertFalse(
+			( new Token( $comment_id ) )->is_moderated(),
+			'Failed to assert the link works again once a moderator approves the RSVP.'
+		);
+	}
+
+	/**
+	 * Coverage for track_unapproval.
+	 *
+	 * @since TBD
+	 * @covers ::track_unapproval
+	 *
+	 * @return void
+	 */
+	public function test_track_unapproval(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 0,
+			)
+		);
+		$other   = $this->factory->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$marked  = static fn( int $comment_id ): string => (string) get_comment_meta(
+			$comment_id,
+			Token::UNAPPROVED_META_KEY,
+			true
+		);
+
+		wp_set_comment_status( $other, 'hold' );
+		$this->assertSame( '', $marked( $other ), 'Failed to assert a comment that is no RSVP is left alone.' );
+
+		wp_set_comment_status( $rsvp_id, 'spam' );
+		$this->assertSame( '', $marked( $rsvp_id ), 'Failed to assert an RSVP nobody confirmed is not marked.' );
+
+		wp_set_comment_status( $rsvp_id, 'approve' );
+		wp_set_comment_status( $rsvp_id, 'hold' );
+		$this->assertSame( '1', $marked( $rsvp_id ), 'Failed to assert an unapproved RSVP is marked.' );
+
+		wp_set_comment_status( $rsvp_id, 'trash' );
+		$this->assertSame( '1', $marked( $rsvp_id ), 'Failed to assert the mark stays while the RSVP is trashed.' );
+
+		wp_set_comment_status( $rsvp_id, 'approve' );
+		$this->assertSame( '', $marked( $rsvp_id ), 'Failed to assert approving the RSVP removes the mark.' );
+
+		wp_set_comment_status( $rsvp_id, 'spam' );
+		wp_set_comment_status( $rsvp_id, 'hold' );
+		$this->assertSame( '1', $marked( $rsvp_id ), 'Failed to assert an RSVP unapproved from spam is marked.' );
+	}
+
+	/**
+	 * An RSVP a moderator moves back to unapproved from spam or trash is marked.
+	 *
+	 * It starts as one nobody confirmed, which has no mark. Only a moderator
+	 * moves an RSVP to unapproved, so after that its link no longer confirms
+	 * it; approving it is up to the moderator.
+	 *
+	 * @since TBD
+	 * @covers ::track_unapproval
+	 *
+	 * @dataProvider data_moves_back_to_unapproved
+	 *
+	 * @param callable $move_back Moves the RSVP away and back to unapproved.
+	 *
+	 * @return void
+	 */
+	public function test_track_unapproval_marks_a_move_back_to_unapproved( callable $move_back ): void {
+		$rsvp_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ),
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 0,
+			)
+		);
+
+		$move_back( $rsvp_id );
+
+		$this->assertSame( '0', get_comment( $rsvp_id )->comment_approved, 'Failed to assert the RSVP is unapproved.' );
+		$this->assertSame( '1', get_comment_meta( $rsvp_id, Token::UNAPPROVED_META_KEY, true ) );
+		$this->assertTrue( ( new Token( $rsvp_id ) )->is_moderated() );
+	}
+
+	/**
+	 * Ways a moderator moves an RSVP back to unapproved.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: callable}>
+	 */
+	public static function data_moves_back_to_unapproved(): array {
+		return array(
+			'unapproved from spam'  => array(
+				static function ( int $rsvp_id ): void {
+					wp_set_comment_status( $rsvp_id, 'spam' );
+					wp_set_comment_status( $rsvp_id, 'hold' );
+				},
+			),
+			'restored from trash'   => array(
+				static function ( int $rsvp_id ): void {
+					wp_trash_comment( $rsvp_id );
+					wp_untrash_comment( $rsvp_id );
+				},
+			),
+			'unapproved from trash' => array(
+				static function ( int $rsvp_id ): void {
+					wp_set_comment_status( $rsvp_id, 'trash' );
+					wp_set_comment_status( $rsvp_id, 'hold' );
+				},
+			),
 		);
 	}
 

@@ -2799,6 +2799,89 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Tests a session cannot bring back an RSVP a moderator took off the list.
+	 *
+	 * @since TBD
+	 * @covers ::rsvp_route
+	 * @dataProvider data_moderated_rsvp_statuses
+	 *
+	 * @param string $status The status the moderator gives the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_refuses_the_session_of_a_moderated_rsvp( string $status ): void {
+		global $wpdb;
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$user_record = ( new Rsvp( $post_id ) )->save( 'moderated@example.com', 'attending' );
+		$rsvp_token  = ( new Token( $user_record['comment_id'] ) )->generate_token();
+
+		wp_set_comment_status( $user_record['comment_id'], $status );
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $rsvp_token->get_token_string() );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'post_id' => $post_id,
+					'status'  => 'attending',
+				)
+			)
+		);
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		// Comment queries leave RSVPs out, so this reads the table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rsvp_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT comment_ID FROM {$wpdb->comments} WHERE comment_post_ID = %d AND comment_type = %s",
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+
+		$this->assertSame( 401, $response->get_status(), 'Failed to assert the request is refused.' );
+		$this->assertSame(
+			array( $user_record['comment_id'] ),
+			array_map( 'intval', $rsvp_ids ),
+			'Failed to assert no second RSVP is made for the address.'
+		);
+		$this->assertNotSame(
+			'1',
+			get_comment( $user_record['comment_id'] )->comment_approved,
+			'Failed to assert the RSVP stays as the moderator left it.'
+		);
+	}
+
+	/**
+	 * Statuses a moderator can give an approved RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_moderated_rsvp_statuses(): array {
+		return array(
+			'unapproved' => array( 'hold' ),
+			'spam'       => array( 'spam' ),
+			'trash'      => array( 'trash' ),
+		);
+	}
+
+	/**
 	 * Tests rsvp_route permission callback without token for logged out user.
 	 *
 	 * Covers: permission callback returning false when user is not logged in.

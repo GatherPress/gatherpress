@@ -147,6 +147,7 @@ final class Setup {
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_process_waiting_list' ) );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
+		add_action( 'transition_comment_status', array( $this, 'track_unapproval' ), 10, 3 );
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
 		add_filter( 'allowed_block_types_all', array( $this, 'filter_rsvp_block_types' ) );
@@ -348,6 +349,40 @@ final class Setup {
 		}
 
 		( new Rsvp( (int) $comment->comment_post_ID ) )->enforce_capacity( (int) $comment->comment_ID );
+	}
+
+	/**
+	 * Marks an RSVP a moderator unapproved, until it is approved again.
+	 *
+	 * An unapproved RSVP has the same comment status as one waiting for its
+	 * emailed link to be opened. The mark is what stops that link, or a fresh
+	 * one from the form, from approving it again.
+	 *
+	 * Any move to unapproved is marked, from approved, spam or trash alike,
+	 * since only a moderator makes one: an RSVP nobody confirmed is saved as
+	 * unapproved and never moves there. So an RSVP a moderator restores from
+	 * spam or trash to unapproved stays off the list until it is approved.
+	 *
+	 * @since TBD
+	 *
+	 * @param string     $new_status The new comment status.
+	 * @param string     $old_status The old comment status.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @return void
+	 */
+	public function track_unapproval( string $new_status, string $old_status, WP_Comment $comment ): void {
+		if ( ! Rsvp::is_comment_type( $comment ) ) {
+			return;
+		}
+
+		$comment_id = (int) $comment->comment_ID;
+
+		if ( 'approved' === $new_status ) {
+			delete_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY );
+		} elseif ( 'unapproved' === $new_status ) {
+			update_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY, '1' );
+		}
 	}
 
 	/**
@@ -776,6 +811,8 @@ final class Setup {
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
 	 * @since 0.37.2 Confirms a waiting RSVP only when the person presses the button the link opens,
 	 *               and does nothing for an RSVP marked as spam or trashed.
+	 * @since TBD    Does nothing for an RSVP a moderator unapproved either, and for one a moderator
+	 *               took off the list, redirects to the event without the token.
 	 *
 	 * @return void
 	 */
@@ -788,13 +825,16 @@ final class Setup {
 		$post       = $rsvp_token?->get_post();
 		$status     = (string) $rsvp_token?->get_comment()?->comment_approved;
 
-		// A link does nothing for an RSVP a moderator marked as spam or trashed.
-		if ( ! $rsvp_token || ! $post || ! in_array( $status, array( '0', '1' ), true ) ) {
+		if ( ! $rsvp_token || ! $post ) {
 			return;
 		}
 
+		// A link does nothing for an RSVP a moderator marked as spam, trashed or
+		// unapproved, besides taking the token out of the address bar.
+		$moderated = $rsvp_token->is_moderated();
+
 		// An RSVP already confirmed only needs the session.
-		if ( '0' === $status ) {
+		if ( ! $moderated && '0' === $status ) {
 			if ( ! $this->is_confirm_request() ) {
 				$this->show_confirm_page( $post );
 			}
@@ -811,7 +851,15 @@ final class Setup {
 		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar -- PHPUnit annotation.
 		// @codeCoverageIgnoreStart
 		nocache_headers();
-		setcookie( Token::get_cookie_name( $post->ID ), $rsvp_token->get_token_string(), Token::get_cookie_options() );
+
+		if ( ! $moderated ) {
+			setcookie(
+				Token::get_cookie_name( $post->ID ),
+				$rsvp_token->get_token_string(),
+				Token::get_cookie_options()
+			);
+		}
+
 		// 303, so the browser does not send the confirmation again on reload.
 		wp_safe_redirect( (string) get_permalink( $post ), 303 );
 		exit;

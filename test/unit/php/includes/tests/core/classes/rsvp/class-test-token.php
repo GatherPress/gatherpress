@@ -1361,6 +1361,86 @@ class Test_Token extends Base {
 	}
 
 	/**
+	 * Coverage for from_cookie ending the session of an RSVP that is no longer approved.
+	 *
+	 * @since TBD
+	 * @covers ::from_cookie
+	 * @dataProvider data_statuses_that_end_a_session
+	 *
+	 * @param string $status The status a moderator gives the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_from_cookie_needs_an_approved_rsvp( string $status ): void {
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$this->set_rsvp_session_cookie( $post_id, ( new Token( $comment_id ) )->generate_token()->get_token_string() );
+
+		$this->assertNotNull( Token::from_cookie( $post_id ), 'Failed to assert an approved RSVP has a session.' );
+
+		wp_set_comment_status( $comment_id, $status );
+
+		$this->assertNull( Token::from_cookie( $post_id ), 'Failed to assert the session ended.' );
+
+		wp_set_comment_status( $comment_id, 'approve' );
+
+		$this->assertNotNull(
+			Token::from_cookie( $post_id ),
+			'Failed to assert the session works again once a moderator approves the RSVP.'
+		);
+	}
+
+	/**
+	 * Statuses a moderator can give an approved RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_statuses_that_end_a_session(): array {
+		return array(
+			'unapproved' => array( 'hold' ),
+			'spam'       => array( 'spam' ),
+			'trash'      => array( 'trash' ),
+		);
+	}
+
+	/**
+	 * Coverage for is_moderated.
+	 *
+	 * @since TBD
+	 * @covers ::is_moderated
+	 *
+	 * @return void
+	 */
+	public function test_is_moderated(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$make    = fn( int|string $approved ): int => $this->factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => $approved,
+			)
+		);
+		$held    = $make( 1 );
+
+		wp_set_comment_status( $held, 'hold' );
+
+		$this->assertTrue( ( new Token( 0 ) )->is_moderated(), 'Failed to assert no RSVP counts as moderated.' );
+		$this->assertFalse( ( new Token( $make( 0 ) ) )->is_moderated(), 'Failed to assert a waiting RSVP is not.' );
+		$this->assertFalse( ( new Token( $make( 1 ) ) )->is_moderated(), 'Failed to assert an approved RSVP is not.' );
+		$this->assertTrue( ( new Token( $make( 'spam' ) ) )->is_moderated(), 'Failed to assert spam is.' );
+		$this->assertTrue( ( new Token( $make( 'trash' ) ) )->is_moderated(), 'Failed to assert trash is.' );
+		$this->assertTrue( ( new Token( $held ) )->is_moderated(), 'Failed to assert an unapproved RSVP is.' );
+	}
+
+	/**
 	 * Coverage for get_token_string.
 	 *
 	 * @covers ::get_token_string
