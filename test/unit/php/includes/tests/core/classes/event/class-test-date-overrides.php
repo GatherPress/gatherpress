@@ -1222,6 +1222,55 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A date at a venue that isn't published hides that venue, as the event's own venue would be.
+	 *
+	 * The date's venue reaches the venue checks through the same terms as the
+	 * event's, so a venue moved back to draft is hidden on the date that uses
+	 * it, and the series' published venue still shows on the other dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Venue\Setup::is_event_venue_hidden
+	 *
+	 * @return void
+	 */
+	public function test_a_date_at_an_unpublished_venue_hides_it(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$setup       = Venue_Setup::get_instance();
+		$venue       = function ( string $name ): int {
+			return $this->factory()->post->create(
+				array(
+					'post_type'   => Venue::POST_TYPE,
+					'post_title'  => ucfirst( $name ),
+					'post_name'   => $name,
+					'post_status' => 'publish',
+				)
+			);
+		};
+
+		$venue( 'hall' );
+		$park = $venue( 'park' );
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_object_terms( $series, '_hall', Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, '_park', Venue::TAXONOMY );
+		wp_update_post(
+			array(
+				'ID'          => $park,
+				'post_status' => 'draft',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$this->show( $series, self::SECOND );
+		$this->assertTrue( $setup->is_event_venue_hidden( get_post( $series ) ), 'The date\'s draft venue is hidden.' );
+
+		$this->show( $series, self::FIRST );
+		$this->assertFalse( $setup->is_event_venue_hidden( get_post( $series ) ), 'The series\' venue still shows.' );
+	}
+
+	/**
 	 * A list row's date hides what the event's own response hides, and keeps a title of "0".
 	 *
 	 * @since TBD

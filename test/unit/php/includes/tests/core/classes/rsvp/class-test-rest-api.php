@@ -4276,7 +4276,11 @@ class Test_Rest_Api extends Base {
 		);
 		$this->assertSame(
 			array( $user_id, false ),
-			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array( 'user_id' => 0 ), $post_id, $rsvp ) ),
+			Utility::invoke_hidden_method(
+				$instance,
+				'rsvp_subject',
+				array( array( 'user_id' => 0 ), $post_id, $rsvp )
+			),
 			'A request naming no one is for the current user.'
 		);
 	}
