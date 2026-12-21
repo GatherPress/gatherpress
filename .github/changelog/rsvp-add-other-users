@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Only someone who can email all users can add another user to an event. Authors can still change or remove people who responded to their own events. [#2916]

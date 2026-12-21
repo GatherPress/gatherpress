@@ -1029,14 +1029,25 @@ final class Utility {
 	 * which changed how user authentication flows through the application.
 	 *
 	 * A request from another origin is left as core resolved it, so a REST
-	 * request that core treats as logged out stays logged out.
+	 * request that core treats as logged out stays logged out. So is a request
+	 * that a `<script>` tag on another origin of the same site can send: such
+	 * a tag sends a GET with the login cookie and no `Origin` header, core
+	 * lets `?_method=POST` take it to a POST route, and `_jsonp` lets that
+	 * page read the answer. Only a real POST without `_jsonp` gets the user
+	 * back. The site's own scripts send one.
 	 *
 	 * @since 0.33.0
+	 * @since 0.37.3    Leaves a request that is not a real POST, or that asks for JSONP, logged out.
 	 *
 	 * @return int|false The user ID if authentication was successful, false otherwise.
 	 */
 	public static function ensure_user_authentication(): int|false {
-		if ( ! self::is_same_origin_request() ) {
+		// Read the real method, not the `_method` override core honors.
+		if (
+			'POST' !== strtoupper( self::get_server_input( 'REQUEST_METHOD' ) )
+			|| '' !== self::get_http_input( INPUT_GET, '_jsonp' )
+			|| ! self::is_same_origin_request()
+		) {
 			return false;
 		}
 

@@ -30,6 +30,7 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
 use WP_User;
+use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 
 /**
@@ -59,11 +60,15 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Enable open RSVP for all tests in this class so RSVP form submission paths are exercisable.
 	 *
+	 * The test submissions carry no form signature, so each is also taken as
+	 * coming from a form. The test of the signature check removes that.
+	 *
 	 * @return void
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 	}
 
 	/**
@@ -111,6 +116,12 @@ class Test_Rest_Api extends Base {
 				'name'     => 'rest_post_dispatch',
 				'priority' => 10,
 				'callback' => array( $instance, 'redirect_rsvp_form_submission' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'rest_pre_dispatch',
+				'priority' => 10,
+				'callback' => array( $instance, 'refuse_jsonp' ),
 			),
 		);
 
@@ -1232,6 +1243,118 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Open RSVP is taken only with the signature of an RSVP Form shown for the event.
+	 *
+	 * Open RSVP is on for the site and the event by default, so without this
+	 * every event took one, and queued a confirmation email, also when the
+	 * organizer never placed a form. The signature comes from wherever the
+	 * form is shown, so a form on another page that names the event works
+	 * although the event's own content has none.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_form_submission_needs_the_form_signature(): void {
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+
+		$instance = Rest_Api::get_instance();
+		$submit   = static function ( int $post_id, $signature, string $ip ) use ( $instance ): WP_REST_Response {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'comment_post_ID', $post_id );
+			$request->set_param( 'author', 'Test Author' );
+			$request->set_param( 'email', sprintf( 'form-%d-%s@example.com', $post_id, md5( $ip ) ) );
+
+			if ( null !== $signature ) {
+				$request->set_param( Rsvp_Form::SIGNATURE_FIELD, $signature );
+			}
+
+			// Each accepted submission from its own address, so the flood limit holds none up.
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Saved to restore it, not used.
+			$remote_addr            = $_SERVER['REMOTE_ADDR'] ?? null;
+			$_SERVER['REMOTE_ADDR'] = $ip;
+			$response               = $instance->handle_rsvp_form_submission( $request );
+
+			if ( null === $remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $remote_addr;
+			}
+
+			return $response;
+		};
+		$event    = function (): int {
+			// Content with no RSVP Form, as for an event whose form is on another page.
+			$post_id = $this->factory()->post->create(
+				array(
+					'post_type'    => Event::POST_TYPE,
+					'post_content' => '<!-- wp:gatherpress/event-date /-->',
+				)
+			);
+
+			( new Event( $post_id ) )->save_datetimes(
+				array(
+					'datetime_start' => '2099-01-01 10:00:00',
+					'datetime_end'   => '2099-01-01 12:00:00',
+					'timezone'       => 'UTC',
+				)
+			);
+
+			return $post_id;
+		};
+		$post_id  = $event();
+		$other_id = $event();
+
+		foreach ( array(
+			'no signature'               => null,
+			'an empty signature'         => '',
+			'a signature as a list'      => array( Rsvp_Form::sign_form( $post_id ) ),
+			'another event\'s signature' => Rsvp_Form::sign_form( $other_id ),
+		) as $case => $signature ) {
+			$refused = $submit( $post_id, $signature, '192.0.2.1' );
+
+			$this->assertSame( 403, $refused->get_status(), sprintf( 'Failed to assert %s is refused.', $case ) );
+			$this->assertStringContainsString( 'Open RSVP', $refused->get_data()['message'] );
+		}
+
+		$this->assertSame(
+			0,
+			$this->count_form_rsvps( $post_id ),
+			'Failed to assert a refused submission saves no RSVP.'
+		);
+		$this->assertSame(
+			array(),
+			array_filter( (array) _get_cron_array(), static fn( $hooks ) => isset( $hooks[ Mailer::JOB_HOOK ] ) ),
+			'Failed to assert a refused submission queues no email.'
+		);
+
+		$signed = $submit( $post_id, Rsvp_Form::sign_form( $post_id ), '192.0.2.2' );
+
+		$this->assertSame( 200, $signed->get_status(), 'Failed to assert a form shown for the event is taken.' );
+		$this->assertSame(
+			1,
+			$this->count_form_rsvps( $post_id ),
+			'Failed to assert the signed submission saved the RSVP.'
+		);
+
+		$filter = static fn( bool $signed, int $event_id ): bool => $signed || $other_id === $event_id;
+
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', $filter, 10, 2 );
+
+		$allowed = $submit( $other_id, null, '192.0.2.3' );
+
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', $filter );
+
+		$this->assertSame(
+			200,
+			$allowed->get_status(),
+			'Failed to assert the filter can take a submission with no form.'
+		);
+	}
+
+	/**
 	 * Data provider of non-public post statuses for RSVP form submission.
 	 *
 	 * @return array<string, array{0: string}>
@@ -2027,6 +2150,9 @@ class Test_Rest_Api extends Base {
 	public function test_nonce_route_refuses_jsonp(): void {
 		Rest_Api::get_instance()->register_endpoints();
 
+		// Prove the route's own check, without the namespace-wide refusal.
+		remove_filter( 'rest_pre_dispatch', array( Rest_Api::get_instance(), 'refuse_jsonp' ) );
+
 		$user_id = $this->factory->user->create();
 		wp_set_current_user( $user_id );
 
@@ -2283,7 +2409,10 @@ class Test_Rest_Api extends Base {
 
 		// Call the permission callback.
 		$permission_callback = $route['args']['permission_callback'];
-		$result              = call_user_func( $permission_callback, $request );
+		$result              = $this->with_request_method(
+			'POST',
+			static fn(): bool => call_user_func( $permission_callback, $request )
+		);
 
 		$this->assertTrue( $result, 'Permission callback should return true with a valid RSVP session cookie' );
 	}
@@ -2332,7 +2461,7 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
-		$response = rest_do_request( $request );
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
 
 		$this->assertSame( 200, $response->get_status(), 'A valid token should authorize the request.' );
 		$this->assertTrue( $response->get_data()['success'], 'The RSVP change should be reported as saved.' );
@@ -2341,6 +2470,80 @@ class Test_Rest_Api extends Base {
 			'not_attending',
 			( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'],
 			'The stored RSVP should be not attending.'
+		);
+	}
+
+	/**
+	 * Tests that a link on another site cannot change an RSVP with a magic-link session.
+	 *
+	 * The browser sends the session cookie with the link's GET, and core lets
+	 * `?_method=POST` take that GET to this route.
+	 *
+	 * @since 0.37.3
+	 * @covers ::rsvp_route
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_refuses_a_session_from_a_link(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$user_record = ( new Rsvp( $post_id ) )->save( 'test@example.com', 'attending' );
+		$token       = ( new Token( $user_record['comment_id'] ) )->generate_token();
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_query_params(
+			array(
+				'_method' => 'POST',
+				'post_id' => $post_id,
+				'status'  => 'not_attending',
+			)
+		);
+
+		$response = $this->with_request_method( 'GET', static fn() => rest_do_request( $request ) );
+
+		$this->assertSame( 401, $response->get_status() );
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'],
+			'The RSVP should not change.'
+		);
+	}
+
+	/**
+	 * Tests that a logged-in user does not need a session to change their RSVP.
+	 *
+	 * Core checks the nonce for them, so the method and origin rules for a
+	 * magic-link session do not apply.
+	 *
+	 * @since 0.37.3
+	 * @covers ::rsvp_route
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_session_rules_leave_logged_in_users_alone(): void {
+		$route   = Utility::invoke_hidden_method( Rest_Api::get_instance(), 'rsvp_route' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$request = new WP_REST_Request( 'PUT', '/gatherpress/v1/event/rsvp' );
+		$request->set_param( 'post_id', $post_id );
+
+		wp_set_current_user( $this->factory()->user->create() );
+
+		$this->assertTrue(
+			$this->with_request_method(
+				'PUT',
+				static fn(): bool => call_user_func( $route['args']['permission_callback'], $request )
+			)
 		);
 	}
 
@@ -2395,7 +2598,8 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
-		$data = rest_do_request( $request )->get_data();
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+		$data     = $response->get_data();
 
 		$this->assertTrue( $data['success'] );
 		$this->assertSame( 2, $data['responses']['attending']['count'] );
@@ -2454,7 +2658,8 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
-		$data = rest_do_request( $request )->get_data();
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+		$data     = $response->get_data();
 
 		$this->assertSame( 'attending', $data['status'] );
 		$this->assertSame(
@@ -2498,7 +2703,10 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'post_id', $other_event );
 
 		$this->assertFalse(
-			call_user_func( $route['args']['permission_callback'], $request ),
+			$this->with_request_method(
+				'POST',
+				static fn(): bool => call_user_func( $route['args']['permission_callback'], $request )
+			),
 			'A token for one event must not authorize a request carrying another event id.'
 		);
 	}
@@ -2587,6 +2795,89 @@ class Test_Rest_Api extends Base {
 			),
 			$counts,
 			'Only per-status counts survive, with the records dropped.'
+		);
+	}
+
+	/**
+	 * Tests a session cannot bring back an RSVP a moderator took off the list.
+	 *
+	 * @since 0.37.3
+	 * @covers ::rsvp_route
+	 * @dataProvider data_moderated_rsvp_statuses
+	 *
+	 * @param string $status The status the moderator gives the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_refuses_the_session_of_a_moderated_rsvp( string $status ): void {
+		global $wpdb;
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$user_record = ( new Rsvp( $post_id ) )->save( 'moderated@example.com', 'attending' );
+		$rsvp_token  = ( new Token( $user_record['comment_id'] ) )->generate_token();
+
+		wp_set_comment_status( $user_record['comment_id'], $status );
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $rsvp_token->get_token_string() );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'post_id' => $post_id,
+					'status'  => 'attending',
+				)
+			)
+		);
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		// Comment queries leave RSVPs out, so this reads the table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rsvp_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT comment_ID FROM {$wpdb->comments} WHERE comment_post_ID = %d AND comment_type = %s",
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+
+		$this->assertSame( 401, $response->get_status(), 'Failed to assert the request is refused.' );
+		$this->assertSame(
+			array( $user_record['comment_id'] ),
+			array_map( 'intval', $rsvp_ids ),
+			'Failed to assert no second RSVP is made for the address.'
+		);
+		$this->assertNotSame(
+			'1',
+			get_comment( $user_record['comment_id'] )->comment_approved,
+			'Failed to assert the RSVP stays as the moderator left it.'
+		);
+	}
+
+	/**
+	 * Statuses a moderator can give an approved RSVP.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_moderated_rsvp_statuses(): array {
+		return array(
+			'unapproved' => array( 'hold' ),
+			'spam'       => array( 'spam' ),
+			'trash'      => array( 'trash' ),
 		);
 	}
 
@@ -2984,6 +3275,166 @@ class Test_Rest_Api extends Base {
 		$this->assertFalse(
 			$response->data['success'],
 			'A non-owner Author should not be able to RSVP someone else into another author\'s event.'
+		);
+	}
+
+	/**
+	 * Make an upcoming event owned by a new user with a role, who becomes the current user.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param string $role   The owner's role.
+	 * @param string $status The event's post status.
+	 *
+	 * @return int The event's post ID.
+	 */
+	private function make_event_owned_by( string $role, string $status ): int {
+		$owner_id = $this->factory->user->create( array( 'role' => $role ) );
+		$post_id  = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_author' => $owner_id,
+				'post_status' => $status,
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		wp_set_current_user( $owner_id );
+
+		return $post_id;
+	}
+
+	/**
+	 * Roles, the status of their own event, and whether they can add another user to it.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 */
+	public function data_roles_adding_others(): array {
+		return array(
+			'contributor, own draft' => array( 'contributor', 'draft', false ),
+			'author, own event'      => array( 'author', 'publish', false ),
+			'editor'                 => array( 'editor', 'publish', true ),
+			'administrator'          => array( 'administrator', 'publish', true ),
+		);
+	}
+
+	/**
+	 * Tests that only a user who can email all users can add another user to an event.
+	 *
+	 * The email route sends to whoever is on an event's lists, so adding
+	 * users who never responded would get around its limit on emailing all users.
+	 *
+	 * @since 0.37.3
+	 * @covers ::update_rsvp
+	 * @covers ::can_manage_rsvp
+	 *
+	 * @dataProvider data_roles_adding_others
+	 *
+	 * @param string $role    The role of the event's owner.
+	 * @param string $status  The event's post status.
+	 * @param bool   $allowed Whether the other user should be added.
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_adding_another_user( string $role, string $status, bool $allowed ): void {
+		$post_id  = $this->make_event_owned_by( $role, $status );
+		$other_id = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+		$request  = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'user_id', $other_id );
+		$request->set_param( 'status', 'attending' );
+
+		$this->assertSame(
+			$allowed,
+			Utility::invoke_hidden_method(
+				Rest_Api::get_instance(),
+				'can_manage_rsvp',
+				array( $post_id, $other_id, $rsvp )
+			)
+		);
+
+		$response = Rest_Api::get_instance()->update_rsvp( $request );
+
+		$this->assertSame( $allowed, $response->get_data()['success'] );
+		$this->assertSame(
+			$allowed ? 'attending' : null,
+			$rsvp->get( $other_id )['status'] ?? null,
+			'The other user should be on the list only when the role may add them.'
+		);
+		$this->assertNull(
+			$rsvp->get( get_current_user_id() ),
+			'A refused request must not save an RSVP for the user who sent it.'
+		);
+	}
+
+	/**
+	 * Tests that an Author can still change and remove a user who responded to their event.
+	 *
+	 * @since 0.37.3
+	 * @covers ::update_rsvp
+	 * @covers ::can_manage_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_author_manages_a_user_who_responded(): void {
+		$post_id  = $this->make_event_owned_by( 'author', 'publish' );
+		$other_id = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+		$request  = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'user_id', $other_id );
+		$request->set_param( 'status', 'not_attending' );
+
+		$rsvp->save( $other_id, 'attending' );
+
+		$this->assertTrue(
+			Utility::invoke_hidden_method(
+				Rest_Api::get_instance(),
+				'can_manage_rsvp',
+				array( $post_id, $other_id, $rsvp )
+			)
+		);
+		$this->assertTrue( Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'] );
+		$this->assertSame( 'not_attending', $rsvp->get( $other_id )['status'] );
+
+		$request->set_param( 'status', 'no_status' );
+
+		$this->assertTrue( Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'] );
+		$this->assertNull( $rsvp->get( $other_id ), 'The user should be off the event.' );
+	}
+
+	/**
+	 * Tests that a user who cannot edit the event cannot manage its attendees.
+	 *
+	 * @since 0.37.3
+	 * @covers ::can_manage_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_can_manage_rsvp_needs_the_right_to_edit_the_event(): void {
+		$post_id  = $this->make_event_owned_by( 'author', 'publish' );
+		$other_id = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+
+		$rsvp->save( $other_id, 'attending' );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'author' ) ) );
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method(
+				Rest_Api::get_instance(),
+				'can_manage_rsvp',
+				array( $post_id, $other_id, $rsvp )
+			)
 		);
 	}
 
@@ -3863,6 +4314,182 @@ class Test_Rest_Api extends Base {
 			$logged_in['content'],
 			$response->get_data()['content'],
 			'The attendee list renders the same for both.'
+		);
+	}
+
+	/**
+	 * The RSVP list does not log a visitor in from the cookie for a request a
+	 * `<script>` tag on another origin of the same site can send.
+	 *
+	 * Such a tag sends a GET with the login cookie, no nonce and no `Origin`
+	 * header, and `?_method=POST` takes it to this POST route. Core leaves it
+	 * logged out without a nonce. The list must then show an anonymous
+	 * attendee as "Anonymous" and leave out the record IDs and times. The
+	 * site's own POST from its page still shows an Editor the real name.
+	 *
+	 * @covers ::rsvp_status_html
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_keeps_names_from_a_script_request(): void {
+		$post_id   = $this->make_event_with_roster();
+		$editor_id = $this->factory->user->create( array( 'role' => 'editor' ) );
+		$attendee  = $this->factory->user->create( array( 'display_name' => 'Hidden Attendee' ) );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$saved = ( new Rsvp( $post_id ) )->save( $attendee, 'attending', 1, 0 );
+
+		wp_set_comment_status( $saved['comment_id'], 'approve' );
+
+		$template = parse_blocks(
+			'<!-- wp:gatherpress/rsvp-template --><!-- wp:comment-author-name /-->'
+			. '<!-- /wp:gatherpress/rsvp-template -->'
+		)[0];
+		$block    = (string) wp_json_encode( $template );
+		$request  = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$request->set_query_params( array( '_method' => 'POST' ) );
+		$request->set_body_params(
+			array(
+				'post_id'         => $post_id,
+				'status'          => 'attending',
+				'block_data'      => $block,
+				'block_signature' => Rsvp_Template::sign_template( $block, $post_id ),
+			)
+		);
+
+		// The Editor's login cookie, which core ignores without a nonce.
+		$cookie_user = static fn(): int => $editor_id;
+		add_filter( 'determine_current_user', $cookie_user, 100 );
+
+		wp_set_current_user( 0 );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$script                    = rest_do_request( $request )->get_data();
+
+		wp_set_current_user( 0 );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_SERVER['HTTP_ORIGIN']    = untrailingslashit( home_url() );
+		$own_page                  = rest_do_request( $request )->get_data();
+
+		unset( $_SERVER['REQUEST_METHOD'], $_SERVER['HTTP_ORIGIN'] );
+		remove_filter( 'determine_current_user', $cookie_user, 100 );
+		wp_set_current_user( 0 );
+
+		$this->assertStringNotContainsString(
+			'Hidden Attendee',
+			$script['content'],
+			'Failed to assert a script request does not show the anonymous attendee\'s name.'
+		);
+		$this->assertStringContainsString(
+			'Anonymous',
+			$script['content'],
+			'Failed to assert a script request shows the attendee as Anonymous.'
+		);
+		$this->assert_roster_fields( $script['responses'], true, 'Script request' );
+		$this->assertStringContainsString(
+			'Hidden Attendee',
+			$own_page['content'],
+			'Failed to assert the site\'s own POST still shows an Editor the real name.'
+		);
+		$this->assert_roster_fields( $own_page['responses'], false, 'Own page' );
+	}
+
+	/**
+	 * No GatherPress route answers as JSONP. Routes of other namespaces, and
+	 * a result an earlier filter already gave, are left alone.
+	 *
+	 * @covers ::refuse_jsonp
+	 *
+	 * @return void
+	 */
+	public function test_refuse_jsonp(): void {
+		$instance = Rest_Api::get_instance();
+		$server   = rest_get_server();
+		$ours     = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$ours->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$refused = $instance->refuse_jsonp( null, $server, $ours );
+
+		$this->assertInstanceOf(
+			WP_Error::class,
+			$refused,
+			'Failed to assert a JSONP request to a GatherPress route is refused.'
+		);
+		$this->assertSame( 'gatherpress_rest_jsonp_disabled', $refused->get_error_code() );
+		$this->assertSame( 400, $refused->get_error_data()['status'] );
+
+		$earlier = new WP_REST_Response( array( 'kept' => true ) );
+
+		$this->assertSame(
+			$earlier,
+			$instance->refuse_jsonp( $earlier, $server, $ours ),
+			'Failed to assert a result from an earlier filter is kept.'
+		);
+
+		$core = new WP_REST_Request( 'GET', '/wp/v2/posts' );
+		$core->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $core ),
+			'Failed to assert a route of another namespace is left alone.'
+		);
+
+		$lookalike = new WP_REST_Request( 'GET', '/gatherpress/v10/thing' );
+		$lookalike->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $lookalike ),
+			'Failed to assert a namespace that only starts with the same text is left alone.'
+		);
+
+		$plain = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $plain ),
+			'Failed to assert a request without _jsonp is left alone.'
+		);
+	}
+
+	/**
+	 * A JSONP request to a GatherPress route gets the error, not the route's answer.
+	 *
+	 * @covers ::refuse_jsonp
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_refuses_jsonp(): void {
+		$post_id = $this->make_event_with_roster();
+		$block   = (string) wp_json_encode(
+			array(
+				'blockName'   => 'gatherpress/rsvp-template',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			)
+		);
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$request->set_query_params(
+			array(
+				'_jsonp'  => 'cb',
+				'_method' => 'POST',
+			)
+		);
+		$request->set_body_params(
+			array(
+				'post_id'         => $post_id,
+				'status'          => 'attending',
+				'block_data'      => $block,
+				'block_signature' => Rsvp_Template::sign_template( $block, $post_id ),
+			)
+		);
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'Failed to assert a JSONP request is refused.' );
+		$this->assertArrayNotHasKey(
+			'content',
+			(array) $response->get_data(),
+			'Failed to assert a JSONP request gets no list.'
 		);
 	}
 

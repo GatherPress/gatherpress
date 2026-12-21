@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Changing an RSVP through the comment editor or the comments REST route now takes the right to manage RSVPs. [#2916]

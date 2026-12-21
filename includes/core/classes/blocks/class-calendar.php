@@ -67,6 +67,7 @@ final class Calendar extends Base {
 	 * Called from the block's render.php.
 	 *
 	 * @since 0.37.0
+	 * @since 0.37.3    Shows the date a Previous or Next link asked for.
 	 *
 	 * @return string Rendered HTML, or an empty string outside a Query Loop.
 	 */
@@ -82,8 +83,14 @@ final class Calendar extends Base {
 		 *
 		 * @var array<string, mixed> $query
 		 */
-		$page       = Query_Builder::get_requested_page( $this->block->context['queryId'] ?? null );
-		$date_range = Date_Range::from_query( $query, $this->attributes, $page, $this->block );
+		$query_id   = $this->block->context['queryId'] ?? null;
+		$date_range = Date_Range::from_query(
+			$query,
+			$this->attributes,
+			Query_Builder::get_requested_page( $query_id ),
+			$this->block,
+			Query_Builder::get_requested_date( $query_id )
+		);
 
 		// The time grid hours are attributes of the inner week block.
 		$week_block = Html_Renderer::get_inner_template_block( $this->block, Calendar_Week::BLOCK_NAME );

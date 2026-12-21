@@ -228,7 +228,13 @@ final class Form {
 			);
 		}
 
-		if ( ! ( new Rsvp( $post_id ) )->allows_open_rsvp() ) {
+		// Only a form shown for the event carries its signature.
+		$signature = Utility::get_http_input( INPUT_POST, Rsvp_Form::SIGNATURE_FIELD );
+
+		if (
+			! ( new Rsvp( $post_id ) )->allows_open_rsvp()
+			|| ! Rsvp_Form::accepts_submission( $post_id, $signature )
+		) {
 			wp_die(
 				esc_html__( 'Open RSVP is disabled for this site.', 'gatherpress' ),
 				esc_html__( 'Open RSVP Disabled', 'gatherpress' ),
@@ -910,10 +916,11 @@ final class Form {
 	 * link only once one was never issued or has expired. Until the queued
 	 * email goes out, Mailer keeps one job per RSVP. An RSVP made with a
 	 * site account sends nothing, since its member logs in to change it,
-	 * and nor does one a moderator removed (neither pending nor approved),
+	 * and nor does one a moderator marked as spam, trashed or unapproved,
 	 * since the link would approve it again.
 	 *
 	 * @since 0.37.2
+	 * @since 0.37.3    Sends nothing for an RSVP a moderator unapproved.
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
@@ -921,12 +928,13 @@ final class Form {
 	 */
 	private function send_rsvp_link( int $comment_id ): void {
 		$comment = get_comment( $comment_id );
+		$token   = new Token( $comment_id );
 
 		if (
 			$comment instanceof WP_Comment &&
 			0 === (int) $comment->user_id &&
-			in_array( $comment->comment_approved, array( '0', '1' ), true ) &&
-			'' === ( new Token( $comment_id ) )->get_token()
+			! $token->is_moderated() &&
+			'' === $token->get_token()
 		) {
 			Email::get_instance()->queue_confirmation( $comment_id );
 		}
@@ -1130,12 +1138,14 @@ final class Form {
 			$guest_count = intval( $data['gatherpress_rsvp_guests'] );
 			$guest_limit = intval( get_post_meta( $post_id, 'gatherpress_guest_limit', true ) );
 
-			// Cap guest count at the maximum allowed.
-			if ( $guest_limit > 0 && $guest_count > $guest_limit ) {
-				$guest_count = $guest_limit;
-			}
+			// Keep the count between zero and the event's limit. A limit of 0 means no guests.
+			$guest_count = max( 0, min( $guest_count, $guest_limit ) );
 
-			update_comment_meta( $comment_id, 'gatherpress_rsvp_guests', $guest_count );
+			if ( $guest_count ) {
+				update_comment_meta( $comment_id, 'gatherpress_rsvp_guests', $guest_count );
+			} else {
+				delete_comment_meta( $comment_id, 'gatherpress_rsvp_guests' );
+			}
 		}
 
 		// Handle anonymous field.

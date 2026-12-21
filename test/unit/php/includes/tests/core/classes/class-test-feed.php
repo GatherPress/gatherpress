@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core;
 use GatherPress\Core\Event;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PasswordHash;
 use WP_Query;
@@ -1096,6 +1097,56 @@ class Test_Feed extends Base {
 
 		$this->assertStringContainsString( 'Hidden Hall', $excerpt, 'The excerpt should name the venue.' );
 		$this->assertStringContainsString( 'Hidden Hall', $content, 'The content should name the venue.' );
+	}
+
+	/**
+	 * Test the feed leaves out a venue that is a draft.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_default_event_excerpt
+	 * @covers ::get_default_event_content
+	 *
+	 * @return void
+	 */
+	public function test_feed_leaves_out_an_unpublished_venue(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+		add_post_meta( $event_id, 'gatherpress_datetime_start', '2025-12-25 10:00:00' );
+		add_post_meta( $event_id, 'gatherpress_datetime_end', '2025-12-25 12:00:00' );
+		$this->go_to( get_permalink( $event_id ) );
+
+		$this->assertStringContainsString(
+			'Shuttered Hall',
+			$this->instance->get_default_event_content( 'Some content.' ),
+			'A published venue is named.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertStringNotContainsString(
+			'Shuttered Hall',
+			$this->instance->get_default_event_excerpt( 'An excerpt.' ),
+			'The excerpt should not name a draft venue.'
+		);
+		$this->assertStringNotContainsString(
+			'Shuttered Hall',
+			$this->instance->get_default_event_content( 'Some content.' ),
+			'The content should not name a draft venue.'
+		);
 	}
 
 	/**

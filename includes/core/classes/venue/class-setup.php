@@ -30,11 +30,15 @@ use GatherPress\Core\Venue\Map\Setup as Map_Setup;
 use stdClass;
 use WP_Block;
 use WP_Block_Patterns_Registry;
+use WP_Error;
 use WP_Post;
+use WP_Post_Type;
 use WP_Query;
 use WP_REST_Request;
 use WP_REST_Response;
+use WP_REST_Terms_Controller;
 use WP_Taxonomy;
+use WP_Term;
 
 /**
  * Class Setup.
@@ -93,6 +97,7 @@ final class Setup {
 		Admin_List::get_instance();
 		Map_Setup::get_instance();
 		Meta::get_instance();
+		Visibility::get_instance();
 	}
 
 	/**
@@ -344,10 +349,11 @@ final class Setup {
 	}
 
 	/**
-	 * Wires the REST filters that keep a password-protected event's venue hidden.
+	 * Wires the REST filters that keep a hidden venue out of sight.
 	 *
-	 * Runs on `rest_api_init`, once every event post type and its venue
-	 * mapping is in place.
+	 * A venue is hidden by a password on the event or the venue, or when it
+	 * isn't published and the viewer can't open it. Runs on `rest_api_init`,
+	 * once every event post type and its venue mapping is in place.
 	 *
 	 * @since 0.36.1
 	 *
@@ -371,13 +377,15 @@ final class Setup {
 	}
 
 	/**
-	 * Blanks an event's venue in a REST response while a password hides it.
+	 * Blanks an event's venue in a REST response while it is hidden.
 	 *
 	 * The venue taxonomy is public, so core lists its term like any other.
 	 * It stays behind the event's password, as the event's date and place
-	 * meta do, and behind the venue's own password, as in the Venue block.
+	 * meta do, and behind the venue's own password or its unpublished status,
+	 * as in the Venue block.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published is blanked too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param WP_REST_Response $response The response for the event.
 	 * @param WP_Post          $post     The event the response was prepared for.
@@ -405,18 +413,19 @@ final class Setup {
 	}
 
 	/**
-	 * Lists no venue in the venue terms endpoint while a password hides it.
+	 * Lists no venue in the venue terms endpoint while the event's venue is hidden.
 	 *
 	 * `/wp/v2/<venue taxonomy>?post=<id>` lists one post's terms, which would
 	 * name the event's venue.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published is left out too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param array<string, mixed> $prepared_args The term query arguments.
 	 * @param WP_REST_Request      $request       The terms request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return array<string, mixed> The arguments, matching no term while a password hides the venue.
+	 * @return array<string, mixed> The arguments, matching no term while the venue is hidden.
 	 */
 	public function hide_password_protected_venue_terms( array $prepared_args, WP_REST_Request $request ): array {
 		$post_id = (int) $request->get_param( 'post' );
@@ -432,12 +441,13 @@ final class Setup {
 	}
 
 	/**
-	 * Drops the venue classes from an event's post classes while a password hides the venue.
+	 * Drops the venue classes from an event's post classes while the venue is hidden.
 	 *
 	 * Core adds a `<taxonomy>-<term>` class for each public term, which would
 	 * name the venue in the page markup and in the REST `class_list`.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published is dropped too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param string[] $classes   The post classes.
 	 * @param string[] $css_class Classes passed to get_post_class().
@@ -471,11 +481,13 @@ final class Setup {
 	/**
 	 * Whether an event's venue stays hidden from the current viewer.
 	 *
-	 * The event's own password or its venue's keeps the venue out of sight,
+	 * The event's own password, the venue's password, or a venue that isn't
+	 * published and that the viewer can't open keeps the venue out of sight,
 	 * as the Venue block does. Whoever can edit the event still sees the venue
 	 * it is saved with, so the editor doesn't drop it on the next save.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published is hidden too.
 	 *
 	 * @param WP_Post              $event   The event post.
 	 * @param WP_REST_Request|null $request Optional. The REST request, for the event's `password` argument.
@@ -492,7 +504,7 @@ final class Setup {
 			return false;
 		}
 
-		return $this->is_venue_hidden_by_password( $event );
+		return Visibility::get_instance()->is_venue_hidden_from_viewer( $event );
 	}
 
 	/**
@@ -515,19 +527,20 @@ final class Setup {
 	}
 
 	/**
-	 * Empties a Post Terms block for the venue taxonomy while a password hides the event's venue.
+	 * Empties a Post Terms block for the venue taxonomy while the event's venue is hidden.
 	 *
 	 * Core adds a Post Terms variation for each public taxonomy, and the block
 	 * prints the terms with get_the_term_list(), which the REST and class
 	 * filters don't reach.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 Also empties it for a venue that isn't published, as {@see self::is_event_venue_hidden()} does.
 	 *
 	 * @param string               $block_content The block's rendered content.
 	 * @param array<string, mixed> $block         The parsed block.
 	 * @param WP_Block             $instance      The block instance, for its post context.
 	 *
-	 * @return string The content, or '' while a password hides the venue.
+	 * @return string The content, or '' while the venue is hidden.
 	 */
 	public function hide_password_protected_venue_post_terms(
 		string $block_content,
@@ -774,6 +787,7 @@ final class Setup {
 	 * additional venue information stored as JSON in post meta.
 	 *
 	 * @since 0.34.0
+	 * @since 0.37.3 An event's venue that the viewer can't open is left out, even for whoever edits the event.
 	 *
 	 * @param int    $post_id   The post ID for which to retrieve venue information.
 	 * @param string $post_type The post type of the provided post ID.
@@ -816,8 +830,11 @@ final class Setup {
 			$venue_meta['isOnlineEventTerm'] = $is_online;
 			$venue_meta['onlineEventLink']   = $event->maybe_get_online_event_link();
 
-			// A password on the event or its venue hides the venue, as in the Venue block.
-			$venue_post = $post instanceof WP_Post && ! $this->is_event_venue_hidden( $post )
+			// A password on the event, or a venue the viewer can't see, hides the venue,
+			// as in the Venue block. Editing the event doesn't give the venue's address.
+			$venue_post = $post instanceof WP_Post
+				&& ! Event::is_hidden_by_password( $post )
+				&& ! Visibility::get_instance()->is_venue_hidden_from_viewer( $post )
 				? $this->get_venue_post_from_event_post_id( $post_id )
 				: null;
 

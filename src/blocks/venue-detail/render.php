@@ -7,6 +7,8 @@
  */
 
 // Exit if accessed directly.
+use GatherPress\Core\Venue;
+
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 if ( ! isset( $attributes ) || ! is_array( $attributes ) ) {
@@ -22,6 +24,12 @@ $gatherpress_meta_field = ( 'url' === $gatherpress_field_type ) ? 'website' : $g
 
 // Allow only known venue fields. Anything else (e.g. fieldType "text") returns.
 if ( ! in_array( $gatherpress_meta_field, array( 'address', 'phone', 'website' ), true ) ) {
+	return;
+}
+
+// The Venue block checks this for the venue it renders, but saved markup can
+// place this block outside one, such as directly in a Query Loop of venues.
+if ( ! Venue::is_viewable( (int) get_the_ID() ) ) {
 	return;
 }
 

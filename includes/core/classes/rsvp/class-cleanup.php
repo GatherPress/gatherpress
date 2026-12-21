@@ -55,10 +55,12 @@ final class Cleanup {
 	 *
 	 * This method performs the following steps:
 	 * 1. Retrieves all RSVPs with a comment status of 'hold' and a date before today.
-	 * 2. Filters the retrieved RSVPs to those whose confirmation link went out more than 24 hours ago.
+	 * 2. Filters the retrieved RSVPs to those whose confirmation link went out more than 24 hours ago,
+	 *    leaving out any a moderator unapproved.
 	 * 3. Deletes the filtered RSVP comments along with their associated metadata.
 	 *
 	 * @since 0.34.0
+	 * @since 0.37.3    Keeps an RSVP a moderator unapproved.
 	 *
 	 * @return void
 	 */
@@ -80,12 +82,16 @@ final class Cleanup {
 		);
 
 		// 2. Further filter by those whose link went out more than 24hrs ago,
-		// so a link sent late isn't left pointing at a deleted RSVP.
+		// so a link sent late isn't left pointing at a deleted RSVP. Keep one a
+		// moderator unapproved: it was confirmed, and deleting it would let the
+		// person send the form again and confirm a new one.
 		$rsvps = array_filter(
 			$rsvps,
 			static function ( $rsvp ): bool {
-				$diff = strtotime( 'now' ) - ( new Token( (int) $rsvp->comment_ID ) )->get_issued_time();
-				return $diff >= HOUR_IN_SECONDS * 24;
+				$token = new Token( (int) $rsvp->comment_ID );
+				$diff  = strtotime( 'now' ) - $token->get_issued_time();
+
+				return $diff >= HOUR_IN_SECONDS * 24 && ! $token->is_moderated();
 			}
 		);
 

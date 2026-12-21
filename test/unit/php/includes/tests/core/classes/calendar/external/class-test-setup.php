@@ -569,6 +569,173 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * An event's page leaves the feed link of a venue that is a draft or private
+	 * out of the head for a logged-out viewer, and keeps its topic links.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::collect_event_term_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_alternate_links_leave_out_an_unpublished_venue(): void {
+		add_theme_support( 'automatic-feed-links' );
+
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+		$topic_id = $this->factory->term->create(
+			array(
+				'taxonomy' => 'gatherpress_topic',
+				'name'     => 'Open Topic',
+			)
+		);
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+		wp_set_post_terms( $event_id, array( $topic_id ), 'gatherpress_topic' );
+
+		$links = function () use ( $event_id ): string {
+			$this->go_to( get_permalink( $event_id ) );
+			ob_start();
+			Setup::get_instance()->alternate_links();
+
+			return (string) ob_get_clean();
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Shuttered Hall', $links(), 'A published venue has its feed link.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$out = $links();
+
+			$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
+			$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': the venue has no feed link.' );
+			$this->assertStringContainsString( 'Open Topic', $out, 'The topic keeps its feed link.' );
+		}
+	}
+
+	/**
+	 * The archive of a venue that is a draft or private has no feed link in its
+	 * head that names the venue for a logged-out viewer, since the archive is a 404.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_alternate_links_leave_out_an_unviewable_venue_archive(): void {
+		add_theme_support( 'automatic-feed-links' );
+
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+
+		$links = function (): string {
+			$this->go_to( add_query_arg( Venue::TAXONOMY, '_shuttered-hall', home_url( '/' ) ) );
+			ob_start();
+			Setup::get_instance()->alternate_links();
+
+			return (string) ob_get_clean();
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Shuttered Hall', $links(), 'An open venue\'s archive has its feed link.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$out = $links();
+
+			$this->assertTrue( is_404(), $status . ': the archive is not found.' );
+			$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
+			$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': no feed link names the venue.' );
+		}
+	}
+
+	/**
+	 * The iCal feed asked for on a hidden venue's archive does not name the
+	 * venue in its file name.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::generate_ics_filename
+	 *
+	 * @return void
+	 */
+	public function test_ical_feed_on_an_unviewable_venue_archive_does_not_name_it(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+		$feed_url = add_query_arg(
+			array(
+				Venue::TAXONOMY  => '_shuttered-hall',
+				'feed'           => Setup::ICAL_SLUG,
+				Setup::QUERY_VAR => Setup::ICAL_SLUG,
+			),
+			home_url( '/' )
+		);
+		$instance = Setup::get_instance();
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+		wp_set_current_user( 0 );
+
+		$this->go_to( $feed_url );
+		$this->assertStringContainsString(
+			'shuttered-hall',
+			$instance->generate_ics_filename(),
+			'A published venue\'s feed is named after it.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'private',
+			)
+		);
+
+		$this->go_to( $feed_url );
+		$this->assertTrue( is_404(), 'The private venue\'s archive is not found.' );
+		$this->assertNull( get_queried_object(), 'The hidden term is not the queried object.' );
+		$this->assertStringNotContainsString(
+			'shuttered-hall',
+			$instance->generate_ics_filename(),
+			'The file name does not name the hidden venue.'
+		);
+	}
+
+	/**
 	 * A protected event whose post type has no taxonomy besides the venue's
 	 * gets no term links, since an empty taxonomy list would match every term.
 	 *

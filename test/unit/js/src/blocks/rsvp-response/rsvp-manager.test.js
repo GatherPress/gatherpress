@@ -20,6 +20,7 @@ const mockCreateErrorNotice = jest.fn();
 
 let mockPostId;
 let mockUserList;
+let mockCanAddMembers;
 
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
@@ -45,6 +46,10 @@ jest.mock( '@wordpress/data', () => ( {
 	},
 } ) );
 
+jest.mock( '@src/helpers/editor-settings', () => ( {
+	getFromConfig: () => mockCanAddMembers,
+} ) );
+
 jest.mock( '@wordpress/core-data', () => ( {
 	store: 'core',
 } ) );
@@ -53,9 +58,19 @@ jest.mock( '@wordpress/core-data', () => ( {
 // runtime. FormTokenField exposes buttons that drive its onChange the way a
 // user adding/removing a token would.
 jest.mock( '@wordpress/components', () => ( {
-	SelectControl: () => <div data-testid="select-control" />,
-	FormTokenField: ( { value, onChange } ) => (
+	SelectControl: ( { onChange } ) => (
+		<button
+			type="button"
+			data-testid="select-control"
+			onClick={ () => onChange( 'waiting_list' ) }
+		>
+			status
+		</button>
+	),
+	FormTokenField: ( { value, onChange, suggestions, help } ) => (
 		<div data-testid="token-field">
+			{ help && <p data-testid="token-help">{ help }</p> }
+			<span data-testid="suggestion-count">{ suggestions.length }</span>
 			<span data-testid="token-count">{ value?.length ?? 0 }</span>
 			<button
 				type="button"
@@ -70,6 +85,13 @@ jest.mock( '@wordpress/components', () => ( {
 				onClick={ () => onChange( [] ) }
 			>
 				remove
+			</button>
+			<button
+				type="button"
+				data-testid="keep-first-token"
+				onClick={ () => onChange( value.slice( 0, 1 ) ) }
+			>
+				keep first
 			</button>
 		</div>
 	),
@@ -107,10 +129,67 @@ describe( 'RsvpManager', () => {
 		mockCreateErrorNotice.mockReset();
 		mockPostId = 123;
 		mockUserList = [ { id: 5, username: 'alice' } ];
+		mockCanAddMembers = true;
 	} );
 
 	afterEach( () => {
 		jest.clearAllMocks();
+	} );
+
+	it( 'fetches nothing and renders nothing without a post ID', () => {
+		mockPostId = 0;
+
+		const { container } = render( <RsvpManager { ...defaultProps } /> );
+
+		expect( mockApiFetch ).not.toHaveBeenCalled();
+		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'renders nothing when the responses fetch is not a success', async () => {
+		mockApiFetch.mockResolvedValue( { success: false } );
+
+		const { container } = render( <RsvpManager { ...defaultProps } /> );
+
+		await waitFor( () => expect( mockApiFetch ).toHaveBeenCalled() );
+
+		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'passes a new RSVP status to setDefaultStatus', async () => {
+		mockApiFetch.mockResolvedValue( {
+			success: true,
+			data: responsesWith( [] ),
+		} );
+
+		render( <RsvpManager { ...defaultProps } /> );
+
+		fireEvent.click( await screen.findByTestId( 'select-control' ) );
+
+		expect( defaultProps.setDefaultStatus ).toHaveBeenCalledWith(
+			'waiting_list',
+		);
+	} );
+
+	it( 'removes only the members whose tokens were removed', async () => {
+		mockApiFetch.mockResolvedValue( {
+			success: true,
+			data: responsesWith( [ ATTENDEE, { userId: 6, name: 'Bob' } ] ),
+		} );
+
+		render( <RsvpManager { ...defaultProps } /> );
+
+		await waitFor( () =>
+			expect( screen.getByTestId( 'token-count' ) ).toHaveTextContent( '2' ),
+		);
+
+		fireEvent.click( screen.getByTestId( 'keep-first-token' ) );
+
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( mockApiFetch ).toHaveBeenLastCalledWith(
+			expect.objectContaining( {
+				data: { post_id: 123, status: 'no_status', user_id: 6 },
+			} ),
+		);
 	} );
 
 	it( 'surfaces an error notice when the responses fetch rejects', async () => {
@@ -245,5 +324,87 @@ describe( 'RsvpManager', () => {
 			expect( screen.getByTestId( 'token-count' ) ).toHaveTextContent( '1' ),
 		);
 		expect( mockCreateErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'offers users to add when the user can add members', async () => {
+		mockApiFetch.mockResolvedValue( {
+			success: true,
+			data: responsesWith( [] ),
+		} );
+
+		render( <RsvpManager { ...defaultProps } /> );
+
+		await waitFor( () =>
+			expect( screen.getByTestId( 'suggestion-count' ) ).toHaveTextContent(
+				'1',
+			),
+		);
+
+		expect(
+			screen.queryByText( /Only someone who can edit all events/ ),
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'offers no users while the user list is still loading', async () => {
+		mockUserList = undefined;
+		mockApiFetch.mockResolvedValue( {
+			success: true,
+			data: responsesWith( [] ),
+		} );
+
+		render( <RsvpManager { ...defaultProps } /> );
+
+		await waitFor( () => expect( mockApiFetch ).toHaveBeenCalled() );
+
+		expect( screen.getByTestId( 'suggestion-count' ) ).toHaveTextContent(
+			'0',
+		);
+		expect( screen.queryByTestId( 'token-help' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'does not add a member for a user who cannot add members', async () => {
+		mockCanAddMembers = undefined;
+		mockApiFetch.mockResolvedValue( {
+			success: true,
+			data: responsesWith( [] ),
+		} );
+
+		render( <RsvpManager { ...defaultProps } /> );
+
+		await waitFor( () =>
+			expect( screen.getByTestId( 'suggestion-count' ) ).toHaveTextContent(
+				'0',
+			),
+		);
+
+		fireEvent.click( screen.getByTestId( 'add-token' ) );
+
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( screen.getByTestId( 'token-help' ) ).toHaveTextContent(
+			/Only someone who can edit all events/,
+		);
+	} );
+
+	it( 'still removes a member for a user who cannot add members', async () => {
+		mockCanAddMembers = false;
+		mockUserList = undefined;
+		mockApiFetch.mockResolvedValue( {
+			success: true,
+			data: responsesWith( [ ATTENDEE ] ),
+		} );
+
+		render( <RsvpManager { ...defaultProps } /> );
+
+		await waitFor( () =>
+			expect( screen.getByTestId( 'token-count' ) ).toHaveTextContent( '1' ),
+		);
+
+		fireEvent.click( screen.getByTestId( 'remove-token' ) );
+
+		expect( mockApiFetch ).toHaveBeenLastCalledWith(
+			expect.objectContaining( {
+				data: { post_id: 123, status: 'no_status', user_id: 5 },
+			} ),
+		);
 	} );
 } );

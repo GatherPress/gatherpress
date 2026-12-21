@@ -199,6 +199,7 @@ final class Registration {
 	 * shows the date range that the calendar shows.
 	 *
 	 * @since 0.37.0
+	 * @since 0.37.3    Shows the date a Previous or Next link asked for.
 	 *
 	 * @param array<string, mixed> $source_args    Source arguments.
 	 * @param WP_Block             $block_instance Block instance.
@@ -232,8 +233,10 @@ final class Registration {
 		 *
 		 * @var array<string, mixed> $query
 		 */
-		$page = Query_Builder::get_requested_page( $block_instance->context['queryId'] ?? null );
+		$query_id = $block_instance->context['queryId'] ?? null;
+		$page     = Query_Builder::get_requested_page( $query_id );
+		$date     = Query_Builder::get_requested_date( $query_id );
 
-		return Date_Range::from_query( $query, array(), $page )->heading;
+		return Date_Range::from_query( $query, array(), $page, null, $date )->heading;
 	}
 }

@@ -593,7 +593,7 @@ final class Setup {
 	protected function collect_event_term_alternate_links( WP_Post $event, array $args ): array {
 		$taxonomies = get_object_taxonomies( $event );
 
-		// A password-protected event or venue doesn't give the venue away.
+		// A password-protected event or venue, or a venue that isn't published, doesn't give the venue away.
 		if ( Venue_Setup::get_instance()->is_event_venue_hidden( $event ) ) {
 			$taxonomies = array_values(
 				array_diff(

@@ -1929,6 +1929,49 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * A negative guest count already in the database does not free up spots.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::count_attendees
+	 * @covers ::enforce_capacity
+	 * @covers ::promote_waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_count_attendees_ignores_negative_guests(): void {
+		$post_id  = $this->create_event_with_attendee( 2 );
+		$negative = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
+		update_comment_meta( $negative, 'gatherpress_rsvp_guests', -1000 );
+
+		$waiting = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$rsvp    = new Rsvp( $post_id );
+
+		$this->assertSame(
+			2,
+			Utility::invoke_hidden_method( $rsvp, 'count_attendees' ),
+			'Failed to assert an RSVP with negative guests counts as one person.'
+		);
+		$this->assertSame(
+			0,
+			Utility::invoke_hidden_method( $rsvp, 'promote_waiting_list' ),
+			'Failed to assert nobody is promoted on a full event.'
+		);
+		$this->assertTrue(
+			is_object_in_term( $waiting, Status::TAXONOMY, Status::WAITING_LIST->value ),
+			'Failed to assert the RSVP stays on the waiting list.'
+		);
+
+		$late = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
+		$this->assertTrue(
+			( new Rsvp( $post_id ) )->enforce_capacity( $late ),
+			'Failed to assert a later RSVP moves to the waiting list.'
+		);
+	}
+
+	/**
 	 * Coverage for promote_waiting_list skipping a party that does not fit.
 	 *
 	 * @since 0.37.0

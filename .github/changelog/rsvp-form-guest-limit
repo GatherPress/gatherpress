@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Open RSVP form now keeps the number of guests between zero and the event's limit, so an event that allows no guests stays that way and a full event stays full. [#2916]

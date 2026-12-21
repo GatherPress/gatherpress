@@ -79,6 +79,45 @@ final class Rest_Api {
 		add_action( 'rest_api_init', array( $this, 'register_status_field' ) );
 		add_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $this, 'prepare_event_data' ), 10, 2 );
 		add_filter( 'rest_post_dispatch', array( $this, 'redirect_rsvp_form_submission' ), 10, 3 );
+		add_filter( 'rest_pre_dispatch', array( $this, 'refuse_jsonp' ), 10, 3 );
+	}
+
+	/**
+	 * Refuses a JSONP request to any GatherPress route.
+	 *
+	 * No GatherPress script reads an answer as JSONP. JSONP lets a
+	 * `<script>` tag on another origin read an answer that was made with the
+	 * visitor's login cookie, so it is refused for the whole namespace,
+	 * including routes added later.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param mixed           $result  The response an earlier filter gave, or null.
+	 * @param WP_REST_Server  $server  The REST server.
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's rest_pre_dispatch hook signature.
+	 *
+	 * @return mixed The earlier result, an error for a JSONP request to a GatherPress route, or null.
+	 */
+	public function refuse_jsonp( mixed $result, WP_REST_Server $server, WP_REST_Request $request ): mixed {
+		$namespace = sprintf( '/%s', GATHERPRESS_REST_NAMESPACE );
+		$route     = $request->get_route();
+
+		if (
+			null !== $result
+			|| null === $request->get_param( '_jsonp' )
+			|| ( $namespace !== $route && ! str_starts_with( $route, $namespace . '/' ) )
+		) {
+			return $result;
+		}
+
+		return new WP_Error(
+			'gatherpress_rest_jsonp_disabled',
+			__( 'GatherPress routes do not answer as JSONP.', 'gatherpress' ),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**
@@ -297,6 +336,30 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Whether the current user can save an RSVP for another user.
+	 *
+	 * Only users who can edit *this* event may manage its attendees, so an
+	 * Author cannot manage them on an event they don't own. Adding a user who
+	 * has not responded also takes the right to email all users, because the
+	 * email route sends to whoever is on the event's lists.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param int  $post_id The event's post ID.
+	 * @param int  $user_id The user the RSVP is for.
+	 * @param Rsvp $rsvp    The event's RSVPs, for the requested date.
+	 *
+	 * @return bool True when the current user can save the RSVP.
+	 */
+	protected function can_manage_rsvp( int $post_id, int $user_id, Rsvp $rsvp ): bool {
+		return current_user_can( Event::edit_capability(), $post_id )
+			&& (
+				null !== $rsvp->get( $user_id )
+				|| self::can_email_all_users( (string) get_post_type( $post_id ) )
+			);
+	}
+
+	/**
 	 * Whether a request may read the nonce.
 	 *
 	 * Only the site's own origin may, and never as JSONP. Core honors
@@ -370,8 +433,7 @@ final class Rest_Api {
 				'methods'             => WP_REST_Server::EDITABLE,
 				'callback'            => array( $this, 'update_rsvp' ),
 				'permission_callback' => function ( WP_REST_Request $request ): bool {
-					// A magic-link session authorizes only the event it was started for.
-					if ( Token::from_cookie( (int) $request->get_param( 'post_id' ) ) ) {
+					if ( Token::can_authorize_change( (int) $request->get_param( 'post_id' ) ) ) {
 						return true;
 					}
 
@@ -669,11 +731,7 @@ final class Rest_Api {
 			$user_id &&
 			$current_user_id !== $user_id
 		) {
-			// Per-event check: only users who can edit *this* event may
-			// RSVP someone else into it. The previous flat `edit_posts`
-			// check would have let any Author manage attendees on any
-			// event, including ones they don't own.
-			if ( current_user_can( Event::edit_capability(), $post_id ) ) {
+			if ( $this->can_manage_rsvp( $post_id, $user_id, $rsvp ) ) {
 				$is_managing_other = true;
 			} else {
 				$user_id = 0;
@@ -891,11 +949,14 @@ final class Rest_Api {
 
 		// Pre-flight: bail with a structured error before processing if the
 		// event is not viewable, its password hasn't been entered, open RSVP is
-		// disabled or the event has already passed. The password check is the
+		// disabled, the submission did not come from an RSVP Form shown for the
+		// event, or the event has already passed. The password check is the
 		// one wp-comments-post.php makes, which process_rsvp() skips.
-		$event = new Event( $data['post_id'] );
-		$rsvp  = new Rsvp( $data['post_id'] );
-		$bail  = null;
+		$event     = new Event( $data['post_id'] );
+		$rsvp      = new Rsvp( $data['post_id'] );
+		$signature = $request->get_param( Rsvp_Form::SIGNATURE_FIELD );
+		$signature = is_string( $signature ) ? $signature : '';
+		$bail      = null;
 
 		if ( ! Event::is_viewable( $data['post_id'] ) ) {
 			$bail = array( __( 'Event not found.', 'gatherpress' ), 404 );
@@ -903,7 +964,10 @@ final class Rest_Api {
 			$bail = array( __( 'Enter the event password to RSVP.', 'gatherpress' ), 403 );
 		} elseif ( ! $rsvp->is_enabled() ) {
 			$bail = array( __( 'RSVP is disabled for this event.', 'gatherpress' ), 403 );
-		} elseif ( ! $rsvp->allows_open_rsvp() ) {
+		} elseif (
+			! $rsvp->allows_open_rsvp()
+			|| ! Rsvp_Form::accepts_submission( (int) $data['post_id'], $signature )
+		) {
 			$bail = array( __( 'Open RSVP is disabled for this event.', 'gatherpress' ), 403 );
 		} elseif ( ( new Event_Status( (int) $data['post_id'] ) )->is_canceled() ) {
 			$singular = strtolower(

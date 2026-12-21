@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The RSVP list shows an Editor the real names of anonymous attendees only when the site's own page asks for it. GatherPress routes no longer answer as JSONP. [#2916]

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Open RSVP form takes RSVPs, and sends confirmation emails, only from an RSVP Form shown for the event, in the event or on another page. A page cached from before this update must be refreshed before its form works again. [#2916]

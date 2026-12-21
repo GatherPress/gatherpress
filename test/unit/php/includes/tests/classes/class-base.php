@@ -228,6 +228,30 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Run a callback as if the browser sent the request with a method and origin.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param string   $method   The real HTTP method.
+	 * @param callable $callback The callback to run.
+	 * @param string   $origin   Optional. The `Origin` header. Default none.
+	 *
+	 * @return mixed The callback's result.
+	 */
+	public function with_request_method( string $method, callable $callback, string $origin = '' ): mixed {
+		$server = $_SERVER;
+
+		$_SERVER['REQUEST_METHOD'] = $method;
+		$_SERVER['HTTP_ORIGIN']    = $origin;
+
+		try {
+			return $callback();
+		} finally {
+			$_SERVER = $server;
+		}
+	}
+
+	/**
 	 * Give the request URL parameters, as `Utility::get_http_input()` reads them.
 	 *
 	 * @since 0.37.0

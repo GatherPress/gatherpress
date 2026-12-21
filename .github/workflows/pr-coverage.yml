@@ -113,10 +113,11 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         continue-on-error: true  # Continue to show all results before failing
 
-      - name: Save PR metadata for downstream comment workflow
+      # No PR number here: `PR Coverage Comment` finds the PR from the
+      # workflow_run event, because a fork can edit this file.
+      - name: Save coverage statuses for downstream comment workflow
         if: always()
         run: |
-          echo "${{ github.event.pull_request.number }}" > pr-number.txt
           echo "${{ steps.php-coverage.outcome }}" > php-status.txt
           echo "${{ steps.js-coverage.outcome }}" > js-status.txt
 
@@ -128,7 +129,6 @@ jobs:
           path: |
             php-coverage-output.txt
             js-coverage-output.txt
-            pr-number.txt
             php-status.txt
             js-status.txt
 
