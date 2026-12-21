@@ -19,7 +19,7 @@ const loadDateMetaSave = () => {
 
 	jest.isolateModules( () => {
 		loaded = {
-			...require( '@src/supports/date-meta-save' ),
+			...require( '@src/supports/date-save' ),
 			...require( '@wordpress/data' ),
 			...require( '@wordpress/hooks' ),
 		};

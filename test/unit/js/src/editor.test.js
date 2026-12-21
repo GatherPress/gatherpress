@@ -27,7 +27,7 @@ jest.mock( '@src/supports/date-save-refusal', () => ( {
 } ) );
 jest.mock( '@src/commands', () => ( {} ) );
 jest.mock( '@src/stores', () => ( {} ) );
-jest.mock( '@src/supports/date-meta-save', () => ( {} ) );
+jest.mock( '@src/supports/date-save', () => ( {} ) );
 jest.mock( '@src/supports/post-id-override', () => ( {} ) );
 jest.mock( '@src/supports/post-date-override', () => ( {} ) );
 jest.mock( '@src/supports/block-guard', () => ( {} ) );
