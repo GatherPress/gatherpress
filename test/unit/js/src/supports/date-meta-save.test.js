@@ -186,12 +186,11 @@ describe( 'date content save', () => {
 		expect( onlyEditedContent( next ) ).toBe( next );
 	} );
 
-	it( 'records content changed before the watch ran, for the next save', () => {
+	it( 'sends no content when it changed during the save, and keeps the change for the next save', () => {
 		holding( 10, { content: 'edited' } );
 
-		const submitted = { id: 10, content: 'submitted' };
-
-		expect( onlyEditedContent( submitted ) ).toBe( submitted );
+		// What this save holds predates the change, so it may be a block's rewrite only.
+		expect( onlyEditedContent( { id: 10, content: 'submitted' } ) ).toEqual( { id: 10 } );
 		expect( editEntityRecord ).not.toHaveBeenCalled();
 
 		// The next save keeps the content the organizer changed.
@@ -238,13 +237,12 @@ describe( 'date content save', () => {
 		expect( onlyEditedContent( edits ) ).toBe( edits );
 	} );
 
-	it( 'keeps content in an autosave', () => {
+	it( 'drops unchanged content from an autosave too', () => {
 		holding( 5, {} );
 
-		const edits = { id: 5, content: 'preview' };
-
-		expect( onlyEditedContent( edits, { isAutosave: true } ) ).toBe( edits );
-		expect( editEntityRecord ).not.toHaveBeenCalled();
+		// A draft date's autosave updates the date itself, so a copy would be stored.
+		expect( onlyEditedContent( { id: 5, content: 'autosaved' } ) ).toEqual( { id: 5 } );
+		expect( editEntityRecord ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'leaves other posts, and saves without content, as they are', () => {

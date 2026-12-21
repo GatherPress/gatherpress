@@ -81,38 +81,39 @@ export function watchContentEdits() {
  *
  * The editor sends the whole content on every save, and a block can change
  * itself on load, so it may no longer match the event's. Leaving it out keeps
- * the date following its event. An autosave keeps it, for the preview. Content
+ * the date following its event. An autosave leaves it out too: a draft date's
+ * autosave updates the date itself, and core sends the stored content in its
+ * place, which the server saves empty while it matches the event's. Content
  * that changes after the save started stays pending for the next save.
  *
  * @since TBD
  *
- * @param {Object} edits   The edits to save.
- * @param {Object} options The save options.
+ * @param {Object} edits The edits to save.
  *
  * @return {Object} The edits, without the unchanged content of a date.
  */
-export function onlyEditedContent( edits, options ) {
+export function onlyEditedContent( edits ) {
 	const editor = select( 'core/editor' );
 
-	if (
-		DATE_POST_TYPE !== editor?.getCurrentPostType() ||
-		undefined === edits?.content ||
-		options?.isAutosave
-	) {
+	if ( DATE_POST_TYPE !== editor?.getCurrentPostType() || undefined === edits?.content ) {
 		return edits;
 	}
 
 	const id = edits.id ?? editor.getCurrentPostId();
-	const pending = select( 'core' ).getEntityRecordEdits( 'postType', DATE_POST_TYPE, id )?.content;
-	const changedDuringSave = undefined !== pending && pending !== edits.content;
 
-	if ( changedDuringSave ) {
-		// Content changed since the save started: leave it pending for the next save.
-		editedDates.add( id );
+	if ( editedDates.has( id ) ) {
+		return edits;
 	}
 
-	if ( changedDuringSave || editedDates.has( id ) ) {
-		return edits;
+	const pending = select( 'core' ).getEntityRecordEdits( 'postType', DATE_POST_TYPE, id )?.content;
+	const { content: _content, ...rest } = edits;
+
+	if ( undefined !== pending && pending !== edits.content ) {
+		// Content changed since the save started, so this save's copy predates it.
+		// Send none, and leave the change pending for the next save.
+		editedDates.add( id );
+
+		return rest;
 	}
 
 	// Saving set the content as a pending edit, which would leave the date unsaved.
@@ -123,8 +124,6 @@ export function onlyEditedContent( edits, options ) {
 		{ content: undefined },
 		{ undoIgnore: true },
 	);
-
-	const { content: _content, ...rest } = edits;
 
 	return rest;
 }
