@@ -429,14 +429,15 @@ final class Rsvp {
 	public function process( Intent $intent ): State|null {
 		$post_id = $this->post->ID ?? 0;
 
-		// If no valid event or RSVP is disabled for this event return empty default response.
-		if ( 1 > $post_id || ! $this->is_enabled() ) {
+		// Without a valid event there is nothing to respond to.
+		if ( 1 > $post_id ) {
 			return null;
 		}
 
-		// The count the business rules read must not change before the save.
+		// RSVP disabled for the event gives no response. The count the business rules read must not change
+		// before the save.
 		if ( null === $this->recurrence_id ) {
-			return $this->lock->run( fn(): ?State => $this->process_locked( $intent ) );
+			return $this->is_enabled() ? $this->lock->run( fn(): ?State => $this->process_locked( $intent ) ) : null;
 		}
 
 		$state = ( new Lock( $post_id, 'rules' ) )->run(
@@ -448,7 +449,10 @@ final class Rsvp {
 				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
 				$rsvp = new self( $post_id, $date );
 
-				return $rsvp->lock->run( fn(): ?State => $rsvp->process_locked( $intent ) );
+				// Asked of the date as the change left it: whether it takes RSVPs, and whether the index reaches it.
+				return $rsvp->is_enabled()
+					? $rsvp->lock->run( fn(): ?State => $rsvp->process_locked( $intent ) )
+					: null;
 			}
 		);
 
@@ -749,8 +753,13 @@ final class Rsvp {
 	 * `per_event_enabled` defaults to enabled, `per_event_disabled` defaults
 	 * to disabled.
 	 *
+	 * A date of a repeating event at or past the date index's horizon never
+	 * has RSVP enabled, unless it is the series' first. The index holds no
+	 * occurrence for it yet, so it opens for RSVPs once the horizon reaches it.
+	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default, and reads a date's own.
+	 * @since TBD    Tells unset meta from its registered default, and reads a date's own. False for a date of a
+	 *               repeating event at or past the date index's horizon, other than the series' first.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -758,9 +767,11 @@ final class Rsvp {
 		$post_id   = $this->post->ID ?? 0;
 		$rsvp_mode = Settings::get_instance()->get( 'rsvp_mode' );
 
+		// A date past the date index's horizon has no occurrence yet, so there is nothing to respond to.
 		if (
 			'disabled' === $rsvp_mode
 			|| ! post_type_supports( (string) get_post_type( $post_id ), self::SUPPORT )
+			|| $this->is_past_horizon()
 		) {
 			return false;
 		}
@@ -1168,12 +1179,38 @@ final class Rsvp {
 	private function on_date( callable $read ): mixed {
 		$post_id = $this->post->ID ?? 0;
 
+		return Current_Occurrence::get_instance()->with( $post_id, $this->occurrence(), $read );
+	}
+
+	/**
+	 * These RSVPs' date, looked up once.
+	 *
+	 * @since TBD
+	 *
+	 * @return Occurrence|null The date's occurrence, or null for an event whose RSVPs aren't kept per date, or a
+	 *                         date its schedule doesn't have.
+	 */
+	private function occurrence(): ?Occurrence {
 		if ( false === $this->occurrence ) {
 			$this->occurrence = null === $this->recurrence_id
 				? null
-				: ( new Event( $post_id ) )->occurrences()->find( $this->recurrence_id );
+				: ( new Event( $this->post->ID ?? 0 ) )->occurrences()->find( $this->recurrence_id );
 		}
 
-		return Current_Occurrence::get_instance()->with( $post_id, $this->occurrence, $read );
+		return $this->occurrence;
+	}
+
+	/**
+	 * Whether these RSVPs' date is one the date index doesn't reach yet.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a date of a repeating event past the horizon, other than the series' first.
+	 */
+	private function is_past_horizon(): bool {
+		$occurrence = $this->occurrence();
+		$event      = new Event( $this->post->ID ?? 0 );
+
+		return null !== $occurrence && ! $event->occurrences()->is_indexed( $occurrence->start );
 	}
 }

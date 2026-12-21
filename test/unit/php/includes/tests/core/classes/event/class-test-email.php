@@ -46,6 +46,7 @@ class Test_Email extends Base {
 	 */
 	public function set_up(): void {
 		parent::set_up();
+		$this->extend_index_horizon();
 
 		$this->sent = array();
 

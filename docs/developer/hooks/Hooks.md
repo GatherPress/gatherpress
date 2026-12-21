@@ -148,6 +148,14 @@
 - [`gatherpress_static_map_prewarm_content_batch_size`](gatherpress_static_map_prewarm_content_batch_size.md) Filter the venue-map prewarm content-scan batch size.
 - [`gatherpress_static_map_prewarm_pre_enqueue_job`](gatherpress_static_map_prewarm_pre_enqueue_job.md) Filter the prewarm enqueue call to take over scheduling.
 
+## class-projected-entry.php
+
+- [`gatherpress_calendar_projection_action_blocks`](gatherpress_calendar_projection_action_blocks.md) Filters the blocks a calendar leaves out of a repeating event's date past the date index's horizon.
+
+## class-projection.php
+
+- [`gatherpress_calendar_projection_months`](gatherpress_calendar_projection_months.md) Filters how many months ahead a calendar shows a repeating event's dates.
+
 ## class-provider-registry.php
 
 - [`gatherpress_register_rsvp_types`](gatherpress_register_rsvp_types.md) Fires so plugins can register custom RSVP providers.

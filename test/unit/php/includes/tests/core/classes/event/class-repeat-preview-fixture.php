@@ -204,7 +204,12 @@ trait Repeat_Preview_Fixture {
 	 */
 	protected function rsvp( int $post_id, string $date ): void {
 		$user_id = $this->factory()->user->create();
-		$saved   = ( new Rsvp( $post_id, $date ) )->save( $user_id, 'attending' );
+		// A date past the date index's horizon takes no RSVPs, so the index reaches it while this one is saved.
+		$reach = static fn(): int => 1200;
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $reach );
+		$saved = ( new Rsvp( $post_id, $date ) )->save( $user_id, 'attending' );
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $reach );
 
 		$this->assertSame( 'attending', $saved['status'] );
 	}

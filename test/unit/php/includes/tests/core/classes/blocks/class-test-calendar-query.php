@@ -754,6 +754,37 @@ class Test_Calendar_Query extends Base {
 		$this->assertSame( '2026-02', $query[ Query_Builder::CALENDAR_QUERY_PREVIOUS ] );
 		$this->assertSame( '2026-04', $query[ Query_Builder::CALENDAR_QUERY_NEXT ] );
 
+		$events = $this->get_calendar_query_block(
+			array(
+				'queryId' => 5,
+				'query'   => array( 'postType' => Event::POST_TYPE ),
+			)
+		);
+
+		$this->set_url_params( array( 'query-5-date' => gmdate( 'Y-m', strtotime( 'first day of +2 months' ) ) ) );
+		$query = $instance->allow_core_pagination( $events, $events )['attrs']['query'];
+
+		$this->assertSame(
+			gmdate( 'Y-m', strtotime( 'first day of +3 months' ) ),
+			$query[ Query_Builder::CALENDAR_QUERY_NEXT ],
+			'Failed to assert a calendar of events has a Next link within the limit.'
+		);
+
+		$this->set_url_params( array( 'query-5-date' => gmdate( 'Y-m', strtotime( 'first day of +10 years' ) ) ) );
+		$query = $instance->allow_core_pagination( $events, $events )['attrs']['query'];
+
+		$this->assertNull(
+			$query[ Query_Builder::CALENDAR_QUERY_NEXT ],
+			'Failed to assert the Next link stops past the limit, with no later event.'
+		);
+		$this->assertIsString( $query[ Query_Builder::CALENDAR_QUERY_PREVIOUS ] );
+
+		$this->set_url_params(
+			array(
+				'query-5-page' => '2',
+				'query-5-date' => '2026-03',
+			)
+		);
 		$block = $this->get_calendar_query_block( array( 'query' => array() ) );
 		$query = $instance->allow_core_pagination( $block, $block )['attrs']['query'];
 

@@ -381,7 +381,7 @@ final class Map {
 		if ( doing_action( 'before_delete_post' ) ) {
 			add_action( 'deleted_post_meta', array( Saved_Image::class, 'delete_deleted' ), 10, 4 );
 		} else {
-			remove_action( 'deleted_post_meta', array( Saved_Image::class, 'delete_deleted' ), 10 );
+			remove_action( 'deleted_post_meta', array( Saved_Image::class, 'delete_deleted' ) );
 			wp_cache_delete( $post_id, 'post_meta' );
 		}
 

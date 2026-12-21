@@ -977,7 +977,6 @@ final class Rest_Api {
 		$params          = $request->get_params();
 		$success         = false;
 		$current_user_id = get_current_user_id();
-		$blog_id         = get_current_blog_id();
 		$user_id         = isset( $params['user_id'] ) ? intval( $params['user_id'] ) : $current_user_id;
 		$post_id         = intval( $params['post_id'] );
 		$status          = sanitize_key( $params['status'] );
@@ -1007,21 +1006,7 @@ final class Rest_Api {
 			$user_id = $current_user_id;
 		}
 
-		// Auto-join the current blog when the RSVP target is not yet a member.
-		// A user RSVPing *themselves* joins as a subscriber (the open-RSVP
-		// across-network flow). Enrolling *another* user is a higher-privilege
-		// action: `edit_post` lets an editor manage attendees, but adding users
-		// to a site is gated by `promote_users` in WordPress, so require that
-		// capability here and confirm the target is a real user before creating
-		// any membership.
-		if (
-			intval( $user_id )
-			&& ! ( new Event_Status( $post_id ) )->is_canceled()
-			&& ! is_user_member_of_blog( $user_id )
-			&& ( ! $is_managing_other || ( current_user_can( 'promote_users' ) && get_userdata( $user_id ) ) )
-		) {
-			add_user_to_blog( $blog_id, $user_id, 'subscriber' );
-		}
+		$this->maybe_join_site( intval( $user_id ), $post_id, $rsvp, $is_managing_other );
 
 		$user_identifier = $user_id;
 
@@ -1443,6 +1428,38 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Add the person an RSVP is for to the current site, if they aren't a member yet.
+	 *
+	 * A user RSVPing themselves joins as a subscriber, which is the open
+	 * RSVP flow across a network. Enrolling another user is a
+	 * higher-privilege action: `edit_post` lets an editor manage attendees,
+	 * but adding users to a site is gated by `promote_users` in WordPress, so
+	 * that capability is required and the target must be a real user. Nobody
+	 * joins for a response that would be refused: a canceled event, or a date
+	 * that takes no RSVPs, such as one past the date index's horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $user_id           The user the RSVP is for, or 0 for none.
+	 * @param int  $post_id           The event post ID.
+	 * @param Rsvp $rsvp              The RSVPs of the event, or of the date asked for.
+	 * @param bool $is_managing_other Whether the current user is responding for someone else.
+	 *
+	 * @return void
+	 */
+	private function maybe_join_site( int $user_id, int $post_id, Rsvp $rsvp, bool $is_managing_other ): void {
+		if (
+			$user_id
+			&& $rsvp->is_enabled()
+			&& ! ( new Event_Status( $post_id ) )->is_canceled()
+			&& ! is_user_member_of_blog( $user_id )
+			&& ( ! $is_managing_other || ( current_user_can( 'promote_users' ) && get_userdata( $user_id ) ) )
+		) {
+			add_user_to_blog( get_current_blog_id(), $user_id, 'subscriber' );
+		}
+	}
+
+	/**
 	 * Saves the RSVP unless a newer save from the same page is already stored.
 	 *
 	 * Saves from the RSVP block send the page they come from and their order on
@@ -1474,7 +1491,8 @@ final class Rest_Api {
 	): array {
 		$page  = sanitize_text_field( (string) ( $params['save_page'] ?? '' ) );
 		$order = absint( $params['save_order'] ?? 0 );
-		$state = ( '' !== $page && $order ) ? $rsvp->find( $identifier ) : null;
+		// A date that takes no RSVPs refuses the save, so its order isn't stored: the same save can be sent again.
+		$state = ( '' !== $page && $order && $rsvp->is_enabled() ) ? $rsvp->find( $identifier ) : null;
 
 		if ( null === $state ) {
 			return $rsvp->save( $identifier, $status, $anonymous, $guests );

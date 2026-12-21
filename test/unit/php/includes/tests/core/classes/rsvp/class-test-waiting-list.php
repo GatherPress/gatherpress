@@ -40,6 +40,7 @@ class Test_Waiting_List extends Base {
 		global $wpdb;
 
 		parent::set_up();
+		$this->extend_index_horizon();
 
 		Occurrence_Link::get_instance()->maybe_install();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
