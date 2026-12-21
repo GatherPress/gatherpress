@@ -8,14 +8,17 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use stdClass;
+use WP_Block;
 use WP_REST_Posts_Controller;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -73,6 +76,12 @@ class Test_Meta extends Base {
 				'name'     => 'delete_post_metadata',
 				'priority' => 10,
 				'callback' => array( Rules::class, 'guard_delete' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'block_bindings_source_value',
+				'priority' => 10,
+				'callback' => array( $instance, 'guard_online_event_link_binding' ),
 			),
 		);
 
@@ -997,5 +1006,277 @@ class Test_Meta extends Base {
 		$this->assertSame( 9, $rules[1]['venue'] ?? null, 'A row with a key the schema does not list still reads.' );
 		$this->assertSame( '', $rules[2]['change_id'] ?? null, 'A row the rule accepts reads in canonical form.' );
 		$this->assertSame( 90, $rules[2]['duration'] ?? null );
+	}
+
+	/**
+	 * Makes a published event with an online link.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $link  The online link.
+	 * @param string $start When the event starts, as a date string.
+	 *
+	 * @return int The event's ID.
+	 */
+	private function make_online_event( string $link, string $start = '+1 day' ): int {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$begin    = new DateTime( $start );
+		$end      = ( clone $begin )->modify( '+2 hours' );
+
+		( new Event( $event_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $begin->format( Event::DATETIME_FORMAT ),
+				'datetime_end'   => $end->format( Event::DATETIME_FORMAT ),
+			)
+		);
+		update_post_meta( $event_id, 'gatherpress_online_event_link', $link );
+
+		return $event_id;
+	}
+
+	/**
+	 * A block bound to the online link gets the link on the event's terms.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$block->context = array( 'postId' => $event_id );
+
+		wp_set_current_user( 0 );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A logged-out viewer does not get the link.'
+		);
+
+		$user_id = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+
+		wp_set_current_user( $user_id );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A user who is not attending does not get the link.'
+		);
+
+		( new Rsvp( $event_id ) )->save( $user_id, 'attending' );
+
+		$this->assertSame(
+			$link,
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A user who is attending gets the link.'
+		);
+
+		$past_id = $this->make_online_event( $link, '-1 day' );
+
+		( new Rsvp( $past_id ) )->save( $user_id, 'attending' );
+
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $past_id ) )->get( $user_id )['status'] ?? null,
+			'Failed to assert the user is attending the past event.'
+		);
+
+		$block->context = array( 'postId' => $past_id );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'Nobody who is attending gets the link once the event has passed.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame(
+			$link,
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A user who can edit the event gets the link.'
+		);
+	}
+
+	/**
+	 * Values the guard is not for pass through unchanged.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding_leaves_other_values(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$block->context = array( 'postId' => $event_id );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame(
+			$link,
+			$instance->guard_online_event_link_binding( $link, 'core/pattern-overrides', $args, $block ),
+			'Another source is left alone.'
+		);
+		$this->assertSame(
+			'value',
+			$instance->guard_online_event_link_binding(
+				'value',
+				'core/post-meta',
+				array( 'key' => 'gatherpress_max_guest_limit' ),
+				$block
+			),
+			'Another key is left alone.'
+		);
+		$this->assertSame(
+			'value',
+			$instance->guard_online_event_link_binding( 'value', 'core/post-meta', array(), $block ),
+			'A binding without a key is left alone.'
+		);
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( null, 'core/post-meta', $args, $block ),
+			'A value core withheld stays withheld.'
+		);
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( '', 'core/post-meta', $args, $block ),
+			'An empty link is withheld, so the block keeps its content.'
+		);
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( array( $link ), 'core/post-meta', $args, $block ),
+			'A value that is not a string is judged by the event too.'
+		);
+	}
+
+	/**
+	 * A block without a post gets no link, even on the event's own page.
+	 *
+	 * With a post ID of 0, the capability check and the event would both fall
+	 * back to the global post.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding_without_a_post(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$this->go_to( get_permalink( $event_id ) );
+		the_post();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'Failed to assert a block without a post does not get the link.'
+		);
+	}
+
+	/**
+	 * In admin, only someone who can edit the event gets the link.
+	 *
+	 * The event skips its attendance check in admin, and admin-ajax requests
+	 * from people without an account run there too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding_in_admin(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$block->context = array( 'postId' => $event_id );
+
+		set_current_screen( 'dashboard' );
+
+		try {
+			wp_set_current_user( 0 );
+
+			$this->assertNull(
+				$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+				'Failed to assert a logged-out viewer gets no link in admin.'
+			);
+
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+			$this->assertSame(
+				$link,
+				$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+				'Failed to assert a user who can edit the event gets the link in admin.'
+			);
+		} finally {
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
+	 * A bound paragraph shows the link only to someone who is attending.
+	 *
+	 * GatherPress protects its meta keys, so core withholds the value today. The
+	 * key is unprotected here to show the guard holds without that.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_bound_paragraph_shows_the_online_link_on_the_events_terms(): void {
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$markup   = '<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"core/post-meta",'
+			. '"args":{"key":"gatherpress_online_event_link"}}}}} --><p>fallback</p><!-- /wp:paragraph -->';
+		$render   = function () use ( $event_id, $markup ): string {
+			$this->go_to( get_permalink( $event_id ) );
+			the_post();
+
+			return do_blocks( $markup );
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringNotContainsString( $link, $render(), 'The protected key is withheld by core.' );
+
+		// After GatherPress protects its keys at the default priority.
+		add_filter(
+			'is_protected_meta',
+			static fn( bool $is_protected, string $key ): bool =>
+				'gatherpress_online_event_link' === $key ? false : $is_protected,
+			11,
+			2
+		);
+
+		$html = $render();
+
+		$this->assertStringNotContainsString( $link, $html, 'A logged-out viewer does not see the link.' );
+		$this->assertStringContainsString( 'fallback', $html, 'A logged-out viewer sees the block\'s own text.' );
+
+		$user_id = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+
+		wp_set_current_user( $user_id );
+		( new Rsvp( $event_id ) )->save( $user_id, 'attending' );
+
+		$this->assertStringContainsString( $link, $render(), 'A user who is attending sees the link.' );
 	}
 }
