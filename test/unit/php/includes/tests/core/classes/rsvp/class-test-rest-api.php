@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Email;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
@@ -21,6 +22,7 @@ use GatherPress\Core\Setup;
 use GatherPress\Tests\Base;
 use PasswordHash;
 use PMC\Unit_Test\Utility;
+use ReflectionClass;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -363,6 +365,211 @@ class Test_Rest_Api extends Base {
 		);
 
 		return Rest_Api::get_instance()->update_rsvp( $request )->data['guests'];
+	}
+
+	/**
+	 * Make an event that starts tomorrow, with the current user attending and order 2 stored from page-a.
+	 *
+	 * @since TBD
+	 *
+	 * @return array{0: int, 1: int} The event post ID and the RSVP comment ID.
+	 */
+	private function make_ordered_rsvp(): array {
+		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_set_current_user( $user_id );
+		( new Event( $event_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( Event::DATETIME_FORMAT, strtotime( '+1 day' ) ),
+				'datetime_end'   => gmdate( Event::DATETIME_FORMAT, strtotime( '+2 day' ) ),
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_post_meta( $event_id, 'gatherpress_guest_limit', 5 );
+
+		$this->send_ordered( $event_id, 'attending', 1, 1 );
+		$this->send_ordered( $event_id, 'attending', 1, 2 );
+
+		return array( $event_id, (int) ( new Rsvp( $event_id ) )->find( $user_id )->comment->comment_ID );
+	}
+
+	/**
+	 * Sends one ordered RSVP update from page-a and returns the response data.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $event_id The event post ID.
+	 * @param string $status   The status to send.
+	 * @param int    $guests   The guest count to send.
+	 * @param int    $order    The save order.
+	 *
+	 * @return array<string, mixed> The response data.
+	 */
+	private function send_ordered( int $event_id, string $status, int $guests, int $order ): array {
+		$request = new WP_REST_Request( 'POST' );
+
+		$request->set_query_params(
+			array(
+				'post_id'    => $event_id,
+				'status'     => $status,
+				'guests'     => $guests,
+				'save_page'  => 'page-a',
+				'save_order' => $order,
+			)
+		);
+
+		return Rest_Api::get_instance()->update_rsvp( $request )->data;
+	}
+
+	/**
+	 * A failed save stores no order, so the same save sent again is saved, not answered as if it was.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_in_order
+	 * @covers ::save_if_newer
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_failed_save_stores_no_order(): void {
+		list( $event_id, $comment_id ) = $this->make_ordered_rsvp();
+
+		$fail = static fn() => new WP_Error( 'gatherpress_test', 'The update failed.' );
+
+		add_filter( 'wp_update_comment_data', $fail );
+		$failed = $this->send_ordered( $event_id, 'attending', 3, 3 );
+		remove_filter( 'wp_update_comment_data', $fail );
+
+		$this->assertFalse( $failed['success'], 'The failed save is reported as failed.' );
+		$this->assertSame(
+			array( 'page-a' => 2 ),
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
+			'The failed save stores no order.'
+		);
+
+		$retried = $this->send_ordered( $event_id, 'attending', 3, 3 );
+
+		$this->assertTrue( $retried['success'], 'The same save sent again succeeds.' );
+		$this->assertSame( 3, $retried['guests'], 'The retry is saved, not answered with the old RSVP.' );
+		$this->assertSame(
+			3,
+			(int) get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ),
+			'The guest count the retry sent is stored.'
+		);
+		$this->assertSame(
+			array( 'page-a' => 3 ),
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
+			'The retry stores its order.'
+		);
+	}
+
+	/**
+	 * The stored order is read while holding the RSVP lock, so no other save to the event comes in before the save.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_in_order
+	 * @covers ::save_if_newer
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_reads_the_order_while_holding_the_lock(): void {
+		list( $event_id ) = $this->make_ordered_rsvp();
+
+		$held  = array();
+		$watch = static function ( $value, $object_id, $meta_key ) use ( &$held, $event_id ) {
+			if ( Rest_Api::SAVE_ORDER_META_KEY === $meta_key ) {
+				$locks  = ( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+				$held[] = isset( $locks[ ( new Lock( $event_id ) )->name ] );
+			}
+
+			return $value;
+		};
+
+		add_filter( 'get_comment_metadata', $watch, 10, 3 );
+		$this->send_ordered( $event_id, 'attending', 3, 3 );
+		remove_filter( 'get_comment_metadata', $watch );
+
+		$this->assertNotEmpty( $held, 'The stored order is read.' );
+		$this->assertNotContains( false, $held, 'The stored order is read only while holding the RSVP lock.' );
+	}
+
+	/**
+	 * A lock not granted answers as a failed save and stores no order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_in_order
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_lock_not_granted_stores_no_order(): void {
+		list( $event_id, $comment_id ) = $this->make_ordered_rsvp();
+
+		$refuse = static fn( string $query ): string => str_contains( $query, 'GET_LOCK(' ) ? 'SELECT 0' : $query;
+
+		add_filter( 'query', $refuse );
+		$response = $this->send_ordered( $event_id, 'attending', 3, 3 );
+		remove_filter( 'query', $refuse );
+
+		$this->assertFalse( $response['success'], 'A lock not granted is a failed save.' );
+		$this->assertSame(
+			array( 'page-a' => 2 ),
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
+			'A lock not granted stores no order.'
+		);
+	}
+
+	/**
+	 * A save with the stored order or an earlier one is answered with the stored RSVP, and a later one is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_if_newer
+	 *
+	 * @return void
+	 */
+	public function test_save_if_newer(): void {
+		list( $event_id, $comment_id ) = $this->make_ordered_rsvp();
+
+		$user_id = get_current_user_id();
+		$save    = static fn( int $order, int $guests ): array => Utility::invoke_hidden_method(
+			Rest_Api::get_instance(),
+			'save_if_newer',
+			array( new Rsvp( $event_id ), $user_id, 'page-a', $order, 'attending', 0, $guests )
+		);
+
+		$this->assertSame( 1, $save( 2, 4 )['guests'], 'The stored order is answered with the stored RSVP.' );
+		$this->assertSame( 1, $save( 1, 4 )['guests'], 'An earlier order is answered with the stored RSVP.' );
+		$this->assertSame( 4, $save( 3, 4 )['guests'], 'A later order is saved.' );
+		$this->assertSame(
+			array( 'page-a' => 3 ),
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
+			'The later order is stored.'
+		);
+	}
+
+	/**
+	 * A removal deletes the RSVP rather than saving it, so it stores no order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_if_newer
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_removal_stores_no_order(): void {
+		list( $event_id, $comment_id ) = $this->make_ordered_rsvp();
+
+		$removed = $this->send_ordered( $event_id, 'no_status', 0, 3 );
+
+		$this->assertTrue( $removed['success'], 'The removal is reported as done.' );
+		$this->assertSame(
+			array( 'page-a' => 2 ),
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
+			'The removal stores no order.'
+		);
 	}
 
 	/**

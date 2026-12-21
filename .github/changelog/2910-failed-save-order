@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+When an RSVP change fails to save, a later change sent from the same page is saved, rather than skipped and announced as saved.

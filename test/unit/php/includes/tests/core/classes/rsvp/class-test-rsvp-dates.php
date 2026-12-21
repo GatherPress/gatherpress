@@ -1819,6 +1819,61 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * Run code while holding the locks a save takes: for a date, the schedule's lock and then the RSVP lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::locked
+	 *
+	 * @return void
+	 */
+	public function test_locked_holds_the_locks_a_save_takes(): void {
+		$series = $this->series();
+		$single = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$held   = static function ( int $post_id ): array {
+			$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+
+			return array(
+				'rules' => isset( $locks[ ( new Lock( $post_id, 'rules' ) )->name ] ),
+				'rsvp'  => isset( $locks[ ( new Lock( $post_id ) )->name ] ),
+			);
+		};
+
+		$this->assertSame(
+			array(
+				'rules' => true,
+				'rsvp'  => true,
+			),
+			( new Rsvp( $series, '20990112T190000' ) )->locked( static fn(): array => $held( $series ) ),
+			'A date holds the schedule lock and the RSVP lock.'
+		);
+		$this->assertSame(
+			array(
+				'rules' => false,
+				'rsvp'  => true,
+			),
+			( new Rsvp( $single ) )->locked( static fn(): array => $held( $single ) ),
+			'An event not kept per date holds the RSVP lock.'
+		);
+
+		$refuse = static fn( string $query ): string => str_contains( $query, 'GET_LOCK(' ) ? 'SELECT 0' : $query;
+		$ran    = false;
+
+		add_filter( 'query', $refuse );
+		$result = ( new Rsvp( $single ) )->locked(
+			static function () use ( &$ran ): bool {
+				$ran = true;
+
+				return true;
+			}
+		);
+		remove_filter( 'query', $refuse );
+
+		$this->assertNull( $result, 'A lock not granted gives null.' );
+		$this->assertFalse( $ran, 'Without the lock the code does not run.' );
+	}
+
+	/**
 	 * A dated RSVP waits out a schedule change, then saves to its date as the change left it.
 	 *
 	 * @since TBD

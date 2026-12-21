@@ -107,10 +107,15 @@ final class Rsvp {
 	/**
 	 * Default response for calling the save function.
 	 *
+	 * Public so code that saves through `locked()` can answer the same way
+	 * when a lock is not granted.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Public.
+	 *
 	 * @var RsvpSaveDefault
 	 */
-	private const DEFAULT_SAVE_RESPONSE = array(
+	public const DEFAULT_SAVE_RESPONSE = array(
 		'comment_id' => 0,
 		'post_id'    => 0,
 		'user_id'    => 0,
@@ -457,6 +462,34 @@ final class Rsvp {
 		);
 
 		return $state instanceof State ? $state : null;
+	}
+
+	/**
+	 * Run a callback while holding the locks a save to these RSVPs takes.
+	 *
+	 * For a date of a repeating event that is the schedule's lock and then
+	 * the RSVP lock, the order every path that takes both uses; otherwise the
+	 * RSVP lock. A save inside the callback takes them again without waiting,
+	 * since a lock is re-entrant. So work that has to go together with a
+	 * save, such as deciding whether to make it, can't interleave with
+	 * another save to the event.
+	 *
+	 * @since TBD
+	 *
+	 * @template T
+	 *
+	 * @param callable(): T $callback The code to run.
+	 *
+	 * @return T|null The callback's return value, or null when a lock is not granted.
+	 */
+	public function locked( callable $callback ): mixed {
+		$run = fn(): mixed => $this->lock->run( $callback );
+
+		if ( null === $this->recurrence_id ) {
+			return $run();
+		}
+
+		return ( new Lock( (int) ( $this->post->ID ?? 0 ), 'rules' ) )->run( $run );
 	}
 
 	/**
