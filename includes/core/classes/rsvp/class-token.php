@@ -468,7 +468,7 @@ final class Token {
 	 * off the list by a moderator.
 	 *
 	 * @since 0.37.0
-	 * @since 0.37.3    Returns nothing once the RSVP is no longer approved.
+	 * @since 0.37.3 Returns nothing once the RSVP is no longer approved.
 	 *
 	 * @param int $post_id The event's post ID.
 	 *

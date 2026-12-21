@@ -688,7 +688,7 @@ class Test_Setup extends Base {
 	 * The site-wide iCal feed asked for on a hidden venue's archive does not
 	 * narrow to that venue, which would list its events.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_queried_tax_query
 	 *

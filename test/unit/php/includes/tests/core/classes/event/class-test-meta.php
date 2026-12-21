@@ -307,7 +307,7 @@ class Test_Meta extends Base {
 	/**
 	 * An event without its RSVP setting reads the RSVP mode's default, as `Rsvp::is_enabled()` does.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_event_only_meta
 	 *

@@ -1633,7 +1633,7 @@ class Test_Rest_Api extends Base {
 	 * form is shown, so a form on another page that names the event works
 	 * although the event's own content has none.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::handle_rsvp_form_submission
 	 *
@@ -2370,7 +2370,7 @@ class Test_Rest_Api extends Base {
 	 * The browser sends the session cookie with the link's GET, and core lets
 	 * `?_method=POST` take that GET to this route.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::rsvp_route
 	 *
 	 * @return void
@@ -2417,7 +2417,7 @@ class Test_Rest_Api extends Base {
 	 * Core checks the nonce for them, so the method and origin rules for a
 	 * magic-link session do not apply.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::rsvp_route
 	 *
 	 * @return void
@@ -2692,7 +2692,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests a session cannot bring back an RSVP a moderator took off the list.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::rsvp_route
 	 * @dataProvider data_moderated_rsvp_statuses
 	 *
@@ -2760,7 +2760,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Statuses a moderator can give an approved RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: string}>
 	 */
@@ -3241,7 +3241,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Make an upcoming event owned by a new user with a role, who becomes the current user.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string $role   The owner's role.
 	 * @param string $status The event's post status.
@@ -3274,7 +3274,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Roles, the status of their own event, and whether they can add another user to it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: string, 1: string, 2: bool}>
 	 */
@@ -3293,7 +3293,7 @@ class Test_Rest_Api extends Base {
 	 * The email route sends to whoever is on an event's lists, so adding
 	 * users who never responded would get around its limit on emailing all users.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::update_rsvp
 	 * @covers ::can_manage_rsvp
 	 *
@@ -3340,7 +3340,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests that an Author can still change and remove a user who responded to their event.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::update_rsvp
 	 * @covers ::can_manage_rsvp
 	 *
@@ -3376,7 +3376,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests that a user who cannot edit the event cannot manage its attendees.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::can_manage_rsvp
 	 *
 	 * @return void

@@ -60,7 +60,7 @@ final class Cleanup {
 	 * 3. Deletes the filtered RSVP comments along with their associated metadata.
 	 *
 	 * @since 0.34.0
-	 * @since 0.37.3    Keeps an RSVP a moderator unapproved.
+	 * @since 0.37.3 Keeps an RSVP a moderator unapproved.
 	 *
 	 * @return void
 	 */

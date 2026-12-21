@@ -615,7 +615,7 @@ final class Shadow_Source {
 	 * this covers posts saved before it.
 	 *
 	 * @since 0.34.0
-	 * @since 0.37.3    Keeps the term when the post is a draft that shares its slug with another post.
+	 * @since 0.37.3 Keeps the term when the post is a draft that shares its slug with another post.
 	 *
 	 * @param int $post_id Post ID of the post being deleted.
 	 *

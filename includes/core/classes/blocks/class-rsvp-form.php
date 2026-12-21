@@ -248,7 +248,8 @@ final class Rsvp_Form {
 	 *
 	 * @since 0.33.0
 	 * @since 0.37.0 Names the form.
-	 * @since TBD    Carries the date of a repeating event, and the form's signature for its event.
+	 * @since 0.37.3 Carries the form's signature for its event.
+	 * @since TBD    Carries the date of a repeating event.
 	 *
 	 * @param string               $block_content The original block content.
 	 * @param array<string, mixed> $block         The block instance array, used to determine the event.
