@@ -1066,8 +1066,10 @@ final class Rest_Api {
 	 * guest count sent as the page is left, or a status change right after a guest
 	 * count, so the earlier one must not overwrite it (#2641). Saves from another
 	 * page or device are never ignored, and a save without an order always goes
-	 * through. The order is stored before the save, so a newer save that comes in
-	 * meanwhile sees it.
+	 * through. The order is checked and the save made while holding the locks
+	 * the save takes, so no other save to the event comes in between, and the
+	 * order is stored only once the save went through: a save that failed can
+	 * be sent again, and a save it held up is not taken for an older one.
 	 *
 	 * @since TBD
 	 *
@@ -1090,28 +1092,122 @@ final class Rest_Api {
 	): array {
 		$page  = sanitize_text_field( (string) ( $params['save_page'] ?? '' ) );
 		$order = absint( $params['save_order'] ?? 0 );
-		// A date that takes no RSVPs refuses the save, so its order isn't stored: the same save can be sent again.
-		$state = ( '' !== $page && $order && $rsvp->is_enabled() ) ? $rsvp->find( $identifier ) : null;
 
-		if ( null === $state ) {
+		if ( '' === $page || ! $order ) {
 			return $rsvp->save( $identifier, $status, $anonymous, $guests );
 		}
 
-		$comment_id = (int) $state->comment->comment_ID;
-		$stored     = get_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, true );
-		$orders     = is_array( $stored ) ? $stored : array();
+		// A lock not granted is a save that failed.
+		return $rsvp->locked(
+			fn( Rsvp $current ): array => $this->save_if_newer(
+				$current,
+				$identifier,
+				$page,
+				$order,
+				$status,
+				$anonymous,
+				$guests
+			)
+		) ?? Rsvp::DEFAULT_SAVE_RESPONSE;
+	}
 
-		if ( $order <= (int) ( $orders[ $page ] ?? 0 ) ) {
-			return Serializer::to_array( $state );
+	/**
+	 * Saves the RSVP unless a save from the same page with this order or a later one is stored.
+	 *
+	 * Runs while holding the locks the save takes (see `save_in_order()`).
+	 * An event or date that takes no RSVPs is left to refuse the save, so a
+	 * repeated order there is refused too rather than answered as saved. The
+	 * order is stored on the RSVP the save returned, so a first save, which
+	 * creates it, keeps its order as well. A removal returns no RSVP, so it
+	 * stores none.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp       $rsvp       The event's RSVPs, for a date as a schedule change left it.
+	 * @param string|int $identifier The user ID or email address.
+	 * @param string     $page       The page the save comes from.
+	 * @param int        $order      The save's order on that page.
+	 * @param string     $status     The RSVP status.
+	 * @param int        $anonymous  Whether the RSVP is anonymous.
+	 * @param int        $guests     The number of guests.
+	 *
+	 * @return RsvpRecord|RsvpSaveDefault The saved RSVP, or the stored one when this save is older.
+	 */
+	private function save_if_newer(
+		Rsvp $rsvp,
+		string|int $identifier,
+		string $page,
+		int $order,
+		string $status,
+		int $anonymous,
+		int $guests
+	): array {
+		$state = $rsvp->find( $identifier );
+
+		if (
+			$state
+			&& $rsvp->is_enabled()
+			&& $order <= ( $this->stored_orders( (int) $state->comment->comment_ID )[ $page ] ?? 0 )
+		) {
+			// Read again now the cache is cleared, so the answer is the RSVP as stored, not as this request cached it.
+			return Serializer::to_array( $rsvp->find( $identifier ) ?? $state );
 		}
 
-		// Keeps the pages that saved last, so a save from one tab does not drop another tab's order.
+		$saved = $rsvp->save( $identifier, $status, $anonymous, $guests );
+
+		// Stored only for a save that went through, so the page can send a failed one again.
+		if ( 0 !== (int) $saved['post_id'] && 0 !== (int) $saved['comment_id'] ) {
+			$this->store_order( (int) $saved['comment_id'], $page, $order );
+		}
+
+		return $saved;
+	}
+
+	/**
+	 * The save orders stored on an RSVP, by page, as they are in the database.
+	 *
+	 * Read past this request's cache: reading the RSVP's other meta, such as
+	 * a magic link's token, loads it all before the lock is taken, and
+	 * another request can store an order meanwhile.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP comment ID.
+	 *
+	 * @return array<string, int> The orders, by page.
+	 */
+	private function stored_orders( int $comment_id ): array {
+		wp_cache_delete( $comment_id, 'comment_meta' );
+
+		$stored = get_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, true );
+
+		return is_array( $stored ) ? array_map( 'intval', $stored ) : array();
+	}
+
+	/**
+	 * Store a page's save order on an RSVP.
+	 *
+	 * Read again after the save, since anything the save set off, such as a
+	 * hook, may have stored a later order for the page, which is kept. Keeps
+	 * the pages that saved last, so a save from one tab does not drop another
+	 * tab's order.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The RSVP comment ID.
+	 * @param string $page       The page the save came from.
+	 * @param int    $order      The save's order on that page.
+	 *
+	 * @return void
+	 */
+	private function store_order( int $comment_id, string $page, int $order ): void {
+		$orders = $this->stored_orders( $comment_id );
+		$order  = max( $order, $orders[ $page ] ?? 0 );
+
 		unset( $orders[ $page ] );
 		$orders[ $page ] = $order;
 
 		update_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, array_slice( $orders, -5, null, true ) );
-
-		return $rsvp->save( $identifier, $status, $anonymous, $guests );
 	}
 
 	/**
