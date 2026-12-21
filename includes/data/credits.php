@@ -4,7 +4,7 @@
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 return array (
-  'version' => '0.37.2',
+  'version' => '0.37.3',
   'leads' => 
   array (
     0 => 

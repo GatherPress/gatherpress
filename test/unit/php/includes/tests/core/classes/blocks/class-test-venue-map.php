@@ -3,7 +3,7 @@
  * Class handles unit tests for the Venue Map block's render.
  *
  * @package GatherPress\Core
- * @since TBD
+ * @since 0.37.3
  */
 
 namespace GatherPress\Tests\Core\Blocks;
@@ -28,7 +28,7 @@ class Test_Venue_Map extends Base {
 	 * A leftover image would count as orphaned for the map cleanup tests in a
 	 * later class.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -52,7 +52,7 @@ class Test_Venue_Map extends Base {
 	 * The browser decodes the attribute's character references before the
 	 * script parses the JSON, so this decodes them the same way.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array{attribute: string, context: array<string, mixed>} The raw attribute and the decoded context.
 	 */
@@ -84,7 +84,7 @@ class Test_Venue_Map extends Base {
 	 * become a tag when the browser decodes the attribute. The default
 	 * attribution, real links built in PHP, still reaches the script as links.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -135,7 +135,7 @@ class Test_Venue_Map extends Base {
 	 * The map on an event's page shows nothing of a venue made private or a
 	 * draft to a logged-out viewer.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */

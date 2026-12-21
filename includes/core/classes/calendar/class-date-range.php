@@ -122,7 +122,7 @@ final class Date_Range {
 	 * A date that the Previous or Next link asked for replaces the date, the date modifier and the page.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Takes the date a Previous or Next link asked for.
+	 * @since 0.37.3    Takes the date a Previous or Next link asked for.
 	 *
 	 * @param array<string, mixed> $attributes Calendar block attributes.
 	 * @param int                  $page       Page of the Query block. Each page moves the range by its units.
@@ -167,7 +167,7 @@ final class Date_Range {
 	 * Without that range, the range comes from the attributes.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Takes the date a Previous or Next link asked for.
+	 * @since 0.37.3    Takes the date a Previous or Next link asked for.
 	 *
 	 * @param array<string, mixed> $query      The query of the Query block.
 	 * @param array<string, mixed> $attributes Calendar block attributes.
@@ -394,7 +394,7 @@ final class Date_Range {
 	/**
 	 * Gets the date that a Previous or Next link of the calendar goes to.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $direction -1 for the range before this one, 1 for the range after it.
 	 *

@@ -953,7 +953,7 @@ class Test_Geo_Sync extends Base {
 	 * Saving a draft that shares a published venue's slug leaves the location
 	 * of that venue's events.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::clear_event_copies
 	 *
@@ -1011,7 +1011,7 @@ class Test_Geo_Sync extends Base {
 	 * Unpublishing a venue clears its events' location when an older draft
 	 * shares its slug, though the slug then resolves to that draft.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::clear_event_copies
 	 *

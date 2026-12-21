@@ -931,7 +931,7 @@ class Test_General_Block extends Base {
 	/**
 	 * Test venue detail field hides a value of a venue the viewer could not open.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::process_venue_detail_field
 	 *
 	 * @return void

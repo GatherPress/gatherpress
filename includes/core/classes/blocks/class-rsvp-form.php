@@ -78,7 +78,7 @@ final class Rsvp_Form {
 	/**
 	 * The hidden input that proves a submission came from a form shown for its event.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var string
 	 */
 	const SIGNATURE_FIELD = 'gatherpress_rsvp_form_signature';
@@ -189,7 +189,7 @@ final class Rsvp_Form {
 	 * content, on another page with the event ID set, in a Query Loop, or in a
 	 * template or pattern.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $post_id The event the form is shown for.
 	 *
@@ -209,7 +209,7 @@ final class Rsvp_Form {
 	 * event that shows no form would take RSVPs, and send confirmation emails,
 	 * that its organizer never asked for.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int    $post_id   The event the submission is for.
 	 * @param string $signature The signature that came with the submission.
@@ -227,7 +227,7 @@ final class Rsvp_Form {
 		 * shown for the event. Return true to take submissions from a client
 		 * that shows its own form, such as a headless front end.
 		 *
-		 * @since TBD
+		 * @since 0.37.3
 		 *
 		 * @param bool $signed  Whether the submission carries a valid form signature.
 		 * @param int  $post_id The event's post ID.
@@ -246,7 +246,7 @@ final class Rsvp_Form {
 	 *
 	 * @since 0.33.0
 	 * @since 0.37.0 Names the form.
-	 * @since TBD    Carries the form's signature for its event.
+	 * @since 0.37.3    Carries the form's signature for its event.
 	 *
 	 * @param string               $block_content The original block content.
 	 * @param array<string, mixed> $block         The block instance array, used to determine the event.

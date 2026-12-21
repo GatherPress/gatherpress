@@ -3620,7 +3620,7 @@ class Test_Event extends Base {
 	 * The venue keeps its shadow term, so the event stays attached to it, as
 	 * when a site unpublishes a venue its events still use.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string $status   The venue's status: publish, draft, pending, private, future or trash.
 	 * @param string $password The venue's password.
@@ -3683,7 +3683,7 @@ class Test_Event extends Base {
 	/**
 	 * The statuses that take a venue out of public view.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: string}>
 	 */
@@ -3701,7 +3701,7 @@ class Test_Event extends Base {
 	 * Calendars and feeds get no name or details for a venue that is not
 	 * published, whoever is asking, since a calendar response can be cached for others.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @dataProvider data_unpublished_venue_statuses
 	 *
@@ -3730,7 +3730,7 @@ class Test_Event extends Base {
 	 * Emails leave out a venue that is not published, but keep the name of a
 	 * published venue, password-protected or not.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_published_venue_information
 	 *
@@ -3765,7 +3765,7 @@ class Test_Event extends Base {
 	 * Calendars, feeds and emails leave out a venue term that matches no venue,
 	 * whoever is asking and whatever other venue the event has.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_public_venue_information
 	 * @covers ::get_published_venue_information
@@ -3798,7 +3798,7 @@ class Test_Event extends Base {
 	 * The shared check blanks a venue that is not published, and a protected one
 	 * only when asked to.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_venue_information_unless_hidden
 	 *

@@ -256,7 +256,7 @@ class Test_Cleanup extends Base {
 	/**
 	 * An old RSVP a moderator unapproved is kept, so its mark stays.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::rsvp_cleanup
 	 *
 	 * @return void

@@ -54,7 +54,7 @@ import '@src/blocks/venue-map/view';
 /**
  * Mount a Leaflet map with an attribution, and wait for Leaflet to start.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {string} attribution The attribution string from the block's context.
  *

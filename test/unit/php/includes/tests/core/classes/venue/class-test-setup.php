@@ -2097,7 +2097,7 @@ class Test_Setup extends Base {
 	 * An unpublished venue is hidden from the event's outputs, except for whoever
 	 * edits the event, who keeps it in the editor so a save doesn't drop it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::is_event_venue_hidden
 	 * @covers ::hide_password_protected_venue
@@ -2167,7 +2167,7 @@ class Test_Setup extends Base {
 	 * The Map block's venue details leave out a venue that is not published for
 	 * whoever can't open it, and the password cases behave as before.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @dataProvider data_unpublished_venue_statuses
 	 *
@@ -2221,7 +2221,7 @@ class Test_Setup extends Base {
 	 * The Map block's venue details still follow the event's password and the
 	 * venue's own password.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_venue_meta
 	 *
@@ -2265,7 +2265,7 @@ class Test_Setup extends Base {
 	 * A Post Terms block for the venue taxonomy prints nothing for an event
 	 * whose venue is a draft or private, and other taxonomies still print.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::hide_password_protected_venue_post_terms
 	 *

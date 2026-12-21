@@ -26,7 +26,7 @@ const GITHUB_COMMENT_LIMIT = 65536;
 /**
  * Build a GitHub client that records the comment it is asked to create.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {Array} existing Comments already on the PR.
  *
@@ -51,7 +51,7 @@ const context = { repo: { owner: 'GatherPress', repo: 'gatherpress' }, payload: 
 /**
  * Run the default export and return the posted body.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {string} phpOutput PHP report.
  * @param {string} jsOutput  JavaScript report.
@@ -72,7 +72,7 @@ async function postedBody( phpOutput, jsOutput, phpStatus, jsStatus ) {
  * Walks the body the way CommonMark does: a fence opens with a run of three or
  * more backticks, and only a line of at least as many backticks closes it.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {string} body Comment body.
  *

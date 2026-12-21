@@ -70,7 +70,7 @@ final class Query_Builder {
 	/**
 	 * Query parameter for the date the Previous link of a calendar query goes to.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var string
 	 */
 	const CALENDAR_QUERY_PREVIOUS = 'gatherpress_calendar_previous';
@@ -78,7 +78,7 @@ final class Query_Builder {
 	/**
 	 * Query parameter for the date the Next link of a calendar query goes to.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var string
 	 */
 	const CALENDAR_QUERY_NEXT = 'gatherpress_calendar_next';
@@ -160,7 +160,7 @@ final class Query_Builder {
 	 * Reads `query-{$query_id}-date` when the Query block has a queryId, and
 	 * `query-date` when it has none.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed $query_id The Query block's queryId, or null when it has none.
 	 *
@@ -179,7 +179,7 @@ final class Query_Builder {
 	/**
 	 * Get the URL parameter of a Query block, as core's Query Pagination blocks name it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed  $query_id The Query block's queryId, or null when it has none.
 	 * @param string $name     What the parameter holds, like 'page' or 'date'.

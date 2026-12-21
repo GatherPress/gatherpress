@@ -67,7 +67,7 @@ final class Calendar extends Base {
 	 * Called from the block's render.php.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the date a Previous or Next link asked for.
+	 * @since 0.37.3    Shows the date a Previous or Next link asked for.
 	 *
 	 * @return string Rendered HTML, or an empty string outside a Query Loop.
 	 */

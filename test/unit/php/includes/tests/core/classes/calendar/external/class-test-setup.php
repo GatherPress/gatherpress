@@ -572,7 +572,7 @@ class Test_Setup extends Base {
 	 * An event's page leaves the feed link of a venue that is a draft or private
 	 * out of the head for a logged-out viewer, and keeps its topic links.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::collect_event_term_alternate_links
 	 *
@@ -631,7 +631,7 @@ class Test_Setup extends Base {
 	 * The archive of a venue that is a draft or private has no feed link in its
 	 * head that names the venue for a logged-out viewer, since the archive is a 404.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::collect_contextual_alternate_links
 	 *
@@ -683,7 +683,7 @@ class Test_Setup extends Base {
 	 * The iCal feed asked for on a hidden venue's archive does not name the
 	 * venue in its file name.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::generate_ics_filename
 	 *

@@ -90,7 +90,7 @@ final class Rest_Api {
 	 * visitor's login cookie, so it is refused for the whole namespace,
 	 * including routes added later.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed           $result  The response an earlier filter gave, or null.
 	 * @param WP_REST_Server  $server  The REST server.
@@ -343,7 +343,7 @@ final class Rest_Api {
 	 * has not responded also takes the right to email all users, because the
 	 * email route sends to whoever is on the event's lists.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int  $post_id The event's post ID.
 	 * @param int  $user_id The user the RSVP is for.

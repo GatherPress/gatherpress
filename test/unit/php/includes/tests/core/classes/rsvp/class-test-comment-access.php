@@ -3,7 +3,7 @@
  * Class handles unit tests for GatherPress\Core\Rsvp\Comment_Access.
  *
  * @package GatherPress\Core\Rsvp
- * @since TBD
+ * @since 0.37.3
  */
 
 namespace GatherPress\Tests\Core\Rsvp;
@@ -751,7 +751,7 @@ class Test_Comment_Access extends Base {
 	/**
 	 * Make an Author and give them an event.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $event_id The event post ID.
 	 *
@@ -773,7 +773,7 @@ class Test_Comment_Access extends Base {
 	/**
 	 * Coverage for require_rsvp_capability_to_edit.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::require_rsvp_capability_to_edit
 	 *
 	 * @return void
@@ -815,7 +815,7 @@ class Test_Comment_Access extends Base {
 	 * The author of an event cannot change an RSVP on it through the comment
 	 * route, and someone who manages RSVPs can.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::require_rsvp_capability_to_edit
 	 * @covers ::hide_rsvp_from_comment_route
 	 *

@@ -53,7 +53,7 @@ final class Query {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.2 Answers the comment route for an RSVP as for a missing comment.
-	 * @since TBD    Leaves the comment route, REST author and edit capability hooks to `Comment_Access`.
+	 * @since 0.37.3    Leaves the comment route, REST author and edit capability hooks to `Comment_Access`.
 	 *
 	 * @return void
 	 */

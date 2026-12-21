@@ -287,7 +287,7 @@ class Test_Meta extends Base {
 	/**
 	 * An event without its RSVP setting reads the RSVP mode's default, as `Rsvp::is_enabled()` does.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::register
 	 * @covers ::register_event_only_meta
@@ -894,7 +894,7 @@ class Test_Meta extends Base {
 	 * Geo_Sync clears the copies when the venue is saved, but a copy stored
 	 * before that, such as a past event's, is still in the meta.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::hide_password_protected_meta
 	 *
@@ -953,7 +953,7 @@ class Test_Meta extends Base {
 	/**
 	 * Makes a published event with an online link.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string $link  The online link.
 	 * @param string $start When the event starts, as a date string.
@@ -979,7 +979,7 @@ class Test_Meta extends Base {
 	/**
 	 * A block bound to the online link gets the link on the event's terms.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::guard_online_event_link_binding
 	 *
@@ -1047,7 +1047,7 @@ class Test_Meta extends Base {
 	/**
 	 * Values the guard is not for pass through unchanged.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::guard_online_event_link_binding
 	 *
@@ -1105,7 +1105,7 @@ class Test_Meta extends Base {
 	 * With a post ID of 0, the capability check and the event would both fall
 	 * back to the global post.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::guard_online_event_link_binding
 	 *
@@ -1135,7 +1135,7 @@ class Test_Meta extends Base {
 	 * The event skips its attendance check in admin, and admin-ajax requests
 	 * from people without an account run there too.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::guard_online_event_link_binding
 	 *
@@ -1178,7 +1178,7 @@ class Test_Meta extends Base {
 	 * GatherPress protects its meta keys, so core withholds the value today. The
 	 * key is unprotected here to show the guard holds without that.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::guard_online_event_link_binding
 	 *

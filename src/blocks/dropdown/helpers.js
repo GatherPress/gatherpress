@@ -6,7 +6,7 @@ import { useSelect } from '@wordpress/data';
 /**
  * A hex color or a keyword such as `transparent`.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @type {RegExp}
  */
@@ -15,7 +15,7 @@ const SIMPLE_COLOR = /^(?:#[0-9a-f]{3,8}|[a-z]+)$/i;
 /**
  * The start of a color function, such as `rgb(` or `var(`.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @type {RegExp}
  */
@@ -26,7 +26,7 @@ const COLOR_FUNCTION =
  * The characters a color function may hold. The whitespace is listed rather than
  * written as `\s`, which in JavaScript matches more characters than in PHP.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @type {RegExp}
  */
@@ -36,7 +36,7 @@ const COLOR_FUNCTION_CHARACTERS = /^[\w \t\n\v\f\r.,%/+#()-]+$/;
  * A `url()` inside a color function, such as a `var()` fallback. It is never a
  * color, so it is not let through.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @type {RegExp}
  */
@@ -45,7 +45,7 @@ const URL_FUNCTION = /url\(/i;
 /**
  * The block's default item padding, in pixels, for each side.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @type {number}
  */
@@ -55,7 +55,7 @@ const DEFAULT_ITEM_PADDING = 8;
  * Checks that a color function's parentheses are balanced and that the first
  * one opened is the last one closed.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {string} value The color function.
  *
@@ -86,7 +86,7 @@ function closesAtEnd( value ) {
  * or rules. So the whole value has to be a hex color, a keyword, or a color
  * function with balanced parentheses, the same rules the block's PHP uses.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {*} value    The saved setting.
  * @param {*} fallback The value to use instead of a missing or invalid color.
@@ -111,7 +111,7 @@ export function getColor( value, fallback ) {
  * It is used in CSS selectors as well as in the `id` and `aria-controls`
  * attributes, which all have to match.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {*} dropdownId The saved ID.
  *
@@ -129,7 +129,7 @@ export function getDropdownId( dropdownId ) {
  * Reads a number from the start of the text and drops the fraction, as PHP's
  * `intval()` does on the page, so `1e3` gives 1000 on both.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {*} value The saved value.
  *
@@ -148,7 +148,7 @@ function toPixels( value ) {
  * The same rules as the block's PHP: when the setting is not an object, every
  * side gets the default of 8, and a side that is missing or not a number gives 0.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {*} itemPadding The saved setting.
  *
@@ -173,7 +173,7 @@ export function getItemPadding( itemPadding ) {
  * Every value goes through a check first, as on the page, so a saved setting
  * cannot add CSS rules or declarations to the editor.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {Object} attributes The block's attributes.
  *
@@ -207,7 +207,7 @@ export function getDropdownStyles( attributes ) {
  * digits, hyphens and underscores, cannot start a CSS ID selector. That needs a
  * letter or an underscore first, after at most one hyphen, or two hyphens.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {*} dropdownId The saved ID.
  *

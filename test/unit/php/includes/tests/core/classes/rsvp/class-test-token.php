@@ -1278,7 +1278,7 @@ class Test_Token extends Base {
 	/**
 	 * Real methods and origins, and whether each may use a magic-link session.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: string, 1: string, 2: bool}>
 	 */
@@ -1297,7 +1297,7 @@ class Test_Token extends Base {
 	/**
 	 * Tests that only the site's own POST may change an RSVP with a session cookie.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::can_authorize_change
 	 *
 	 * @dataProvider data_session_requests
@@ -1363,7 +1363,7 @@ class Test_Token extends Base {
 	/**
 	 * Coverage for from_cookie ending the session of an RSVP that is no longer approved.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::from_cookie
 	 * @dataProvider data_statuses_that_end_a_session
 	 *
@@ -1399,7 +1399,7 @@ class Test_Token extends Base {
 	/**
 	 * Statuses a moderator can give an approved RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: string}>
 	 */
@@ -1414,7 +1414,7 @@ class Test_Token extends Base {
 	/**
 	 * Coverage for is_moderated.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::is_moderated
 	 *
 	 * @return void

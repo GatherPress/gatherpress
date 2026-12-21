@@ -141,7 +141,7 @@ final class Form_Field {
 	 *
 	 * The `enum` for `fieldType` in the block's block.json lists the same types.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var string[]
 	 */
 	const FIELD_TYPES = array(
@@ -255,7 +255,7 @@ final class Form_Field {
 	 *
 	 * Block attributes come from post content, so the value can be anything.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $raw_attributes Raw block attributes.
 	 *

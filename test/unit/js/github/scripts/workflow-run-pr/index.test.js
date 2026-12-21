@@ -23,7 +23,7 @@ const BASE_REPO = 'gatherpress';
 /**
  * Build a pull request as `pulls.list` returns it.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {number}      number   PR number.
  * @param {string}      sha      Head commit SHA.
@@ -46,7 +46,7 @@ function pullRequest( number, sha, fullName, ref = 'fix/thing' ) {
 /**
  * Build a `workflow_run` context.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {Object} overrides Values that replace the defaults on the run.
  *
@@ -73,7 +73,7 @@ function makeContext( overrides = {} ) {
 /**
  * Build a GitHub client whose `pulls.list` returns the given pull requests.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @param {Array} pulls Pull requests to return.
  *
@@ -95,7 +95,7 @@ function makeGithub( pulls ) {
 /**
  * Build a stand-in for @actions/core.
  *
- * @since TBD
+ * @since 0.37.3
  *
  * @return {Object} Mock core.
  */

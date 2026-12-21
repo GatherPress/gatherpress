@@ -349,7 +349,7 @@ class Test_Rsvp_Form extends Base {
 	 * A form placed on another page names its event with the `postId`
 	 * attribute, and carries that event's signature.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::transform_block_content
 	 *
 	 * @return void
@@ -378,7 +378,7 @@ class Test_Rsvp_Form extends Base {
 	/**
 	 * A form's signature belongs to one event.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::sign_form
 	 *
 	 * @return void
@@ -394,7 +394,7 @@ class Test_Rsvp_Form extends Base {
 	/**
 	 * Only the event's own signature lets a submission go on, unless the filter says so.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::accepts_submission
 	 *
 	 * @return void

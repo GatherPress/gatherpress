@@ -471,7 +471,7 @@ class Test_Form extends Base {
 	 * Its status is the same as an RSVP nobody confirmed yet, which does get
 	 * a fresh link, and that link would approve it again.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::process_rsvp
 	 * @covers ::send_rsvp_link
 	 *
@@ -1905,7 +1905,7 @@ class Test_Form extends Base {
 	 * The comment form path takes Open RSVP only with the signature of an RSVP
 	 * Form shown for the event, and refuses before core saves the comment.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::preprocess_rsvp_comment
 	 *
@@ -2813,7 +2813,7 @@ class Test_Form extends Base {
 	/**
 	 * Submitted guest counts, and what is stored for each.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{mixed, int, string}> Guests submitted, guest limit, guests stored ('' for none).
 	 */
@@ -2836,7 +2836,7 @@ class Test_Form extends Base {
 	/**
 	 * The guest count is kept between zero and the event's guest limit.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @dataProvider data_process_meta_fields_guest_count
 	 *
