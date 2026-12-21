@@ -31,6 +31,7 @@ use GatherPress\Core\Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use stdClass;
+use WP_Block;
 use WP_Post;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -92,6 +93,7 @@ final class Meta {
 		add_action( 'registered_post_type', array( $this, 'register' ) );
 		add_action( 'template_redirect', array( Geo_Sync::get_instance(), 'maybe_refresh_on_view' ) );
 		add_action( 'wp_after_insert_post', array( Geo_Sync::get_instance(), 'on_event_saved' ), 10, 2 );
+		add_filter( 'block_bindings_source_value', array( $this, 'guard_online_event_link_binding' ), 10, 4 );
 	}
 
 	/**
@@ -418,5 +420,54 @@ final class Meta {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Gives a block bound to the online event link the link on the event's terms.
+	 *
+	 * Core's post meta binding hands a stored value to every viewer of the post.
+	 * The link is for people who are attending, until the event has passed, so
+	 * anyone who can't edit the event gets what the Online Event block would
+	 * show them. A value core has already withheld is left alone, and a link
+	 * withheld here is `null` too, so the block keeps its own content.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $value          The value core read for the binding.
+	 * @param string               $source_name    The binding source's name.
+	 * @param array<string, mixed> $source_args    The binding's arguments.
+	 * @param WP_Block             $block_instance The bound block.
+	 *
+	 * @return mixed The value, the link this viewer may see, or null to withhold it.
+	 */
+	public function guard_online_event_link_binding(
+		mixed $value,
+		string $source_name,
+		array $source_args,
+		WP_Block $block_instance
+	): mixed {
+		$post_id = (int) ( $block_instance->context['postId'] ?? 0 );
+
+		// Another source or key, a value core withheld, or a viewer who can edit the event.
+		if (
+			'core/post-meta' !== $source_name
+			|| 'gatherpress_online_event_link' !== ( $source_args['key'] ?? '' )
+			|| null === $value
+			|| ( $post_id > 0 && current_user_can( Event::edit_capability(), $post_id ) )
+		) {
+			return $value;
+		}
+
+		// Without an event there is nothing to judge by, and a post ID of 0 would
+		// fall back to the global post. In admin, which also answers admin-ajax
+		// requests from people without an account, the event skips its attendance
+		// check, so the link is withheld there.
+		if ( $post_id <= 0 || is_admin() ) {
+			return null;
+		}
+
+		$link = ( new Event( $post_id ) )->maybe_get_online_event_link();
+
+		return '' === $link ? null : $link;
 	}
 }
