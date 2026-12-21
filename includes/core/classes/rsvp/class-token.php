@@ -73,7 +73,7 @@ final class Token {
 	 * An unapproved RSVP has the same comment status as one nobody confirmed
 	 * yet, so this is what tells the two apart.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var string
 	 */
 	const UNAPPROVED_META_KEY = '_gatherpress_rsvp_unapproved';
@@ -214,7 +214,7 @@ final class Token {
 	 * moderator. A link or a session must not bring one back; only a moderator
 	 * approving it again does.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return bool True when the RSVP was moderated, or there is no RSVP.
 	 */
@@ -468,7 +468,7 @@ final class Token {
 	 * off the list by a moderator.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Returns nothing once the RSVP is no longer approved.
+	 * @since 0.37.3 Returns nothing once the RSVP is no longer approved.
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
@@ -494,7 +494,7 @@ final class Token {
 	 * use it. Any route that changes something for a session needs this check;
 	 * `from_cookie()` alone only says who the attendee is.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $post_id The event's post ID.
 	 *

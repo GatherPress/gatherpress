@@ -760,7 +760,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Color settings and the color each should give, with `#123456` as the default.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: mixed, 1: string}>
 	 */
@@ -812,7 +812,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that only a color is taken from a color setting.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::get_color
 	 *
 	 * @dataProvider data_colors
@@ -836,7 +836,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that a missing color setting gives the default.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::get_color
 	 *
 	 * @return void
@@ -855,7 +855,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that the ID keeps only letters, digits, hyphens and underscores.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::get_dropdown_id
 	 *
 	 * @return void
@@ -880,7 +880,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Item padding settings and the padding each should give.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: array<string, mixed>, 1: array<string, int>}>
 	 */
@@ -933,7 +933,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that the item padding is a whole number of pixels for each side.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::get_item_padding
 	 *
 	 * @dataProvider data_item_padding
@@ -953,7 +953,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that a whole number of pixels is read from numbers and text only.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::to_pixels
 	 *
 	 * @return void
@@ -984,7 +984,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that the divider thickness is read the same way as the padding.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::generate_block_styles
 	 *
 	 * @return void
@@ -1014,7 +1014,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that item padding saved as text renders the default padding.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::generate_block_styles
 	 *
 	 * @return void
@@ -1037,7 +1037,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that no setting can add a CSS rule or declaration to the page.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::generate_block_styles
 	 * @covers ::apply_dropdown_attributes
 	 *
@@ -1078,7 +1078,7 @@ class Test_Dropdown extends Base {
 	/**
 	 * Tests that a saved block shows the Label Text Color picked in the editor.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::apply_dropdown_attributes
 	 *
 	 * @return void

@@ -442,7 +442,7 @@ final class Meta {
 	 * refreshed).
 	 *
 	 * @since 0.36.1
-	 * @since TBD A venue that isn't published hides the copied location too.
+	 * @since 0.37.3 A venue that isn't published hides the copied location too.
 	 *
 	 * @param WP_REST_Response $response The response for the event.
 	 * @param WP_Post          $post     The event the response was prepared for.
@@ -506,7 +506,7 @@ final class Meta {
 	 * show them. A value core has already withheld is left alone, and a link
 	 * withheld here is `null` too, so the block keeps its own content.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed                $value          The value core read for the binding.
 	 * @param string               $source_name    The binding source's name.

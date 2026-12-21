@@ -52,7 +52,7 @@ final class Query {
 	 * This method adds hooks for different purposes as needed.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Leaves the comment route, REST author and edit capability hooks to `Comment_Access`.
+	 * @since 0.37.3 Leaves the comment route, REST author and edit capability hooks to `Comment_Access`.
 	 *
 	 * @return void
 	 */

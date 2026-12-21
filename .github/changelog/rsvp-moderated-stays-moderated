@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-An RSVP a moderator unapproved, marked as spam or trashed now stays that way until a moderator approves it again.

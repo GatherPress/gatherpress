@@ -66,7 +66,7 @@ final class Dropdown {
 	/**
 	 * Default item padding, in pixels, for each side.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var int
 	 */
 	const DEFAULT_ITEM_PADDING = 8;
@@ -107,7 +107,7 @@ final class Dropdown {
 	 * color, a keyword, or a color function with balanced parentheses. Theme
 	 * palettes can hold any of these.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $attributes    The block's attributes.
 	 * @param string               $name          The color attribute's name.
@@ -134,7 +134,7 @@ final class Dropdown {
 	 * It is used in CSS selectors as well as in the `id` and `aria-controls`
 	 * attributes, which all have to match.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $attributes The block's attributes.
 	 *
@@ -149,7 +149,7 @@ final class Dropdown {
 	/**
 	 * Get a whole number of pixels from a saved number or text such as `8px`.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed $value The saved value.
 	 *
@@ -166,7 +166,7 @@ final class Dropdown {
 	 * missing or not an array, every side gets the block's default of 8. A side
 	 * that is missing or not a number gives 0, which is what the editor shows.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $attributes The block's attributes.
 	 *

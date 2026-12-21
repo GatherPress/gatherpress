@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-The Venue Detail block now shows a venue's details only to someone who could open the venue, wherever the block is placed.

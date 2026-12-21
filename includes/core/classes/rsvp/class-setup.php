@@ -73,7 +73,7 @@ final class Setup {
 	 * is resolved on its own site. See `maybe_set_rsvp_meta_default()` for
 	 * why the default is deferred.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @var array<int, array<int, bool>>
 	 */
@@ -103,7 +103,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Instantiates Occurrence_Link.
-	 * @since TBD    Instantiates Comment_Access.
+	 * @since 0.37.3 Instantiates Comment_Access.
 	 * @since TBD    Instantiates Rest_Api.
 	 *
 	 * @return void
@@ -141,7 +141,7 @@ final class Setup {
 	 * This method adds hooks for different purposes as needed.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Leaves the comment notification and comment text hooks to `Comment_Access`.
+	 * @since 0.37.3 Leaves the comment notification and comment text hooks to `Comment_Access`.
 	 *
 	 * @return void
 	 */
@@ -377,7 +377,7 @@ final class Setup {
 	 * unapproved and never moves there. So an RSVP a moderator restores from
 	 * spam or trash to unapproved stays off the list until it is approved.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string     $new_status The new comment status.
 	 * @param string     $old_status The old comment status.
@@ -408,7 +408,7 @@ final class Setup {
 	 * `resolve_pending_rsvp_defaults()` through Rsvp::initialize_enabled().
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Writes the default at shutdown instead of during the insert.
+	 * @since 0.37.3 Writes the default at shutdown instead of during the insert.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -440,7 +440,7 @@ final class Setup {
 	 * Runs on shutdown, once the request's meta writes are done, so a value
 	 * copied or imported after the insert is kept.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -804,9 +804,10 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
-	 * @since TBD    Confirms a waiting RSVP only when the person presses the button the link opens,
-	 *               and does nothing for an RSVP marked as spam, trashed or unapproved
-	 *               besides redirecting to the event without the token.
+	 * @since 0.37.2 Confirms a waiting RSVP only when the person presses the button the link opens,
+	 *               and does nothing for an RSVP marked as spam or trashed.
+	 * @since 0.37.3 Does nothing for an RSVP a moderator unapproved either, and for one a moderator
+	 *               took off the list, redirects to the event without the token.
 	 *
 	 * @return void
 	 */

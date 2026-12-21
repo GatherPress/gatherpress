@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-A block bound to an event's online link now shows the link only to people the Online Event block would show it to.

@@ -230,7 +230,7 @@ abstract class Base extends PMC_Base {
 	/**
 	 * Run a callback as if the browser sent the request with a method and origin.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string   $method   The real HTTP method.
 	 * @param callable $callback The callback to run.

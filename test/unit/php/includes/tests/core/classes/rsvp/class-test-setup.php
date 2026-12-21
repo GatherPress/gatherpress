@@ -701,7 +701,7 @@ class Test_Setup extends Base {
 	 * A link does nothing for an RSVP a moderator unapproved, even on the
 	 * button, and works again once a moderator approves the RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::handle_rsvp_token
 	 * @covers ::track_unapproval
 	 *
@@ -729,7 +729,7 @@ class Test_Setup extends Base {
 	/**
 	 * Coverage for track_unapproval.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::track_unapproval
 	 *
 	 * @return void
@@ -778,7 +778,7 @@ class Test_Setup extends Base {
 	 * moves an RSVP to unapproved, so after that its link no longer confirms
 	 * it; approving it is up to the moderator.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @covers ::track_unapproval
 	 *
 	 * @dataProvider data_moves_back_to_unapproved
@@ -806,7 +806,7 @@ class Test_Setup extends Base {
 	/**
 	 * Ways a moderator moves an RSVP back to unapproved.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: callable}>
 	 */
@@ -1520,7 +1520,7 @@ class Test_Setup extends Base {
 	/**
 	 * The RSVP default is not written during the insert, only at shutdown.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 * @covers ::resolve_pending_rsvp_defaults
@@ -1558,7 +1558,7 @@ class Test_Setup extends Base {
 	 * left two rows, so the copy read the default and its REST meta update
 	 * failed with a 500.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 * @covers ::resolve_pending_rsvp_defaults
@@ -1598,7 +1598,7 @@ class Test_Setup extends Base {
 	/**
 	 * A post inserted inside switch_to_blog() gets its RSVP default on its own site.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @group multisite
 	 * @covers ::maybe_set_rsvp_meta_default
@@ -1630,7 +1630,7 @@ class Test_Setup extends Base {
 	/**
 	 * A post that already has its RSVP setting is not queued.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 *
@@ -1656,7 +1656,7 @@ class Test_Setup extends Base {
 	/**
 	 * A post deleted before shutdown is skipped.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::resolve_pending_rsvp_defaults
 	 *

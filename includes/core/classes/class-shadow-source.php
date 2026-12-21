@@ -64,7 +64,7 @@ final class Shadow_Source {
 	/**
 	 * Post statuses that skip core's unique-slug check, so a post in one can share another post's slug.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var string[]
 	 */
 	const SLUG_SHARING_STATUSES = array( 'draft', 'pending', 'auto-draft' );
@@ -470,7 +470,7 @@ final class Shadow_Source {
 	 * covers a post restored from the trash, which core makes a draft with
 	 * the slug it had before.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $data    The slashed post data about to be saved.
 	 * @param array<string, mixed> $postarr The post data passed to wp_insert_post().
@@ -521,7 +521,7 @@ final class Shadow_Source {
 	 * alone. So is a term that belongs to another post with the same slug.
 	 *
 	 * @since 0.34.0
-	 * @since TBD An unpublished post keeps its existing term in step, a trashed
+	 * @since 0.37.3 An unpublished post keeps its existing term in step, a trashed
 	 *            post no longer gains a term, and another post's term is left alone.
 	 *
 	 * @param int     $post_id     Post ID of the updated post.
@@ -615,7 +615,7 @@ final class Shadow_Source {
 	 * this covers posts saved before it.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Keeps the term when the post is a draft that shares its slug with another post.
+	 * @since 0.37.3 Keeps the term when the post is a draft that shares its slug with another post.
 	 *
 	 * @param int $post_id Post ID of the post being deleted.
 	 *
@@ -661,7 +661,7 @@ final class Shadow_Source {
 	 * included, and no `pre_get_posts` callback, such as a multilingual
 	 * plugin's, can hide the other post.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param WP_Post $post The post.
 	 *
@@ -769,7 +769,7 @@ final class Shadow_Source {
 	 * database returns first, usually the older draft.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Strips only one leading underscore, so a post name can start with one, and prefers
+	 * @since 0.37.3 Strips only one leading underscore, so a post name can start with one, and prefers
 	 *            a post that isn't a draft when several share the slug.
 	 *
 	 * @param string $slug      The shadow taxonomy term slug (e.g. `_my-venue`).

@@ -81,7 +81,7 @@ final class Rest_Api {
 	 * visitor's login cookie, so it is refused for the whole namespace,
 	 * including routes added later.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed           $result  The response an earlier filter gave, or null.
 	 * @param WP_REST_Server  $server  The REST server.

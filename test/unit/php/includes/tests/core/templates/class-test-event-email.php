@@ -137,7 +137,7 @@ class Test_Event_Email extends Base {
 	/**
 	 * Creates an event at a published venue, then gives the venue a status and password.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string $status   The venue's status.
 	 * @param string $password The venue's password.
@@ -180,7 +180,7 @@ class Test_Event_Email extends Base {
 	/**
 	 * Renders both email templates that name the event's venue.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $event_id The event post ID.
 	 *
@@ -208,7 +208,7 @@ class Test_Event_Email extends Base {
 	/**
 	 * Tests the emails leave out a venue that is not published.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -227,7 +227,7 @@ class Test_Event_Email extends Base {
 	/**
 	 * Tests the emails still name a published venue, with or without a password.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */

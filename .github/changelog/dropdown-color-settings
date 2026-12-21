@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-The Dropdown block uses its color settings only when they are colors, and its default colors otherwise.
