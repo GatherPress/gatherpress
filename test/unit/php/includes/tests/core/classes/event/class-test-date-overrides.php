@@ -205,6 +205,7 @@ class Test_Date_Overrides extends Base {
 			array( 'action', 'init', 13, 'register_taxonomies' ),
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
 			array( 'filter', 'wp_insert_post_data', 10, 'drop_password' ),
+			array( 'filter', 'wp_insert_post_data', 10, 'keep_with_date' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
@@ -437,6 +438,94 @@ class Test_Date_Overrides extends Base {
 		$this->assertTrue( $instance->allow_empty( true, array( 'post_type' => 'post' ) ) );
 		$this->assertTrue( $instance->allow_empty( true, array() ) );
 		$this->assertFalse( $instance->allow_empty( false, array( 'post_type' => 'post' ) ) );
+	}
+
+	/**
+	 * A save leaves an existing override with its event and date, and other posts as sent.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_keep_with_date(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$other       = $this->series();
+		$override_id = $this->override( $series, self::FIRST );
+		$sent        = array(
+			'post_type'   => Date_Overrides::POST_TYPE,
+			'post_parent' => $other,
+			'post_name'   => strtolower( self::SECOND ),
+		);
+
+		$this->assertSame( $sent, $instance->keep_with_date( $sent, array() ), 'A new override is saved as sent.' );
+		$this->assertSame(
+			$sent,
+			$instance->keep_with_date( $sent, array( 'ID' => $series ) ),
+			'A post that is not an override yet is saved as sent.'
+		);
+
+		$page = array_merge( $sent, array( 'post_type' => 'page' ) );
+
+		$this->assertSame(
+			$page,
+			$instance->keep_with_date( $page, array( 'ID' => $override_id ) ),
+			'A save as another post type is left alone.'
+		);
+		$this->assertSame(
+			array( 'post_title' => 'No type' ),
+			$instance->keep_with_date( array( 'post_title' => 'No type' ), array( 'ID' => $override_id ) ),
+			'Data without a post type is left alone.'
+		);
+
+		$kept = $instance->keep_with_date( $sent, array( 'ID' => $override_id ) );
+
+		$this->assertSame( $series, $kept['post_parent'], 'The override stays with its event.' );
+		$this->assertSame( strtolower( self::FIRST ), $kept['post_name'], 'The override stays with its date.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'carrying', true );
+
+		$carried = $instance->keep_with_date( $sent, array( 'ID' => $override_id ) );
+
+		Utility::set_and_get_hidden_property( $instance, 'carrying', false );
+
+		$this->assertSame( $series, $carried['post_parent'], 'A schedule change keeps the override with its event.' );
+		$this->assertSame( strtolower( self::SECOND ), $carried['post_name'], 'A schedule change renames it.' );
+	}
+
+	/**
+	 * A save that sends another parent and slug, as the classic edit screen can, leaves the override where it was.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_keep_with_date_on_save(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$other       = $this->series();
+		$override_id = $this->override( $series, self::FIRST, array( 'post_title' => 'Guest night' ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_parent' => $other,
+				'post_name'   => strtolower( self::SECOND ),
+				'post_title'  => 'Moved night',
+			)
+		);
+		wp_cache_delete( $series, Date_Overrides::CACHE_GROUP );
+		wp_cache_delete( $other, Date_Overrides::CACHE_GROUP );
+
+		$this->assertSame( 'Moved night', get_post( $override_id )->post_title, 'The rest of the save is stored.' );
+		$this->assertSame( $override_id, $instance->find( $series, self::FIRST )?->ID, 'Still its own date.' );
+		$this->assertNull( $instance->find( $other, self::FIRST ), 'Another event did not get it.' );
+		$this->assertNull( $instance->find( $other, self::SECOND ), 'Nor at the date sent.' );
+		$this->assertNull( $instance->find( $series, self::SECOND ), 'Nor did another date of its own event.' );
 	}
 
 	/**
