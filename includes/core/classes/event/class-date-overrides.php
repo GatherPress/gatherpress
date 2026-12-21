@@ -755,6 +755,8 @@ final class Date_Overrides {
 
 		$this->moved[ $post_id ] = array_merge( $this->moved[ $post_id ] ?? array(), array_keys( $moves ) );
 
+		// Put back as found, so a schedule change a save's listener starts doesn't end this one's renames.
+		$was_carrying   = $this->carrying;
 		$this->carrying = true;
 
 		try {
@@ -772,7 +774,7 @@ final class Date_Overrides {
 				}
 			}
 		} finally {
-			$this->carrying = false;
+			$this->carrying = $was_carrying;
 		}
 
 		return true;

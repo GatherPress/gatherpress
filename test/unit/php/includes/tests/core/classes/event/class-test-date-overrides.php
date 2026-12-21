@@ -2490,6 +2490,60 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A schedule change that a save's listener starts for another event leaves the first one's renames going.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_carry_goes_on_after_a_nested_carry(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$other    = $this->series();
+		$first    = $this->override( $series, self::FIRST );
+		$second   = $this->override( $series, self::SECOND );
+		$nested   = $this->override( $other, self::FIRST );
+		$done     = false;
+		$listener = static function () use ( $instance, $other, &$done ): void {
+			if ( ! $done ) {
+				$done = true;
+
+				$instance->carry( true, $other, array( self::FIRST => '20990216T190000' ) );
+			}
+		};
+
+		add_action( 'post_updated', $listener );
+
+		$carried = $instance->carry(
+			true,
+			$series,
+			array(
+				self::FIRST  => '20990202T190000',
+				self::SECOND => '20990209T190000',
+			)
+		);
+
+		remove_action( 'post_updated', $listener );
+
+		$this->assertTrue( $carried );
+		$this->assertTrue( $done, 'The nested schedule change ran.' );
+		$this->assertSame( '20990216t190000', get_post_field( 'post_name', $nested ), 'The nested rename is stored.' );
+		$this->assertSame( '20990202t190000', get_post_field( 'post_name', $first ) );
+		$this->assertSame(
+			'20990209t190000',
+			get_post_field( 'post_name', $second ),
+			'A rename after the nested change is stored too.'
+		);
+		$this->assertFalse(
+			Utility::get_hidden_property( $instance, 'carrying' ),
+			'Once done, a save can no longer rename an override.'
+		);
+	}
+
+	/**
 	 * An override carried onto a date that kept one from an earlier schedule shows there, and the other is set aside.
 	 *
 	 * @since TBD
