@@ -327,9 +327,10 @@ the private repo instead of on `develop`, and it differs from the patch
 flow in four ways. 0.37.3, the first full security audit, ran into each
 of them.
 
-- **Ship on a Monday.** The WordPress.org plugin team asks that security
-  patches go out on a working day, so they can deal with any fallout.
-  Other releases can still go out on a Friday.
+- **Ship on a Monday.** The WordPress.org Meta team, which runs
+  events.wordpress.org on GatherPress, asks that security patches go out
+  on a working day, so they can deal with any fallout. Other releases can
+  still go out on a Friday.
 - **The private repo runs no CI.** Its pull requests get no Actions runs,
   so a fix there has only been tested locally. Run the full PHP suites,
   single-site and multisite, with the coverage check on every branch you
