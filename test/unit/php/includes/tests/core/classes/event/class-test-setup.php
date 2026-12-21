@@ -137,29 +137,6 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Remove every hook an object registered.
-	 *
-	 * @since TBD
-	 *
-	 * @param object $instance The object.
-	 *
-	 * @return void
-	 */
-	protected function remove_hooks_of( object $instance ): void {
-		global $wp_filter;
-
-		foreach ( $wp_filter as $hook => $filters ) {
-			foreach ( $filters->callbacks as $priority => $callbacks ) {
-				foreach ( $callbacks as $callback ) {
-					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
-						remove_filter( $hook, $callback['function'], $priority );
-					}
-				}
-			}
-		}
-	}
-
-	/**
 	 * Coverage for setup_hooks.
 	 *
 	 * @covers ::__construct

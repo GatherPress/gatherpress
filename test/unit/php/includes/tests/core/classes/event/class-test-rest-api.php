@@ -16,7 +16,6 @@ use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
-use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
@@ -30,27 +29,6 @@ use WP_REST_Server;
  * @coversDefaultClass \GatherPress\Core\Event\Rest_Api
  */
 class Test_Rest_Api extends Base {
-
-	/**
-	 * Enable open RSVP for all tests in this class so RSVP form submission paths are exercisable.
-	 *
-	 * @return void
-	 */
-	public function setUp(): void {
-		parent::setUp();
-		Settings::get_instance()->set( 'enable_open_rsvp', true );
-	}
-
-	/**
-	 * Restore RSVP settings to their defaults after each test.
-	 *
-	 * @return void
-	 */
-	public function tearDown(): void {
-		Settings::get_instance()->set( 'enable_open_rsvp', true );
-		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
-		parent::tearDown();
-	}
 
 	/**
 	 * Coverage for setup_hooks method.
@@ -216,7 +194,6 @@ class Test_Rest_Api extends Base {
 	 * Coverage for get_event_routes method.
 	 *
 	 * @covers ::get_event_routes
-	 * @covers ::email_route
 	 * @covers ::email_recurrence_id_arg
 	 * @covers ::email_dates_route
 	 * @covers ::dates_route

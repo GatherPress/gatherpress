@@ -53,7 +53,6 @@ final class Rest_Api {
 	 */
 	use Singleton;
 
-
 	/**
 	 * The dates events showed before each request picked its own, by request.
 	 *
