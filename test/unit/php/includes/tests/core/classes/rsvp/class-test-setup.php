@@ -10,12 +10,16 @@ namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp\Abilities;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Cleanup;
+use GatherPress\Core\Rsvp\Flag\Rest_Api as Flag_Rest_Api;
 use GatherPress\Core\Rsvp\Flag\Setup as Flag_Setup;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\List_Table;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
@@ -25,6 +29,7 @@ use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionProperty;
 use WP_REST_Request;
 use WPDieException;
 
@@ -74,12 +79,11 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Rsvp\Setup now owns the instantiation of the Rsvp\* sibling
-	 * singletons (Cleanup, Form, Query) so the outer
-	 * `Setup::instantiate_classes()` can hand off with a single
-	 * `Rsvp\Setup::get_instance()` call. Per-sibling proof-of-construction
-	 * via their `setup_hooks()`-registered hooks — catches the case where
-	 * a sibling silently drops out of `Rsvp\Setup::instantiate_classes()`.
+	 * Rsvp\Setup owns the instantiation of the Rsvp\* sibling singletons, so
+	 * the outer `Setup::instantiate_classes()` can hand off with a single
+	 * `Rsvp\Setup::get_instance()` call. Each sibling is proven built by a
+	 * hook its `setup_hooks()` registers, which catches one silently dropping
+	 * out of `Rsvp\Setup::instantiate_classes()`.
 	 *
 	 * @covers ::__construct
 	 * @covers ::instantiate_classes
@@ -87,49 +91,58 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
-		// Force the method to run inside the test's coverage window —
-		// Setup is a singleton cached during plugin bootstrap, so
-		// `get_instance()` here returns the cached instance and doesn't
-		// re-fire the constructor.
-		Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
-
-		$expected_hooks = array(
-			Cleanup::class      => array(
-				'gatherpress_rsvp_cleanup',
-				array( Cleanup::get_instance(), 'rsvp_cleanup' ),
-			),
-			Flag_Setup::class   => array(
-				'deleted_comment',
-				array( Flag_Setup::get_instance(), 'delete_flags' ),
-			),
-			Form::class         => array(
-				'init',
-				array( Form::get_instance(), 'initialize_rsvp_form_handling' ),
-			),
-			Query::class        => array(
-				'pre_get_comments',
-				array( Query::get_instance(), 'exclude_rsvp_from_comment_query' ),
-			),
-			Waiting_List::class => array(
-				'wp_after_insert_post',
-				array( Waiting_List::get_instance(), 'process' ),
-			),
+		$siblings  = array(
+			Abilities::class       => array( 'wp_abilities_api_init', 'register_abilities' ),
+			Cleanup::class         => array( 'gatherpress_rsvp_cleanup', 'rsvp_cleanup' ),
+			Flag_Rest_Api::class   => array( 'rest_api_init', 'register_endpoints' ),
+			Flag_Setup::class      => array( 'deleted_comment', 'delete_flags' ),
+			Form::class            => array( 'init', 'initialize_rsvp_form_handling' ),
+			Occurrence_Link::class => array( 'deleted_comment', 'unlink' ),
+			Query::class           => array( 'pre_get_comments', 'exclude_rsvp_from_comment_query' ),
+			Rest_Api::class        => array( 'rest_request_after_callbacks', 'restore_shown_dates' ),
+			Waiting_List::class    => array( 'wp_after_insert_post', 'process' ),
 		);
+		$originals = array();
 
-		foreach ( $expected_hooks as $class_name => $expected ) {
-			list( $hook, $callback ) = $expected;
-			$this->assertSame(
-				10,
-				has_action( $hook, $callback ),
-				sprintf( '%s must be instantiated so its %s hook registers.', $class_name, $hook )
-			);
+		// Plugin boot already built each sibling, so clear them, or the check can't fail.
+		foreach ( array_keys( $siblings ) as $class_name ) {
+			$property                 = new ReflectionProperty( $class_name, 'instance' );
+			$originals[ $class_name ] = $property->getValue();
+			$property->setValue( null, null );
 		}
 
-		$this->assertArrayHasKey(
-			Email::CONFIRMATION_TYPE,
-			Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
-			'Rsvp\\Email must be instantiated so its mail type registers.'
-		);
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
+
+			foreach ( $siblings as $class_name => $expected ) {
+				list( $hook, $method ) = $expected;
+				$built                 = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
+
+				$this->assertNotNull( $built, sprintf( '%s must be instantiated.', $class_name ) );
+				$this->assertSame(
+					10,
+					has_action( $hook, array( $built, $method ) ),
+					sprintf( '%s must be instantiated so its %s hook registers.', $class_name, $hook )
+				);
+			}
+
+			$this->assertArrayHasKey(
+				Email::CONFIRMATION_TYPE,
+				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
+				'Rsvp\\Email must be instantiated so its mail type registers.'
+			);
+		} finally {
+			// Put back every singleton the plugin booted, even after a failed assertion.
+			foreach ( $originals as $class_name => $original ) {
+				$replacement = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
+
+				if ( $replacement && $replacement !== $original ) {
+					$this->remove_hooks_of( $replacement );
+				}
+
+				( new ReflectionProperty( $class_name, 'instance' ) )->setValue( null, $original );
+			}
+		}
 	}
 
 	/**
