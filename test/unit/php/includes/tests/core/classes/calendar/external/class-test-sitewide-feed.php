@@ -107,6 +107,7 @@ class Test_Sitewide_Feed extends Base {
 		global $wp_rewrite;
 
 		$permalink_structure = (string) $wp_rewrite->permalink_structure;
+		$extra_rules_top     = $wp_rewrite->extra_rules_top;
 
 		try {
 			$wp_rewrite->set_permalink_structure( '/index.php/%postname%/' );
@@ -145,6 +146,8 @@ class Test_Sitewide_Feed extends Base {
 				'The request should reach the calendar endpoint.'
 			);
 		} finally {
+			// Drop the index.php rules register_endpoints() added, so later tests don't see them.
+			$wp_rewrite->extra_rules_top = $extra_rules_top;
 			$wp_rewrite->set_permalink_structure( $permalink_structure );
 			$wp_rewrite->flush_rules();
 		}
