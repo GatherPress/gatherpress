@@ -1099,7 +1099,15 @@ final class Rest_Api {
 
 		// A lock not granted is a save that failed.
 		return $rsvp->locked(
-			fn(): array => $this->save_if_newer( $rsvp, $identifier, $page, $order, $status, $anonymous, $guests )
+			fn( Rsvp $current ): array => $this->save_if_newer(
+				$current,
+				$identifier,
+				$page,
+				$order,
+				$status,
+				$anonymous,
+				$guests
+			)
 		) ?? Rsvp::DEFAULT_SAVE_RESPONSE;
 	}
 
@@ -1107,12 +1115,15 @@ final class Rest_Api {
 	 * Saves the RSVP unless a save from the same page with this order or a later one is stored.
 	 *
 	 * Runs while holding the locks the save takes (see `save_in_order()`).
-	 * Only an RSVP that already exists can have an order stored, so a first
-	 * save is always made. A removal deletes the RSVP, so it stores no order.
+	 * An event or date that takes no RSVPs is left to refuse the save, so a
+	 * repeated order there is refused too rather than answered as saved. The
+	 * order is stored on the RSVP the save returned, so a first save, which
+	 * creates it, keeps its order as well. A removal returns no RSVP, so it
+	 * stores none.
 	 *
 	 * @since TBD
 	 *
-	 * @param Rsvp       $rsvp       The event's RSVP object.
+	 * @param Rsvp       $rsvp       The event's RSVPs, for a date as a schedule change left it.
 	 * @param string|int $identifier The user ID or email address.
 	 * @param string     $page       The page the save comes from.
 	 * @param int        $order      The save's order on that page.
@@ -1131,27 +1142,72 @@ final class Rest_Api {
 		int $anonymous,
 		int $guests
 	): array {
-		$state      = $rsvp->find( $identifier );
-		$comment_id = (int) $state?->comment->comment_ID;
-		$stored     = $comment_id ? get_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, true ) : array();
-		$orders     = is_array( $stored ) ? $stored : array();
+		$state = $rsvp->find( $identifier );
 
-		if ( $state && $order <= (int) ( $orders[ $page ] ?? 0 ) ) {
-			return Serializer::to_array( $state );
+		if (
+			$state
+			&& $rsvp->is_enabled()
+			&& $order <= ( $this->stored_orders( (int) $state->comment->comment_ID )[ $page ] ?? 0 )
+		) {
+			// Read again now the cache is cleared, so the answer is the RSVP as stored, not as this request cached it.
+			return Serializer::to_array( $rsvp->find( $identifier ) ?? $state );
 		}
 
 		$saved = $rsvp->save( $identifier, $status, $anonymous, $guests );
 
 		// Stored only for a save that went through, so the page can send a failed one again.
-		if ( $comment_id && 0 !== (int) $saved['post_id'] ) {
-			// Keeps the pages that saved last, so a save from one tab does not drop another tab's order.
-			unset( $orders[ $page ] );
-			$orders[ $page ] = $order;
-
-			update_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, array_slice( $orders, -5, null, true ) );
+		if ( 0 !== (int) $saved['post_id'] && 0 !== (int) $saved['comment_id'] ) {
+			$this->store_order( (int) $saved['comment_id'], $page, $order );
 		}
 
 		return $saved;
+	}
+
+	/**
+	 * The save orders stored on an RSVP, by page, as they are in the database.
+	 *
+	 * Read past this request's cache: reading the RSVP's other meta, such as
+	 * a magic link's token, loads it all before the lock is taken, and
+	 * another request can store an order meanwhile.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP comment ID.
+	 *
+	 * @return array<string, int> The orders, by page.
+	 */
+	private function stored_orders( int $comment_id ): array {
+		wp_cache_delete( $comment_id, 'comment_meta' );
+
+		$stored = get_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, true );
+
+		return is_array( $stored ) ? array_map( 'intval', $stored ) : array();
+	}
+
+	/**
+	 * Store a page's save order on an RSVP.
+	 *
+	 * Read again after the save, since anything the save set off, such as a
+	 * hook, may have stored a later order for the page, which is kept. Keeps
+	 * the pages that saved last, so a save from one tab does not drop another
+	 * tab's order.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The RSVP comment ID.
+	 * @param string $page       The page the save came from.
+	 * @param int    $order      The save's order on that page.
+	 *
+	 * @return void
+	 */
+	private function store_order( int $comment_id, string $page, int $order ): void {
+		$orders = $this->stored_orders( $comment_id );
+		$order  = max( $order, $orders[ $page ] ?? 0 );
+
+		unset( $orders[ $page ] );
+		$orders[ $page ] = $order;
+
+		update_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, array_slice( $orders, -5, null, true ) );
 	}
 
 	/**

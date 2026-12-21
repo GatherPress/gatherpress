@@ -551,6 +551,145 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * A repeated order to an event that takes no RSVPs is refused, not answered as saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_if_newer
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_repeated_order_with_rsvp_disabled_is_refused(): void {
+		list( $event_id ) = $this->make_ordered_rsvp();
+
+		// Per-event RSVP settings apply only in a per-event mode.
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
+		update_post_meta( $event_id, 'gatherpress_enable_rsvp', 0 );
+
+		$this->assertFalse(
+			$this->send_ordered( $event_id, 'attending', 3, 2 )['success'],
+			'A repeated order is refused when the event takes no RSVPs.'
+		);
+	}
+
+	/**
+	 * The save that creates an RSVP stores its order, so an earlier save from the page that arrives later is ignored.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_if_newer
+	 * @covers ::store_order
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_first_save_stores_its_order(): void {
+		$user_id  = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_set_current_user( $user_id );
+		( new Event( $event_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( Event::DATETIME_FORMAT, strtotime( '+1 day' ) ),
+				'datetime_end'   => gmdate( Event::DATETIME_FORMAT, strtotime( '+2 day' ) ),
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_post_meta( $event_id, 'gatherpress_guest_limit', 5 );
+
+		$first = $this->send_ordered( $event_id, 'attending', 2, 2 );
+
+		$this->assertSame( 2, $first['guests'], 'The first save is made.' );
+
+		$comment_id = (int) ( new Rsvp( $event_id ) )->find( $user_id )->comment->comment_ID;
+
+		$this->assertSame(
+			array( 'page-a' => 2 ),
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
+			'The save that created the RSVP stores its order.'
+		);
+		$this->assertSame(
+			2,
+			$this->send_ordered( $event_id, 'attending', 1, 1 )['guests'],
+			'An earlier save arriving after it is ignored.'
+		);
+	}
+
+	/**
+	 * The stored order is read from the database, not from a copy this request cached before the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save_if_newer
+	 * @covers ::stored_orders
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_reads_the_order_past_the_cache(): void {
+		list( $event_id, $comment_id ) = $this->make_ordered_rsvp();
+
+		// This request caches the RSVP's meta, as reading a magic link's token does.
+		get_comment_meta( $comment_id );
+
+		$cached = wp_cache_get( $comment_id, 'comment_meta' );
+
+		// Another request then stores a later order and a guest count, which this request's cache predates.
+		update_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, array( 'page-a' => 5 ) );
+		update_comment_meta( $comment_id, 'gatherpress_rsvp_guests', 4 );
+		wp_cache_set( $comment_id, $cached, 'comment_meta' );
+
+		$this->assertSame(
+			4,
+			$this->send_ordered( $event_id, 'attending', 3, 3 )['guests'],
+			'A save older than the order in the database is ignored, and answered with the RSVP as stored.'
+		);
+	}
+
+	/**
+	 * Storing an order keeps a later one stored meanwhile for the page, and keeps the five pages that saved last.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::store_order
+	 * @covers ::stored_orders
+	 *
+	 * @return void
+	 */
+	public function test_store_order(): void {
+		$instance   = Rest_Api::get_instance();
+		$comment_id = $this->factory->comment->create();
+		$store      = static fn( string $page, int $order ) => Utility::invoke_hidden_method(
+			$instance,
+			'store_order',
+			array( $comment_id, $page, $order )
+		);
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( $instance, 'stored_orders', array( $comment_id ) ),
+			'An RSVP without orders has none.'
+		);
+
+		$store( 'page-a', 5 );
+		$store( 'page-a', 3 );
+
+		$this->assertSame(
+			array( 'page-a' => 5 ),
+			Utility::invoke_hidden_method( $instance, 'stored_orders', array( $comment_id ) ),
+			'A later order stored meanwhile is kept.'
+		);
+
+		foreach ( array( 'page-b', 'page-c', 'page-d', 'page-e', 'page-f' ) as $page ) {
+			$store( $page, 1 );
+		}
+
+		$this->assertSame(
+			array( 'page-b', 'page-c', 'page-d', 'page-e', 'page-f' ),
+			array_keys( get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ) ),
+			'The five pages that saved last are kept.'
+		);
+	}
+
+	/**
 	 * A removal deletes the RSVP rather than saving it, so it stores no order.
 	 *
 	 * @since TBD

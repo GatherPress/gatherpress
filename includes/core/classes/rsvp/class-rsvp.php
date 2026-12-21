@@ -426,6 +426,7 @@ final class Rsvp {
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Waits out a schedule change for a date of a repeating event, and follows its date.
+	 * @since TBD    Asks whether RSVP is enabled once the lock is held.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -439,26 +440,10 @@ final class Rsvp {
 			return null;
 		}
 
-		// RSVP disabled for the event gives no response. The count the business rules read must not change
-		// before the save.
-		if ( null === $this->recurrence_id ) {
-			return $this->is_enabled() ? $this->lock->run( fn(): ?State => $this->process_locked( $intent ) ) : null;
-		}
-
-		$state = ( new Lock( $post_id, 'rules' ) )->run(
-			function () use ( $intent, $post_id ): ?State {
-				// Read from the database, not this request's meta cache, which can predate a change.
-				wp_cache_delete( $post_id, 'post_meta' );
-
-				// A fresh one, since this one's date check may predate the lock.
-				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
-				$rsvp = new self( $post_id, $date );
-
-				// Asked of the date as the change left it: whether it takes RSVPs, and whether the index reaches it.
-				return $rsvp->is_enabled()
-					? $rsvp->lock->run( fn(): ?State => $rsvp->process_locked( $intent ) )
-					: null;
-			}
+		// RSVP disabled for the event or date gives no response, asked of the date as a schedule change left it.
+		// The count the business rules read must not change before the save.
+		$state = $this->locked(
+			static fn( self $rsvp ): ?State => $rsvp->is_enabled() ? $rsvp->process_locked( $intent ) : null
 		);
 
 		return $state instanceof State ? $state : null;
@@ -474,22 +459,36 @@ final class Rsvp {
 	 * save, such as deciding whether to make it, can't interleave with
 	 * another save to the event.
 	 *
+	 * The callback is handed the RSVPs to work with. For a date that is a
+	 * fresh object for the date as a schedule change left it, since the
+	 * change can move it while this waits for the lock.
+	 *
 	 * @since TBD
 	 *
 	 * @template T
 	 *
-	 * @param callable(): T $callback The code to run.
+	 * @param callable(self): T $callback The code to run, given the RSVPs to work with.
 	 *
 	 * @return T|null The callback's return value, or null when a lock is not granted.
 	 */
 	public function locked( callable $callback ): mixed {
-		$run = fn(): mixed => $this->lock->run( $callback );
-
 		if ( null === $this->recurrence_id ) {
-			return $run();
+			return $this->lock->run( fn(): mixed => $callback( $this ) );
 		}
 
-		return ( new Lock( (int) ( $this->post->ID ?? 0 ), 'rules' ) )->run( $run );
+		$post_id = (int) ( $this->post->ID ?? 0 );
+
+		return ( new Lock( $post_id, 'rules' ) )->run(
+			function () use ( $callback, $post_id ): mixed {
+				// Read from the database, not this request's meta cache, which can predate a change.
+				wp_cache_delete( $post_id, 'post_meta' );
+
+				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
+				$rsvp = new self( $post_id, $date );
+
+				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
+			}
+		);
 	}
 
 	/**
@@ -497,12 +496,13 @@ final class Rsvp {
 	 *
 	 * @since 0.37.0
 	 * @since TBD    Reads the capacity again once the lock is held.
+	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
 	 * @return State|null
 	 */
-	private function process_locked( Intent $intent ): ?State {
+	protected function process_locked( Intent $intent ): ?State {
 		$post_id = $this->post->ID ?? 0;
 
 		// The capacity as saved now, not as read before waiting for the lock.

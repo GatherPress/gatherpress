@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-When an RSVP change fails to save, a later change sent from the same page is saved, rather than skipped and announced as saved.
+An RSVP change that fails to save no longer causes a later change from the same page to be skipped and announced as saved, and changes from one page sent close together are now always saved in the order they were made.

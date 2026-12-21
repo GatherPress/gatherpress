@@ -33,6 +33,7 @@ use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionClass;
 use WP_Error;
 use WP_HTML_Tag_Processor;
 use WP_REST_Request;
@@ -1831,7 +1832,7 @@ class Test_Rsvp_Dates extends Base {
 		$series = $this->series();
 		$single = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$held   = static function ( int $post_id ): array {
-			$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+			$locks = ( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
 
 			return array(
 				'rules' => isset( $locks[ ( new Lock( $post_id, 'rules' ) )->name ] ),
@@ -1874,6 +1875,89 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * For a date a schedule change moved before the lock, the code is handed the RSVPs of the date it moved to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::locked
+	 *
+	 * @return void
+	 */
+	public function test_locked_hands_over_the_date_a_change_moved(): void {
+		$series = $this->series();
+		$rsvp   = new Rsvp( $series, '20990112T190000' );
+
+		( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertSame(
+			'20990112T200000',
+			$rsvp->locked( static fn( Rsvp $current ): ?string => $current->recurrence_id() ),
+			'The code works with the date as the change left it.'
+		);
+
+		$single = new Rsvp( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+
+		$this->assertSame(
+			$single,
+			$single->locked( static fn( Rsvp $current ): Rsvp => $current ),
+			'An event not kept per date hands over its own RSVPs.'
+		);
+	}
+
+	/**
+	 * For a date, a lock not granted runs nothing and leaves no lock held, whichever of the two it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::locked
+	 *
+	 * @return void
+	 */
+	public function test_locked_date_runs_nothing_without_both_locks(): void {
+		$series = $this->series();
+
+		foreach ( array( 'rules', 'rsvp' ) as $scope ) {
+			$name   = ( new Lock( $series, $scope ) )->name;
+			$query  = "GET_LOCK( '{$name}'";
+			$refuse = static fn( string $sql ): string => str_contains( $sql, $query ) ? 'SELECT 0' : $sql;
+			$ran    = false;
+
+			add_filter( 'query', $refuse );
+
+			try {
+				$result = ( new Rsvp( $series, '20990112T190000' ) )->locked(
+					static function () use ( &$ran ): bool {
+						$ran = true;
+
+						return true;
+					}
+				);
+			} finally {
+				remove_filter( 'query', $refuse );
+			}
+
+			$this->assertNull( $result, sprintf( 'Without the %s lock, locked() gives null.', $scope ) );
+			$this->assertFalse( $ran, sprintf( 'Without the %s lock, nothing runs.', $scope ) );
+			$this->assertSame(
+				array(),
+				( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' ),
+				sprintf( 'Without the %s lock, no lock is left held.', $scope )
+			);
+		}
+	}
+
+	/**
 	 * A dated RSVP waits out a schedule change, then saves to its date as the change left it.
 	 *
 	 * @since TBD
@@ -1888,7 +1972,7 @@ class Test_Rsvp_Dates extends Base {
 		$rsvp   = new Rsvp( $series, '20990112T190000' );
 		$held   = null;
 		$watch  = static function () use ( &$held, $series ): void {
-			$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+			$locks = ( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
 			$held  = isset( $locks[ ( new Lock( $series, 'rules' ) )->name ] );
 		};
 
@@ -1987,7 +2071,7 @@ class Test_Rsvp_Dates extends Base {
 		);
 		$watch   = static function ( string $query ) use ( &$held, $series ): string {
 			if ( str_starts_with( $query, 'REPLACE INTO' ) ) {
-				$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+				$locks = ( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
 				$held  = isset( $locks[ ( new Lock( $series, 'rules' ) )->name ] );
 			}
 
