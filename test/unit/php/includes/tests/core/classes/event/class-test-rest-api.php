@@ -30,6 +30,7 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
 use WP_User;
+use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 
 /**
@@ -59,11 +60,15 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Enable open RSVP for all tests in this class so RSVP form submission paths are exercisable.
 	 *
+	 * The test submissions carry no form signature, so each is also taken as
+	 * coming from a form. The test of the signature check removes that.
+	 *
 	 * @return void
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 	}
 
 	/**
@@ -1235,6 +1240,118 @@ class Test_Rest_Api extends Base {
 		$data = $response->get_data();
 		$this->assertFalse( $data['success'] );
 		$this->assertStringContainsString( 'Open RSVP', $data['message'] );
+	}
+
+	/**
+	 * Open RSVP is taken only with the signature of an RSVP Form shown for the event.
+	 *
+	 * Open RSVP is on for the site and the event by default, so without this
+	 * every event took one, and queued a confirmation email, also when the
+	 * organizer never placed a form. The signature comes from wherever the
+	 * form is shown, so a form on another page that names the event works
+	 * although the event's own content has none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_form_submission_needs_the_form_signature(): void {
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+
+		$instance = Rest_Api::get_instance();
+		$submit   = static function ( int $post_id, $signature, string $ip ) use ( $instance ): WP_REST_Response {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'comment_post_ID', $post_id );
+			$request->set_param( 'author', 'Test Author' );
+			$request->set_param( 'email', sprintf( 'form-%d-%s@example.com', $post_id, md5( $ip ) ) );
+
+			if ( null !== $signature ) {
+				$request->set_param( Rsvp_Form::SIGNATURE_FIELD, $signature );
+			}
+
+			// Each accepted submission from its own address, so the flood limit holds none up.
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Saved to restore it, not used.
+			$remote_addr            = $_SERVER['REMOTE_ADDR'] ?? null;
+			$_SERVER['REMOTE_ADDR'] = $ip;
+			$response               = $instance->handle_rsvp_form_submission( $request );
+
+			if ( null === $remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $remote_addr;
+			}
+
+			return $response;
+		};
+		$event    = function (): int {
+			// Content with no RSVP Form, as for an event whose form is on another page.
+			$post_id = $this->factory()->post->create(
+				array(
+					'post_type'    => Event::POST_TYPE,
+					'post_content' => '<!-- wp:gatherpress/event-date /-->',
+				)
+			);
+
+			( new Event( $post_id ) )->save_datetimes(
+				array(
+					'datetime_start' => '2099-01-01 10:00:00',
+					'datetime_end'   => '2099-01-01 12:00:00',
+					'timezone'       => 'UTC',
+				)
+			);
+
+			return $post_id;
+		};
+		$post_id  = $event();
+		$other_id = $event();
+
+		foreach ( array(
+			'no signature'               => null,
+			'an empty signature'         => '',
+			'a signature as a list'      => array( Rsvp_Form::sign_form( $post_id ) ),
+			'another event\'s signature' => Rsvp_Form::sign_form( $other_id ),
+		) as $case => $signature ) {
+			$refused = $submit( $post_id, $signature, '192.0.2.1' );
+
+			$this->assertSame( 403, $refused->get_status(), sprintf( 'Failed to assert %s is refused.', $case ) );
+			$this->assertStringContainsString( 'Open RSVP', $refused->get_data()['message'] );
+		}
+
+		$this->assertSame(
+			0,
+			$this->count_form_rsvps( $post_id ),
+			'Failed to assert a refused submission saves no RSVP.'
+		);
+		$this->assertSame(
+			array(),
+			array_filter( (array) _get_cron_array(), static fn( $hooks ) => isset( $hooks[ Mailer::JOB_HOOK ] ) ),
+			'Failed to assert a refused submission queues no email.'
+		);
+
+		$signed = $submit( $post_id, Rsvp_Form::sign_form( $post_id ), '192.0.2.2' );
+
+		$this->assertSame( 200, $signed->get_status(), 'Failed to assert a form shown for the event is taken.' );
+		$this->assertSame(
+			1,
+			$this->count_form_rsvps( $post_id ),
+			'Failed to assert the signed submission saved the RSVP.'
+		);
+
+		$filter = static fn( bool $signed, int $event_id ): bool => $signed || $other_id === $event_id;
+
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', $filter, 10, 2 );
+
+		$allowed = $submit( $other_id, null, '192.0.2.3' );
+
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', $filter );
+
+		$this->assertSame(
+			200,
+			$allowed->get_status(),
+			'Failed to assert the filter can take a submission with no form.'
+		);
 	}
 
 	/**

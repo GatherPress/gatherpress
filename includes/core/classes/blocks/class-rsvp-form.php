@@ -76,6 +76,14 @@ final class Rsvp_Form {
 	const SCHEMA_ID_FIELD = 'gatherpress_form_schema_id';
 
 	/**
+	 * The hidden input that proves a submission came from a form shown for its event.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const SIGNATURE_FIELD = 'gatherpress_rsvp_form_signature';
+
+	/**
 	 * Built-in field names that should not be processed as custom fields.
 	 *
 	 * These fields are handled by WordPress core or other parts of the RSVP system.
@@ -174,6 +182,59 @@ final class Rsvp_Form {
 	}
 
 	/**
+	 * Signs an RSVP Form for the event it is shown for.
+	 *
+	 * The form carries this in a hidden field. Only a page that shows an RSVP
+	 * Form for the event has it, wherever the form is placed: in the event's
+	 * content, on another page with the event ID set, in a Query Loop, or in a
+	 * template or pattern.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event the form is shown for.
+	 *
+	 * @return string The signature.
+	 */
+	public static function sign_form( int $post_id ): string {
+		$message = implode( '|', array( self::BLOCK_NAME, get_current_blog_id(), $post_id ) );
+
+		return hash_hmac( 'sha256', $message, wp_salt( 'nonce' ) );
+	}
+
+	/**
+	 * Whether an Open RSVP submission came from an RSVP Form shown for its event.
+	 *
+	 * Open RSVP is on by default, so the form's handlers take a submission
+	 * only with the signature of a form shown for the event. Without one, an
+	 * event that shows no form would take RSVPs, and send confirmation emails,
+	 * that its organizer never asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id   The event the submission is for.
+	 * @param string $signature The signature that came with the submission.
+	 *
+	 * @return bool True when the submission may go on.
+	 */
+	public static function accepts_submission( int $post_id, string $signature ): bool {
+		$signed = '' !== $signature && hash_equals( self::sign_form( $post_id ), $signature );
+
+		/**
+		 * Filters whether an Open RSVP submission may go on.
+		 *
+		 * A submission is taken when it carries the signature of an RSVP Form
+		 * shown for the event. Return true to take submissions from a client
+		 * that shows its own form, such as a headless front end.
+		 *
+		 * @since TBD
+		 *
+		 * @param bool $signed  Whether the submission carries a valid form signature.
+		 * @param int  $post_id The event's post ID.
+		 */
+		return (bool) apply_filters( 'gatherpress_rsvp_form_accepts_submission', $signed, $post_id );
+	}
+
+	/**
 	 * Transform block content to create a functional RSVP form.
 	 *
 	 * Converts the block's div container to a form element and adds necessary
@@ -184,6 +245,7 @@ final class Rsvp_Form {
 	 *
 	 * @since 0.33.0
 	 * @since 0.37.0 Names the form.
+	 * @since TBD    Carries the form's signature for its event.
 	 *
 	 * @param string               $block_content The original block content.
 	 * @param array<string, mixed> $block         The block instance array, used to determine the event.
@@ -227,6 +289,8 @@ final class Rsvp_Form {
 			'<input type="hidden" name="' . esc_attr( Rsvp::COMMENT_TYPE ) . '" value="1">' .
 			'<input type="hidden" name="gatherpress_rsvp_form_id" value="' . esc_attr( $unique_form_id ) . '">' .
 			'<input type="hidden" name="gatherpress_form_schema_id" value="' . esc_attr( $schema_form_id ) . '">' .
+			'<input type="hidden" name="' . esc_attr( self::SIGNATURE_FIELD ) . '" value="'
+				. esc_attr( self::sign_form( $post_id ) ) . '">' .
 			// Names the form's page for wp_get_referer(), which a Referer
 			// header cut to the origin by the Referrer-Policy cannot.
 			wp_referer_field( false );
