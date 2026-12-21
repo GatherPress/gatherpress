@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Dropdown block still shows when its item padding setting is saved in an unexpected form, instead of failing with an error.
