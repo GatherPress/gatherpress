@@ -3196,6 +3196,166 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Make an upcoming event owned by a new user with a role, who becomes the current user.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $role   The owner's role.
+	 * @param string $status The event's post status.
+	 *
+	 * @return int The event's post ID.
+	 */
+	private function make_event_owned_by( string $role, string $status ): int {
+		$owner_id = $this->factory->user->create( array( 'role' => $role ) );
+		$post_id  = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_author' => $owner_id,
+				'post_status' => $status,
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		wp_set_current_user( $owner_id );
+
+		return $post_id;
+	}
+
+	/**
+	 * Roles, the status of their own event, and whether they can add another user to it.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 */
+	public function data_roles_adding_others(): array {
+		return array(
+			'contributor, own draft' => array( 'contributor', 'draft', false ),
+			'author, own event'      => array( 'author', 'publish', false ),
+			'editor'                 => array( 'editor', 'publish', true ),
+			'administrator'          => array( 'administrator', 'publish', true ),
+		);
+	}
+
+	/**
+	 * Tests that only a user who can email all users can add another user to an event.
+	 *
+	 * The email route sends to whoever is on an event's lists, so adding
+	 * users who never responded would get around its limit on emailing all users.
+	 *
+	 * @since TBD
+	 * @covers ::update_rsvp
+	 * @covers ::can_manage_rsvp
+	 *
+	 * @dataProvider data_roles_adding_others
+	 *
+	 * @param string $role    The role of the event's owner.
+	 * @param string $status  The event's post status.
+	 * @param bool   $allowed Whether the other user should be added.
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_adding_another_user( string $role, string $status, bool $allowed ): void {
+		$post_id  = $this->make_event_owned_by( $role, $status );
+		$other_id = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+		$request  = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'user_id', $other_id );
+		$request->set_param( 'status', 'attending' );
+
+		$this->assertSame(
+			$allowed,
+			Utility::invoke_hidden_method(
+				Rest_Api::get_instance(),
+				'can_manage_rsvp',
+				array( $post_id, $other_id, $rsvp )
+			)
+		);
+
+		$response = Rest_Api::get_instance()->update_rsvp( $request );
+
+		$this->assertSame( $allowed, $response->get_data()['success'] );
+		$this->assertSame(
+			$allowed ? 'attending' : null,
+			$rsvp->get( $other_id )['status'] ?? null,
+			'The other user should be on the list only when the role may add them.'
+		);
+		$this->assertNull(
+			$rsvp->get( get_current_user_id() ),
+			'A refused request must not save an RSVP for the user who sent it.'
+		);
+	}
+
+	/**
+	 * Tests that an Author can still change and remove a user who responded to their event.
+	 *
+	 * @since TBD
+	 * @covers ::update_rsvp
+	 * @covers ::can_manage_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_author_manages_a_user_who_responded(): void {
+		$post_id  = $this->make_event_owned_by( 'author', 'publish' );
+		$other_id = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+		$request  = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'user_id', $other_id );
+		$request->set_param( 'status', 'not_attending' );
+
+		$rsvp->save( $other_id, 'attending' );
+
+		$this->assertTrue(
+			Utility::invoke_hidden_method(
+				Rest_Api::get_instance(),
+				'can_manage_rsvp',
+				array( $post_id, $other_id, $rsvp )
+			)
+		);
+		$this->assertTrue( Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'] );
+		$this->assertSame( 'not_attending', $rsvp->get( $other_id )['status'] );
+
+		$request->set_param( 'status', 'no_status' );
+
+		$this->assertTrue( Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'] );
+		$this->assertNull( $rsvp->get( $other_id ), 'The user should be off the event.' );
+	}
+
+	/**
+	 * Tests that a user who cannot edit the event cannot manage its attendees.
+	 *
+	 * @since TBD
+	 * @covers ::can_manage_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_can_manage_rsvp_needs_the_right_to_edit_the_event(): void {
+		$post_id  = $this->make_event_owned_by( 'author', 'publish' );
+		$other_id = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+
+		$rsvp->save( $other_id, 'attending' );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'author' ) ) );
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method(
+				Rest_Api::get_instance(),
+				'can_manage_rsvp',
+				array( $post_id, $other_id, $rsvp )
+			)
+		);
+	}
+
+	/**
 	 * Tests rsvp_status_html setting nocache headers when logged in.
 	 *
 	 * Covers: nocache_headers() called when user is logged in.
