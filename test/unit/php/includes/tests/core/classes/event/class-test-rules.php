@@ -991,6 +991,35 @@ class Test_Rules extends Base {
 	}
 
 	/**
+	 * The rows a change would leave are its first problem when the new rows or the kept rules can't be built.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rows_after
+	 *
+	 * @return void
+	 */
+	public function test_rows_after_refusals(): void {
+		$rules   = ( new Event( $this->event() ) )->rules();
+		$invalid = $rules->rows_after( array( 'not a rule' ), '2099-01-01' );
+
+		$this->assertInstanceOf( WP_Error::class, $invalid );
+		$this->assertSame( 'gatherpress_invalid_rule', $invalid->get_error_code(), 'The new rows come first.' );
+
+		$post_id = $this->event( 'publish' );
+
+		$this->save_dates( $post_id, '2020-03-05 18:00:30', '2020-03-05 20:30:45' );
+
+		$kept = ( new Event( $post_id ) )->rules()->rows_after(
+			array( $this->row( array( 'starts_on' => '2099-01-01' ) ) ),
+			'2099-01-01'
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $kept );
+		$this->assertSame( 'gatherpress_rules_saved_date', $kept->get_error_code(), 'Then the rules it keeps.' );
+	}
+
+	/**
 	 * A write keeps backslashes in the rows it keeps.
 	 *
 	 * @since TBD

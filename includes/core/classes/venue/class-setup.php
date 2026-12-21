@@ -1442,6 +1442,33 @@ final class Setup {
 	}
 
 	/**
+	 * Whether an event has the online-event term in its venue taxonomy.
+	 *
+	 * Read through `get_the_terms`, so a date of a repeating event with its
+	 * own venue is online or in person on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|int $post The event, or its post ID.
+	 *
+	 * @return bool False for a post type that doesn't support online events.
+	 */
+	public function has_online_event_term( WP_Post|int $post ): bool {
+		$post_type = (string) get_post_type( $post );
+
+		if ( ! post_type_supports( $post_type, Venue::ONLINE_SUPPORT ) ) {
+			return false;
+		}
+
+		$terms = get_the_terms( $post, $this->taxonomy_for_event_post_type( $post_type ) );
+
+		return is_array( $terms ) && (bool) array_filter(
+			$terms,
+			fn( WP_Term $term ): bool => $this->is_online_event_term_slug( $term->slug )
+		);
+	}
+
+	/**
 	 * Resolve the term ID of the online-event sentinel in a venue taxonomy.
 	 *
 	 * Returns null when the term has not been seeded. Callers that need

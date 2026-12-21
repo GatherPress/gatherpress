@@ -1447,19 +1447,12 @@ class Event {
 	 * reports itself as online.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads a date's own venue, through `get_the_terms`.
 	 *
 	 * @return bool True if the event has the online-event term, false otherwise.
 	 */
 	public function is_online(): bool {
-		// A post type without online-event support has no online state to
-		// report, whether or not the sentinel term happens to be attached.
-		if ( ! $this->post || ! post_type_supports( $this->post->post_type, Venue::ONLINE_SUPPORT ) ) {
-			return false;
-		}
-
-		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( $this->post->post_type );
-
-		return has_term( Venue_Setup::ONLINE_EVENT_TERM_SLUG, $taxonomy, $this->post );
+		return $this->post && Venue_Setup::get_instance()->has_online_event_term( $this->post );
 	}
 
 	/**

@@ -11,21 +11,32 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
-import { EVENT_REST_API } from '../../helpers/namespace';
+import { getDateOverride } from '../../helpers/date-override';
+import {
+	hasValidEventId,
+	DISABLED_FIELD_OPACITY,
+	getEventMeta,
+	getRsvpResponsesPath,
+	getShownDate,
+	usePostTypeSupports,
+	isRsvpEnabledForEvent,
+} from '../../helpers/event';
 import { isInFSETemplate } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
 
 /**
  * Fetch RSVP responses from the API.
  *
- * @param {number} postId The post ID for which to fetch RSVP responses.
+ * @since TBD Takes the date.
+ *
+ * @param {number}      postId The post ID for which to fetch RSVP responses.
+ * @param {string|null} date   The date's recurrence ID, or null for the event's usual date.
  *
  * @return {Promise<Object>} The RSVP responses data.
  */
-async function fetchRsvpResponses( postId ) {
+async function fetchRsvpResponses( postId, date ) {
 	return apiFetch( {
-		path: `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`,
+		path: getRsvpResponsesPath( postId, date ),
 	} );
 }
 
@@ -39,6 +50,8 @@ async function fetchRsvpResponses( postId ) {
  * @param {Function} root0.setAttributes - Function to update block attributes.
  * @param {Object}   root0.context       - Block context data.
  * @since 0.34.0
+ * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
+ * @since TBD Shows the RSVPs of a Query Loop row's date, and in one date's editor, that date's.
  *
  * @return {JSX.Element} The rendered edit interface.
  */
@@ -68,14 +81,18 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 	// This ensures hasValidEventId works correctly after async data fetch.
 	// Only subscribe if we have a valid postId from event context or an
 	// explicit override.
+	// A row of a list of each date may have its own RSVP settings, in its date's override.
+	const ownMeta = getDateOverride( context, postId )?.meta;
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
+
 	const { enableRsvp } = useSelect(
 		( select ) => {
 			if ( postId && ( hasExplicitOverride || isDescendentOfQueryLoop || isEventContext ) ) {
-				return getEventMeta( select, postId, attributes );
+				return getEventMeta( select, postId, attributes, ownMeta, occurrence );
 			}
 			return { enableRsvp: true };
 		},
-		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext ],
+		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext, ownMeta, occurrence ],
 	);
 
 	// Check if block has a valid event connection. An explicit override
@@ -108,6 +125,12 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		},
 	} );
 
+	// The RSVPs of the date a Query Loop row shows, or of the date being edited.
+	const date = useSelect(
+		( select ) => getShownDate( context, postId, isDescendentOfQueryLoop, select ),
+		[ context, postId, isDescendentOfQueryLoop ],
+	);
+
 	// Fetch responses when postId changes.
 	useEffect( () => {
 		// Only fetch if we have a postId from event context.
@@ -119,15 +142,26 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 
 		setLoading( true );
 
-		fetchRsvpResponses( postId )
+		// A response that arrives after the post or date changed is dropped.
+		let current = true;
+
+		fetchRsvpResponses( postId, date )
 			.then( ( response ) => {
-				setResponses( response.data );
-				setLoading( false );
+				if ( current ) {
+					setResponses( response.data );
+					setLoading( false );
+				}
 			} )
 			.catch( () => {
-				setLoading( false );
+				if ( current ) {
+					setLoading( false );
+				}
 			} );
-	}, [ postId, isDescendentOfQueryLoop, isEventContext ] );
+
+		return () => {
+			current = false;
+		};
+	}, [ postId, date, isDescendentOfQueryLoop, isEventContext ] );
 
 	// Map status to response key.
 	const statusMap = {

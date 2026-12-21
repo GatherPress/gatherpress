@@ -456,7 +456,7 @@ Without the capability, a viewer gets:
 - **The RSVP routes**: unless the viewer can edit the event or has the
   capability, the `rsvp-responses`, `rsvp-status-html` and `rsvp` routes
   leave the comment and user IDs, the response time, the provider and the
-  identifier out of each record (`Event\Rest_Api::roster_for_viewer()`).
+  identifier out of each record (`Rsvp\Rest_Api::roster_for_viewer()`).
   The attendee list on the page needs none of them.
 
 Avatars for RSVPs are resolved by core, because GatherPress adds

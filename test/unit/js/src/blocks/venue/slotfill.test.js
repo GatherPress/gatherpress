@@ -25,23 +25,28 @@ jest.mock( '@src/components/VenueNavigator', () => {
 	};
 } );
 
+jest.mock( '@wordpress/data', () => ( {
+	useSelect: jest.fn( ( callback ) => callback( 'select' ) ),
+} ) );
+
 jest.mock( '@src/helpers/event', () => ( {
-	isPostTypeSupporting: jest.fn(),
+	getEventPostType: jest.fn( () => 'gatherpress_event' ),
+	usePostTypeSupports: jest.fn(),
 } ) );
 
 /**
  * Internal dependencies
  */
 import VenueBlockPluginFill from '@src/blocks/venue/slotfill';
-import { isPostTypeSupporting } from '@src/helpers/event';
+import { getEventPostType, usePostTypeSupports } from '@src/helpers/event';
 
 describe( 'VenueBlockPluginFill', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 	} );
 
-	it( 'should render Fill with VenueNavigator when isPostTypeSupporting returns true', () => {
-		isPostTypeSupporting.mockReturnValue( true );
+	it( 'should render Fill with VenueNavigator when usePostTypeSupports returns true', () => {
+		usePostTypeSupports.mockReturnValue( true );
 
 		const { getByTestId } = render( <VenueBlockPluginFill /> );
 
@@ -56,8 +61,8 @@ describe( 'VenueBlockPluginFill', () => {
 		expect( fill ).toContainElement( venueNavigator );
 	} );
 
-	it( 'should return null when isPostTypeSupporting returns false', () => {
-		isPostTypeSupporting.mockReturnValue( false );
+	it( 'should return null when usePostTypeSupports returns false', () => {
+		usePostTypeSupports.mockReturnValue( false );
 
 		const { container } = render( <VenueBlockPluginFill /> );
 
@@ -65,11 +70,12 @@ describe( 'VenueBlockPluginFill', () => {
 		expect( container.firstChild ).toBeNull();
 	} );
 
-	it( 'should call isPostTypeSupporting with gatherpress-venue on render', () => {
-		isPostTypeSupporting.mockReturnValue( true );
+	it( "should check gatherpress-venue support on the editor's event post type", () => {
+		usePostTypeSupports.mockReturnValue( true );
 
 		render( <VenueBlockPluginFill /> );
 
-		expect( isPostTypeSupporting ).toHaveBeenCalledWith( 'gatherpress-venue' );
+		expect( getEventPostType ).toHaveBeenCalledWith( 'select' );
+		expect( usePostTypeSupports ).toHaveBeenCalledWith( 'gatherpress-venue', 'gatherpress_event' );
 	} );
 } );

@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Templates;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Status;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -240,5 +241,29 @@ class Test_Event_Email extends Base {
 				);
 			}
 		}
+	}
+
+	/**
+	 * Tests the RSVP button is left out of an email about a canceled event.
+	 *
+	 * A canceled event takes no RSVPs, so the button would lead nowhere.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_button_is_omitted_when_event_is_canceled(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$template = GATHERPRESS_CORE_PATH . '/includes/templates/admin/emails/event-email.php';
+		$args     = array(
+			'event_id' => $event_id,
+			'message'  => '',
+		);
+
+		$this->assertStringContainsString( 'RSVP Now', Utility::render_template( $template, $args ) );
+
+		$this->assertTrue( ( new Status( $event_id ) )->set( Status::STATUS_CANCELED ) );
+
+		$this->assertStringNotContainsString( 'RSVP Now', Utility::render_template( $template, $args ) );
 	}
 }

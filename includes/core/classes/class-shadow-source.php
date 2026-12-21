@@ -28,6 +28,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Query as Event_Query;
 use GatherPress\Core\Traits\Singleton;
+use WP_Block_Type;
 use WP_Post;
 use WP_Post_Type;
 use WP_REST_Request;
@@ -98,6 +99,7 @@ final class Shadow_Source {
 		// global hook.
 		add_action( 'post_updated', array( $this, 'maybe_update_term_slug' ), 10, 3 );
 		add_filter( 'wp_insert_post_data', array( $this, 'keep_unpublished_slug_unique' ), 10, 2 );
+		add_filter( 'get_block_type_variations', array( $this, 'remove_post_terms_variations' ), 10, 2 );
 	}
 
 	/**
@@ -253,6 +255,41 @@ final class Shadow_Source {
 				$this->get_taxonomy_args( $post_type )
 			);
 		}
+	}
+
+	/**
+	 * Leaves shadow taxonomies out of the Post Terms block's variations.
+	 *
+	 * Core adds a Post Terms variation for each publicly queryable taxonomy in
+	 * the REST API, so a shadow taxonomy shows up in the inserter, as "Venues"
+	 * does. Its terms only link a post to its source post and mean nothing
+	 * shown on their own.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $variations The block type's variations.
+	 * @param WP_Block_Type                    $block_type The block type.
+	 *
+	 * @return array<int, array<string, mixed>> The variations, without shadow taxonomies for Post Terms.
+	 */
+	public function remove_post_terms_variations( array $variations, WP_Block_Type $block_type ): array {
+		if ( 'core/post-terms' !== $block_type->name ) {
+			return $variations;
+		}
+
+		$shadow_taxonomies = array_map(
+			array( $this, 'get_taxonomy' ),
+			get_post_types_by_support( self::SUPPORT )
+		);
+
+		return array_values(
+			array_filter(
+				$variations,
+				static function ( array $variation ) use ( $shadow_taxonomies ): bool {
+					return ! in_array( $variation['attributes']['term'] ?? '', $shadow_taxonomies, true );
+				}
+			)
+		);
 	}
 
 	/**

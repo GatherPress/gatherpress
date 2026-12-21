@@ -200,6 +200,28 @@ final class Occurrences {
 	}
 
 	/**
+	 * Whether the date index holds a date of the event: it starts before the horizon, or it is the saved date.
+	 *
+	 * The saved date is a series' first occurrence, and an event that
+	 * doesn't repeat has no other, so it is indexed however far ahead it is.
+	 * A date the index doesn't hold has no occurrence yet: a calendar can
+	 * say it is due, and nothing can act on it.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeInterface $start When the date starts.
+	 *
+	 * @return bool True for a date the index holds, or will once the event is indexed.
+	 */
+	public function is_indexed( DateTimeInterface $start ): bool {
+		$saved = $this->event->get_saved_datetime()['datetime_start_gmt'];
+		$first = '' === $saved ? null : new DateTimeImmutable( $saved, new DateTimeZone( 'UTC' ) );
+
+		return $start < Occurrence_Index::get_instance()->horizon()
+			|| $first?->getTimestamp() === $start->getTimestamp();
+	}
+
+	/**
 	 * One of the event's occurrences, by its key.
 	 *
 	 * Saved rules can't give two occurrences one key, since `Rules` refuses

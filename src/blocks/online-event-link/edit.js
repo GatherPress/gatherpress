@@ -10,6 +10,7 @@ import { store as editorStore } from '@wordpress/editor';
 /**
  * Internal dependencies
  */
+import { getDateOverride } from '../../helpers/date-override';
 import { isPostTypeSupporting } from '../../helpers/event';
 
 /**
@@ -24,6 +25,7 @@ import { isPostTypeSupporting } from '../../helpers/event';
  * as "attending" and the event hasn't passed. Venue links are always shown.
  *
  * @since 0.34.0
+ * @since TBD In a list of each date, links to the online link a date sets for itself.
  *
  * @param {Object}   props               - Component properties.
  * @param {Object}   props.context       - Block context.
@@ -85,6 +87,9 @@ const Edit = ( { context, attributes, setAttributes } ) => {
 		[ contextPostId, currentPostId, currentPostType ],
 	);
 
+	// A row of a list of each date may have its own link, in its date's override.
+	const ownLink = getDateOverride( context, postId )?.meta?.[ metaKey ];
+
 	// Get the URL from the meta field.
 	const linkUrl = useSelect(
 		( select ) => {
@@ -92,12 +97,16 @@ const Edit = ( { context, attributes, setAttributes } ) => {
 				return '';
 			}
 
+			if ( undefined !== ownLink ) {
+				return ownLink;
+			}
+
 			const { getEditedEntityRecord } = select( coreStore );
 			const post = getEditedEntityRecord( 'postType', postType, postId );
 
 			return post?.meta?.[ metaKey ] || '';
 		},
-		[ postId, postType, metaKey ],
+		[ postId, postType, metaKey, ownLink ],
 	);
 
 	// Update the link text (stored in block attributes).

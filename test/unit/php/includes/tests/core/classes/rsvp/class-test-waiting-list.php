@@ -1,0 +1,487 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Rsvp\Waiting_List.
+ *
+ * @package GatherPress\Core\Rsvp
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Rsvp;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Waiting_List;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+
+/**
+ * Class Test_Waiting_List.
+ *
+ * Publishing a date's draft is tested with the date's editor, in Test_Date_Editor.
+ *
+ * @coversDefaultClass \GatherPress\Core\Rsvp\Waiting_List
+ */
+class Test_Waiting_List extends Base {
+
+	/**
+	 * Start with no current dates, no links and no cached responses.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		global $wpdb;
+
+		parent::set_up();
+		$this->extend_index_horizon();
+
+		Occurrence_Link::get_instance()->maybe_install();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Link::table() ) );
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * Leave no current dates behind for later tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Forget the current dates.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function forget_shown_dates(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+	}
+
+	/**
+	 * A published event repeating every week at 19:00 UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $starts_on The first date.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series( string $starts_on = '2099-01-05' ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $starts_on,
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A published event that doesn't repeat, lasting an hour from the given time.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $start When it starts, relative to now.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function single( string $start ): int {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$start   = new DateTimeImmutable( $start, new DateTimeZone( 'UTC' ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $start->format( 'Y-m-d H:i:s' ),
+				'datetime_end'   => $start->modify( '+1 hour' )->format( 'Y-m-d H:i:s' ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A user.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The user ID.
+	 */
+	protected function user(): int {
+		return (int) $this->factory()->user->create();
+	}
+
+	/**
+	 * Coverage for __construct and setup_hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Waiting_List::get_instance();
+		$hooks    = array(
+			array( 'wp_after_insert_post', 'process' ),
+			array( 'wp_after_insert_post', 'process_on_publish' ),
+			array( Waiting_List::RETRY_ACTION, 'process' ),
+		);
+
+		$this->assert_hooks(
+			array_map(
+				static fn( array $hook ): array => array(
+					'type'     => 'action',
+					'name'     => $hook[0],
+					'priority' => 10,
+					'callback' => array( $instance, $hook[1] ),
+				),
+				$hooks
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * An event save leaves the waiting list of a date that has ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_ended_dates_keep_their_waiting_list(): void {
+		$series = $this->series( '2020-01-06' );
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		( new Rsvp( $series, '20200113T190000' ) )->save( $this->user(), 'attending' );
+
+		$waiting = ( new Rsvp( $series, '20200113T190000' ) )->save( $this->user(), 'attending' );
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+
+		update_post_meta( $series, 'gatherpress_capacity', 0 );
+		$this->forget_shown_dates();
+		Waiting_List::get_instance()->process( $series );
+
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
+	}
+
+	/**
+	 * Saving an event moves no one up on its first date once that has ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_event_save_leaves_an_ended_first_date(): void {
+		$series = $this->series( '2020-01-06' );
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		( new Rsvp( $series, '20200106T190000' ) )->save( $this->user(), 'attending' );
+
+		$waiting = ( new Rsvp( $series, '20200106T190000' ) )->save( $this->user(), 'attending' );
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		$this->forget_shown_dates();
+		wp_update_post(
+			array(
+				'ID'         => $series,
+				'post_title' => 'Renamed',
+			)
+		);
+
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
+	}
+
+	/**
+	 * A date's freed spots are filled only while it is to come, and tried again later when the lock is busy.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_one_date_tries_again_when_busy(): void {
+		$series = $this->series();
+		$first  = '20990105T190000';
+		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$deny   = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+		$ended  = '20990112T190000';
+		$queued = static fn( int $post_id, string $date ): bool => (bool) wp_next_scheduled(
+			Waiting_List::RETRY_ACTION,
+			array( $post_id, $date, 1 )
+		);
+		// One date of the event that has already ended.
+		$past = static fn( ?Occurrence $occurrence, int $post_id, string $key ): ?Occurrence => $ended === $key
+			? new Occurrence(
+				$post_id,
+				$key,
+				new DateTimeImmutable( '-2 hours', new DateTimeZone( 'UTC' ) ),
+				new DateTimeImmutable( '-1 hour', new DateTimeZone( 'UTC' ) )
+			)
+			: $occurrence;
+
+		add_filter( 'gatherpress_event_occurrence_by_key', $past, 10, 3 );
+		add_filter( 'query', $deny );
+
+		foreach (
+			array(
+				array( $series, $first ),
+				array( $series, '20990106T190000' ),
+				array( $series, $ended ),
+				array( $page, $first ),
+			) as list( $post_id, $date )
+		) {
+			Waiting_List::get_instance()->process( $post_id, $date );
+		}
+
+		remove_filter( 'query', $deny );
+		remove_filter( 'gatherpress_event_occurrence_by_key', $past, 10 );
+
+		$this->assertTrue( $queued( $series, $first ), 'Failed to assert a busy fill is tried again.' );
+		$this->assertFalse( $queued( $series, '20990106T190000' ), 'An unscheduled date keeps its waiting list.' );
+		$this->assertFalse( $queued( $series, $ended ), 'Failed to assert an ended date keeps its waiting list.' );
+		$this->assertFalse( $queued( $page, $first ), 'Not an event that takes RSVPs.' );
+
+		wp_unschedule_hook( Waiting_List::RETRY_ACTION );
+	}
+
+	/**
+	 * An event save that can't have the lock tries once for all its dates, and fills them all later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_event_save_tries_again_when_busy(): void {
+		$series  = $this->series();
+		$single  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rosters = array(
+			array( $series, '20990105T190000' ),
+			array( $series, '20990112T190000' ),
+			array( $single, null ),
+		);
+		$tries   = 0;
+		$deny    = static function ( string $query ) use ( &$tries ): string {
+			if ( ! str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				return $query;
+			}
+
+			++$tries;
+
+			return 'SELECT 0';
+		};
+		$waiting = static fn(): array => array_map(
+			static fn( array $roster ): int => ( new Rsvp( ...$roster ) )->responses()['waiting_list']['count'],
+			$rosters
+		);
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+		update_post_meta( $single, 'gatherpress_capacity', 1 );
+
+		foreach ( $rosters as $roster ) {
+			( new Rsvp( ...$roster ) )->save( $this->user(), 'attending' );
+			( new Rsvp( ...$roster ) )->save( $this->user(), 'attending' );
+		}
+
+		$this->assertSame( array( 1, 1, 1 ), $waiting() );
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		update_post_meta( $single, 'gatherpress_capacity', 2 );
+		add_filter( 'query', $deny );
+		Waiting_List::get_instance()->process( $series );
+
+		$this->assertSame( 1, $tries, 'Failed to assert the dates after a busy one do not wait too.' );
+
+		Waiting_List::get_instance()->process( $single );
+		remove_filter( 'query', $deny );
+
+		$this->assertSame( array( 1, 1, 1 ), $waiting(), 'Failed to assert a busy event moves no one.' );
+
+		foreach ( array( $series, $single ) as $post_id ) {
+			$this->assertNotFalse(
+				wp_next_scheduled( Waiting_List::RETRY_ACTION, array( $post_id, null, 1 ) ),
+				'Failed to assert a busy event is tried again.'
+			);
+
+			// As cron runs it.
+			do_action( 'gatherpress_process_waiting_list', $post_id, null, 1 );
+		}
+
+		$this->assertSame( array( 0, 0, 0 ), $waiting(), 'Failed to assert the next try fills every date.' );
+
+		wp_unschedule_hook( Waiting_List::RETRY_ACTION );
+	}
+
+	/**
+	 * A retry that finds the lock busy again is tried again, five times at most.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_retries_stop(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$deny    = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
+			? 'SELECT 0'
+			: $query;
+		$queued  = static fn( int $retries ): bool => (bool) wp_next_scheduled(
+			Waiting_List::RETRY_ACTION,
+			array( $post_id, null, $retries )
+		);
+
+		add_filter( 'query', $deny );
+		Waiting_List::get_instance()->process( $post_id, null, 4 );
+		Waiting_List::get_instance()->process( $post_id, null, 5 );
+		remove_filter( 'query', $deny );
+
+		$this->assertTrue( $queued( 5 ), 'Failed to assert the fourth retry is tried again.' );
+		$this->assertFalse( $queued( 6 ), 'Failed to assert the fifth retry is not tried again.' );
+
+		wp_unschedule_hook( Waiting_List::RETRY_ACTION );
+	}
+
+	/**
+	 * Only an event that takes RSVPs fills its waiting list: not a draft or trashed one, but a private one does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_closed_events_keep_their_waiting_list(): void {
+		$post_id = $this->single( '+1 day' );
+		$status  = static fn( string $status ): int => wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => $status,
+			)
+		);
+		$waiting = static fn(): int => ( new Rsvp( $post_id ) )->responses()['waiting_list']['count'];
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+		( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+		( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+		$status( 'draft' );
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+		Waiting_List::get_instance()->process( $post_id );
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert a draft keeps its waiting list.' );
+
+		wp_trash_post( $post_id );
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert trashing the event moves no one up.' );
+
+		wp_untrash_post( $post_id );
+		$status( 'private' );
+
+		$this->assertSame( 0, $waiting(), 'Failed to assert a private event fills.' );
+	}
+
+	/**
+	 * Saving an event that doesn't repeat moves no one up once it has ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_ended_event_keeps_its_waiting_list(): void {
+		$post_id = $this->single( '-1 day' );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+		( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+
+		$waiting = ( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+		wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => 'Renamed',
+			)
+		);
+
+		$this->assertSame( 'waiting_list', $waiting['status'] );
+		$this->assertTrue( is_object_in_term( $waiting['comment_id'], Status::TAXONOMY, 'waiting_list' ) );
+	}
+
+	/**
+	 * Only dates on the schedule that haven't ended are processed, and an event that doesn't repeat always is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates_to_process
+	 *
+	 * @return void
+	 */
+	public function test_dates_to_process(): void {
+		$series = $this->series();
+		$single = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$dates  = static fn( int $post_id, ?string $date ): array => Utility::invoke_hidden_method(
+			Waiting_List::get_instance(),
+			'dates_to_process',
+			array( $post_id, $date )
+		);
+
+		$this->assertSame( array( null ), $dates( $single, null ), 'Failed to assert an event without a date fills.' );
+		$this->assertSame( array( null ), $dates( $this->single( '+1 day' ), null ) );
+		$this->assertSame( array(), $dates( $this->single( '-1 day' ), null ), 'An ended event keeps its list.' );
+		$this->assertSame( array( '20990105T190000' ), $dates( $series, null ) );
+		$this->assertSame( array( '20990112T190000' ), $dates( $series, '20990112T190000' ) );
+		$this->assertSame( array(), $dates( $series, '20990106T190000' ), 'Not on the schedule.' );
+		$this->assertSame( array(), $dates( $this->series( '2020-01-06' ), '20200106T190000' ), 'Ended.' );
+	}
+}

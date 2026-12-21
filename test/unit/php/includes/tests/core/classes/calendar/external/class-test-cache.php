@@ -12,6 +12,7 @@ use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -446,6 +447,32 @@ class Test_Cache extends Base {
 			'2029-01-01 00:00:00',
 			$instance->get_last_modified(),
 			'An event should stamp the calendar.'
+		);
+	}
+
+	/**
+	 * A date's own values are part of its event's VEVENT, so saving a date override stamps too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_changed_for_post
+	 * @covers ::is_calendar_post_type
+	 *
+	 * @return void
+	 */
+	public function test_mark_changed_for_post_fires_for_date_overrides(): void {
+		$instance = Cache::get_instance();
+
+		update_option( Cache::LAST_MODIFIED_OPTION, '2029-01-01 00:00:00', false );
+
+		$instance->mark_changed_for_post(
+			$this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) )
+		);
+
+		$this->assertNotSame(
+			'2029-01-01 00:00:00',
+			$instance->get_last_modified(),
+			'A date override should stamp the calendar.'
 		);
 	}
 

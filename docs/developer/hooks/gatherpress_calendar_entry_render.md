@@ -5,7 +5,7 @@ Fires before the calendar renders the entry template of one event.
 
 The calendar has added its filters for this event. Callbacks can
 add their own filters, or remove one of the calendar's, for example:
-remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ), 10 );
+remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ) );
 The calendar removes its own filters after the entry renders. For a
 calendar inside an entry template, that is after the outer entry. The
 action fires once for each entry, so a multi-day event fires it once
@@ -38,7 +38,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/blocks/class-calendar-entries.php:621](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-entries.php#L621)
+- [includes/core/classes/blocks/class-calendar-entries.php:659](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-entries.php#L659)
 ```php
 do_action( 'gatherpress_calendar_entry_render', $post_id, $post_type, $inner_blocks, $span_data )
 ```
