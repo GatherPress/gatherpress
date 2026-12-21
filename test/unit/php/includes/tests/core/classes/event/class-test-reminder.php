@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status;
@@ -864,6 +865,48 @@ class Test_Reminder extends Base {
 
 		$this->assertFalse( $recorded(), 'The event canceled.' );
 		$this->assertSame( array(), $this->sent );
+	}
+
+	/**
+	 * In a per-event RSVP mode, a date is reminded on its own RSVP setting, not the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_date_reminder
+	 *
+	 * @return void
+	 */
+	public function test_queue_date_reminder_reads_the_dates_rsvp_setting(): void {
+		$this->enable_reminders();
+
+		$post_id  = $this->create_daily_event( 5 );
+		$date     = ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
+		)[0];
+		$recorded = static fn(): bool => array_key_exists(
+			$date->recurrence_id,
+			(array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true )
+		);
+
+		( new Rsvp( $post_id, $date->recurrence_id ) )->save( 'guest@example.test', 'attending', 0, 0 );
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, $date->recurrence_id );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
+		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 0 );
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
+
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+
+		$this->assertFalse( $recorded(), "Failed to assert a date with its own RSVPs off isn't reminded." );
+
+		delete_post_meta( $override_id, 'gatherpress_enable_rsvp' );
+		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+
+		$this->assertTrue( $recorded(), "Following the event's RSVPs again, it is." );
 	}
 
 	/**

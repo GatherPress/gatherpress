@@ -228,6 +228,21 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Put the fixed far-future dates tests use, such as 2099, within the date index's horizon.
+	 *
+	 * A date of a repeating event past the horizon takes no RSVPs, so a
+	 * test that responds to one first extends the horizon. WordPress removes
+	 * the filter after the test.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function extend_index_horizon(): void {
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 1200 );
+	}
+
+	/**
 	 * Give the request URL parameters, as `Utility::get_http_input()` reads them.
 	 *
 	 * @since 0.37.0
@@ -291,5 +306,28 @@ abstract class Base extends PMC_Base {
 	 */
 	public function unset_fn_return( string $function_name ): void {
 		unset( $GLOBALS[ 'gatherpress_test_' . $function_name . '_mock' ] );
+	}
+
+	/**
+	 * Remove every hook an object registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param object $instance The object.
+	 *
+	 * @return void
+	 */
+	protected function remove_hooks_of( object $instance ): void {
+		global $wp_filter;
+
+		foreach ( $wp_filter as $hook => $filters ) {
+			foreach ( $filters->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
+						remove_filter( $hook, $callback['function'], $priority );
+					}
+				}
+			}
+		}
 	}
 }

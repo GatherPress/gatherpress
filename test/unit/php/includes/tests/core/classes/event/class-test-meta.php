@@ -12,6 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
@@ -87,6 +88,7 @@ class Test_Meta extends Base {
 	 * @covers ::register_event_date_meta
 	 * @covers ::register_venue_geo_meta
 	 * @covers ::register_event_only_meta
+	 * @covers ::get_event_only_meta
 	 *
 	 * @return void
 	 */
@@ -294,12 +296,35 @@ class Test_Meta extends Base {
 	}
 
 	/**
+	 * An event without its RSVP setting reads the RSVP mode's default, as `Rsvp::is_enabled()` does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_only_meta
+	 *
+	 * @return void
+	 */
+	public function test_enable_rsvp_default_follows_the_rsvp_mode(): void {
+		$meta    = Meta::get_instance();
+		$default = static fn(): mixed => $meta->get_event_only_meta()['gatherpress_enable_rsvp']['default'];
+
+		$this->assertSame( 1, $default(), 'Failed to assert RSVP is on by default.' );
+
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_disabled' );
+		$off = $default();
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+
+		$this->assertSame( 0, $off, 'Failed to assert RSVP is off by default when each event turns it on.' );
+	}
+
+	/**
 	 * Auth callbacks for both meta bands let an editor-capable user
 	 * write the editor-writable keys via `update_post_meta()`.
 	 *
 	 * @covers ::register
 	 * @covers ::register_event_date_meta
 	 * @covers ::register_event_only_meta
+	 * @covers ::get_event_only_meta
 	 *
 	 * @return void
 	 */

@@ -48,7 +48,7 @@ const OpenStreetMap = ( props ) => {
 	const mapId = `map-${ uuidv4() }`;
 	const mapRef = useRef( null );
 	const mapInstanceRef = useRef( null );
-	// Fill the parent — the venue-map wrapper sizes itself via CSS
+	// Fill the parent — the map wrapper sizes itself via CSS
 	// aspect-ratio / inline width+height, and the Leaflet container must
 	// match so marker placement stays centered on the visible viewport
 	// rather than the inner container's own (larger) center.
@@ -275,7 +275,8 @@ const OpenStreetMap = ( props ) => {
 			></div>
 			{ tilesFailed && (
 				<output
-					className="gatherpress-venue-map__tile-error"
+					// With the old name too, until 0.39.0.
+					className="gatherpress-map__tile-error gatherpress-venue-map__tile-error"
 					style={ {
 						position: 'absolute',
 						inset: 0,

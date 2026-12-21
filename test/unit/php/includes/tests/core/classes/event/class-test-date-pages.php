@@ -179,7 +179,7 @@ class Test_Date_Pages extends Base {
 				array(
 					'type'     => 'action',
 					'name'     => 'template_redirect',
-					'priority' => 10,
+					'priority' => 9,
 					'callback' => array( $instance, 'resolve' ),
 				),
 				array(
@@ -244,7 +244,7 @@ class Test_Date_Pages extends Base {
 		$slug  = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
 		$rules = $wp_rewrite->extra_rules_top;
 
-		$this->assertArrayHasKey( $slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/?$', $rules );
+		$this->assertArrayHasKey( $slug . '/([^/]+)/(\d{8}(?:T\d{6})?)(?:/([0-9]+))?/?$', $rules );
 		$this->assertStringContainsString( Date_Pages::QUERY_VAR . '=$matches[2]', implode( ' ', $rules ) );
 		$this->assertContains( Date_Pages::QUERY_VAR, Date_Pages::get_instance()->add_query_var( array() ) );
 
@@ -266,7 +266,8 @@ class Test_Date_Pages extends Base {
 		$this->set_permalink_structure( '/%postname%/' );
 
 		$instance = Date_Pages::get_instance();
-		$regex    = get_post_type_object( Event::POST_TYPE )->rewrite['slug'] . '/([^/]+)/(\d{8}(?:T\d{6})?)/?$';
+		$regex    = get_post_type_object( Event::POST_TYPE )->rewrite['slug']
+			. '/([^/]+)/(\d{8}(?:T\d{6})?)(?:/([0-9]+))?/?$';
 
 		$instance->add_rewrite_rules();
 		$wp_rewrite->flush_rules( false );
@@ -333,6 +334,11 @@ class Test_Date_Pages extends Base {
 				$this->assertSame( '20261214T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null, $case );
 				$this->assertSame( 'talk', $vars['name'] ?? null, $case );
 			}
+
+			$vars = $this->parse_request( "{$paths[0]}2/" );
+
+			$this->assertSame( '20261214T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null, 'A date\'s second page.' );
+			$this->assertSame( '2', $vars['page'] ?? null, 'Failed to assert the page number is read.' );
 
 			unregister_post_type( 'gp_fronted' );
 		}

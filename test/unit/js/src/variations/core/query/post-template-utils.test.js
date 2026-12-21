@@ -9,6 +9,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
 	buildEventDatesArgs,
 	buildRows,
+	editableRowKey,
 	listsEachDate,
 	listsEventDates,
 	rowKey,
@@ -184,5 +185,35 @@ describe( 'buildRows', () => {
 				},
 			},
 		] );
+	} );
+} );
+
+describe( 'editableRowKey', () => {
+	const row = ( key, override ) => ( {
+		key,
+		context: { postId: 4, 'gatherpress/occurrence': { recurrence_id: key, post_id: 4, ...( override ? { override } : {} ) } },
+	} );
+
+	it( 'edits the first row whose date sets nothing of its own', () => {
+		const rows = [ row( 'a', { title: 'Huddle with Nilo' } ), row( 'b' ), row( 'c' ) ];
+
+		expect( editableRowKey( rows ) ).toBe( 'b' );
+		expect( editableRowKey( [ { key: 'single', context: { postId: 6 } }, row( 'b' ) ] ) ).toBe( 'single' );
+	} );
+
+	it( 'edits the first row when every date sets something of its own', () => {
+		expect( editableRowKey( [ row( 'a', { title: 'One' } ), row( 'b', { content: 'Two' } ) ] ) ).toBe( 'a' );
+	} );
+
+	it( 'edits the row picked, even one whose date sets its own values, while the list has it', () => {
+		const rows = [ row( 'a', { title: 'Huddle with Nilo' } ), row( 'b' ), row( 'c' ) ];
+
+		expect( editableRowKey( rows, 'a' ) ).toBe( 'a' );
+		expect( editableRowKey( rows, 'c' ) ).toBe( 'c' );
+		expect( editableRowKey( rows, 'gone' ) ).toBe( 'b' );
+	} );
+
+	it( 'edits nothing without rows', () => {
+		expect( editableRowKey( [] ) ).toBeUndefined();
 	} );
 } );

@@ -18,23 +18,23 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/class-setup.php:1119](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/class-setup.php#L1119)
-```php
-apply_filters(
-			sprintf( // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound
-				'post_type_labels_%s',
-				Venue::POST_TYPE
-			),
-			$default_labels
-		)
-```
-
-- [includes/core/classes/event/class-setup.php:382](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L382)
+- [includes/core/classes/event/class-setup.php:386](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L386)
 ```php
 apply_filters(
 			sprintf( // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound
 				'post_type_labels_%s',
 				Event::POST_TYPE
+			),
+			$default_labels
+		)
+```
+
+- [includes/core/classes/venue/class-setup.php:1147](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/class-setup.php#L1147)
+```php
+apply_filters(
+			sprintf( // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound
+				'post_type_labels_%s',
+				Venue::POST_TYPE
 			),
 			$default_labels
 		)

@@ -516,7 +516,7 @@ class Test_Dropdown extends Base {
 		$block         = array(
 			'blockName' => 'gatherpress/dropdown',
 			'attrs'     => array(
-				'labelColor'              => '#FF0000',
+				'labelTextColor'          => '#FF0000',
 				'dropdownBorderThickness' => 2,
 				'dropdownBorderColor'     => '#0000FF',
 				'dropdownBorderRadius'    => 4,
@@ -675,7 +675,7 @@ class Test_Dropdown extends Base {
 		$block         = array(
 			'blockName' => 'gatherpress/dropdown',
 			'attrs'     => array(
-				'labelColor' => '#FF0000',
+				'labelTextColor' => '#FF0000',
 			),
 		);
 		$block_content = '<div><div class="wp-block-gatherpress-dropdown__menu"></div></div>';
@@ -727,7 +727,7 @@ class Test_Dropdown extends Base {
 		$block         = array(
 			'blockName' => 'gatherpress/dropdown',
 			'attrs'     => array(
-				'labelColor' => '#FF0000',
+				'labelTextColor' => '#FF0000',
 			),
 		);
 		$block_content = '<div><a class="wp-block-gatherpress-dropdown__trigger" style="font-size: 16px;">Click</a>
@@ -753,6 +753,30 @@ class Test_Dropdown extends Base {
 			'border:',
 			$result,
 			'New menu styles should be added.'
+		);
+	}
+
+	/**
+	 * Tests that a saved block shows the Label Text Color picked in the editor.
+	 *
+	 * @since TBD
+	 * @covers ::apply_dropdown_attributes
+	 *
+	 * @return void
+	 */
+	public function test_label_text_color_of_a_saved_block(): void {
+		$result = do_blocks(
+			'<!-- wp:gatherpress/dropdown {"dropdownId":"menu","labelTextColor":"#AB1234"} -->' .
+			'<div class="wp-block-gatherpress-dropdown">' .
+			'<a href="#" class="wp-block-gatherpress-dropdown__trigger">Menu</a>' .
+			'<div class="wp-block-gatherpress-dropdown__menu"></div></div>' .
+			'<!-- /wp:gatherpress/dropdown -->'
+		);
+
+		$this->assertMatchesRegularExpression(
+			'/<a [^>]*style="color: #AB1234;"[^>]*>Menu<\/a>/',
+			$result,
+			'The label should have the color picked in the editor.'
 		);
 	}
 }

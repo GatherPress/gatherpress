@@ -28,14 +28,17 @@ name: Credits Sync
 #   profile) are skipped with a log line — see docs/contributing.md for the
 #   manual fallback.
 #
-# Security: pull_request_target grants a write token, so this workflow never
-# checks out or executes code from the PR head — it checks out develop and
-# only reads PR metadata/comments via the API. Parsed usernames are
-# charset-validated before they touch a file.
+# Runs on the push a merge makes to develop, rather than on the pull request
+# closing: GitHub blocks `pull_request_target` on public repositories by
+# default since December 2, 2026, and `pull_request` gives a merged fork PR a
+# read-only token. The merged PR is found from the pushed commit.
+#
+# Security: this workflow never checks out or executes code from a PR head. It
+# checks out develop and only reads PR metadata/comments via the API. Parsed
+# usernames are charset-validated before they touch a file.
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches:
       - develop
 
@@ -50,11 +53,10 @@ concurrency:
 jobs:
   sync:
     name: Credit merged-PR contributors
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout develop
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: develop
 
@@ -62,11 +64,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.sha }}
           SYNC_BRANCH: credits/unreleased-sync
           UNRELEASED_PATH: .github/scripts/release/credits/unreleased.json
         run: |
           set -euo pipefail
+
+          # 0. Find the PR this push merged into develop.
+          PR_NUMBER=$(gh api "repos/${REPO}/commits/${COMMIT_SHA}/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "develop")][0].number // empty')
+
+          if [[ -z "${PR_NUMBER}" ]]; then
+            echo "::notice::No merged pull request found for ${COMMIT_SHA}; nothing to credit."
+            exit 0
+          fi
 
           # 1. Parse the props-bot comment for resolved wp.org usernames.
           props_line=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" \

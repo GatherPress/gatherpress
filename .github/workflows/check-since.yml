@@ -1,6 +1,9 @@
 name: '@since tags'
 on:
-  pull_request_target:
+  # `pull_request`, not `pull_request_target`: GitHub blocks the latter on
+  # public repositories by default since December 2, 2026, and this check
+  # only reads the diff, which the read-only token a fork gets allows.
+  pull_request:
     # "labeled" and "unlabeled" are listed so the skip label takes effect
     # without another push, matching the changelog workflow.
     types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
@@ -23,7 +26,7 @@ jobs:
     steps:
       - name: 'Check for the skip label, a draft, or another base branch'
         id: check-skip-label
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { payload: { pull_request: { number, labels, draft = false, base: { ref } } } } = context;
@@ -47,7 +50,7 @@ jobs:
 
       - name: 'Check the @since tags this PR adds'
         if: steps.check-skip-label.outputs.skip != 'true'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { repo: { owner, repo }, payload: { pull_request: { number } } } = context;

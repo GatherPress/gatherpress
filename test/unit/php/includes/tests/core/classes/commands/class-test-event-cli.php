@@ -98,6 +98,8 @@ class Test_Event_Cli extends Base {
 	 * @return void
 	 */
 	public function test_rsvp_to_a_date(): void {
+		$this->extend_index_horizon();
+
 		Occurrence_Link::get_instance()->maybe_install();
 
 		$cli_event = new Event_Cli();

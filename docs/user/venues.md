@@ -45,9 +45,9 @@ You can have an hybrid event with a physical venue and an online link. For this,
 
 ## Venue map
 
-Every venue with a real address ships with a map, rendered in one of two modes set on the Venue Map block:
+Every venue with a real address ships with a map. It's the **Map** block, which is named after what it shows: inside a Venue block it's the **Venue Map**, and placed directly in a Query Loop it's the **Query Loop Map**, which shows what the loop lists, such as its events (see [Event Query](blocks/event-query.md)). The Venue Map renders in one of two modes:
 
-- **Interactive**: a live, pan-and-zoom map powered by Leaflet (OpenStreetMap) or Google Maps, depending on the mapping platform you pick under `Settings > GatherPress > Venues > Maps`. Requires JavaScript on the visitor's side.
+- **Interactive**: a live, pan-and-zoom map powered by Leaflet (OpenStreetMap) or Google Maps, depending on the mapping platform you pick under `Settings > GatherPress > Maps`. Requires JavaScript on the visitor's side.
 - **Static image**: a pre-rendered PNG of the map, composited server-side from OpenStreetMap tiles on the first save and cached under `wp-content/uploads/gatherpress/static-maps/`. No JavaScript required, which makes it the right choice for email previews, reader modes, cached HTML, and visitors who block scripts. Attribution for OpenStreetMap and CartoDB is rendered alongside the image automatically.
 
 The block's inspector sidebar lets you pick the render mode, zoom level (1–20), width (100–1600 px or auto), height (100–800 px or auto), and aspect ratio (2:1 default, 16:9, 3:2, 4:3, 1:1, or a custom value like `21/9`). Leaving width or height on `0` means "auto": the missing side is derived from the aspect ratio so the block keeps its shape when the container shrinks. Dragging the resize handles on the block canvas updates both dimensions; holding the preset aspect-ratio value locks the drag to that ratio. You can mix modes across events: one event can show the static image, another the interactive map, both pointing at the same venue.
@@ -68,7 +68,7 @@ Two toggles apply to any link destination except "None":
 
 ### Sitewide defaults
 
-Under `Settings > GatherPress > Venues > Maps` you choose the **mapping platform** (OpenStreetMap or Google Maps). For Google Maps you can add an optional **Google Maps API key**. Enable the **Maps JavaScript API**, **Maps Embed API**, and **Maps Static API** for the key in Google Cloud, interactive maps run on the Maps JavaScript API, the Embed API backs the iframe fallback, and static images use the Static API. It is stored and edited as a normal text field (not a masked password); restrict the key by HTTP referrer in Google Cloud. The value is used where maps run (including the block editor and the front of the site), so treat it like any other client-side API key.
+Under `Settings > GatherPress > Maps` you choose the **mapping platform** (OpenStreetMap or Google Maps). For Google Maps you can add an optional **Google Maps API key**. Enable the **Maps JavaScript API**, **Maps Embed API**, and **Maps Static API** for the key in Google Cloud, interactive maps run on the Maps JavaScript API, the Embed API backs the iframe fallback, and static images use the Static API. It is stored and edited as a normal text field (not a masked password); restrict the key by HTTP referrer in Google Cloud. The value is used where maps run (including the block editor and the front of the site), so treat it like any other client-side API key.
 
 With an API key configured, interactive Google maps support all four map types (roadmap, satellite, hybrid, and terrain). Without a key, interactive Google maps fall back to a keyless embed that only offers roadmap and satellite.
 

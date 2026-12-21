@@ -101,7 +101,7 @@
 			"default": 0
 		}
 	},
-	"usesContext": ["postId"],
+	"usesContext": ["postId", "gatherpress/rsvpResponses"],
 	"supports": {
 		"html": false,
 		"interactivity": true

@@ -35,7 +35,7 @@ jobs:
       # The PR's merge ref is main with this branch merged, which is the tree
       # the tag will point at.
       - name: Checkout the merge result
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -55,7 +55,7 @@ jobs:
 
       - name: Setup PHP
         if: steps.version.outputs.version != ''
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: '8.1'
           tools: composer
@@ -196,7 +196,7 @@ jobs:
 
       - name: Hand the comment to the comment job
         if: always() && steps.version.outputs.version != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-preview
           path: preview/comment.md
@@ -222,7 +222,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Get the comment
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
           name: release-preview

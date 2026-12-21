@@ -125,6 +125,11 @@ export function useVenuePostFromTermId( termId, venuePostType = DEFAULT_VENUE_PO
 			);
 			// If term object exists, strip any leading underscore from its slug.
 			const venueSlug = venueTerm?.slug?.replace( /^_/, '' );
+
+			// Until the term loads, a query without a slug would find any venue.
+			if ( ! venueSlug ) {
+				return { venuePost: undefined };
+			}
 			// In case the Venue post (source post type) does also support gatherpress-event-date,
 			// we need to ensure that all posts of that type are queried,
 			// not only upcoming ones, which would be the default.
@@ -216,13 +221,16 @@ export function useVenueTermFromPostId( postId = null, venuePostType = DEFAULT_V
  * first non-online-event term and fetches the corresponding venue post.
  *
  * @since 0.27.0
+ * @since TBD Takes the terms a date sets for itself, for a row of a list of each date.
  *
- * @param {number} eventId  The ID of the event post.
- * @param {string} postType The post type of the event (defaults to the current editor post type).
+ * @param {number}      eventId  The ID of the event post.
+ * @param {string}      postType The post type of the event (defaults to the current editor post type).
+ * @param {Object|null} ownTerms The date's own term IDs by taxonomy, from its override. Its venue terms
+ *                               replace the event's.
  *
  * @return {Object|null} The related venue post object, or null if none is found.
  */
-export function GetVenuePostFromEventId( eventId, postType = null ) {
+export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = null ) {
 	const { termId, venuePostType } = useSelect(
 		( wpSelect ) => {
 			// Resolve the post type: use provided value or fall back to the current editor post type.
@@ -241,21 +249,38 @@ export function GetVenuePostFromEventId( eventId, postType = null ) {
 			const resolvedVenuePostType =
 				venuePostTypeMap[ resolvedPostType ] ?? DEFAULT_VENUE_POST_TYPE;
 
+			const venueTax = getVenueTaxonomy( resolvedVenuePostType );
+
+			// The sentinel ID is read from editor settings to avoid
+			// string-matching the slug here.
+			const onlineTermId =
+				wpSelect( 'core/editor' )?.getEditorSettings?.()?.gatherpress
+					?.config?.onlineEventTermIds?.[ resolvedVenuePostType ] ?? null;
+
+			// A date with its own venue terms has its own venue, or none
+			// when its only term is the online one.
+			const ownTermIds = ownTerms?.[ venueTax ];
+
+			if ( ownTermIds?.length ) {
+				return {
+					termId:
+						ownTermIds.find(
+							( id ) => null === onlineTermId || Number( id ) !== Number( onlineTermId ),
+						) ?? null,
+					venuePostType: resolvedVenuePostType,
+				};
+			}
+
 			// Query venue taxonomy terms associated with this event post directly.
 			// This avoids fetching the event post with context=edit, which would fail
 			// for custom post types in query loop contexts.
-			const venueTax = getVenueTaxonomy( resolvedVenuePostType );
 			const venueTerms = wpSelect( 'core' ).getEntityRecords(
 				'taxonomy',
 				venueTax,
 				{ post: eventId, per_page: 10, context: 'view' },
 			);
 
-			// Find the first non-online-event term. The sentinel ID is read from
-			// editor settings to avoid string-matching the slug here.
-			const onlineTermId =
-				wpSelect( 'core/editor' )?.getEditorSettings?.()?.gatherpress
-					?.config?.onlineEventTermIds?.[ resolvedVenuePostType ] ?? null;
+			// Find the first non-online-event term.
 
 			const venueTerm = venueTerms?.find(
 				( term ) =>
@@ -268,7 +293,7 @@ export function GetVenuePostFromEventId( eventId, postType = null ) {
 				venuePostType: resolvedVenuePostType,
 			};
 		},
-		[ eventId, postType ],
+		[ eventId, postType, ownTerms ],
 	);
 
 	// Fetch and return the related venue post using the term ID and resolved venue post type.

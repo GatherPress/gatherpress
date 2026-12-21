@@ -88,6 +88,7 @@ final class Setup {
 	 * Setup. Each subclass is a singleton, so repeat calls are safe.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Starts the classes that edit and save each date's own values.
 	 *
 	 * @return void
 	 */
@@ -97,7 +98,10 @@ final class Setup {
 		Change::get_instance();
 		Current_Occurrence::get_instance();
 		Date_Aliases::get_instance();
+		Date_Editor::get_instance();
+		Date_Overrides::get_instance();
 		Date_Pages::get_instance();
+		Date_Settings::get_instance();
 		Repeat_Admin::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
@@ -105,6 +109,7 @@ final class Setup {
 		Query::get_instance();
 		Reminder::get_instance();
 		Repeat_Field::get_instance();
+		Repeat_Preview::get_instance();
 		Rest_Api::get_instance();
 		Scheduler::get_instance();
 	}
@@ -127,7 +132,6 @@ final class Setup {
 		add_action( 'template_redirect', array( $this, 'handle_event_archive_redirect' ) );
 		add_action( 'delete_post', array( $this, 'delete_event' ) );
 		add_action( 'wp_after_insert_post', array( $this, 'set_datetimes' ) );
-		add_action( 'save_post', array( $this, 'check_waiting_list' ) );
 		add_filter( 'get_the_date', array( $this, 'get_the_event_date' ), 10, 3 );
 		add_filter( 'the_time', array( $this, 'get_the_event_date' ) );
 		add_filter( 'render_block_core/post-date', array( $this, 'render_event_post_date_block' ), 10, 3 );
@@ -697,28 +701,6 @@ final class Setup {
 		$mode = (string) apply_filters( 'gatherpress_event_archive_mode', $mode, $post_type );
 
 		return in_array( $mode, $valid_modes, true ) ? $mode : 'upcoming';
-	}
-
-	/**
-	 * Checks and updates the waiting list for the given event.
-	 *
-	 * This function initializes an RSVP object for the given post ID
-	 * and checks the waiting list associated with that post.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param int $post_id The ID of the post for which the waiting list should be checked.
-	 *
-	 * @return void
-	 */
-	public function check_waiting_list( int $post_id ): void {
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
-			return;
-		}
-
-		$rsvp = new Rsvp( $post_id );
-
-		$rsvp->check_waiting_list();
 	}
 
 	/**

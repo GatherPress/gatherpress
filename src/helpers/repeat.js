@@ -281,6 +281,79 @@ export function defaultEndDate( date ) {
 }
 
 /**
+ * The order of a date's day, month and year fields, from a date format.
+ *
+ * A part the format leaves out comes after the parts it has.
+ *
+ * @since TBD
+ *
+ * @param {string} format A PHP date format, such as `F j, Y`.
+ *
+ * @return {string[]} `day`, `month` and `year`, in the format's order.
+ */
+export function dateFieldOrder( format ) {
+	// An escaped character is text, not a part of the date.
+	const parts = format.replaceAll( /\\./g, '' );
+	const places = {
+		day: parts.search( /[dj]/ ),
+		month: parts.search( /[FMmn]/ ),
+		year: parts.search( /[Yy]/ ),
+	};
+
+	/**
+	 * Where a part sorts: its place in the format, or last when it's left out.
+	 *
+	 * @since TBD
+	 *
+	 * @param {string} part The part.
+	 *
+	 * @return {number} The place.
+	 */
+	const place = ( part ) => ( -1 === places[ part ] ? Infinity : places[ part ] );
+
+	return [ 'day', 'month', 'year' ].sort( ( a, b ) => {
+		if ( place( a ) === place( b ) ) {
+			return 0;
+		}
+
+		return place( a ) < place( b ) ? -1 : 1;
+	} );
+}
+
+/**
+ * The date typed into day, month and year fields.
+ *
+ * A day past the month's end becomes its last day, as February 31 becomes
+ * February 28 or 29.
+ *
+ * @since TBD
+ *
+ * @param {Object} parts       The typed parts.
+ * @param {number} parts.day   The day of the month, from 1.
+ * @param {number} parts.month The month, from 1 to 12.
+ * @param {number} parts.year  The year, from 1 to 9999.
+ *
+ * @return {string|null} The date, as `YYYY-MM-DD`, or null when the parts don't make one.
+ */
+export function typedDate( { day, month, year } ) {
+	if (
+		! [ day, month, year ].every( Number.isInteger ) ||
+		1 > day ||
+		1 > month ||
+		12 < month ||
+		1 > year ||
+		9999 < year
+	) {
+		return null;
+	}
+
+	// Years before 1000 are read as written, which a Date built from numbers wouldn't do.
+	const first = moment.utc( `${ String( year ).padStart( 4, '0' ) }-${ String( month ).padStart( 2, '0' ) }-01` );
+
+	return first.date( Math.min( day, first.daysInMonth() ) ).format( 'YYYY-MM-DD' );
+}
+
+/**
  * The parts of a pattern the editor edits, from a pattern the field read.
  *
  * @since TBD
@@ -539,6 +612,40 @@ export function tomorrowIn( timezone ) {
 	const now = isManualOffset( timezone ) ? moment().utcOffset( timezone ) : moment().tz( timezone );
 
 	return now.add( 1, 'day' ).format( 'YYYY-MM-DD' );
+}
+
+/**
+ * Whether the edited dates differ from the saved ones: the start, the end or the timezone.
+ *
+ * Each is read, not the whole meta, since the editor writes the meta back
+ * in its own form when an event opens.
+ *
+ * @since TBD
+ *
+ * @param {string|undefined} savedJson  The saved `gatherpress_datetime` meta.
+ * @param {string|undefined} editedJson The edited `gatherpress_datetime` meta.
+ *
+ * @return {boolean} True when a save would change the event's dates.
+ */
+export function datesChanged( savedJson, editedJson ) {
+	if ( ! savedJson || ! editedJson || savedJson === editedJson ) {
+		return false;
+	}
+
+	const read = ( json ) => {
+		try {
+			const { dateTimeStart, dateTimeEnd, timezone } = JSON.parse( json ) ?? {};
+
+			return [ dateTimeStart, dateTimeEnd, timezone ];
+		} catch {
+			// Unreadable meta isn't a change the preview can show.
+			return null;
+		}
+	};
+	const saved = read( savedJson );
+	const edited = read( editedJson );
+
+	return Boolean( saved && edited ) && saved.some( ( part, index ) => part !== edited[ index ] );
 }
 
 /**

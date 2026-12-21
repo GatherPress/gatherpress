@@ -1,7 +1,7 @@
 /**
- * Leaflet stylesheet + marker asset anchor for the venue-map frontend.
+ * Leaflet stylesheet + marker asset anchor for the map frontend.
  *
- * The venue-map view script is a script module, and webpack's async CSS
+ * The map view script is a script module, and webpack's async CSS
  * chunk loading does not work under ESM module output — a dynamic
  * `import( '…/leaflet.css' )` dies in the chunk-loading runtime. So the
  * Leaflet styles build here as a plain stylesheet that `render.php`
