@@ -376,6 +376,30 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Whether the current user can save an RSVP for another user.
+	 *
+	 * Only users who can edit *this* event may manage its attendees, so an
+	 * Author cannot manage them on an event they don't own. Adding a user who
+	 * has not responded also takes the right to email all users, because the
+	 * email route sends to whoever is on the event's lists.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $post_id The event's post ID.
+	 * @param int  $user_id The user the RSVP is for.
+	 * @param Rsvp $rsvp    The event's RSVPs, for the requested date.
+	 *
+	 * @return bool True when the current user can save the RSVP.
+	 */
+	protected function can_manage_rsvp( int $post_id, int $user_id, Rsvp $rsvp ): bool {
+		return current_user_can( Event::edit_capability(), $post_id )
+			&& (
+				null !== $rsvp->get( $user_id )
+				|| self::can_email_all_users( (string) get_post_type( $post_id ) )
+			);
+	}
+
+	/**
 	 * Whether a request may read the nonce.
 	 *
 	 * Only the site's own origin may, and never as JSONP. Core honors
@@ -998,11 +1022,7 @@ final class Rest_Api {
 			$user_id &&
 			$current_user_id !== $user_id
 		) {
-			// Per-event check: only users who can edit *this* event may
-			// RSVP someone else into it. The previous flat `edit_posts`
-			// check would have let any Author manage attendees on any
-			// event, including ones they don't own.
-			if ( current_user_can( Event::edit_capability(), $post_id ) ) {
+			if ( $this->can_manage_rsvp( $post_id, $user_id, $rsvp ) ) {
 				$is_managing_other = true;
 			} else {
 				$user_id = 0;

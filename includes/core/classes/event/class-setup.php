@@ -247,7 +247,8 @@ final class Setup {
 		$settings['gatherpress']['config']['eventStatuses'] = Status::all( (string) get_post_type() );
 
 		// Lets the email modal hide the "All Members" option from users the
-		// email route would refuse it to.
+		// email route would refuse it to, and the RSVP manager stop offering
+		// to add members for users the RSVP route would refuse.
 		$settings['gatherpress']['config']['canEmailAllUsers'] = Rest_Api::can_email_all_users(
 			(string) get_post_type()
 		);
