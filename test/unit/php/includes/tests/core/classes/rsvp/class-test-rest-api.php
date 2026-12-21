@@ -4239,11 +4239,12 @@ class Test_Rest_Api extends Base {
 	public function test_rsvp_subject_is_the_current_user(): void {
 		$instance = Rest_Api::get_instance();
 		$post_id  = $this->make_upcoming_event();
+		$rsvp     = new Rsvp( $post_id );
 		$other_id = $this->factory->user->create();
 
 		$this->assertSame(
 			array( 0, false ),
-			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array(), $post_id ) ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array(), $post_id, $rsvp ) ),
 			'A logged-out request is for no user.'
 		);
 		$this->assertSame(
@@ -4251,7 +4252,7 @@ class Test_Rest_Api extends Base {
 			Utility::invoke_hidden_method(
 				$instance,
 				'rsvp_subject',
-				array( array( 'user_id' => $other_id ), $post_id )
+				array( array( 'user_id' => $other_id ), $post_id, $rsvp )
 			),
 			'A logged-out request cannot name a user.'
 		);
@@ -4261,7 +4262,7 @@ class Test_Rest_Api extends Base {
 
 		$this->assertSame(
 			array( $user_id, false ),
-			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array(), $post_id ) ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array(), $post_id, $rsvp ) ),
 			'A request without a user is for the current user.'
 		);
 		$this->assertSame(
@@ -4269,13 +4270,13 @@ class Test_Rest_Api extends Base {
 			Utility::invoke_hidden_method(
 				$instance,
 				'rsvp_subject',
-				array( array( 'user_id' => (string) $user_id ), $post_id )
+				array( array( 'user_id' => (string) $user_id ), $post_id, $rsvp )
 			),
 			'A request naming the current user is for the current user.'
 		);
 		$this->assertSame(
 			array( $user_id, false ),
-			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array( 'user_id' => 0 ), $post_id ) ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array( 'user_id' => 0 ), $post_id, $rsvp ) ),
 			'A request naming no one is for the current user.'
 		);
 	}
@@ -4292,6 +4293,7 @@ class Test_Rest_Api extends Base {
 	public function test_rsvp_subject_is_another_user_only_for_an_editor_of_the_event(): void {
 		$instance = Rest_Api::get_instance();
 		$post_id  = $this->make_upcoming_event();
+		$rsvp     = new Rsvp( $post_id );
 		$other_id = $this->factory->user->create();
 		$params   = array( 'user_id' => $other_id );
 
@@ -4299,7 +4301,7 @@ class Test_Rest_Api extends Base {
 
 		$this->assertSame(
 			array( $other_id, true ),
-			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( $params, $post_id ) ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( $params, $post_id, $rsvp ) ),
 			'Someone who can edit the event responds for the user they name.'
 		);
 
@@ -4307,7 +4309,7 @@ class Test_Rest_Api extends Base {
 
 		$this->assertSame(
 			array( 0, false ),
-			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( $params, $post_id ) ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( $params, $post_id, $rsvp ) ),
 			'Someone who cannot edit the event responds for no one by naming another user.'
 		);
 	}

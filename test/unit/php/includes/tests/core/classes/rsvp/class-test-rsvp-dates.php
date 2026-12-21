@@ -701,13 +701,17 @@ class Test_Rsvp_Dates extends Base {
 
 		$saved = ( new Rsvp( $series, $open[0] ) )->save( 'sam@example.org', 'attending', 0, 0 );
 		$token = ( new Token( $saved['comment_id'] ) )->generate_token();
-		$rsvp  = fn( string $date, string $status = 'attending' ): bool => (bool) $this->dispatch(
+		// A session changes an RSVP only on the site's own POST.
+		$rsvp = fn( string $date, string $status = 'attending' ): bool => (bool) $this->with_request_method(
 			'POST',
-			'rsvp',
-			array(
-				'post_id'       => $series,
-				'status'        => $status,
-				'recurrence_id' => $date,
+			fn(): array => $this->dispatch(
+				'POST',
+				'rsvp',
+				array(
+					'post_id'       => $series,
+					'status'        => $status,
+					'recurrence_id' => $date,
+				)
 			)
 		)[1]['success'];
 
@@ -2777,6 +2781,7 @@ class Test_Rsvp_Dates extends Base {
 				'dietary'                   => 'None',
 				'shirt'                     => 'L',
 				Occurrence_Link::FORM_FIELD => '20990112T190000',
+				Rsvp_Form::SIGNATURE_FIELD  => Rsvp_Form::sign_form( $series ),
 			)
 		);
 

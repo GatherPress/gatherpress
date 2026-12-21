@@ -1245,7 +1245,6 @@ class Test_Date_Overrides extends Base {
 				'post_excerpt' => 'Nilo hosts.',
 			)
 		);
-		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
 		$row         = static function () use ( $series ): WP_Post {
 			$post       = clone get_post( $series );
 			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
@@ -1256,6 +1255,18 @@ class Test_Date_Overrides extends Base {
 
 			return $post;
 		};
+
+		// A published venue, since a venue term with no venue behind it is hidden from viewers.
+		$this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_title'  => 'Hall',
+				'post_name'   => 'hall',
+				'post_status' => 'publish',
+			)
+		);
+
+		$hall = array( 'term_id' => (int) get_term_by( 'slug', '_hall', Venue::TAXONOMY )->term_id );
 
 		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
 		$instance->register_taxonomies();

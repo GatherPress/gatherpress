@@ -178,7 +178,10 @@ class Test_Map extends Base {
 	public function test_render_context_keeps_the_attribution_as_made(): void {
 		$settings = Settings::get_instance();
 
-		$settings->set( 'custom_map_tile_attribution', sanitize_text_field( 'Tiles &lt;img src=x onerror=alert(1)&gt;' ) );
+		$settings->set(
+			'custom_map_tile_attribution',
+			sanitize_text_field( 'Tiles &lt;img src=x onerror=alert(1)&gt;' )
+		);
 
 		$custom = $this->render_venue_map_context();
 
