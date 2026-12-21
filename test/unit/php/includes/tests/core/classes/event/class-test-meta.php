@@ -888,6 +888,69 @@ class Test_Meta extends Base {
 	}
 
 	/**
+	 * An open event at a venue that is not published keeps a location copied
+	 * from that venue out of REST for whoever can't open the venue.
+	 *
+	 * Geo_Sync clears the copies when the venue is saved, but a copy stored
+	 * before that, such as a past event's, is still in the meta.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hide_password_protected_meta
+	 *
+	 * @return void
+	 */
+	public function test_hide_password_protected_meta_for_an_unpublished_venue(): void {
+		register_taxonomy_for_object_type( Venue::TAXONOMY, Event::POST_TYPE );
+
+		$instance = Meta::get_instance();
+		$meta     = array(
+			'gatherpress_datetime_start' => '2026-11-20 18:00:00',
+			'geo_address'                => '1 Main St',
+			'geo_latitude'               => '35.6762',
+			'geo_public'                 => 0,
+		);
+		$venue_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$hide     = static function () use ( $instance, $meta, $event_id ): array {
+			return $instance->hide_password_protected_meta(
+				new WP_REST_Response( array( 'meta' => $meta ) ),
+				get_post( $event_id ),
+				new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events/' . $event_id )
+			)->data['meta'];
+		};
+
+		wp_set_post_terms( $event_id, ( new Venue( $venue_id ) )->get_term_slug(), Venue::TAXONOMY );
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'private',
+			)
+		);
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( '', $hide()['geo_address'], 'A logged-out viewer gets no copied address.' );
+		$this->assertSame( '', $hide()['geo_latitude'], 'A logged-out viewer gets no copied latitude.' );
+		$this->assertSame( $meta['gatherpress_datetime_start'], $hide()['gatherpress_datetime_start'], 'Date stays.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame( '', $hide()['geo_address'], 'A Subscriber gets no copied address.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( $meta, $hide(), 'An Editor, who can open the venue, sees the location.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
 	 * Makes a published event with an online link.
 	 *
 	 * @since TBD

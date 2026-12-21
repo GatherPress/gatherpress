@@ -13,6 +13,7 @@ use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use WP_Post;
+use WP_Term;
 
 /**
  * Class Test_Shadow_Source.
@@ -74,6 +75,12 @@ class Test_Shadow_Source extends Base {
 				'name'     => 'post_updated',
 				'priority' => 10,
 				'callback' => array( $instance, 'maybe_update_term_slug' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'wp_insert_post_data',
+				'priority' => 10,
+				'callback' => array( $instance, 'keep_restored_slug_unique' ),
 			),
 		);
 
@@ -596,17 +603,21 @@ class Test_Shadow_Source extends Base {
 
 		$venue_after->post_name .= '-third';
 
-		// Setting to draft should not update term.
+		// A draft keeps the term it already has in step, so an unpublished venue stays matched to it.
 		$venue_after->post_status = 'draft';
 		$instance->maybe_update_term_slug( $venue_before->ID, $venue_after, $venue_before );
 
 		$term_object = get_term( $term['term_id'] );
 
-		$this->assertNotSame(
+		$this->assertSame(
 			$term_object->slug,
 			$instance->term_slug_from_post_name( $venue_after->post_name ),
-			'Failed to assert that draft transitions are ignored.'
+			'Failed to assert that a draft keeps its existing term in step.'
 		);
+
+		$venue_before = clone $venue_after;
+
+		$venue_after->post_name .= '-fourth';
 
 		// Setting to trash should update the term.
 		$venue_after->post_status = 'trash';
@@ -620,6 +631,10 @@ class Test_Shadow_Source extends Base {
 			'Failed to assert that trash transitions update the term.'
 		);
 
+		$venue_before = clone $venue_after;
+
+		$venue_after->post_name .= '-fifth';
+
 		// Setting to publish should update the term.
 		$venue_after->post_status = 'publish';
 		$instance->maybe_update_term_slug( $venue_before->ID, $venue_after, $venue_before );
@@ -631,6 +646,554 @@ class Test_Shadow_Source extends Base {
 			$instance->term_slug_from_post_name( $venue_after->post_name ),
 			'Failed to assert that publish transitions update the term.'
 		);
+	}
+
+	/**
+	 * A draft venue that was never published gets no term when it is trashed
+	 * (core gives it the slug `__trashed`) or restored.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_update_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_trashing_a_never_published_venue_gives_it_no_term(): void {
+		$venue_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Unnamed Draft Hall',
+			)
+		);
+		$named    = static fn(): array => get_terms(
+			array(
+				'taxonomy'   => Venue::TAXONOMY,
+				'hide_empty' => false,
+				'name'       => 'Unnamed Draft Hall',
+				'fields'     => 'ids',
+			)
+		);
+
+		$this->assertSame( '', get_post( $venue_id )->post_name, 'A draft that was never published has no slug.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		wp_trash_post( $venue_id );
+
+		$this->assertSame( '__trashed', get_post( $venue_id )->post_name, 'Core gives the trashed draft a slug.' );
+		$this->assertSame( array(), $named(), 'Trashing it creates no term.' );
+
+		wp_untrash_post( $venue_id );
+
+		$this->assertSame( array(), $named(), 'Restoring it creates no term either.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * A draft that shares a published venue's slug leaves that venue's term
+	 * alone, and the term keeps resolving to the published venue.
+	 *
+	 * A draft skips core's unique-slug check, so it can be given a slug that a
+	 * published venue has.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_update_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_a_draft_sharing_a_published_slug_leaves_its_term_alone(): void {
+		$instance = Shadow_Source::get_instance();
+		$create   = fn(): int => $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Hall',
+				'post_name'   => 'hall',
+			)
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$draft = $create();
+
+		wp_trash_post( $draft );
+
+		$published = $create();
+
+		wp_untrash_post( $draft );
+
+		// Core lets a draft take a slug in use.
+		wp_update_post(
+			array(
+				'ID'        => $draft,
+				'post_name' => 'hall',
+			)
+		);
+
+		$this->assertSame( 'hall', get_post( $draft )->post_name, 'The draft shares the slug.' );
+		$this->assertSame( 'hall', get_post( $published )->post_name, 'The published venue keeps its slug.' );
+		$this->assertSame(
+			$published,
+			$instance->get_post_from_term_slug( '_hall', Venue::POST_TYPE )->ID,
+			'The term resolves to the published venue, not the older draft.'
+		);
+
+		$public_term = get_term_by( 'slug', '_hall', Venue::TAXONOMY )->term_id;
+
+		wp_update_post(
+			array(
+				'ID'         => $draft,
+				'post_title' => 'Secret Hall',
+			)
+		);
+
+		$this->assertSame( 'Hall', get_term( $public_term )->name, 'A draft retitle leaves its name.' );
+
+		wp_update_post(
+			array(
+				'ID'        => $draft,
+				'post_name' => 'hall-old',
+			)
+		);
+
+		$this->assertSame( '_hall', get_term( $public_term )->slug, 'A draft rename leaves its slug.' );
+		$this->assertSame( 'Hall', get_term( $public_term )->name, 'And its name.' );
+		$this->assertSame(
+			array(),
+			get_terms(
+				array(
+					'taxonomy'   => Venue::TAXONOMY,
+					'hide_empty' => false,
+					'name'       => 'Secret Hall',
+					'fields'     => 'ids',
+				)
+			),
+			'No term carries the draft\'s new title.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'         => $published,
+				'post_title' => 'Grand Hall',
+			)
+		);
+
+		$this->assertSame( 'Grand Hall', get_term( $public_term )->name, 'The owner still updates it.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * Resolves a shared slug to the venue that isn't a draft, whatever order the database returns.
+	 *
+	 * WordPress before 7.2 has no ORDER BY in get_page_by_path(), so it
+	 * takes the first row, usually the older draft. The query is rewritten
+	 * to return the draft first, as those versions do.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_post_from_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_get_post_from_term_slug_prefers_the_venue_that_is_not_a_draft(): void {
+		$instance = Shadow_Source::get_instance();
+		$create   = fn(): int => $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Hall',
+				'post_name'   => 'hall',
+			)
+		);
+
+		$draft = $create();
+
+		wp_trash_post( $draft );
+
+		$published = $create();
+
+		wp_untrash_post( $draft );
+
+		// Core lets a draft take a slug in use.
+		wp_update_post(
+			array(
+				'ID'        => $draft,
+				'post_name' => 'hall',
+			)
+		);
+
+		// Return the rows in ID order, as WordPress before 7.2 usually does.
+		$draft_first = static fn( string $query ): string => str_contains( $query, 'SELECT ID, post_name, post_parent' )
+			? (string) preg_replace( '/ORDER BY.*$/s', 'ORDER BY ID ASC', $query )
+			: $query;
+
+		add_filter( 'query', $draft_first );
+		wp_cache_flush();
+
+		$this->assertSame(
+			$draft,
+			get_page_by_path( 'hall', OBJECT, Venue::POST_TYPE )->ID,
+			'The rewritten query returns the draft first.'
+		);
+		$this->assertSame(
+			$published,
+			$instance->get_post_from_term_slug( '_hall', Venue::POST_TYPE )->ID,
+			'The term resolves to the published venue.'
+		);
+
+		remove_filter( 'query', $draft_first );
+
+		wp_delete_post( $published, true );
+
+		$this->assertSame(
+			$draft,
+			$instance->get_post_from_term_slug( '_hall', Venue::POST_TYPE )->ID,
+			'With no other venue, the draft is the one the slug names.'
+		);
+	}
+
+	/**
+	 * A draft that shares a published venue's slug gets a term of its own when
+	 * it is published, since core gives it a slug of its own then.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_update_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_publishing_a_draft_that_shares_a_slug_gives_it_a_term(): void {
+		$venue = array(
+			'post_type'  => Venue::POST_TYPE,
+			'post_title' => 'Hall',
+			'post_name'  => 'hall',
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$published = $this->factory->post->create( array_merge( $venue, array( 'post_status' => 'publish' ) ) );
+		$term_id   = get_term_by( 'slug', '_hall', Venue::TAXONOMY )->term_id;
+		$draft     = $this->factory->post->create(
+			array_merge(
+				$venue,
+				array(
+					'post_status' => 'draft',
+					'post_title'  => 'Other Hall',
+				)
+			)
+		);
+
+		$this->assertSame( 'hall', get_post( $draft )->post_name, 'The draft shares the slug.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->assertSame( 'hall-2', get_post( $draft )->post_name, 'Core gives it a slug of its own.' );
+
+		$own_term = get_term_by( 'slug', '_hall-2', Venue::TAXONOMY );
+
+		$this->assertInstanceOf( WP_Term::class, $own_term, 'It gets a term.' );
+		$this->assertSame( 'Other Hall', $own_term->name, 'With its title.' );
+		$this->assertSame( '_hall', get_term( $term_id )->slug, 'The other venue keeps its term.' );
+		$this->assertSame( 'Hall', get_term( $term_id )->name, 'And its name.' );
+		$this->assertSame( 'hall', get_post( $published )->post_name, 'And its slug.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * A venue restored after another took its slug gets a slug of its own, and
+	 * its term follows, so the term still resolves to it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_restored_slug_unique
+	 * @covers ::maybe_update_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_a_restored_venue_gets_its_own_slug(): void {
+		$instance = Shadow_Source::get_instance();
+		$create   = fn( string $post_type ): int => $this->factory->post->create(
+			array(
+				'post_type'   => $post_type,
+				'post_status' => 'publish',
+				'post_title'  => 'Hall',
+				'post_name'   => 'hall',
+			)
+		);
+		$restored = $create( Venue::POST_TYPE );
+		$term_id  = get_term_by( 'slug', '_hall', Venue::TAXONOMY )->term_id;
+
+		wp_trash_post( $restored );
+		wp_untrash_post( $restored );
+
+		$this->assertSame( 'hall', get_post( $restored )->post_name, 'A slug nobody took comes back.' );
+
+		wp_trash_post( $restored );
+
+		$replacement = $create( Venue::POST_TYPE );
+
+		wp_untrash_post( $restored );
+
+		$this->assertSame( 'draft', get_post_status( $restored ), 'Core restores it as a draft.' );
+		$this->assertSame( 'hall-2', get_post( $restored )->post_name, 'The restored venue gets its own slug.' );
+		$this->assertSame( 'hall', get_post( $replacement )->post_name, 'The new venue keeps its slug.' );
+		$this->assertSame( '_hall-2', get_term( $term_id )->slug, 'The restored venue keeps its term, in step.' );
+		$this->assertSame(
+			$restored,
+			$instance->get_post_from_term_slug( '_hall-2', Venue::POST_TYPE )->ID,
+			'The term resolves to the restored venue.'
+		);
+
+		$page = $create( 'page' );
+
+		wp_trash_post( $page );
+		$create( 'page' );
+		wp_untrash_post( $page );
+
+		$this->assertSame( 'hall', get_post( $page )->post_name, 'Other post types are left to core.' );
+	}
+
+	/**
+	 * Only a save that restores a post from the trash changes the slug.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_restored_slug_unique
+	 *
+	 * @return void
+	 */
+	public function test_keep_restored_slug_unique_leaves_other_saves_alone(): void {
+		$instance = Shadow_Source::get_instance();
+		$venue_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_name'   => 'hall',
+			)
+		);
+		$draft_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$data     = array(
+			'post_type'   => Venue::POST_TYPE,
+			'post_status' => 'draft',
+			'post_name'   => 'hall',
+			'post_parent' => 0,
+		);
+
+		$this->assertSame( $data, $instance->keep_restored_slug_unique( $data, array() ), 'A new draft.' );
+		$this->assertSame(
+			$data,
+			$instance->keep_restored_slug_unique( $data, array( 'ID' => $draft_id ) ),
+			'A draft that was not in the trash.'
+		);
+
+		wp_trash_post( $venue_id );
+
+		$postarr = array( 'ID' => $venue_id );
+
+		foreach ( array( array( 'post_name' => '' ), array( 'post_status' => 'publish' ) ) as $change ) {
+			$changed = array_merge( $data, $change );
+
+			$this->assertSame(
+				$changed,
+				$instance->keep_restored_slug_unique( $changed, $postarr ),
+				'No slug to check, or a status whose slug core checks.'
+			);
+		}
+	}
+
+	/**
+	 * A published venue keeps its term in step when a draft shares its slug.
+	 *
+	 * Once the published venue is renamed, its old slug resolves to the draft,
+	 * but the term is still the published venue's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_update_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_a_published_venue_keeps_its_term_when_a_draft_shares_its_slug(): void {
+		$instance  = Shadow_Source::get_instance();
+		$published = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Hall',
+				'post_name'   => 'hall',
+			)
+		);
+		$term_id   = (int) term_exists( '_hall', Venue::TAXONOMY )['term_id'];
+		$draft     = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Other Hall',
+				'post_name'   => 'hall',
+			)
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame( 'hall', get_post( $draft )->post_name, 'The draft shares the slug.' );
+
+		wp_update_post(
+			array(
+				'ID'         => $published,
+				'post_title' => 'Grand Hall',
+			)
+		);
+
+		// Core's unique-slug check now sees the draft, so the save also moves the published venue to `hall-2`.
+		$this->assertSame( 'Grand Hall', get_term( $term_id )->name, 'A retitle reaches the published venue\'s term.' );
+		$this->assertSame(
+			$published,
+			$instance->get_post_from_term_slug( get_term( $term_id )->slug, Venue::POST_TYPE )->ID,
+			'The term follows the published venue\'s slug.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'        => $published,
+				'post_name' => 'hall2',
+			)
+		);
+
+		$this->assertSame( '_hall2', get_term( $term_id )->slug, 'A rename reaches the published venue\'s term.' );
+		$this->assertSame(
+			$published,
+			$instance->get_post_from_term_slug( '_hall2', Venue::POST_TYPE )->ID,
+			'The term still resolves to the published venue.'
+		);
+		$this->assertNull( term_exists( '_hall', Venue::TAXONOMY ), 'The draft gains no term.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * Only the one leading underscore of a term slug is stripped, since a post
+	 * name can start with one too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_post_from_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_get_post_from_term_slug_strips_one_underscore(): void {
+		$venue_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_name'   => '_lead-hall',
+			)
+		);
+
+		$this->assertSame( '_lead-hall', get_post( $venue_id )->post_name, 'Core keeps the leading underscore.' );
+		$this->assertSame(
+			$venue_id,
+			Shadow_Source::get_instance()->get_post_from_term_slug( '__lead-hall', Venue::POST_TYPE )->ID,
+			'The term slug resolves to the post whose name starts with an underscore.'
+		);
+	}
+
+	/**
+	 * An unpublished venue's term follows its slug, through a slug change on a
+	 * draft and through trash and restore; a venue that was never published
+	 * gets no term; an auto-draft or a post without a slug is left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_update_term_slug
+	 *
+	 * @return void
+	 */
+	public function test_maybe_update_term_slug_follows_an_unpublished_venue(): void {
+		$instance  = Shadow_Source::get_instance();
+		$venue_id  = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Restored Barn',
+				'post_name'   => 'restored-barn',
+			)
+		);
+		$term_id   = (int) term_exists( '_restored-barn', Venue::TAXONOMY )['term_id'];
+		$term_slug = static fn(): string => get_term( $term_id )->slug;
+
+		// Core empties the slug of a post moved to pending by someone who can't publish it.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'draft',
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'        => $venue_id,
+				'post_name' => 'renamed-barn',
+			)
+		);
+
+		$this->assertSame( '_renamed-barn', $term_slug(), 'A draft\'s new slug reaches its term.' );
+
+		wp_trash_post( $venue_id );
+
+		$this->assertSame( '_renamed-barn__trashed', $term_slug(), 'Trashing renames the term, as before.' );
+
+		wp_untrash_post( $venue_id );
+
+		$this->assertSame( 'draft', get_post_status( $venue_id ), 'Core restores the venue as a draft.' );
+		$this->assertSame( '_renamed-barn', $term_slug(), 'Restoring gives the term its slug back.' );
+
+		$never_published = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Planned Barn',
+				'post_name'   => 'planned-barn',
+			)
+		);
+
+		wp_update_post(
+			array(
+				'ID'        => $never_published,
+				'post_name' => 'still-planned-barn',
+			)
+		);
+
+		$this->assertNull( term_exists( '_still-planned-barn', Venue::TAXONOMY ), 'A never-published venue has none.' );
+
+		$venue      = get_post( $venue_id );
+		$auto_draft = clone $venue;
+		$no_slug    = clone $venue;
+
+		$auto_draft->post_status = 'auto-draft';
+		$auto_draft->post_name   = 'auto-barn';
+		$no_slug->post_name      = '';
+
+		$instance->maybe_update_term_slug( $venue_id, $auto_draft, $venue );
+		$instance->maybe_update_term_slug( $venue_id, $no_slug, $venue );
+
+		$this->assertSame( '_renamed-barn', $term_slug(), 'An auto-draft or an empty slug leaves the term alone.' );
+
+		wp_set_current_user( 0 );
 	}
 
 	/**

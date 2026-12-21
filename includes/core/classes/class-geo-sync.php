@@ -240,6 +240,14 @@ final class Geo_Sync {
 			return;
 		}
 
+		// A draft can share a public venue's slug, whose term and events those are.
+		// When neither venue is public, the location goes whichever owns the term.
+		$owner = $shadow_source->get_post_from_term_slug( $term->slug, $venue->post_type );
+
+		if ( $owner?->ID !== $venue->ID && self::is_public( $owner ) ) {
+			return;
+		}
+
 		$event_ids = get_objects_in_term( $term->term_id, $taxonomy );
 		$event_ids = array_map( 'intval', is_array( $event_ids ) ? $event_ids : array() );
 

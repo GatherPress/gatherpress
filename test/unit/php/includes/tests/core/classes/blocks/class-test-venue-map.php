@@ -8,8 +8,12 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
+use GatherPress\Core\Event;
 use GatherPress\Core\Settings;
+use GatherPress\Core\Venue\Map\Map;
+use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
+use WP_Error;
 
 /**
  * Class Test_Venue_Map.
@@ -17,6 +21,29 @@ use GatherPress\Tests\Base;
  * @coversNothing
  */
 class Test_Venue_Map extends Base {
+
+	/**
+	 * Removes any static map image a render left behind.
+	 *
+	 * A leftover image would count as orphaned for the map cleanup tests in a
+	 * later class.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		$static_dir = trailingslashit( wp_get_upload_dir()['basedir'] ) . Map::UPLOADS_SUBDIR;
+
+		foreach ( (array) glob( $static_dir . '/*.png' ) as $file ) {
+			if ( is_file( $file ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink
+				unlink( $file );
+			}
+		}
+
+		parent::tear_down();
+	}
 
 	/**
 	 * Renders an interactive Venue Map for a new venue and returns its context
@@ -102,5 +129,53 @@ class Test_Venue_Map extends Base {
 			substr_count( $default['context']['mapTileAttribution'], '<a href=' ),
 			'Failed to assert the default attribution still carries its two links.'
 		);
+	}
+
+	/**
+	 * The map on an event's page shows nothing of a venue made private or a
+	 * draft to a logged-out viewer.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function test_render_leaves_out_an_unpublished_venue(): void {
+		$venue_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Hidden Hall',
+			)
+		);
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$render   = function () use ( $event_id ): string {
+			$this->go_to( get_permalink( $event_id ) );
+			the_post();
+
+			return do_blocks( '<!-- wp:gatherpress/venue-map {"renderMode":"interactive"} /-->' );
+		};
+		// A render can fetch map tiles. The test needs no network.
+		$no_http = static fn(): WP_Error => new WP_Error( 'http_request_blocked', 'No network in this test.' );
+
+		update_post_meta( $venue_id, 'gatherpress_address', '1 Main Street' );
+		update_post_meta( $venue_id, 'gatherpress_latitude', '52.5' );
+		update_post_meta( $venue_id, 'gatherpress_longitude', '13.4' );
+		wp_set_post_terms( $event_id, ( new Venue( $venue_id ) )->get_term_slug(), Venue::TAXONOMY );
+
+		add_filter( 'pre_http_request', $no_http, 1 );
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( '1 Main Street', $render(), 'A published venue is on the map.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$this->assertSame( '', trim( $render() ), sprintf( 'A %s venue is not on the map.', $status ) );
+		}
 	}
 }

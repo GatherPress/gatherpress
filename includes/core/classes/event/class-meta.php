@@ -387,11 +387,13 @@ final class Meta {
 	 * They stay behind the password the way core keeps the content: whoever
 	 * can edit the event, or sends the password as a cookie or as the REST
 	 * `password` argument, sees them. An open event at a password-protected
-	 * venue keeps the location copied from that venue hidden from whoever
-	 * can't see the venue, even its own editor, where an earlier copy is
-	 * still stored (a past event isn't refreshed).
+	 * venue, or at a venue that isn't published, keeps the location copied
+	 * from that venue hidden from whoever can't see the venue, even its own
+	 * editor, where an earlier copy is still stored (a past event isn't
+	 * refreshed).
 	 *
 	 * @since 0.36.1
+	 * @since TBD A venue that isn't published hides the copied location too.
 	 *
 	 * @param WP_REST_Response $response The response for the event.
 	 * @param WP_Post          $post     The event the response was prepared for.
@@ -409,7 +411,7 @@ final class Meta {
 
 		if ( Event::is_hidden_by_password( $post, $request ) ) {
 			$keys = self::PASSWORD_PROTECTED_META;
-		} elseif ( Venue_Setup::get_instance()->is_venue_hidden_by_password( $post ) ) {
+		} elseif ( Venue_Setup::get_instance()->is_venue_hidden_from_viewer( $post ) ) {
 			$keys = array_diff( Geo_Sync::FIELDS, array( 'geo_public' ) );
 		}
 
