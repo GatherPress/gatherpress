@@ -160,11 +160,63 @@ class Endpoint {
 	 * The method hooks into the `template_redirect` action to handles template loading
 	 * or redirecting based on the endpoint type.
 	 *
+	 * An object with rewrites disabled gets no rule, but its endpoint still
+	 * works as a query arg, which is how WordPress builds that object's URLs.
+	 * An endpoint whose registration failed does nothing.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Skips a failed registration, and the rule of an object with rewrites disabled.
 	 *
 	 * @return self
 	 */
 	public function init(): self {
+		if ( ! $this->is_registered() ) {
+			return $this;
+		}
+
+		if ( $this->has_rewrites() ) {
+			$this->add_rule();
+		}
+
+		// Allow the custom query variable by filtering the public query vars.
+		add_filter( 'query_vars', array( $this, 'allow_query_vars' ) );
+
+		// Handle whether to include a template or redirect the request.
+		add_action( 'template_redirect', array( $this, 'template_redirect' ) );
+
+		return $this;
+	}
+
+	/**
+	 * Whether the constructor accepted the endpoint, so its properties are set.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if the registration was valid.
+	 */
+	protected function is_registered(): bool {
+		return isset( $this->reg_ex );
+	}
+
+	/**
+	 * Whether the endpoint's post type or taxonomy has rewrites, as the sitewide endpoint always does.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool False if the object was registered with `rewrite` set to false.
+	 */
+	protected function has_rewrites(): bool {
+		return ! is_object( $this->type_object ) || false !== $this->type_object->rewrite;
+	}
+
+	/**
+	 * Adds the endpoint's rewrite rule.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function add_rule(): void {
 		// Build the regular expression pattern for matching the custom endpoint URL structure.
 		$reg_ex_pattern = $this->get_regex_pattern();
 
@@ -177,14 +229,6 @@ class Endpoint {
 
 		// Trigger a flush of rewrite rules.
 		self::maybe_flush_rewrite_rules( $reg_ex_pattern, $rewrite_url );
-
-		// Allow the custom query variable by filtering the public query vars.
-		add_filter( 'query_vars', array( $this, 'allow_query_vars' ) );
-
-		// Handle whether to include a template or redirect the request.
-		add_action( 'template_redirect', array( $this, 'template_redirect' ) );
-
-		return $this;
 	}
 
 	/**
@@ -228,7 +272,7 @@ class Endpoint {
 		/**
 		 * Rewrite settings of the registered object.
 		 *
-		 * @var array<string, mixed> $rewrite Registration bails on objects with rewrites disabled.
+		 * @var array<string, mixed>|true $rewrite Objects with rewrites disabled get no rule.
 		 */
 		$rewrite = $type_object->rewrite;
 
@@ -242,6 +286,7 @@ class Endpoint {
 	 * Gets the rewrite slug of the post type or taxonomy.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Falls back to the object's name, as WordPress core does.
 	 *
 	 * @return string The rewrite slug.
 	 */
@@ -258,11 +303,12 @@ class Endpoint {
 		/**
 		 * Rewrite settings of the registered object.
 		 *
-		 * @var array<string, mixed> $rewrite Registration bails on objects with rewrites disabled.
+		 * @var array<string, mixed>|true $rewrite Objects with rewrites disabled get no rule.
 		 */
 		$rewrite = $type_object->rewrite;
 
-		return $rewrite['slug'];
+		// With plain permalinks, core leaves the default `true` rather than filling in the slug.
+		return $rewrite['slug'] ?? $type_object->name;
 	}
 
 	/**
@@ -321,7 +367,6 @@ class Endpoint {
 	 * This method ensures that:
 	 * - The action `init` has been fired, meaning the WordPress environment is fully set up.
 	 * - The provided object type (post type or taxonomy) is registered.
-	 * - Rewrites are enabled for the object type (e.g., post type or taxonomy) to support custom endpoints.
 	 *
 	 * If the validation fails, appropriate warnings are triggered using `wp_trigger_error()`.
 	 *
@@ -386,14 +431,6 @@ class Endpoint {
 			return false;
 		}
 
-		if ( false === $this->type_object->rewrite ) {
-			wp_trigger_error(
-				__CLASS__,
-				"called on '$type_name' doesn't work, because this $object_type has rewrites disabled.",
-				E_USER_WARNING
-			);
-			return false;
-		}
 		return true;
 	}
 

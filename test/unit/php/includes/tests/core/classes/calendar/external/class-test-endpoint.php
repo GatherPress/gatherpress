@@ -694,13 +694,45 @@ class Test_Endpoint extends Base {
 	}
 
 	/**
-	 * Coverage for is_valid_registration when the post type has rewrites disabled.
+	 * An endpoint whose registration failed is left alone by init, rather than a fatal error.
 	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_registered
+	 *
+	 * @return void
+	 */
+	public function test_init_skips_a_failed_registration(): void {
+		$instance = @new Endpoint( // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			'gatherpress_missing_pt',
+			'unregistered_post_type',
+			function () {},
+			array( new Template( 'foo', function () {} ) ),
+			'reg_ex',
+		);
+
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'is_registered' ) );
+		$this->assertSame( $instance, $instance->init() );
+		$this->assertFalse( has_filter( 'query_vars', array( $instance, 'allow_query_vars' ) ) );
+		$this->assertFalse( has_action( 'template_redirect', array( $instance, 'template_redirect' ) ) );
+	}
+
+	/**
+	 * A post type with rewrites disabled gets no rule, but its endpoint still answers as a query arg.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_registered
+	 * @covers ::has_rewrites
 	 * @covers ::is_valid_registration
 	 *
 	 * @return void
 	 */
-	public function test_is_valid_registration_bails_when_rewrites_disabled(): void {
+	public function test_init_without_rewrites(): void {
+		global $wp_rewrite;
+
 		register_post_type(
 			'no_rewrite_pt',
 			array(
@@ -709,20 +741,69 @@ class Test_Endpoint extends Base {
 			)
 		);
 
-		$instance = @new Endpoint( // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$rules    = $wp_rewrite->extra_rules_top;
+		$instance = new Endpoint(
 			'gatherpress_no_rewrite',
 			'no_rewrite_pt',
 			function () {},
 			array( new Template( 'foo', function () {} ) ),
-			'reg_ex',
+			'%s/([^/]+)/(%s)/?$',
 		);
 
+		$instance->init();
+
+		$query_vars = has_filter( 'query_vars', array( $instance, 'allow_query_vars' ) );
+		$redirect   = has_action( 'template_redirect', array( $instance, 'template_redirect' ) );
+
+		remove_filter( 'query_vars', array( $instance, 'allow_query_vars' ) );
+		remove_action( 'template_redirect', array( $instance, 'template_redirect' ) );
 		unregister_post_type( 'no_rewrite_pt' );
 
-		$this->assertEndpointDidNotRegister(
-			$instance,
-			'Post type with rewrite=false should short-circuit registration.'
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_registered' ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
+		$this->assertSame( $rules, $wp_rewrite->extra_rules_top, 'No rule is added.' );
+		$this->assertSame( 10, $query_vars, 'The query var is allowed.' );
+		$this->assertSame( 10, $redirect, 'The endpoint answers requests.' );
+	}
+
+	/**
+	 * With plain permalinks, core leaves a post type's default `rewrite` as true, so the slug is its name.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::has_rewrites
+	 * @covers ::add_rule
+	 * @covers ::get_rewrite_slug
+	 *
+	 * @return void
+	 */
+	public function test_init_with_default_rewrites_and_plain_permalinks(): void {
+		global $wp_rewrite;
+
+		$wp_rewrite->set_permalink_structure( '' );
+		register_post_type( 'default_rewrite_pt', array( 'public' => true ) );
+
+		$rules    = $wp_rewrite->extra_rules_top;
+		$rewrite  = get_post_type_object( 'default_rewrite_pt' )->rewrite;
+		$instance = new Endpoint(
+			'gatherpress_default_rewrite',
+			'default_rewrite_pt',
+			function () {},
+			array( new Template( 'foo', function () {} ) ),
+			'%s/([^/]+)/(%s)/?$',
 		);
+
+		Utility::invoke_hidden_method( $instance, 'add_rule' );
+
+		$added = array_diff_key( $wp_rewrite->extra_rules_top, $rules );
+
+		$wp_rewrite->extra_rules_top = $rules;
+		unregister_post_type( 'default_rewrite_pt' );
+
+		$this->assertTrue( $rewrite, 'Core leaves the default as it is.' );
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
+		$this->assertSame( array( 'default_rewrite_pt/([^/]+)/(foo)/?$' ), array_keys( $added ) );
 	}
 
 	/**

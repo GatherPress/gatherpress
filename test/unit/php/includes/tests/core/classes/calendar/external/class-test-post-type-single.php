@@ -314,6 +314,43 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
+	 * An event post type with rewrites disabled, or one that isn't registered, gets no rules and no fatal error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 *
+	 * @return void
+	 */
+	public function test_init_adds_no_rules_without_rewrites(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		register_post_type(
+			'gp_unrouted',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$unrouted = $this->single( 'gp_unrouted' );
+			$missing  = @$this->single( 'gp_missing' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+			$this->assertSame( $unrouted, $unrouted->init() );
+			$this->assertSame( $missing, $missing->init() );
+			$this->assertSame( $rules, $wp_rewrite->extra_rules_top );
+		} finally {
+			unregister_post_type( 'gp_unrouted' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+		}
+	}
+
+	/**
 	 * A post type without event dates has no date pages, so it gets no date rule.
 	 *
 	 * @since TBD
