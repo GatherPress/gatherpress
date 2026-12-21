@@ -1130,12 +1130,14 @@ final class Form {
 			$guest_count = intval( $data['gatherpress_rsvp_guests'] );
 			$guest_limit = intval( get_post_meta( $post_id, 'gatherpress_guest_limit', true ) );
 
-			// Cap guest count at the maximum allowed.
-			if ( $guest_limit > 0 && $guest_count > $guest_limit ) {
-				$guest_count = $guest_limit;
-			}
+			// Keep the count between zero and the event's limit. A limit of 0 means no guests.
+			$guest_count = max( 0, min( $guest_count, $guest_limit ) );
 
-			update_comment_meta( $comment_id, 'gatherpress_rsvp_guests', $guest_count );
+			if ( $guest_count ) {
+				update_comment_meta( $comment_id, 'gatherpress_rsvp_guests', $guest_count );
+			} else {
+				delete_comment_meta( $comment_id, 'gatherpress_rsvp_guests' );
+			}
 		}
 
 		// Handle anonymous field.
