@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-The interactive map shows a custom map attribution as text.
+The interactive map shows a custom map attribution as text. [#2916]

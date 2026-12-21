@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-Keep a venue on its events when a draft given its slug is trashed or deleted.
+Keep a venue on its events when a draft given its slug is trashed or deleted. [#2916]
