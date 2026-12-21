@@ -112,6 +112,12 @@ class Test_Rest_Api extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'redirect_rsvp_form_submission' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'rest_pre_dispatch',
+				'priority' => 10,
+				'callback' => array( $instance, 'refuse_jsonp' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -2027,6 +2033,9 @@ class Test_Rest_Api extends Base {
 	public function test_nonce_route_refuses_jsonp(): void {
 		Rest_Api::get_instance()->register_endpoints();
 
+		// Prove the route's own check, without the namespace-wide refusal.
+		remove_filter( 'rest_pre_dispatch', array( Rest_Api::get_instance(), 'refuse_jsonp' ) );
+
 		$user_id = $this->factory->user->create();
 		wp_set_current_user( $user_id );
 
@@ -3863,6 +3872,182 @@ class Test_Rest_Api extends Base {
 			$logged_in['content'],
 			$response->get_data()['content'],
 			'The attendee list renders the same for both.'
+		);
+	}
+
+	/**
+	 * The RSVP list does not log a visitor in from the cookie for a request a
+	 * `<script>` tag on another origin of the same site can send.
+	 *
+	 * Such a tag sends a GET with the login cookie, no nonce and no `Origin`
+	 * header, and `?_method=POST` takes it to this POST route. Core leaves it
+	 * logged out without a nonce. The list must then show an anonymous
+	 * attendee as "Anonymous" and leave out the record IDs and times. The
+	 * site's own POST from its page still shows an Editor the real name.
+	 *
+	 * @covers ::rsvp_status_html
+	 * @covers ::roster_for_viewer
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_keeps_names_from_a_script_request(): void {
+		$post_id   = $this->make_event_with_roster();
+		$editor_id = $this->factory->user->create( array( 'role' => 'editor' ) );
+		$attendee  = $this->factory->user->create( array( 'display_name' => 'Hidden Attendee' ) );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$saved = ( new Rsvp( $post_id ) )->save( $attendee, 'attending', 1, 0 );
+
+		wp_set_comment_status( $saved['comment_id'], 'approve' );
+
+		$template = parse_blocks(
+			'<!-- wp:gatherpress/rsvp-template --><!-- wp:comment-author-name /-->'
+			. '<!-- /wp:gatherpress/rsvp-template -->'
+		)[0];
+		$block    = (string) wp_json_encode( $template );
+		$request  = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$request->set_query_params( array( '_method' => 'POST' ) );
+		$request->set_body_params(
+			array(
+				'post_id'         => $post_id,
+				'status'          => 'attending',
+				'block_data'      => $block,
+				'block_signature' => Rsvp_Template::sign_template( $block, $post_id ),
+			)
+		);
+
+		// The Editor's login cookie, which core ignores without a nonce.
+		$cookie_user = static fn(): int => $editor_id;
+		add_filter( 'determine_current_user', $cookie_user, 100 );
+
+		wp_set_current_user( 0 );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$script                    = rest_do_request( $request )->get_data();
+
+		wp_set_current_user( 0 );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_SERVER['HTTP_ORIGIN']    = untrailingslashit( home_url() );
+		$own_page                  = rest_do_request( $request )->get_data();
+
+		unset( $_SERVER['REQUEST_METHOD'], $_SERVER['HTTP_ORIGIN'] );
+		remove_filter( 'determine_current_user', $cookie_user, 100 );
+		wp_set_current_user( 0 );
+
+		$this->assertStringNotContainsString(
+			'Hidden Attendee',
+			$script['content'],
+			'Failed to assert a script request does not show the anonymous attendee\'s name.'
+		);
+		$this->assertStringContainsString(
+			'Anonymous',
+			$script['content'],
+			'Failed to assert a script request shows the attendee as Anonymous.'
+		);
+		$this->assert_roster_fields( $script['responses'], true, 'Script request' );
+		$this->assertStringContainsString(
+			'Hidden Attendee',
+			$own_page['content'],
+			'Failed to assert the site\'s own POST still shows an Editor the real name.'
+		);
+		$this->assert_roster_fields( $own_page['responses'], false, 'Own page' );
+	}
+
+	/**
+	 * No GatherPress route answers as JSONP. Routes of other namespaces, and
+	 * a result an earlier filter already gave, are left alone.
+	 *
+	 * @covers ::refuse_jsonp
+	 *
+	 * @return void
+	 */
+	public function test_refuse_jsonp(): void {
+		$instance = Rest_Api::get_instance();
+		$server   = rest_get_server();
+		$ours     = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$ours->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$refused = $instance->refuse_jsonp( null, $server, $ours );
+
+		$this->assertInstanceOf(
+			WP_Error::class,
+			$refused,
+			'Failed to assert a JSONP request to a GatherPress route is refused.'
+		);
+		$this->assertSame( 'gatherpress_rest_jsonp_disabled', $refused->get_error_code() );
+		$this->assertSame( 400, $refused->get_error_data()['status'] );
+
+		$earlier = new WP_REST_Response( array( 'kept' => true ) );
+
+		$this->assertSame(
+			$earlier,
+			$instance->refuse_jsonp( $earlier, $server, $ours ),
+			'Failed to assert a result from an earlier filter is kept.'
+		);
+
+		$core = new WP_REST_Request( 'GET', '/wp/v2/posts' );
+		$core->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $core ),
+			'Failed to assert a route of another namespace is left alone.'
+		);
+
+		$lookalike = new WP_REST_Request( 'GET', '/gatherpress/v10/thing' );
+		$lookalike->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $lookalike ),
+			'Failed to assert a namespace that only starts with the same text is left alone.'
+		);
+
+		$plain = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $plain ),
+			'Failed to assert a request without _jsonp is left alone.'
+		);
+	}
+
+	/**
+	 * A JSONP request to a GatherPress route gets the error, not the route's answer.
+	 *
+	 * @covers ::refuse_jsonp
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_status_html_refuses_jsonp(): void {
+		$post_id = $this->make_event_with_roster();
+		$block   = (string) wp_json_encode(
+			array(
+				'blockName'   => 'gatherpress/rsvp-template',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			)
+		);
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$request->set_query_params(
+			array(
+				'_jsonp'  => 'cb',
+				'_method' => 'POST',
+			)
+		);
+		$request->set_body_params(
+			array(
+				'post_id'         => $post_id,
+				'status'          => 'attending',
+				'block_data'      => $block,
+				'block_signature' => Rsvp_Template::sign_template( $block, $post_id ),
+			)
+		);
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'Failed to assert a JSONP request is refused.' );
+		$this->assertArrayNotHasKey(
+			'content',
+			(array) $response->get_data(),
+			'Failed to assert a JSONP request gets no list.'
 		);
 	}
 
