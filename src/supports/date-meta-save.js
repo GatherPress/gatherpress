@@ -51,7 +51,8 @@ addFilter( 'editor.preSavePost', 'gatherpress/date-meta-save', onlyChangedMeta )
  * The block editor stores a change of theirs as a function that serializes the
  * blocks, and the code editor as a string without blocks. Blocks that change
  * themselves on load set only the blocks. Saving writes the content as a string
- * before the save starts, so it isn't read as a change either.
+ * before the save starts, but that write is dropped unless the content already
+ * changed.
  *
  * @since TBD
  *
@@ -60,7 +61,7 @@ addFilter( 'editor.preSavePost', 'gatherpress/date-meta-save', onlyChangedMeta )
 export function watchContentEdits() {
 	const editor = select( 'core/editor' );
 
-	if ( DATE_POST_TYPE !== editor?.getCurrentPostType() || editor.isSavingPost() ) {
+	if ( DATE_POST_TYPE !== editor?.getCurrentPostType() ) {
 		return;
 	}
 
@@ -80,7 +81,8 @@ export function watchContentEdits() {
  *
  * The editor sends the whole content on every save, and a block can change
  * itself on load, so it may no longer match the event's. Leaving it out keeps
- * the date following its event. An autosave keeps it, for the preview.
+ * the date following its event. An autosave keeps it, for the preview. Content
+ * that changes after the save started stays pending for the next save.
  *
  * @since TBD
  *
@@ -95,9 +97,21 @@ export function onlyEditedContent( edits, options ) {
 	if (
 		DATE_POST_TYPE !== editor?.getCurrentPostType() ||
 		undefined === edits?.content ||
-		options?.isAutosave ||
-		editedDates.has( editor.getCurrentPostId() )
+		options?.isAutosave
 	) {
+		return edits;
+	}
+
+	const id = edits.id ?? editor.getCurrentPostId();
+	const pending = select( 'core' ).getEntityRecordEdits( 'postType', DATE_POST_TYPE, id )?.content;
+	const changedDuringSave = undefined !== pending && pending !== edits.content;
+
+	if ( changedDuringSave ) {
+		// Content changed since the save started: leave it pending for the next save.
+		editedDates.add( id );
+	}
+
+	if ( changedDuringSave || editedDates.has( id ) ) {
 		return edits;
 	}
 
@@ -105,7 +119,7 @@ export function onlyEditedContent( edits, options ) {
 	dispatch( 'core' ).editEntityRecord(
 		'postType',
 		DATE_POST_TYPE,
-		editor.getCurrentPostId(),
+		id,
 		{ content: undefined },
 		{ undoIgnore: true },
 	);

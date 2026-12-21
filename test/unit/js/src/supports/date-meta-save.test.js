@@ -3,32 +3,43 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-/**
- * WordPress dependencies
- */
-import { dispatch, select, subscribe } from '@wordpress/data';
-import { addFilter } from '@wordpress/hooks';
-
-/**
- * Internal dependencies
- */
-import { onlyChangedMeta, onlyEditedContent, watchContentEdits } from '@src/supports/date-meta-save';
-
 jest.mock( '@wordpress/data', () => ( { dispatch: jest.fn(), select: jest.fn(), subscribe: jest.fn() } ) );
 jest.mock( '@wordpress/hooks', () => ( { addFilter: jest.fn() } ) );
 jest.mock( '@src/helpers/event', () => ( { DATE_POST_TYPE: 'gatherpress_date' } ) );
+
+/**
+ * Load the module fresh, so no test sees another test's edited dates.
+ *
+ * @since TBD
+ *
+ * @return {Object} The module's exports and the mocked stores it uses.
+ */
+const loadDateMetaSave = () => {
+	let loaded;
+
+	jest.isolateModules( () => {
+		loaded = {
+			...require( '@src/supports/date-meta-save' ),
+			...require( '@wordpress/data' ),
+			...require( '@wordpress/hooks' ),
+		};
+	} );
+
+	return loaded;
+};
 
 /**
  * Have the editor hold a post, loaded with the given meta.
  *
  * @since TBD
  *
- * @param {string} postType The post's type.
- * @param {Object} meta     Its meta as loaded.
+ * @param {Function} select   The mocked select.
+ * @param {string}   postType The post's type.
+ * @param {Object}   meta     Its meta as loaded.
  *
  * @return {void}
  */
-const editing = ( postType, meta ) => {
+const editing = ( select, postType, meta ) => {
 	select.mockReturnValue( {
 		getCurrentPostType: () => postType,
 		getCurrentPost: () => ( { meta } ),
@@ -36,9 +47,15 @@ const editing = ( postType, meta ) => {
 };
 
 describe( 'date meta save', () => {
+	let onlyChangedMeta;
+	let select;
+	let addFilter;
+
 	beforeEach( () => {
+		( { onlyChangedMeta, select, addFilter } = loadDateMetaSave() );
+
 		// The date loaded its event's values: capacity 25, RSVP on.
-		editing( 'gatherpress_date', { gatherpress_capacity: 25, gatherpress_enable_rsvp: 1 } );
+		editing( select, 'gatherpress_date', { gatherpress_capacity: 25, gatherpress_enable_rsvp: 1 } );
 	} );
 
 	it( 'registers the filter', () => {
@@ -63,7 +80,7 @@ describe( 'date meta save', () => {
 		expect( onlyChangedMeta( edits ) ).toBe( edits );
 		expect( onlyChangedMeta( undefined ) ).toBeUndefined();
 
-		editing( 'gatherpress_event', { gatherpress_capacity: 25 } );
+		editing( select, 'gatherpress_event', { gatherpress_capacity: 25 } );
 
 		const event = { id: 7, meta: { gatherpress_capacity: 25 } };
 
@@ -84,6 +101,12 @@ describe( 'date meta save', () => {
 } );
 
 describe( 'date content save', () => {
+	let onlyEditedContent;
+	let watchContentEdits;
+	let select;
+	let dispatch;
+	let subscribe;
+	let addFilter;
 	const editEntityRecord = jest.fn();
 
 	/**
@@ -91,26 +114,26 @@ describe( 'date content save', () => {
 	 *
 	 * @since TBD
 	 *
-	 * @param {number}  id       The date's post ID.
-	 * @param {Object}  edits    Its pending edits.
-	 * @param {boolean} isSaving Whether it is being saved.
-	 * @param {string}  postType Its post type.
+	 * @param {number} id       The date's post ID.
+	 * @param {Object} edits    Its pending edits.
+	 * @param {string} postType Its post type.
 	 *
 	 * @return {void}
 	 */
-	const holding = ( id, edits, isSaving = false, postType = 'gatherpress_date' ) => {
+	const holding = ( id, edits, postType = 'gatherpress_date' ) => {
 		select.mockImplementation( ( store ) =>
 			'core' === store
 				? { getEntityRecordEdits: () => edits }
 				: {
 					getCurrentPostType: () => postType,
 					getCurrentPostId: () => id,
-					isSavingPost: () => isSaving,
 				},
 		);
 	};
 
 	beforeEach( () => {
+		( { onlyEditedContent, watchContentEdits, select, dispatch, subscribe, addFilter } = loadDateMetaSave() );
+
 		editEntityRecord.mockClear();
 		dispatch.mockReturnValue( { editEntityRecord } );
 	} );
@@ -139,19 +162,65 @@ describe( 'date content save', () => {
 		);
 	} );
 
-	it( 'ignores the content the editor writes as it saves', () => {
+	it( 'ignores the content the editor writes alongside a block change', () => {
 		holding( 2, { blocks: [], content: 'serialized' } );
-		watchContentEdits();
-		holding( 2, { content: () => 'serialized' }, true );
 		watchContentEdits();
 
 		expect( onlyEditedContent( { id: 2, content: 'serialized' } ) ).toEqual( { id: 2 } );
 	} );
 
+	it( 'keeps content changed in the block editor during a save for the next save', () => {
+		holding( 8, { content: () => 'edited' } );
+		watchContentEdits();
+
+		const edits = { id: 8, content: 'submitted' };
+
+		expect( onlyEditedContent( edits ) ).toBe( edits );
+		expect( editEntityRecord ).not.toHaveBeenCalled();
+
+		// The next save keeps the content the organizer changed.
+		holding( 8, { content: 'edited' } );
+
+		const next = { id: 8, content: 'edited' };
+
+		expect( onlyEditedContent( next ) ).toBe( next );
+	} );
+
+	it( 'records content changed before the watch ran, for the next save', () => {
+		holding( 10, { content: 'edited' } );
+
+		const submitted = { id: 10, content: 'submitted' };
+
+		expect( onlyEditedContent( submitted ) ).toBe( submitted );
+		expect( editEntityRecord ).not.toHaveBeenCalled();
+
+		// The next save keeps the content the organizer changed.
+		const next = { id: 10, content: 'edited' };
+
+		expect( onlyEditedContent( next ) ).toBe( next );
+	} );
+
+	it( 'keeps content typed in the code editor after the save filter ran', () => {
+		holding( 9, {} );
+
+		expect( onlyEditedContent( { id: 9, content: 'submitted' } ) ).toEqual( { id: 9 } );
+		expect( editEntityRecord ).toHaveBeenCalledTimes( 1 );
+
+		// Typed while the save request runs, after the filter cleared the pending edit.
+		holding( 9, { content: 'typed' } );
+		watchContentEdits();
+
+		const next = { id: 9, content: 'typed' };
+
+		expect( onlyEditedContent( next ) ).toBe( next );
+	} );
+
 	it( 'keeps content changed in the block editor, on later saves too', () => {
 		holding( 3, { content: () => 'own' } );
 		watchContentEdits();
-		holding( 3, {} );
+
+		// Saving writes the serialized content as a pending string.
+		holding( 3, { content: 'own' } );
 		watchContentEdits();
 
 		const edits = { id: 3, content: 'own' };
@@ -179,7 +248,7 @@ describe( 'date content save', () => {
 	} );
 
 	it( 'leaves other posts, and saves without content, as they are', () => {
-		holding( 6, {}, false, 'gatherpress_event' );
+		holding( 6, {}, 'gatherpress_event' );
 		watchContentEdits();
 
 		const event = { id: 6, content: 'c' };
@@ -193,6 +262,8 @@ describe( 'date content save', () => {
 
 		expect( onlyEditedContent( title ) ).toBe( title );
 		expect( onlyEditedContent( undefined ) ).toBeUndefined();
+		expect( onlyEditedContent( { id: 7, content: 'unchanged' } ) ).toEqual( { id: 7 } );
+		expect( onlyEditedContent( { content: 'unchanged' } ) ).toEqual( {} );
 
 		select.mockReturnValue( undefined );
 		watchContentEdits();
