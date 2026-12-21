@@ -217,7 +217,8 @@ final class Rsvp_Form {
 	 * @return bool True when the submission may go on.
 	 */
 	public static function accepts_submission( int $post_id, string $signature ): bool {
-		$signed = '' !== $signature && hash_equals( self::sign_form( $post_id ), $signature );
+		// An empty signature never matches, since the HMAC is never empty.
+		$signed = hash_equals( self::sign_form( $post_id ), $signature );
 
 		/**
 		 * Filters whether an Open RSVP submission may go on.

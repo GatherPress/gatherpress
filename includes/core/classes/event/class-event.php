@@ -25,6 +25,7 @@ use GatherPress\Core\Traits\Has_Capabilities;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility as Venue_Visibility;
 use GatherPress\Core\Venue;
 use WP_Post;
 use WP_Term;
@@ -1076,17 +1077,10 @@ class Event {
 	 */
 	private function get_venue_information_unless_hidden( bool $password_hides ): array {
 		$information = $this->get_venue_information();
+		$is_hidden   = $this->post
+			&& Venue_Visibility::get_instance()->hides_venue_information( $this->post->ID, $password_hides );
 
-		if ( ! $this->post ) {
-			return $information;
-		}
-
-		$venue_setup = Venue_Setup::get_instance();
-		$venue       = $venue_setup->get_venue_post_from_event_post_id( $this->post->ID );
-		$is_hidden   = $venue instanceof WP_Post
-			&& ( 'publish' !== $venue->post_status || ( $password_hides && '' !== $venue->post_password ) );
-
-		return $is_hidden || $venue_setup->has_orphaned_venue_term( $this->post->ID )
+		return $is_hidden
 			? array_fill_keys( array_keys( $information ), '' )
 			: $information;
 	}
