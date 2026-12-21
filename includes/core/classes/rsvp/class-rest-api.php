@@ -581,39 +581,19 @@ final class Rest_Api {
 		nocache_headers();
 
 		// A form posted without JavaScript sends guests and anonymity under the RSVP block's own field names.
-		$params          = $request->get_params();
-		$success         = false;
-		$current_user_id = get_current_user_id();
-		$user_id         = isset( $params['user_id'] ) ? intval( $params['user_id'] ) : $current_user_id;
-		$post_id         = intval( $params['post_id'] );
-		$status          = sanitize_key( $params['status'] );
-		$guests          = intval( $params['guests'] ?? $params['gatherpress_rsvp_guests'] ?? 0 );
-		$anonymous       = intval( $params['anonymous'] ?? $params['gatherpress_rsvp_anonymous'] ?? 0 );
-		$date            = $this->show_requested_date( $post_id, $request );
-		$event           = new Event( $post_id );
-		$rsvp            = new Rsvp( $post_id, $date );
+		$params    = $request->get_params();
+		$success   = false;
+		$post_id   = intval( $params['post_id'] );
+		$status    = sanitize_key( $params['status'] );
+		$guests    = intval( $params['guests'] ?? $params['gatherpress_rsvp_guests'] ?? 0 );
+		$anonymous = intval( $params['anonymous'] ?? $params['gatherpress_rsvp_anonymous'] ?? 0 );
+		$date      = $this->show_requested_date( $post_id, $request );
+		$event     = new Event( $post_id );
+		$rsvp      = new Rsvp( $post_id, $date );
 
-		// If managing user is adding someone to an event.
-		$is_managing_other = false;
-		if (
-			$current_user_id &&
-			$user_id &&
-			$current_user_id !== $user_id
-		) {
-			// Per-event check: only users who can edit *this* event may
-			// RSVP someone else into it. The previous flat `edit_posts`
-			// check would have let any Author manage attendees on any
-			// event, including ones they don't own.
-			if ( current_user_can( Event::edit_capability(), $post_id ) ) {
-				$is_managing_other = true;
-			} else {
-				$user_id = 0;
-			}
-		} else {
-			$user_id = $current_user_id;
-		}
+		list( $user_id, $is_managing_other ) = $this->rsvp_subject( $params, $post_id );
 
-		$this->maybe_join_site( intval( $user_id ), $post_id, $rsvp, $is_managing_other );
+		$this->maybe_join_site( $user_id, $post_id, $rsvp, $is_managing_other );
 
 		$user_identifier = $user_id;
 
@@ -625,19 +605,7 @@ final class Rest_Api {
 			$user_identifier = $rsvp_token->get_email();
 		}
 
-		// A session proves the holder's email for the event, so it signs them up only for a date open to guests.
-		$is_closed_to_session = $rsvp_token
-			&& ! $rsvp->allows_open_rsvp()
-			&& null === $rsvp->get( $user_identifier );
-
-		// A magic-link token supplies an email address; every other path supplies a user ID,
-		// so each identifier is checked against the one thing it can be.
-		if (
-			$this->is_valid_rsvp_identifier( $user_identifier )
-			&& ! $is_closed_to_session
-			&& ! ( new Event_Status( $post_id ) )->is_canceled()
-			&& ! $event->has_event_past()
-		) {
+		if ( $this->takes_rsvp( $rsvp, $event, $post_id, $user_identifier, null !== $rsvp_token ) ) {
 			if ( 'attending' !== $status ) {
 				$guests = 0;
 			}
@@ -653,13 +621,7 @@ final class Rest_Api {
 				$rsvp = new Rsvp( $post_id, Occurrence_Link::get_instance()->current_id( $post_id, $date ) );
 			}
 
-			// A failed save and a removal both return the default record, which names no event,
-			// so a removal succeeded when the person no longer has an RSVP.
-			$removed = Status::NO_STATUS->value === $requested
-				&& $rsvp->has_date()
-				&& null === $rsvp->get( $user_identifier );
-			$saved   = 0 !== (int) $user_record['post_id'] || $removed;
-			$success = in_array( $status, Status::values(), true ) && $saved;
+			$success = $this->was_saved( $rsvp, $user_identifier, $requested, $user_record );
 		}
 
 		// A magic-link token arrives in the body, not the URL, so pass its email along.
@@ -974,6 +936,95 @@ final class Rest_Api {
 		);
 
 		return new WP_REST_Response( $response );
+	}
+
+	/**
+	 * Work out who an RSVP request is for, and whether someone else is responding for them.
+	 *
+	 * A request names another user with `user_id`. Only someone who can edit
+	 * *this* event may respond for another user: a flat `edit_posts` check
+	 * would let any Author manage attendees on events they don't own. Anyone
+	 * else who names another user gets no one, so the request saves nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $params  The request parameters.
+	 * @param int                  $post_id The event post ID.
+	 *
+	 * @return array{0: int, 1: bool} The user the RSVP is for, or 0 for none, and whether the current user is
+	 *                                responding for someone else.
+	 */
+	private function rsvp_subject( array $params, int $post_id ): array {
+		$current_user_id = get_current_user_id();
+		$user_id         = isset( $params['user_id'] ) ? intval( $params['user_id'] ) : $current_user_id;
+
+		if ( ! $current_user_id || ! $user_id || $current_user_id === $user_id ) {
+			return array( $current_user_id, false );
+		}
+
+		return current_user_can( Event::edit_capability(), $post_id )
+			? array( $user_id, true )
+			: array( 0, false );
+	}
+
+	/**
+	 * Whether an event, or the date asked for, takes an RSVP from the person a request is for.
+	 *
+	 * A magic-link token supplies an email address; every other path supplies
+	 * a user ID, so each identifier is checked against the one thing it can
+	 * be. A session proves the holder's email for the event, so it signs them
+	 * up only for a date open to guests, and otherwise only changes an RSVP
+	 * they already have. A canceled or past event takes none.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp       $rsvp        The RSVPs of the event, or of the date asked for.
+	 * @param Event      $event       The event.
+	 * @param int        $post_id     The event post ID.
+	 * @param string|int $identifier  The user ID or email address the RSVP is for.
+	 * @param bool       $has_session Whether the identifier comes from an RSVP session.
+	 *
+	 * @return bool True when the RSVP may be saved.
+	 */
+	private function takes_rsvp(
+		Rsvp $rsvp,
+		Event $event,
+		int $post_id,
+		string|int $identifier,
+		bool $has_session
+	): bool {
+		$is_closed_to_session = $has_session
+			&& ! $rsvp->allows_open_rsvp()
+			&& null === $rsvp->get( $identifier );
+
+		return $this->is_valid_rsvp_identifier( $identifier )
+			&& ! $is_closed_to_session
+			&& ! ( new Event_Status( $post_id ) )->is_canceled()
+			&& ! $event->has_event_past();
+	}
+
+	/**
+	 * Whether a save stored what was asked for.
+	 *
+	 * A failed save and a removal both return the default record, which names
+	 * no event, so a removal succeeded when the person no longer has an RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp                 $rsvp        The RSVPs the save was made to.
+	 * @param string|int           $identifier  The user ID or email address.
+	 * @param string               $requested   The status the request asked for.
+	 * @param array<string, mixed> $user_record The record the save returned.
+	 *
+	 * @return bool True when the RSVP was saved or removed.
+	 */
+	private function was_saved( Rsvp $rsvp, string|int $identifier, string $requested, array $user_record ): bool {
+		$removed = Status::NO_STATUS->value === $requested
+			&& $rsvp->has_date()
+			&& null === $rsvp->get( $identifier );
+
+		return in_array( $user_record['status'], Status::values(), true )
+			&& ( 0 !== (int) $user_record['post_id'] || $removed );
 	}
 
 	/**

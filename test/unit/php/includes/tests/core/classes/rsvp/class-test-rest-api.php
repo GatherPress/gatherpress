@@ -3419,6 +3419,283 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Make an event that starts tomorrow.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The event post ID.
+	 */
+	private function make_upcoming_event(): int {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( Event::DATETIME_FORMAT, strtotime( '+1 day' ) ),
+				'datetime_end'   => gmdate( Event::DATETIME_FORMAT, strtotime( '+2 day' ) ),
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A request without a user, or naming the current user, is for the current user.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp_subject
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_subject_is_the_current_user(): void {
+		$instance = Rest_Api::get_instance();
+		$post_id  = $this->make_upcoming_event();
+		$other_id = $this->factory->user->create();
+
+		$this->assertSame(
+			array( 0, false ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array(), $post_id ) ),
+			'A logged-out request is for no user.'
+		);
+		$this->assertSame(
+			array( 0, false ),
+			Utility::invoke_hidden_method(
+				$instance,
+				'rsvp_subject',
+				array( array( 'user_id' => $other_id ), $post_id )
+			),
+			'A logged-out request cannot name a user.'
+		);
+
+		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+
+		$this->assertSame(
+			array( $user_id, false ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array(), $post_id ) ),
+			'A request without a user is for the current user.'
+		);
+		$this->assertSame(
+			array( $user_id, false ),
+			Utility::invoke_hidden_method(
+				$instance,
+				'rsvp_subject',
+				array( array( 'user_id' => (string) $user_id ), $post_id )
+			),
+			'A request naming the current user is for the current user.'
+		);
+		$this->assertSame(
+			array( $user_id, false ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( array( 'user_id' => 0 ), $post_id ) ),
+			'A request naming no one is for the current user.'
+		);
+	}
+
+	/**
+	 * Only someone who can edit the event may respond for another user.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp_subject
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_subject_is_another_user_only_for_an_editor_of_the_event(): void {
+		$instance = Rest_Api::get_instance();
+		$post_id  = $this->make_upcoming_event();
+		$other_id = $this->factory->user->create();
+		$params   = array( 'user_id' => $other_id );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame(
+			array( $other_id, true ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( $params, $post_id ) ),
+			'Someone who can edit the event responds for the user they name.'
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame(
+			array( 0, false ),
+			Utility::invoke_hidden_method( $instance, 'rsvp_subject', array( $params, $post_id ) ),
+			'Someone who cannot edit the event responds for no one by naming another user.'
+		);
+	}
+
+	/**
+	 * An upcoming event takes an RSVP from a member, and none once canceled or past.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::takes_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_takes_rsvp_from_a_member_of_an_upcoming_event(): void {
+		$instance = Rest_Api::get_instance();
+		$post_id  = $this->make_upcoming_event();
+		$user_id  = $this->factory->user->create();
+		$takes    = static fn( int $event_id, string|int $identifier ): bool => Utility::invoke_hidden_method(
+			$instance,
+			'takes_rsvp',
+			array( new Rsvp( $event_id ), new Event( $event_id ), $event_id, $identifier, false )
+		);
+
+		$this->assertTrue( $takes( $post_id, $user_id ), 'A member can RSVP to an upcoming event.' );
+		$this->assertFalse( $takes( $post_id, 0 ), 'No one cannot RSVP.' );
+		$this->assertFalse( $takes( $post_id, 'not-an-email' ), 'An invalid email cannot RSVP.' );
+
+		$past_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $past_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2020-01-01 10:00:00',
+				'datetime_end'   => '2020-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$this->assertFalse( $takes( $past_id, $user_id ), 'A past event takes no RSVP.' );
+
+		( new Event_Status( $post_id ) )->set( 'canceled' );
+
+		$this->assertFalse( $takes( $post_id, $user_id ), 'A canceled event takes no RSVP.' );
+	}
+
+	/**
+	 * An RSVP session signs its holder up only where open RSVP is allowed, but always changes an RSVP they have.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::takes_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_takes_rsvp_from_a_session_only_where_open_rsvp_is_allowed(): void {
+		$instance = Rest_Api::get_instance();
+		$post_id  = $this->make_upcoming_event();
+		$takes    = static fn( string $email, bool $has_session ): bool => Utility::invoke_hidden_method(
+			$instance,
+			'takes_rsvp',
+			array( new Rsvp( $post_id ), new Event( $post_id ), $post_id, $email, $has_session )
+		);
+
+		( new Rsvp( $post_id ) )->save( 'has-rsvp@example.com', 'attending', 0, 0 );
+
+		$this->assertTrue( $takes( 'new@example.com', true ), 'A session signs up where open RSVP is allowed.' );
+
+		Settings::get_instance()->set( 'enable_open_rsvp', false );
+
+		$this->assertFalse(
+			$takes( 'new@example.com', true ),
+			'A session does not sign up where open RSVP is not allowed.'
+		);
+		$this->assertTrue(
+			$takes( 'has-rsvp@example.com', true ),
+			'A session changes the RSVP its holder already has.'
+		);
+		$this->assertTrue(
+			$takes( 'new@example.com', false ),
+			'Without a session, whether open RSVP is allowed is not this check.'
+		);
+	}
+
+	/**
+	 * A save stored what was asked when it returned a record of the event with a known status.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::was_saved
+	 *
+	 * @return void
+	 */
+	public function test_was_saved_reads_the_returned_record(): void {
+		$instance  = Rest_Api::get_instance();
+		$post_id   = $this->make_upcoming_event();
+		$rsvp      = new Rsvp( $post_id );
+		$was_saved = static fn( string $requested, array $record ): bool => Utility::invoke_hidden_method(
+			$instance,
+			'was_saved',
+			array( $rsvp, 'someone@example.com', $requested, $record )
+		);
+
+		$this->assertTrue(
+			$was_saved(
+				'attending',
+				array(
+					'post_id' => $post_id,
+					'status'  => 'attending',
+				)
+			),
+			'A record of the event with a known status was saved.'
+		);
+		$this->assertFalse(
+			$was_saved(
+				'attending',
+				array(
+					'post_id' => $post_id,
+					'status'  => 'unheard_of',
+				)
+			),
+			'A record with an unknown status was not saved.'
+		);
+		$this->assertFalse(
+			$was_saved(
+				'attending',
+				array(
+					'post_id' => 0,
+					'status'  => 'no_status',
+				)
+			),
+			'The default record, which names no event, was not saved.'
+		);
+	}
+
+	/**
+	 * A removal returns the default record, so it succeeded when the person no longer has an RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::was_saved
+	 *
+	 * @return void
+	 */
+	public function test_was_saved_reads_a_removal_from_the_stored_rsvps(): void {
+		$instance  = Rest_Api::get_instance();
+		$post_id   = $this->make_upcoming_event();
+		$default   = array(
+			'post_id' => 0,
+			'status'  => 'no_status',
+		);
+		$was_saved = static fn( Rsvp $rsvp, string $email ): bool => Utility::invoke_hidden_method(
+			$instance,
+			'was_saved',
+			array( $rsvp, $email, 'no_status', $default )
+		);
+
+		( new Rsvp( $post_id ) )->save( 'still-here@example.com', 'attending', 0, 0 );
+
+		$this->assertTrue(
+			$was_saved( new Rsvp( $post_id ), 'gone@example.com' ),
+			'A removal succeeded when the person has no RSVP.'
+		);
+		$this->assertFalse(
+			$was_saved( new Rsvp( $post_id ), 'still-here@example.com' ),
+			'A removal failed when the person still has an RSVP.'
+		);
+
+		$without_date = new Rsvp( $post_id, '20990101T100000Z' );
+
+		$this->assertFalse( $without_date->has_date(), 'An event that does not repeat has no dates to RSVP to.' );
+		$this->assertFalse(
+			$was_saved( $without_date, 'gone@example.com' ),
+			'Nothing was removed from a date the event does not have.'
+		);
+	}
+
+	/**
 	 * Tests RSVP identifier validation logic.
 	 *
 	 * @since TBD
