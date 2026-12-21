@@ -835,6 +835,8 @@ final class Rest_Api {
 				__( 'That date is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
 				409,
 			);
+		} elseif ( '' !== $rsvp->opens_message() ) {
+			$bail = array( $rsvp->opens_message(), 403 );
 		} elseif ( ! $rsvp->is_enabled() ) {
 			$bail = array( __( 'RSVP is disabled for this event.', 'gatherpress' ), 403 );
 		} elseif ( ! $rsvp->allows_open_rsvp() ) {

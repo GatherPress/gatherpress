@@ -138,7 +138,19 @@ final class Rsvp {
 			return '';
 		}
 
-		$rsvp = new Core_Rsvp( $post_id );
+		$rsvp    = new Core_Rsvp( $post_id );
+		$not_yet = $rsvp->opens_message();
+
+		// A date further ahead than the event takes RSVPs says when it opens, in place of the buttons.
+		if ( '' !== $not_yet ) {
+			preg_match( '/<div\b[^>]*>/i', $block_content, $matches );
+
+			return sprintf(
+				'%s<p class="gatherpress-rsvp--opens">%s</p></div>',
+				$matches[0] ?? '<div>',
+				esc_html( $not_yet )
+			);
+		}
 
 		if ( ! $rsvp->is_enabled() ) {
 			return '';

@@ -11,6 +11,8 @@
 
 namespace GatherPress\Core\Rsvp;
 
+use DateInterval;
+use DateTimeImmutable;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
@@ -95,6 +97,16 @@ final class Rsvp {
 	 * @var string
 	 */
 	public const SUPPORT = 'gatherpress-rsvp';
+
+	/**
+	 * The event meta key for how many days before a repeating event's date it takes RSVPs.
+	 *
+	 * Zero or unset is no limit.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	public const DAYS_AHEAD_META = 'gatherpress_rsvp_days_ahead';
 
 	/**
 	 * Comment meta key flagging a response as anonymous.
@@ -789,10 +801,12 @@ final class Rsvp {
 	 * A date of a repeating event at or past the date index's horizon never
 	 * has RSVP enabled, unless it is the series' first. The index holds no
 	 * occurrence for it yet, so it opens for RSVPs once the horizon reaches it.
+	 * Nor does a date further ahead than the event takes RSVPs, until then.
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Tells unset meta from its registered default, and reads a date's own. False for a date of a
-	 *               repeating event at or past the date index's horizon, other than the series' first.
+	 *               repeating event at or past the date index's horizon, other than the series' first, and for
+	 *               a date that doesn't take RSVPs yet.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -805,6 +819,7 @@ final class Rsvp {
 			'disabled' === $rsvp_mode
 			|| ! post_type_supports( (string) get_post_type( $post_id ), self::SUPPORT )
 			|| $this->is_past_horizon()
+			|| null !== $this->opens_at()
 		) {
 			return false;
 		}
@@ -1231,6 +1246,53 @@ final class Rsvp {
 		}
 
 		return $this->occurrence;
+	}
+
+	/**
+	 * When a date of a repeating event starts taking RSVPs, if it doesn't yet.
+	 *
+	 * An event can limit how far ahead people RSVP to its dates, as a number
+	 * of days before each date starts. A date further ahead than that opens
+	 * for RSVPs that many days before it starts. Dates still show everywhere;
+	 * only RSVPs wait.
+	 *
+	 * @since TBD
+	 *
+	 * @return DateTimeImmutable|null When the date opens for RSVPs, or null when it takes them now, the event has
+	 *                                no limit, or its RSVPs aren't kept per date.
+	 */
+	public function opens_at(): ?DateTimeImmutable {
+		$days       = (int) get_post_meta( $this->post->ID ?? 0, self::DAYS_AHEAD_META, true );
+		$occurrence = 0 < $days ? $this->occurrence() : null;
+
+		if ( null === $occurrence ) {
+			return null;
+		}
+
+		$opens = $occurrence->start->sub( new DateInterval( sprintf( 'P%dD', $days ) ) );
+
+		return $opens->getTimestamp() > time() ? $opens : null;
+	}
+
+	/**
+	 * The message for a date that doesn't take RSVPs yet.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The message naming the day RSVPs open, or empty when they're open.
+	 */
+	public function opens_message(): string {
+		$opens = $this->opens_at();
+
+		if ( null === $opens ) {
+			return '';
+		}
+
+		return sprintf(
+			/* translators: %s: A date. */
+			__( 'RSVPs for this date open on %s.', 'gatherpress' ),
+			wp_date( (string) get_option( 'date_format' ), $opens->getTimestamp(), $opens->getTimezone() )
+		);
 	}
 
 	/**

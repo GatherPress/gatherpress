@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+A repeating event can limit how far ahead people RSVP. **Days ahead people can RSVP** in the RSVP settings panel opens each date for RSVPs that many days before it starts; until then the RSVP block says when RSVPs open. Dates still show everywhere, and an empty field means no limit, as before.

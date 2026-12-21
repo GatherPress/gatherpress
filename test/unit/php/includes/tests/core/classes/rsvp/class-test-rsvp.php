@@ -2516,4 +2516,76 @@ class Test_Rsvp extends Base {
 			)
 		);
 	}
+
+	/**
+	 * A repeating event's date further ahead than its RSVP limit takes no RSVPs until that many days before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_at
+	 * @covers ::opens_message
+	 * @covers ::is_enabled
+	 *
+	 * @return void
+	 */
+	public function test_opens_at_limits_how_far_ahead(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		update_option( 'date_format', 'F j, Y' );
+		$single = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$date   = '20990105T190000';
+
+		$this->assertNull( ( new Rsvp( $post_id, $date ) )->opens_at(), 'No limit is set.' );
+		$this->assertSame( '', ( new Rsvp( $post_id, $date ) )->opens_message() );
+		$this->assertTrue( ( new Rsvp( $post_id, $date ) )->is_enabled() );
+
+		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+
+		$rsvp = new Rsvp( $post_id, $date );
+
+		$this->assertSame( '2098-12-06 19:00', $rsvp->opens_at()?->format( 'Y-m-d H:i' ), '30 days before the date.' );
+		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $rsvp->opens_message() );
+		$this->assertFalse( $rsvp->is_enabled(), 'The date takes no RSVPs yet.' );
+		$this->assertFalse(
+			( new Rsvp( $post_id ) )->is_enabled(),
+			'As on the event\'s own page, which shows that date.'
+		);
+
+		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 40000 );
+
+		$this->assertNull( ( new Rsvp( $post_id, $date ) )->opens_at(), 'A limit that reaches the date opens it.' );
+		$this->assertTrue( ( new Rsvp( $post_id, $date ) )->is_enabled() );
+
+		update_post_meta( $single, Rsvp::DAYS_AHEAD_META, 30 );
+
+		$this->assertNull( ( new Rsvp( $single ) )->opens_at(), 'An event that doesn\'t repeat has no limit.' );
+	}
 }

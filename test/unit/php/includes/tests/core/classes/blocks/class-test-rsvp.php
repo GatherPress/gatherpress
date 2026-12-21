@@ -1654,4 +1654,64 @@ class Test_Rsvp extends Base {
 			'The default button keeps the current status.'
 		);
 	}
+
+	/**
+	 * The block says when a date further ahead than the event takes RSVPs opens, in place of its buttons.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_date_not_open_yet(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		update_option( 'date_format', 'F j, Y' );
+		update_post_meta( $post_id, Core_Rsvp::DAYS_AHEAD_META, 30 );
+
+		$block = array(
+			'blockName'   => 'gatherpress/rsvp-v2',
+			'attrs'       => array( 'postId' => $post_id ),
+			'innerBlocks' => array(),
+		);
+		$open  = sprintf( '<div class="wp-block-gatherpress-rsvp" data-post-id="%d">', $post_id );
+
+		$message = $open . '<p class="gatherpress-rsvp--opens">RSVPs for this date open on December 6, 2098.</p></div>';
+
+		$this->assertSame(
+			$message,
+			Rsvp::get_instance()->transform_block_content( $open . '<p>Buttons</p></div>', $block )
+		);
+
+		// The block's later filters, such as the guests and anonymous fields', keep the message.
+		$this->assertStringContainsString(
+			'<p class="gatherpress-rsvp--opens">RSVPs for this date open on December 6, 2098.</p>',
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+			apply_filters( 'render_block_' . Rsvp::BLOCK_NAME, $open . '<p>Buttons</p></div>', $block )
+		);
+	}
 }

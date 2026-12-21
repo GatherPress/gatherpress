@@ -221,6 +221,17 @@ final class Form {
 		$email   = Utility::get_http_input( INPUT_POST, 'email', 'sanitize_email' );
 		$post_id = intval( $comment_data['comment_post_ID'] );
 
+		$not_yet = ( new Rsvp( $post_id ) )->opens_message();
+
+		// A date further ahead than the event takes RSVPs says when it opens.
+		if ( '' !== $not_yet ) {
+			wp_die(
+				esc_html( $not_yet ),
+				esc_html__( 'RSVPs Not Open Yet', 'gatherpress' ),
+				403
+			);
+		}
+
 		// is_enabled() is false for any post type without gatherpress-rsvp
 		// support, so a non-event ID answers 403 here like a disabled event.
 		if ( ! ( new Rsvp( $post_id ) )->is_enabled() ) {

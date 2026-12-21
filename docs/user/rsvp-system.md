@@ -72,6 +72,7 @@ What is confirmed:
 
 - Total number of people allowed at the event. A value of 0 indicates no limit.  
 - A maximum number of guests per attendee can be set.  
+- For a repeating event, **Days ahead people can RSVP** sets how many days before each date it opens for RSVPs. Empty means no limit. See [Recurring events](./recurring-events.md#rsvps-for-each-date).  
 - Defaults come from global settings.
 
 What happens when an event is full:
