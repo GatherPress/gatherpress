@@ -22,6 +22,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -980,6 +981,7 @@ final class Setup {
 	 *
 	 * @since 0.36.0
 	 * @since 0.36.1    Includes the viewer scope from `Cache::get_viewer_scope()`.
+	 * @since TBD       Includes the date a repeating event's page shows.
 	 *
 	 * @return string Scope-specific cache key.
 	 */
@@ -990,12 +992,21 @@ final class Setup {
 			'paged'  => (int) get_query_var( 'paged' ),
 			'object' => 0,
 			'type'   => '',
+			'date'   => '',
+			'link'   => '',
 			'viewer' => Cache::get_instance()->get_viewer_scope(),
 		);
 
 		if ( $queried_object instanceof WP_Post ) {
+			$occurrence = Current_Occurrence::get_instance()->get( $queried_object->ID );
+
 			$scope['object'] = (int) $queried_object->ID;
 			$scope['type']   = (string) $queried_object->post_type;
+			// Each date page of a repeating event downloads its own date, and the plain URL its next one.
+			// The date `Date_Pages` resolved, not the URL's key, so only the event's real dates make keys.
+			$scope['date'] = (string) ( $occurrence['recurrence_id'] ?? '' );
+			// The plain URL and its next date's page show one date, but each download links to its own page.
+			$scope['link'] = (string) get_permalink( $queried_object );
 		} elseif ( $queried_object instanceof WP_Term ) {
 			$scope['object'] = (int) $queried_object->term_id;
 			$scope['type']   = (string) $queried_object->taxonomy;
@@ -1281,6 +1292,7 @@ final class Setup {
 	 * event-bearing taxonomy archives, event post-type archives, and the sitewide feed.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Gives a repeating event's date page its own download.
 	 *
 	 * @return string|false Calendar feed or download URL, or false if not an event-related request.
 	 */
@@ -1289,7 +1301,13 @@ final class Setup {
 
 		if ( is_singular() && $queried instanceof WP_Post ) {
 			if ( post_type_supports( $queried->post_type, Event::SUPPORT ) ) {
-				return ( new External( $queried->ID ) )->get_ical_url();
+				// Content negotiation runs before `Date_Pages` sets a date page's date, so the date
+				// the URL names is set here, and a date page negotiates to its own download.
+				return Current_Occurrence::get_instance()->with(
+					$queried->ID,
+					Date_Pages::get_instance()->requested( $queried->ID ),
+					array( new External( $queried->ID ), 'get_ical_url' )
+				);
 			}
 
 			if ( $this->is_tax_like_type_for_event_supporting_types( $queried->post_type ) ) {
@@ -1365,6 +1383,7 @@ final class Setup {
 	 * redirect-loop guard below shipped inverted and unnoticed.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves a date its event doesn't have to `Date_Pages`.
 	 *
 	 * @return string|false The calendar URL to redirect to, or false to leave
 	 *                      the request alone.
@@ -1382,17 +1401,20 @@ final class Setup {
 		// This replaces a substring test between the target and REQUEST_URI.
 		// Every target is the requested URL plus a suffix, so that test matched
 		// on every request and disabled negotiation entirely.
-		if ( is_feed() || '' !== (string) get_query_var( self::QUERY_VAR ) ) {
+		//
+		// A date the event doesn't have is left to `Date_Pages::resolve()`, which
+		// redirects to the right date's page, to negotiate there, or gives a 404.
+		if (
+			is_feed()
+			|| '' !== (string) get_query_var( self::QUERY_VAR )
+			|| Date_Pages::get_instance()->is_unknown_date()
+		) {
 			return false;
 		}
 
 		$calendar_url = $this->get_calendar_url_for_request();
 
-		if ( ! is_string( $calendar_url ) || '' === $calendar_url ) {
-			return false;
-		}
-
-		return $calendar_url;
+		return '' === $calendar_url ? false : $calendar_url;
 	}
 
 	/**

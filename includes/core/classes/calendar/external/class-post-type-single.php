@@ -16,6 +16,8 @@ namespace GatherPress\Core\Calendar\External;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Event;
 use WP_Post_Type;
 
 /**
@@ -26,7 +28,12 @@ use WP_Post_Type;
  * behavior to specific post types like events, venues, or any custom post type that
  * needs custom URLs for singular items.
  *
+ * On an event post type, each date page of a repeating event gets the same
+ * endpoints, such as `event/my-sample-event/20261218T190000/ical`, since the
+ * calendar links on a date page are built from that page's URL.
+ *
  * @since 0.34.0
+ * @since TBD    Routes the endpoints of a repeating event's date pages.
  */
 final class Post_Type_Single extends Endpoint {
 
@@ -61,6 +68,69 @@ final class Post_Type_Single extends Endpoint {
 			$types,
 			$reg_ex,
 		);
+	}
+
+	/**
+	 * Registers the endpoint, and on an event post type the same endpoints under each date page.
+	 *
+	 * @since TBD
+	 *
+	 * @return self
+	 */
+	public function init(): self {
+		parent::init();
+
+		/**
+		 * Post type object this endpoint was registered for.
+		 *
+		 * `Endpoint` only finishes registration once the post type resolved,
+		 * so the base class' nullable union cannot be null by now.
+		 *
+		 * @var WP_Post_Type $type_object
+		 */
+		$type_object = $this->type_object;
+
+		if ( post_type_supports( $type_object->name, Event::SUPPORT ) ) {
+			$this->add_date_rule( $type_object->name );
+		}
+
+		return $this;
+	}
+
+	/**
+	 * Route `<slug>/<post>/<key>/<endpoint>/` to the event, with the date's key and the endpoint.
+	 *
+	 * A date page's calendar links are its own URL plus the endpoint, so
+	 * without this rule they are a 404 with pretty permalinks. `Date_Pages`
+	 * sets the page's date from the key before the endpoint runs, so the
+	 * download or redirect carries that date.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_type The event post type.
+	 *
+	 * @return void
+	 */
+	protected function add_date_rule( string $post_type ): void {
+		$regex = sprintf(
+			'%s/([^/]+)/(%s)/(%s)/?$',
+			$this->get_rewrite_base(),
+			Date_Pages::KEY_PATTERN,
+			join( '|', $this->get_slugs() )
+		);
+		$query = add_query_arg(
+			array(
+				// Not the post type's own query var, which it can rename or turn off.
+				'post_type'           => $post_type,
+				'name'                => '$matches[1]',
+				Date_Pages::QUERY_VAR => '$matches[2]',
+				$this->query_var      => '$matches[3]',
+			),
+			'index.php'
+		);
+
+		add_rewrite_rule( $regex, $query, 'top' );
+		self::maybe_flush_rewrite_rules( $regex, $query );
 	}
 
 	/**
