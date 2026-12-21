@@ -8,7 +8,10 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Calendar\External;
+use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
@@ -2878,7 +2881,7 @@ class Test_Setup extends Base {
 				'post_status' => 'draft',
 			)
 		);
-		$start   = new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) );
+		$start   = new DateTimeImmutable( 'today -14 days', new DateTimeZone( 'America/New_York' ) );
 
 		( new Event( $post_id ) )->rules()->replace(
 			array(
@@ -2912,9 +2915,9 @@ class Test_Setup extends Base {
 	 */
 	public function test_get_ical_list_gives_a_series_its_next_date(): void {
 		$post_id = $this->running_series();
-		$utc     = new \DateTimeZone( 'UTC' );
+		$utc     = new DateTimeZone( 'UTC' );
 		$next    = ( new Event( $post_id ) )->occurrences()->primary()->start->setTimezone( $utc );
-		$first   = new \DateTimeImmutable( 'today -14 days 19:00', new \DateTimeZone( 'America/New_York' ) );
+		$first   = new DateTimeImmutable( 'today -14 days 19:00', new DateTimeZone( 'America/New_York' ) );
 
 		$this->go_to( home_url( '/' ) );
 
@@ -2936,7 +2939,7 @@ class Test_Setup extends Base {
 	 * @return string The key.
 	 */
 	protected function first_key(): string {
-		return ( new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) ) )->format( 'Ymd' )
+		return ( new DateTimeImmutable( 'today -14 days', new DateTimeZone( 'America/New_York' ) ) )->format( 'Ymd' )
 			. 'T190000';
 	}
 
@@ -2994,6 +2997,79 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A date page negotiates only for a date its event has; `Date_Pages` redirects or refuses the others first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_negotiated_redirect_url
+	 *
+	 * @return void
+	 */
+	public function test_get_negotiated_redirect_url_on_a_date_page(): void {
+		$permalink = get_permalink( $this->running_series() );
+		$known     = Date_Pages::url( $permalink, $this->first_key() );
+		$day_only  = Date_Pages::url( $permalink, substr( $this->first_key(), 0, 8 ) );
+		$accept    = $_SERVER['HTTP_ACCEPT'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		$targets   = array();
+
+		$_SERVER['HTTP_ACCEPT'] = 'text/calendar';
+
+		foreach ( array( $known, $day_only ) as $url ) {
+			$this->go_to( $url );
+
+			$targets[] = Setup::get_instance()->get_negotiated_redirect_url();
+		}
+
+		if ( null === $accept ) {
+			unset( $_SERVER['HTTP_ACCEPT'] );
+		} else {
+			$_SERVER['HTTP_ACCEPT'] = $accept;
+		}
+
+		$this->assertSame( add_query_arg( Setup::QUERY_VAR, 'ical', $known ), $targets[0] );
+		$this->assertFalse( $targets[1], 'A date-only URL is redirected to its date\'s page before it negotiates.' );
+	}
+
+	/**
+	 * A preview's download is rendered for its viewer, and stays out of the shared cache.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ics_body
+	 *
+	 * @return void
+	 */
+	public function test_get_ics_body_leaves_previews_out_of_the_cache(): void {
+		$url = add_query_arg(
+			Setup::QUERY_VAR,
+			'ical',
+			Date_Pages::url( get_permalink( $this->running_series() ), $this->first_key() )
+		);
+
+		$this->go_to( add_query_arg( 'preview', 'true', $url ) );
+		Date_Pages::get_instance()->resolve();
+
+		$preview = Setup::get_instance()->get_ics_body();
+
+		// Renders only if the preview left nothing in the cache.
+		$this->go_to( $url );
+		Date_Pages::get_instance()->resolve();
+		Cache::get_instance()->remember( Setup::get_instance()->get_ics_cache_key(), static fn(): string => 'cached' );
+
+		$this->assertStringContainsString( 'BEGIN:VEVENT', $preview );
+		$this->assertSame( 'cached', Setup::get_instance()->get_ics_body(), 'The preview should not be cached.' );
+
+		$this->go_to( add_query_arg( 'preview', 'true', $url ) );
+		Date_Pages::get_instance()->resolve();
+
+		$this->assertStringContainsString(
+			'BEGIN:VEVENT',
+			Setup::get_instance()->get_ics_body(),
+			'A preview should not be served from the cache.'
+		);
+	}
+
+	/**
 	 * Each date page of a repeating event caches its own download, so one date's file isn't served for another.
 	 *
 	 * @since TBD
@@ -3005,8 +3081,8 @@ class Test_Setup extends Base {
 	public function test_get_ics_cache_key_follows_the_date(): void {
 		$post_id   = $this->running_series();
 		$permalink = get_permalink( $post_id );
-		$new_york  = new \DateTimeZone( 'America/New_York' );
-		$second    = ( new \DateTimeImmutable( 'today -7 days', $new_york ) )->format( 'Ymd' ) . 'T190000';
+		$new_york  = new DateTimeZone( 'America/New_York' );
+		$second    = ( new DateTimeImmutable( 'today -7 days', $new_york ) )->format( 'Ymd' ) . 'T190000';
 		$keys      = array();
 
 		foreach ( array( $this->first_key(), $second, $this->first_key() ) as $index => $key ) {
@@ -3039,7 +3115,7 @@ class Test_Setup extends Base {
 		$this->with_pretty_series(
 			function ( int $post_id ): void {
 				$first = ( new Event( $post_id ) )->occurrences()->find( $this->first_key() );
-				$utc   = new \DateTimeZone( 'UTC' );
+				$utc   = new DateTimeZone( 'UTC' );
 
 				$this->go_to( Date_Pages::url( get_permalink( $post_id ), $first->recurrence_id ) . 'ical/' );
 				Date_Pages::get_instance()->resolve();

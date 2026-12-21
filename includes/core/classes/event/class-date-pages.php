@@ -216,6 +216,27 @@ final class Date_Pages {
 	}
 
 	/**
+	 * Whether the request's URL names a date its event doesn't have, which `resolve()` redirects or answers with a 404.
+	 *
+	 * Such as a date-only URL, or a date the schedule moved. False for a
+	 * protected event, whatever the date, so the answer doesn't reveal its
+	 * schedule.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the page is an event's and the URL's date isn't one of the event's.
+	 */
+	public function is_unknown_date(): bool {
+		$post = is_singular() ? get_queried_object() : null;
+
+		return $post instanceof WP_Post
+			&& '' !== (string) get_query_var( self::QUERY_VAR )
+			&& post_type_supports( $post->post_type, Event::SUPPORT )
+			&& ! post_password_required( $post )
+			&& null === $this->requested( $post->ID );
+	}
+
+	/**
 	 * Link a repeating event's row, or its date page, to the date it shows.
 	 *
 	 * Hooked to `post_type_link`. Lists and the calendar call

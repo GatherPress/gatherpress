@@ -333,18 +333,20 @@ class Test_Post_Type_Single extends Base {
 			)
 		);
 
-		$this->single( 'gp_dateless' )->init();
+		try {
+			$this->single( 'gp_dateless' )->init();
 
-		$this->assertArrayHasKey( 'dateless/([^/]+)/(ical|google-calendar)/?$', $wp_rewrite->extra_rules_top );
-		$this->assertArrayNotHasKey(
-			'dateless/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$',
-			$wp_rewrite->extra_rules_top,
-			'Failed to assert that a post type without event dates gets no date rule.'
-		);
+			$this->assertArrayHasKey( 'dateless/([^/]+)/(ical|google-calendar)/?$', $wp_rewrite->extra_rules_top );
+			$this->assertArrayNotHasKey(
+				'dateless/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$',
+				$wp_rewrite->extra_rules_top,
+				'Failed to assert that a post type without event dates gets no date rule.'
+			);
+		} finally {
+			unregister_post_type( 'gp_dateless' );
 
-		unregister_post_type( 'gp_dateless' );
-
-		$wp_rewrite->extra_rules_top = $rules;
+			$wp_rewrite->extra_rules_top = $rules;
+		}
 	}
 
 	/**

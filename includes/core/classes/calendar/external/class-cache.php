@@ -298,17 +298,18 @@ final class Cache {
 	 * post's calendar is meant only for viewers allowed to see the post, so
 	 * it is private even when the viewer's scope is public. Its cache entry
 	 * can still be shared, because those viewers all get the same body. A
-	 * private feed's address belongs to one user, so it is always private.
+	 * private feed's address belongs to one user, so it is always private, and
+	 * a preview can show unpublished changes, so it is too.
 	 *
 	 * @since 0.36.1
-	 * @since TBD    A private feed request is always private.
+	 * @since TBD    A private feed request or a preview is always private.
 	 *
 	 * @return string `public` for the public scope, `private` for any other,
 	 *                for an unpublished or password-protected queried post, or
-	 *                for a private feed request.
+	 *                for a private feed request or a preview.
 	 */
 	public function get_cacheability(): string {
-		if ( Private_Feed::get_instance()->is_private_request() ) {
+		if ( is_preview() || Private_Feed::get_instance()->is_private_request() ) {
 			return 'private';
 		}
 

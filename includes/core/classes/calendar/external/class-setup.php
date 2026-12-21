@@ -958,17 +958,20 @@ final class Setup {
 	/**
 	 * Cached iCalendar body for the current request.
 	 *
+	 * A preview can show a date's unpublished changes, so it is neither
+	 * cached nor served from the cache other viewers share.
+	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves previews out of the cache.
 	 *
 	 * @return string The complete iCal payload.
 	 */
 	public function get_ics_body(): string {
-		return Cache::get_instance()->remember(
-			$this->get_ics_cache_key(),
-			function (): string {
-				return (string) ( is_feed() ? $this->get_ical_feed() : $this->get_ical_file() );
-			}
-		);
+		$render = function (): string {
+			return (string) ( is_feed() ? $this->get_ical_feed() : $this->get_ical_file() );
+		};
+
+		return is_preview() ? $render() : Cache::get_instance()->remember( $this->get_ics_cache_key(), $render );
 	}
 
 	/**
@@ -1380,6 +1383,7 @@ final class Setup {
 	 * redirect-loop guard below shipped inverted and unnoticed.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves a date its event doesn't have to `Date_Pages`.
 	 *
 	 * @return string|false The calendar URL to redirect to, or false to leave
 	 *                      the request alone.
@@ -1397,7 +1401,14 @@ final class Setup {
 		// This replaces a substring test between the target and REQUEST_URI.
 		// Every target is the requested URL plus a suffix, so that test matched
 		// on every request and disabled negotiation entirely.
-		if ( is_feed() || '' !== (string) get_query_var( self::QUERY_VAR ) ) {
+		//
+		// A date the event doesn't have is left to `Date_Pages::resolve()`, which
+		// redirects to the right date's page, to negotiate there, or gives a 404.
+		if (
+			is_feed()
+			|| '' !== (string) get_query_var( self::QUERY_VAR )
+			|| Date_Pages::get_instance()->is_unknown_date()
+		) {
 			return false;
 		}
 
