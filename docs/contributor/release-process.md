@@ -321,17 +321,16 @@ everything except the usual version-string conflicts.
 ## Security release flow
 
 **Use case.** Shipping fixes for vulnerabilities that were found and fixed
-in private, in `GatherPress/gatherpress-private`, so they stay out of
-public view until they ship. It is a patch release whose fixes are born in
-the private repo instead of on `develop`, and it differs from the patch
-flow in four ways. 0.37.3, the first full security audit, ran into each
-of them.
+in a private repository, so they stay out of public view until they ship.
+It is a patch release whose fixes are born in the private repository
+instead of on `develop`, and it differs from the patch flow in four ways.
+0.37.3, the first full security audit, ran into each of them.
 
 - **Ship on a Monday.** The WordPress.org Meta team, which runs
   events.wordpress.org on GatherPress, asks that security patches go out
   on a working day, so they can deal with any fallout. Other releases can
   still go out on a Friday.
-- **The private repo runs no CI.** Its pull requests get no Actions runs,
+- **The private repository runs no CI.** Its pull requests get no Actions runs,
   so a fix there has only been tested locally. Run the full PHP suites,
   single-site and multisite, with the coverage check on every branch you
   carry the fixes to. Then open the public release PR
