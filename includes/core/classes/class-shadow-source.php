@@ -97,7 +97,7 @@ final class Shadow_Source {
 		// $post_before for the old/new post_name diff, so this stays on the
 		// global hook.
 		add_action( 'post_updated', array( $this, 'maybe_update_term_slug' ), 10, 3 );
-		add_filter( 'wp_insert_post_data', array( $this, 'keep_restored_slug_unique' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_unpublished_slug_unique' ), 10, 2 );
 	}
 
 	/**
@@ -423,29 +423,33 @@ final class Shadow_Source {
 	}
 
 	/**
-	 * Gives a post restored from the trash its own slug when another post took its old one.
+	 * Gives an unpublished shadow-source post a slug no other post of its post type has.
 	 *
-	 * Core restores a post as a draft with the slug it had, and skips the
-	 * unique-slug check for drafts. Two posts would then share one slug, and
-	 * the restored post's term could not follow it, since term slugs are
-	 * unique. The slug is made unique here, as core does on publish.
+	 * Core checks a slug is unique only outside the draft, pending and
+	 * auto-draft statuses, so a draft could take the slug of another post,
+	 * and with it the name of that post's term. Deleting, trashing or
+	 * publishing the draft would then act on the other post's term. A new or
+	 * changed slug is made unique here, as core does on publish. This also
+	 * covers a post restored from the trash, which core makes a draft with
+	 * the slug it had before.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $data    The slashed post data about to be saved.
 	 * @param array<string, mixed> $postarr The post data passed to wp_insert_post().
 	 *
-	 * @return array<string, mixed> The post data, with a unique slug for a restored shadow-source post.
+	 * @return array<string, mixed> The post data, with a unique slug for an unpublished shadow-source post.
 	 */
-	public function keep_restored_slug_unique( array $data, array $postarr ): array {
+	public function keep_unpublished_slug_unique( array $data, array $postarr ): array {
 		$post_id = (int) ( $postarr['ID'] ?? 0 );
 
-		// The database still holds the status the post had before this save.
+		// A slug the post already has is left alone, so a venue moved back to
+		// draft keeps the slug its term is named after, even if an older draft
+		// shares it.
 		if ( ! post_type_supports( (string) $data['post_type'], self::SUPPORT )
 			|| ! in_array( $data['post_status'], self::SLUG_SHARING_STATUSES, true )
-			|| '' === $data['post_name']
-			|| 0 === $post_id
-			|| 'trash' !== get_post_status( $post_id )
+			|| '' === (string) $data['post_name']
+			|| ( 0 !== $post_id && get_post_field( 'post_name', $post_id, 'raw' ) === $data['post_name'] )
 		) {
 			return $data;
 		}
@@ -567,7 +571,14 @@ final class Shadow_Source {
 	/**
 	 * Delete the shadow term when its source post is deleted.
 	 *
+	 * A draft or pending post skips core's unique-slug check, so it can share
+	 * the slug of another post, whose term the slug then names. Such a post
+	 * never had a term of its own, so deleting it leaves the term alone.
+	 * keep_unpublished_slug_unique() stops new posts from sharing a slug;
+	 * this covers posts saved before it.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Keeps the term when the post is a draft that shares its slug with another post.
 	 *
 	 * @param int $post_id Post ID of the post being deleted.
 	 *
@@ -582,7 +593,15 @@ final class Shadow_Source {
 
 		$post = get_post( $post_id );
 
-		if ( ! $post instanceof WP_Post || empty( $post->post_name ) ) {
+		// Nothing to delete for a post without a slug, or for one that can't own the term its slug names.
+		if (
+			! $post instanceof WP_Post
+			|| empty( $post->post_name )
+			|| (
+				in_array( $post->post_status, self::SLUG_SHARING_STATUSES, true )
+				&& $this->shares_slug( $post )
+			)
+		) {
 			return;
 		}
 
@@ -596,6 +615,35 @@ final class Shadow_Source {
 		if ( $term instanceof WP_Term ) {
 			wp_delete_term( $term->term_id, $taxonomy );
 		}
+	}
+
+	/**
+	 * Whether another post of the same post type has a post's slug.
+	 *
+	 * Read from the database directly, so every status counts, `trash`
+	 * included, and no `pre_get_posts` callback, such as a multilingual
+	 * plugin's, can hide the other post.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The post.
+	 *
+	 * @return bool True when another post of its post type has the same slug.
+	 */
+	private function shares_slug( WP_Post $post ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One indexed lookup, read fresh at delete time.
+		$other = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_name = %s AND ID <> %d LIMIT 1",
+				$post->post_type,
+				$post->post_name,
+				$post->ID
+			)
+		);
+
+		return null !== $other;
 	}
 
 	/**
