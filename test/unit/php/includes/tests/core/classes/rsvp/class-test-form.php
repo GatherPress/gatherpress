@@ -1151,6 +1151,8 @@ class Test_Form extends Base {
 			)
 		);
 
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 2 );
+
 		// Create RSVP comment.
 		$comment_id = $this->factory->comment->create(
 			array(
@@ -1202,6 +1204,7 @@ class Test_Form extends Base {
 			'approved on a full event'           => array( '1', 1, 0, Status::WAITING_LIST->value ),
 			'approved with room'                 => array( '1', 2, 0, Status::ATTENDING->value ),
 			'approved with guests over capacity' => array( '1', 2, 1, Status::WAITING_LIST->value ),
+			'approved with negative guests'      => array( '1', 1, -1000, Status::WAITING_LIST->value ),
 		);
 	}
 
@@ -2486,8 +2489,10 @@ class Test_Form extends Base {
 		$instance = Form::get_instance();
 		$instance->process_fields( $comment_id, $data );
 
-		// Should save 0 for zero guests.
-		$this->assertEquals( '0', get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ) );
+		$this->assertFalse(
+			metadata_exists( 'comment', $comment_id, 'gatherpress_rsvp_guests' ),
+			'Failed to assert an RSVP without guests stores no guest count.'
+		);
 	}
 
 	/**
@@ -2708,22 +2713,45 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Test process_meta_fields with guest limit set to 0.
+	 * Submitted guest counts, and what is stored for each.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{mixed, int, string}> Guests submitted, guest limit, guests stored ('' for none).
+	 */
+	public function data_process_meta_fields_guest_count(): array {
+		return array(
+			'within the limit'               => array( '2', 3, '2' ),
+			'at the limit'                   => array( '3', 3, '3' ),
+			'over the limit'                 => array( '5', 2, '2' ),
+			'guests not allowed'             => array( '5', 0, '' ),
+			'negative'                       => array( '-5', 2, '' ),
+			'negative, guests not allowed'   => array( '-1000', 0, '' ),
+			'less than one guest'            => array( '0.9', 2, '' ),
+			'too large for an integer'       => array( '1e30', 2, '2' ),
+			'negative, too large to convert' => array( '-1e30', 2, '' ),
+			'not a number'                   => array( 'two', 2, '' ),
+			'empty'                          => array( '', 2, '' ),
+		);
+	}
+
+	/**
+	 * The guest count is kept between zero and the event's guest limit.
+	 *
+	 * @since TBD
+	 *
+	 * @dataProvider data_process_meta_fields_guest_count
 	 *
 	 * @covers ::process_meta_fields
 	 *
+	 * @param mixed  $guests   The guests submitted.
+	 * @param int    $limit    The event's guest limit.
+	 * @param string $expected The guests stored, or an empty string when none are.
+	 *
 	 * @return void
 	 */
-	public function test_process_meta_fields_guest_limit_zero(): void {
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		// Set max guest limit to 0 (no guests allowed).
-		add_post_meta( $post_id, 'gatherpress_guest_limit', 0 );
-
+	public function test_process_meta_fields_guest_count( $guests, int $limit, string $expected ): void {
+		$post_id    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$comment_id = $this->factory->comment->create(
 			array(
 				'comment_post_ID' => $post_id,
@@ -2731,15 +2759,20 @@ class Test_Form extends Base {
 			)
 		);
 
-		$data = array(
-			'gatherpress_rsvp_guests' => 3, // Try to add 3 guests.
+		update_post_meta( $post_id, 'gatherpress_guest_limit', $limit );
+
+		Form::get_instance()->process_fields( $comment_id, array( 'gatherpress_rsvp_guests' => $guests ) );
+
+		$this->assertSame(
+			$expected,
+			get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ),
+			'Failed to assert the stored guest count.'
 		);
-
-		$instance = Form::get_instance();
-		$instance->process_fields( $comment_id, $data );
-
-		// Should save 3 guests when limit is 0 (no capping applied).
-		$this->assertEquals( '3', get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ) );
+		$this->assertSame(
+			'' !== $expected,
+			metadata_exists( 'comment', $comment_id, 'gatherpress_rsvp_guests' ),
+			'Failed to assert a guest count is stored only when there are guests.'
+		);
 	}
 
 	/**
