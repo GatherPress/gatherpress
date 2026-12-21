@@ -2409,7 +2409,10 @@ class Test_Rest_Api extends Base {
 
 		// Call the permission callback.
 		$permission_callback = $route['args']['permission_callback'];
-		$result              = call_user_func( $permission_callback, $request );
+		$result              = $this->with_request_method(
+			'POST',
+			static fn(): bool => call_user_func( $permission_callback, $request )
+		);
 
 		$this->assertTrue( $result, 'Permission callback should return true with a valid RSVP session cookie' );
 	}
@@ -2458,7 +2461,7 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
-		$response = rest_do_request( $request );
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
 
 		$this->assertSame( 200, $response->get_status(), 'A valid token should authorize the request.' );
 		$this->assertTrue( $response->get_data()['success'], 'The RSVP change should be reported as saved.' );
@@ -2467,6 +2470,80 @@ class Test_Rest_Api extends Base {
 			'not_attending',
 			( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'],
 			'The stored RSVP should be not attending.'
+		);
+	}
+
+	/**
+	 * Tests that a link on another site cannot change an RSVP with a magic-link session.
+	 *
+	 * The browser sends the session cookie with the link's GET, and core lets
+	 * `?_method=POST` take that GET to this route.
+	 *
+	 * @since TBD
+	 * @covers ::rsvp_route
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_refuses_a_session_from_a_link(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$user_record = ( new Rsvp( $post_id ) )->save( 'test@example.com', 'attending' );
+		$token       = ( new Token( $user_record['comment_id'] ) )->generate_token();
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_query_params(
+			array(
+				'_method' => 'POST',
+				'post_id' => $post_id,
+				'status'  => 'not_attending',
+			)
+		);
+
+		$response = $this->with_request_method( 'GET', static fn() => rest_do_request( $request ) );
+
+		$this->assertSame( 401, $response->get_status() );
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'],
+			'The RSVP should not change.'
+		);
+	}
+
+	/**
+	 * Tests that a logged-in user does not need a session to change their RSVP.
+	 *
+	 * Core checks the nonce for them, so the method and origin rules for a
+	 * magic-link session do not apply.
+	 *
+	 * @since TBD
+	 * @covers ::rsvp_route
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_session_rules_leave_logged_in_users_alone(): void {
+		$route   = Utility::invoke_hidden_method( Rest_Api::get_instance(), 'rsvp_route' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$request = new WP_REST_Request( 'PUT', '/gatherpress/v1/event/rsvp' );
+		$request->set_param( 'post_id', $post_id );
+
+		wp_set_current_user( $this->factory()->user->create() );
+
+		$this->assertTrue(
+			$this->with_request_method(
+				'PUT',
+				static fn(): bool => call_user_func( $route['args']['permission_callback'], $request )
+			)
 		);
 	}
 
@@ -2521,7 +2598,8 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
-		$data = rest_do_request( $request )->get_data();
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+		$data     = $response->get_data();
 
 		$this->assertTrue( $data['success'] );
 		$this->assertSame( 2, $data['responses']['attending']['count'] );
@@ -2580,7 +2658,8 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
-		$data = rest_do_request( $request )->get_data();
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+		$data     = $response->get_data();
 
 		$this->assertSame( 'attending', $data['status'] );
 		$this->assertSame(
@@ -2624,7 +2703,10 @@ class Test_Rest_Api extends Base {
 		$request->set_param( 'post_id', $other_event );
 
 		$this->assertFalse(
-			call_user_func( $route['args']['permission_callback'], $request ),
+			$this->with_request_method(
+				'POST',
+				static fn(): bool => call_user_func( $route['args']['permission_callback'], $request )
+			),
 			'A token for one event must not authorize a request carrying another event id.'
 		);
 	}

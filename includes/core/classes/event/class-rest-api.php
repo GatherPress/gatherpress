@@ -409,8 +409,7 @@ final class Rest_Api {
 				'methods'             => WP_REST_Server::EDITABLE,
 				'callback'            => array( $this, 'update_rsvp' ),
 				'permission_callback' => function ( WP_REST_Request $request ): bool {
-					// A magic-link session authorizes only the event it was started for.
-					if ( Token::from_cookie( (int) $request->get_param( 'post_id' ) ) ) {
+					if ( Token::can_authorize_change( (int) $request->get_param( 'post_id' ) ) ) {
 						return true;
 					}
 

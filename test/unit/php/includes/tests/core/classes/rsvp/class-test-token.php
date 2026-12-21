@@ -1276,6 +1276,56 @@ class Test_Token extends Base {
 	}
 
 	/**
+	 * Real methods and origins, and whether each may use a magic-link session.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 */
+	public function data_session_requests(): array {
+		return array(
+			'link on any site'        => array( 'GET', '', false ),
+			'GET with the own origin' => array( 'GET', 'own', false ),
+			'PUT'                     => array( 'PUT', 'own', false ),
+			'no method'               => array( '', '', false ),
+			'POST from another site'  => array( 'POST', 'https://elsewhere.example', false ),
+			'POST from the site'      => array( 'POST', 'own', true ),
+			'POST with no origin'     => array( 'POST', '', true ),
+		);
+	}
+
+	/**
+	 * Tests that only the site's own POST may change an RSVP with a session cookie.
+	 *
+	 * @since TBD
+	 * @covers ::can_authorize_change
+	 *
+	 * @dataProvider data_session_requests
+	 *
+	 * @param string $method  The real HTTP method.
+	 * @param string $origin  The `Origin` header, or `own` for the site's origin.
+	 * @param bool   $allowed Whether the session may be used.
+	 *
+	 * @return void
+	 */
+	public function test_can_authorize_change( string $method, string $origin, bool $allowed ): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$saved   = ( new Rsvp( $post_id ) )->save( 'test@example.com', 'attending' );
+		$token   = ( new Token( $saved['comment_id'] ) )->generate_token();
+		$origin  = 'own' === $origin ? untrailingslashit( home_url() ) : $origin;
+		$check   = static fn(): bool => Token::can_authorize_change( $post_id );
+
+		$this->assertFalse(
+			$this->with_request_method( $method, $check, $origin ),
+			'Without a session cookie nothing is authorized.'
+		);
+
+		$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+
+		$this->assertSame( $allowed, $this->with_request_method( $method, $check, $origin ) );
+	}
+
+	/**
 	 * Coverage for has_session_cookie.
 	 *
 	 * @covers ::has_session_cookie

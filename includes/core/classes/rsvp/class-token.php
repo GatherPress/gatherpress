@@ -451,6 +451,27 @@ final class Token {
 	}
 
 	/**
+	 * Whether the request may change an RSVP with an event's session cookie.
+	 *
+	 * The cookie has no nonce beside it, and browsers send it when a link on
+	 * another site is followed, so only a POST from the site's own pages may
+	 * use it. Any route that changes something for a session needs this check;
+	 * `from_cookie()` alone only says who the attendee is.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return bool True when the session may be used.
+	 */
+	public static function can_authorize_change( int $post_id ): bool {
+		// Read the real method, not the `_method` override core honors.
+		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
+			&& Utility::is_same_origin_request()
+			&& null !== self::from_cookie( $post_id );
+	}
+
+	/**
 	 * Check whether the request carries a session cookie for any event.
 	 *
 	 * @since 0.37.0
