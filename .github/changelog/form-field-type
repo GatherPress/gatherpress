@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Form Field block now renders only its supported field types. Any other value is treated as a text field.

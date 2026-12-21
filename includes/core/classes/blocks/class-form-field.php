@@ -98,7 +98,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  *
  * Supported field types: `text`, `email`, `tel`, `url`, `number`,
  * `textarea`, `checkbox`, `radio`, `select`, `hidden`. Each renders from
- * its own template, falling back to the shared default.
+ * its own template, falling back to the shared default. Any other value is
+ * treated as `text`.
  *
  * Presentation keys follow the same pattern: `labelTextColor`,
  * `fieldTextColor`, `fieldBackgroundColor`, `borderColor`,
@@ -134,6 +135,27 @@ final class Form_Field {
 	 * @var string
 	 */
 	const BLOCK_NAME = 'gatherpress/form-field';
+
+	/**
+	 * The field types the block can render.
+	 *
+	 * The `enum` for `fieldType` in the block's block.json lists the same types.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	const FIELD_TYPES = array(
+		'text',
+		'email',
+		'tel',
+		'url',
+		'number',
+		'textarea',
+		'checkbox',
+		'radio',
+		'select',
+		'hidden',
+	);
 
 	/**
 	 * CSS property format for color.
@@ -191,7 +213,7 @@ final class Form_Field {
 	 */
 	private function process_attributes( array $raw_attributes ): array {
 		return array(
-			'field_type'             => $raw_attributes['fieldType'] ?? 'text',
+			'field_type'             => $this->get_supported_field_type( $raw_attributes ),
 			'field_name'             => $raw_attributes['fieldName'] ?? '',
 			'field_value'            => $raw_attributes['fieldValue'] ?? '',
 			'label'                  => $raw_attributes['label'] ?? '',
@@ -229,6 +251,23 @@ final class Form_Field {
 	}
 
 	/**
+	 * Get the field type from the raw attributes, if it is a supported one.
+	 *
+	 * Block attributes come from post content, so the value can be anything.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $raw_attributes Raw block attributes.
+	 *
+	 * @return string One of `FIELD_TYPES`, or `text` for any other value.
+	 */
+	private function get_supported_field_type( array $raw_attributes ): string {
+		$field_type = $raw_attributes['fieldType'] ?? 'text';
+
+		return in_array( $field_type, self::FIELD_TYPES, true ) ? $field_type : 'text';
+	}
+
+	/**
 	 * Resolve the autocomplete token for the field.
 	 *
 	 * WCAG 1.3.5 (Identify Input Purpose) requires the specific token —
@@ -256,9 +295,8 @@ final class Form_Field {
 
 		// `match` rather than a switch: this only produces a value, and the
 		// subject is a string on both sides so the `===` comparison is
-		// equivalent. The `default` arm keeps an unrecognized field type from
-		// raising UnhandledMatchError.
-		return match ( (string) ( $raw_attributes['fieldType'] ?? 'text' ) ) {
+		// equivalent. The `default` arm covers the types without a token.
+		return match ( $this->get_supported_field_type( $raw_attributes ) ) {
 			'email' => 'email',
 			'url'   => 'url',
 			'tel'   => 'tel',
@@ -708,24 +746,24 @@ final class Form_Field {
 	/**
 	 * Get the template path for the current field type.
 	 *
-	 * Determines the appropriate template file based on the field type.
-	 * Falls back to default.php if a field-specific template doesn't exist.
+	 * The file name is always one of those written here, never built from the
+	 * field type. Types without their own template use default.php.
 	 *
 	 * @since 0.33.0
 	 *
 	 * @return string The full path to the template file.
 	 */
 	public function get_template_path(): string {
-		$field_type    = $this->get_field_type();
-		$template_file = $field_type . '.php';
-		$template_path = GATHERPRESS_CORE_PATH . '/includes/templates/blocks/form-field/' . $template_file;
+		$template = match ( $this->get_field_type() ) {
+			'checkbox' => 'checkbox.php',
+			'hidden'   => 'hidden.php',
+			'radio'    => 'radio.php',
+			'select'   => 'select.php',
+			'textarea' => 'textarea.php',
+			default    => 'default.php',
+		};
 
-		// Use default.php if field-specific template doesn't exist.
-		if ( ! file_exists( $template_path ) ) {
-			$template_path = GATHERPRESS_CORE_PATH . '/includes/templates/blocks/form-field/default.php';
-		}
-
-		return $template_path;
+		return GATHERPRESS_CORE_PATH . '/includes/templates/blocks/form-field/' . $template;
 	}
 
 	/**
