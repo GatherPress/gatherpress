@@ -2401,7 +2401,7 @@ class Test_Rsvp extends Base {
 	/**
 	 * A negative guest count already in the database does not free up spots.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::count_attendees
 	 * @covers ::enforce_capacity

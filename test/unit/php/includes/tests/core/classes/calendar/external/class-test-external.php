@@ -481,7 +481,7 @@ class Test_External extends Base {
 	 * The calendar links and the iCal and Outlook download carry no name or
 	 * address of a venue that is a draft or private.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_google_destination_url
 	 * @covers ::get_yahoo_destination_url

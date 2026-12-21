@@ -3,7 +3,7 @@
  * Keeps core's comment features from exposing or changing RSVPs.
  *
  * @package GatherPress\Core\Rsvp
- * @since TBD
+ * @since 0.37.3
  */
 
 namespace GatherPress\Core\Rsvp;
@@ -27,7 +27,7 @@ use WP_REST_Response;
  * its text, and comment notification emails.
  *
  * @package GatherPress\Core\Rsvp
- * @since TBD
+ * @since 0.37.3
  */
 final class Comment_Access {
 
@@ -39,7 +39,7 @@ final class Comment_Access {
 	/**
 	 * Class constructor.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 */
 	protected function __construct() {
 		$this->setup_hooks();
@@ -48,7 +48,7 @@ final class Comment_Access {
 	/**
 	 * Set up hooks for various purposes.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -73,7 +73,7 @@ final class Comment_Access {
 	 * responses saved through the store leave that column empty.
 	 *
 	 * @since 0.35.1
-	 * @since TBD    Moved from `Rsvp\Query`.
+	 * @since 0.37.3    Moved from `Rsvp\Query`.
 	 *
 	 * @param WP_Comment|mixed $comment The comment being read.
 	 *
@@ -145,7 +145,7 @@ final class Comment_Access {
 	 * through the users endpoint.
 	 *
 	 * @since 0.35.1
-	 * @since TBD    Moved from `Rsvp\Query`.
+	 * @since 0.37.3    Moved from `Rsvp\Query`.
 	 *
 	 * @param WP_REST_Response $response The response object.
 	 * @param WP_Comment       $comment  The comment being returned.
@@ -187,8 +187,8 @@ final class Comment_Access {
 	 * a direct request, an embedded link and a batch request.
 	 *
 	 * @since 0.37.2
-	 * @since TBD    Someone who can edit the event but does not manage RSVPs gets the 404 too.
-	 * @since TBD    Moved from `Rsvp\Query`.
+	 * @since 0.37.3    Someone who can edit the event but does not manage RSVPs gets the 404 too.
+	 * @since 0.37.3    Moved from `Rsvp\Query`.
 	 *
 	 * @param mixed                $response Result to send to the client; null unless an earlier step set it.
 	 * @param array<string, mixed> $handler  Route handler used for the request.
@@ -240,7 +240,7 @@ final class Comment_Access {
 	 * RSVP blocks and screens do not ask for `edit_comment`, so they work as
 	 * before.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string[] $caps    Primitive capabilities required of the user.
 	 * @param string   $cap     Capability being checked.
@@ -269,7 +269,7 @@ final class Comment_Access {
 	 * to protect private RSVP information.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Moved from `Rsvp\Setup`.
+	 * @since 0.37.3    Moved from `Rsvp\Setup`.
 	 *
 	 * @param string          $comment_content Text of the comment.
 	 * @param WP_Comment|null $comment        The comment object.
@@ -301,7 +301,7 @@ final class Comment_Access {
 	 *       information about new RSVPs and changes to existing RSVPs.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Moved from `Rsvp\Setup`.
+	 * @since 0.37.3    Moved from `Rsvp\Setup`.
 	 *
 	 * @param string[] $emails     Array of email addresses to notify.
 	 * @param string   $comment_id The comment ID.

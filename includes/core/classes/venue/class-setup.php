@@ -385,7 +385,7 @@ final class Setup {
 	 * as in the Venue block.
 	 *
 	 * @since 0.36.1
-	 * @since TBD A venue that isn't published is blanked too, as {@see self::is_event_venue_hidden()} decides.
+	 * @since 0.37.3 A venue that isn't published is blanked too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param WP_REST_Response $response The response for the event.
 	 * @param WP_Post          $post     The event the response was prepared for.
@@ -419,7 +419,7 @@ final class Setup {
 	 * name the event's venue.
 	 *
 	 * @since 0.36.1
-	 * @since TBD A venue that isn't published is left out too, as {@see self::is_event_venue_hidden()} decides.
+	 * @since 0.37.3 A venue that isn't published is left out too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param array<string, mixed> $prepared_args The term query arguments.
 	 * @param WP_REST_Request      $request       The terms request.
@@ -447,7 +447,7 @@ final class Setup {
 	 * name the venue in the page markup and in the REST `class_list`.
 	 *
 	 * @since 0.36.1
-	 * @since TBD A venue that isn't published is dropped too, as {@see self::is_event_venue_hidden()} decides.
+	 * @since 0.37.3 A venue that isn't published is dropped too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param string[] $classes   The post classes.
 	 * @param string[] $css_class Classes passed to get_post_class().
@@ -487,7 +487,7 @@ final class Setup {
 	 * it is saved with, so the editor doesn't drop it on the next save.
 	 *
 	 * @since 0.36.1
-	 * @since TBD A venue that isn't published is hidden too.
+	 * @since 0.37.3 A venue that isn't published is hidden too.
 	 *
 	 * @param WP_Post              $event   The event post.
 	 * @param WP_REST_Request|null $request Optional. The REST request, for the event's `password` argument.
@@ -534,7 +534,7 @@ final class Setup {
 	 * filters don't reach.
 	 *
 	 * @since 0.36.1
-	 * @since TBD Also empties it for a venue that isn't published, as {@see self::is_event_venue_hidden()} does.
+	 * @since 0.37.3 Also empties it for a venue that isn't published, as {@see self::is_event_venue_hidden()} does.
 	 *
 	 * @param string               $block_content The block's rendered content.
 	 * @param array<string, mixed> $block         The parsed block.
@@ -787,7 +787,7 @@ final class Setup {
 	 * additional venue information stored as JSON in post meta.
 	 *
 	 * @since 0.34.0
-	 * @since TBD An event's venue that the viewer can't open is left out, even for whoever edits the event.
+	 * @since 0.37.3 An event's venue that the viewer can't open is left out, even for whoever edits the event.
 	 *
 	 * @param int    $post_id   The post ID for which to retrieve venue information.
 	 * @param string $post_type The post type of the provided post ID.

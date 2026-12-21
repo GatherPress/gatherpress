@@ -1102,7 +1102,7 @@ class Test_Feed extends Base {
 	/**
 	 * Test the feed leaves out a venue that is a draft.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_default_event_excerpt
 	 * @covers ::get_default_event_content

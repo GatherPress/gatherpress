@@ -3,7 +3,7 @@
  * Class handles unit tests for GatherPress\Core\Venue\Visibility.
  *
  * @package GatherPress\Core
- * @since TBD
+ * @since 0.37.3
  */
 
 namespace GatherPress\Tests\Core\Venue;
@@ -40,7 +40,7 @@ class Test_Visibility extends Base {
 	/**
 	 * Coverage for __construct and setup_hooks.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::__construct
 	 * @covers ::setup_hooks
@@ -88,7 +88,7 @@ class Test_Visibility extends Base {
 	/**
 	 * The filter that leaves hidden venue terms out is wired on each venue taxonomy's REST query.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::register_rest_hooks
 	 *
@@ -112,7 +112,7 @@ class Test_Visibility extends Base {
 	 * An event's venue information is blanked for every viewer while its venue
 	 * isn't published, has a password that hides it, or matches no venue.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::hides_venue_information
 	 *
@@ -157,7 +157,7 @@ class Test_Visibility extends Base {
 	/**
 	 * The venue subsystem's Setup instance is the singleton.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::setup
 	 *
@@ -175,7 +175,7 @@ class Test_Visibility extends Base {
 	 * An event's venue that is not published is hidden from whoever can't open
 	 * the venue itself, as in the Venue block.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @dataProvider data_unpublished_venue_statuses
 	 *
@@ -235,7 +235,7 @@ class Test_Visibility extends Base {
 	 * A published venue is hidden only by a password the viewer hasn't entered,
 	 * and an event without a real venue has nothing to hide.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::is_venue_hidden_from_viewer
 	 *
@@ -283,7 +283,7 @@ class Test_Visibility extends Base {
 	 * or private for whoever can't open the venue, in its list, its totals and
 	 * its single-term route, whatever the `include` or `slug` asks for.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::hide_unviewable_venue_terms_from_rest
 	 * @covers ::hide_unviewable_venue_term_route
@@ -423,7 +423,7 @@ class Test_Visibility extends Base {
 	 * venue that is a draft or private for whoever can't open the venue, while
 	 * lookups of a given term keep working.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::leave_unviewable_venue_terms_out
 	 *
@@ -537,7 +537,7 @@ class Test_Visibility extends Base {
 	 * The archive of a venue that is a draft or private is a 404 for whoever
 	 * can't open the venue, so it neither names the venue nor lists its events.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::hide_unviewable_venue_archive
 	 *
@@ -637,7 +637,7 @@ class Test_Visibility extends Base {
 	 * A venue term is hidden when its venue isn't published and the viewer
 	 * can't open the venue; a password or the online-event term doesn't hide it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::is_venue_term_hidden_from_viewer
 	 * @covers ::is_unviewable_venue
@@ -702,7 +702,7 @@ class Test_Visibility extends Base {
 	/**
 	 * The single-term guard leaves other routes and earlier responses alone.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::hide_unviewable_venue_term_route
 	 *
@@ -774,7 +774,7 @@ class Test_Visibility extends Base {
 	 * The tax query walk finds a hidden venue term in any clause, nested ones
 	 * included, and nowhere else.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::has_hidden_venue_term
 	 * @covers ::hide_unviewable_venue_archive
@@ -859,7 +859,7 @@ class Test_Visibility extends Base {
 	 * A venue restored from the trash, or renamed while unpublished, stays
 	 * hidden: its term keeps matching its slug.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @coversNothing
 	 *
@@ -913,7 +913,7 @@ class Test_Visibility extends Base {
 	 * An event whose venue term matches no venue hides it from whoever can't
 	 * edit others' venues, and the term stays out of term lists.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::is_venue_hidden_from_viewer
 	 * @covers \GatherPress\Core\Venue\Setup::is_event_venue_hidden
@@ -990,7 +990,7 @@ class Test_Visibility extends Base {
 	/**
 	 * The REST term queries lose the hidden terms whichever arguments they carry.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::hide_unviewable_venue_terms_from_rest
 	 *
@@ -1037,7 +1037,7 @@ class Test_Visibility extends Base {
 	/**
 	 * A venue taxonomy that isn't registered has no hidden terms, and no error.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_hidden_venue_term_ids
 	 *
@@ -1069,7 +1069,7 @@ class Test_Visibility extends Base {
 	 * The hidden term IDs are worked out once per viewer and content state,
 	 * and a venue without a slug is skipped.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_hidden_venue_term_ids
 	 *
@@ -1125,7 +1125,7 @@ class Test_Visibility extends Base {
 	/**
 	 * Counts the database and post queries run so far.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return int The number of SQL queries plus the number of WP_Query runs.
 	 */

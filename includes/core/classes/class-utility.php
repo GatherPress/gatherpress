@@ -1037,7 +1037,7 @@ final class Utility {
 	 * back. The site's own scripts send one.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Leaves a request that is not a real POST, or that asks for JSONP, logged out.
+	 * @since 0.37.3    Leaves a request that is not a real POST, or that asks for JSONP, logged out.
 	 *
 	 * @return int|false The user ID if authentication was successful, false otherwise.
 	 */

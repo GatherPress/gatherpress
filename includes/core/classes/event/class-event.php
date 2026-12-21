@@ -1109,7 +1109,7 @@ class Event {
 	 * for logged-out viewers.
 	 *
 	 * @since 0.36.1
-	 * @since TBD A venue that isn't published shares nothing either.
+	 * @since 0.37.3 A venue that isn't published shares nothing either.
 	 *
 	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
 	 */
@@ -1124,7 +1124,7 @@ class Event {
 	 * published venue's password doesn't: an email goes only to its
 	 * recipients, and its name has always been in them.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
 	 */
@@ -1140,7 +1140,7 @@ class Event {
 	 * A venue term that matches no venue hides it too, since nothing says that
 	 * venue is public. An event with only the online-event term keeps what it has.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param bool $password_hides Whether a password on the venue hides it.
 	 *

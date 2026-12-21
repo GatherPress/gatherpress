@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-A venue that is not published (draft, pending, private, scheduled or in the trash) stays out of the events that still use it, as the Venue block already did. The Add to Calendar links and downloads, RSS feeds and embeds leave the venue out for everyone. The Map block and the event's location fields leave it out for viewers who cannot open the venue. The event's calendar feed links, Post Terms blocks, post classes and REST data leave it out for viewers who cannot open the venue or edit the event. Event emails, including the message about a changed event, leave out its name. For viewers who cannot open the venue, its term page is not found, and venue lists (the venue terms in the REST API, term blocks, the tag cloud and the sitemap) leave it out. A venue restored from the trash after another venue took its slug gets a slug of its own, and saving a draft venue no longer clears the location of another venue's events.

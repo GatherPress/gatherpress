@@ -199,7 +199,7 @@ final class Registration {
 	 * shows the date range that the calendar shows.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Shows the date a Previous or Next link asked for.
+	 * @since 0.37.3    Shows the date a Previous or Next link asked for.
 	 *
 	 * @param array<string, mixed> $source_args    Source arguments.
 	 * @param WP_Block             $block_instance Block instance.

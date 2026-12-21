@@ -3,7 +3,7 @@
  * Class handles unit tests for the Venue Detail block.
  *
  * @package GatherPress\Core\Blocks
- * @since TBD
+ * @since 0.37.3
  */
 
 namespace GatherPress\Tests\Core\Blocks;
@@ -24,7 +24,7 @@ class Test_Venue_Detail extends Base {
 	/**
 	 * The address every venue in these tests has.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 * @var string
 	 */
 	private const ADDRESS = '123 Main St, Springfield';
@@ -32,7 +32,7 @@ class Test_Venue_Detail extends Base {
 	/**
 	 * Create a venue with an address.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $post_args Arguments for the venue post.
 	 *
@@ -52,7 +52,7 @@ class Test_Venue_Detail extends Base {
 	 * Render the block for a venue with no Venue block around it, the way a
 	 * Query Loop of venues does.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $venue_id The venue post ID.
 	 *
@@ -82,7 +82,7 @@ class Test_Venue_Detail extends Base {
 	/**
 	 * Render the block inside a Venue block that has the venue selected.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $venue_id The venue post ID.
 	 *
@@ -102,7 +102,7 @@ class Test_Venue_Detail extends Base {
 	/**
 	 * A published venue's detail renders for anyone, in a loop and in a Venue block.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -127,7 +127,7 @@ class Test_Venue_Detail extends Base {
 	 * A password-protected venue's detail renders nothing until the password
 	 * is entered, wherever the block is placed.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -152,7 +152,7 @@ class Test_Venue_Detail extends Base {
 	 * A private venue's detail renders nothing for a logged-out viewer, and
 	 * renders for a user who can read the venue.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */

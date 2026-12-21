@@ -953,7 +953,7 @@ class Test_Form_Field extends Base {
 	/**
 	 * The template each supported field type renders with.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{string, string}> The field type and its template file.
 	 */
@@ -975,7 +975,7 @@ class Test_Form_Field extends Base {
 	/**
 	 * Each supported field type keeps its type and renders with its own template.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @dataProvider data_supported_field_types
 	 *
@@ -1006,7 +1006,7 @@ class Test_Form_Field extends Base {
 	 * The first two name template files that exist, so a path built from the
 	 * value would load them.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{mixed}> The `fieldType` attribute.
 	 */
@@ -1027,7 +1027,7 @@ class Test_Form_Field extends Base {
 	/**
 	 * An unsupported field type becomes a text field.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @dataProvider data_unsupported_field_types
 	 *
@@ -1059,7 +1059,7 @@ class Test_Form_Field extends Base {
 	/**
 	 * Checks a field type on its own, with and without the attribute.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_supported_field_type
 	 *
@@ -1096,7 +1096,7 @@ class Test_Form_Field extends Base {
 	/**
 	 * The block accepts the same field types as the class that renders it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @coversNothing
 	 *

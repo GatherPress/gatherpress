@@ -3,7 +3,7 @@
  * Shared venues and events for the venue Setup and Visibility tests.
  *
  * @package GatherPress\Core
- * @since TBD
+ * @since 0.37.3
  */
 
 namespace GatherPress\Tests\Core\Venue;
@@ -18,7 +18,7 @@ use GatherPress\Core\Venue\Setup;
  * Makes events at venues and changes a venue's status, for the tests of
  * how a venue the viewer can't see is hidden.
  *
- * @since TBD
+ * @since 0.37.3
  */
 trait Venue_Status_Fixture {
 
@@ -63,7 +63,7 @@ trait Venue_Status_Fixture {
 	 * The venue keeps its shadow term, so the event stays attached to it, as
 	 * when a site unpublishes a venue its events still use.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int    $event_id The event post ID.
 	 * @param string $status   The venue's new status: draft, pending, private, future, trash or publish.
@@ -103,7 +103,7 @@ trait Venue_Status_Fixture {
 	/**
 	 * The statuses that take a venue out of public view.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{0: string}>
 	 */
@@ -120,7 +120,7 @@ trait Venue_Status_Fixture {
 	/**
 	 * Creates a published event at a venue with its own name, then gives the venue a status.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string $title    The venue's title, which names its term.
 	 * @param string $status   The venue's status.

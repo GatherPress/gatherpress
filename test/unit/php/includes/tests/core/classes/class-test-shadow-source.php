@@ -704,7 +704,7 @@ class Test_Shadow_Source extends Base {
 	 * A draft venue that was never published gets no term when it is trashed
 	 * (core gives it the slug `__trashed`) or restored.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_update_term_slug
 	 *
@@ -749,7 +749,7 @@ class Test_Shadow_Source extends Base {
 	 * A draft skips core's unique-slug check, so it can be given a slug that a
 	 * published venue has.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_update_term_slug
 	 *
@@ -839,7 +839,7 @@ class Test_Shadow_Source extends Base {
 	 * takes the first row, usually the older draft. The query is rewritten
 	 * to return the draft first, as those versions do.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_post_from_term_slug
 	 *
@@ -901,7 +901,7 @@ class Test_Shadow_Source extends Base {
 	 * A draft that shares a published venue's slug gets a term of its own when
 	 * it is published, since core gives it a slug of its own then.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_update_term_slug
 	 *
@@ -957,7 +957,7 @@ class Test_Shadow_Source extends Base {
 	 * A venue restored after another took its slug gets a slug of its own, and
 	 * its term follows, so the term still resolves to it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::keep_unpublished_slug_unique
 	 * @covers ::maybe_update_term_slug
@@ -1013,7 +1013,7 @@ class Test_Shadow_Source extends Base {
 	 * Once the published venue is renamed, its old slug resolves to the draft,
 	 * but the term is still the published venue's.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_update_term_slug
 	 *
@@ -1082,7 +1082,7 @@ class Test_Shadow_Source extends Base {
 	 * Only the one leading underscore of a term slug is stripped, since a post
 	 * name can start with one too.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::get_post_from_term_slug
 	 *
@@ -1110,7 +1110,7 @@ class Test_Shadow_Source extends Base {
 	 * draft and through trash and restore; a venue that was never published
 	 * gets no term; an auto-draft or a post without a slug is left alone.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_update_term_slug
 	 *
@@ -1279,7 +1279,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * Deleting a draft or pending venue that shares a published venue's slug keeps that venue's term.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::delete_term
 	 * @covers ::shares_slug
@@ -1321,7 +1321,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * The statuses a post can share another's slug in.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return array<string, array{string}> Each status.
 	 */
@@ -1336,7 +1336,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * Deleting a venue that owns its term removes the term, whatever its status or whoever shares its slug.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::delete_term
 	 * @covers ::shares_slug
@@ -1381,7 +1381,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * Tells whether another post of the same post type has a post's slug.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::shares_slug
 	 *
@@ -1419,7 +1419,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * Deleting a draft named like a trashed venue keeps the trashed venue's term.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::delete_term
 	 * @covers ::shares_slug
@@ -1453,7 +1453,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * An unpublished venue can't take a slug another venue has.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::keep_unpublished_slug_unique
 	 *
@@ -1499,7 +1499,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * Slugs the uniqueness filter leaves alone.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::keep_unpublished_slug_unique
 	 *
@@ -1540,7 +1540,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * A venue moved back to draft keeps its slug, and so its term, even when an older draft shares the slug.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::keep_unpublished_slug_unique
 	 *
@@ -1575,7 +1575,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * A draft given a venue's slug, trashed and then deleted, leaves the venue's term alone.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::keep_unpublished_slug_unique
 	 *
@@ -1608,7 +1608,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * A post restored from the trash gets a new slug when another post took its old one.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::keep_unpublished_slug_unique
 	 *
@@ -1637,7 +1637,7 @@ class Test_Shadow_Source extends Base {
 	/**
 	 * Gives a post a slug in the database, as a post saved before slugs were kept unique could have.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int    $post_id   The post ID.
 	 * @param string $post_name The slug.

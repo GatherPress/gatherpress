@@ -937,7 +937,7 @@ final class Form {
 	 * since the link would approve it again.
 	 *
 	 * @since 0.37.2
-	 * @since TBD    Sends nothing for an RSVP a moderator unapproved.
+	 * @since 0.37.3    Sends nothing for an RSVP a moderator unapproved.
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *

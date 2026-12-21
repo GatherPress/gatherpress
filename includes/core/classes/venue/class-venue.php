@@ -119,7 +119,7 @@ final class Venue {
 	 * viewer allowed to read it. Every block that prints a venue's details
 	 * asks here, so the answer is the same wherever the block is placed.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $post_id The venue post ID.
 	 *

@@ -60,7 +60,7 @@ final class Calendar_Query {
 	 * unique only inside one post. An archive that shows the content of several posts can repeat it.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Holds the query, with its date range, of each Query block being rendered.
+	 * @since 0.37.3    Holds the query, with its date range, of each Query block being rendered.
 	 * @var array<int, array<int, array<string, mixed>|null>>
 	 */
 	protected array $calendar_queries = array();
@@ -381,7 +381,7 @@ final class Calendar_Query {
 	/**
 	 * Gets the query, with its date range, of the calendar's Query block that a block context belongs to.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $context Block context.
 	 *
@@ -458,7 +458,7 @@ final class Calendar_Query {
 	/**
 	 * Records the query of a Query block that starts to render, or null if it has no calendar.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $parsed_block Parsed query block data, with the calendar marker.
 	 *
@@ -509,7 +509,7 @@ final class Calendar_Query {
 	 * Dynamically set date range and attributes based on core pagination query vars.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Leaves the Previous Page and Next Page blocks to `render_pagination_link()`.
+	 * @since 0.37.3    Leaves the Previous Page and Next Page blocks to `render_pagination_link()`.
 	 *
 	 * @param array<string, mixed> $parsed_block The parsed block data.
 	 * @param array<string, mixed> $source_block The original block data.
@@ -548,7 +548,7 @@ final class Calendar_Query {
 	 * is not a calendar query.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Forgets the query of any Query block, so the Query block around it is found again.
+	 * @since 0.37.3    Forgets the query of any Query block, so the Query block around it is found again.
 	 *
 	 * @param string               $block_content The rendered Query block.
 	 * @param array<string, mixed> $parsed_block  The parsed Query block.
@@ -603,7 +603,7 @@ final class Calendar_Query {
 	 * moves by date range, so each link carries the date its range starts from, in both directions,
 	 * and the page parameter is dropped.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string               $block_content The rendered block.
 	 * @param array<string, mixed> $parsed_block  The parsed block.
@@ -681,7 +681,7 @@ final class Calendar_Query {
 	/**
 	 * Builds the wrapper attributes and the label of a Previous Page or Next Page link, as core does.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param WP_Block $block   The Previous Page or Next Page block.
 	 * @param bool     $is_next Whether it is the Next Page block.
@@ -712,7 +712,7 @@ final class Calendar_Query {
 	/**
 	 * Lets core's Query block load a Previous Page or Next Page link without a page reload.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string   $link    The link.
 	 * @param WP_Block $block   The Previous Page or Next Page block.

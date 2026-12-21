@@ -11,7 +11,7 @@
  * Sibling singleton to `Venue\Setup`, which instantiates it.
  *
  * @package GatherPress\Core\Venue
- * @since TBD
+ * @since 0.37.3
  */
 
 namespace GatherPress\Core\Venue;
@@ -33,7 +33,7 @@ use WP_Term;
 /**
  * Class Visibility.
  *
- * @since TBD
+ * @since 0.37.3
  */
 final class Visibility {
 
@@ -46,7 +46,7 @@ final class Visibility {
 	 * The latest answer of {@see self::get_hidden_venue_term_ids()}, keyed by
 	 * viewer, taxonomies and the posts and terms "last changed" stamps.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @var array<string, int[]>
 	 */
@@ -58,7 +58,7 @@ final class Visibility {
 	 * Wires hooks only. `Venue\Setup` instantiates this class from its own
 	 * constructor, so nothing here may ask for the Setup instance.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 */
 	protected function __construct() {
 		$this->setup_hooks();
@@ -67,7 +67,7 @@ final class Visibility {
 	/**
 	 * Set up hooks that leave hidden venue terms out.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -84,7 +84,7 @@ final class Visibility {
 	 *
 	 * Registered on `rest_api_init`, once every venue post type is registered.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return void
 	 */
@@ -105,7 +105,7 @@ final class Visibility {
 	 * venue. Feeds and calendar files, which anyone can fetch, show the
 	 * event's venue information only when none of these holds.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int  $event_post_id  The event post ID.
 	 * @param bool $password_hides Whether a password on the venue hides it.
@@ -132,7 +132,7 @@ final class Visibility {
 	 * in {@see self::is_venue_term_hidden_from_viewer()}. An event with only the
 	 * online-event term has nothing to hide.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param WP_Post $event The event post.
 	 *
@@ -160,7 +160,7 @@ final class Visibility {
 	 * venue's slug changes without its term, as when a venue was restored from
 	 * the trash after another took its slug.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param int $event_post_id The event post ID.
 	 *
@@ -193,7 +193,7 @@ final class Visibility {
 	 * no venue shows only to someone who can edit others' venues, since nothing
 	 * says its venue is public. The online-event term has nothing to hide.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param WP_Term $term A term of a venue taxonomy.
 	 *
@@ -223,7 +223,7 @@ final class Visibility {
 	 * event, checking that a term exists and resolving a venue keep working;
 	 * an event's own venue follows {@see Setup::is_event_venue_hidden()}.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $args       The get_terms() arguments.
 	 * @param string[]|null        $taxonomies The taxonomies queried, or null for none.
@@ -262,7 +262,7 @@ final class Visibility {
 	 * {@see Setup::hide_password_protected_venue_terms()}, which keeps the venue
 	 * for whoever edits the event.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<string, mixed> $prepared_args The term query arguments.
 	 *
@@ -303,7 +303,7 @@ final class Visibility {
 	 * the matched handler (a terms controller) and its `id` say which term is
 	 * asked for, not the path. Covers reading, editing and deleting the term.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed           $response The response so far, null when nothing answered yet.
 	 * @param array           $handler  The matched route handler.
@@ -356,7 +356,7 @@ final class Visibility {
 	 * page, its title and its feed links follow the 404. Every venue term in
 	 * every clause the query filters by counts, not only the one it names.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param mixed    $preempt Whether an earlier callback already handled the status.
 	 * @param WP_Query $query   The main query.
@@ -395,7 +395,7 @@ final class Visibility {
 	 * Walks every clause, nested ones included, since the query's
 	 * `queried_terms` keeps only the first clause of each taxonomy.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param array<int|string, mixed> $queries The tax query clauses.
 	 *
@@ -434,7 +434,7 @@ final class Visibility {
 	/**
 	 * Gets the venue taxonomies of every event post type.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return string[] Venue taxonomy slugs.
 	 */
@@ -451,7 +451,7 @@ final class Visibility {
 	 * {@see self::is_venue_term_hidden_from_viewer()} hides. The terms that
 	 * match no venue are added to them.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string[] $taxonomies Venue taxonomy slugs.
 	 *
@@ -527,7 +527,7 @@ final class Visibility {
 	/**
 	 * Gets the IDs of a venue taxonomy's terms that match no venue.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string $taxonomy The venue taxonomy slug.
 	 *
@@ -559,7 +559,7 @@ final class Visibility {
 	 * Stands in for the check on the venue itself where a term matches none:
 	 * someone who can edit others' venues could have opened it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param string $venue_post_type The venue post type.
 	 *
@@ -578,7 +578,7 @@ final class Visibility {
 	 * private, scheduled or trashed venue is out of view for anyone who can't
 	 * read it.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @param WP_Post $venue The venue post.
 	 *
@@ -591,7 +591,7 @@ final class Visibility {
 	/**
 	 * Gets the venue subsystem's Setup instance.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @return Setup The Setup instance.
 	 */

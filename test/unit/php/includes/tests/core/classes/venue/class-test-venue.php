@@ -339,7 +339,7 @@ class Test_Venue extends Base {
 	/**
 	 * Coverage for is_viewable.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::is_viewable
 	 *
