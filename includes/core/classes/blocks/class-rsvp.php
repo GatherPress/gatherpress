@@ -396,7 +396,7 @@ final class Rsvp {
 	 * RSVP buttons and fields join it through their `form` attribute, so the
 	 * markup around them stays as it is. Each button submits the status it
 	 * would send with JavaScript. The endpoint redirects back to this block
-	 * (see `Event\Rest_Api::redirect_rsvp_form_submission()`), which then
+	 * (see `Rsvp\Rest_Api::redirect_rsvp_form_submission()`), which then
 	 * renders the new status. With JavaScript, the click handlers cancel the
 	 * submission.
 	 *

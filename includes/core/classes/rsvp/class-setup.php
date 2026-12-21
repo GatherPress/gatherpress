@@ -103,6 +103,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Instantiates Occurrence_Link.
+	 * @since TBD    Instantiates Rest_Api.
 	 *
 	 * @return void
 	 */
@@ -117,6 +118,7 @@ final class Setup {
 		Occurrence_Link::get_instance();
 		Query::get_instance();
 		Provider_Registry::get_instance();
+		Rest_Api::get_instance();
 		Waiting_List::get_instance();
 	}
 

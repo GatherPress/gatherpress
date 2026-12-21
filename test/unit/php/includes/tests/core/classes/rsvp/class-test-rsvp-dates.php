@@ -19,7 +19,6 @@ use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Email as Event_Email;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
@@ -27,6 +26,7 @@ use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
@@ -381,12 +381,12 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
-	 * @covers \GatherPress\Core\Event\Rest_Api::rsvp_responses
-	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
-	 * @covers \GatherPress\Core\Event\Rest_Api::with_date_label
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_responses
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::with_date_label
 	 * @covers \GatherPress\Core\Event\Occurrence::label
 	 *
 	 * @return void
@@ -526,7 +526,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
 	 *
 	 * @return void
 	 */
@@ -568,7 +568,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
 	 *
 	 * @return void
 	 */
@@ -632,7 +632,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
 	 *
 	 * @return void
 	 */
@@ -679,7 +679,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
 	 *
 	 * @return void
 	 */
@@ -876,8 +876,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::prepare_form_submission
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::resolve
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::has_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
 	 *
 	 * @return void
 	 */
@@ -966,7 +966,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::with_date_label
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::with_date_label
 	 *
 	 * @return void
 	 */
@@ -1025,8 +1025,8 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::restore_shown_dates
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::restore_shown_dates
 	 *
 	 * @return void
 	 */
@@ -1088,7 +1088,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
 	 *
 	 * @return void
 	 */
@@ -1155,7 +1155,7 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Storage::save
 	 * @covers \GatherPress\Core\Rsvp\Storage::all
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::link_to_shown_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
 	 *
 	 * @return void
 	 */
@@ -1433,7 +1433,7 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::repeats
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::dates_with_rsvps
-	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::handle_rsvp_form_submission
 	 *
 	 * @return void
 	 */
@@ -2097,8 +2097,8 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::rsvp_status_html
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_status_html
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Template::sign_template
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Template::verify_template
 	 *
@@ -2599,7 +2599,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::handle_rsvp_form_submission
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
 	 *
 	 * @return void

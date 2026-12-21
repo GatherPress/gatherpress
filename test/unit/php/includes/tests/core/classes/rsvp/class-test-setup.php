@@ -16,6 +16,7 @@ use GatherPress\Core\Rsvp\Flag\Setup as Flag_Setup;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\List_Table;
 use GatherPress\Core\Rsvp\Query;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
@@ -109,6 +110,10 @@ class Test_Setup extends Base {
 			Query::class        => array(
 				'pre_get_comments',
 				array( Query::get_instance(), 'exclude_rsvp_from_comment_query' ),
+			),
+			Rest_Api::class     => array(
+				'rest_request_after_callbacks',
+				array( Rest_Api::get_instance(), 'restore_shown_dates' ),
 			),
 			Waiting_List::class => array(
 				'wp_after_insert_post',

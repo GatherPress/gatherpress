@@ -1,0 +1,1090 @@
+<?php
+/**
+ * Handles the registration of RSVP REST API endpoints.
+ *
+ * This file contains the Rest_Api class, which registers the routes the RSVP
+ * blocks call and handles their requests.
+ *
+ * @package GatherPress\Core\Rsvp
+ * @since TBD
+ */
+
+namespace GatherPress\Core\Rsvp;
+
+// Exit if accessed directly.
+defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
+
+use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
+use GatherPress\Core\Blocks\Rsvp_Form;
+use GatherPress\Core\Blocks\Rsvp_Template;
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Response\Serializer;
+use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Utility;
+use GatherPress\Core\Validate;
+use WeakMap;
+use WP_HTTP_Response;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+/**
+ * Class Rest_Api.
+ *
+ * Registers the REST API routes the RSVP blocks call, and handles their
+ * requests: saving an RSVP, submitting the RSVP form, and reading an
+ * event's responses as data or as rendered markup. The routes sit under
+ * `/event`, next to the ones `Event\Rest_Api` registers.
+ *
+ * @since TBD
+ *
+ * @phpstan-type RouteDefinition array{route: string, args: array<string, mixed>}
+ * @phpstan-import-type RsvpRecord from Rsvp
+ * @phpstan-import-type RsvpSaveDefault from Rsvp
+ */
+final class Rest_Api {
+
+	/**
+	 * Enforces a single instance of this class.
+	 */
+	use Singleton;
+
+
+	/**
+	 * The dates events showed before each request picked its own, by request.
+	 *
+	 * @since TBD
+	 *
+	 * @var WeakMap<WP_REST_Request<array<string, mixed>>, array<int, array{0: int, 1: array<string, string>|null}>>
+	 */
+	protected WeakMap $shown_dates;
+
+	/**
+	 * Comment meta key that keeps the order of the last save of an RSVP, by page.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	public const SAVE_ORDER_META_KEY = 'gatherpress_rsvp_save_order';
+
+	/**
+	 * Class constructor.
+	 *
+	 * This method initializes the object and sets up necessary hooks.
+	 *
+	 * @since TBD
+	 */
+	protected function __construct() {
+		$this->shown_dates = new WeakMap();
+		$this->setup_hooks();
+	}
+
+	/**
+	 * Set up hooks for various purposes.
+	 *
+	 * This method adds hooks for different purposes as needed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function setup_hooks(): void {
+		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
+		add_filter( 'rest_post_dispatch', array( $this, 'redirect_rsvp_form_submission' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( $this, 'restore_shown_dates' ), 10, 3 );
+	}
+
+	/**
+	 * Sends an RSVP posted without JavaScript back to the page it came from.
+	 *
+	 * The RSVP block's no-JavaScript form (see
+	 * `Blocks\Rsvp::submit_rsvp_without_javascript()`) posts to the RSVP
+	 * route with a `gatherpress_redirect` URL. Rather than the JSON a script
+	 * reads, the browser gets a 303 to that URL. A failed RSVP adds
+	 * `Blocks\Rsvp::ERROR_QUERY_ARG`, so the block can say so. That
+	 * includes a stale nonce, which WordPress rejects before the route's
+	 * callback runs, so this runs on `rest_post_dispatch`, after every
+	 * outcome. A URL on another host is ignored.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_HTTP_Response $response The response to send.
+	 * @param WP_REST_Server   $server   The REST server.
+	 * @param WP_REST_Request  $request  The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's rest_post_dispatch hook signature.
+	 *
+	 * @return WP_HTTP_Response The response, as a redirect for a no-JavaScript RSVP.
+	 */
+	public function redirect_rsvp_form_submission(
+		WP_HTTP_Response $response,
+		WP_REST_Server $server,
+		WP_REST_Request $request
+	): WP_HTTP_Response {
+		$redirect = sprintf( '/%s/event/rsvp', GATHERPRESS_REST_NAMESPACE ) === $request->get_route()
+			? wp_validate_redirect( (string) $request->get_param( 'gatherpress_redirect' ), '' )
+			: '';
+
+		if ( '' === $redirect ) {
+			return $response;
+		}
+
+		$data = $response->get_data();
+
+		if ( 400 <= $response->get_status() || ! is_array( $data ) || empty( $data['success'] ) ) {
+			$redirect = add_query_arg( Rsvp_Block::ERROR_QUERY_ARG, (int) $request->get_param( 'post_id' ), $redirect );
+		}
+
+		$response->set_status( 303 );
+		$response->header( 'Location', $redirect );
+
+		return $response;
+	}
+
+	/**
+	 * Registers the REST API endpoints for RSVPs.
+	 *
+	 * The routes keep their paths under `/event`, where the RSVP blocks call them.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function register_endpoints(): void {
+		foreach ( $this->get_rsvp_routes() as $route ) {
+			register_rest_route(
+				sprintf( '%s/event', GATHERPRESS_REST_NAMESPACE ),
+				sprintf( '/%s', $route['route'] ),
+				$route['args']
+			);
+		}
+	}
+
+	/**
+	 * Get the RSVP routes.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<int, RouteDefinition> An array of route definitions for RSVPs.
+	 */
+	protected function get_rsvp_routes(): array {
+		return array(
+			$this->rsvp_route(),
+			$this->rsvp_form_route(),
+			$this->rsvp_status_html_route(),
+			$this->rsvp_responses_route(),
+		);
+	}
+
+	/**
+	 * Define the REST route for updating event RSVP status.
+	 *
+	 * This method sets up the REST route for updating the RSVP status of an event.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function rsvp_route(): array {
+		return array(
+			'route' => 'rsvp',
+			'args'  => array(
+				'methods'             => WP_REST_Server::EDITABLE,
+				'callback'            => array( $this, 'update_rsvp' ),
+				'permission_callback' => function ( WP_REST_Request $request ): bool {
+					// A magic-link session authorizes only the event it was started for.
+					if ( Token::from_cookie( (int) $request->get_param( 'post_id' ) ) ) {
+						return true;
+					}
+
+					// Otherwise the caller must be logged in and able to read the event.
+					return is_user_logged_in() && $this->can_read_event_rsvps( $request );
+				},
+				'args'                => array(
+					'post_id'       => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'status'        => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'rsvp_status' ),
+					),
+					// Only the RSVP block sends these, and its page ID has at most 35 characters.
+					'save_page'     => array(
+						'type'      => 'string',
+						'maxLength' => 64,
+					),
+					'save_order'    => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
+					'recurrence_id' => self::recurrence_id_arg(),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Define the REST route for handling RSVP form submissions via Ajax.
+	 *
+	 * This method sets up the REST route for processing RSVP form submissions
+	 * dynamically via Ajax while maintaining the same functionality as the
+	 * traditional comment-based form submission system.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function rsvp_form_route(): array {
+		return array(
+			'route' => 'rsvp-form',
+			'args'  => array(
+				'methods'             => WP_REST_Server::EDITABLE,
+				'callback'            => array( $this, 'handle_rsvp_form_submission' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'comment_post_ID'                  => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'author'                           => array(
+						'required'          => true,
+						'validate_callback' => function ( $param ) {
+							return ! empty( sanitize_text_field( $param ) );
+						},
+					),
+					'email'                            => array(
+						'required'          => true,
+						'validate_callback' => function ( $param ) {
+							// is_email() calls strlen(), which throws on an array such as `email[]=x`.
+							return is_string( $param ) && is_email( $param );
+						},
+					),
+					Rsvp_Form::SCHEMA_ID_FIELD         => array(
+						'required'          => false,
+						'validate_callback' => function ( $param ) {
+							return is_string( $param ) && preg_match( '/^(\d+_)*form_\d+$/', $param );
+						},
+					),
+					'gatherpress_event_updates_opt_in' => array(
+						'required'          => false,
+						'validate_callback' => array( Validate::class, 'boolean' ),
+					),
+					'gatherpress_rsvp_form_guests'     => array(
+						'required'          => false,
+						'validate_callback' => array( Validate::class, 'non_negative_number' ),
+					),
+					'gatherpress_rsvp_form_anonymous'  => array(
+						'required'          => false,
+						'validate_callback' => array( Validate::class, 'boolean' ),
+					),
+					Occurrence_Link::FORM_FIELD        => self::recurrence_id_arg( 'comment_post_ID' ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Define the REST route for rendering RSVP block HTML.
+	 *
+	 * This method registers a REST API route for dynamically generating HTML markup
+	 * for RSVP blocks based on the provided block data and post ID.
+	 * The generated HTML reflects the current RSVP status and can be used
+	 * to re-render block content when status changes occur.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function rsvp_status_html_route(): array {
+		return array(
+			'route' => 'rsvp-status-html',
+			'args'  => array(
+				'methods'             => WP_REST_Server::EDITABLE,
+				'callback'            => array( $this, 'rsvp_status_html' ),
+				'permission_callback' => array( $this, 'can_read_event_rsvps' ),
+				'args'                => array(
+					'post_id'         => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'status'          => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'rsvp_status' ),
+					),
+					'block_data'      => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'block_data' ),
+					),
+					'block_signature' => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'block_signature' ),
+					),
+					'limit_enabled'   => array(
+						'required'          => false,
+						'validate_callback' => array( Validate::class, 'boolean' ),
+					),
+					'limit'           => array(
+						'required'          => false,
+						'validate_callback' => array( Validate::class, 'positive_number' ),
+					),
+					'recurrence_id'   => self::recurrence_id_arg(),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get route configuration for RSVP responses endpoint.
+	 *
+	 * Defines REST route configuration to fetch RSVP response data for an event post.
+	 * Endpoint requires post_id parameter which must validate as an event post type.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition Route configuration with path, methods, callback and arguments.
+	 */
+	protected function rsvp_responses_route(): array {
+		return array(
+			'route' => 'rsvp-responses',
+			'args'  => array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'rsvp_responses' ),
+				'permission_callback' => array( $this, 'can_read_event_rsvps' ),
+				'args'                => array(
+					'post_id'       => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
+					'recurrence_id' => self::recurrence_id_arg(),
+				),
+			),
+		);
+	}
+
+	/**
+	 * The `recurrence_id` arg the RSVP routes take: the date of a repeating event.
+	 *
+	 * A date the event doesn't have fails validation, so the request is
+	 * refused rather than saved for another date. So does any date for an
+	 * event whose RSVPs aren't kept per date, as one that stopped repeating
+	 * since the page was loaded, since only a repeating event's page sends one.
+	 *
+	 * WordPress validates args before it checks permission, so the date is
+	 * only checked for a requester who may use the event's RSVPs: one who
+	 * can read them, or who holds a magic link for the event. Anyone else
+	 * is refused the same way whatever the date, rather than learning
+	 * which dates a private or draft event has.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_param The request param holding the event's post ID.
+	 *
+	 * @return array<string, mixed> The arg's definition.
+	 */
+	protected static function recurrence_id_arg( string $post_param = 'post_id' ): array {
+		return array(
+			'required'          => false,
+			'type'              => 'string',
+			'validate_callback' => static function ( $value, WP_REST_Request $request ) use ( $post_param ): bool {
+				if ( ! is_string( $value ) ) {
+					return false;
+				}
+
+				$post_id = (int) $request->get_param( $post_param );
+				$link    = Occurrence_Link::get_instance();
+
+				// Without access the request is refused anyway, and the date must not tell it anything.
+				if ( ! Event::can_read_rsvps( $post_id ) && ! Token::from_cookie( $post_id ) ) {
+					return true;
+				}
+
+				// An occurrence's old ID, from a page left open across a schedule change, still names it.
+				return $link->applies_to( $post_id )
+					&& $link->has_date( $post_id, $link->current_id( $post_id, $value ) );
+			},
+		);
+	}
+
+	/**
+	 * Make the date a request names the one its event shows, for a repeating event.
+	 *
+	 * Whether the event has passed is then that date's. Without a date the
+	 * event shows its usual one, its first. The date was validated with the
+	 * request's other args, and is returned, so the request's RSVPs are read
+	 * and written for it, and refused if it went away since.
+	 *
+	 * @since TBD
+	 *
+	 * @param int             $post_id The event post ID.
+	 * @param WP_REST_Request $request The request.
+	 * @param string          $param   The request param holding the date.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return string|null The date asked for, or null without one.
+	 */
+	protected function show_requested_date(
+		int $post_id,
+		WP_REST_Request $request,
+		string $param = 'recurrence_id'
+	): ?string {
+		$date = $request->get_param( $param );
+		$link = Occurrence_Link::get_instance();
+
+		if ( ! is_string( $date ) ) {
+			return null;
+		}
+
+		// Returned even for an event that stopped repeating after validation, so storage refuses it.
+		if ( ! $link->applies_to( $post_id ) ) {
+			return $date;
+		}
+
+		$shown                         = $this->shown_dates[ $request ] ?? array();
+		$previous                      = Current_Occurrence::get_instance()->replace( $post_id, null );
+		$shown[]                       = array( $post_id, $previous );
+		$this->shown_dates[ $request ] = $shown;
+
+		$link->show( $post_id, $date );
+
+		return $date;
+	}
+
+	/**
+	 * Put back the dates events showed before a request picked its own.
+	 *
+	 * Hooked to `rest_request_after_callbacks`, which runs after each request
+	 * a batch or `rest_do_request()` dispatches, whatever the outcome, so a
+	 * later request without a date doesn't read this one's. Only the request
+	 * that ends puts back its own, so one dispatched inside another, such as
+	 * from a comment hook, leaves the outer request's date.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's rest_request_after_callbacks hook signature.
+	 *
+	 * @param mixed           $response The request's response.
+	 * @param mixed           $handler  The route's handler.
+	 * @param WP_REST_Request $request  The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return mixed The response, unchanged.
+	 */
+	public function restore_shown_dates( mixed $response, mixed $handler, WP_REST_Request $request ): mixed {
+		foreach ( array_reverse( $this->shown_dates[ $request ] ?? array() ) as list( $post_id, $previous ) ) {
+			Current_Occurrence::get_instance()->replace( $post_id, $previous );
+		}
+
+		unset( $this->shown_dates[ $request ] );
+
+		return $response;
+	}
+
+	/**
+	 * Permission callback gating read access to an event's RSVP roster.
+	 *
+	 * Mirrors the visibility of the event page itself: a published roster is
+	 * public (subject to any password gate), while other statuses require read
+	 * access to the specific event. Editors keep access in every state.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request Contains data from the request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return bool True when the caller may read the event's RSVP responses.
+	 */
+	public function can_read_event_rsvps( WP_REST_Request $request ): bool {
+		return Event::can_read_rsvps( (int) $request->get_param( 'post_id' ) );
+	}
+
+	/**
+	 * Reduce an RSVP responses payload to per-status counts.
+	 *
+	 * The public RSVP form endpoint returns totals so the block can refresh
+	 * its counts, but the submitter may be anonymous and has no claim on the
+	 * attendee records, so the identifying `records` arrays are dropped.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, array{records: array<int, array<string, mixed>>, count: int}> $responses Full payload from
+	 *                                                                                               Rsvp::responses().
+	 *
+	 * @return array<string, array{count: int}> The same status keys, each carrying only its count.
+	 */
+	private function rsvp_response_counts( array $responses ): array {
+		return array_map(
+			static fn( array $group ) => array( 'count' => $group['count'] ),
+			$responses
+		);
+	}
+
+	/**
+	 * Fit an RSVP responses payload to the person who asked for it.
+	 *
+	 * Only someone who manages RSVPs or can edit the event gets every field.
+	 * Everyone else, logged in or not, gets each record with what the
+	 * attendee list shows: the name, photo, profile link, status, guests and
+	 * the anonymous marker. The comment and user IDs, the time of the
+	 * response and how the responder was identified are left out, since only
+	 * the editor's blocks read them. The counts stay as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, array{records: array<int, array<string, mixed>>, count: int}> $responses Full payload from
+	 *                                                                                               Rsvp::responses().
+	 * @param int                                                                         $post_id   The event ID.
+	 *
+	 * @return array<string, array{records: array<int, array<string, mixed>>, count: int}> The payload to send.
+	 */
+	private function roster_for_viewer( array $responses, int $post_id ): array {
+		if ( current_user_can( Rsvp::CAPABILITY ) || current_user_can( 'edit_post', $post_id ) ) {
+			return $responses;
+		}
+
+		$left_out = array_flip(
+			array( 'comment_id', 'commentId', 'user_id', 'userId', 'timestamp', 'identifier', 'provider' )
+		);
+
+		foreach ( $responses as $status => $group ) {
+			$responses[ $status ]['records'] = array_map(
+				static fn( array $record ): array => array_diff_key( $record, $left_out ),
+				$group['records']
+			);
+		}
+
+		return $responses;
+	}
+
+	/**
+	 * Update the RSVP status for a user to an event.
+	 *
+	 * This method handles the update of the RSVP status for a user to an event, including handling guest count.
+	 * It checks the user's permissions and the event's status to ensure a valid update. If the update is successful,
+	 * it returns relevant information, including the updated status, guest count, and responses.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request Contains data from the request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response An instance of WP_REST_Response containing the response data.
+	 */
+	public function update_rsvp( WP_REST_Request $request ): WP_REST_Response {
+		// Prevent caching of RSVP updates.
+		nocache_headers();
+
+		// A form posted without JavaScript sends guests and anonymity under the RSVP block's own field names.
+		$params          = $request->get_params();
+		$success         = false;
+		$current_user_id = get_current_user_id();
+		$user_id         = isset( $params['user_id'] ) ? intval( $params['user_id'] ) : $current_user_id;
+		$post_id         = intval( $params['post_id'] );
+		$status          = sanitize_key( $params['status'] );
+		$guests          = intval( $params['guests'] ?? $params['gatherpress_rsvp_guests'] ?? 0 );
+		$anonymous       = intval( $params['anonymous'] ?? $params['gatherpress_rsvp_anonymous'] ?? 0 );
+		$date            = $this->show_requested_date( $post_id, $request );
+		$event           = new Event( $post_id );
+		$rsvp            = new Rsvp( $post_id, $date );
+
+		// If managing user is adding someone to an event.
+		$is_managing_other = false;
+		if (
+			$current_user_id &&
+			$user_id &&
+			$current_user_id !== $user_id
+		) {
+			// Per-event check: only users who can edit *this* event may
+			// RSVP someone else into it. The previous flat `edit_posts`
+			// check would have let any Author manage attendees on any
+			// event, including ones they don't own.
+			if ( current_user_can( Event::edit_capability(), $post_id ) ) {
+				$is_managing_other = true;
+			} else {
+				$user_id = 0;
+			}
+		} else {
+			$user_id = $current_user_id;
+		}
+
+		$this->maybe_join_site( intval( $user_id ), $post_id, $rsvp, $is_managing_other );
+
+		$user_identifier = $user_id;
+
+		// The session cookie speaks for the visitor's own RSVP, never for an
+		// attendee an organizer is managing.
+		$rsvp_token = $is_managing_other ? null : Token::from_cookie( $post_id );
+
+		if ( $rsvp_token ) {
+			$user_identifier = $rsvp_token->get_email();
+		}
+
+		// A session proves the holder's email for the event, so it signs them up only for a date open to guests.
+		$is_closed_to_session = $rsvp_token
+			&& ! $rsvp->allows_open_rsvp()
+			&& null === $rsvp->get( $user_identifier );
+
+		// A magic-link token supplies an email address; every other path supplies a user ID,
+		// so each identifier is checked against the one thing it can be.
+		if (
+			$this->is_valid_rsvp_identifier( $user_identifier )
+			&& ! $is_closed_to_session
+			&& ! ( new Event_Status( $post_id ) )->is_canceled()
+			&& ! $event->has_event_past()
+		) {
+			if ( 'attending' !== $status ) {
+				$guests = 0;
+			}
+
+			$requested   = $status;
+			$user_record = $this->save_in_order( $rsvp, $user_identifier, $params, $status, $anonymous, $guests );
+			$status      = $user_record['status'];
+			$guests      = $user_record['guests'];
+			$anonymous   = (int) $user_record['anonymous'];
+
+			// The save follows a date a schedule change moved meanwhile, so the response reads that date's RSVPs.
+			if ( null !== $date ) {
+				$rsvp = new Rsvp( $post_id, Occurrence_Link::get_instance()->current_id( $post_id, $date ) );
+			}
+
+			// A failed save and a removal both return the default record, which names no event,
+			// so a removal succeeded when the person no longer has an RSVP.
+			$removed = Status::NO_STATUS->value === $requested
+				&& $rsvp->has_date()
+				&& null === $rsvp->get( $user_identifier );
+			$saved   = 0 !== (int) $user_record['post_id'] || $removed;
+			$success = in_array( $status, Status::values(), true ) && $saved;
+		}
+
+		// A magic-link token arrives in the body, not the URL, so pass its email along.
+		$token_email = is_string( $user_identifier ) ? $user_identifier : null;
+
+		// A token authorizes the RSVP change, not the roster: a caller who cannot
+		// read the attendee list gets the counts the block needs, as on the RSVP form route.
+		$responses = Event::can_read_rsvps( $post_id )
+			? $this->roster_for_viewer( $rsvp->responses(), $post_id )
+			: $this->rsvp_response_counts( $rsvp->responses() );
+
+		$response = array(
+			'event_id'    => $post_id,
+			'success'     => $success,
+			'status'      => $status,
+			'guests'      => $guests,
+			'anonymous'   => $anonymous,
+			'responses'   => $responses,
+			'online_link' => $event->maybe_get_online_event_link( $token_email ),
+		);
+
+		return new WP_REST_Response( $this->with_date_label( $response, $event, $post_id, $date ) );
+	}
+
+	/**
+	 * Name the date an RSVP was saved for, so the announcement can say it.
+	 *
+	 * Two dates of one repeating event can share a page. The label is the
+	 * saved occurrence's start, read from the occurrence rather than its key,
+	 * since a moved occurrence can keep its key, and a schedule change during
+	 * the request can move the RSVP to another key.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $response The RSVP response.
+	 * @param Event                $event    The event.
+	 * @param int                  $post_id  The event post ID.
+	 * @param string|null          $date     The date asked for, or null for an event whose RSVPs aren't kept per date.
+	 *
+	 * @return array<string, mixed> The response, with `date_label` after a save for a date: the start, or null when
+	 *                              no occurrence has the key or the label is empty.
+	 */
+	protected function with_date_label( array $response, Event $event, int $post_id, ?string $date ): array {
+		if ( null === $date || true !== $response['success'] ) {
+			return $response;
+		}
+
+		$key   = Occurrence_Link::get_instance()->current_id( $post_id, $date );
+		$label = (string) $event->occurrences()->find( $key )?->label();
+
+		$response['date_label'] = '' === $label ? null : $label;
+
+		return $response;
+	}
+
+	/**
+	 * Handles rendering RSVP block HTML via a REST API endpoint.
+	 *
+	 * This method dynamically generates HTML markup for RSVP blocks based on the
+	 * provided block data and the responses for a given post ID. It processes the
+	 * RSVP responses and renders the corresponding content using the block template.
+	 * Each response is wrapped in its own container with data attributes to facilitate
+	 * interactivity and styling.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The REST API request object containing parameters:
+	 *                                 - post_id (int): The ID of the post associated with the RSVP.
+	 *                                 - block_data (string): JSON-encoded block data used to render the RSVP content.
+	 *                                 - block_signature (string): Signature emitted alongside block_data.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The REST API response containing:
+	 *                          - success (bool): Whether the content was successfully generated.
+	 *                          - content (string): The dynamically rendered HTML markup for the RSVP responses.
+	 */
+	public function rsvp_status_html( WP_REST_Request $request ): WP_REST_Response {
+		// Prevent caching for logged-in users or users with an RSVP session.
+		if ( is_user_logged_in() || Token::from_cookie( (int) $request->get_param( 'post_id' ) ) ) {
+			nocache_headers();
+		}
+
+		$rsvp_template = Rsvp_Template::get_instance();
+		$params        = $request->get_params();
+		$post_id       = intval( $params['post_id'] );
+
+		// Only a template the server emitted for this event is rendered. The
+		// block tree is handed back verbatim from the markup Rsvp_Template
+		// wrote, and it is that markup, not the request, which decides what
+		// gets rendered.
+		$emitted = Rsvp_Template::verify_template(
+			(string) $params['block_data'],
+			$post_id,
+			(string) $params['block_signature']
+		);
+
+		if ( ! $emitted ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'content' => '',
+				),
+				403
+			);
+		}
+
+		$date       = $this->show_requested_date( $post_id, $request );
+		$status     = $params['status'];
+		$block_data = json_decode( $params['block_data'], true );
+		$rsvp       = new Rsvp( $post_id, $date );
+		$responses  = $rsvp->responses();
+		$content    = '';
+		// @todo set this up...
+		$args = array(
+			'limit_enabled' => (bool) ( $params['limit_enabled'] ?? false ),
+			'limit'         => (int) ( $params['limit'] ?? 0 ),
+		);
+
+		if ( ! empty( $responses[ $status ] ) ) {
+			foreach ( $responses[ $status ]['records'] as $key => $record ) {
+				$args['index'] = $key;
+				$content      .= $rsvp_template->get_block_content( $block_data, $record['comment_id'], $args );
+			}
+		}
+
+		$success = true;
+
+		$response = array(
+			'success'   => $success,
+			'content'   => $content,
+			'responses' => $this->roster_for_viewer( $responses, $post_id ),
+		);
+
+		return new WP_REST_Response( $response );
+	}
+
+	/**
+	 * Handle RSVP form submission via Ajax.
+	 *
+	 * This method processes RSVP form submissions received via Ajax,
+	 * using the centralized Rsvp\Form class for consistency.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The REST API request object.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response The response indicating success or failure.
+	 */
+	public function handle_rsvp_form_submission( WP_REST_Request $request ): WP_REST_Response {
+		// Prevent caching of RSVP form submission responses.
+		nocache_headers();
+
+		$params = $request->get_params();
+
+		// Prepare data for the RSVP processor.
+		$data = array(
+			'post_id'                          => intval( $params['comment_post_ID'] ),
+			'author'                           => $params['author'] ?? '',
+			'email'                            => $params['email'] ?? '',
+			'gatherpress_event_updates_opt_in' => $request->get_param( 'gatherpress_event_updates_opt_in' ),
+			'gatherpress_rsvp_guests'          => $request->get_param( 'gatherpress_rsvp_form_guests' ),
+			'gatherpress_rsvp_anonymous'       => $request->get_param( 'gatherpress_rsvp_form_anonymous' ),
+			Rsvp_Form::SCHEMA_ID_FIELD         => $request->get_param( Rsvp_Form::SCHEMA_ID_FIELD ),
+		);
+
+		// Add custom fields to data.
+		foreach ( $params as $key => $value ) {
+			if ( str_starts_with( $key, 'gatherpress_custom_' ) ) {
+				$data[ $key ] = $value;
+			}
+		}
+
+		// Before the schema is read, so a date with its own content reads the fields of its own forms.
+		$date = $this->show_requested_date( (int) $data['post_id'], $request, Occurrence_Link::FORM_FIELD );
+
+		// Also include custom fields defined in form schema.
+		$form_schema_id = $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '';
+
+		if ( ! empty( $form_schema_id ) ) {
+			// Read the schema through the shared accessor, which type-checks
+			// the stored meta. Enumerating it directly meant array_keys()
+			// raised a TypeError on a scalar, before process_rsvp() ever got
+			// the chance to reject the submission.
+			$fields = Rsvp_Form::get_instance()->get_schema_fields(
+				(int) $data['post_id'],
+				(string) $form_schema_id
+			);
+
+			foreach ( array_keys( $fields ) as $field_name ) {
+				if ( isset( $params[ $field_name ] ) ) {
+					$data[ $field_name ] = $params[ $field_name ];
+				}
+			}
+		}
+
+		// Pre-flight: bail with a structured error before processing if the
+		// event is not viewable, its password hasn't been entered, the date
+		// asked for went away, open RSVP is disabled or the event has already
+		// passed. The password check is the one wp-comments-post.php makes,
+		// which process_rsvp() skips.
+		$event = new Event( $data['post_id'] );
+		$rsvp  = new Rsvp( $data['post_id'], $date );
+		$bail  = null;
+
+		if ( ! Event::is_viewable( $data['post_id'] ) ) {
+			$bail = array( __( 'Event not found.', 'gatherpress' ), 404 );
+		} elseif ( post_password_required( $data['post_id'] ) ) {
+			$bail = array( __( 'Enter the event password to RSVP.', 'gatherpress' ), 403 );
+		} elseif ( ! $rsvp->has_date() ) {
+			$bail = array(
+				__( 'That date is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
+				409,
+			);
+		} elseif ( ! $rsvp->is_enabled() ) {
+			$bail = array( __( 'RSVP is disabled for this event.', 'gatherpress' ), 403 );
+		} elseif ( ! $rsvp->allows_open_rsvp() ) {
+			$bail = array( __( 'Open RSVP is disabled for this event.', 'gatherpress' ), 403 );
+		} elseif ( ( new Event_Status( (int) $data['post_id'] ) )->is_canceled() ) {
+			$singular = strtolower(
+				Utility::post_type_label( 'singular_name', (string) get_post_type( (int) $data['post_id'] ) )
+			);
+			$bail     = array(
+				sprintf(
+					/* translators: %1$s: Singular post type label, e.g. "event". */
+					__( 'Registration for this %1$s is closed because the %1$s has been canceled.', 'gatherpress' ),
+					$singular
+				),
+				400,
+			);
+		} elseif ( $event->has_event_past() ) {
+			$bail = array( __( 'Registration for this event is now closed.', 'gatherpress' ), 400 );
+		}
+
+		if ( null !== $bail ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'message' => $bail[0],
+				),
+				$bail[1]
+			);
+		}
+
+		// Process the RSVP using the centralized processor.
+		$result = Form::get_instance()->process_rsvp( $data );
+
+		// One trailing return covers both the success and error shapes — the
+		// success body carries the response counts, the error body just the
+		// message and the upstream error_code. The success body does not name
+		// the RSVP, so a repeat submission gets the same answer as a first one.
+		if ( $result['success'] ) {
+			$response = array(
+				'success'   => true,
+				'message'   => $result['message'],
+				'responses' => $this->rsvp_response_counts( $rsvp->responses() ),
+			);
+			$status   = 200;
+		} else {
+			$response = array(
+				'success' => false,
+				'message' => $result['message'],
+			);
+
+			// Custom-field rejections carry one message per failing field so a
+			// client can mark the inputs rather than only show the summary.
+			if ( ! empty( $result['errors'] ) ) {
+				$response['errors'] = $result['errors'];
+			}
+
+			$status = $result['error_code'] ?? 500;
+		}
+
+		return new WP_REST_Response( $response, $status );
+	}
+
+	/**
+	 * Handle RSVP responses REST endpoint request.
+	 *
+	 * Retrieves RSVP response data for a given event post ID. Validates that the post
+	 * type declares RSVP support before returning response data.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request REST API request object containing post_id parameter.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response Response containing success status and RSVP data.
+	 */
+	public function rsvp_responses( WP_REST_Request $request ): WP_REST_Response {
+		// Prevent caching for logged-in users or users with an RSVP session.
+		if ( is_user_logged_in() || Token::from_cookie( (int) $request->get_param( 'post_id' ) ) ) {
+			nocache_headers();
+		}
+
+		$params    = $request->get_params();
+		$post_id   = intval( $params['post_id'] );
+		$success   = false;
+		$responses = array();
+
+		$date = $this->show_requested_date( $post_id, $request );
+
+		if ( post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+			$success   = true;
+			$rsvp      = new Rsvp( $post_id, $date );
+			$responses = $this->roster_for_viewer( $rsvp->responses(), $post_id );
+		}
+
+		$response = array(
+			'success' => $success,
+			'data'    => $responses,
+		);
+
+		return new WP_REST_Response( $response );
+	}
+
+	/**
+	 * Add the person an RSVP is for to the current site, if they aren't a member yet.
+	 *
+	 * A user RSVPing themselves joins as a subscriber, which is the open
+	 * RSVP flow across a network. Enrolling another user is a
+	 * higher-privilege action: `edit_post` lets an editor manage attendees,
+	 * but adding users to a site is gated by `promote_users` in WordPress, so
+	 * that capability is required and the target must be a real user. Nobody
+	 * joins for a response that would be refused: a canceled event, or a date
+	 * that takes no RSVPs, such as one past the date index's horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $user_id           The user the RSVP is for, or 0 for none.
+	 * @param int  $post_id           The event post ID.
+	 * @param Rsvp $rsvp              The RSVPs of the event, or of the date asked for.
+	 * @param bool $is_managing_other Whether the current user is responding for someone else.
+	 *
+	 * @return void
+	 */
+	private function maybe_join_site( int $user_id, int $post_id, Rsvp $rsvp, bool $is_managing_other ): void {
+		if (
+			$user_id
+			&& $rsvp->is_enabled()
+			&& ! ( new Event_Status( $post_id ) )->is_canceled()
+			&& ! is_user_member_of_blog( $user_id )
+			&& ( ! $is_managing_other || ( current_user_can( 'promote_users' ) && get_userdata( $user_id ) ) )
+		) {
+			add_user_to_blog( get_current_blog_id(), $user_id, 'subscriber' );
+		}
+	}
+
+	/**
+	 * Saves the RSVP unless a newer save from the same page is already stored.
+	 *
+	 * Saves from the RSVP block send the page they come from and their order on
+	 * that page. A save can reach the server before an earlier one, such as a
+	 * guest count sent as the page is left, or a status change right after a guest
+	 * count, so the earlier one must not overwrite it (#2641). Saves from another
+	 * page or device are never ignored, and a save without an order always goes
+	 * through. The order is stored before the save, so a newer save that comes in
+	 * meanwhile sees it.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp                 $rsvp       The event's RSVP object.
+	 * @param string|int           $identifier The user ID or email address.
+	 * @param array<string, mixed> $params     The request parameters.
+	 * @param string               $status     The RSVP status.
+	 * @param int                  $anonymous  Whether the RSVP is anonymous.
+	 * @param int                  $guests     The number of guests.
+	 *
+	 * @return RsvpRecord|RsvpSaveDefault The saved RSVP, or the stored one when this save is older.
+	 */
+	private function save_in_order(
+		Rsvp $rsvp,
+		string|int $identifier,
+		array $params,
+		string $status,
+		int $anonymous,
+		int $guests
+	): array {
+		$page  = sanitize_text_field( (string) ( $params['save_page'] ?? '' ) );
+		$order = absint( $params['save_order'] ?? 0 );
+		// A date that takes no RSVPs refuses the save, so its order isn't stored: the same save can be sent again.
+		$state = ( '' !== $page && $order && $rsvp->is_enabled() ) ? $rsvp->find( $identifier ) : null;
+
+		if ( null === $state ) {
+			return $rsvp->save( $identifier, $status, $anonymous, $guests );
+		}
+
+		$comment_id = (int) $state->comment->comment_ID;
+		$stored     = get_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, true );
+		$orders     = is_array( $stored ) ? $stored : array();
+
+		if ( $order <= (int) ( $orders[ $page ] ?? 0 ) ) {
+			return Serializer::to_array( $state );
+		}
+
+		// Keeps the pages that saved last, so a save from one tab does not drop another tab's order.
+		unset( $orders[ $page ] );
+		$orders[ $page ] = $order;
+
+		update_comment_meta( $comment_id, self::SAVE_ORDER_META_KEY, array_slice( $orders, -5, null, true ) );
+
+		return $rsvp->save( $identifier, $status, $anonymous, $guests );
+	}
+
+	/**
+	 * Determines if a given RSVP user identifier is valid.
+	 *
+	 * A magic-link token supplies an email address; every other path supplies a user ID,
+	 * so each identifier is checked against the one thing it can be.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|int|null $identifier The user ID or email address.
+	 *
+	 * @return bool True if valid, false otherwise.
+	 */
+	private function is_valid_rsvp_identifier( string|int|null $identifier ): bool {
+		if ( ! $identifier ) {
+			return false;
+		}
+
+		if ( is_string( $identifier ) ) {
+			return (bool) is_email( $identifier );
+		}
+
+		return is_user_member_of_blog( $identifier );
+	}
+}
