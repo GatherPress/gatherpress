@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Post_Type_Single;
 use GatherPress\Core\Calendar\External\Redirect;
 use GatherPress\Core\Calendar\External\Setup;
@@ -347,6 +348,50 @@ class Test_Post_Type_Single extends Base {
 			unregister_post_type( 'gp_unrouted' );
 
 			$wp_rewrite->extra_rules_top = $rules;
+		}
+	}
+
+	/**
+	 * An event whose post type has rewrites disabled links to its iCal download with a query arg, which works.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_calendar_link_works_without_rewrites(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		register_post_type(
+			'gp_unrouted',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$instance = $this->single( 'gp_unrouted' );
+			$instance->init();
+
+			$post_id = $this->factory()->post->create( array( 'post_type' => 'gp_unrouted' ) );
+			$url     = ( new External( $post_id ) )->get_ical_url();
+
+			$this->assertSame(
+				add_query_arg( Setup::QUERY_VAR, 'ical', get_permalink( $post_id ) ),
+				$url,
+				'The link has the endpoint as a query arg.'
+			);
+
+			$this->go_to( $url );
+
+			$this->assertSame( $post_id, get_queried_object_id() );
+			$this->assertTrue( $instance->is_valid_query(), 'The endpoint answers the link.' );
+		} finally {
+			unregister_post_type( 'gp_unrouted' );
+			$this->set_permalink_structure( '' );
 		}
 	}
 

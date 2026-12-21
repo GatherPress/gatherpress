@@ -160,9 +160,9 @@ class Endpoint {
 	 * The method hooks into the `template_redirect` action to handles template loading
 	 * or redirecting based on the endpoint type.
 	 *
-	 * An object with rewrites disabled gets no rule, but its endpoint still
-	 * works as a query arg, which is how WordPress builds that object's URLs.
-	 * An endpoint whose registration failed does nothing.
+	 * An object with rewrites disabled gets no rule, but a request with the
+	 * endpoint's query var still works, as the calendar links of a single
+	 * event have when WordPress gives it a query string URL. An endpoint whose registration failed does nothing.
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Skips a failed registration, and the rule of an object with rewrites disabled.
@@ -308,7 +308,7 @@ class Endpoint {
 		$rewrite = $type_object->rewrite;
 
 		// With plain permalinks, core leaves the default `true` rather than filling in the slug.
-		return $rewrite['slug'] ?? $type_object->name;
+		return empty( $rewrite['slug'] ) ? $type_object->name : $rewrite['slug'];
 	}
 
 	/**
@@ -356,7 +356,9 @@ class Endpoint {
 	public static function maybe_flush_rewrite_rules( string $reg_ex_pattern, string $rewrite_url ): void {
 		$rules = get_option( 'rewrite_rules' );
 
-		if ( ! isset( $rules[ $reg_ex_pattern ] ) || $rules[ $reg_ex_pattern ] !== $rewrite_url ) {
+		// Without an array there are no saved rules to outdate. WordPress saves an empty string with
+		// plain permalinks, so deleting it would have it saved again on every request.
+		if ( is_array( $rules ) && ( $rules[ $reg_ex_pattern ] ?? null ) !== $rewrite_url ) {
 			delete_option( 'rewrite_rules' );
 		}
 	}

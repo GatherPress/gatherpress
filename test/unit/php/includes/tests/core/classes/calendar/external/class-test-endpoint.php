@@ -750,20 +750,27 @@ class Test_Endpoint extends Base {
 			'%s/([^/]+)/(%s)/?$',
 		);
 
-		$instance->init();
+		try {
+			$instance->init();
 
-		$query_vars = has_filter( 'query_vars', array( $instance, 'allow_query_vars' ) );
-		$redirect   = has_action( 'template_redirect', array( $instance, 'template_redirect' ) );
+			$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_registered' ) );
+			$this->assertFalse( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
+			$this->assertSame( $rules, $wp_rewrite->extra_rules_top, 'No rule is added.' );
+			$this->assertSame(
+				10,
+				has_filter( 'query_vars', array( $instance, 'allow_query_vars' ) ),
+				'The query var is allowed.'
+			);
+			$this->assertSame(
+				10,
+				has_action( 'template_redirect', array( $instance, 'template_redirect' ) ),
+				'The endpoint answers requests.'
+			);
+		} finally {
+			unregister_post_type( 'no_rewrite_pt' );
 
-		remove_filter( 'query_vars', array( $instance, 'allow_query_vars' ) );
-		remove_action( 'template_redirect', array( $instance, 'template_redirect' ) );
-		unregister_post_type( 'no_rewrite_pt' );
-
-		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_registered' ) );
-		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
-		$this->assertSame( $rules, $wp_rewrite->extra_rules_top, 'No rule is added.' );
-		$this->assertSame( 10, $query_vars, 'The query var is allowed.' );
-		$this->assertSame( 10, $redirect, 'The endpoint answers requests.' );
+			$wp_rewrite->extra_rules_top = $rules;
+		}
 	}
 
 	/**
@@ -771,14 +778,13 @@ class Test_Endpoint extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::init
 	 * @covers ::has_rewrites
 	 * @covers ::add_rule
 	 * @covers ::get_rewrite_slug
 	 *
 	 * @return void
 	 */
-	public function test_init_with_default_rewrites_and_plain_permalinks(): void {
+	public function test_add_rule_with_default_rewrites_and_plain_permalinks(): void {
 		global $wp_rewrite;
 
 		$wp_rewrite->set_permalink_structure( '' );
@@ -794,16 +800,22 @@ class Test_Endpoint extends Base {
 			'%s/([^/]+)/(%s)/?$',
 		);
 
-		Utility::invoke_hidden_method( $instance, 'add_rule' );
+		try {
+			// What WordPress saves with plain permalinks, so there are no rules to outdate.
+			update_option( 'rewrite_rules', '' );
+			Utility::invoke_hidden_method( $instance, 'add_rule' );
 
-		$added = array_diff_key( $wp_rewrite->extra_rules_top, $rules );
+			$added = array_diff_key( $wp_rewrite->extra_rules_top, $rules );
 
-		$wp_rewrite->extra_rules_top = $rules;
-		unregister_post_type( 'default_rewrite_pt' );
+			$this->assertTrue( $rewrite, 'Core leaves the default as it is.' );
+			$this->assertTrue( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
+			$this->assertSame( array( 'default_rewrite_pt/([^/]+)/(foo)/?$' ), array_keys( $added ) );
+			$this->assertSame( '', get_option( 'rewrite_rules' ), 'The empty rules are left alone.' );
+		} finally {
+			unregister_post_type( 'default_rewrite_pt' );
 
-		$this->assertTrue( $rewrite, 'Core leaves the default as it is.' );
-		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
-		$this->assertSame( array( 'default_rewrite_pt/([^/]+)/(foo)/?$' ), array_keys( $added ) );
+			$wp_rewrite->extra_rules_top = $rules;
+		}
 	}
 
 	/**
