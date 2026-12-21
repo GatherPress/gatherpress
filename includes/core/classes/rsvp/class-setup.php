@@ -383,6 +383,8 @@ final class Setup {
 	 * @param string     $old_status The old comment status.
 	 * @param WP_Comment $comment    The comment.
 	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's transition_comment_status hook signature.
+	 *
 	 * @return void
 	 */
 	public function track_unapproval( string $new_status, string $old_status, WP_Comment $comment ): void {

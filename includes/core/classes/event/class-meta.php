@@ -30,6 +30,7 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility as Venue_Visibility;
 use stdClass;
 use WP_Block;
 use WP_Post;
@@ -459,7 +460,7 @@ final class Meta {
 
 		if ( Event::is_hidden_by_password( $post, $request ) ) {
 			$keys = self::PASSWORD_PROTECTED_META;
-		} elseif ( Venue_Setup::get_instance()->is_venue_hidden_from_viewer( $post ) ) {
+		} elseif ( Venue_Visibility::get_instance()->is_venue_hidden_from_viewer( $post ) ) {
 			$keys = array_diff( Geo_Sync::FIELDS, array( 'geo_public' ) );
 		}
 
