@@ -19,6 +19,7 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Rest_Api as Event_Rest_Api;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Serializer;
@@ -197,8 +198,7 @@ final class Rest_Api {
 				'methods'             => WP_REST_Server::EDITABLE,
 				'callback'            => array( $this, 'update_rsvp' ),
 				'permission_callback' => function ( WP_REST_Request $request ): bool {
-					// A magic-link session authorizes only the event it was started for.
-					if ( Token::from_cookie( (int) $request->get_param( 'post_id' ) ) ) {
+					if ( Token::can_authorize_change( (int) $request->get_param( 'post_id' ) ) ) {
 						return true;
 					}
 
@@ -590,7 +590,7 @@ final class Rest_Api {
 		$event     = new Event( $post_id );
 		$rsvp      = new Rsvp( $post_id, $date );
 
-		list( $user_id, $is_managing_other ) = $this->rsvp_subject( $params, $post_id );
+		list( $user_id, $is_managing_other ) = $this->rsvp_subject( $params, $post_id, $rsvp );
 
 		$this->maybe_join_site( $user_id, $post_id, $rsvp, $is_managing_other );
 
@@ -819,12 +819,15 @@ final class Rest_Api {
 
 		// Pre-flight: bail with a structured error before processing if the
 		// event is not viewable, its password hasn't been entered, the date
-		// asked for went away, open RSVP is disabled or the event has already
-		// passed. The password check is the one wp-comments-post.php makes,
-		// which process_rsvp() skips.
-		$event = new Event( $data['post_id'] );
-		$rsvp  = new Rsvp( $data['post_id'], $date );
-		$bail  = null;
+		// asked for went away, open RSVP is disabled, the submission did not
+		// come from an RSVP Form shown for the event, or the event is canceled
+		// or has already passed. The password check is the one
+		// wp-comments-post.php makes, which process_rsvp() skips.
+		$event     = new Event( $data['post_id'] );
+		$rsvp      = new Rsvp( $data['post_id'], $date );
+		$signature = $request->get_param( Rsvp_Form::SIGNATURE_FIELD );
+		$signature = is_string( $signature ) ? $signature : '';
+		$bail      = null;
 
 		if ( ! Event::is_viewable( $data['post_id'] ) ) {
 			$bail = array( __( 'Event not found.', 'gatherpress' ), 404 );
@@ -837,7 +840,10 @@ final class Rest_Api {
 			);
 		} elseif ( ! $rsvp->is_enabled() ) {
 			$bail = array( __( 'RSVP is disabled for this event.', 'gatherpress' ), 403 );
-		} elseif ( ! $rsvp->allows_open_rsvp() ) {
+		} elseif (
+			! $rsvp->allows_open_rsvp()
+			|| ! Rsvp_Form::accepts_submission( (int) $data['post_id'], $signature )
+		) {
 			$bail = array( __( 'Open RSVP is disabled for this event.', 'gatherpress' ), 403 );
 		} elseif ( ( new Event_Status( (int) $data['post_id'] ) )->is_canceled() ) {
 			$singular = strtolower(
@@ -940,20 +946,21 @@ final class Rest_Api {
 	/**
 	 * Work out who an RSVP request is for, and whether someone else is responding for them.
 	 *
-	 * A request names another user with `user_id`. Only someone who can edit
-	 * *this* event may respond for another user: a flat `edit_posts` check
-	 * would let any Author manage attendees on events they don't own. Anyone
-	 * else who names another user gets no one, so the request saves nothing.
+	 * A request names another user with `user_id`. Only someone who can
+	 * manage this event's RSVPs may respond for another user, as
+	 * can_manage_rsvp() decides. Anyone else who names another user gets no
+	 * one, so the request saves nothing.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $params  The request parameters.
 	 * @param int                  $post_id The event post ID.
+	 * @param Rsvp                 $rsvp    The event's RSVPs, for the requested date.
 	 *
 	 * @return array{0: int, 1: bool} The user the RSVP is for, or 0 for none, and whether the current user is
 	 *                                responding for someone else.
 	 */
-	private function rsvp_subject( array $params, int $post_id ): array {
+	private function rsvp_subject( array $params, int $post_id, Rsvp $rsvp ): array {
 		$current_user_id = get_current_user_id();
 		$user_id         = isset( $params['user_id'] ) ? intval( $params['user_id'] ) : $current_user_id;
 
@@ -961,9 +968,33 @@ final class Rest_Api {
 			return array( $current_user_id, false );
 		}
 
-		return current_user_can( Event::edit_capability(), $post_id )
+		return $this->can_manage_rsvp( $post_id, $user_id, $rsvp )
 			? array( $user_id, true )
 			: array( 0, false );
+	}
+
+	/**
+	 * Whether the current user can save an RSVP for another user.
+	 *
+	 * Only users who can edit *this* event may manage its attendees, so an
+	 * Author cannot manage them on an event they don't own. Adding a user who
+	 * has not responded also takes the right to email all users, because the
+	 * email route sends to whoever is on the event's lists.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $post_id The event's post ID.
+	 * @param int  $user_id The user the RSVP is for.
+	 * @param Rsvp $rsvp    The event's RSVPs, for the requested date.
+	 *
+	 * @return bool True when the current user can save the RSVP.
+	 */
+	private function can_manage_rsvp( int $post_id, int $user_id, Rsvp $rsvp ): bool {
+		return current_user_can( Event::edit_capability(), $post_id )
+			&& (
+				null !== $rsvp->get( $user_id )
+				|| Event_Rest_Api::can_email_all_users( (string) get_post_type( $post_id ) )
+			);
 	}
 
 	/**

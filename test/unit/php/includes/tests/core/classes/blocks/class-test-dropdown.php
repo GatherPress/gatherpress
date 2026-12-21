@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Dropdown.
@@ -754,6 +755,324 @@ class Test_Dropdown extends Base {
 			$result,
 			'New menu styles should be added.'
 		);
+	}
+
+	/**
+	 * Color settings and the color each should give, with `#123456` as the default.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: mixed, 1: string}>
+	 */
+	public function data_colors(): array {
+		$colors = array(
+			'#abc',
+			'#AABBCC',
+			'#aabbcc80',
+			'transparent',
+			'currentColor',
+			'rgb(1, 2, 3)',
+			'rgba(1,2,3,0.5)',
+			'hsl(120deg 50% 50% / 50%)',
+			'oklch(0.7 0.1 200)',
+			'var(--wp--preset--color--accent-1)',
+			'var(--wp--preset--color--accent, #fff)',
+			'color-mix(in srgb, var(--wp--preset--color--base) 20%, transparent)',
+		);
+		$data   = array();
+
+		foreach ( $colors as $color ) {
+			$data[ $color ] = array( $color, $color );
+		}
+
+		$invalid = array(
+			'empty'                  => '',
+			'not text'               => array( '#abc' ),
+			'second declaration'     => 'red; outline: 1px solid red',
+			'closes the rule'        => 'red;} .probe { outline: 1px solid red',
+			'declaration in a color' => 'rgb(1, 2, 3); outline: 1px solid red',
+			'open parenthesis'       => 'rgb(1, 2, 3',
+			'extra parenthesis'      => 'rgb(1, 2, 3))',
+			'second group'           => 'rgb(1, 2, 3)(4)',
+			'text after the color'   => 'rgb(1, 2, 3) red',
+			'unclosed comment'       => 'red /*',
+			'comment'                => 'rgb(1, 2, 3 /* )',
+			'other function'         => 'url(probe.png)',
+			'url in a fallback'      => 'var(--x, URL(probe.png))',
+			'trailing line break'    => "#aabbcc\n",
+		);
+
+		foreach ( $invalid as $name => $color ) {
+			$data[ $name ] = array( $color, '#123456' );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Tests that only a color is taken from a color setting.
+	 *
+	 * @since TBD
+	 * @covers ::get_color
+	 *
+	 * @dataProvider data_colors
+	 *
+	 * @param mixed  $color    The saved setting.
+	 * @param string $expected The expected color.
+	 *
+	 * @return void
+	 */
+	public function test_get_color( mixed $color, string $expected ): void {
+		$this->assertSame(
+			$expected,
+			Utility::invoke_hidden_method(
+				Dropdown::get_instance(),
+				'get_color',
+				array( array( 'itemTextColor' => $color ), 'itemTextColor', '#123456' )
+			)
+		);
+	}
+
+	/**
+	 * Tests that a missing color setting gives the default.
+	 *
+	 * @since TBD
+	 * @covers ::get_color
+	 *
+	 * @return void
+	 */
+	public function test_get_color_missing(): void {
+		$this->assertSame(
+			'#123456',
+			Utility::invoke_hidden_method(
+				Dropdown::get_instance(),
+				'get_color',
+				array( array(), 'itemTextColor', '#123456' )
+			)
+		);
+	}
+
+	/**
+	 * Tests that the ID keeps only letters, digits, hyphens and underscores.
+	 *
+	 * @since TBD
+	 * @covers ::get_dropdown_id
+	 *
+	 * @return void
+	 */
+	public function test_get_dropdown_id(): void {
+		$instance = Dropdown::get_instance();
+		$ids      = array(
+			array( array( 'dropdownId' => 'dropdown-1a_B' ), 'dropdown-1a_B' ),
+			array( array( 'dropdownId' => 'menu { } .probe' ), 'menuprobe' ),
+			array( array( 'dropdownId' => array( 'menu' ) ), '' ),
+			array( array(), '' ),
+		);
+
+		foreach ( $ids as list( $attributes, $expected ) ) {
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method( $instance, 'get_dropdown_id', array( $attributes ) )
+			);
+		}
+	}
+
+	/**
+	 * Item padding settings and the padding each should give.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: array<string, mixed>, 1: array<string, int>}>
+	 */
+	public function data_item_padding(): array {
+		$default = array(
+			'top'    => 8,
+			'right'  => 8,
+			'bottom' => 8,
+			'left'   => 8,
+		);
+
+		return array(
+			'missing'               => array( array(), $default ),
+			'text'                  => array( array( 'itemPadding' => '8px' ), $default ),
+			'number'                => array( array( 'itemPadding' => 4 ), $default ),
+			'every side'            => array(
+				array(
+					'itemPadding' => array(
+						'top'    => 1,
+						'right'  => '2px',
+						'bottom' => 3.5,
+						'left'   => '4',
+					),
+				),
+				array(
+					'top'    => 1,
+					'right'  => 2,
+					'bottom' => 3,
+					'left'   => 4,
+				),
+			),
+			'missing and odd sides' => array(
+				array(
+					'itemPadding' => array(
+						'top'   => 4,
+						'right' => array( 5 ),
+						'left'  => null,
+					),
+				),
+				array(
+					'top'    => 4,
+					'right'  => 0,
+					'bottom' => 0,
+					'left'   => 0,
+				),
+			),
+		);
+	}
+
+	/**
+	 * Tests that the item padding is a whole number of pixels for each side.
+	 *
+	 * @since TBD
+	 * @covers ::get_item_padding
+	 *
+	 * @dataProvider data_item_padding
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 * @param array<string, int>   $expected   The expected padding.
+	 *
+	 * @return void
+	 */
+	public function test_get_item_padding( array $attributes, array $expected ): void {
+		$this->assertSame(
+			$expected,
+			Utility::invoke_hidden_method( Dropdown::get_instance(), 'get_item_padding', array( $attributes ) )
+		);
+	}
+
+	/**
+	 * Tests that a whole number of pixels is read from numbers and text only.
+	 *
+	 * @since TBD
+	 * @covers ::to_pixels
+	 *
+	 * @return void
+	 */
+	public function test_to_pixels(): void {
+		$instance = Dropdown::get_instance();
+		$values   = array(
+			array( 4, 4 ),
+			array( -3.5, -3 ),
+			array( '2.9px', 2 ),
+			array( '1e3', 1000 ),
+			array( ' 4px', 4 ),
+			array( '1e999', 0 ),
+			array( 'abc', 0 ),
+			array( null, 0 ),
+			array( array( 3 ), 0 ),
+			array( true, 0 ),
+		);
+
+		foreach ( $values as list( $value, $expected ) ) {
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method( $instance, 'to_pixels', array( $value ) )
+			);
+		}
+	}
+
+	/**
+	 * Tests that the divider thickness is read the same way as the padding.
+	 *
+	 * @since TBD
+	 * @covers ::generate_block_styles
+	 *
+	 * @return void
+	 */
+	public function test_generate_block_styles_divider_thickness(): void {
+		$instance = Dropdown::get_instance();
+		$cases    = array(
+			array( array(), 1 ),
+			array( array( 'itemDividerThickness' => null ), 1 ),
+			array( array( 'itemDividerThickness' => '2.9px' ), 2 ),
+			array( array( 'itemDividerThickness' => array( 3 ) ), 0 ),
+		);
+
+		foreach ( $cases as list( $attributes, $pixels ) ) {
+			$result = $instance->generate_block_styles(
+				'<div></div>',
+				array(
+					'blockName' => Dropdown::BLOCK_NAME,
+					'attrs'     => $attributes,
+				)
+			);
+
+			$this->assertStringContainsString( sprintf( 'border-top: %dpx solid', $pixels ), $result );
+		}
+	}
+
+	/**
+	 * Tests that item padding saved as text renders the default padding.
+	 *
+	 * @since TBD
+	 * @covers ::generate_block_styles
+	 *
+	 * @return void
+	 */
+	public function test_generate_block_styles_with_text_item_padding(): void {
+		$result = Dropdown::get_instance()->generate_block_styles(
+			'<div></div>',
+			array(
+				'blockName' => Dropdown::BLOCK_NAME,
+				'attrs'     => array(
+					'dropdownId'  => 'menu',
+					'itemPadding' => '8px',
+				),
+			)
+		);
+
+		$this->assertStringContainsString( 'padding: 8px 8px 8px 8px;', $result );
+	}
+
+	/**
+	 * Tests that no setting can add a CSS rule or declaration to the page.
+	 *
+	 * @since TBD
+	 * @covers ::generate_block_styles
+	 * @covers ::apply_dropdown_attributes
+	 *
+	 * @return void
+	 */
+	public function test_settings_cannot_add_css(): void {
+		$instance = Dropdown::get_instance();
+		$value    = 'red;} .probe { outline: 1px solid red';
+		$block    = array(
+			'blockName' => Dropdown::BLOCK_NAME,
+			'attrs'     => array(
+				'openOn'              => 'hover',
+				'dropdownId'          => 'menu {} .probe',
+				'labelTextColor'      => $value,
+				'dropdownBorderColor' => $value,
+				'itemTextColor'       => $value,
+				'itemBgColor'         => $value,
+				'itemHoverTextColor'  => $value,
+				'itemHoverBgColor'    => $value,
+				'itemDividerColor'    => $value,
+			),
+		);
+		$content  = '<div class="wp-block-gatherpress-dropdown">' .
+			'<a class="wp-block-gatherpress-dropdown__trigger">Menu</a>' .
+			'<div class="wp-block-gatherpress-dropdown__menu"></div></div>';
+
+		$result = $instance->apply_dropdown_attributes( $content, $block );
+		$result = $instance->generate_block_styles( $result, $block );
+
+		$this->assertStringNotContainsString( 'outline', $result, 'No setting should add a declaration.' );
+		$this->assertStringNotContainsString( '.probe', $result, 'No setting should add a selector.' );
+		$this->assertStringContainsString( '#menuprobe .wp-block-gatherpress-dropdown-item a {', $result );
+		$this->assertStringContainsString( ':hover #menuprobe {', $result );
+		$this->assertStringContainsString( 'aria-controls="menuprobe"', $result );
+		$this->assertStringContainsString( 'id="menuprobe"', $result );
 	}
 
 	/**

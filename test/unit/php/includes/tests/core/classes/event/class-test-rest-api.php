@@ -59,6 +59,12 @@ class Test_Rest_Api extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'prepare_event_data' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'rest_pre_dispatch',
+				'priority' => 10,
+				'callback' => array( $instance, 'refuse_jsonp' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -839,6 +845,62 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * No GatherPress route answers as JSONP. Routes of other namespaces, and
+	 * a result an earlier filter already gave, are left alone.
+	 *
+	 * @covers ::refuse_jsonp
+	 *
+	 * @return void
+	 */
+	public function test_refuse_jsonp(): void {
+		$instance = Rest_Api::get_instance();
+		$server   = rest_get_server();
+		$ours     = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+		$ours->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$refused = $instance->refuse_jsonp( null, $server, $ours );
+
+		$this->assertInstanceOf(
+			WP_Error::class,
+			$refused,
+			'Failed to assert a JSONP request to a GatherPress route is refused.'
+		);
+		$this->assertSame( 'gatherpress_rest_jsonp_disabled', $refused->get_error_code() );
+		$this->assertSame( 400, $refused->get_error_data()['status'] );
+
+		$earlier = new WP_REST_Response( array( 'kept' => true ) );
+
+		$this->assertSame(
+			$earlier,
+			$instance->refuse_jsonp( $earlier, $server, $ours ),
+			'Failed to assert a result from an earlier filter is kept.'
+		);
+
+		$core = new WP_REST_Request( 'GET', '/wp/v2/posts' );
+		$core->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $core ),
+			'Failed to assert a route of another namespace is left alone.'
+		);
+
+		$lookalike = new WP_REST_Request( 'GET', '/gatherpress/v10/thing' );
+		$lookalike->set_query_params( array( '_jsonp' => 'cb' ) );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $lookalike ),
+			'Failed to assert a namespace that only starts with the same text is left alone.'
+		);
+
+		$plain = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp-status-html' );
+
+		$this->assertNull(
+			$instance->refuse_jsonp( null, $server, $plain ),
+			'Failed to assert a request without _jsonp is left alone.'
+		);
+	}
+
+	/**
 	 * The nonce route never answers as JSONP, even to a GET that overrides its method to POST.
 	 *
 	 * @covers ::can_read_nonce
@@ -848,6 +910,9 @@ class Test_Rest_Api extends Base {
 	 */
 	public function test_nonce_route_refuses_jsonp(): void {
 		Rest_Api::get_instance()->register_endpoints();
+
+		// Prove the route's own check, without the namespace-wide refusal.
+		remove_filter( 'rest_pre_dispatch', array( Rest_Api::get_instance(), 'refuse_jsonp' ) );
 
 		$user_id = $this->factory->user->create();
 		wp_set_current_user( $user_id );

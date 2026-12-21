@@ -335,4 +335,55 @@ class Test_Venue extends Base {
 			'Expected get_term to return null when no matching term exists.'
 		);
 	}
+
+	/**
+	 * Coverage for is_viewable.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_viewable
+	 *
+	 * @return void
+	 */
+	public function test_is_viewable(): void {
+		$published = $this->factory->post->create( array( 'post_type' => Venue::POST_TYPE ) );
+		$protected = $this->factory->post->create(
+			array(
+				'post_type'     => Venue::POST_TYPE,
+				'post_password' => 'secret',
+			)
+		);
+		$private   = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'private',
+			)
+		);
+
+		wp_set_current_user( 0 );
+
+		$this->assertFalse( Venue::is_viewable( 0 ), 'Failed to assert no post is not viewable.' );
+		$this->assertTrue( Venue::is_viewable( $published ), 'Failed to assert a published venue is viewable.' );
+		$this->assertFalse(
+			Venue::is_viewable( $protected ),
+			'Failed to assert a venue is not viewable before its password is entered.'
+		);
+		$this->assertFalse(
+			Venue::is_viewable( $private ),
+			'Failed to assert a private venue is not viewable to a logged-out viewer.'
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertTrue(
+			Venue::is_viewable( $private ),
+			'Failed to assert a private venue is viewable to a user who can read it.'
+		);
+		$this->assertFalse(
+			Venue::is_viewable( $protected ),
+			'Failed to assert a password is asked of a logged-in viewer too.'
+		);
+
+		wp_set_current_user( 0 );
+	}
 }

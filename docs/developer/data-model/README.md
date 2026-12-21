@@ -353,7 +353,7 @@ A few notes for anyone calling these:
 
 GatherPress also extends core's own REST responses rather than replacing them: venue meta is exposed through `register_post_meta( ..., 'show_in_rest' => true )`, so the ordinary `/wp/v2/gatherpress_venue` endpoints already carry it.
 
-Core's comment routes treat RSVPs differently from other comments. The comment lists leave them out for everyone (`Rsvp\Query::exclude_rsvp_from_comment_query()`). `/wp/v2/comments/<id>` answers an RSVP with the same 404 it gives an unknown ID, on read, update and delete, unless the caller sent the RSVP, has `Rsvp::CAPABILITY` or can edit the comment (`Rsvp\Query::hide_rsvp_from_comment_route()`).
+Core's comment routes treat RSVPs differently from other comments. The comment lists leave them out for everyone (`Rsvp\Query::exclude_rsvp_from_comment_query()`). `/wp/v2/comments/<id>` answers an RSVP with the same 404 it gives an unknown ID, on read, update and delete, unless the caller sent the RSVP or has `Rsvp::CAPABILITY` (`Rsvp\Comment_Access::hide_rsvp_from_comment_route()`). Editing an RSVP through core's comment route or comment screens also takes `Rsvp::CAPABILITY`, even for the event's author (`Rsvp\Comment_Access::require_rsvp_capability_to_edit()`).
 
 ## See also
 

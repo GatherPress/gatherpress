@@ -278,6 +278,33 @@ class Test_Embed extends Base {
 	}
 
 	/**
+	 * A venue that is a draft keeps its name and address out of the event embed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_details_markup
+	 *
+	 * @return void
+	 */
+	public function test_get_details_markup_hides_unpublished_venue(): void {
+		$event    = $this->create_event( 7 );
+		$venue_id = $this->attach_venue( $event->post->ID );
+
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'draft',
+			)
+		);
+
+		$markup = $this->instance->get_details_markup( get_post( $event->post->ID ) );
+
+		$this->assertStringContainsString( 'gatherpress-embed--event', $markup, 'The event itself is still embedded.' );
+		$this->assertStringNotContainsString( 'Embed Test Venue', $markup );
+		$this->assertStringNotContainsString( '123 Main Street', $markup );
+	}
+
+	/**
 	 * A past event says so and has no RSVP link.
 	 *
 	 * @since TBD
