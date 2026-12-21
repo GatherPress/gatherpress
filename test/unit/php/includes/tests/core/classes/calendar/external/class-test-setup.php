@@ -12,6 +12,8 @@ use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Shadow_Source;
@@ -570,6 +572,172 @@ class Test_Setup extends Base {
 
 		$this->assertStringNotContainsString( 'Locked Lodge', $out, 'The protected venue link should be left out.' );
 		$this->assertStringContainsString( 'iCal Download', $out, 'The event keeps its own download link.' );
+	}
+
+	/**
+	 * An event's page leaves the feed link of a venue that is a draft or private
+	 * out of the head for a logged-out viewer, and keeps its topic links.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::collect_event_term_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_alternate_links_leave_out_an_unpublished_venue(): void {
+		add_theme_support( 'automatic-feed-links' );
+
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+		$topic_id = $this->factory->term->create(
+			array(
+				'taxonomy' => 'gatherpress_topic',
+				'name'     => 'Open Topic',
+			)
+		);
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+		wp_set_post_terms( $event_id, array( $topic_id ), 'gatherpress_topic' );
+
+		$links = function () use ( $event_id ): string {
+			$this->go_to( get_permalink( $event_id ) );
+			ob_start();
+			Setup::get_instance()->alternate_links();
+
+			return (string) ob_get_clean();
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Shuttered Hall', $links(), 'A published venue has its feed link.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$out = $links();
+
+			$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
+			$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': the venue has no feed link.' );
+			$this->assertStringContainsString( 'Open Topic', $out, 'The topic keeps its feed link.' );
+		}
+	}
+
+	/**
+	 * The archive of a venue that is a draft or private has no feed link in its
+	 * head that names the venue for a logged-out viewer, since the archive is a 404.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_alternate_links_leave_out_an_unviewable_venue_archive(): void {
+		add_theme_support( 'automatic-feed-links' );
+
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+
+		$links = function (): string {
+			$this->go_to( add_query_arg( Venue::TAXONOMY, '_shuttered-hall', home_url( '/' ) ) );
+			ob_start();
+			Setup::get_instance()->alternate_links();
+
+			return (string) ob_get_clean();
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Shuttered Hall', $links(), 'An open venue\'s archive has its feed link.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$out = $links();
+
+			$this->assertTrue( is_404(), $status . ': the archive is not found.' );
+			$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
+			$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': no feed link names the venue.' );
+		}
+	}
+
+	/**
+	 * The site-wide iCal feed asked for on a hidden venue's archive does not
+	 * narrow to that venue, which would list its events.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_queried_tax_query
+	 *
+	 * @return void
+	 */
+	public function test_ical_feed_on_an_unviewable_venue_archive_is_not_narrowed_to_it(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+		$feed_url = add_query_arg(
+			array(
+				Venue::TAXONOMY  => '_shuttered-hall',
+				'feed'           => Setup::ICAL_SLUG,
+				Setup::QUERY_VAR => Setup::ICAL_SLUG,
+			),
+			home_url( '/' )
+		);
+		$clauses  = static fn(): array => Utility::invoke_hidden_method(
+			Setup::get_instance(),
+			'get_queried_tax_query'
+		);
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+		wp_set_current_user( 0 );
+
+		$this->go_to( $feed_url );
+		$this->assertSame(
+			Venue::TAXONOMY,
+			$clauses()[0]['taxonomy'] ?? '',
+			'A published venue\'s feed is narrowed to it.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'private',
+			)
+		);
+
+		$this->go_to( $feed_url );
+		$this->assertTrue( is_404(), 'The private venue\'s archive is not found.' );
+		$this->assertNull( get_queried_object(), 'The hidden term is not the queried object.' );
+		$this->assertSame( array(), $clauses(), 'The feed is not narrowed to the hidden venue.' );
 	}
 
 	/**
@@ -1456,10 +1624,103 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A `get_terms()` error carries no terms to walk, so the collector emits
+	 * One date's page links to the feed of that date's own venue, and other dates to the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_event_term_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_collect_event_term_alternate_links_uses_a_dates_venue(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$park     = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Series Park',
+				'post_name'  => 'series-park',
+			)
+		)->get()->ID;
+		$hall     = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Date Hall',
+				'post_name'  => 'date-hall',
+			)
+		)->get()->ID;
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_post_terms( $event_id, '_series-park', Venue::TAXONOMY );
+
+		$override_id = Date_Overrides::get_instance()->save( $event_id, '20990112T190000' );
+
+		$this->assertIsInt( $override_id );
+		wp_set_post_terms( $override_id, '_date-hall', Venue::TAXONOMY );
+
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+		$urls     = function ( string $recurrence_id ) use ( $instance, $args, $event_id ): array {
+			$occurrence = ( new Event( $event_id ) )->occurrences()->find( $recurrence_id );
+
+			$this->assertNotNull( $occurrence, 'The event has the date.' );
+			Current_Occurrence::get_instance()->set( $event_id, Current_Occurrence::from_occurrence( $occurrence ) );
+
+			return wp_list_pluck(
+				Utility::invoke_hidden_method(
+					$instance,
+					'collect_event_term_alternate_links',
+					array( get_post( $event_id ), $args )
+				),
+				'url'
+			);
+		};
+
+		try {
+			$this->assertSame(
+				array( get_post_comments_feed_link( $hall, Setup::ICAL_SLUG ) ),
+				$urls( '20990112T190000' )
+			);
+			$this->assertSame(
+				array( get_post_comments_feed_link( $park, Setup::ICAL_SLUG ) ),
+				$urls( '20990105T190000' ),
+				'A date without its own venue has the event\'s.'
+			);
+
+			wp_update_post(
+				array(
+					'ID'            => $hall,
+					'post_password' => 'secret',
+				)
+			);
+			wp_set_current_user( 0 );
+
+			$this->assertSame(
+				array(),
+				$urls( '20990112T190000' ),
+				"A date's own password-protected venue isn't linked, nor the event's in its place."
+			);
+		} finally {
+			Current_Occurrence::get_instance()->clear( $event_id );
+		}
+	}
+
+	/**
+	 * A `get_the_terms()` error carries no terms to walk, so the collector emits
 	 * nothing rather than iterating the WP_Error object.
 	 *
 	 * @since 0.36.0
+	 * @since TBD The error comes from `get_the_terms()`.
 	 * @covers ::collect_event_term_alternate_links
 	 *
 	 * @return void
@@ -1480,7 +1741,7 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
 
-		add_filter( 'get_terms', $error );
+		add_filter( 'get_the_terms', $error );
 
 		$links = Utility::invoke_hidden_method(
 			$instance,
@@ -1488,7 +1749,7 @@ class Test_Setup extends Base {
 			array( get_post( $event_id ), $args )
 		);
 
-		remove_filter( 'get_terms', $error );
+		remove_filter( 'get_the_terms', $error );
 
 		$this->assertSame(
 			array(),

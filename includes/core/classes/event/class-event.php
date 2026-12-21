@@ -26,6 +26,7 @@ use GatherPress\Core\Traits\Has_Capabilities;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility as Venue_Visibility;
 use GatherPress\Core\Venue;
 use WP_Post;
 use WP_Term;
@@ -1101,26 +1102,58 @@ class Event {
 	/**
 	 * Retrieves the venue information calendars and feeds may share.
 	 *
-	 * A password-protected venue keeps its name and details out of them for
-	 * everyone. Neither the password cookie nor the right to edit the venue
-	 * counts here: a calendar response can be cached and served to other
-	 * viewers, and an Author's lands in the cache for logged-out viewers.
+	 * A venue that isn't published, or has a password, keeps its name and
+	 * details out of them for everyone. Neither the password cookie nor the
+	 * right to open or edit the venue counts here: a calendar response can be
+	 * cached and served to other viewers, and an Author's lands in the cache
+	 * for logged-out viewers.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published shares nothing either.
 	 *
 	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
 	 */
 	public function get_public_venue_information(): array {
+		return $this->get_venue_information_unless_hidden( true );
+	}
+
+	/**
+	 * Retrieves the venue information emails may carry.
+	 *
+	 * A venue that isn't published keeps its name and details out of them. A
+	 * published venue's password doesn't: an email goes only to its
+	 * recipients, and its name has always been in them.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
+	 */
+	public function get_published_venue_information(): array {
+		return $this->get_venue_information_unless_hidden( false );
+	}
+
+	/**
+	 * Retrieves the venue information, all blank when the venue is hidden.
+	 *
+	 * A venue that isn't published is hidden, and so is one with a password
+	 * when `$password_hides` is true. The viewer's own access doesn't count.
+	 * A venue term that matches no venue hides it too, since nothing says that
+	 * venue is public. An event with only the online-event term keeps what it has.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param bool $password_hides Whether a password on the venue hides it.
+	 *
+	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for a hidden venue.
+	 */
+	private function get_venue_information_unless_hidden( bool $password_hides ): array {
 		$information = $this->get_venue_information();
-		$venue       = $this->post
-			? Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $this->post->ID )
-			: null;
+		$is_hidden   = $this->post
+			&& Venue_Visibility::get_instance()->hides_venue_information( $this->post->ID, $password_hides );
 
-		if ( $venue instanceof WP_Post && '' !== $venue->post_password ) {
-			return array_fill_keys( array_keys( $information ), '' );
-		}
-
-		return $information;
+		return $is_hidden
+			? array_fill_keys( array_keys( $information ), '' )
+			: $information;
 	}
 
 	/**
@@ -1408,19 +1441,12 @@ class Event {
 	 * reports itself as online.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads a date's own venue, through `get_the_terms`.
 	 *
 	 * @return bool True if the event has the online-event term, false otherwise.
 	 */
 	public function is_online(): bool {
-		// A post type without online-event support has no online state to
-		// report, whether or not the sentinel term happens to be attached.
-		if ( ! $this->post || ! post_type_supports( $this->post->post_type, Venue::ONLINE_SUPPORT ) ) {
-			return false;
-		}
-
-		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( $this->post->post_type );
-
-		return has_term( Venue_Setup::ONLINE_EVENT_TERM_SLUG, $taxonomy, $this->post );
+		return $this->post && Venue_Setup::get_instance()->has_online_event_term( $this->post );
 	}
 
 	/**

@@ -53,7 +53,7 @@ const buildForm = () => {
 			<div class="wp-block-gatherpress-form-field">
 				<input type="text" name="nickname" />
 			</div>
-			<input type="hidden" name="gatherpress_form_schema_id" value="form_0" />
+			<input type="hidden" name="gatherpress_rsvp_form_schema_id" value="form_0" />
 		</form>
 	`;
 
@@ -270,7 +270,7 @@ describe( 'showFieldErrors', () => {
 		const form = buildForm();
 
 		const shown = showFieldErrors( form, {
-			gatherpress_form_schema_id:
+			gatherpress_rsvp_form_schema_id:
 				'This form could not be verified. Please reload the page and try again.',
 		} );
 
@@ -279,7 +279,7 @@ describe( 'showFieldErrors', () => {
 			'This form could not be verified. Please reload the page and try again.',
 		);
 		expect(
-			form.querySelector( '[name="gatherpress_form_schema_id"]' ),
+			form.querySelector( '[name="gatherpress_rsvp_form_schema_id"]' ),
 		).not.toHaveAttribute( 'aria-invalid' );
 	} );
 
@@ -287,7 +287,7 @@ describe( 'showFieldErrors', () => {
 		const form = buildForm();
 
 		const shown = showFieldErrors( form, {
-			gatherpress_form_schema_id: 'This form could not be verified.',
+			gatherpress_rsvp_form_schema_id: 'This form could not be verified.',
 			dietary: 'Dietary needs is required.',
 		} );
 

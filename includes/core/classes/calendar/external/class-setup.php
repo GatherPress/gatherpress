@@ -584,7 +584,10 @@ final class Setup {
 	/**
 	 * Walk the queried event's related terms into alternate-link entries.
 	 *
+	 * On one date's page, these are that date's own terms, such as its venue.
+	 *
 	 * @since 0.34.0
+	 * @since TBD Reads the terms with `get_the_terms()`, so a date's own terms are used.
 	 *
 	 * @param WP_Post $event The queried event post.
 	 * @param array   $args  Label args from `alternate_link_label_args()`.
@@ -595,7 +598,7 @@ final class Setup {
 	protected function collect_event_term_alternate_links( WP_Post $event, array $args ): array {
 		$taxonomies = get_object_taxonomies( $event );
 
-		// A password-protected event or venue doesn't give the venue away.
+		// A password-protected event or venue, or a venue that isn't published, doesn't give the venue away.
 		if ( Venue_Setup::get_instance()->is_event_venue_hidden( $event ) ) {
 			$taxonomies = array_values(
 				array_diff(
@@ -605,27 +608,19 @@ final class Setup {
 			);
 		}
 
-		// An empty list would match every term on the event, the venue's included.
-		if ( array() === $taxonomies ) {
-			return array();
-		}
-
-		$terms = get_terms(
-			array(
-				'taxonomy'   => $taxonomies,
-				'object_ids' => $event->ID,
-			)
-		);
-
-		// Only a `get_terms` filter can produce this; iterating it would fatal below.
-		if ( is_wp_error( $terms ) ) {
-			return array();
-		}
-
 		$links = array();
 
-		foreach ( $terms as $term ) {
-			$links = array_merge( $links, $this->collect_term_alternate_link( $term, $args ) );
+		foreach ( $taxonomies as $taxonomy ) {
+			$terms = get_the_terms( $event, $taxonomy );
+
+			// False without terms; only a `get_the_terms` filter returns an error.
+			if ( ! is_array( $terms ) ) {
+				continue;
+			}
+
+			foreach ( $terms as $term ) {
+				$links = array_merge( $links, $this->collect_term_alternate_link( $term, $args ) );
+			}
 		}
 
 		return $links;

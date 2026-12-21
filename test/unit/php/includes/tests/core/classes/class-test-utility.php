@@ -993,7 +993,10 @@ class Test_Utility extends Base {
 			}
 		);
 
-		$authenticated_user_id = Utility::ensure_user_authentication();
+		// The site's own scripts send a real POST.
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$authenticated_user_id     = Utility::ensure_user_authentication();
+		unset( $_SERVER['REQUEST_METHOD'] );
 
 		$this->assertSame( $test_user_id, $authenticated_user_id, 'Should return the authenticated user ID' );
 		$this->assertSame(
@@ -1024,15 +1027,16 @@ class Test_Utility extends Base {
 		add_filter( 'determine_current_user', $cookie_user, 100 );
 		wp_set_current_user( 0 );
 
-		$_SERVER['HTTP_ORIGIN'] = 'https://elsewhere.example';
-		$other_result           = Utility::ensure_user_authentication();
-		$other_user             = get_current_user_id();
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_SERVER['HTTP_ORIGIN']    = 'https://elsewhere.example';
+		$other_result              = Utility::ensure_user_authentication();
+		$other_user                = get_current_user_id();
 
 		$_SERVER['HTTP_ORIGIN'] = untrailingslashit( home_url() );
 		$own_result             = Utility::ensure_user_authentication();
 		$own_user               = get_current_user_id();
 
-		unset( $_SERVER['HTTP_ORIGIN'] );
+		unset( $_SERVER['HTTP_ORIGIN'], $_SERVER['REQUEST_METHOD'] );
 		remove_filter( 'determine_current_user', $cookie_user, 100 );
 		wp_set_current_user( 0 );
 
@@ -1062,15 +1066,16 @@ class Test_Utility extends Base {
 		add_filter( 'determine_current_user', $cookie_user, 100 );
 		wp_set_current_user( 0 );
 
-		$_SERVER['HTTP_ORIGIN'] = 'https://example.test';
-		$without_port_result    = Utility::ensure_user_authentication();
-		$without_port_user      = get_current_user_id();
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_SERVER['HTTP_ORIGIN']    = 'https://example.test';
+		$without_port_result       = Utility::ensure_user_authentication();
+		$without_port_user         = get_current_user_id();
 
 		$_SERVER['HTTP_ORIGIN'] = 'https://example.test:8443';
 		$with_port_result       = Utility::ensure_user_authentication();
 		$with_port_user         = get_current_user_id();
 
-		unset( $_SERVER['HTTP_ORIGIN'] );
+		unset( $_SERVER['HTTP_ORIGIN'], $_SERVER['REQUEST_METHOD'] );
 		remove_filter( 'pre_option_home', $site_url );
 		remove_filter( 'pre_option_siteurl', $site_url );
 		remove_filter( 'determine_current_user', $cookie_user, 100 );
@@ -1080,6 +1085,59 @@ class Test_Utility extends Base {
 		$this->assertSame( 0, $without_port_user, 'Failed to assert the host without the port stays logged out.' );
 		$this->assertSame( $user_id, $with_port_result, 'Failed to assert the origin with the port is authenticated.' );
 		$this->assertSame( $user_id, $with_port_user, 'Failed to assert the origin with the port gets its user back.' );
+	}
+
+	/**
+	 * Coverage for ensure_user_authentication leaving a request that a
+	 * `<script>` tag can send as core resolved it.
+	 *
+	 * A `<script>` tag sends a GET with no `Origin` header, and core lets
+	 * `?_method=POST` turn it into a POST route. Only a real POST without
+	 * `_jsonp` gets the user back.
+	 *
+	 * @covers ::ensure_user_authentication
+	 *
+	 * @return void
+	 */
+	public function test_ensure_user_authentication_only_for_a_real_post(): void {
+		$user_id     = $this->factory()->user->create();
+		$cookie_user = static function () use ( $user_id ): int {
+			return $user_id;
+		};
+
+		add_filter( 'determine_current_user', $cookie_user, 100 );
+		wp_set_current_user( 0 );
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$get_result                = Utility::ensure_user_authentication();
+		$get_user                  = get_current_user_id();
+
+		unset( $_SERVER['REQUEST_METHOD'] );
+		$no_method_result = Utility::ensure_user_authentication();
+		$no_method_user   = get_current_user_id();
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_url_params( array( '_jsonp' => 'cb' ) );
+		$jsonp_result = Utility::ensure_user_authentication();
+		$jsonp_user   = get_current_user_id();
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$_SERVER['HTTP_ORIGIN'] = untrailingslashit( home_url() );
+		$post_result            = Utility::ensure_user_authentication();
+		$post_user              = get_current_user_id();
+
+		unset( $_SERVER['HTTP_ORIGIN'], $_SERVER['REQUEST_METHOD'] );
+		remove_filter( 'determine_current_user', $cookie_user, 100 );
+		wp_set_current_user( 0 );
+
+		$this->assertFalse( $get_result, 'Failed to assert a GET is not authenticated.' );
+		$this->assertSame( 0, $get_user, 'Failed to assert a GET stays logged out.' );
+		$this->assertFalse( $no_method_result, 'Failed to assert a request with no method is not authenticated.' );
+		$this->assertSame( 0, $no_method_user, 'Failed to assert a request with no method stays logged out.' );
+		$this->assertFalse( $jsonp_result, 'Failed to assert a JSONP request is not authenticated.' );
+		$this->assertSame( 0, $jsonp_user, 'Failed to assert a JSONP request stays logged out.' );
+		$this->assertSame( $user_id, $post_result, 'Failed to assert the site\'s own POST is authenticated.' );
+		$this->assertSame( $user_id, $post_user, 'Failed to assert the site\'s own POST gets its user back.' );
 	}
 
 	/**

@@ -46,6 +46,10 @@
 
 - [`gatherpress_event_dates_carried`](gatherpress_event_dates_carried.md) Filters whether what's bound to a repeating event's dates followed them over a schedule change.
 
+## class-date-rest-fields.php
+
+- [`the_content`](the_content.md)
+
 ## class-email.php
 
 - [`gatherpress_email_subject`](gatherpress_email_subject.md) Filters the subject of an event email.
@@ -54,9 +58,13 @@
 
 ## class-event.php
 
+- [`gatherpress_date_format`](gatherpress_date_format.md)
+- [`gatherpress_datetime_format`](gatherpress_datetime_format.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_datetime_separator`](gatherpress_datetime_separator.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_event_datetimes_saved`](gatherpress_event_datetimes_saved.md) Fires after an event's datetimes are saved.
 - [`gatherpress_force_online_event_link`](gatherpress_force_online_event_link.md) Filters whether to force the display of the online event link.
+- [`gatherpress_time_format`](gatherpress_time_format.md)
+- [`gatherpress_timezone`](gatherpress_timezone.md) This filter is documented in includes/core/classes/event/class-event.php
 
 ## class-external.php
 
@@ -122,13 +130,6 @@
 
 - [`gatherpress_event_occurrence_index_horizon`](gatherpress_event_occurrence_index_horizon.md) Filters how many months ahead repeating events are indexed for queries.
 
-## class-occurrence.php
-
-- [`gatherpress_date_format`](gatherpress_date_format.md)
-- [`gatherpress_datetime_format`](gatherpress_datetime_format.md) Filters the format an event's datetime is rendered with.
-- [`gatherpress_time_format`](gatherpress_time_format.md)
-- [`gatherpress_timezone`](gatherpress_timezone.md) This filter is documented in includes/core/classes/event/class-event.php
-
 ## class-occurrences.php
 
 - [`gatherpress_event_occurrence_by_key`](gatherpress_event_occurrence_by_key.md) Lets repeat rules supply the occurrence for a key.
@@ -146,6 +147,14 @@
 - [`gatherpress_static_map_prewarm_batch_size`](gatherpress_static_map_prewarm_batch_size.md) Filter the venue-map prewarm scan batch size.
 - [`gatherpress_static_map_prewarm_content_batch_size`](gatherpress_static_map_prewarm_content_batch_size.md) Filter the venue-map prewarm content-scan batch size.
 - [`gatherpress_static_map_prewarm_pre_enqueue_job`](gatherpress_static_map_prewarm_pre_enqueue_job.md) Filter the prewarm enqueue call to take over scheduling.
+
+## class-projected-entry.php
+
+- [`gatherpress_calendar_projection_action_blocks`](gatherpress_calendar_projection_action_blocks.md) Filters the blocks a calendar leaves out of a repeating event's date past the date index's horizon.
+
+## class-projection.php
+
+- [`gatherpress_calendar_projection_months`](gatherpress_calendar_projection_months.md) Filters how many months ahead a calendar shows a repeating event's dates.
 
 ## class-provider-registry.php
 
@@ -171,6 +180,7 @@
 
 ## class-rsvp-form.php
 
+- [`gatherpress_rsvp_form_accepts_submission`](gatherpress_rsvp_form_accepts_submission.md) Filters whether an Open RSVP submission may go on.
 - [`gatherpress_rsvp_form_schemas`](gatherpress_rsvp_form_schemas.md) Filters the RSVP form schemas about to be stored for a post.
 
 ## class-rsvp.php
@@ -259,6 +269,6 @@
 
 - [`gatherpress_loaded`](gatherpress_loaded.md) Fires once GatherPress has finished bootstrapping its core classes.
 
-## network-page.php
+## index.php
 
 - [`gatherpress_settings_section`](gatherpress_settings_section.md) Fires so tabs that render via the GatherPress settings section action

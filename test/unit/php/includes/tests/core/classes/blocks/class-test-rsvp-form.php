@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Blocks;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
-use GatherPress\Core\Event\Rest_Api;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Settings;
@@ -344,6 +344,89 @@ class Test_Rsvp_Form extends Base {
 	}
 
 	/**
+	 * Tests transform_block_content signs the form for the event it is shown for.
+	 *
+	 * A form placed on another page names its event with the `postId`
+	 * attribute, and carries that event's signature.
+	 *
+	 * @since 0.37.3
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_adds_the_signature(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$html    = Rsvp_Form::get_instance()->transform_block_content(
+			'<div class="wp-block-gatherpress-rsvp-form">RSVP Form Content</div>',
+			array(
+				'blockName' => 'gatherpress/rsvp-form',
+				'attrs'     => array( 'postId' => $post_id ),
+			)
+		);
+
+		$this->assertStringContainsString(
+			sprintf(
+				'<input type="hidden" name="%s" value="%s">',
+				Rsvp_Form::SIGNATURE_FIELD,
+				Rsvp_Form::sign_form( $post_id )
+			),
+			$html,
+			'Failed to assert the form carries its event\'s signature.'
+		);
+	}
+
+	/**
+	 * A form's signature belongs to one event.
+	 *
+	 * @since 0.37.3
+	 * @covers ::sign_form
+	 *
+	 * @return void
+	 */
+	public function test_sign_form(): void {
+		$signature = Rsvp_Form::sign_form( 12 );
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{64}$/', $signature );
+		$this->assertSame( $signature, Rsvp_Form::sign_form( 12 ), 'Failed to assert the signature is stable.' );
+		$this->assertNotSame( $signature, Rsvp_Form::sign_form( 13 ), 'Failed to assert each event has its own.' );
+	}
+
+	/**
+	 * Only the event's own signature lets a submission go on, unless the filter says so.
+	 *
+	 * @since 0.37.3
+	 * @covers ::accepts_submission
+	 *
+	 * @return void
+	 */
+	public function test_accepts_submission(): void {
+		$this->assertTrue( Rsvp_Form::accepts_submission( 12, Rsvp_Form::sign_form( 12 ) ), 'Own signature.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, Rsvp_Form::sign_form( 13 ) ), 'Another event\'s.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, '' ), 'No signature.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, 'not-a-signature' ), 'A bad signature.' );
+
+		$seen   = array();
+		$filter = static function ( bool $signed, int $post_id ) use ( &$seen ): bool {
+			$seen[] = array( $signed, $post_id );
+
+			return true;
+		};
+
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', $filter, 10, 2 );
+
+		$filtered = Rsvp_Form::accepts_submission( 12, '' );
+
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', $filter );
+
+		$this->assertTrue( $filtered, 'Failed to assert the filter can take a submission with no form.' );
+		$this->assertSame(
+			array( array( false, 12 ) ),
+			$seen,
+			'Failed to assert the filter gets the result and the event ID.'
+		);
+	}
+
+	/**
 	 * Tests that transform_block_content preserves original div attributes.
 	 *
 	 * Verifies that when transforming the div to a form, existing attributes
@@ -525,8 +608,42 @@ class Test_Rsvp_Form extends Base {
 
 		$transformed_content = $instance->transform_block_content( $block_content, $block );
 
-		$this->assertStringContainsString( 'name="gatherpress_form_schema_id"', $transformed_content );
+		$this->assertStringContainsString( 'name="gatherpress_rsvp_form_schema_id"', $transformed_content );
 		$this->assertStringContainsString( 'value="form_0"', $transformed_content );
+	}
+
+	/**
+	 * Tests a form with no content to find it in gets the first schema ID.
+	 *
+	 * @since TBD
+	 * @covers ::get_form_schema_id
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::content
+	 *
+	 * @return void
+	 */
+	public function test_get_form_schema_id_without_content(): void {
+		$instance = Rsvp_Form::get_instance();
+		$block    = array( 'blockName' => Rsvp_Form::BLOCK_NAME );
+		$empty    = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_content' => '',
+			)
+		);
+		$deleted  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_delete_post( $deleted, true );
+
+		$this->assertSame(
+			'form_0',
+			Utility::invoke_hidden_method( $instance, 'get_form_schema_id', array( $empty, $block ) ),
+			'Failed to assert an event without content gets the first schema ID.'
+		);
+		$this->assertSame(
+			'form_0',
+			Utility::invoke_hidden_method( $instance, 'get_form_schema_id', array( $deleted, $block ) ),
+			'Failed to assert a post that does not exist gets the first schema ID.'
+		);
 	}
 
 	/**
@@ -616,7 +733,7 @@ class Test_Rsvp_Form extends Base {
 			$block
 		);
 
-		preg_match( '/name="gatherpress_form_schema_id" value="([^"]*)"/', $rendered, $matches );
+		preg_match( '/name="gatherpress_rsvp_form_schema_id" value="([^"]*)"/', $rendered, $matches );
 
 		$schemas   = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
 		$schema_id = $matches[1] ?? '';
@@ -626,7 +743,10 @@ class Test_Rsvp_Form extends Base {
 		$route = Utility::invoke_hidden_method( Rest_Api::get_instance(), 'rsvp_form_route' );
 
 		$this->assertTrue(
-			call_user_func( $route['args']['args']['gatherpress_form_schema_id']['validate_callback'], $schema_id ),
+			call_user_func(
+				$route['args']['args']['gatherpress_rsvp_form_schema_id']['validate_callback'],
+				$schema_id
+			),
 			'The RSVP form REST route should accept the rendered schema id.'
 		);
 		$this->assertSame(
@@ -892,7 +1012,7 @@ class Test_Rsvp_Form extends Base {
 			$block['attrs']['postId'] = $post_id;
 
 			preg_match(
-				'/name="gatherpress_form_schema_id" value="([^"]*)"/',
+				'/name="gatherpress_rsvp_form_schema_id" value="([^"]*)"/',
 				Rsvp_Form::get_instance()->transform_block_content(
 					'<div class="wp-block-gatherpress-rsvp-form"></div>',
 					$block
@@ -2440,10 +2560,10 @@ class Test_Rsvp_Form extends Base {
 
 		// Mock POST data using the test filter.
 		$mock_post_data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_text_field'          => 'C:\\Test Value',
-			'custom_email_field'         => 'test@example.com',
-			'author'                     => 'Built-in field', // Should be ignored.
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_text_field'               => 'C:\\Test Value',
+			'custom_email_field'              => 'test@example.com',
+			'author'                          => 'Built-in field', // Should be ignored.
 		);
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) use ( $mock_post_data ) {
@@ -2514,8 +2634,8 @@ class Test_Rsvp_Form extends Base {
 
 		// Mock POST data using the test filter.
 		$mock_post_data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_select_field'        => '0',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_select_field'             => '0',
 		);
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) use ( $mock_post_data ) {
@@ -2594,7 +2714,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2624,7 +2744,7 @@ class Test_Rsvp_Form extends Base {
 	public function test_process_custom_fields_for_form_nonexistent_comment(): void {
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2669,7 +2789,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'nonexistent_form';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2725,7 +2845,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'custom_field' === $var_name ) {
@@ -2781,7 +2901,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				if ( 'email_field' === $var_name ) {
@@ -4170,7 +4290,7 @@ class Test_Rsvp_Form extends Base {
 		add_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', $schemas );
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
-			if ( INPUT_POST === $type && 'gatherpress_form_schema_id' === $var_name ) {
+			if ( INPUT_POST === $type && 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 				return 'form_0';
 			}
 			return $pre_value;
@@ -4244,7 +4364,7 @@ class Test_Rsvp_Form extends Base {
 
 		$filter_callback = function ( $pre_value, $type, $var_name ) {
 			if ( INPUT_POST === $type ) {
-				if ( 'gatherpress_form_schema_id' === $var_name ) {
+				if ( 'gatherpress_rsvp_form_schema_id' === $var_name ) {
 					return 'form_0';
 				}
 				// Return values for built-in fields.

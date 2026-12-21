@@ -56,7 +56,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-setup.php:466](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L466)
+- [includes/core/classes/event/class-setup.php:471](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L471)
 ```php
 apply_filters( 'gatherpress_event_starter_patterns', $patterns, $post_types )
 ```
