@@ -12,6 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP_Post;
 use WP_Term;
 
@@ -80,7 +81,7 @@ class Test_Shadow_Source extends Base {
 				'type'     => 'filter',
 				'name'     => 'wp_insert_post_data',
 				'priority' => 10,
-				'callback' => array( $instance, 'keep_restored_slug_unique' ),
+				'callback' => array( $instance, 'keep_unpublished_slug_unique' ),
 			),
 		);
 
@@ -94,6 +95,7 @@ class Test_Shadow_Source extends Base {
 	 */
 	public function test_constants(): void {
 		$this->assertSame( 'gatherpress-shadow-source', Shadow_Source::SUPPORT );
+		$this->assertSame( array( 'draft', 'pending', 'auto-draft' ), Shadow_Source::SLUG_SHARING_STATUSES );
 	}
 
 	/**
@@ -724,13 +726,8 @@ class Test_Shadow_Source extends Base {
 
 		wp_untrash_post( $draft );
 
-		// Core lets a draft take a slug in use.
-		wp_update_post(
-			array(
-				'ID'        => $draft,
-				'post_name' => 'hall',
-			)
-		);
+		// A draft saved before slugs were kept unique could take a slug in use.
+		$this->give_slug( $draft, 'hall' );
 
 		$this->assertSame( 'hall', get_post( $draft )->post_name, 'The draft shares the slug.' );
 		$this->assertSame( 'hall', get_post( $published )->post_name, 'The published venue keeps its slug.' );
@@ -817,13 +814,8 @@ class Test_Shadow_Source extends Base {
 
 		wp_untrash_post( $draft );
 
-		// Core lets a draft take a slug in use.
-		wp_update_post(
-			array(
-				'ID'        => $draft,
-				'post_name' => 'hall',
-			)
-		);
+		// A draft saved before slugs were kept unique could take a slug in use.
+		$this->give_slug( $draft, 'hall' );
 
 		// Return the rows in ID order, as WordPress before 7.2 usually does.
 		$draft_first = static fn( string $query ): string => str_contains( $query, 'SELECT ID, post_name, post_parent' )
@@ -886,6 +878,9 @@ class Test_Shadow_Source extends Base {
 			)
 		);
 
+		// A draft saved before slugs were kept unique could take a slug in use.
+		$this->give_slug( $draft, 'hall' );
+
 		$this->assertSame( 'hall', get_post( $draft )->post_name, 'The draft shares the slug.' );
 
 		wp_update_post(
@@ -914,7 +909,7 @@ class Test_Shadow_Source extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::keep_restored_slug_unique
+	 * @covers ::keep_unpublished_slug_unique
 	 * @covers ::maybe_update_term_slug
 	 *
 	 * @return void
@@ -963,59 +958,6 @@ class Test_Shadow_Source extends Base {
 	}
 
 	/**
-	 * Only a save that restores a post from the trash changes the slug.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::keep_restored_slug_unique
-	 *
-	 * @return void
-	 */
-	public function test_keep_restored_slug_unique_leaves_other_saves_alone(): void {
-		$instance = Shadow_Source::get_instance();
-		$venue_id = $this->factory->post->create(
-			array(
-				'post_type'   => Venue::POST_TYPE,
-				'post_status' => 'publish',
-				'post_name'   => 'hall',
-			)
-		);
-		$draft_id = $this->factory->post->create(
-			array(
-				'post_type'   => Venue::POST_TYPE,
-				'post_status' => 'draft',
-			)
-		);
-		$data     = array(
-			'post_type'   => Venue::POST_TYPE,
-			'post_status' => 'draft',
-			'post_name'   => 'hall',
-			'post_parent' => 0,
-		);
-
-		$this->assertSame( $data, $instance->keep_restored_slug_unique( $data, array() ), 'A new draft.' );
-		$this->assertSame(
-			$data,
-			$instance->keep_restored_slug_unique( $data, array( 'ID' => $draft_id ) ),
-			'A draft that was not in the trash.'
-		);
-
-		wp_trash_post( $venue_id );
-
-		$postarr = array( 'ID' => $venue_id );
-
-		foreach ( array( array( 'post_name' => '' ), array( 'post_status' => 'publish' ) ) as $change ) {
-			$changed = array_merge( $data, $change );
-
-			$this->assertSame(
-				$changed,
-				$instance->keep_restored_slug_unique( $changed, $postarr ),
-				'No slug to check, or a status whose slug core checks.'
-			);
-		}
-	}
-
-	/**
 	 * A published venue keeps its term in step when a draft shares its slug.
 	 *
 	 * Once the published venue is renamed, its old slug resolves to the draft,
@@ -1043,9 +985,11 @@ class Test_Shadow_Source extends Base {
 				'post_type'   => Venue::POST_TYPE,
 				'post_status' => 'draft',
 				'post_title'  => 'Other Hall',
-				'post_name'   => 'hall',
 			)
 		);
+
+		// A draft saved before slugs were kept unique could take a slug in use.
+		$this->give_slug( $draft, 'hall' );
 
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
 
@@ -1280,6 +1224,382 @@ class Test_Shadow_Source extends Base {
 			term_exists( $instance->term_slug_from_post_name( $post->post_name ), Venue::TAXONOMY ),
 			'Failed to assert that delete_term is a no-op for unsupported post types.'
 		);
+	}
+
+	/**
+	 * Deleting a draft or pending venue that shares a published venue's slug keeps that venue's term.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_term
+	 * @covers ::shares_slug
+	 *
+	 * @dataProvider data_unpublished_statuses
+	 *
+	 * @param string $status The status of the post that shares the slug.
+	 *
+	 * @return void
+	 */
+	public function test_delete_term_keeps_the_term_of_another_post_with_the_slug( string $status ): void {
+		$instance = Shadow_Source::get_instance();
+		$venue    = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$slug     = $instance->term_slug_from_post_name( $venue->post_name );
+		$event_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_set_object_terms( $event_id, $slug, Venue::TAXONOMY );
+
+		// Core saves a pending post without a slug unless its author can publish.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$twin = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => $status,
+			)
+		);
+
+		$this->give_slug( $twin, $venue->post_name );
+
+		$this->assertSame( $venue->post_name, get_post( $twin )->post_name, 'The other post shares the slug.' );
+
+		wp_delete_post( $twin, true );
+
+		$this->assertIsArray( term_exists( $slug, Venue::TAXONOMY ), 'The published venue keeps its term.' );
+		$this->assertTrue( has_term( $slug, Venue::TAXONOMY, $event_id ), 'The event keeps its venue.' );
+	}
+
+	/**
+	 * The statuses a post can share another's slug in.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string}> Each status.
+	 */
+	public function data_unpublished_statuses(): array {
+		return array(
+			'draft'      => array( 'draft' ),
+			'pending'    => array( 'pending' ),
+			'auto-draft' => array( 'auto-draft' ),
+		);
+	}
+
+	/**
+	 * Deleting a venue that owns its term removes the term, whatever its status or whoever shares its slug.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_term
+	 * @covers ::shares_slug
+	 *
+	 * @return void
+	 */
+	public function test_delete_term_removes_the_term_of_its_owner(): void {
+		$instance = Shadow_Source::get_instance();
+
+		// Published first and a draft now, with a slug no other post has.
+		$unpublished = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$slug        = $instance->term_slug_from_post_name( $unpublished->post_name );
+
+		wp_update_post(
+			array(
+				'ID'          => $unpublished->ID,
+				'post_status' => 'draft',
+			)
+		);
+		wp_delete_post( $unpublished->ID, true );
+
+		$this->assertNull( term_exists( $slug, Venue::TAXONOMY ), 'A draft that owns its term takes it along.' );
+
+		// Published, with a draft sharing its slug.
+		$published = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$slug      = $instance->term_slug_from_post_name( $published->post_name );
+
+		$this->give_slug(
+			$this->factory()->post->create(
+				array(
+					'post_type'   => Venue::POST_TYPE,
+					'post_status' => 'draft',
+				)
+			),
+			$published->post_name
+		);
+		wp_delete_post( $published->ID, true );
+
+		$this->assertNull( term_exists( $slug, Venue::TAXONOMY ), 'A published venue takes its term along.' );
+	}
+
+	/**
+	 * Tells whether another post of the same post type has a post's slug.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shares_slug
+	 *
+	 * @return void
+	 */
+	public function test_shares_slug(): void {
+		$instance = Shadow_Source::get_instance();
+		$venue    = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$shares   = static fn(): bool => Utility::invoke_hidden_method( $instance, 'shares_slug', array( $venue ) );
+
+		$this->assertFalse( $shares(), 'The post itself does not count.' );
+
+		$this->factory()->post->create(
+			array(
+				'post_type'   => 'post',
+				'post_status' => 'draft',
+				'post_name'   => $venue->post_name,
+			)
+		);
+
+		$this->assertFalse( $shares(), 'A post of another post type does not count.' );
+
+		$twin = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'trash',
+			)
+		);
+
+		$this->give_slug( $twin, $venue->post_name );
+
+		$this->assertTrue( $shares(), 'Another post of the post type with the slug counts, even in the trash.' );
+	}
+
+	/**
+	 * Deleting a draft named like a trashed venue keeps the trashed venue's term.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_term
+	 * @covers ::shares_slug
+	 *
+	 * @return void
+	 */
+	public function test_delete_term_keeps_the_term_of_a_trashed_venue(): void {
+		$instance = Shadow_Source::get_instance();
+		$venue    = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$event_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_set_object_terms( $event_id, $instance->term_slug_from_post_name( $venue->post_name ), Venue::TAXONOMY );
+		wp_trash_post( $venue->ID );
+
+		$trashed_name = get_post( $venue->ID )->post_name;
+		$slug         = $instance->term_slug_from_post_name( $trashed_name );
+		$twin         = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->give_slug( $twin, $trashed_name );
+		wp_delete_post( $twin, true );
+
+		$this->assertIsArray( term_exists( $slug, Venue::TAXONOMY ), 'The trashed venue keeps its term.' );
+		$this->assertTrue( has_term( $slug, Venue::TAXONOMY, $event_id ), 'The event keeps its venue.' );
+	}
+
+	/**
+	 * An unpublished venue can't take a slug another venue has.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_unpublished_slug_unique
+	 *
+	 * @dataProvider data_unpublished_statuses
+	 *
+	 * @param string $status The status of the new post.
+	 *
+	 * @return void
+	 */
+	public function test_keep_unpublished_slug_unique( string $status ): void {
+		$venue = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+
+		// Core saves a pending post without a slug unless its author can publish.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$twin = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => $status,
+				'post_name'   => $venue->post_name,
+			)
+		);
+
+		$this->assertNotSame( $venue->post_name, get_post( $twin )->post_name, 'A new post gets its own slug.' );
+
+		$draft = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => $status,
+			)
+		);
+
+		wp_update_post(
+			array(
+				'ID'        => $draft,
+				'post_name' => $venue->post_name,
+			)
+		);
+
+		$this->assertNotSame( $venue->post_name, get_post( $draft )->post_name, 'A changed slug is made unique.' );
+	}
+
+	/**
+	 * Slugs the uniqueness filter leaves alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_unpublished_slug_unique
+	 *
+	 * @return void
+	 */
+	public function test_keep_unpublished_slug_unique_leaves_other_slugs_alone(): void {
+		$instance = Shadow_Source::get_instance();
+		$venue    = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$data     = array(
+			'post_type'   => Venue::POST_TYPE,
+			'post_status' => 'draft',
+			'post_name'   => $venue->post_name,
+			'post_parent' => 0,
+		);
+
+		$this->assertSame(
+			array( 'post_type' => 'post' ) + $data,
+			$instance->keep_unpublished_slug_unique( array( 'post_type' => 'post' ) + $data, array() ),
+			'A post type without the support is left alone.'
+		);
+		$this->assertSame(
+			array( 'post_status' => 'publish' ) + $data,
+			$instance->keep_unpublished_slug_unique( array( 'post_status' => 'publish' ) + $data, array() ),
+			'A published post is left to core.'
+		);
+		$this->assertSame(
+			array( 'post_name' => '' ) + $data,
+			$instance->keep_unpublished_slug_unique( array( 'post_name' => '' ) + $data, array() ),
+			'A post without a slug is left alone.'
+		);
+		$this->assertSame(
+			$data,
+			$instance->keep_unpublished_slug_unique( $data, array( 'ID' => $venue->ID ) ),
+			'A post keeps the slug it already has.'
+		);
+	}
+
+	/**
+	 * A venue moved back to draft keeps its slug, and so its term, even when an older draft shares the slug.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_unpublished_slug_unique
+	 *
+	 * @return void
+	 */
+	public function test_unpublished_venue_keeps_its_slug_and_term(): void {
+		$instance = Shadow_Source::get_instance();
+		$venue    = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$slug     = $instance->term_slug_from_post_name( $venue->post_name );
+
+		$this->give_slug(
+			$this->factory()->post->create(
+				array(
+					'post_type'   => Venue::POST_TYPE,
+					'post_status' => 'draft',
+				)
+			),
+			$venue->post_name
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $venue->ID,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame( $venue->post_name, get_post( $venue->ID )->post_name, 'The venue keeps its slug.' );
+		$this->assertIsArray( term_exists( $slug, Venue::TAXONOMY ), 'The term still matches the venue.' );
+	}
+
+	/**
+	 * A draft given a venue's slug, trashed and then deleted, leaves the venue's term alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_unpublished_slug_unique
+	 *
+	 * @return void
+	 */
+	public function test_trashing_and_deleting_a_draft_keeps_the_venue_term(): void {
+		$instance = Shadow_Source::get_instance();
+		$venue    = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$slug     = $instance->term_slug_from_post_name( $venue->post_name );
+		$event_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_set_object_terms( $event_id, $slug, Venue::TAXONOMY );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'contributor' ) ) );
+
+		$draft = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_name'   => $venue->post_name,
+			)
+		);
+
+		wp_trash_post( $draft );
+		wp_delete_post( $draft, true );
+
+		$this->assertIsArray( term_exists( $slug, Venue::TAXONOMY ), 'The venue keeps its term.' );
+		$this->assertTrue( has_term( $slug, Venue::TAXONOMY, $event_id ), 'The event keeps its venue.' );
+	}
+
+	/**
+	 * A post restored from the trash gets a new slug when another post took its old one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_unpublished_slug_unique
+	 *
+	 * @return void
+	 */
+	public function test_restored_post_gets_a_unique_slug(): void {
+		$venue = $this->mock->post( array( 'post_type' => Venue::POST_TYPE ) )->get();
+		$name  = $venue->post_name;
+
+		wp_trash_post( $venue->ID );
+
+		$other = $this->mock->post(
+			array(
+				'post_type' => Venue::POST_TYPE,
+				'post_name' => $name,
+			)
+		)->get();
+
+		$this->assertSame( $name, $other->post_name, 'The new venue takes the freed slug.' );
+
+		wp_untrash_post( $venue->ID );
+
+		$this->assertNotSame( $name, get_post( $venue->ID )->post_name, 'The restored venue gets its own slug.' );
+	}
+
+	/**
+	 * Gives a post a slug in the database, as a post saved before slugs were kept unique could have.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id   The post ID.
+	 * @param string $post_name The slug.
+	 *
+	 * @return void
+	 */
+	private function give_slug( int $post_id, string $post_name ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypasses the slug filter on purpose.
+		$wpdb->update( $wpdb->posts, array( 'post_name' => $post_name ), array( 'ID' => $post_id ) );
+		clean_post_cache( $post_id );
 	}
 
 	/**

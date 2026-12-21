@@ -1151,7 +1151,23 @@ class Test_Geo_Sync extends Base {
 			array(
 				'post_type'   => Venue::POST_TYPE,
 				'post_status' => 'draft',
-				'post_name'   => 'shared-hall',
+			)
+		);
+
+		// A draft saved before slugs were kept unique could take a slug in use.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypasses the slug filter on purpose.
+		$GLOBALS['wpdb']->update(
+			$GLOBALS['wpdb']->posts,
+			array( 'post_name' => 'shared-hall' ),
+			array( 'ID' => $draft_id )
+		);
+		clean_post_cache( $draft_id );
+
+		// Save it again with the shared slug.
+		wp_update_post(
+			array(
+				'ID'         => $draft_id,
+				'post_title' => 'Shared Hall draft',
 			)
 		);
 
@@ -1194,12 +1210,14 @@ class Test_Geo_Sync extends Base {
 		$venue       = $this->create_linked_venue( 'shared-hall', $information );
 		$event       = $this->create_event( '2001-01-01 10:00:00', '2001-01-01 12:00:00', $venue['term_slug'] );
 
-		wp_update_post(
-			array(
-				'ID'        => $draft_id,
-				'post_name' => 'shared-hall',
-			)
+		// A draft saved before slugs were kept unique could take a slug in use.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypasses the slug filter on purpose.
+		$GLOBALS['wpdb']->update(
+			$GLOBALS['wpdb']->posts,
+			array( 'post_name' => 'shared-hall' ),
+			array( 'ID' => $draft_id )
 		);
+		clean_post_cache( $draft_id );
 		Geo_Sync::write( $event->ID, Geo_Sync::build_values( $information, true ) );
 		wp_update_post(
 			array(
