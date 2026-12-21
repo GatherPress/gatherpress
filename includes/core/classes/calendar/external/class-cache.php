@@ -212,7 +212,11 @@ final class Cache {
 	/**
 	 * Return a cached calendar payload, rendering it on a miss.
 	 *
+	 * A preview can show a date's unpublished changes, so it is neither
+	 * cached nor served from the cache other viewers share.
+	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves previews out of the cache.
 	 *
 	 * @param string   $key      Cache key, unique to the request's scope.
 	 * @param callable $renderer Builds the payload when the cache misses.
@@ -222,7 +226,7 @@ final class Cache {
 	public function remember( string $key, callable $renderer ): string {
 		$max_age = $this->get_max_age();
 
-		if ( 0 === $max_age ) {
+		if ( 0 === $max_age || is_preview() ) {
 			return (string) $renderer();
 		}
 

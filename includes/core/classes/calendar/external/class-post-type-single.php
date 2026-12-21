@@ -120,7 +120,9 @@ final class Post_Type_Single extends Endpoint {
 		);
 		$query = add_query_arg(
 			array(
-				$post_type            => '$matches[1]',
+				// Not the post type's own query var, which it can rename or turn off.
+				'post_type'           => $post_type,
+				'name'                => '$matches[1]',
 				Date_Pages::QUERY_VAR => '$matches[2]',
 				$this->query_var      => '$matches[3]',
 			),

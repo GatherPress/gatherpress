@@ -3036,6 +3036,7 @@ class Test_Setup extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_ics_body
+	 * @covers \GatherPress\Core\Calendar\External\Cache::remember
 	 *
 	 * @return void
 	 */
@@ -3100,6 +3101,17 @@ class Test_Setup extends Base {
 		$this->assertNotSame( $keys[0], $keys[1], 'Two dates should not share a download.' );
 		$this->assertSame( $keys[0], $keys[2], 'The same date should keep its key.' );
 		$this->assertNotContains( $plain, $keys, 'The plain URL, showing the next date, has a key of its own.' );
+
+		$next = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
+
+		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Date_Pages::url( $permalink, $next ) ) );
+		Date_Pages::get_instance()->resolve();
+
+		$this->assertNotSame(
+			$plain,
+			Setup::get_instance()->get_ics_cache_key(),
+			'The next date\'s page links to itself, so it does not share the plain URL\'s download.'
+		);
 	}
 
 	/**

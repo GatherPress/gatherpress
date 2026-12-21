@@ -186,7 +186,7 @@ class Test_Post_Type_Single extends Base {
 			$instance = $this->single( Event::POST_TYPE );
 			$regex    = $slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$';
 			$query    = sprintf(
-				'index.php?%s=$matches[1]&%s=$matches[2]&%s=$matches[3]',
+				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&%s=$matches[3]',
 				Event::POST_TYPE,
 				Date_Pages::QUERY_VAR,
 				Setup::QUERY_VAR
@@ -246,12 +246,14 @@ class Test_Post_Type_Single extends Base {
 				register_post_type(
 					'gp_fronted',
 					array(
-						'public'   => true,
-						'rewrite'  => array(
+						'public'    => true,
+						// The rule should not need the post type's own query var.
+						'query_var' => false,
+						'rewrite'   => array(
 							'slug'       => 'meetup',
 							'with_front' => true,
 						),
-						'supports' => array( Event::SUPPORT ),
+						'supports'  => array( Event::SUPPORT ),
 					)
 				);
 				$this->single( 'gp_fronted' )->init();
@@ -301,7 +303,7 @@ class Test_Post_Type_Single extends Base {
 		$this->assertSame(
 			array(
 				$slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$' => sprintf(
-					'index.php?%s=$matches[1]&%s=$matches[2]&%s=$matches[3]',
+					'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&%s=$matches[3]',
 					Event::POST_TYPE,
 					Date_Pages::QUERY_VAR,
 					Setup::QUERY_VAR

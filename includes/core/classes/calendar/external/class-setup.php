@@ -958,20 +958,17 @@ final class Setup {
 	/**
 	 * Cached iCalendar body for the current request.
 	 *
-	 * A preview can show a date's unpublished changes, so it is neither
-	 * cached nor served from the cache other viewers share.
-	 *
 	 * @since 0.36.0
-	 * @since TBD    Leaves previews out of the cache.
 	 *
 	 * @return string The complete iCal payload.
 	 */
 	public function get_ics_body(): string {
-		$render = function (): string {
-			return (string) ( is_feed() ? $this->get_ical_feed() : $this->get_ical_file() );
-		};
-
-		return is_preview() ? $render() : Cache::get_instance()->remember( $this->get_ics_cache_key(), $render );
+		return Cache::get_instance()->remember(
+			$this->get_ics_cache_key(),
+			function (): string {
+				return (string) ( is_feed() ? $this->get_ical_feed() : $this->get_ical_file() );
+			}
+		);
 	}
 
 	/**
@@ -996,6 +993,7 @@ final class Setup {
 			'object' => 0,
 			'type'   => '',
 			'date'   => '',
+			'link'   => '',
 			'viewer' => Cache::get_instance()->get_viewer_scope(),
 		);
 
@@ -1007,6 +1005,8 @@ final class Setup {
 			// Each date page of a repeating event downloads its own date, and the plain URL its next one.
 			// The date `Date_Pages` resolved, not the URL's key, so only the event's real dates make keys.
 			$scope['date'] = (string) ( $occurrence['recurrence_id'] ?? '' );
+			// The plain URL and its next date's page show one date, but each download links to its own page.
+			$scope['link'] = (string) get_permalink( $queried_object );
 		} elseif ( $queried_object instanceof WP_Term ) {
 			$scope['object'] = (int) $queried_object->term_id;
 			$scope['type']   = (string) $queried_object->taxonomy;
@@ -1414,11 +1414,7 @@ final class Setup {
 
 		$calendar_url = $this->get_calendar_url_for_request();
 
-		if ( ! is_string( $calendar_url ) || '' === $calendar_url ) {
-			return false;
-		}
-
-		return $calendar_url;
+		return '' === $calendar_url ? false : $calendar_url;
 	}
 
 	/**
