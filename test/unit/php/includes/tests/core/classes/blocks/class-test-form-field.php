@@ -951,6 +951,171 @@ class Test_Form_Field extends Base {
 	}
 
 	/**
+	 * The template each supported field type renders with.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, string}> The field type and its template file.
+	 */
+	public function data_supported_field_types(): array {
+		return array(
+			'text'     => array( 'text', 'default.php' ),
+			'email'    => array( 'email', 'default.php' ),
+			'tel'      => array( 'tel', 'default.php' ),
+			'url'      => array( 'url', 'default.php' ),
+			'number'   => array( 'number', 'default.php' ),
+			'textarea' => array( 'textarea', 'textarea.php' ),
+			'checkbox' => array( 'checkbox', 'checkbox.php' ),
+			'radio'    => array( 'radio', 'radio.php' ),
+			'select'   => array( 'select', 'select.php' ),
+			'hidden'   => array( 'hidden', 'hidden.php' ),
+		);
+	}
+
+	/**
+	 * Each supported field type keeps its type and renders with its own template.
+	 *
+	 * @since TBD
+	 *
+	 * @dataProvider data_supported_field_types
+	 *
+	 * @covers ::get_supported_field_type
+	 * @covers ::get_template_path
+	 * @covers ::process_attributes
+	 *
+	 * @param string $field_type The field type.
+	 * @param string $template   The template file it renders with.
+	 *
+	 * @return void
+	 */
+	public function test_supported_field_type_uses_its_template( string $field_type, string $template ): void {
+		$form_field = new Form_Field( array( 'fieldType' => $field_type ) );
+
+		$this->assertSame( $field_type, $form_field->get_field_type(), 'Failed to assert the type is kept.' );
+		$this->assertSame(
+			GATHERPRESS_CORE_PATH . '/includes/templates/blocks/form-field/' . $template,
+			$form_field->get_template_path(),
+			'Failed to assert the type renders with its own template.'
+		);
+		$this->assertFileExists( $form_field->get_template_path(), 'Failed to assert the template exists.' );
+	}
+
+	/**
+	 * Values that are not a supported field type.
+	 *
+	 * The first two name template files that exist, so a path built from the
+	 * value would load them.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{mixed}> The `fieldType` attribute.
+	 */
+	public function data_unsupported_field_types(): array {
+		return array(
+			'a template that is not a type' => array( 'default' ),
+			'a path'                        => array( '../event-date' ),
+			'an unknown type'               => array( 'unknown' ),
+			'another letter case'           => array( 'Radio' ),
+			'an empty string'               => array( '' ),
+			'null'                          => array( null ),
+			'a number'                      => array( 0 ),
+			'true'                          => array( true ),
+			'an array'                      => array( array( 'radio' ) ),
+		);
+	}
+
+	/**
+	 * An unsupported field type becomes a text field.
+	 *
+	 * @since TBD
+	 *
+	 * @dataProvider data_unsupported_field_types
+	 *
+	 * @covers ::get_supported_field_type
+	 * @covers ::get_template_path
+	 * @covers ::process_attributes
+	 * @covers ::resolve_autocomplete
+	 *
+	 * @param mixed $field_type The `fieldType` attribute.
+	 *
+	 * @return void
+	 */
+	public function test_unsupported_field_type_becomes_text( $field_type ): void {
+		$form_field = new Form_Field( array( 'fieldType' => $field_type ) );
+
+		$this->assertSame( 'text', $form_field->get_field_type(), 'Failed to assert the type becomes text.' );
+		$this->assertSame(
+			GATHERPRESS_CORE_PATH . '/includes/templates/blocks/form-field/default.php',
+			$form_field->get_template_path(),
+			'Failed to assert the default template is used.'
+		);
+		$this->assertStringContainsString(
+			' type="text"',
+			$form_field->get_html(),
+			'Failed to assert a text input is rendered.'
+		);
+	}
+
+	/**
+	 * Checks a field type on its own, with and without the attribute.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_supported_field_type
+	 *
+	 * @return void
+	 */
+	public function test_get_supported_field_type(): void {
+		$form_field = new Form_Field( array() );
+
+		$this->assertSame(
+			'select',
+			Utility::invoke_hidden_method(
+				$form_field,
+				'get_supported_field_type',
+				array( array( 'fieldType' => 'select' ) )
+			),
+			'Failed to assert a supported type is returned.'
+		);
+		$this->assertSame(
+			'text',
+			Utility::invoke_hidden_method(
+				$form_field,
+				'get_supported_field_type',
+				array( array( 'fieldType' => 'unknown' ) )
+			),
+			'Failed to assert an unsupported type becomes text.'
+		);
+		$this->assertSame(
+			'text',
+			Utility::invoke_hidden_method( $form_field, 'get_supported_field_type', array( array() ) ),
+			'Failed to assert a missing type becomes text.'
+		);
+	}
+
+	/**
+	 * The block accepts the same field types as the class that renders it.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_block_json_lists_the_supported_field_types(): void {
+		$block = wp_json_file_decode(
+			GATHERPRESS_CORE_PATH . '/src/blocks/form-field/block.json',
+			array( 'associative' => true )
+		);
+
+		$this->assertSame(
+			Form_Field::FIELD_TYPES,
+			$block['attributes']['fieldType']['enum'] ?? array(),
+			'Failed to assert block.json lists the supported field types.'
+		);
+	}
+
+	/**
 	 * Tests get_template_path for existing field type.
 	 *
 	 * @since 0.33.0
