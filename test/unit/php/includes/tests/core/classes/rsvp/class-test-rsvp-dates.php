@@ -399,6 +399,8 @@ class Test_Rsvp_Dates extends Base {
 
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
+		// The requests below carry no form signature, as a page's RSVP Form would.
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 		$request = static function ( string $method, string $route, array $params ): array {
 			$request = new WP_REST_Request( $method, '/gatherpress/v1/event/' . $route );
 

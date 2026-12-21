@@ -1268,12 +1268,15 @@ final class Rest_Api {
 
 		// Pre-flight: bail with a structured error before processing if the
 		// event is not viewable, its password hasn't been entered, the date
-		// asked for went away, open RSVP is disabled or the event has already
-		// passed. The password check is the one wp-comments-post.php makes,
-		// which process_rsvp() skips.
-		$event = new Event( $data['post_id'] );
-		$rsvp  = new Rsvp( $data['post_id'], $date );
-		$bail  = null;
+		// asked for went away, open RSVP is disabled, the submission did not
+		// come from an RSVP Form shown for the event, or the event is canceled
+		// or has already passed. The password check is the one
+		// wp-comments-post.php makes, which process_rsvp() skips.
+		$event     = new Event( $data['post_id'] );
+		$rsvp      = new Rsvp( $data['post_id'], $date );
+		$signature = $request->get_param( Rsvp_Form::SIGNATURE_FIELD );
+		$signature = is_string( $signature ) ? $signature : '';
+		$bail      = null;
 
 		if ( ! Event::is_viewable( $data['post_id'] ) ) {
 			$bail = array( __( 'Event not found.', 'gatherpress' ), 404 );
@@ -1286,7 +1289,10 @@ final class Rest_Api {
 			);
 		} elseif ( ! $rsvp->is_enabled() ) {
 			$bail = array( __( 'RSVP is disabled for this event.', 'gatherpress' ), 403 );
-		} elseif ( ! $rsvp->allows_open_rsvp() ) {
+		} elseif (
+			! $rsvp->allows_open_rsvp()
+			|| ! Rsvp_Form::accepts_submission( (int) $data['post_id'], $signature )
+		) {
 			$bail = array( __( 'Open RSVP is disabled for this event.', 'gatherpress' ), 403 );
 		} elseif ( ( new Event_Status( (int) $data['post_id'] ) )->is_canceled() ) {
 			$singular = strtolower(

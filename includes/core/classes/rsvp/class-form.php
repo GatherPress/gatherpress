@@ -231,7 +231,13 @@ final class Form {
 			);
 		}
 
-		if ( ! ( new Rsvp( $post_id ) )->allows_open_rsvp() ) {
+		// Only a form shown for the event carries its signature.
+		$signature = Utility::get_http_input( INPUT_POST, Rsvp_Form::SIGNATURE_FIELD );
+
+		if (
+			! ( new Rsvp( $post_id ) )->allows_open_rsvp()
+			|| ! Rsvp_Form::accepts_submission( $post_id, $signature )
+		) {
 			wp_die(
 				esc_html__( 'Open RSVP is disabled for this site.', 'gatherpress' ),
 				esc_html__( 'Open RSVP Disabled', 'gatherpress' ),

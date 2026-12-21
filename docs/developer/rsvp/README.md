@@ -401,6 +401,15 @@ per-event `gatherpress_enable_open_rsvp` post meta (unset means enabled).
 `Rsvp::allows_open_rsvp()` resolves both; when it returns false the RSVP Form
 block renders nothing and form or REST submissions are rejected with a 403.
 
+A submission must also come from an RSVP Form shown for the event. The form
+carries `Rsvp_Form::sign_form()` for its event in the
+`gatherpress_rsvp_form_signature` hidden field, wherever the form is placed: in
+the event's content, on another page with the event ID set, in a Query Loop,
+or in a template or pattern. `Rsvp_Form::accepts_submission()` checks it, and
+both ways of sending the form reject a submission without it with the same
+403. A client that shows its own form, such as a headless front end, can use
+the `gatherpress_rsvp_form_accepts_submission` filter.
+
 Since 0.37.2 both ways of sending the form (the `rsvp-form` REST endpoint and the
 post to `wp-comments-post.php`) give the same answer for every submission. A
 submission from an address that already has an RSVP for the event and date

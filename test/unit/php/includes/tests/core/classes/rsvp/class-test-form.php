@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Rsvp;
 
+use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
@@ -30,11 +31,15 @@ class Test_Form extends Base {
 	/**
 	 * Enable open RSVP for all tests in this class so form processing paths are exercisable.
 	 *
+	 * The test submissions carry no form signature, so each is also taken as
+	 * coming from a form. The test of the signature check removes that.
+	 *
 	 * @return void
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 	}
 
 	/**
@@ -1862,6 +1867,67 @@ class Test_Form extends Base {
 		$instance->preprocess_rsvp_comment( $comment_data );
 
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
+	}
+
+	/**
+	 * The comment form path takes Open RSVP only with the signature of an RSVP
+	 * Form shown for the event, and refuses before core saves the comment.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_needs_the_form_signature(): void {
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_content' => '<!-- wp:gatherpress/event-date /-->',
+			)
+		);
+		$preflight = static function ( string $signature ) use ( $post_id ): string {
+			remove_all_filters( 'gatherpress_pre_get_http_input' );
+			add_filter(
+				'gatherpress_pre_get_http_input',
+				static fn( $pre_value, int $type, string $var_name ) => INPUT_POST === $type
+					? ( array(
+						'author'                   => 'Test Author',
+						'email'                    => 'test@example.com',
+						Rsvp_Form::SIGNATURE_FIELD => $signature,
+					)[ $var_name ] ?? $pre_value )
+					: $pre_value,
+				10,
+				3
+			);
+
+			try {
+				Form::get_instance()->preprocess_rsvp_comment( array( 'comment_post_ID' => $post_id ) );
+			} catch ( \WPDieException $exception ) {
+				return $exception->getMessage();
+			}
+
+			return '';
+		};
+
+		// Core saves the comment only after this filter returns, so a refusal saves nothing.
+		$this->assertStringContainsString(
+			'Open RSVP is disabled',
+			$preflight( '' ),
+			'Failed to assert a submission without the signature is refused.'
+		);
+		$this->assertStringContainsString(
+			'Open RSVP is disabled',
+			$preflight( Rsvp_Form::sign_form( $post_id + 1 ) ),
+			'Failed to assert another event\'s signature is refused.'
+		);
+		$this->assertStringNotContainsString(
+			'Open RSVP is disabled',
+			$preflight( Rsvp_Form::sign_form( $post_id ) ),
+			'Failed to assert the event\'s own signature goes on.'
+		);
 	}
 
 	/**
