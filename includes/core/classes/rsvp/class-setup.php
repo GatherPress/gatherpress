@@ -91,6 +91,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Instantiates Occurrence_Link.
+	 * @since TBD    Instantiates Comment_Access.
 	 *
 	 * @return void
 	 */
@@ -98,6 +99,7 @@ final class Setup {
 		Abilities::get_instance();
 		Check_In_Registry::get_instance();
 		Cleanup::get_instance();
+		Comment_Access::get_instance();
 		Email::get_instance();
 		Flag_Setup::get_instance();
 		Flag_Rest_Api::get_instance();
@@ -124,6 +126,7 @@ final class Setup {
 	 * This method adds hooks for different purposes as needed.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves the comment notification and comment text hooks to `Comment_Access`.
 	 *
 	 * @return void
 	 */
@@ -137,7 +140,6 @@ final class Setup {
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
 		add_filter( 'allowed_block_types_all', array( $this, 'filter_rsvp_block_types' ) );
-		add_filter( 'comment_notification_recipients', array( $this, 'remove_rsvp_notification_emails' ), 10, 2 );
 
 		add_filter(
 			sprintf( 'set_screen_option_%s_per_page', Rsvp::COMMENT_TYPE ),
@@ -147,7 +149,6 @@ final class Setup {
 		);
 		add_filter( 'parent_file', array( $this, 'highlight_admin_menu' ) );
 		add_filter( 'get_comments_number', array( $this, 'adjust_comments_number' ), 10, 2 );
-		add_filter( 'comment_text', array( $this, 'maybe_hide_rsvp_comment_content' ), 10, 2 );
 	}
 
 	/**
@@ -620,32 +621,6 @@ final class Setup {
 	}
 
 	/**
-	 * Filters the comment content to hide private notes for non-moderators.
-	 *
-	 * Checks if the comment is a GatherPress RSVP comment and applies visibility
-	 * rules based on user permissions. Returns empty string for non-moderators
-	 * to protect private RSVP information.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param string          $comment_content Text of the comment.
-	 * @param WP_Comment|null $comment        The comment object.
-	 *
-	 * @return string Filtered comment text.
-	 */
-	public function maybe_hide_rsvp_comment_content( string $comment_content, ?WP_Comment $comment ): string {
-		if ( null === $comment || ! Rsvp::is_comment_type( $comment ) ) {
-			return $comment_content;
-		}
-
-		if ( ! current_user_can( Rsvp::CAPABILITY ) ) {
-			return '';
-		}
-
-		return $comment_content;
-	}
-
-	/**
 	 * Registers screen options for the RSVP administration page.
 	 *
 	 * Adds options to control the number of RSVPs displayed per page and
@@ -744,32 +719,6 @@ final class Setup {
 	 */
 	public function set_submenu_file(): string {
 		return Rsvp::COMMENT_TYPE;
-	}
-
-	/**
-	 * Removes email notifications for RSVP comments.
-	 *
-	 * Prevents WordPress from sending standard comment notification emails for RSVP submissions.
-	 * RSVPs should not trigger the same notifications as regular comments since they are
-	 * specialized interactions with events rather than commentary. This avoids confusing
-	 * event authors with irrelevant comment notifications.
-	 *
-	 * @todo Implement custom RSVP notification emails for event organizers with relevant
-	 *       information about new RSVPs and changes to existing RSVPs.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param string[] $emails     Array of email addresses to notify.
-	 * @param string   $comment_id The comment ID.
-	 *
-	 * @return string[] Empty array for RSVP comments, original array otherwise.
-	 */
-	public function remove_rsvp_notification_emails( array $emails, string $comment_id ): array {
-		if ( ! Rsvp::is_comment_type( (int) $comment_id ) ) {
-			return $emails;
-		}
-
-		return array();
 	}
 
 	/**

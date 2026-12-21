@@ -200,12 +200,6 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'filter',
-				'name'     => 'comment_notification_recipients',
-				'priority' => 10,
-				'callback' => array( $instance, 'remove_rsvp_notification_emails' ),
-			),
-			array(
-				'type'     => 'filter',
 				'name'     => sprintf( 'set_screen_option_%s_per_page', Rsvp::COMMENT_TYPE ),
 				'priority' => 10,
 				'callback' => array( $instance, 'set_rsvp_screen_options' ),
@@ -221,12 +215,6 @@ class Test_Setup extends Base {
 				'name'     => 'get_comments_number',
 				'priority' => 10,
 				'callback' => array( $instance, 'adjust_comments_number' ),
-			),
-			array(
-				'type'     => 'filter',
-				'name'     => 'comment_text',
-				'priority' => 10,
-				'callback' => array( $instance, 'maybe_hide_rsvp_comment_content' ),
 			),
 		);
 
@@ -305,47 +293,6 @@ class Test_Setup extends Base {
 		$result   = $instance->adjust_comments_number( 5, $post_id );
 
 		$this->assertIsInt( $result );
-	}
-
-	/**
-	 * Coverage for remove_rsvp_notification_emails method.
-	 *
-	 * @covers ::remove_rsvp_notification_emails
-	 *
-	 * @return void
-	 */
-	public function test_remove_rsvp_notification_emails(): void {
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		// Create an RSVP comment.
-		$rsvp_comment_id = $this->factory->comment->create(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_type'    => Rsvp::COMMENT_TYPE,
-			)
-		);
-
-		// Create a regular comment.
-		$regular_comment_id = $this->factory->comment->create(
-			array(
-				'comment_post_ID' => $post_id,
-			)
-		);
-
-		$instance = Setup::get_instance();
-		$emails   = array( 'test@example.com', 'admin@example.com' );
-
-		// For RSVP comments, should return empty array.
-		$result = $instance->remove_rsvp_notification_emails( $emails, (string) $rsvp_comment_id );
-		$this->assertSame( array(), $result );
-
-		// For regular comments, should return original emails.
-		$result = $instance->remove_rsvp_notification_emails( $emails, (string) $regular_comment_id );
-		$this->assertSame( $emails, $result );
 	}
 
 	/**
@@ -447,46 +394,6 @@ class Test_Setup extends Base {
 			$instance->get_user_identifier(),
 			'Without a post ID the current post is used.'
 		);
-	}
-
-	/**
-	 * Coverage for maybe_hide_rsvp_comment_content method.
-	 *
-	 * @covers ::maybe_hide_rsvp_comment_content
-	 *
-	 * @return void
-	 */
-	public function test_maybe_hide_rsvp_comment_content(): void {
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		$rsvp_comment = $this->factory->comment->create_and_get(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_type'    => Rsvp::COMMENT_TYPE,
-				'comment_content' => 'Private RSVP note',
-			)
-		);
-
-		$regular_comment = $this->factory->comment->create_and_get(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_content' => 'Regular comment',
-			)
-		);
-
-		$instance = Setup::get_instance();
-
-		// For RSVP comments, content should be hidden for non-moderators.
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Private RSVP note', $rsvp_comment );
-		$this->assertSame( '', $result );
-
-		// For regular comments, content should be preserved.
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Regular comment', $regular_comment );
-		$this->assertSame( 'Regular comment', $result );
 	}
 
 	/**
@@ -933,58 +840,6 @@ class Test_Setup extends Base {
 		// Should not process waiting list for non-event posts.
 		$instance->maybe_process_waiting_list( $post_id );
 		$this->assertTrue( true );
-	}
-
-	/**
-	 * Coverage for maybe_hide_rsvp_comment_content with null comment.
-	 *
-	 * @covers ::maybe_hide_rsvp_comment_content
-	 *
-	 * @return void
-	 */
-	public function test_maybe_hide_rsvp_comment_content_null_comment(): void {
-		$instance = Setup::get_instance();
-
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Test content', null );
-		$this->assertSame( 'Test content', $result );
-	}
-
-	/**
-	 * Coverage for maybe_hide_rsvp_comment_content with moderator capability.
-	 *
-	 * @covers ::maybe_hide_rsvp_comment_content
-	 *
-	 * @return void
-	 */
-	public function test_maybe_hide_rsvp_comment_content_moderator(): void {
-		$user_id = $this->factory->user->create(
-			array(
-				'role' => 'administrator',
-			)
-		);
-		wp_set_current_user( $user_id );
-
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		$rsvp_comment = $this->factory->comment->create_and_get(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_type'    => Rsvp::COMMENT_TYPE,
-				'comment_content' => 'Private RSVP note',
-			)
-		);
-
-		$instance = Setup::get_instance();
-
-		// For RSVP comments, content should be visible for moderators.
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Private RSVP note', $rsvp_comment );
-		$this->assertSame( 'Private RSVP note', $result );
-
-		wp_set_current_user( 0 );
 	}
 
 	/**

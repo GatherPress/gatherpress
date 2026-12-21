@@ -439,9 +439,9 @@ Without the capability, a viewer gets:
 
 - **Anonymous response**: name "Anonymous", no email, no profile URL, and the
   default avatar. This applies to `get_comment()` readers
-  (`Rsvp\Query::prepare_rsvp_comment()`), the comments REST `author` field
-  (`Rsvp\Query::mask_anonymous_rsvp_rest_author()`), the RSVP response record
-  (`Rsvp\Response\Serializer::to_array()`), and avatars
+  (`Rsvp\Comment_Access::prepare_rsvp_comment()`), the comments REST `author`
+  field (`Rsvp\Comment_Access::mask_anonymous_rsvp_rest_author()`), the RSVP
+  response record (`Rsvp\Response\Serializer::to_array()`), and avatars
   (`Blocks\Rsvp_Response::modify_avatar_for_gatherpress_rsvp()`). The REST
   `author` field and the response record also withhold the user ID, but a
   `get_comment()` reader still gets the stored `user_id`.
@@ -449,9 +449,10 @@ Without the capability, a viewer gets:
   the address is not published.
 - **The core comment route**: `/wp/v2/comments/<id>` answers an RSVP with the
   404 core gives an unknown ID, on read, update and delete, unless the viewer
-  has the capability, sent the RSVP, or can edit the comment
-  (`Rsvp\Query::hide_rsvp_from_comment_route()`). The event's author can edit
-  its comments, so they still read RSVPs there, masked as above.
+  has the capability or sent the RSVP
+  (`Rsvp\Comment_Access::hide_rsvp_from_comment_route()`). Editing an RSVP
+  through that route or core's comment screens takes the capability too, even
+  for the event's author (`Rsvp\Comment_Access::require_rsvp_capability_to_edit()`).
 - **The RSVP routes**: unless the viewer can edit the event or has the
   capability, the `rsvp-responses`, `rsvp-status-html` and `rsvp` routes
   leave the comment and user IDs, the response time, the provider and the
