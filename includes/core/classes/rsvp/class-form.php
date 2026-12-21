@@ -933,10 +933,11 @@ final class Form {
 	 * link only once one was never issued or has expired. Until the queued
 	 * email goes out, Mailer keeps one job per RSVP. An RSVP made with a
 	 * site account sends nothing, since its member logs in to change it,
-	 * and nor does one a moderator removed (neither pending nor approved),
+	 * and nor does one a moderator marked as spam, trashed or unapproved,
 	 * since the link would approve it again.
 	 *
 	 * @since 0.37.2
+	 * @since TBD    Sends nothing for an RSVP a moderator unapproved.
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
@@ -944,12 +945,13 @@ final class Form {
 	 */
 	private function send_rsvp_link( int $comment_id ): void {
 		$comment = get_comment( $comment_id );
+		$token   = new Token( $comment_id );
 
 		if (
 			$comment instanceof WP_Comment &&
 			0 === (int) $comment->user_id &&
-			in_array( $comment->comment_approved, array( '0', '1' ), true ) &&
-			'' === ( new Token( $comment_id ) )->get_token()
+			! $token->is_moderated() &&
+			'' === $token->get_token()
 		) {
 			Email::get_instance()->queue_confirmation( $comment_id );
 		}

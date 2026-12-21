@@ -68,6 +68,17 @@ final class Token {
 	const META_KEY_PREFIX = '_';
 
 	/**
+	 * Comment meta that marks an RSVP a moderator unapproved.
+	 *
+	 * An unapproved RSVP has the same comment status as one nobody confirmed
+	 * yet, so this is what tells the two apart.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const UNAPPROVED_META_KEY = '_gatherpress_rsvp_unapproved';
+
+	/**
 	 * Prefix of the session cookie that holds an event's token.
 	 *
 	 * Each event gets its own cookie, named with the event's post ID.
@@ -194,6 +205,23 @@ final class Token {
 			Cache::delete( $post_id );
 			clean_post_cache( $post_id );
 		}
+	}
+
+	/**
+	 * Whether a moderator took this RSVP off the list.
+	 *
+	 * True for an RSVP marked as spam, trashed, or moved to unapproved by a
+	 * moderator. A link or a session must not bring one back; only a moderator
+	 * approving it again does.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the RSVP was moderated, or there is no RSVP.
+	 */
+	public function is_moderated(): bool {
+		return ! $this->comment
+			|| ! in_array( (string) $this->comment->comment_approved, array( '0', '1' ), true )
+			|| '' !== (string) get_comment_meta( (int) $this->comment->comment_ID, self::UNAPPROVED_META_KEY, true );
 	}
 
 	/**
@@ -435,7 +463,12 @@ final class Token {
 	 * Clicking the magic link moves the token from the URL into this cookie,
 	 * so the RSVP block and REST requests read it from here.
 	 *
+	 * The session lasts only while the RSVP is approved. The cookie is set
+	 * once the RSVP is confirmed, so one that is no longer approved was taken
+	 * off the list by a moderator.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Returns nothing once the RSVP is no longer approved.
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
@@ -447,7 +480,10 @@ final class Token {
 		);
 
 		// A cookie only vouches for the event it was set for.
-		return $token?->get_post()?->ID === $post_id ? $token : null;
+		return $token?->get_post()?->ID === $post_id
+			&& '1' === (string) $token->get_comment()?->comment_approved
+			? $token
+			: null;
 	}
 
 	/**

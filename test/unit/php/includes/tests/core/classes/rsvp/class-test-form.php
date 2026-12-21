@@ -327,7 +327,7 @@ class Test_Form extends Base {
 	 */
 	public function test_process_rsvp_repeat_keeps_a_working_link(): void {
 		$post_id      = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$existing_id  = $this->create_earlier_rsvp( $post_id, 'early@example.com' );
+		$existing_id  = $this->create_earlier_rsvp( $post_id, 'early@example.com', array( 'comment_approved' => '1' ) );
 		$token        = ( new Token( $existing_id ) )->generate_token();
 		$token_string = $token->get_token_string();
 		$issued       = time() - HOUR_IN_SECONDS;
@@ -463,6 +463,38 @@ class Test_Form extends Base {
 			$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, $email ), $email );
 			$this->assertFalse( $this->is_confirmation_queued( $existing_id ), $email );
 		}
+	}
+
+	/**
+	 * Tests a repeat submission sends no link for an RSVP a moderator unapproved.
+	 *
+	 * Its status is the same as an RSVP nobody confirmed yet, which does get
+	 * a fresh link, and that link would approve it again.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::send_rsvp_link
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_repeat_sends_no_link_for_an_unapproved_rsvp(): void {
+		$post_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$existing_id = $this->create_earlier_rsvp( $post_id, 'held@example.com', array( 'comment_approved' => '1' ) );
+
+		wp_set_comment_status( $existing_id, 'hold' );
+
+		$result = Form::get_instance()->process_rsvp(
+			array(
+				'post_id' => $post_id,
+				'author'  => 'Held User',
+				'email'   => 'held@example.com',
+			)
+		);
+
+		$this->assertTrue( $result['success'], 'Failed to assert the answer is the same as any other.' );
+		$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, 'held@example.com' ) );
+		$this->assertFalse( $this->is_confirmation_queued( $existing_id ), 'Failed to assert no email goes out.' );
+		$this->assertSame( '0', get_comment( $existing_id )->comment_approved, 'Failed to assert it stays held.' );
 	}
 
 	/**
