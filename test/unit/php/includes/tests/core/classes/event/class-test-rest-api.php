@@ -3823,6 +3823,207 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * A published weekly series whose first date is January 5, 2099, far past the date index's horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	private function far_series(): int {
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+
+		return $post_id;
+	}
+
+	/**
+	 * A save refused for a date past the horizon stores no order, so the same save goes through once the date opens.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 * @covers ::save_in_order
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_stores_no_order_for_a_date_past_the_horizon(): void {
+		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+
+		wp_set_current_user( $user_id );
+
+		$event_id = $this->far_series();
+		$date     = '20990112T190000';
+		$extend   = static fn(): int => 1200;
+		$send     = function () use ( $event_id, $date ): array {
+			$request = new WP_REST_Request( 'POST' );
+
+			$request->set_query_params(
+				array(
+					'post_id'       => $event_id,
+					'status'        => 'attending',
+					'guests'        => 2,
+					'recurrence_id' => $date,
+					'save_page'     => 'page-a',
+					'save_order'    => 1,
+				)
+			);
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->data;
+		};
+
+		update_post_meta( $event_id, 'gatherpress_guest_limit', 5 );
+
+		// The date took RSVPs while the horizon reached it.
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $extend );
+		( new Rsvp( $event_id, $date ) )->save( $user_id, 'attending' );
+
+		$comment_id = (int) ( new Rsvp( $event_id, $date ) )->find( $user_id )->comment->comment_ID;
+
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $extend );
+
+		$this->assertFalse( $send()['success'], 'A date past the horizon refuses the save.' );
+		$this->assertSame(
+			'',
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
+			'And stores no order for it.'
+		);
+		$this->assertSame( 0, (int) get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ) );
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $extend );
+
+		$sent = $send();
+
+		$this->assertTrue( $sent['success'], 'The same save goes through once the horizon reaches the date.' );
+		$this->assertSame( 2, $sent['guests'] );
+		$this->assertSame(
+			array( 'page-a' => 1 ),
+			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true )
+		);
+	}
+
+	/**
+	 * Nobody joins the site without a user, and a member is left as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_join_site
+	 *
+	 * @return void
+	 */
+	public function test_maybe_join_site_leaves_members_alone(): void {
+		$user_id  = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp     = new Rsvp( $event_id );
+		$instance = Rest_Api::get_instance();
+
+		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( 0, $event_id, $rsvp, false ) );
+		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( $user_id, $event_id, $rsvp, false ) );
+		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( $user_id, $event_id, $rsvp, true ) );
+
+		$this->assertSame( array( 'subscriber' ), get_userdata( $user_id )->roles );
+	}
+
+	/**
+	 * A user who isn't a member of the site joins it as a subscriber, in multisite.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::maybe_join_site
+	 *
+	 * @return void
+	 */
+	public function test_maybe_join_site_adds_a_subscriber_multisite(): void {
+		$user_id   = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$site_2_id = $this->factory->blog->create();
+
+		switch_to_blog( $site_2_id );
+		Utility::invoke_hidden_method( Setup::get_instance(), 'create_tables' );
+
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->assertFalse( is_user_member_of_blog( $user_id, $site_2_id ) );
+
+		Utility::invoke_hidden_method(
+			Rest_Api::get_instance(),
+			'maybe_join_site',
+			array( $user_id, $post_id, new Rsvp( $post_id ), false )
+		);
+
+		$this->assertTrue( is_user_member_of_blog( $user_id, $site_2_id ) );
+
+		restore_current_blog();
+	}
+
+	/**
+	 * Tests update_rsvp leaves site membership alone for a date past the horizon in multisite.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_date_past_the_horizon_adds_no_membership_multisite(): void {
+		$user_id   = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$site_2_id = $this->factory->blog->create();
+
+		switch_to_blog( $site_2_id );
+		Utility::invoke_hidden_method( Setup::get_instance(), 'create_tables' );
+
+		$post_id = $this->far_series();
+
+		wp_set_current_user( $user_id );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'status', 'attending' );
+		$request->set_param( 'user_id', $user_id );
+		$request->set_param( 'recurrence_id', '20990112T190000' );
+
+		$response = Rest_Api::get_instance()->update_rsvp( $request );
+
+		$this->assertFalse( $response->get_data()['success'] );
+
+		Utility::invoke_hidden_method(
+			Rest_Api::get_instance(),
+			'maybe_join_site',
+			array( $user_id, $post_id, new Rsvp( $post_id, '20990112T190000' ), false )
+		);
+
+		$this->assertFalse(
+			is_user_member_of_blog( $user_id, $site_2_id ),
+			'A date that takes no RSVPs yet does not add the user to the site.'
+		);
+
+		restore_current_blog();
+	}
+
+	/**
 	 * Tests update_rsvp leaves site membership alone for a canceled event in multisite.
 	 *
 	 * @since 0.37.0
