@@ -22,22 +22,57 @@ class PluginDownloader {
 	}
 
 	public function streamFromGitHubPR( $organization, $repo, $pr, $workflow_name, $artifact_name ) {
+		// The PR number must be plain digits, and the artifact must be the one
+		// for that PR. Checked apart, `pr=A&artifact=gatherpress-pr-B` would
+		// serve B's zip behind A's number.
+		if ( ! is_string( $pr ) || ! preg_match( '/^[1-9][0-9]*\z/', $pr ) ) {
+			throw new ApiException( 'invalid_pr_number' );
+		}
+		if ( $artifact_name !== 'gatherpress-pr-' . $pr ) {
+			throw new ApiException( 'artifact_pr_mismatch' );
+		}
 		$prDetails = $this->gitHubRequest( "https://api.github.com/repos/$organization/$repo/pulls/$pr" )['body'];
 		if ( ! $prDetails ) {
 			throw new ApiException( 'invalid_pr_number' );
 		}
-		$branchName = urlencode( $prDetails->head->ref );
-		$ciRuns     = $this->gitHubRequest( "https://api.github.com/repos/$organization/$repo/actions/runs?branch=$branchName" )['body'];
-		if ( ! $ciRuns ) {
-			throw new ApiException( 'no_ci_runs' );
+		// Runs are found by branch name, and a fork can open a PR from a branch
+		// with the same name and upload an artifact with this PR's name. Only a
+		// run from this PR's own head repository counts. A PR whose fork was
+		// deleted has no head repository and is refused. The run's head SHA is
+		// not checked, so the previous run still serves while a new one builds.
+		if ( empty( $prDetails->head->repo->full_name ) ) {
+			throw new ApiException( 'pr_head_repo_missing' );
 		}
+		$headRepo   = $prDetails->head->repo->full_name;
+		$branchName = urlencode( $prDetails->head->ref );
+		$headSha    = urlencode( $prDetails->head->sha );
+		// Only pull_request runs of the preview workflow, which is how the
+		// preview builds. A review or comment on the PR starts runs of other
+		// workflows (Props Bot, CodeRabbit replies), and enough of them pushed
+		// the preview run off the first page, so the artifact was not found
+		// (#2810). Runs of the PR's current head come first: a fork with a
+		// branch of the same name could otherwise push this PR's runs off the
+		// page. The branch query is the fallback, so the previous run still
+		// serves while a new one builds.
+		$runsUrl = "https://api.github.com/repos/$organization/$repo/actions/workflows/playground-preview.yml/runs?branch=$branchName&event=pull_request&per_page=100";
 
 		$artifactsUrls = [];
-		foreach ( $ciRuns->workflow_runs as $run ) {
-			if ( $run->name === $workflow_name ) {
-				$artifactsUrls[] = $run->artifacts_url;
+		foreach ( array( "$runsUrl&head_sha=$headSha", $runsUrl ) as $url ) {
+			$ciRuns = $this->gitHubRequest( $url )['body'];
+			if ( ! $ciRuns ) {
+				throw new ApiException( 'no_ci_runs' );
+			}
+			foreach ( $ciRuns->workflow_runs as $run ) {
+				if (
+					$run->name === $workflow_name &&
+					isset( $run->head_repository->full_name ) &&
+					$run->head_repository->full_name === $headRepo
+				) {
+					$artifactsUrls[] = $run->artifacts_url;
+				}
 			}
 		}
+		$artifactsUrls = array_values( array_unique( $artifactsUrls ) );
 		if ( ! $artifactsUrls ) {
 			throw new ApiException( 'artifact_not_found' );
 		}
