@@ -14,8 +14,10 @@ use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
+use GatherPress\Core\Venue\Map\Map as Venue_Map;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
+use WP_Error;
 use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_REST_Request;
@@ -29,7 +31,12 @@ use WP_REST_Response;
 class Test_Map extends Base {
 
 	/**
-	 * Forgets the random picks a test stored on the singleton.
+	 * Forgets the random picks a test stored on the singleton, and removes any
+	 * static map image a render left behind.
+	 *
+	 * A render outside a query loop can save a static map image. A leftover
+	 * image would count as orphaned for the map cleanup tests in a later
+	 * class.
 	 *
 	 * @since TBD
 	 *
@@ -38,6 +45,15 @@ class Test_Map extends Base {
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Map::get_instance(), 'selections', array() );
 		Utility::set_and_get_hidden_property( Map::get_instance(), 'open_loops', array() );
+
+		$static_dir = trailingslashit( wp_get_upload_dir()['basedir'] ) . Venue_Map::UPLOADS_SUBDIR;
+
+		foreach ( (array) glob( $static_dir . '/*.png' ) as $file ) {
+			if ( is_file( $file ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink
+				unlink( $file );
+			}
+		}
 
 		parent::tear_down();
 	}
@@ -470,6 +486,48 @@ class Test_Map extends Base {
 		$this->assertArrayNotHasKey( 'address', $context );
 		$this->assertArrayNotHasKey( 'latitude', $context );
 		$this->assertStringNotContainsString( '1 Main Street', $html );
+	}
+
+	/**
+	 * The venue map on an event's page shows nothing of a venue made private
+	 * or a draft to a logged-out viewer.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_render_leaves_out_an_unpublished_venue(): void {
+		$venue    = $this->make_venue();
+		$host     = $this->make_event( 'Host', $venue );
+		$venue_id = get_page_by_path( ltrim( $venue, '_' ), OBJECT, Venue::POST_TYPE )->ID;
+		$render   = function () use ( $host ): string {
+			$this->go_to( get_permalink( $host ) );
+			the_post();
+
+			return do_blocks( '<!-- wp:gatherpress/map {"renderMode":"interactive"} /-->' );
+		};
+		// A render outside a query loop can fetch map tiles. The test needs no network.
+		$no_http = static fn(): WP_Error => new WP_Error( 'http_request_blocked', 'No network in this test.' );
+
+		add_filter( 'pre_http_request', $no_http, 1 );
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( '1 Main Street', $render(), 'A published venue is on the map.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$this->assertSame( '', trim( $render() ), sprintf( 'A %s venue is not on the map.', $status ) );
+		}
+
+		remove_filter( 'pre_http_request', $no_http, 1 );
 	}
 
 	/**

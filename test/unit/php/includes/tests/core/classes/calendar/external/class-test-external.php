@@ -478,6 +478,46 @@ class Test_External extends Base {
 	}
 
 	/**
+	 * The calendar links and the iCal and Outlook download carry no name or
+	 * address of a venue that is a draft or private.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_google_destination_url
+	 * @covers ::get_yahoo_destination_url
+	 * @covers ::get_ical_event_string
+	 *
+	 * @return void
+	 */
+	public function test_calendar_output_leaves_out_an_unpublished_venue(): void {
+		$event_id = $this->make_event( true );
+		$venue_id = get_page_by_path( 'brooklyn-office', OBJECT, Venue::POST_TYPE )->ID;
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$instance = new External( $event_id );
+			$output   = implode(
+				"\n",
+				array(
+					rawurldecode( $instance->get_google_destination_url() ),
+					rawurldecode( $instance->get_yahoo_destination_url() ),
+					$instance->get_ical_event_string(),
+				)
+			);
+
+			$this->assertStringContainsString( 'SUMMARY:Sample Event', $output, 'The event is still described.' );
+			$this->assertStringNotContainsString( 'Brooklyn', $output, $status . ': the venue is not named.' );
+			$this->assertStringNotContainsString( '123 Main', $output, $status . ': the venue has no address.' );
+		}
+	}
+
+	/**
 	 * Coverage for get_ical_event_string: SEQUENCE is post_modified_gmt as seconds
 	 * Unix timestamp, and DTSTAMP and LAST-MODIFIED both report that GMT time.
 	 *

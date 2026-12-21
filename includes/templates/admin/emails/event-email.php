@@ -28,9 +28,10 @@ if ( ! isset( $event_id, $message ) ) {
 	return;
 }
 
+// A venue that isn't published stays out of the email; a published venue's password doesn't.
 $gatherpress_event       = new Event( $event_id );
 $gatherpress_event_image = get_post_thumbnail_id( $event_id );
-$gatherpress_venue       = $gatherpress_event->get_venue_information()['name'];
+$gatherpress_venue       = $gatherpress_event->get_published_venue_information()['name'];
 
 // An email about a spot the attendee already holds, such as a waiting list
 // promotion, passes false so the button does not read as "RSVP again".

@@ -1127,6 +1127,97 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
+	 * Saving a draft that shares a published venue's slug leaves the location
+	 * of that venue's events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::clear_event_copies
+	 *
+	 * @return void
+	 */
+	public function test_clear_event_copies_leaves_another_venues_events(): void {
+		$information = array(
+			'latitude'  => '35.6762',
+			'longitude' => '139.6503',
+			'address'   => 'Tokyo, Japan',
+		);
+		$venue       = $this->create_linked_venue( 'shared-hall', $information );
+		$event       = $this->create_event( '2001-01-01 10:00:00', '2001-01-01 12:00:00', $venue['term_slug'] );
+
+		Geo_Sync::write( $event->ID, Geo_Sync::build_values( $information, true ) );
+
+		$draft_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_name'   => 'shared-hall',
+			)
+		);
+
+		$this->assertSame( 'shared-hall', get_post( $draft_id )->post_name, 'The draft shares the slug.' );
+		$this->assertSame(
+			'Tokyo, Japan',
+			get_post_meta( $event->ID, 'geo_address', true ),
+			'The event keeps its location.'
+		);
+		$this->assertSame(
+			'',
+			get_post_meta( $draft_id, Geo_Sync::CLEARED_COPIES_META_KEY, true ),
+			'The draft takes no copy of it.'
+		);
+	}
+
+	/**
+	 * Unpublishing a venue clears its events' location when an older draft
+	 * shares its slug, though the slug then resolves to that draft.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::clear_event_copies
+	 *
+	 * @return void
+	 */
+	public function test_clear_event_copies_when_a_draft_shares_the_slug(): void {
+		$information = array(
+			'latitude'  => '35.6762',
+			'longitude' => '139.6503',
+			'address'   => 'Tokyo, Japan',
+		);
+		$draft_id    = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_name'   => 'older-draft',
+			)
+		);
+		$venue       = $this->create_linked_venue( 'shared-hall', $information );
+		$event       = $this->create_event( '2001-01-01 10:00:00', '2001-01-01 12:00:00', $venue['term_slug'] );
+
+		wp_update_post(
+			array(
+				'ID'        => $draft_id,
+				'post_name' => 'shared-hall',
+			)
+		);
+		Geo_Sync::write( $event->ID, Geo_Sync::build_values( $information, true ) );
+		wp_update_post(
+			array(
+				'ID'          => $venue['post']->ID,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame(
+			$draft_id,
+			Venue_Setup::get_instance()->get_venue_post_from_term_slug( $venue['term_slug'] )->ID,
+			'The slug resolves to the older draft.'
+		);
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_address', true ), 'The event loses the address.' );
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_latitude', true ), 'And the latitude.' );
+	}
+
+	/**
 	 * A venue that stops being public and becomes public again gives each
 	 * event back the exact location it had, even if the venue's address
 	 * changed in between, so a past event keeps where it happened.

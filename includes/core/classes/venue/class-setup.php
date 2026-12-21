@@ -30,11 +30,15 @@ use GatherPress\Core\Venue\Map\Setup as Map_Setup;
 use stdClass;
 use WP_Block;
 use WP_Block_Patterns_Registry;
+use WP_Error;
 use WP_Post;
+use WP_Post_Type;
 use WP_Query;
 use WP_REST_Request;
 use WP_REST_Response;
+use WP_REST_Terms_Controller;
 use WP_Taxonomy;
+use WP_Term;
 
 /**
  * Class Setup.
@@ -62,6 +66,16 @@ final class Setup {
 	 * @var string
 	 */
 	const ONLINE_EVENT_TERM_SLUG = 'online-event';
+
+	/**
+	 * The latest answer of {@see self::get_hidden_venue_term_ids()}, keyed by
+	 * viewer, taxonomies and the posts and terms "last changed" stamps.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, int[]>
+	 */
+	private array $hidden_venue_term_ids = array();
 
 	/**
 	 * Class constructor.
@@ -133,6 +147,10 @@ final class Setup {
 		// Priority 11 so the venue clause Event\Query adds at the default 10 is already in place.
 		add_action( 'pre_get_posts', array( $this, 'leave_password_protected_events_out' ), 11 );
 		add_filter( 'render_block_core/post-terms', array( $this, 'hide_password_protected_venue_post_terms' ), 10, 3 );
+		add_filter( 'get_terms_args', array( $this, 'leave_unviewable_venue_terms_out' ), 10, 2 );
+		add_filter( 'pre_handle_404', array( $this, 'hide_unviewable_venue_archive' ), 10, 2 );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'hide_unviewable_venue_term_route' ), 10, 3 );
+		add_filter( 'rest_term_search_query', array( $this, 'hide_unviewable_venue_terms_from_rest' ) );
 	}
 
 	/**
@@ -344,12 +362,14 @@ final class Setup {
 	}
 
 	/**
-	 * Wires the REST filters that keep a password-protected event's venue hidden.
+	 * Wires the REST filters that keep a hidden venue out of sight.
 	 *
-	 * Runs on `rest_api_init`, once every event post type and its venue
-	 * mapping is in place.
+	 * A venue is hidden by a password on the event or the venue, or when it
+	 * isn't published and the viewer can't open it. Runs on `rest_api_init`,
+	 * once every event post type and its venue mapping is in place.
 	 *
 	 * @since 0.36.1
+	 * @since TBD Also wires the filter that leaves venues the viewer can't see out of the terms endpoint.
 	 *
 	 * @return void
 	 */
@@ -367,17 +387,23 @@ final class Setup {
 				10,
 				2
 			);
+			add_filter(
+				sprintf( 'rest_%s_query', $this->get_taxonomy( $venue_post_type ) ),
+				array( $this, 'hide_unviewable_venue_terms_from_rest' )
+			);
 		}
 	}
 
 	/**
-	 * Blanks an event's venue in a REST response while a password hides it.
+	 * Blanks an event's venue in a REST response while it is hidden.
 	 *
 	 * The venue taxonomy is public, so core lists its term like any other.
 	 * It stays behind the event's password, as the event's date and place
-	 * meta do, and behind the venue's own password, as in the Venue block.
+	 * meta do, and behind the venue's own password or its unpublished status,
+	 * as in the Venue block.
 	 *
 	 * @since 0.36.1
+	 * @since TBD A venue that isn't published is blanked too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param WP_REST_Response $response The response for the event.
 	 * @param WP_Post          $post     The event the response was prepared for.
@@ -405,18 +431,19 @@ final class Setup {
 	}
 
 	/**
-	 * Lists no venue in the venue terms endpoint while a password hides it.
+	 * Lists no venue in the venue terms endpoint while the event's venue is hidden.
 	 *
 	 * `/wp/v2/<venue taxonomy>?post=<id>` lists one post's terms, which would
 	 * name the event's venue.
 	 *
 	 * @since 0.36.1
+	 * @since TBD A venue that isn't published is left out too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param array<string, mixed> $prepared_args The term query arguments.
 	 * @param WP_REST_Request      $request       The terms request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return array<string, mixed> The arguments, matching no term while a password hides the venue.
+	 * @return array<string, mixed> The arguments, matching no term while the venue is hidden.
 	 */
 	public function hide_password_protected_venue_terms( array $prepared_args, WP_REST_Request $request ): array {
 		$post_id = (int) $request->get_param( 'post' );
@@ -432,12 +459,13 @@ final class Setup {
 	}
 
 	/**
-	 * Drops the venue classes from an event's post classes while a password hides the venue.
+	 * Drops the venue classes from an event's post classes while the venue is hidden.
 	 *
 	 * Core adds a `<taxonomy>-<term>` class for each public term, which would
 	 * name the venue in the page markup and in the REST `class_list`.
 	 *
 	 * @since 0.36.1
+	 * @since TBD A venue that isn't published is dropped too, as {@see self::is_event_venue_hidden()} decides.
 	 *
 	 * @param string[] $classes   The post classes.
 	 * @param string[] $css_class Classes passed to get_post_class().
@@ -471,11 +499,13 @@ final class Setup {
 	/**
 	 * Whether an event's venue stays hidden from the current viewer.
 	 *
-	 * The event's own password or its venue's keeps the venue out of sight,
+	 * The event's own password, the venue's password, or a venue that isn't
+	 * published and that the viewer can't open keeps the venue out of sight,
 	 * as the Venue block does. Whoever can edit the event still sees the venue
 	 * it is saved with, so the editor doesn't drop it on the next save.
 	 *
 	 * @since 0.36.1
+	 * @since TBD A venue that isn't published is hidden too.
 	 *
 	 * @param WP_Post              $event   The event post.
 	 * @param WP_REST_Request|null $request Optional. The REST request, for the event's `password` argument.
@@ -492,7 +522,474 @@ final class Setup {
 			return false;
 		}
 
-		return $this->is_venue_hidden_by_password( $event );
+		return $this->is_venue_hidden_from_viewer( $event );
+	}
+
+	/**
+	 * Whether an event's venue is hidden from the current viewer by the venue itself.
+	 *
+	 * True when the venue has a password the viewer hasn't entered, or isn't
+	 * public (a draft, pending, private, scheduled or trashed venue keeps its
+	 * shadow term, so its events still point at it) and the viewer can't open
+	 * it, as in the Venue block. Like {@see self::is_venue_hidden_by_password()},
+	 * editing the event doesn't count: only someone who can see the venue
+	 * itself sees its details. A venue term that matches no venue hides too, as
+	 * in {@see self::is_venue_term_hidden_from_viewer()}. An event with only the
+	 * online-event term has nothing to hide.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $event The event post.
+	 *
+	 * @return bool True when the venue is hidden from the current viewer.
+	 */
+	public function is_venue_hidden_from_viewer( WP_Post $event ): bool {
+		$venue = $this->get_venue_post_from_event_post_id( $event->ID );
+
+		if (
+			$venue instanceof WP_Post
+			&& ( Venue::is_hidden_by_password( $venue ) || $this->is_unviewable_venue( $venue ) )
+		) {
+			return true;
+		}
+
+		return $this->has_orphaned_venue_term( $event->ID )
+			&& ! $this->can_edit_others_venues( $this->get_venue_post_type( $event->post_type ) );
+	}
+
+	/**
+	 * Whether an event has a venue term that matches no venue.
+	 *
+	 * Such a term still carries the name of the venue it was made for, and
+	 * nothing says whether that venue is public. It is left behind when a
+	 * venue's slug changes without its term, as when a venue was restored from
+	 * the trash after another took its slug.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $event_post_id The event post ID.
+	 *
+	 * @return bool True when one of the event's venue terms matches no venue.
+	 */
+	public function has_orphaned_venue_term( int $event_post_id ): bool {
+		$event_post_type = (string) get_post_type( $event_post_id );
+		$terms           = get_the_terms( $event_post_id, $this->taxonomy_for_event_post_type( $event_post_type ) );
+
+		foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+			if (
+				$this->is_venue_term_slug( $term->slug )
+				&& ! $this->get_venue_post_from_term_slug( $term->slug, $event_post_type ) instanceof WP_Post
+			) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether the current viewer can edit every venue, whoever wrote it.
+	 *
+	 * Stands in for the check on the venue itself where a term matches none:
+	 * someone who can edit others' venues could have opened it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $venue_post_type The venue post type.
+	 *
+	 * @return bool True when the viewer can edit others' venues.
+	 */
+	private function can_edit_others_venues( string $venue_post_type ): bool {
+		$post_type = get_post_type_object( $venue_post_type );
+
+		return $post_type instanceof WP_Post_Type && current_user_can( $post_type->cap->edit_others_posts );
+	}
+
+	/**
+	 * Whether a venue is out of public view and the current viewer can't open it.
+	 *
+	 * The test the Venue block makes, without the password: a draft, pending,
+	 * private, scheduled or trashed venue is out of view for anyone who can't
+	 * read it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $venue The venue post.
+	 *
+	 * @return bool True when the venue isn't public and the viewer can't open it.
+	 */
+	private function is_unviewable_venue( WP_Post $venue ): bool {
+		return ! is_post_publicly_viewable( $venue ) && ! current_user_can( Venue::read_capability(), $venue->ID );
+	}
+
+	/**
+	 * Whether a venue term is hidden from the current viewer.
+	 *
+	 * A venue keeps its shadow term when it is unpublished, and the term
+	 * carries its name. The term is hidden while its venue isn't public and
+	 * the viewer can't open the venue. A password doesn't hide it: a password
+	 * keeps a post's content private, not its title. A venue term that matches
+	 * no venue shows only to someone who can edit others' venues, since nothing
+	 * says its venue is public. The online-event term has nothing to hide.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Term $term A term of a venue taxonomy.
+	 *
+	 * @return bool True when the term is hidden from the current viewer.
+	 */
+	public function is_venue_term_hidden_from_viewer( WP_Term $term ): bool {
+		if ( ! $this->is_venue_term_slug( $term->slug ) ) {
+			return false;
+		}
+
+		// A shadow taxonomy is named after its source post type with a leading underscore.
+		$venue_post_type = substr( $term->taxonomy, 1 );
+		$venue           = Shadow_Source::get_instance()->get_post_from_term_slug( $term->slug, $venue_post_type );
+
+		return $venue instanceof WP_Post
+			? $this->is_unviewable_venue( $venue )
+			: ! $this->can_edit_others_venues( $venue_post_type );
+	}
+
+	/**
+	 * Gets the venue taxonomies of every event post type.
+	 *
+	 * @since TBD
+	 *
+	 * @return string[] Venue taxonomy slugs.
+	 */
+	private function get_venue_taxonomies(): array {
+		$taxonomies = array_map( array( $this, 'get_taxonomy' ), $this->get_venue_post_type_map() );
+
+		return array_values( array_unique( $taxonomies ) );
+	}
+
+	/**
+	 * Gets the IDs of the venue terms hidden from the current viewer.
+	 *
+	 * Starts from the venues that aren't public, and keeps the terms
+	 * {@see self::is_venue_term_hidden_from_viewer()} hides. The terms that
+	 * match no venue are added to them.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $taxonomies Venue taxonomy slugs.
+	 *
+	 * @return int[] The hidden term IDs.
+	 */
+	private function get_hidden_venue_term_ids( array $taxonomies ): array {
+		// Nothing to look up, and the remembered answer stays for the next call.
+		if ( array() === $taxonomies ) {
+			return array();
+		}
+
+		// A post or term change moves its "last changed" stamp, so a stale answer is never reused.
+		$key = implode(
+			'|',
+			array(
+				get_current_user_id(),
+				implode( ',', $taxonomies ),
+				wp_cache_get_last_changed( 'posts' ),
+				wp_cache_get_last_changed( 'terms' ),
+			)
+		);
+
+		if ( isset( $this->hidden_venue_term_ids[ $key ] ) ) {
+			return $this->hidden_venue_term_ids[ $key ];
+		}
+
+		$statuses = array_values(
+			array_filter( get_post_stati(), static fn( string $status ): bool => ! is_post_status_viewable( $status ) )
+		);
+		$ids      = array();
+
+		foreach ( $taxonomies as $taxonomy ) {
+			$venues = get_posts(
+				array(
+					'post_type'              => substr( $taxonomy, 1 ),
+					'post_status'            => $statuses,
+					'posts_per_page'         => -1,
+					'no_found_rows'          => true,
+					'update_post_meta_cache' => false,
+					'update_post_term_cache' => false,
+				)
+			);
+			// A venue without a slug has no term to match.
+			$post_names = array_filter( wp_list_pluck( $venues, 'post_name' ) );
+			$slugs      = array_map( array( Shadow_Source::get_instance(), 'term_slug_from_post_name' ), $post_names );
+			$terms      = array() === $slugs ? array() : get_terms(
+				array(
+					'taxonomy'   => $taxonomy,
+					'slug'       => array_values( $slugs ),
+					'hide_empty' => false,
+				)
+			);
+
+			// Each term is checked through the venue it resolves to, not the venue
+			// that gave its slug: an unpublished post can share a published venue's slug.
+			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+				if ( $this->is_venue_term_hidden_from_viewer( $term ) ) {
+					$ids[] = $term->term_id;
+				}
+			}
+
+			if ( ! $this->can_edit_others_venues( substr( $taxonomy, 1 ) ) ) {
+				$ids = array_merge( $ids, $this->get_orphaned_venue_term_ids( $taxonomy ) );
+			}
+		}
+
+		// Only the latest answer is kept, so a long-running process doesn't pile them up.
+		$this->hidden_venue_term_ids = array( $key => $ids );
+
+		return $ids;
+	}
+
+	/**
+	 * Gets the IDs of a venue taxonomy's terms that match no venue.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $taxonomy The venue taxonomy slug.
+	 *
+	 * @return int[] The term IDs.
+	 */
+	private function get_orphaned_venue_term_ids( string $taxonomy ): array {
+		global $wpdb;
+
+		// Comparing every term with every venue in PHP would load them all.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- No API joins terms to posts by slug; the caller remembers the answer.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT t.term_id FROM {$wpdb->terms} t
+				INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_id = t.term_id
+				LEFT JOIN {$wpdb->posts} p ON p.post_name = SUBSTRING( t.slug, 2 ) AND p.post_type = %s
+				WHERE tt.taxonomy = %s AND t.slug LIKE %s AND p.ID IS NULL",
+				substr( $taxonomy, 1 ),
+				$taxonomy,
+				$wpdb->esc_like( '_' ) . '%'
+			)
+		);
+
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Leaves the terms of venues the viewer can't see out of term lists.
+	 *
+	 * Covers the lists get_terms() builds for a venue taxonomy, such as the
+	 * Terms Query, Categories and Tag Cloud blocks and the taxonomy sitemap; a
+	 * call that names no taxonomy is left alone. Lookups of
+	 * given terms (by post, ID, slug or name) are left alone, so saving an
+	 * event, checking that a term exists and resolving a venue keep working;
+	 * an event's own venue follows {@see self::is_event_venue_hidden()}.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args       The get_terms() arguments.
+	 * @param string[]|null        $taxonomies The taxonomies queried, or null for none.
+	 *
+	 * @return array<string, mixed> The arguments, excluding the hidden venue terms.
+	 */
+	public function leave_unviewable_venue_terms_out( array $args, ?array $taxonomies ): array {
+		// A lookup is the cheaper test, and get_terms() runs for every taxonomy.
+		foreach ( array( 'object_ids', 'include', 'slug', 'name', 'term_taxonomy_id' ) as $lookup ) {
+			if ( ! empty( $args[ $lookup ] ) ) {
+				return $args;
+			}
+		}
+
+		$hidden = $this->get_hidden_venue_term_ids(
+			array_values( array_intersect( (array) $taxonomies, $this->get_venue_taxonomies() ) )
+		);
+
+		if ( array() === $hidden ) {
+			return $args;
+		}
+
+		$args['exclude'] = array_merge( wp_parse_id_list( $args['exclude'] ?? array() ), $hidden );
+
+		return $args;
+	}
+
+	/**
+	 * Leaves the terms of venues the viewer can't see out of the REST term queries.
+	 *
+	 * Runs on the venue terms endpoint and on the term search
+	 * (`/wp/v2/search?type=term`). Their lists already leave the terms out
+	 * through {@see self::leave_unviewable_venue_terms_out()}; this also keeps
+	 * the `include` and `slug` parameters from asking for them. A request for
+	 * one event's terms (`post`) is left to
+	 * {@see self::hide_password_protected_venue_terms()}, which keeps the venue
+	 * for whoever edits the event.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $prepared_args The term query arguments.
+	 *
+	 * @return array<string, mixed> The arguments, matching no hidden venue term.
+	 */
+	public function hide_unviewable_venue_terms_from_rest( array $prepared_args ): array {
+		// Read `post` from the query arguments, not the request: the terms
+		// controller passes it on only where it is a registered parameter, and
+		// the search takes none, whatever the request carries.
+		if ( ! empty( $prepared_args['post'] ) ) {
+			return $prepared_args;
+		}
+
+		$queried = (array) ( $prepared_args['taxonomy'] ?? array() );
+		$hidden  = $this->get_hidden_venue_term_ids( array_intersect( $queried, $this->get_venue_taxonomies() ) );
+
+		if ( array() === $hidden ) {
+			return $prepared_args;
+		}
+
+		if ( ! empty( $prepared_args['include'] ) ) {
+			$include = array_values( array_diff( wp_parse_id_list( $prepared_args['include'] ), $hidden ) );
+
+			// No term has ID 0, where an empty list would list every term.
+			$prepared_args['include'] = array() === $include ? array( 0 ) : $include;
+		}
+
+		$prepared_args['exclude'] = array_merge( wp_parse_id_list( $prepared_args['exclude'] ?? array() ), $hidden );
+
+		return $prepared_args;
+	}
+
+	/**
+	 * Answers a request for one hidden venue term as if the term didn't exist.
+	 *
+	 * Core reads `/wp/v2/<venue taxonomy>/<id>` with get_term(), which no
+	 * terms filter reaches. Core matches routes without regard to case, so
+	 * the matched handler (a terms controller) and its `id` say which term is
+	 * asked for, not the path. Covers reading, editing and deleting the term.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed           $response The response so far, null when nothing answered yet.
+	 * @param array           $handler  The matched route handler.
+	 * @param WP_REST_Request $request  The request.
+	 * @phpstan-param array<string, mixed> $handler
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return mixed The response, or a 404 error for a hidden venue term.
+	 */
+	public function hide_unviewable_venue_term_route(
+		mixed $response,
+		array $handler,
+		WP_REST_Request $request
+	): mixed {
+		$callback = $handler['callback'] ?? null;
+		$term_id  = $request->get_url_params()['id'] ?? null;
+
+		if (
+			null !== $response
+			|| ! is_array( $callback )
+			|| ! ( $callback[0] ?? null ) instanceof WP_REST_Terms_Controller
+			|| ! is_numeric( $term_id )
+		) {
+			return $response;
+		}
+
+		$term = get_term( (int) $term_id );
+
+		if (
+			$term instanceof WP_Term
+			&& in_array( $term->taxonomy, $this->get_venue_taxonomies(), true )
+			&& $this->is_venue_term_hidden_from_viewer( $term )
+		) {
+			return new WP_Error(
+				'rest_term_invalid',
+				__( 'Term does not exist.', 'gatherpress' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Answers the archive of a hidden venue term with a 404.
+	 *
+	 * The venue taxonomy is queryable through its query var (it has no
+	 * rewrite rules), and its archive would name the venue and list its
+	 * events. Runs before core decides the status, on the main query, so the
+	 * page, its title and its feed links follow the 404. Every venue term in
+	 * every clause the query filters by counts, not only the one it names.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed    $preempt Whether an earlier callback already handled the status.
+	 * @param WP_Query $query   The main query.
+	 *
+	 * @return mixed True when the archive was answered with a 404, otherwise `$preempt`.
+	 */
+	public function hide_unviewable_venue_archive( mixed $preempt, WP_Query $query ): mixed {
+		if (
+			false !== $preempt
+			|| ! $query->is_tax()
+			|| ! $this->has_hidden_venue_term( (array) $query->tax_query?->queries )
+		) {
+			return $preempt;
+		}
+
+		$query->set_404();
+		// No event is listed, in the page or in a feed of it. The queried object
+		// goes too: it may already hold the hidden term, and a feed endpoint that
+		// still answers the request would narrow its list to it.
+		$query->posts             = array();
+		$query->post_count        = 0;
+		$query->found_posts       = 0;
+		$query->max_num_pages     = 0;
+		$query->post              = null;
+		$query->queried_object    = null;
+		$query->queried_object_id = 0;
+		status_header( 404 );
+		nocache_headers();
+
+		return true;
+	}
+
+	/**
+	 * Whether a tax query names a venue term hidden from the current viewer.
+	 *
+	 * Walks every clause, nested ones included, since the query's
+	 * `queried_terms` keeps only the first clause of each taxonomy.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $queries The tax query clauses.
+	 *
+	 * @return bool True when a clause names a hidden venue term.
+	 */
+	private function has_hidden_venue_term( array $queries ): bool {
+		foreach ( $queries as $clause ) {
+			if ( ! is_array( $clause ) ) {
+				continue;
+			}
+
+			if ( ! isset( $clause['taxonomy'] ) ) {
+				if ( $this->has_hidden_venue_term( $clause ) ) {
+					return true;
+				}
+
+				continue;
+			}
+
+			if ( ! in_array( $clause['taxonomy'], $this->get_venue_taxonomies(), true ) ) {
+				continue;
+			}
+
+			foreach ( (array) ( $clause['terms'] ?? array() ) as $value ) {
+				$term = get_term_by( (string) ( $clause['field'] ?? 'term_id' ), $value, $clause['taxonomy'] );
+
+				if ( $term instanceof WP_Term && $this->is_venue_term_hidden_from_viewer( $term ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -515,19 +1012,20 @@ final class Setup {
 	}
 
 	/**
-	 * Empties a Post Terms block for the venue taxonomy while a password hides the event's venue.
+	 * Empties a Post Terms block for the venue taxonomy while the event's venue is hidden.
 	 *
 	 * Core adds a Post Terms variation for each public taxonomy, and the block
 	 * prints the terms with get_the_term_list(), which the REST and class
 	 * filters don't reach.
 	 *
 	 * @since 0.36.1
+	 * @since TBD Also empties it for a venue that isn't published, as {@see self::is_event_venue_hidden()} does.
 	 *
 	 * @param string               $block_content The block's rendered content.
 	 * @param array<string, mixed> $block         The parsed block.
 	 * @param WP_Block             $instance      The block instance, for its post context.
 	 *
-	 * @return string The content, or '' while a password hides the venue.
+	 * @return string The content, or '' while the venue is hidden.
 	 */
 	public function hide_password_protected_venue_post_terms(
 		string $block_content,
@@ -774,6 +1272,7 @@ final class Setup {
 	 * additional venue information stored as JSON in post meta.
 	 *
 	 * @since 0.34.0
+	 * @since TBD An event's venue that the viewer can't open is left out, even for whoever edits the event.
 	 *
 	 * @param int    $post_id   The post ID for which to retrieve venue information.
 	 * @param string $post_type The post type of the provided post ID.
@@ -816,8 +1315,11 @@ final class Setup {
 			$venue_meta['isOnlineEventTerm'] = $is_online;
 			$venue_meta['onlineEventLink']   = $event->maybe_get_online_event_link();
 
-			// A password on the event or its venue hides the venue, as in the Venue block.
-			$venue_post = $post instanceof WP_Post && ! $this->is_event_venue_hidden( $post )
+			// A password on the event, or a venue the viewer can't see, hides the venue,
+			// as in the Venue block. Editing the event doesn't give the venue's address.
+			$venue_post = $post instanceof WP_Post
+				&& ! Event::is_hidden_by_password( $post )
+				&& ! $this->is_venue_hidden_from_viewer( $post )
 				? $this->get_venue_post_from_event_post_id( $post_id )
 				: null;
 
