@@ -511,7 +511,7 @@ final class Rsvp {
 	 * @since TBD    Reads the capacity again once the lock is held.
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 * @since TBD    Refuses a new response before RSVPs open.
-	 * @since TBD    Moves the waiting list up after a removal too.
+	 * @since TBD    Moves the waiting list up after a removal too, and only while the event takes RSVPs.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -544,7 +544,12 @@ final class Rsvp {
 		Cache::delete( $post_id );
 
 		// False when the save failed. A removal answers true, and frees its place like any other change.
-		if ( false !== $state && ! $this->attending_limit_reached ) {
+		// A draft or an ended event keeps its waiting list, so no one is told they are attending it.
+		if (
+			false !== $state
+			&& ! $this->attending_limit_reached
+			&& Waiting_List::get_instance()->can_fill( $post_id, $this->recurrence_id )
+		) {
 			$this->check_waiting_list();
 		}
 

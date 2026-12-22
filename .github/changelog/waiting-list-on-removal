@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-Removing an attendee from a full event moves the next person up from the waiting list at once.
+Removing an attendee from a full event moves the next person up from the waiting list at once. A draft or an event that has ended keeps its waiting list when someone leaves.

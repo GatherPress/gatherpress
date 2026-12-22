@@ -310,53 +310,15 @@ class Test_Rsvp extends Base {
 
 		// A place is free, so a check of the waiting list would fill it.
 		$this->set_stored_capacity( $post_id, 2 );
-		add_filter( 'wp_update_comment_data', '__return_false' );
+		$fail = static fn(): WP_Error => new WP_Error( 'failed' );
+		add_filter( 'wp_update_comment_data', $fail );
 
 		$response = ( new Rsvp( $post_id ) )->save( $users[0], 'not_attending' );
 
-		remove_filter( 'wp_update_comment_data', '__return_false' );
+		remove_filter( 'wp_update_comment_data', $fail );
 
 		$this->assertSame( Rsvp::DEFAULT_SAVE_RESPONSE, $response, 'The save failed.' );
 		$this->assertSame( array( 'waiting_list' ), $this->get_statuses( $post_id, array( $users[1] ) ) );
-	}
-
-	/**
-	 * Creates an event with one place and an RSVP from each of several users, so all but the first wait.
-	 *
-	 * @since TBD
-	 *
-	 * @param int $count The number of users.
-	 *
-	 * @return array{0: int, 1: int[]} The event's post ID and the user IDs, in the order of their RSVPs.
-	 */
-	private function create_full_event( int $count ): array {
-		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$users   = $this->factory()->user->create_many( $count );
-
-		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
-
-		foreach ( $users as $user_id ) {
-			( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
-		}
-
-		return array( $post_id, $users );
-	}
-
-	/**
-	 * Gets the stored RSVP status of each user.
-	 *
-	 * @since TBD
-	 *
-	 * @param int   $post_id The event's post ID.
-	 * @param int[] $users   The user IDs.
-	 *
-	 * @return string[] The statuses, in the same order.
-	 */
-	private function get_statuses( int $post_id, array $users ): array {
-		return array_map(
-			static fn( int $user_id ): string => ( new Rsvp( $post_id ) )->get( $user_id )['status'],
-			$users
-		);
 	}
 
 	/**
@@ -2994,5 +2956,44 @@ class Test_Rsvp extends Base {
 		( new Rsvp( $post_id ) )->initialize_opens_before();
 
 		$this->assertSame( array( '' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
+	}
+
+	/**
+	 * Creates an event with one place and an RSVP from each of several users, so all but the first wait.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $count The number of users.
+	 *
+	 * @return array{0: int, 1: int[]} The event's post ID and the user IDs, in the order of their RSVPs.
+	 */
+	private function create_full_event( int $count ): array {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$users   = $this->factory()->user->create_many( $count );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $users as $user_id ) {
+			( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		}
+
+		return array( $post_id, $users );
+	}
+
+	/**
+	 * Gets the stored RSVP status of each user.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id The event's post ID.
+	 * @param int[] $users   The user IDs.
+	 *
+	 * @return string[] The statuses, in the same order.
+	 */
+	private function get_statuses( int $post_id, array $users ): array {
+		return array_map(
+			static fn( int $user_id ): string => ( new Rsvp( $post_id ) )->get( $user_id )['status'],
+			$users
+		);
 	}
 }
