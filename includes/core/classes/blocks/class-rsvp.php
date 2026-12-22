@@ -218,6 +218,10 @@ final class Rsvp {
 					);
 				}
 
+				if ( '' !== $opens_message ) {
+					$inner_blocks_markup .= $this->get_not_open_status( $opens_message, $rsvp->opens_viewer_time() );
+				}
+
 				// Set dynamic attributes for interactivity.
 				$tag->set_attribute( 'data-wp-interactive', 'gatherpress' );
 				$context = Occurrence_Link::get_instance()->context( $post_id );
@@ -244,6 +248,33 @@ final class Rsvp {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * The status shown to someone who gives up their place before RSVPs open.
+	 *
+	 * They can't take the place back until then, so the view script shows this
+	 * instead of a status that offers it, and warns them before they cancel.
+	 *
+	 * @since TBD
+	 *
+	 * @param string                $opens_message The message saying when RSVPs open.
+	 * @param array<string, string> $viewer_time   What `Rsvp::opens_viewer_time()` gives.
+	 *
+	 * @return string The hidden status.
+	 */
+	private function get_not_open_status( string $opens_message, array $viewer_time ): string {
+		$warning = sprintf(
+			/* translators: %s: When RSVPs open, such as "RSVPs open on December 29.". */
+			__( '%s If you cancel now, you can\'t RSVP again until then.', 'gatherpress' ),
+			$opens_message
+		);
+
+		return sprintf(
+			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="%s">%s</div>',
+			esc_attr( $warning ),
+			Setup::get_instance()->get_opens_markup( $opens_message, $viewer_time )
+		);
 	}
 
 	/**

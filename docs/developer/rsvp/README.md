@@ -438,6 +438,12 @@ and `Rsvp::opens_at()` returns the moment RSVPs open, or null when they're open.
 A unit made of whole days opens RSVPs at the beginning of a day, in the event's
 timezone. Any other unit, such as hours, opens them at a time of day.
 
+The opening only holds back new RSVPs. When it is set or moved later after
+people have responded, what they started goes on: someone attending or on the
+waiting list can change or cancel, an RSVP waiting for email confirmation can
+be confirmed, and people still move up from the waiting list. Someone who
+cancels gives up their place, and can't RSVP again until RSVPs open.
+
 `gatherpress_rsvp_window_units` changes the units to choose from, in the
 editor and in the settings:
 

@@ -834,6 +834,7 @@ class Test_Setup extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::replace_with_message
+	 * @covers ::get_opens_markup
 	 *
 	 * @return void
 	 */

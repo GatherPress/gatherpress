@@ -372,6 +372,24 @@ final class Setup {
 	): string {
 		preg_match( '/<div\b[^>]*>/i', $block_content, $matches );
 
+		return sprintf(
+			'%s%s</div>',
+			$matches[0] ?? '<div>',
+			$this->get_opens_markup( $message, $viewer_time )
+		);
+	}
+
+	/**
+	 * The markup of the message saying when RSVPs open.
+	 *
+	 * @since TBD
+	 *
+	 * @param string                $message     The message, as plain text.
+	 * @param array<string, string> $viewer_time Optional. What `Rsvp::opens_viewer_time()` gives.
+	 *
+	 * @return string The paragraph.
+	 */
+	public function get_opens_markup( string $message, array $viewer_time = array() ): string {
 		$context = '';
 		$message = esc_html( $message );
 
@@ -390,11 +408,6 @@ final class Setup {
 			);
 		}
 
-		return sprintf(
-			'%s<p class="gatherpress-rsvp--opens"%s>%s</p></div>',
-			$matches[0] ?? '<div>',
-			$context,
-			$message
-		);
+		return sprintf( '<p class="gatherpress-rsvp--opens"%s>%s</p>', $context, $message );
 	}
 }

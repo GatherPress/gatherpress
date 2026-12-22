@@ -1716,6 +1716,26 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * The status for someone who gives up their place warns that they can't take it back yet.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_not_open_status
+	 *
+	 * @return void
+	 */
+	public function test_get_not_open_status(): void {
+		$output = Utility::invoke_hidden_method(
+			Rsvp::get_instance(),
+			'get_not_open_status',
+			array( 'RSVPs open on May 1.', array() )
+		);
+
+		$this->assertStringContainsString( 'May 1. If you cancel now, you can&#039;t RSVP again', $output );
+		$this->assertStringContainsString( 'rsvp--opens">RSVPs open on May 1.</p></div>', $output );
+	}
+
+	/**
 	 * Before RSVPs open, the block keeps its buttons for someone with a place, and a canceled event says so.
 	 *
 	 * @since TBD
@@ -1750,7 +1770,12 @@ class Test_Rsvp extends Base {
 		$this->go_to( get_permalink( $post_id ) );
 
 		wp_set_current_user( $user_id );
-		$this->assertStringContainsString( 'data-rsvp-status', $render() );
+		$this->assertStringContainsString( 'data-user-details', $render() );
+		$this->assertStringContainsString(
+			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="RSVPs open on',
+			$render(),
+			'For when they give up their place.'
+		);
 		$this->assertStringContainsString(
 			'<form',
 			Rsvp::get_instance()->submit_rsvp_without_javascript( $render(), $block )
