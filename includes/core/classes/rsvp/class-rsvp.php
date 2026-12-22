@@ -497,6 +497,7 @@ final class Rsvp {
 	 * @since 0.37.0
 	 * @since TBD    Reads the capacity again once the lock is held.
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
+	 * @since TBD    Moves the waiting list up after a removal too.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -523,15 +524,12 @@ final class Rsvp {
 		// The next request to take the lock counts from the saved responses.
 		Cache::delete( $post_id );
 
-		if ( is_bool( $state ) ) {
-			return null;
-		}
-
-		if ( ! $this->attending_limit_reached ) {
+		// False when the save failed. A removal answers true, and frees its place like any other change.
+		if ( false !== $state && ! $this->attending_limit_reached ) {
 			$this->check_waiting_list();
 		}
 
-		return $state;
+		return is_bool( $state ) ? null : $state;
 	}
 
 	/**
