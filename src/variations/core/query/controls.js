@@ -432,8 +432,11 @@ const withEventQueryControls = ( BlockEdit ) => ( props ) => {
 /**
  * Registers the withEventQueryControls HOC as a filter to extend core/query blocks
  * with custom InspectorControls for GatherPress event queries.
+ *
+ * Registered under a GatherPress name, so removing a callback named for core
+ * doesn't remove this one.
  */
-addFilter( 'editor.BlockEdit', 'core/query', withEventQueryControls );
+addFilter( 'editor.BlockEdit', 'gatherpress/event-query-controls', withEventQueryControls );
 
 /**
  * Registers the Query Controls SlotFills for the plugin interface, allowing

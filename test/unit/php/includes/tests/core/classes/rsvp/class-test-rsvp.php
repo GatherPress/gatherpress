@@ -9,6 +9,8 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Identity;
@@ -33,6 +35,427 @@ use WP_Error;
  * @coversDefaultClass \GatherPress\Core\Rsvp\Rsvp
  */
 class Test_Rsvp extends Base {
+
+	/**
+	 * RSVPs to one date of a repeating event use that date's own capacity and guest limit,
+	 * even where the request hasn't set the date, such as an RSVP's approval.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::date_meta
+	 * @covers ::constrain_rsvp_intent
+	 *
+	 * @return void
+	 */
+	public function test_reads_the_dates_own_settings(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta( $post_id, 'gatherpress_capacity', 50 );
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 4 );
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $override_id, 'gatherpress_capacity', 2 );
+		update_post_meta( $override_id, 'gatherpress_guest_limit', 1 );
+		Current_Occurrence::get_instance()->clear( $post_id );
+
+		$own   = new Rsvp( $post_id, '20990112T190000' );
+		$other = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertSame( 2, Utility::get_hidden_property( $own, 'capacity' ), "The date's own capacity." );
+		$this->assertSame(
+			50,
+			Utility::get_hidden_property( $other, 'capacity' ),
+			"A date without one has the event's."
+		);
+		$this->assertSame(
+			'1',
+			Utility::invoke_hidden_method( $own, 'date_meta', array( 'gatherpress_guest_limit' ) ),
+			"The date's own guest limit."
+		);
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No date is left set.' );
+	}
+
+	/**
+	 * An RSVP is stored anonymous as its date allows, its own setting or its event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::constrain_rsvp_intent
+	 * @covers ::date_meta
+	 *
+	 * @return void
+	 */
+	public function test_anonymous_rsvp_follows_the_dates_setting(): void {
+		$this->extend_index_horizon();
+
+		$post_id = $this->repeating_event();
+		$own     = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+		$saved   = function ( string $recurrence_id ) use ( $post_id ): int {
+			$rsvp = new Rsvp( $post_id, $recurrence_id );
+
+			return $rsvp->save( $this->factory()->user->create(), 'attending', 1 )['anonymous'];
+		};
+
+		$this->assertIsInt( $own );
+
+		// The event allows it, and the date doesn't.
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+		update_post_meta( $own, 'gatherpress_enable_anonymous_rsvp', '' );
+
+		$this->assertSame( 0, $saved( '20990112T190000' ), 'Failed to assert the date refuses anonymity.' );
+		$this->assertSame( 1, $saved( '20990105T190000' ), "A date without its own setting has the event's." );
+
+		// The date allows it, and the event doesn't.
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '' );
+		update_post_meta( $own, 'gatherpress_enable_anonymous_rsvp', '1' );
+
+		$this->assertSame( 1, $saved( '20990112T190000' ), 'Failed to assert the date allows anonymity.' );
+		$this->assertSame( 0, $saved( '20990105T190000' ), "A date without its own setting has the event's." );
+	}
+
+	/**
+	 * Filling the waiting list counts free spots from the capacity saved now, not when the RSVPs were read.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_waiting_list
+	 * @covers ::promote_waiting_list
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_waiting_list_reads_the_capacity_under_the_lock(): void {
+		$this->extend_index_horizon();
+
+		global $wpdb;
+
+		$post_id = $this->repeating_event();
+		$date    = '20990112T190000';
+		$own     = Date_Overrides::get_instance()->save( $post_id, $date );
+
+		$this->assertIsInt( $own );
+		update_post_meta( $own, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $post_id, $date ) )->save( $user_id, 'attending' );
+		}
+
+		$rsvp = new Rsvp( $post_id, $date );
+
+		// Another request raises the date's capacity; this one's cache still says 1.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} SET meta_value = '2' WHERE post_id = %d AND meta_key = %s",
+				$own,
+				'gatherpress_capacity'
+			)
+		);
+
+		$this->assertSame( 1, $rsvp->check_waiting_list(), 'Failed to assert the raised capacity is read.' );
+		$this->assertSame( 2, Utility::get_hidden_property( $rsvp, 'capacity' ) );
+
+		// Without a date, the event's own capacity.
+		update_post_meta( $post_id, 'gatherpress_capacity', 7 );
+
+		$this->assertSame(
+			7,
+			Utility::invoke_hidden_method( new Rsvp( $post_id ), 'fresh_capacity' ),
+			"Failed to assert the event's capacity."
+		);
+		$this->assertSame(
+			7,
+			Utility::invoke_hidden_method( new Rsvp( $post_id, '20990105T190000' ), 'fresh_capacity' ),
+			"Failed to assert a date without its own capacity has the event's."
+		);
+	}
+
+	/**
+	 * An RSVP counts from the capacity saved once it holds the lock, not as read before waiting for it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::process_locked
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_reads_the_capacity_once_locked(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 0 );
+		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
+
+		$rsvp = new Rsvp( $post_id );
+
+		// The organizer sets one seat while this RSVP waits for the lock.
+		$this->set_stored_capacity( $post_id, 1 );
+
+		$this->assertSame(
+			'waiting_list',
+			$rsvp->save( $this->factory()->user->create(), 'attending' )['status'],
+			'Failed to assert the capacity saved meanwhile is read.'
+		);
+	}
+
+	/**
+	 * For an event without dates, filling the waiting list counts from the capacity saved now.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_waiting_list
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_one_off_waiting_list_reads_the_capacity_under_the_lock(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		}
+
+		$rsvp = new Rsvp( $post_id );
+
+		$this->set_stored_capacity( $post_id, 2 );
+
+		$this->assertNull( Utility::get_hidden_property( $rsvp, 'recurrence_id' ), 'An event without dates.' );
+		$this->assertSame( 1, $rsvp->check_waiting_list(), 'Failed to assert the raised capacity is read.' );
+	}
+
+	/**
+	 * The capacity check counts the guests the guest limit allows, not the guests asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::constrain_rsvp_intent
+	 *
+	 * @return void
+	 */
+	public function test_capacity_check_counts_the_allowed_guests(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 3 );
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 1 );
+		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
+
+		$saved = ( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending', 0, 2 );
+
+		$this->assertSame( 'attending', $saved['status'], 'Failed to assert a party that fits attends.' );
+		$this->assertSame( 1, $saved['guests'] );
+	}
+
+	/**
+	 * A published repeating event every Monday at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The event's post ID.
+	 */
+	protected function repeating_event(): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A date of a repeating event past the date index's horizon, other than its first, takes no RSVPs yet.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_enabled
+	 * @covers ::is_past_horizon
+	 * @covers ::occurrence
+	 * @covers ::process
+	 *
+	 * @return void
+	 */
+	public function test_refuses_a_date_past_the_horizon(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$single  = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$user_id = $this->factory()->user->create();
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+
+		$first = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $first, 'is_past_horizon' ),
+			'The first date of a series is in the index, however far ahead.'
+		);
+		$this->assertTrue( $first->is_enabled() );
+		$this->assertTrue( ( new Rsvp( $post_id ) )->is_enabled(), 'As it is on the event\'s own page.' );
+		$this->assertSame( 'attending', $first->save( $user_id, 'attending' )['status'] );
+
+		$rsvp = new Rsvp( $post_id, '20990112T190000' );
+
+		$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
+		$this->assertFalse( $rsvp->is_enabled(), 'The index holds no occurrence for the date yet.' );
+		$this->assertSame( 'no_status', $rsvp->save( $user_id, 'attending' )['status'], 'So nothing is saved.' );
+		$this->assertSame( array(), $rsvp->responses()['all']['records'] ?? array() );
+
+		$this->assertNull( Utility::invoke_hidden_method( new Rsvp( $single ), 'occurrence' ) );
+		$this->assertFalse(
+			Utility::invoke_hidden_method( new Rsvp( $single ), 'is_past_horizon' ),
+			'An event whose RSVPs aren\'t kept per date has no horizon to pass.'
+		);
+		$this->assertTrue( ( new Rsvp( $single ) )->is_enabled() );
+
+		$this->extend_index_horizon();
+
+		$rsvp = new Rsvp( $post_id, '20990112T190000' );
+
+		$this->assertFalse( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
+		$this->assertTrue( $rsvp->is_enabled(), 'Once the horizon reaches the date, it takes RSVPs.' );
+		$this->assertSame( 'attending', $rsvp->save( $user_id, 'attending' )['status'] );
+	}
+
+	/**
+	 * Whether a date takes RSVPs, and open RSVPs, follows its own settings, set or not.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_enabled
+	 * @covers ::allows_open_rsvp
+	 * @covers ::date_meta_exists
+	 * @covers ::on_date
+	 *
+	 * @return void
+	 */
+	public function test_reads_the_dates_own_rsvp_switches(): void {
+		$this->extend_index_horizon();
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_disabled' );
+		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		// Seeded on creation; left unset here so the event follows the mode.
+		delete_post_meta( $post_id, 'gatherpress_enable_rsvp' );
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 1 );
+		update_post_meta( $override_id, 'gatherpress_enable_open_rsvp', 0 );
+		Current_Occurrence::get_instance()->clear( $post_id );
+
+		$own   = new Rsvp( $post_id, '20990112T190000' );
+		$other = new Rsvp( $post_id, '20990105T190000' );
+
+		$this->assertTrue( $own->is_enabled(), "Failed to assert the date's own RSVPs on, in a default-off mode." );
+		$this->assertFalse( $other->is_enabled(), "A date that sets nothing has the mode's default." );
+		$this->assertFalse( $own->allows_open_rsvp(), "The date's own open RSVPs off." );
+		$this->assertTrue( $other->allows_open_rsvp(), 'Open RSVPs default on.' );
+
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
+		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 0 );
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
+
+		$this->assertFalse( $own->is_enabled(), "The date's own RSVPs off, though the event's are on." );
+		$this->assertTrue( $other->is_enabled() );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No date is left set.' );
+	}
 
 	/**
 	 * Asserts that the prior fully-qualified class name `GatherPress\Core\Rsvp` continues
@@ -140,7 +563,7 @@ class Test_Rsvp extends Base {
 
 		$rsvp = new Rsvp( $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$user_1_id = $this->factory->user->create();
 		$user_2_id = $this->factory->user->create();
@@ -252,7 +675,7 @@ class Test_Rsvp extends Base {
 		$user_2_id = $this->factory->user->create();
 		$user_3_id = $this->factory->user->create();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		// Fill the one spot.
 		$rsvp->save( $user_1_id, 'attending' );
@@ -262,7 +685,7 @@ class Test_Rsvp extends Base {
 		$rsvp->save( $user_3_id, 'attending' );
 
 		// Now remove the limit.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertEquals(
 			2,
@@ -287,7 +710,7 @@ class Test_Rsvp extends Base {
 		$rsvp     = new Rsvp( $event_id );
 		$user_id  = $this->factory->user->create();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 10 );
+		$this->set_capacity( $rsvp, 10 );
 
 		// Saving runs the promotion sweep itself, which is where the overrun
 		// used to raise a TypeError rather than returning.
@@ -322,7 +745,7 @@ class Test_Rsvp extends Base {
 		$rsvp     = new Rsvp( $event_id );
 		$user_ids = array();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		// Five people queue up behind a single seat.
 		for ( $i = 0; $i < 5; $i++ ) {
@@ -334,7 +757,7 @@ class Test_Rsvp extends Base {
 		}
 
 		// Widen the event to three seats, one of which the first promotion took.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 3 );
+		$this->set_capacity( $rsvp, 3 );
 
 		$this->assertEquals(
 			2,
@@ -369,7 +792,7 @@ class Test_Rsvp extends Base {
 		$user_1_id = $this->factory->user->create();
 		$user_2_id = $this->factory->user->create();
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$rsvp->save( $user_1_id, 'waiting_list' );
 		$rsvp->save( $user_2_id, 'waiting_list' );
@@ -411,7 +834,7 @@ class Test_Rsvp extends Base {
 		$rsvp     = new Rsvp( $event_id );
 		$email    = 'open-rsvp-attendee@example.com';
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		// Fill the single spot with a logged-in user, then add an email-keyed
 		// Open RSVP attendee who lands on the waiting list.
@@ -425,7 +848,7 @@ class Test_Rsvp extends Base {
 		);
 
 		// Open the event up and run the promotion sweep.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertSame(
 			1,
@@ -450,7 +873,7 @@ class Test_Rsvp extends Base {
 	public function test_attending_limit_reached(): void {
 		$rsvp = new Rsvp( $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$user_id = $this->factory->user->create();
 
@@ -486,14 +909,14 @@ class Test_Rsvp extends Base {
 			'Failed to assert that limit has been reached.'
 		);
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertFalse(
 			$rsvp->attending_limit_reached( $current_response, 1 ),
 			'Failed to assert that limit has not been reached.'
 		);
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 1 );
+		$this->set_capacity( $rsvp, 1 );
 
 		$this->assertFalse(
 			$rsvp->attending_limit_reached( $current_response ),
@@ -1563,6 +1986,43 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An approval counts from the capacity saved once it holds the lock, not as read before waiting for it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::enforce_capacity
+	 * @covers ::enforce_capacity_locked
+	 * @covers ::fresh_capacity
+	 *
+	 * @return void
+	 */
+	public function test_approval_reads_the_capacity_once_locked(): void {
+		$post_id  = $this->create_event_with_attendee( 2 );
+		$approved = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+		$rsvp     = new Rsvp( $post_id );
+
+		// The organizer lowers the capacity to one seat while this approval waits for the lock.
+		$this->set_stored_capacity( $post_id, 1 );
+
+		$this->assertTrue( $rsvp->enforce_capacity( $approved ), 'Failed to assert the lowered capacity is read.' );
+
+		$over = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+		$rsvp = new Rsvp( $post_id );
+
+		$this->set_stored_capacity( $post_id, 0 );
+
+		$this->assertFalse( $rsvp->enforce_capacity( $over ), 'Failed to assert an unlimited capacity moves no one.' );
+
+		// Read as unlimited when built, then set to one seat while the approval waits.
+		$rsvp = new Rsvp( $post_id );
+
+		$this->assertSame( 0, Utility::get_hidden_property( $rsvp, 'capacity' ) );
+		$this->set_stored_capacity( $post_id, 1 );
+
+		$this->assertTrue( $rsvp->enforce_capacity( $over ), 'Failed to assert a limit set meanwhile is read.' );
+	}
+
+	/**
 	 * Coverage for enforce_capacity counting guests.
 	 *
 	 * @since 0.37.0
@@ -1767,7 +2227,7 @@ class Test_Rsvp extends Base {
 			'Failed to assert the first RSVP on the waiting list is promoted.'
 		);
 
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', 0 );
+		$this->set_capacity( $rsvp, 0 );
 
 		$this->assertSame(
 			1,
@@ -1817,6 +2277,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::enforce_capacity
 	 * @covers ::move_to_waiting_list
+	 * @covers ::fresh_capacity
 	 *
 	 * @return void
 	 */
@@ -1843,6 +2304,15 @@ class Test_Rsvp extends Base {
 		$this->assertFalse(
 			( new Rsvp( $post_id ) )->enforce_capacity( $not_attending ),
 			'Failed to assert a not attending RSVP is left alone without the lock.'
+		);
+
+		$unlimited = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 0 );
+
+		$this->assertFalse(
+			( new Rsvp( $post_id ) )->enforce_capacity( $unlimited ),
+			'Failed to assert an RSVP without a limit stays attending without the lock.'
 		);
 		$this->assertTrue(
 			is_object_in_term( $not_attending, Status::TAXONOMY, Status::NOT_ATTENDING->value ),
@@ -1929,6 +2399,49 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * A negative guest count already in the database does not free up spots.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::count_attendees
+	 * @covers ::enforce_capacity
+	 * @covers ::promote_waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_count_attendees_ignores_negative_guests(): void {
+		$post_id  = $this->create_event_with_attendee( 2 );
+		$negative = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
+		update_comment_meta( $negative, 'gatherpress_rsvp_guests', -1000 );
+
+		$waiting = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$rsvp    = new Rsvp( $post_id );
+
+		$this->assertSame(
+			2,
+			Utility::invoke_hidden_method( $rsvp, 'count_attendees' ),
+			'Failed to assert an RSVP with negative guests counts as one person.'
+		);
+		$this->assertSame(
+			0,
+			Utility::invoke_hidden_method( $rsvp, 'promote_waiting_list' ),
+			'Failed to assert nobody is promoted on a full event.'
+		);
+		$this->assertTrue(
+			is_object_in_term( $waiting, Status::TAXONOMY, Status::WAITING_LIST->value ),
+			'Failed to assert the RSVP stays on the waiting list.'
+		);
+
+		$late = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
+		$this->assertTrue(
+			( new Rsvp( $post_id ) )->enforce_capacity( $late ),
+			'Failed to assert a later RSVP moves to the waiting list.'
+		);
+	}
+
+	/**
 	 * Coverage for promote_waiting_list skipping a party that does not fit.
 	 *
 	 * @since 0.37.0
@@ -2004,5 +2517,46 @@ class Test_Rsvp extends Base {
 		wp_set_object_terms( $comment_id, $status->value, Status::TAXONOMY );
 
 		return $comment_id;
+	}
+
+	/**
+	 * Set an RSVP's capacity, where it is read both when built and under the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp $rsvp     The RSVP.
+	 * @param int  $capacity The capacity.
+	 *
+	 * @return void
+	 */
+	private function set_capacity( Rsvp $rsvp, int $capacity ): void {
+		$post = Utility::get_hidden_property( $rsvp, 'post' );
+
+		Utility::set_and_get_hidden_property( $rsvp, 'capacity', $capacity );
+		update_post_meta( $post->ID, 'gatherpress_capacity', $capacity );
+	}
+
+	/**
+	 * Store an event's capacity behind the meta cache, as another request would.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id  The event post ID.
+	 * @param int $capacity The capacity.
+	 *
+	 * @return void
+	 */
+	private function set_stored_capacity( int $post_id, int $capacity ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} SET meta_value = %d WHERE post_id = %d AND meta_key = %s",
+				$capacity,
+				$post_id,
+				'gatherpress_capacity'
+			)
+		);
 	}
 }

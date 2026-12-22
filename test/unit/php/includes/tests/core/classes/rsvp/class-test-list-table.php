@@ -59,6 +59,7 @@ class Test_List_Table extends Base {
 	 */
 	public function set_up(): void {
 		parent::set_up();
+		$this->extend_index_horizon();
 
 		$this->list_table = new List_Table();
 

@@ -31,10 +31,18 @@ import apiFetch from '@wordpress/api-fetch';
 import RsvpManager from './rsvp-manager';
 import ATTENDEE_GRID_WITH_FILTER_TEMPLATE from './templates/attendee-grid-with-filter';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
-import { hasValidEventId, usePostTypeSupports, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent } from '../../helpers/event';
+import { getDateOverride } from '../../helpers/date-override';
+import {
+	hasValidEventId,
+	usePostTypeSupports,
+	DISABLED_FIELD_OPACITY,
+	getEventMeta,
+	getRsvpResponsesPath,
+	getShownDate,
+	isRsvpEnabledForEvent,
+} from '../../helpers/event';
 import { getEditorDocument, isInFSETemplate } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { EVENT_REST_API } from '../../helpers/namespace';
 
 /**
  * Recursively turn an InnerBlocks-shape `[ name, attrs, inner ]` template
@@ -117,13 +125,16 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpResponsePatterns', [
 /**
  * Fetch RSVP responses from the API.
  *
- * @param {number} postId The post ID for which to fetch RSVP responses.
+ * @since TBD Takes the date.
+ *
+ * @param {number}      postId The post ID for which to fetch RSVP responses.
+ * @param {string|null} date   The date's recurrence ID, or null for the event's usual date.
  *
  * @return {Promise<Object>} The RSVP responses data.
  */
-async function fetchRsvpResponses( postId ) {
+async function fetchRsvpResponses( postId, date ) {
 	return apiFetch( {
-		path: `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`,
+		path: getRsvpResponsesPath( postId, date ),
 	} );
 }
 
@@ -140,6 +151,8 @@ async function fetchRsvpResponses( postId ) {
  * @param {Function} root0.setAttributes - Function to update block attributes.
  * @param {string}   root0.clientId      - The unique ID of this block instance, used to seed inner blocks when a pattern is picked.
  * @since 0.33.0
+ * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
+ * @since TBD Shows the RSVPs of a Query Loop row's date, and in one date's editor, that date's.
  *
  * @return {JSX.Element} The rendered edit interface for the block.
  */
@@ -208,9 +221,13 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		],
 	);
 
+	// A row of a list of each date may have its own RSVP settings, in its date's override.
+	const ownMeta = getDateOverride( context, postId )?.meta;
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
+
 	const { enableRsvp } = useSelect(
-		( select ) => getEventMeta( select, postId, attributes ),
-		[ postId, attributes ],
+		( select ) => getEventMeta( select, postId, attributes, ownMeta, occurrence ),
+		[ postId, attributes, ownMeta, occurrence ],
 	);
 
 	const rsvpMode = getFromSettings( 'rsvpMode' ) ?? 'enabled';
@@ -269,6 +286,12 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		return () => observer.disconnect();
 	}, [ showEmptyRsvpBlock, responses ] );
 
+	// The RSVPs of the date a Query Loop row shows, or of the date being edited.
+	const date = useSelect(
+		( select ) => getShownDate( context, postId, isDescendentOfQueryLoop, select ),
+		[ context, postId, isDescendentOfQueryLoop ],
+	);
+
 	// Fetch responses when postId changes.
 	useEffect( () => {
 		if ( ! postId ) {
@@ -280,16 +303,27 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		setLoading( true );
 		setError( null );
 
-		fetchRsvpResponses( postId )
+		// A response that arrives after the post or date changed is dropped.
+		let current = true;
+
+		fetchRsvpResponses( postId, date )
 			.then( ( response ) => {
-				setResponses( response.data );
-				setLoading( false );
+				if ( current ) {
+					setResponses( response.data );
+					setLoading( false );
+				}
 			} )
 			.catch( ( err ) => {
-				setError( err.message );
-				setLoading( false );
+				if ( current ) {
+					setError( err.message );
+					setLoading( false );
+				}
 			} );
-	}, [ postId ] );
+
+		return () => {
+			current = false;
+		};
+	}, [ postId, date ] );
 
 	const onEditClick = ( e ) => {
 		e.preventDefault();

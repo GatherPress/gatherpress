@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Add to Calendar links on a repeating event's date page work with pretty permalinks, where they were a 404, and each date's download gives that date rather than the first one downloaded. A calendar app that asks a date page for `text/calendar` gets that date's download too.

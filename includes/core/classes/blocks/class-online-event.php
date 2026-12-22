@@ -14,7 +14,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Traits\Singleton;
-use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup;
 use WP_Block;
 use WP_HTML_Tag_Processor;
@@ -116,34 +115,14 @@ final class Online_Event {
 	 * Checks if an event has the online-event term.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Reads through `Setup::has_online_event_term()`, so a date's own venue counts.
 	 *
 	 * @param int $post_id The post ID to check.
 	 *
 	 * @return bool True if the event has the online-event term, false otherwise.
 	 */
 	private function has_online_event_term( int $post_id ): bool {
-		$event_post_type = (string) get_post_type( $post_id );
-
-		// Only render for post types that support online events.
-		if ( ! post_type_supports( $event_post_type, Venue::ONLINE_SUPPORT ) ) {
-			return false;
-		}
-
-		$taxonomy    = Setup::get_instance()->taxonomy_for_event_post_type( $event_post_type );
-		$venue_terms = get_the_terms( $post_id, $taxonomy );
-
-		if ( ! is_array( $venue_terms ) ) {
-			return false;
-		}
-
-		return ! empty(
-			array_filter(
-				$venue_terms,
-				static function ( $term ): bool {
-					return Setup::get_instance()->is_online_event_term_slug( $term->slug );
-				}
-			)
-		);
+		return Setup::get_instance()->has_online_event_term( $post_id );
 	}
 
 	/**

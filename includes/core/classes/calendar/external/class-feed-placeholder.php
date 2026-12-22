@@ -71,6 +71,18 @@ final class Feed_Placeholder {
 	const PREFIX = '#gatherpress-calendar-';
 
 	/**
+	 * Blocks that are usually nothing but their link.
+	 *
+	 * When the viewer has no private feed (they're logged out, or the site
+	 * uses plain permalinks), one of these blocks that holds only a private
+	 * link is left out, rather than leaving an empty button or dropdown entry.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	const LINK_ONLY_BLOCKS = array( 'core/button', 'gatherpress/dropdown-item' );
+
+	/**
 	 * Pattern that splits a placeholder into its format and feed.
 	 *
 	 * @since 0.37.0
@@ -104,11 +116,12 @@ final class Feed_Placeholder {
 	 * Replaces calendar feed placeholder hrefs with feed URLs.
 	 *
 	 * A placeholder with no feed loses its `href`. A private placeholder with
-	 * no feed, seen by a visitor who is not logged in, is hidden as well: a
-	 * Button block with it is left out, and any other link gets `hidden`.
+	 * no feed, because the viewer is logged out or the site uses plain
+	 * permalinks, is hidden as well: a Button block or a dropdown item that
+	 * holds only that link is left out, and any other link gets `hidden`.
 	 *
 	 * @since 0.37.0
-	 * @since TBD Hides unresolved private placeholders.
+	 * @since TBD Hides unresolved private placeholders, and leaves out a dropdown item with one.
 	 *
 	 * @param string               $block_content The block's HTML.
 	 * @param array<string, mixed> $block         The parsed block data.
@@ -134,8 +147,12 @@ final class Feed_Placeholder {
 			$url = $this->get_url( $href, $post_id );
 
 			if ( '' === $url ) {
-				// A Button block is nothing but its link, so it goes with it.
-				if ( $this->is_private( $href ) && 'core/button' === ( $block['blockName'] ?? '' ) ) {
+				// A Button block or a dropdown item that is nothing but this link goes with it.
+				if (
+					$this->is_private( $href ) &&
+					in_array( $block['blockName'] ?? '', self::LINK_ONLY_BLOCKS, true ) &&
+					$this->is_only_link( $block_content )
+				) {
 					return '';
 				}
 
@@ -151,6 +168,25 @@ final class Feed_Placeholder {
 		}
 
 		return $tag->get_updated_html();
+	}
+
+	/**
+	 * Whether a block's HTML holds one link and no other text.
+	 *
+	 * A dropdown item is free text, so it can hold a working link beside the
+	 * private one, which must stay.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $block_content The block's HTML.
+	 *
+	 * @return bool True when the block is a single link.
+	 */
+	private function is_only_link( string $block_content ): bool {
+		$outside_link = (string) preg_replace( '#<a\b[^>]*>.*?</a>#is', '', $block_content );
+
+		return 1 === preg_match_all( '#<a\b#i', $block_content )
+			&& '' === trim( wp_strip_all_tags( $outside_link ) );
 	}
 
 	/**

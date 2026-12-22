@@ -310,6 +310,154 @@ class Test_Feed_Placeholder extends Base {
 	}
 
 	/**
+	 * A dropdown item with a private link the viewer can't use is left out.
+	 *
+	 * The Add to Calendar block offers the private feed as one of its dropdown
+	 * items, so a logged-out viewer, or anyone on plain permalinks, gets no
+	 * empty entry in the menu.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_placeholders
+	 * @covers ::is_private
+	 * @covers ::is_only_link
+	 *
+	 * @return void
+	 */
+	public function test_logged_out_private_dropdown_item_is_left_out(): void {
+		global $wp_rewrite;
+
+		$instance = Feed_Placeholder::get_instance();
+		$item     = '<div class="wp-block-gatherpress-dropdown-item">'
+			. '<a href="%s" rel="noreferrer noopener nofollow">Subscribe to all events</a></div>';
+		$block    = array(
+			'blockName' => 'gatherpress/dropdown-item',
+			'attrs'     => array(),
+		);
+
+		$this->assertSame(
+			'',
+			$instance->replace_placeholders( sprintf( $item, '#gatherpress-calendar-subscribe-private-url' ), $block ),
+			'A logged-out viewer should get no private dropdown item.'
+		);
+		$this->assertStringContainsString(
+			Feed_Placeholder::UNRESOLVED_ATTRIBUTE,
+			$instance->replace_placeholders(
+				sprintf( $item, '#gatherpress-calendar-subscribe-topic-missing-url' ),
+				$block
+			),
+			'A dropdown item with another unresolved placeholder should stay.'
+		);
+
+		$structure = (string) $wp_rewrite->permalink_structure;
+		$user_id   = $this->factory->user->create();
+
+		// Logged in, but plain permalinks give no private feed either.
+		$wp_rewrite->set_permalink_structure( '' );
+		wp_set_current_user( $user_id );
+
+		$plain = $instance->replace_placeholders(
+			sprintf( $item, '#gatherpress-calendar-subscribe-private-url' ),
+			$block
+		);
+
+		$wp_rewrite->set_permalink_structure( '/%postname%/' );
+
+		$url  = Private_Feed::get_instance()->get_feed_url( $user_id );
+		$html = $instance->replace_placeholders(
+			sprintf( $item, '#gatherpress-calendar-subscribe-private-url' ),
+			$block
+		);
+
+		wp_set_current_user( 0 );
+		$wp_rewrite->set_permalink_structure( $structure );
+
+		$tag = new WP_HTML_Tag_Processor( $html );
+
+		$tag->next_tag( array( 'tag_name' => 'a' ) );
+
+		$this->assertSame( '', $plain, 'A logged-in viewer on plain permalinks should get no private dropdown item.' );
+		$this->assertStringContainsString( '/private/', $url, 'The user should have a private feed URL.' );
+		$this->assertSame(
+			$this->webcal( $url ),
+			$tag->get_attribute( 'href' ),
+			'A logged-in user should get the dropdown item with their webcal:// address.'
+		);
+	}
+
+	/**
+	 * A dropdown item with other content beside an unusable private link stays, with that link hidden.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_placeholders
+	 * @covers ::is_only_link
+	 *
+	 * @return void
+	 */
+	public function test_private_link_beside_other_content_hides_only_the_link(): void {
+		$instance = Feed_Placeholder::get_instance();
+		$block    = array(
+			'blockName' => 'gatherpress/dropdown-item',
+			'attrs'     => array(),
+		);
+		$private  = '<a href="#gatherpress-calendar-subscribe-private-url">subscribe</a>';
+		$ical     = '<a href="#gatherpress-ical-calendar">iCal</a>';
+
+		foreach ( array(
+			'another link'     => $ical . ' or ' . $private,
+			'an adjacent link' => $ical . $private,
+			'plain text'       => 'Or ' . $private,
+		) as $case => $text ) {
+			$html = $instance->replace_placeholders(
+				'<div class="wp-block-gatherpress-dropdown-item">' . $text . '</div>',
+				$block
+			);
+			$tag  = new WP_HTML_Tag_Processor( $html );
+
+			$this->assertNotSame( '', $html, sprintf( 'The item with %s should stay.', $case ) );
+
+			// The private link is the last one in each case.
+			$links = 0;
+
+			while ( $tag->next_tag( array( 'tag_name' => 'a' ) ) ) {
+				++$links;
+				$tag->set_bookmark( 'last' );
+			}
+
+			$this->assertSame(
+				substr_count( $text, '<a ' ),
+				$links,
+				sprintf( 'The item with %s should keep its links.', $case )
+			);
+
+			$tag->seek( 'last' );
+
+			$this->assertNull(
+				$tag->get_attribute( 'href' ),
+				sprintf( 'The private link beside %s should lose its href.', $case )
+			);
+			$this->assertTrue(
+				$tag->get_attribute( Feed_Placeholder::UNRESOLVED_ATTRIBUTE ),
+				sprintf( 'The private link beside %s should be marked unresolved.', $case )
+			);
+			$this->assertTrue(
+				$tag->get_attribute( 'hidden' ),
+				sprintf( 'The private link beside %s should be hidden.', $case )
+			);
+		}
+
+		$this->assertStringContainsString(
+			'href="#gatherpress-ical-calendar"',
+			$instance->replace_placeholders(
+				'<div class="wp-block-gatherpress-dropdown-item">' . $ical . ' or ' . $private . '</div>',
+				$block
+			),
+			'The working link should be kept.'
+		);
+	}
+
+	/**
 	 * The page placeholder gives the front page's site-wide feed.
 	 *
 	 * @since 0.37.0

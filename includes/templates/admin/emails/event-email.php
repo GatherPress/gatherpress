@@ -20,6 +20,7 @@
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Venue;
@@ -28,9 +29,10 @@ if ( ! isset( $event_id, $message ) ) {
 	return;
 }
 
+// A venue that isn't published stays out of the email; a published venue's password doesn't.
 $gatherpress_event       = new Event( $event_id );
 $gatherpress_event_image = get_post_thumbnail_id( $event_id );
-$gatherpress_venue       = $gatherpress_event->get_venue_information()['name'];
+$gatherpress_venue       = $gatherpress_event->get_published_venue_information()['name'];
 
 // An email about a spot the attendee already holds, such as a waiting list
 // promotion, passes false so the button does not read as "RSVP again".
@@ -127,6 +129,7 @@ $gatherpress_calendars   = ! empty( $show_calendar_links ) ? $gatherpress_event-
 		if (
 			$gatherpress_show_rsvp_button
 			&& ! $gatherpress_event->has_event_past()
+			&& ! ( new Status( $event_id ) )->is_canceled()
 			&& ( new Rsvp( $event_id ) )->is_enabled()
 		) :
 			$gatherpress_rsvp_url = (string) get_the_permalink( $event_id );

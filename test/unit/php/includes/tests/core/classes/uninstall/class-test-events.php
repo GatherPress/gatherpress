@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Uninstall\Events;
 use GatherPress\Core\Uninstall\Preferences;
@@ -302,6 +303,44 @@ class Test_Events extends Base {
 		);
 
 		$this->assertSame( 0, $comment_meta_rows, 'Comment meta goes with the comment.' );
+	}
+
+	/**
+	 * Each event's per-date overrides go with it, meta included.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_posts
+	 *
+	 * @return void
+	 */
+	public function test_removes_date_overrides(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_EVENTS );
+
+		$event_id    = (int) self::factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override_id = (int) self::factory()->post->create(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => Date_Overrides::STATUS,
+				'post_parent' => $event_id,
+			)
+		);
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/live' );
+
+		( new Events() )->run();
+
+		$this->assertSame( 0, $this->count_posts( $override_id ), 'The override goes with its event.' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows were deleted.
+		$meta_rows = (int) $wpdb->get_var(
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE post_id = %d", $override_id )
+		);
+
+		$this->assertSame( 0, $meta_rows, 'And so does its meta.' );
 	}
 
 	/**

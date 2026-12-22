@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Blocks\Add_To_Calendar;
+use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Event;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -210,6 +211,83 @@ class Test_Add_To_Calendar extends Base {
 			'gatherpress_calendar=google-calendar',
 			$result,
 			'A password-protected event should show its calendar links to a viewer with the password.'
+		);
+	}
+
+	/**
+	 * The private feed item shows only for a logged-in viewer, with their own address.
+	 *
+	 * Renders the block as the editor saves it, with an iCal item and the
+	 * private feed item, so the dropdown item, Add to Calendar and the feed
+	 * placeholder filters all run.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_private_feed_item_shows_only_when_logged_in(): void {
+		global $wp_rewrite;
+
+		$post   = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get();
+		$item   = '<!-- wp:gatherpress/dropdown-item --><div class="wp-block-gatherpress-dropdown-item">%s</div>'
+			. '<!-- /wp:gatherpress/dropdown-item -->';
+		$markup = sprintf( '<!-- wp:gatherpress/add-to-calendar {"postId":%d} -->', $post->ID )
+			. '<div class="wp-block-gatherpress-add-to-calendar">'
+			. '<!-- wp:gatherpress/dropdown {"dropdownId":"dropdown-unit-test","label":"Add to calendar"} -->'
+			. '<div class="wp-block-gatherpress-dropdown">'
+			. '<a href="#" class="wp-block-gatherpress-dropdown__trigger">Add to calendar</a>'
+			. '<div class="wp-block-gatherpress-dropdown__menu">'
+			. sprintf( $item, '<a href="#gatherpress-ical-calendar" rel="noreferrer noopener nofollow">iCal</a>' )
+			. sprintf(
+				$item,
+				'<a href="#gatherpress-calendar-subscribe-private-url" rel="noreferrer noopener nofollow">'
+				. 'Subscribe to all events</a>'
+			)
+			. '</div></div><!-- /wp:gatherpress/dropdown -->'
+			. '</div><!-- /wp:gatherpress/add-to-calendar -->';
+
+		$structure = (string) $wp_rewrite->permalink_structure;
+		$user_id   = $this->factory->user->create();
+
+		$wp_rewrite->set_permalink_structure( '/%postname%/' );
+
+		$logged_out = do_blocks( $markup );
+
+		wp_set_current_user( $user_id );
+
+		$logged_in = do_blocks( $markup );
+		$url       = Private_Feed::get_instance()->get_feed_url( $user_id );
+
+		wp_set_current_user( 0 );
+		$wp_rewrite->set_permalink_structure( $structure );
+
+		$this->assertStringContainsString(
+			'gatherpress_calendar=ical',
+			$logged_out,
+			'A logged-out viewer should still get the iCal item.'
+		);
+		$this->assertStringNotContainsString(
+			'Subscribe to all events',
+			$logged_out,
+			'A logged-out viewer should get no private feed item.'
+		);
+		$this->assertSame(
+			1,
+			substr_count( $logged_out, 'class="wp-block-gatherpress-dropdown-item"' ),
+			'The private feed item should leave no empty dropdown item behind.'
+		);
+		$this->assertStringContainsString( '/private/', $url, 'The user should have a private feed URL.' );
+		$this->assertStringContainsString(
+			sprintf( 'href="%s"', (string) preg_replace( '#^https?://#', 'webcal://', $url ) ),
+			$logged_in,
+			'A logged-in viewer should get the private feed item with their webcal:// address.'
+		);
+		$this->assertStringContainsString(
+			'gatherpress_calendar=ical',
+			$logged_in,
+			'A logged-in viewer should still get the iCal item.'
 		);
 	}
 }

@@ -104,7 +104,8 @@ final class Date_Pages {
 	protected function setup_hooks(): void {
 		// Priority 11: the event post types register on init at 10, and the rules read their slugs.
 		add_action( 'init', array( $this, 'add_rewrite_rules' ), 11 );
-		add_action( 'template_redirect', array( $this, 'resolve' ) );
+		// Priority 9: before core's redirect_canonical() at 10, whose paging redirect would drop the date's key.
+		add_action( 'template_redirect', array( $this, 'resolve' ), 9 );
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
@@ -139,8 +140,18 @@ final class Date_Pages {
 			// `index.php/` prefix still matches a path-info request.
 			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
 
-			$regex = sprintf( '%s%s/([^/]+)/(%s)/?$', $prefix, preg_quote( $slug, '#' ), self::KEY_PATTERN );
-			$query = sprintf( 'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]', $post_type, self::QUERY_VAR );
+			// With a page number after the date, as `wp_link_pages()` links a date's own pages.
+			$regex = sprintf(
+				'%s%s/([^/]+)/(%s)(?:/([0-9]+))?/?$',
+				$prefix,
+				preg_quote( $slug, '#' ),
+				self::KEY_PATTERN
+			);
+			$query = sprintf(
+				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&page=$matches[3]',
+				$post_type,
+				self::QUERY_VAR
+			);
 
 			add_rewrite_rule( $regex, $query, 'top' );
 
@@ -183,6 +194,46 @@ final class Date_Pages {
 		}
 
 		return user_trailingslashit( trailingslashit( $permalink ) . $key );
+	}
+
+	/**
+	 * The date of an event that the request's URL names.
+	 *
+	 * For code that runs before `resolve()` has set the page's date, such as
+	 * content negotiation. A key the event doesn't have gives null, as does a
+	 * URL without one.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return Occurrence|null The date, or null if the URL names none of the event's.
+	 */
+	public function requested( int $post_id ): ?Occurrence {
+		$key = (string) get_query_var( self::QUERY_VAR );
+
+		return '' === $key ? null : ( new Event( $post_id ) )->occurrences()->find( $key );
+	}
+
+	/**
+	 * Whether the request's URL names a date its event doesn't have, which `resolve()` redirects or answers with a 404.
+	 *
+	 * Such as a date-only URL, or a date the schedule moved. False for a
+	 * protected event, whatever the date, so the answer doesn't reveal its
+	 * schedule.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the page is an event's and the URL's date isn't one of the event's.
+	 */
+	public function is_unknown_date(): bool {
+		$post = is_singular() ? get_queried_object() : null;
+
+		return $post instanceof WP_Post
+			&& '' !== (string) get_query_var( self::QUERY_VAR )
+			&& post_type_supports( $post->post_type, Event::SUPPORT )
+			&& ! post_password_required( $post )
+			&& null === $this->requested( $post->ID );
 	}
 
 	/**

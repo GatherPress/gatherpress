@@ -30,7 +30,9 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility as Venue_Visibility;
 use stdClass;
+use WP_Block;
 use WP_Post;
 use WP_REST_Meta_Fields;
 use WP_REST_Request;
@@ -97,6 +99,7 @@ final class Meta {
 		add_filter( 'add_post_metadata', array( Rules::class, 'guard_write' ), 10, 3 );
 		add_filter( 'update_post_metadata', array( Rules::class, 'guard_write' ), 10, 3 );
 		add_filter( 'delete_post_metadata', array( Rules::class, 'guard_delete' ), 10, 5 );
+		add_filter( 'block_bindings_source_value', array( $this, 'guard_online_event_link_binding' ), 10, 4 );
 	}
 
 	/**
@@ -303,16 +306,33 @@ final class Meta {
 	 * @return void
 	 */
 	protected function register_event_only_meta(): void {
+		foreach ( $this->get_event_only_meta() as $meta_key => $args ) {
+			register_post_meta( Event::POST_TYPE, $meta_key, $args );
+		}
+	}
+
+	/**
+	 * The meta that only lives on the built-in event post type, with its registration args.
+	 *
+	 * One date of a repeating event can set these for itself too, so
+	 * `Date_Editor::register_meta()` registers them for overrides.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> Registration args, keyed by meta key.
+	 */
+	public function get_event_only_meta(): array {
 		// Always register gatherpress_enable_rsvp so it can be written in all modes.
-		// Missing meta is treated as "on"; only an explicit 0 disables RSVP per event.
-		$event_only_meta = array(
+		// Missing meta follows the RSVP mode, as `Rsvp::is_enabled()` reads it, until its default is written at
+		// shutdown.
+		return array(
 			'gatherpress_enable_rsvp'           => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
 				'sanitize_callback' => 'absint',
 				'show_in_rest'      => true,
 				'single'            => true,
 				'type'              => 'integer',
-				'default'           => 1,
+				'default'           => 'per_event_disabled' === Settings::get_instance()->get( 'rsvp_mode' ) ? 0 : 1,
 			),
 			'gatherpress_guest_limit'           => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
@@ -357,10 +377,6 @@ final class Meta {
 				'default'           => (int) Settings::get_instance()->get( 'capacity' ),
 			),
 		);
-
-		foreach ( $event_only_meta as $meta_key => $args ) {
-			register_post_meta( Event::POST_TYPE, $meta_key, $args );
-		}
 	}
 
 	/**
@@ -420,11 +436,13 @@ final class Meta {
 	 * They stay behind the password the way core keeps the content: whoever
 	 * can edit the event, or sends the password as a cookie or as the REST
 	 * `password` argument, sees them. An open event at a password-protected
-	 * venue keeps the location copied from that venue hidden from whoever
-	 * can't see the venue, even its own editor, where an earlier copy is
-	 * still stored (a past event isn't refreshed).
+	 * venue, or at a venue that isn't published, keeps the location copied
+	 * from that venue hidden from whoever can't see the venue, even its own
+	 * editor, where an earlier copy is still stored (a past event isn't
+	 * refreshed).
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published hides the copied location too.
 	 *
 	 * @param WP_REST_Response $response The response for the event.
 	 * @param WP_Post          $post     The event the response was prepared for.
@@ -442,7 +460,7 @@ final class Meta {
 
 		if ( Event::is_hidden_by_password( $post, $request ) ) {
 			$keys = self::PASSWORD_PROTECTED_META;
-		} elseif ( Venue_Setup::get_instance()->is_venue_hidden_by_password( $post ) ) {
+		} elseif ( Venue_Visibility::get_instance()->is_venue_hidden_from_viewer( $post ) ) {
 			$keys = array_diff( Geo_Sync::FIELDS, array( 'geo_public' ) );
 		}
 
@@ -477,5 +495,54 @@ final class Meta {
 		$value = $rule ? array_merge( (array) $value, $rule->to_meta() ) : $value;
 
 		return WP_REST_Meta_Fields::prepare_value( $value, $request, $args );
+	}
+
+	/**
+	 * Gives a block bound to the online event link the link on the event's terms.
+	 *
+	 * Core's post meta binding hands a stored value to every viewer of the post.
+	 * The link is for people who are attending, until the event has passed, so
+	 * anyone who can't edit the event gets what the Online Event block would
+	 * show them. A value core has already withheld is left alone, and a link
+	 * withheld here is `null` too, so the block keeps its own content.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param mixed                $value          The value core read for the binding.
+	 * @param string               $source_name    The binding source's name.
+	 * @param array<string, mixed> $source_args    The binding's arguments.
+	 * @param WP_Block             $block_instance The bound block.
+	 *
+	 * @return mixed The value, the link this viewer may see, or null to withhold it.
+	 */
+	public function guard_online_event_link_binding(
+		mixed $value,
+		string $source_name,
+		array $source_args,
+		WP_Block $block_instance
+	): mixed {
+		$post_id = (int) ( $block_instance->context['postId'] ?? 0 );
+
+		// Another source or key, a value core withheld, or a viewer who can edit the event.
+		if (
+			'core/post-meta' !== $source_name
+			|| 'gatherpress_online_event_link' !== ( $source_args['key'] ?? '' )
+			|| null === $value
+			|| ( $post_id > 0 && current_user_can( Event::edit_capability(), $post_id ) )
+		) {
+			return $value;
+		}
+
+		// Without an event there is nothing to judge by, and a post ID of 0 would
+		// fall back to the global post. In admin, which also answers admin-ajax
+		// requests from people without an account, the event skips its attendance
+		// check, so the link is withheld there.
+		if ( $post_id <= 0 || is_admin() ) {
+			return null;
+		}
+
+		$link = ( new Event( $post_id ) )->maybe_get_online_event_link();
+
+		return '' === $link ? null : $link;
 	}
 }

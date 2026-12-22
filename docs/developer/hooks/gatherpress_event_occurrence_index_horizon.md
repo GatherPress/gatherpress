@@ -5,7 +5,10 @@ Filters how many months ahead repeating events are indexed for queries.
 
 Lists and calendars show a repeating event's dates up to this far
 ahead. A longer horizon stores more rows; dates beyond it still
-resolve by key for per-date pages and RSVPs.
+resolve by key for per-date pages, show on calendars as projected dates, and
+take no RSVPs until the horizon reaches them. The Repeat schedule
+panel's change preview lists dates this far ahead of the first date
+it compares.
 
 ## Auto-generated Example
 
@@ -29,7 +32,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrence-index.php:1195](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence-index.php#L1195)
+- [includes/core/classes/event/class-occurrence-index.php:1200](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence-index.php#L1200)
 ```php
 apply_filters( 'gatherpress_event_occurrence_index_horizon', self::HORIZON_MONTHS )
 ```

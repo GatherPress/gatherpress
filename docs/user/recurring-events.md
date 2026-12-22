@@ -9,7 +9,7 @@ A recurring event is one event with many dates, such as a user group that meets 
 3. Under **Repeats**, choose **Daily**, **Weekly**, **Monthly** or **Yearly**. **Does not repeat** turns it off.
 4. Set how often it repeats, such as every 2 weeks.
 5. For a weekly event, choose the days under **Repeats on**. For a monthly event, choose a day of the month, such as day 15, or a weekday, such as the second Friday.
-6. Under **Ends**, choose **Never**, or **On a date** and pick the last date.
+6. Under **Ends**, choose **Never**, or **On a date** and set the last date: type its day, month and year, or pick it from the calendar.
 7. Save the event.
 
 The panel sums the schedule up in a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027."
@@ -33,6 +33,26 @@ When a schedule change moves a date, its RSVPs move with it, and a bookmarked li
 * **Event lists and the calendar.** The Event Query block lists each date as its own entry, and the Event Calendar shows each date on its day. To list a recurring event once, on its next date, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
 * **The Event Date block** shows the repeat schedule under the date. Turn off **Show repeat schedule** in the block's settings to hide it.
 * **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view.
+
+## Edit one date
+
+Give one date its own title, description, excerpt, featured image, venue, online event link or RSVP settings, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's.
+
+1. Open the date in the editor. Either:
+   * in the event's **Repeat schedule** panel, search for the date under **Edit one date**, choose it, and click **Edit date**; or
+   * on the date's page, click **Edit this date** in the admin bar.
+2. The editor opens with the event's title, description, excerpt and featured image, and its **Venue settings** and **RSVP settings** panels. Change what this date needs.
+3. Click **Preview** to see the date's page with your changes, then **Publish**.
+
+A date's changes start as a draft. Until you publish them, the date's page shows the event's details. To take a date's changes down without losing them, click **Switch to draft**.
+
+Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
+
+To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every date, click **Edit all dates of this event**.
+
+A date with no venue of its own shows the event's, so removing a date's venue brings back the event's, and so does removing all of its topics. To make one date online, turn on **This is an online event** in its **Venue settings** and add its link.
+
+A date's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the event under its own venue and topics.
 
 ## RSVPs for each date
 

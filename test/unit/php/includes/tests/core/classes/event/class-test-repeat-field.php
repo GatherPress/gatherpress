@@ -643,7 +643,7 @@ class Test_Repeat_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::describe_schedule
-	 * @covers ::is_showable
+	 * @covers \GatherPress\Core\Event\Repeat_Planner::is_showable
 	 * @covers \GatherPress\Core\Event\Repeat_Planner::event_timezone
 	 *
 	 * @return void

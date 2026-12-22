@@ -21,12 +21,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-current-occurrence.php:342](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-current-occurrence.php#L342)
-```php
-apply_filters( 'gatherpress_timezone', $occurrence['timezone'] )
-```
-
-- [includes/core/classes/event/class-event.php:989](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L989)
+- [includes/core/classes/event/class-event.php:990](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L990)
 ```php
 apply_filters( 'gatherpress_timezone', $data['timezone'] )
 ```
@@ -34,6 +29,11 @@ apply_filters( 'gatherpress_timezone', $data['timezone'] )
 - [includes/core/classes/event/class-occurrence.php:82](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L82)
 ```php
 apply_filters( 'gatherpress_timezone', $zone->getName() )
+```
+
+- [includes/core/classes/event/class-current-occurrence.php:342](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-current-occurrence.php#L342)
+```php
+apply_filters( 'gatherpress_timezone', $occurrence['timezone'] )
 ```
 
 

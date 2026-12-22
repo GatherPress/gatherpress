@@ -9,10 +9,13 @@ import { dispatch, select } from '@wordpress/data';
  */
 import { hasEventPastNotice, watchEventPast } from './helpers/event';
 import EmailNotificationManager from './components/EmailNotificationManager';
+import { watchDateSaveRefusal } from './supports/date-save-refusal';
 import './commands';
 import './stores';
 import './supports/post-id-override';
 import './supports/post-date-override';
+import './supports/date-event-context';
+import './supports/date-save';
 import './supports/block-guard';
 import './formats/tooltip';
 
@@ -51,4 +54,5 @@ domReady( () => {
 
 	hasEventPastNotice();
 	watchEventPast();
+	watchDateSaveRefusal();
 } );

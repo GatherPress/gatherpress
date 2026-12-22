@@ -29,7 +29,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/calendar/external/class-cache.php:171](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/external/class-cache.php#L171)
+- [includes/core/classes/calendar/external/class-cache.php:172](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/external/class-cache.php#L172)
 ```php
 apply_filters( 'gatherpress_calendar_external_max_age', self::DEFAULT_MAX_AGE )
 ```

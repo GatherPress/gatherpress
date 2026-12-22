@@ -1,7 +1,7 @@
 /**
  * Framework-free map embed helpers.
  *
- * Shared by the editor's GoogleMap component and the venue-map view script
+ * Shared by the editor's GoogleMap component and the map view script
  * module. This file must stay importable from a viewScriptModule: no
  * `@wordpress/i18n`, no `@wordpress/element`, no `@wordpress/data` — script
  * modules cannot resolve those packages (localized labels live in
@@ -12,7 +12,7 @@
  */
 
 /**
- * Canonical Google map type slugs for the venue-map block.
+ * Canonical Google map type slugs for the Map block.
  *
  * The slugs double as Maps JavaScript API `mapTypeId` values, so the keyed
  * interactive path passes them through untouched.

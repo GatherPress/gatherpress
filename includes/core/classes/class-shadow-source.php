@@ -28,6 +28,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Query as Event_Query;
 use GatherPress\Core\Traits\Singleton;
+use WP_Block_Type;
 use WP_Post;
 use WP_Post_Type;
 use WP_REST_Request;
@@ -61,6 +62,14 @@ final class Shadow_Source {
 	const SUPPORT = 'gatherpress-shadow-source';
 
 	/**
+	 * Post statuses that skip core's unique-slug check, so a post in one can share another post's slug.
+	 *
+	 * @since 0.37.3
+	 * @var string[]
+	 */
+	const SLUG_SHARING_STATUSES = array( 'draft', 'pending', 'auto-draft' );
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since 0.34.0
@@ -89,6 +98,8 @@ final class Shadow_Source {
 		// $post_before for the old/new post_name diff, so this stays on the
 		// global hook.
 		add_action( 'post_updated', array( $this, 'maybe_update_term_slug' ), 10, 3 );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_unpublished_slug_unique' ), 10, 2 );
+		add_filter( 'get_block_type_variations', array( $this, 'remove_post_terms_variations' ), 10, 2 );
 	}
 
 	/**
@@ -244,6 +255,41 @@ final class Shadow_Source {
 				$this->get_taxonomy_args( $post_type )
 			);
 		}
+	}
+
+	/**
+	 * Leaves shadow taxonomies out of the Post Terms block's variations.
+	 *
+	 * Core adds a Post Terms variation for each publicly queryable taxonomy in
+	 * the REST API, so a shadow taxonomy shows up in the inserter, as "Venues"
+	 * does. Its terms only link a post to its source post and mean nothing
+	 * shown on their own.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $variations The block type's variations.
+	 * @param WP_Block_Type                    $block_type The block type.
+	 *
+	 * @return array<int, array<string, mixed>> The variations, without shadow taxonomies for Post Terms.
+	 */
+	public function remove_post_terms_variations( array $variations, WP_Block_Type $block_type ): array {
+		if ( 'core/post-terms' !== $block_type->name ) {
+			return $variations;
+		}
+
+		$shadow_taxonomies = array_map(
+			array( $this, 'get_taxonomy' ),
+			get_post_types_by_support( self::SUPPORT )
+		);
+
+		return array_values(
+			array_filter(
+				$variations,
+				static function ( array $variation ) use ( $shadow_taxonomies ): bool {
+					return ! in_array( $variation['attributes']['term'] ?? '', $shadow_taxonomies, true );
+				}
+			)
+		);
 	}
 
 	/**
@@ -414,15 +460,69 @@ final class Shadow_Source {
 	}
 
 	/**
+	 * Gives an unpublished shadow-source post a slug no other post of its post type has.
+	 *
+	 * Core checks a slug is unique only outside the draft, pending and
+	 * auto-draft statuses, so a draft could take the slug of another post,
+	 * and with it the name of that post's term. Deleting, trashing or
+	 * publishing the draft would then act on the other post's term. A new or
+	 * changed slug is made unique here, as core does on publish. This also
+	 * covers a post restored from the trash, which core makes a draft with
+	 * the slug it had before.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param array<string, mixed> $data    The slashed post data about to be saved.
+	 * @param array<string, mixed> $postarr The post data passed to wp_insert_post().
+	 *
+	 * @return array<string, mixed> The post data, with a unique slug for an unpublished shadow-source post.
+	 */
+	public function keep_unpublished_slug_unique( array $data, array $postarr ): array {
+		$post_id = (int) ( $postarr['ID'] ?? 0 );
+
+		// A slug the post already has is left alone, so a venue moved back to
+		// draft keeps the slug its term is named after, even if an older draft
+		// shares it.
+		if ( ! post_type_supports( (string) $data['post_type'], self::SUPPORT )
+			|| ! in_array( $data['post_status'], self::SLUG_SHARING_STATUSES, true )
+			|| '' === (string) $data['post_name']
+			|| ( 0 !== $post_id && get_post_field( 'post_name', $post_id, 'raw' ) === $data['post_name'] )
+		) {
+			return $data;
+		}
+
+		// Core checks a slug only for a status such as `publish`.
+		$data['post_name'] = wp_unique_post_slug(
+			(string) $data['post_name'],
+			$post_id,
+			'publish',
+			(string) $data['post_type'],
+			(int) $data['post_parent']
+		);
+
+		return $data;
+	}
+
+	/**
 	 * Update the shadow term slug/title when its source post is renamed.
 	 *
 	 * Triggered on the global `post_updated` action so we can compare the
 	 * pre/post post_name and post_title without re-reading from the DB. If
 	 * the term doesn't exist yet (e.g. the post was created in draft and is
-	 * now being renamed before first publish), one is created with the new
+	 * now being renamed on its first publish), one is created with the new
 	 * slug.
 	 *
+	 * An unpublished post keeps the term it already has in step too, but never
+	 * gains one: a venue moved back to draft keeps its term, and its events
+	 * still point at it, so the term has to keep matching the post's slug
+	 * through a slug edit or a trash and restore, or the venue no longer
+	 * resolves and can't be hidden. An auto-draft, or a post without a slug,
+	 * such as one moved to pending by someone who can't publish it, is left
+	 * alone. So is a term that belongs to another post with the same slug.
+	 *
 	 * @since 0.34.0
+	 * @since 0.37.3 An unpublished post keeps its existing term in step, a trashed
+	 *            post no longer gains a term, and another post's term is left alone.
 	 *
 	 * @param int     $post_id     Post ID of the updated post.
 	 * @param WP_Post $post_after  Post object after the save operation.
@@ -433,11 +533,12 @@ final class Shadow_Source {
 	public function maybe_update_term_slug( int $post_id, WP_Post $post_after, WP_Post $post_before ): void {
 		$post_type = (string) get_post_type( $post_id );
 
-		// Combined guard: only run on shadow-source post types, only for
-		// publish/trash transitions, and only when slug or title actually
+		// Combined guard: only run on shadow-source post types with a slug,
+		// never on an auto-draft, and only when slug or title actually
 		// changed (saves are otherwise no-ops here).
 		if ( ! post_type_supports( $post_type, self::SUPPORT )
-			|| ! in_array( $post_after->post_status, array( 'publish', 'trash' ), true )
+			|| 'auto-draft' === $post_after->post_status
+			|| '' === $post_after->post_name
 			|| (
 				$post_before->post_name === $post_after->post_name
 				&& $post_before->post_title === $post_after->post_title
@@ -459,11 +560,38 @@ final class Shadow_Source {
 
 		// Only a taxonomy-scoped hit comes back as the `term_id` array; anything else means the term is missing.
 		if ( ! is_array( $term ) ) {
-			wp_insert_term(
-				$title,
-				$taxonomy,
-				array( 'slug' => $new_term_slug )
-			);
+			// Only a published post gets the term it is missing. An unpublished one
+			// that never had a term doesn't gain one, not even when it is trashed,
+			// which gives a post without a slug the slug `__trashed`.
+			if ( 'publish' === $post_after->post_status ) {
+				wp_insert_term(
+					$title,
+					$taxonomy,
+					array( 'slug' => $new_term_slug )
+				);
+			}
+
+			return;
+		}
+
+		// A draft skips core's unique-slug check, so it can share the slug of
+		// another post, whose term this is. A post that had any other status
+		// before the save had a slug of its own, so the term is its own, even
+		// when its old slug now resolves to a draft that shares it. The database
+		// already holds this post's new slug, so for a draft the old one
+		// resolves to another post only when that post owns the term.
+		$owner = $this->get_post_from_term_slug( $old_term_slug, $post_type );
+
+		if (
+			$owner instanceof WP_Post
+			&& $owner->ID !== $post_id
+			&& in_array( $post_before->post_status, self::SLUG_SHARING_STATUSES, true )
+		) {
+			// Publishing gives the draft a slug of its own, and so a term of its own.
+			if ( 'publish' === $post_after->post_status && ! term_exists( $new_term_slug, $taxonomy ) ) {
+				wp_insert_term( $title, $taxonomy, array( 'slug' => $new_term_slug ) );
+			}
+
 			return;
 		}
 
@@ -480,7 +608,14 @@ final class Shadow_Source {
 	/**
 	 * Delete the shadow term when its source post is deleted.
 	 *
+	 * A draft or pending post skips core's unique-slug check, so it can share
+	 * the slug of another post, whose term the slug then names. Such a post
+	 * never had a term of its own, so deleting it leaves the term alone.
+	 * keep_unpublished_slug_unique() stops new posts from sharing a slug;
+	 * this covers posts saved before it.
+	 *
 	 * @since 0.34.0
+	 * @since 0.37.3 Keeps the term when the post is a draft that shares its slug with another post.
 	 *
 	 * @param int $post_id Post ID of the post being deleted.
 	 *
@@ -495,7 +630,15 @@ final class Shadow_Source {
 
 		$post = get_post( $post_id );
 
-		if ( ! $post instanceof WP_Post || empty( $post->post_name ) ) {
+		// Nothing to delete for a post without a slug, or for one that can't own the term its slug names.
+		if (
+			! $post instanceof WP_Post
+			|| empty( $post->post_name )
+			|| (
+				in_array( $post->post_status, self::SLUG_SHARING_STATUSES, true )
+				&& $this->shares_slug( $post )
+			)
+		) {
 			return;
 		}
 
@@ -509,6 +652,35 @@ final class Shadow_Source {
 		if ( $term instanceof WP_Term ) {
 			wp_delete_term( $term->term_id, $taxonomy );
 		}
+	}
+
+	/**
+	 * Whether another post of the same post type has a post's slug.
+	 *
+	 * Read from the database directly, so every status counts, `trash`
+	 * included, and no `pre_get_posts` callback, such as a multilingual
+	 * plugin's, can hide the other post.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param WP_Post $post The post.
+	 *
+	 * @return bool True when another post of its post type has the same slug.
+	 */
+	private function shares_slug( WP_Post $post ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One indexed lookup, read fresh at delete time.
+		$other = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_name = %s AND ID <> %d LIMIT 1",
+				$post->post_type,
+				$post->post_name,
+				$post->ID
+			)
+		);
+
+		return null !== $other;
 	}
 
 	/**
@@ -585,11 +757,20 @@ final class Shadow_Source {
 	/**
 	 * Retrieve the source post that corresponds to a shadow term slug.
 	 *
-	 * Strips the leading underscore from the taxonomy slug and looks up the
-	 * post via `get_page_by_path()` against the given post type. Returns
-	 * null when no matching post exists.
+	 * Strips the one leading underscore from the taxonomy slug and looks up the
+	 * post via `get_page_by_path()` against the given post type. Returns null
+	 * when no matching post exists.
+	 *
+	 * Core checks slugs are unique only outside the draft, pending and
+	 * auto-draft statuses, so one of those can share another post's slug, for
+	 * example a draft given the slug of a published venue.
+	 * The term then belongs to the other post, which this returns. WordPress
+	 * 7.2 and later already prefer it; earlier versions take whichever row the
+	 * database returns first, usually the older draft.
 	 *
 	 * @since 0.34.0
+	 * @since 0.37.3 Strips only one leading underscore, so a post name can start with one, and prefers
+	 *            a post that isn't a draft when several share the slug.
 	 *
 	 * @param string $slug      The shadow taxonomy term slug (e.g. `_my-venue`).
 	 * @param string $post_type The shadow-source post type to search.
@@ -597,7 +778,29 @@ final class Shadow_Source {
 	 * @return WP_Post|null The matching post, or null.
 	 */
 	public function get_post_from_term_slug( string $slug, string $post_type ): ?WP_Post {
-		return get_page_by_path( ltrim( $slug, '_' ), OBJECT, $post_type );
+		// Strip only the one leading underscore, since a post name can start with one too.
+		$post_name = str_starts_with( $slug, '_' ) ? substr( $slug, 1 ) : $slug;
+		$post      = get_page_by_path( $post_name, OBJECT, $post_type );
+
+		if ( ! $post instanceof WP_Post || ! in_array( $post->post_status, self::SLUG_SHARING_STATUSES, true ) ) {
+			return $post;
+		}
+
+		$owner = get_posts(
+			array(
+				'name'                   => $post_name,
+				'post_type'              => $post_type,
+				'post_status'            => array_values( array_diff( get_post_stati(), self::SLUG_SHARING_STATUSES ) ),
+				'posts_per_page'         => 1,
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+			)
+		);
+
+		return $owner[0] ?? $post;
 	}
 
 	/**

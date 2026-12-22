@@ -12,6 +12,7 @@ use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -450,6 +451,32 @@ class Test_Cache extends Base {
 	}
 
 	/**
+	 * A date's own values are part of its event's VEVENT, so saving a date override stamps too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_changed_for_post
+	 * @covers ::is_calendar_post_type
+	 *
+	 * @return void
+	 */
+	public function test_mark_changed_for_post_fires_for_date_overrides(): void {
+		$instance = Cache::get_instance();
+
+		update_option( Cache::LAST_MODIFIED_OPTION, '2029-01-01 00:00:00', false );
+
+		$instance->mark_changed_for_post(
+			$this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) )
+		);
+
+		$this->assertNotSame(
+			'2029-01-01 00:00:00',
+			$instance->get_last_modified(),
+			'A date override should stamp the calendar.'
+		);
+	}
+
+	/**
 	 * A venue is part of a VEVENT's LOCATION, so venue edits stamp too.
 	 *
 	 * @covers ::mark_changed_for_post
@@ -814,5 +841,22 @@ class Test_Cache extends Base {
 		$this->go_to( get_permalink( $open ) );
 
 		$this->assertSame( 'public', $instance->get_cacheability(), 'An open event\'s calendar stays public.' );
+	}
+
+	/**
+	 * A preview can show unpublished changes, so shared caches don't keep it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_cacheability
+	 *
+	 * @return void
+	 */
+	public function test_get_cacheability_for_a_preview(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->go_to( add_query_arg( 'preview', 'true', get_permalink( $post_id ) ) );
+
+		$this->assertSame( 'private', Cache::get_instance()->get_cacheability() );
 	}
 }

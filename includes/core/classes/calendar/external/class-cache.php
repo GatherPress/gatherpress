@@ -24,6 +24,7 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use WP;
@@ -211,7 +212,11 @@ final class Cache {
 	/**
 	 * Return a cached calendar payload, rendering it on a miss.
 	 *
+	 * A preview can show a date's unpublished changes, so it is neither
+	 * cached nor served from the cache other viewers share.
+	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves previews out of the cache.
 	 *
 	 * @param string   $key      Cache key, unique to the request's scope.
 	 * @param callable $renderer Builds the payload when the cache misses.
@@ -221,7 +226,7 @@ final class Cache {
 	public function remember( string $key, callable $renderer ): string {
 		$max_age = $this->get_max_age();
 
-		if ( 0 === $max_age ) {
+		if ( 0 === $max_age || is_preview() ) {
 			return (string) $renderer();
 		}
 
@@ -297,17 +302,18 @@ final class Cache {
 	 * post's calendar is meant only for viewers allowed to see the post, so
 	 * it is private even when the viewer's scope is public. Its cache entry
 	 * can still be shared, because those viewers all get the same body. A
-	 * private feed's address belongs to one user, so it is always private.
+	 * private feed's address belongs to one user, so it is always private, and
+	 * a preview can show unpublished changes, so it is too.
 	 *
 	 * @since 0.36.1
-	 * @since TBD    A private feed request is always private.
+	 * @since TBD    A private feed request or a preview is always private.
 	 *
 	 * @return string `public` for the public scope, `private` for any other,
 	 *                for an unpublished or password-protected queried post, or
-	 *                for a private feed request.
+	 *                for a private feed request or a preview.
 	 */
 	public function get_cacheability(): string {
-		if ( Private_Feed::get_instance()->is_private_request() ) {
+		if ( is_preview() || Private_Feed::get_instance()->is_private_request() ) {
 			return 'private';
 		}
 
@@ -414,13 +420,16 @@ final class Cache {
 	 * Whether a post type contributes to calendar output.
 	 *
 	 * @since 0.36.0
+	 * @since TBD Includes a repeating event's date overrides.
 	 *
 	 * @param string $post_type The post type to test.
 	 *
-	 * @return bool True for event-bearing and venue post types.
+	 * @return bool True for event-bearing and venue post types, and date overrides.
 	 */
 	private function is_calendar_post_type( string $post_type ): bool {
 		return post_type_supports( $post_type, Event::SUPPORT )
-			|| post_type_supports( $post_type, Venue::SUPPORT );
+			|| post_type_supports( $post_type, Venue::SUPPORT )
+			// A date's own title, content or venue changes what its event's feeds show.
+			|| Date_Overrides::POST_TYPE === $post_type;
 	}
 }

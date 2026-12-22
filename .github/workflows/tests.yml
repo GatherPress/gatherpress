@@ -58,10 +58,10 @@ jobs:
         php_versions: [ '8.1', '8.2', '8.4', '8.5' ]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: ${{ matrix.php_versions }}
           coverage: none
@@ -70,7 +70,7 @@ jobs:
         run: composer install --optimize-autoloader --prefer-dist
 
       - name: Install NodeJS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -96,10 +96,10 @@ jobs:
       WP_ENV_PHP_VERSION: '8.3'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: '8.3'
           coverage: none
@@ -108,7 +108,7 @@ jobs:
         run: composer install --optimize-autoloader --prefer-dist
 
       - name: Install NodeJS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -137,7 +137,7 @@ jobs:
       # Uploaded even when a test fails, so the coverage check can still report.
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: php-coverage
           path: |
@@ -150,17 +150,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install NodeJS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
 
       # Restore node_modules, keyed by the Node version, lockfile and patches,
       # so every commit with the same dependencies reuses one install.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: node_modules-cache
         with:
           path: |
@@ -172,7 +172,7 @@ jobs:
         run: npm install
 
       # Save node_modules for later runs with the same dependencies.
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
@@ -186,7 +186,7 @@ jobs:
       # Uploaded even when a test fails, so the coverage check can still report.
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-coverage
           path: coverage/clover.xml
@@ -203,25 +203,25 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # Fetch all history for all branches and tags.
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: '8.3'
           coverage: none
 
       - name: Download PHP coverage
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true  # A missing file is reported by the check below.
         with:
           name: php-coverage
           path: .
 
       - name: Download JavaScript coverage
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true  # A missing file is reported by the check below.
         with:
           name: js-coverage
@@ -252,22 +252,22 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         continue-on-error: true  # Continue to show all results before failing
 
-      - name: Save PR metadata for downstream comment workflow
+      # No PR number here: `PR Coverage Comment` finds the PR from the
+      # workflow_run event, because a fork can edit this file.
+      - name: Save coverage statuses for downstream comment workflow
         if: always()
         run: |
-          echo "${{ github.event.pull_request.number }}" > pr-number.txt
           echo "${{ steps.php-coverage.outcome }}" > php-status.txt
           echo "${{ steps.js-coverage.outcome }}" > js-status.txt
 
       - name: Upload coverage artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-coverage-results
           path: |
             php-coverage-output.txt
             js-coverage-output.txt
-            pr-number.txt
             php-status.txt
             js-status.txt
 

@@ -33,17 +33,6 @@ The settings screen is organized into tabs: **Events**, **Venues**, **RSVP**, **
 
 ![The Venues tab of the GatherPress settings screen.](user/user-doc-media/settings-venues-tab.png)
 
-### Maps
-
-These settings choose the mapping platform and the defaults applied to newly added venue map blocks. Changing a default does not alter maps already placed in your content.
-
-- **Mapping Platform** selects **OpenStreetMap** (the default, no account needed) or **Google Maps**. Selecting Google Maps reveals a field for your Google Maps API key.
-- **Custom Tile Layer URL** and **Custom Attribution** point OpenStreetMap maps at a self-hosted or third-party XYZ tile server instead of the built-in CARTO tiles, and let you replace the credit line shown alongside the map. Leave both empty to use the defaults.
-- **CARTO API Key** is required for the default (unmodified) OpenStreetMap tiles; it's ignored once a custom tile layer URL is set.
-- **Default Render Mode** chooses between an interactive map and a static map image for new blocks.
-- **Default Map Type** (Google Maps only), **Default Zoom Level**, **Default Height**, **Default Aspect Ratio**, and **Default Scale** set the initial appearance of new venue map blocks. Height can be left empty for automatic sizing derived from the aspect ratio.
-- **Unused Map Image Cleanup** sets how often GatherPress removes saved map images that no venue uses anymore: **Daily**, **Weekly** (the default), or **Never**. Maps still in use, and any saved in the last five minutes, are kept. Developers can also run it with `wp gatherpress venue-map cleanup`.
-
 ### Geocoding
 
 These settings control the address lookup service used for venue autocomplete and geocoding.
@@ -54,6 +43,19 @@ These settings control the address lookup service used for venue autocomplete an
 ### Venue permalink
 
 - **Venues** sets the permalink base used in venue URLs.
+
+## 🗺️ Maps tab
+
+![The Maps tab of the GatherPress settings screen.](user/user-doc-media/settings-maps-tab.png)
+
+These settings choose the mapping platform and the defaults applied to newly added Map blocks. Changing a default does not alter maps already placed in your content.
+
+- **Mapping Platform** selects **OpenStreetMap** (the default, no account needed) or **Google Maps**. Selecting Google Maps reveals a field for your Google Maps API key.
+- **Custom Tile Layer URL** and **Custom Attribution** point OpenStreetMap maps at a self-hosted or third-party XYZ tile server instead of the built-in CARTO tiles, and let you replace the credit line shown alongside the map. Leave both empty to use the defaults.
+- **CARTO API Key** is required for the default (unmodified) OpenStreetMap tiles; it's ignored once a custom tile layer URL is set.
+- **Default Render Mode** chooses between an interactive map and a static map image for new blocks.
+- **Default Map Type** (Google Maps only), **Default Zoom Level**, **Default Height**, **Default Aspect Ratio**, and **Default Scale** set the initial appearance of new Map blocks. Height can be left empty for automatic sizing derived from the aspect ratio.
+- **Unused Map Image Cleanup** sets how often GatherPress removes saved map images that no venue uses anymore: **Daily**, **Weekly** (the default), or **Never**. Maps still in use, and any saved in the last five minutes, are kept. Developers can also run it with `wp gatherpress venue-map cleanup`.
 
 ## ✅ RSVP tab
 
