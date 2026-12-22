@@ -703,8 +703,8 @@ describe( 'RepeatSchedule component', () => {
 		} );
 	} );
 
-	it( 'explains that a series that never ends keeps adding dates a year ahead', () => {
-		const help = 'Keeps repeating. Dates are added a year ahead as time goes on.';
+	it( 'explains that a series that never ends keeps adding dates', () => {
+		const help = 'Keeps repeating. New dates are added as time goes on.';
 
 		mockEditor( { saved: { pattern: weekly, showable: true } } );
 		const { unmount } = render( <RepeatSchedule /> );
