@@ -17,6 +17,7 @@ use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
+use WP_Post_Type;
 
 /**
  * Class Date_Pages.
@@ -114,6 +115,7 @@ final class Date_Pages {
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
+		add_filter( 'wp_sitemaps_posts_query_args', array( $this, 'sitemap_query_args' ), 10, 2 );
 		add_filter( 'wp_sitemaps_posts_entry', array( $this, 'sitemap_entry' ), 10, 2 );
 	}
 
@@ -127,42 +129,13 @@ final class Date_Pages {
 	 * @return void
 	 */
 	public function add_rewrite_rules(): void {
-		global $wp_rewrite;
-
 		$saved = get_option( 'rewrite_rules' );
 		$stale = false;
 
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
-			$object  = get_post_type_object( $post_type );
-			$rewrite = is_array( $object?->rewrite ) ? $object->rewrite : array();
-			$slug    = (string) ( $rewrite['slug'] ?? '' );
+			$object = get_post_type_object( $post_type );
 
-			if ( '' === $slug ) {
-				continue;
-			}
-
-			// The front or root, unescaped and unanchored like core's own rules, so an
-			// `index.php/` prefix still matches a path-info request.
-			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
-
-			$base = sprintf( '%s%s/([^/]+)/(%s)', $prefix, preg_quote( $slug, '#' ), self::KEY_PATTERN );
-			$date = sprintf(
-				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]',
-				$post_type,
-				self::QUERY_VAR
-			);
-			// With what WordPress adds to a post's link: a page number, as `wp_link_pages()` links a date's
-			// own pages, a comment page, the comments feed, or the embed.
-			$rules = array(
-				$base . '(?:/([0-9]+))?/?$' => $date . '&page=$matches[3]',
-				sprintf( '%s/%s-([0-9]+)/?$', $base, $wp_rewrite->comments_pagination_base ) =>
-					$date . '&cpage=$matches[3]',
-				sprintf( '%s/(?:%s/)?(feed|rdf|rss|rss2|atom)/?$', $base, $wp_rewrite->feed_base ) =>
-					$date . '&feed=$matches[3]',
-				$base . '/embed/?$'         => $date . '&embed=true',
-			);
-
-			foreach ( $rules as $regex => $query ) {
+			foreach ( $object ? $this->rules( $object ) : array() as $regex => $query ) {
 				add_rewrite_rule( $regex, $query, 'top' );
 
 				$stale = $stale || ( is_array( $saved ) && ( $saved[ $regex ] ?? null ) !== $query );
@@ -172,6 +145,53 @@ final class Date_Pages {
 		if ( $stale ) {
 			delete_option( 'rewrite_rules' );
 		}
+	}
+
+	/**
+	 * The rewrite rules for the dates of one event post type.
+	 *
+	 * With what WordPress adds to a post's link: a page number, as
+	 * `wp_link_pages()` links a date's own pages, a comment page, the comments
+	 * feed, or the embed.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post_Type $type The event post type.
+	 *
+	 * @return array<string, string> The queries, by regex. Empty for a post type without pretty links.
+	 */
+	protected function rules( WP_Post_Type $type ): array {
+		global $wp_rewrite;
+
+		$rewrite = is_array( $type->rewrite ) ? $type->rewrite : array();
+		$slug    = (string) ( $rewrite['slug'] ?? '' );
+
+		if ( '' === $slug ) {
+			return array();
+		}
+
+		// The front or root, unescaped and unanchored like core's own rules, so an
+		// `index.php/` prefix still matches a path-info request.
+		$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
+		// As core routes a hierarchical type, whose nested posts have their parents' slugs in their
+		// link. Without a query var, core can't route those either.
+		$nested = $type->hierarchical && $type->query_var;
+		$path   = $nested ? '(.+?)' : '([^/]+)';
+		$named  = $nested ? $type->query_var : sprintf( 'post_type=%s&name', $type->name );
+
+		$base = sprintf( '%s%s/%s/(%s)', $prefix, preg_quote( $slug, '#' ), $path, self::KEY_PATTERN );
+		$date = sprintf( 'index.php?%s=$matches[1]&%s=$matches[2]', $named, self::QUERY_VAR );
+		// Every registered feed, as core's own rules have, including those a plugin adds.
+		$feeds = implode( '|', $wp_rewrite->feeds );
+
+		return array(
+			$base . '(?:/([0-9]+))?/?$' => $date . '&page=$matches[3]',
+			sprintf( '%s/%s-([0-9]+)/?$', $base, $wp_rewrite->comments_pagination_base ) =>
+				$date . '&cpage=$matches[3]',
+			sprintf( '%s/(?:%s/)?(%s)/?$', $base, $wp_rewrite->feed_base, $feeds ) =>
+				$date . '&feed=$matches[3]',
+			$base . '/embed/?$'         => $date . '&embed=true',
+		);
 	}
 
 	/**
@@ -295,7 +315,7 @@ final class Date_Pages {
 			return;
 		}
 
-		if ( $this->can_redirect() ) {
+		if ( $this->can_redirect( $post ) ) {
 			// Not a 301, which browsers keep, since the next date changes as dates pass.
 			$this->redirect( $this->next_url( $post, $next ), 302 );
 
@@ -312,19 +332,22 @@ final class Date_Pages {
 	/**
 	 * Whether a request for a repeating event's plain URL can go to a date's.
 	 *
-	 * Not a preview, which shows unsaved changes to the series. A form sent to
+	 * Not an editor's preview, which shows unsaved changes to the series. Anyone
+	 * can add the preview arg to a URL, so others are redirected. A form sent to
 	 * the URL would lose its fields. An ActivityPub server asks the plain URL
 	 * for the post it was sent, whose ID there can't change with each date.
 	 *
 	 * @since TBD
 	 *
+	 * @param WP_Post $post The event.
+	 *
 	 * @return bool True when the request can be redirected.
 	 */
-	protected function can_redirect(): bool {
+	protected function can_redirect( WP_Post $post ): bool {
 		$method = Utility::get_server_input( 'REQUEST_METHOD' );
 		$accept = Utility::get_server_input( 'HTTP_ACCEPT' );
 
-		return ! is_preview()
+		return ! ( is_preview() && current_user_can( 'edit_post', $post->ID ) )
 			&& in_array( $method, array( '', 'GET', 'HEAD' ), true )
 			&& 1 !== preg_match( '#application/(?:activity|ld)\+json#i', $accept );
 	}
@@ -353,40 +376,71 @@ final class Date_Pages {
 		$type  = get_post_type_object( $post->post_type );
 		$named = array_merge( $named, array( (string) $type?->query_var ) );
 
-		// Without pretty permalinks, the endpoint is one of the args.
-		if ( ! str_contains( $url, '?' ) ) {
-			$named  = array_merge( $named, array( 'page', 'cpage', 'feed', 'embed', Calendar_Setup::QUERY_VAR ) );
-			$suffix = $this->endpoint();
-			$url    = '' === $suffix ? $url : user_trailingslashit( trailingslashit( $url ) . $suffix );
-		}
+		$suffix = $this->endpoint( $args );
+		$url    = '' === $suffix ? $url : user_trailingslashit( trailingslashit( $url ) . $suffix );
 
-		return add_query_arg( rawurlencode_deep( array_diff_key( $args, array_flip( $named ) ) ), $url );
+		// Not add_query_arg(), which leaves the args' names unencoded.
+		$query = http_build_query( array_diff_key( $args, array_flip( $named ) ), '', '&', PHP_QUERY_RFC3986 );
+
+		return '' === $query ? $url : $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . $query;
 	}
 
 	/**
-	 * What the request adds to an event's link, as a path: a calendar download, feed, embed, or page number.
+	 * What the request's path adds to an event's link: a calendar download, feed, embed, or page number.
+	 *
+	 * One named by a query arg, as they all are without pretty permalinks,
+	 * isn't in the path. It stays an arg, which the date's URL takes too.
 	 *
 	 * @since TBD
 	 *
+	 * @param array<int|string, mixed> $args The request's query args.
+	 *
 	 * @return string The path, such as `ical` or `comment-page-2`, or empty for the page itself.
 	 */
-	protected function endpoint(): string {
+	protected function endpoint( array $args ): string {
 		global $wp_rewrite;
 
-		$calendar = (string) get_query_var( Calendar_Setup::QUERY_VAR );
-		$feed     = (string) get_query_var( 'feed' );
-		$cpage    = (int) get_query_var( 'cpage' );
-		$page     = (int) get_query_var( 'page' );
-		$feed     = in_array( $feed, array( 'feed', get_default_feed() ), true ) ? '' : '/' . $feed;
+		$vars = array();
+
+		foreach ( array( Calendar_Setup::QUERY_VAR, 'feed', 'embed', 'cpage', 'page' ) as $var ) {
+			$vars[] = isset( $args[ $var ] ) ? '' : (string) get_query_var( $var );
+		}
+
+		list( $calendar, $feed, $embed, $cpage, $page ) = $vars;
+
+		$type = in_array( $feed, array( 'feed', get_default_feed() ), true ) ? '' : '/' . $feed;
 
 		return match ( true ) {
 			'' !== $calendar => rawurlencode( $calendar ),
-			is_feed()        => $wp_rewrite->feed_base . $feed,
-			is_embed()       => 'embed',
-			$cpage > 0       => $wp_rewrite->comments_pagination_base . '-' . $cpage,
-			$page > 0        => (string) $page,
+			'' !== $feed     => $wp_rewrite->feed_base . $type,
+			'' !== $embed    => 'embed',
+			(int) $cpage > 0 => $wp_rewrite->comments_pagination_base . '-' . (int) $cpage,
+			(int) $page > 0  => (string) (int) $page,
 			default          => '',
 		};
+	}
+
+	/**
+	 * Load the meta and terms of a sitemap page's events together.
+	 *
+	 * Hooked to `wp_sitemaps_posts_query_args`. Core skips them, but
+	 * `sitemap_entry()` reads each event's rules and status, which would
+	 * otherwise be queries for every event.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args      The query args.
+	 * @param string               $post_type The post type.
+	 *
+	 * @return array<string, mixed> The args, with the caches on for an event post type.
+	 */
+	public function sitemap_query_args( array $args, string $post_type ): array {
+		if ( post_type_supports( $post_type, Event::SUPPORT ) ) {
+			$args['update_post_meta_cache'] = true;
+			$args['update_post_term_cache'] = true;
+		}
+
+		return $args;
 	}
 
 	/**

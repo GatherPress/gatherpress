@@ -208,6 +208,12 @@ class Test_Date_Pages extends Base {
 				),
 				array(
 					'type'     => 'filter',
+					'name'     => 'wp_sitemaps_posts_query_args',
+					'priority' => 10,
+					'callback' => array( $instance, 'sitemap_query_args' ),
+				),
+				array(
+					'type'     => 'filter',
 					'name'     => 'wp_sitemaps_posts_entry',
 					'priority' => 10,
 					'callback' => array( $instance, 'sitemap_entry' ),
@@ -223,6 +229,7 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
 	 * @covers ::add_query_var
 	 *
 	 * @return void
@@ -248,7 +255,17 @@ class Test_Date_Pages extends Base {
 		$this->assertStringContainsString( Date_Pages::QUERY_VAR . '=$matches[2]', implode( ' ', $rules ) );
 		$this->assertContains( Date_Pages::QUERY_VAR, Date_Pages::get_instance()->add_query_var( array() ) );
 
+		$found = array();
+
+		foreach ( array( Event::POST_TYPE, 'gp_unrouted' ) as $post_type ) {
+			$type    = get_post_type_object( $post_type );
+			$found[] = Utility::invoke_hidden_method( Date_Pages::get_instance(), 'rules', array( $type ) );
+		}
+
 		unregister_post_type( 'gp_unrouted' );
+
+		$this->assertCount( 4, $found[0] );
+		$this->assertSame( array(), $found[1], 'A post type without pretty links has no rules.' );
 	}
 
 	/**
@@ -257,6 +274,7 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
 	 *
 	 * @return void
 	 */
@@ -292,6 +310,7 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
 	 *
 	 * @return void
 	 */
@@ -875,10 +894,10 @@ class Test_Date_Pages extends Base {
 
 		// An empty date in the URL doesn't replace the next one, which would redirect forever.
 		$this->redirected = null;
-		$this->go_to( $plain . '&cpage=3&utm_source=a%26b&' . Date_Pages::QUERY_VAR . '=' );
+		$this->go_to( $plain . '&cpage=3&utm_source=a%26b&c%26d=e&' . Date_Pages::QUERY_VAR . '=' );
 		$instance->resolve();
 
-		$this->assertSame( array( $target . '&cpage=3&utm_source=a%26b', 302 ), $this->redirected );
+		$this->assertSame( array( $target . '&cpage=3&utm_source=a%26b&c%26d=e', 302 ), $this->redirected );
 
 		$this->set_permalink_structure( '/%postname%/' );
 		// Registered while permalinks were plain, so the event type gets its pretty link now.
@@ -890,6 +909,9 @@ class Test_Date_Pages extends Base {
 		$cases = array(
 			''                                    => '',
 			'?gatherpress_rsvp_token=1_a&b[]=c+d' => '?gatherpress_rsvp_token=1_a&b%5B0%5D=c%20d',
+			'?a%26b=1&c%23d=2'                    => '?a%26b=1&c%23d=2',
+			'?gatherpress_calendar=junk'          => '?gatherpress_calendar=junk',
+			'?page=2&cpage=3'                     => '?page=2&cpage=3',
 			'2/?p=1&name=x'                       => '2/',
 			'comment-page-3/?a=b'                 => 'comment-page-3/?a=b',
 			'feed/'                               => 'feed/',
@@ -898,11 +920,17 @@ class Test_Date_Pages extends Base {
 			'ical/'                               => 'ical/',
 		);
 		$vars  = array(
-			'2/?p=1&name=x'       => array( 'page' => 2 ),
-			'comment-page-3/?a=b' => array( 'cpage' => 3 ),
-			'feed/'               => array( 'feed' => 'feed' ),
-			'feed/atom/'          => array( 'feed' => 'atom' ),
-			'ical/'               => array( Calendar_Setup::QUERY_VAR => 'ical' ),
+			'?gatherpress_calendar=junk' => array( Calendar_Setup::QUERY_VAR => 'junk' ),
+			'?page=2&cpage=3'            => array(
+				'page'  => 2,
+				'cpage' => 3,
+			),
+			'2/?p=1&name=x'              => array( 'page' => 2 ),
+			'comment-page-3/?a=b'        => array( 'cpage' => 3 ),
+			'feed/'                      => array( 'feed' => 'feed' ),
+			'feed/atom/'                 => array( 'feed' => 'atom' ),
+			'embed/'                     => array( 'embed' => 'true' ),
+			'ical/'                      => array( Calendar_Setup::QUERY_VAR => 'ical' ),
 		);
 
 		$results = array();
@@ -915,13 +943,15 @@ class Test_Date_Pages extends Base {
 				set_query_var( $var, $value );
 			}
 
-			$GLOBALS['wp_query']->is_feed  = str_starts_with( $request, 'feed' );
-			$GLOBALS['wp_query']->is_embed = str_starts_with( $request, 'embed' );
 			$instance->resolve();
+
+			$args = array();
+
+			wp_parse_str( (string) wp_parse_url( $request, PHP_URL_QUERY ), $args );
 
 			$results[ $request ] = array(
 				$this->redirected,
-				Utility::invoke_hidden_method( $instance, 'endpoint' ),
+				Utility::invoke_hidden_method( $instance, 'endpoint', array( $args ) ),
 			);
 		}
 
@@ -957,7 +987,7 @@ class Test_Date_Pages extends Base {
 		$cases    = array(
 			'A page view.'           => array( '', 'GET', $html, true ),
 			'A HEAD request.'        => array( '', 'HEAD', '*/*', true ),
-			'A preview.'             => array( '&preview=true', 'GET', $html, false ),
+			'An editor\'s preview.'  => array( '&preview=true', 'GET', $html, false ),
 			'An embed.'              => array( '&embed=true', 'GET', $html, true ),
 			'A feed.'                => array( '&feed=rss2', 'GET', $html, true ),
 			'A calendar download.'   => array( '&' . Calendar_Setup::QUERY_VAR . '=ical', 'GET', $html, true ),
@@ -967,13 +997,16 @@ class Test_Date_Pages extends Base {
 		);
 		$results  = array();
 
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
 		foreach ( $cases as $case => list( $args, $method, $accept ) ) {
 			$this->redirected = null;
 			$this->go_to( $plain . $args );
 			$_SERVER['REQUEST_METHOD'] = $method;
 			$_SERVER['HTTP_ACCEPT']    = $accept;
 
-			$redirects = Utility::invoke_hidden_method( $instance, 'can_redirect' );
+			$post      = get_queried_object();
+			$redirects = Utility::invoke_hidden_method( $instance, 'can_redirect', array( $post ) );
 
 			$instance->resolve();
 
@@ -987,6 +1020,14 @@ class Test_Date_Pages extends Base {
 		foreach ( $cases as $case => list( , , , $redirects ) ) {
 			$this->assertSame( array( $redirects, $redirects, $redirects ? null : $key ), $results[ $case ], $case );
 		}
+
+		// Anyone can add the preview arg to a URL, which doesn't make it a preview for them.
+		wp_set_current_user( 0 );
+		$this->redirected = null;
+		$this->go_to( $plain . '&preview=true' );
+		$instance->resolve();
+
+		$this->assertSame( array( Date_Pages::url( $plain, $key ) . '&preview=true', 302 ), $this->redirected );
 	}
 
 	/**
@@ -995,11 +1036,18 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
 	 *
 	 * @return void
 	 */
 	public function test_routing_endpoints(): void {
+		global $wp_rewrite;
+
+		$feeds = $wp_rewrite->feeds;
+
 		$this->set_permalink_structure( '/%postname%/' );
+		// A feed a plugin adds, as add_feed() does.
+		$wp_rewrite->feeds[] = 'gp-json';
 		Date_Pages::get_instance()->add_rewrite_rules();
 		$GLOBALS['wp_rewrite']->flush_rules( false );
 
@@ -1008,6 +1056,7 @@ class Test_Date_Pages extends Base {
 			'comment-page-2/' => array( 'cpage', '2' ),
 			'feed/'           => array( 'feed', 'feed' ),
 			'feed/atom/'      => array( 'feed', 'atom' ),
+			'feed/gp-json/'   => array( 'feed', 'gp-json' ),
 			'embed/'          => array( 'embed', 'true' ),
 		);
 		$found = array();
@@ -1016,6 +1065,8 @@ class Test_Date_Pages extends Base {
 			$found[ $path ] = $this->parse_request( "/{$slug}/talk/20261214T190000/{$path}" );
 		}
 
+		$wp_rewrite->feeds = $feeds;
+
 		$this->set_permalink_structure( '' );
 
 		foreach ( $cases as $path => list( $var, $value ) ) {
@@ -1023,6 +1074,132 @@ class Test_Date_Pages extends Base {
 			$this->assertSame( 'talk', $found[ $path ]['name'] ?? null, $path );
 			$this->assertSame( $value, $found[ $path ][ $var ] ?? null, $path );
 		}
+	}
+
+	/**
+	 * A nested event of a hierarchical post type goes to its next date's page, which finds it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rules
+	 * @covers ::show_next
+	 *
+	 * @return void
+	 */
+	public function test_nested_event(): void {
+		$instance = Date_Pages::get_instance();
+		$found    = array();
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		$cases = array(
+			'With a query var.' => true,
+			'Without one.'      => false,
+		);
+
+		foreach ( $cases as $case => $query_var ) {
+			register_post_type(
+				'gp_nested',
+				array(
+					'public'       => true,
+					'hierarchical' => true,
+					'query_var'    => $query_var,
+					// A slug of its own, since the rules of the case before stay.
+					'rewrite'      => array( 'slug' => $query_var ? 'nested' : 'flat' ),
+					'supports'     => array( 'title', 'page-attributes', Event::SUPPORT ),
+				)
+			);
+			$instance->add_rewrite_rules();
+			$GLOBALS['wp_rewrite']->flush_rules( false );
+
+			$parent  = $this->factory()->post->create(
+				array(
+					'post_type' => 'gp_nested',
+					'post_name' => 'parent',
+				)
+			);
+			$post_id = $this->series();
+
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_type'   => 'gp_nested',
+					'post_parent' => $parent,
+					'post_name'   => 'child',
+				)
+			);
+
+			$found[ $case ] = $this->parse_request( '/flat/parent/20261214T190000/' );
+
+			if ( $query_var ) {
+				$this->redirected = null;
+				$this->go_to( get_permalink( $post_id ) );
+				$instance->resolve();
+
+				$target = $this->redirected[0] ?? '';
+
+				$this->go_to( $target );
+
+				$queried = get_queried_object_id();
+
+				$this->go_to( home_url( '/nested/parent/20261214T190000/' ) );
+
+				$found['redirect'] = array( $target, $queried, $post_id, get_queried_object_id(), $parent );
+			}
+
+			wp_delete_post( $post_id, true );
+			wp_delete_post( $parent, true );
+			unregister_post_type( 'gp_nested' );
+		}
+
+		$this->set_permalink_structure( '' );
+
+		list( $target, $queried, $post_id, $top, $parent ) = $found['redirect'];
+
+		$this->assertMatchesRegularExpression( '#/nested/parent/child/\d{8}T190000/$#', $target );
+		$this->assertSame( $post_id, $queried, 'The date\'s page is the event\'s.' );
+		$this->assertSame( $parent, $top, 'A top-level event\'s date still routes.' );
+		$this->assertSame( 'parent', $found['Without one.']['name'] ?? null );
+		$this->assertSame( 'gp_nested', $found['Without one.']['post_type'] ?? null );
+	}
+
+	/**
+	 * A sitemap page takes the same number of queries however many repeating events it lists.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sitemap_query_args
+	 *
+	 * @return void
+	 */
+	public function test_sitemap_queries(): void {
+		$provider = wp_sitemaps_get_server()->registry->get_provider( 'posts' );
+		$counts   = array();
+
+		foreach ( array( 1, 4 ) as $total ) {
+			$ids = array();
+
+			for ( $i = 0; $i < $total; $i++ ) {
+				$ids[] = $this->series();
+			}
+
+			wp_cache_flush();
+			get_option( 'home' );
+
+			$before = $GLOBALS['wpdb']->num_queries;
+			$urls   = $provider->get_url_list( 1, Event::POST_TYPE );
+
+			$counts[] = $GLOBALS['wpdb']->num_queries - $before;
+
+			$this->assertCount( $total, $urls );
+			array_map( 'wp_delete_post', $ids, array_fill( 0, $total, true ) );
+		}
+
+		$this->assertSame( $counts[0], $counts[1] );
+
+		$given = array( 'a' => 1 );
+
+		$this->assertSame( $given, Date_Pages::get_instance()->sitemap_query_args( $given, 'page' ), 'Not an event.' );
 	}
 
 	/**
@@ -1045,7 +1222,8 @@ class Test_Date_Pages extends Base {
 		$plain    = get_permalink( $post_id );
 		$next     = ( new Event( $post_id ) )->occurrences()->primary();
 
-		// A preview stays on the plain URL.
+		// An editor's preview stays on the plain URL.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
 		$this->go_to( add_query_arg( 'preview', 'true', $plain ) );
 		$instance->resolve();
 
