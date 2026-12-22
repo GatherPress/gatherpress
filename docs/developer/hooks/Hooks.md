@@ -58,12 +58,12 @@
 
 ## class-event.php
 
-- [`gatherpress_date_format`](gatherpress_date_format.md)
+- [`gatherpress_date_format`](gatherpress_date_format.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_datetime_format`](gatherpress_datetime_format.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_datetime_separator`](gatherpress_datetime_separator.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_event_datetimes_saved`](gatherpress_event_datetimes_saved.md) Fires after an event's datetimes are saved.
 - [`gatherpress_force_online_event_link`](gatherpress_force_online_event_link.md) Filters whether to force the display of the online event link.
-- [`gatherpress_time_format`](gatherpress_time_format.md)
+- [`gatherpress_time_format`](gatherpress_time_format.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_timezone`](gatherpress_timezone.md) This filter is documented in includes/core/classes/event/class-event.php
 
 ## class-external.php
@@ -264,6 +264,10 @@
 ## class-week.php
 
 - [`gatherpress_calendar_weekend_days`](gatherpress_calendar_weekend_days.md) Filters which days of the week are weekend days, for a site in a region with a different weekend.
+
+## class-window-offset.php
+
+- [`gatherpress_rsvp_window_units`](gatherpress_rsvp_window_units.md) Filters the units of the RSVP window, for sites that plan in others, such as fortnights.
 
 ## gatherpress.php
 
