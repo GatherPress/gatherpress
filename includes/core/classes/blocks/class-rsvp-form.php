@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
 use GatherPress\Core\Blocks\Rsvp_Form\Schema_Source;
-use GatherPress\Core\Blocks\Rsvp\Opening_Date;
+use GatherPress\Core\Blocks\Rsvp\Window_Date;
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Capability;
 use GatherPress\Core\Event;
@@ -285,14 +285,14 @@ final class Rsvp_Form {
 			&& Visibility::has_notice( (array) ( $block['innerBlocks'] ?? array() ), $event_state );
 
 		// A form saved before it could have its own content for this says when RSVPs open.
-		if ( 'not_open' === $event_state && ! $has_notice ) {
+		if ( 'not_open_yet' === $event_state && ! $has_notice ) {
 			return $block_instance->replace_content(
 				$block_content,
 				$block_instance->get_opens_markup( $rsvp->opens_message(), $rsvp->opens_viewer_time() )
 			);
 		}
 
-		$block_content  = Opening_Date::fill_notices( $block_content, $rsvp );
+		$block_content  = Window_Date::fill_notices( $block_content, $rsvp );
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );
 		$unique_form_id = $this->generate_form_id( $post_id, $schema_form_id );
 

@@ -24,13 +24,13 @@ import { serialize } from '@wordpress/blocks';
  * Internal dependencies
  */
 import RSVP_BUTTON_WITH_MODAL_TEMPLATES from './templates/rsvp-button-with-modal';
-import OpeningDateHelp from '../../components/OpeningDateHelp';
+import WindowDateHelp from '../../components/WindowDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { OpeningProvider, useIsAlwaysOpen, useNotOpenReset } from '../../supports/opening-date';
+import { WindowDateProvider, useIsAlwaysOpen, useNotOpenYetReset } from '../../supports/window-date';
 import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } from './helpers';
 
 /**
@@ -70,7 +70,7 @@ import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } fr
  *         not_attending: [],
  *         past: [],
  *         canceled: [],
- *         not_open: [],
+ *         not_open_yet: [],
  *       },
  *     } ]
  *   );
@@ -340,7 +340,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const isAlwaysOpen = useIsAlwaysOpen( attributes, context );
 
 	// Part of the same undo step as the change to the setting. On its own, undoing it would bring it right back.
-	useNotOpenReset( isAlwaysOpen, selectedStatus, () =>
+	useNotOpenYetReset( isAlwaysOpen, selectedStatus, () =>
 		handleStatusChange( 'no_status', markNextChangeAsNotPersistent ),
 	);
 
@@ -456,7 +456,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 							<SelectControl
 								__next40pxDefaultSize
 								label={ __( 'Edit Block Status', 'gatherpress' ) }
-								help={ 'not_open' === selectedStatus && <OpeningDateHelp /> }
+								help={ 'not_open_yet' === selectedStatus && <WindowDateHelp /> }
 								value={ selectedStatus }
 								options={ [
 									{
@@ -491,7 +491,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 										: [
 											{
 												label: __( 'Not Open Yet', 'gatherpress' ),
-												value: 'not_open',
+												value: 'not_open_yet',
 											},
 										] ),
 								] }
@@ -523,15 +523,15 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					/>
 				) }
 				{ ! showPatternPicker && (
-					<OpeningProvider
+					<WindowDateProvider
 						attributes={ attributes }
 						context={ context }
-						isNotOpen={ 'not_open' === selectedStatus }
+						isNotOpenYet={ 'not_open_yet' === selectedStatus }
 					>
 						<InnerBlocks
 							template={ DEFAULT_STATUS_TEMPLATES[ selectedStatus ] }
 						/>
-					</OpeningProvider>
+					</WindowDateProvider>
 				) }
 			</div>
 		</>

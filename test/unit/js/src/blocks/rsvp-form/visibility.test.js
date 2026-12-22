@@ -233,23 +233,23 @@ describe( 'RSVP Form Visibility', () => {
 	} );
 
 	describe( 'events not open for RSVPs yet', () => {
-		it( 'follows whenNotOpen when it is set', () => {
-			expect( shouldHideBlock( { whenNotOpen: 'show' }, 'not_open' ) ).toBe( false );
-			expect( shouldHideBlock( { whenNotOpen: 'hide' }, 'not_open' ) ).toBe( true );
+		it( 'follows whenNotOpenYet when it is set', () => {
+			expect( shouldHideBlock( { whenNotOpenYet: 'show' }, 'not_open_yet' ) ).toBe( false );
+			expect( shouldHideBlock( { whenNotOpenYet: 'hide' }, 'not_open_yet' ) ).toBe( true );
 		} );
 
 		it( 'hides the RSVP flow and other notices, and leaves the rest', () => {
-			expect( shouldHideBlock( { onSuccess: 'hide', whenPast: 'hide' }, 'not_open' ) ).toBe( true );
-			expect( shouldHideBlock( { whenCanceled: 'show' }, 'not_open' ) ).toBe( true );
-			expect( shouldHideBlock( { whenNotOpen: 'show' }, 'canceled' ) ).toBe( true );
-			expect( shouldHideBlock( {}, 'not_open' ) ).toBe( false );
+			expect( shouldHideBlock( { onSuccess: 'hide', whenPast: 'hide' }, 'not_open_yet' ) ).toBe( true );
+			expect( shouldHideBlock( { whenCanceled: 'show' }, 'not_open_yet' ) ).toBe( true );
+			expect( shouldHideBlock( { whenNotOpenYet: 'show' }, 'canceled' ) ).toBe( true );
+			expect( shouldHideBlock( {}, 'not_open_yet' ) ).toBe( false );
 		} );
 
 		it( 'hides its notice in every other state', () => {
-			expect( isNotice( { whenNotOpen: 'show' } ) ).toBe( true );
-			expect( isNotice( { whenNotOpen: 'hide' } ) ).toBe( false );
+			expect( isNotice( { whenNotOpenYet: 'show' } ) ).toBe( true );
+			expect( isNotice( { whenNotOpenYet: 'hide' } ) ).toBe( false );
 			[ 'default', 'success', 'past' ].forEach( ( formState ) =>
-				expect( shouldHideBlock( { whenNotOpen: 'show' }, formState ) ).toBe( true ),
+				expect( shouldHideBlock( { whenNotOpenYet: 'show' }, formState ) ).toBe( true ),
 			);
 		} );
 	} );

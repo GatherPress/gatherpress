@@ -7,7 +7,7 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { getFromSettings } from '../../../helpers/editor-settings';
-import { isDateFormat } from '../../../helpers/opening-date';
+import { isDateFormat } from '../../../helpers/window-date';
 
 /**
  * What an event shows before it opens for RSVPs: a sentence saying when it does.
@@ -19,7 +19,7 @@ import { isDateFormat } from '../../../helpers/opening-date';
  *
  * @type {Array}
  */
-const NOT_OPEN = [
+const NOT_OPEN_YET = [
 	[
 		'core/paragraph',
 		{
@@ -38,4 +38,4 @@ const NOT_OPEN = [
 	],
 ];
 
-export default NOT_OPEN;
+export default NOT_OPEN_YET;

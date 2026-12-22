@@ -8,11 +8,11 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import OpeningDateHelp from '@src/components/OpeningDateHelp';
+import WindowDateHelp from '@src/components/WindowDateHelp';
 
-describe( 'OpeningDateHelp', () => {
+describe( 'WindowDateHelp', () => {
 	it( 'explains the brackets and links to the date formats', () => {
-		render( <OpeningDateHelp /> );
+		render( <WindowDateHelp /> );
 
 		expect( screen.getByText( /\[F j, Y\]/ ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'link' ) ).toHaveAttribute(

@@ -9,7 +9,7 @@
  */
 export const NO_RSVP_RULES = {
 	canceled: 'whenCanceled',
-	not_open: 'whenNotOpen',
+	not_open_yet: 'whenNotOpenYet',
 };
 
 /**
@@ -40,7 +40,7 @@ export const isNotice = ( visibility ) =>
  * - whenCanceled: 'show' | 'hide' | '' (empty = see below)
  *   - 'show' = show when canceled, hide when not canceled
  *   - 'hide' = hide when canceled
- * - whenNotOpen: the same as whenCanceled, before the event opens for RSVPs
+ * - whenNotOpenYet: the same as whenCanceled, before the event opens for RSVPs
  *
  * Precedence:
  * - When event is canceled or not open yet: that state's rule decides; without
@@ -50,12 +50,12 @@ export const isNotice = ( visibility ) =>
  * - When event is not past: onSuccess is used (if set)
  * - Blocks with ONLY whenPast (no onSuccess) are hidden when not past if set to 'show'
  *
- * @param {Object} visibility              The visibility configuration object.
- * @param {string} visibility.onSuccess    Show/hide on form success ('show'|'hide'|'').
- * @param {string} visibility.whenPast     Show/hide when event has passed ('show'|'hide'|'').
- * @param {string} visibility.whenCanceled Show/hide when event is canceled ('show'|'hide'|'').
- * @param {string} visibility.whenNotOpen  Show/hide before the event opens for RSVPs ('show'|'hide'|'').
- * @param {string} formState               Current form state ('default'|'success'|'past'|'canceled'|'not_open').
+ * @param {Object} visibility                The visibility configuration object.
+ * @param {string} visibility.onSuccess      Show/hide on form success ('show'|'hide'|'').
+ * @param {string} visibility.whenPast       Show/hide when event has passed ('show'|'hide'|'').
+ * @param {string} visibility.whenCanceled   Show/hide when event is canceled ('show'|'hide'|'').
+ * @param {string} visibility.whenNotOpenYet Show/hide before the event opens for RSVPs ('show'|'hide'|'').
+ * @param {string} formState                 Current form state ('default'|'success'|'past'|'canceled'|'not_open_yet').
  *
  * @return {boolean} True if block should be hidden, false if it should be shown.
  */

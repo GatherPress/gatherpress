@@ -52,7 +52,7 @@ export function getOpening( value, start, timezone, showTimezone ) {
 /**
  * Whether text in brackets is a date format, rather than words.
  *
- * Keep the same as `Opening_Date::is_format()` in PHP, which explains the rule.
+ * Keep the same as `Window_Date::is_format()` in PHP, which explains the rule.
  *
  * @since TBD
  *
@@ -79,7 +79,7 @@ export function isDateFormat( text ) {
  *
  * @return {string} The date.
  */
-function formatOpening( format, opening ) {
+function formatWindowDate( format, opening ) {
 	const { date, timezone, isExact, showTimezone } = opening;
 	const hasTime = '' !== removeNonTimePHPFormatChars( format );
 	let shown = format;
@@ -103,7 +103,7 @@ function formatOpening( format, opening ) {
  *
  * @return {string} The text to show, unchanged when nothing says when RSVPs open.
  */
-export function fillOpeningDate( html, opening ) {
+export function fillWindowDate( html, opening ) {
 	if ( ! opening ) {
 		return html;
 	}
@@ -112,6 +112,6 @@ export function fillOpeningDate( html, opening ) {
 	return html.replace( /<(?:"[^"]*"|'[^']*'|[^'">])*>|\[([^[\]<>]+)\]/g, ( match, text ) => {
 		const format = text?.replaceAll( '&nbsp;', '\u00a0' );
 
-		return format && isDateFormat( format ) ? formatOpening( format, opening ) : match;
+		return format && isDateFormat( format ) ? formatWindowDate( format, opening ) : match;
 	} );
 }

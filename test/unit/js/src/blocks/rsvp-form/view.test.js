@@ -399,7 +399,7 @@ describe( 'RSVP form initial visibility', () => {
 
 	it( 'shows only the not open notice before RSVPs open', () => {
 		const form = buildForm();
-		const [ notOpen, canceled ] = [ 'whenNotOpen', 'whenCanceled' ].map( ( rule ) => {
+		const [ notOpen, canceled ] = [ 'whenNotOpenYet', 'whenCanceled' ].map( ( rule ) => {
 			const notice = document.createElement( 'div' );
 
 			notice.dataset.gatherpressRsvpFormVisibility = JSON.stringify( { [ rule ]: 'show' } );
@@ -408,7 +408,7 @@ describe( 'RSVP form initial visibility', () => {
 			return notice;
 		} );
 
-		form.dataset.gatherpressEventState = 'not_open';
+		form.dataset.gatherpressEventState = 'not_open_yet';
 		getElement.mockReturnValue( { ref: form } );
 		getContext.mockReturnValue( { postId: 123 } );
 		callbacks.initRsvpForm();

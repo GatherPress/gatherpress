@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
-use GatherPress\Core\Blocks\Rsvp\Opening_Date;
+use GatherPress\Core\Blocks\Rsvp\Window_Date;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp as Core_Rsvp;
@@ -148,15 +148,15 @@ final class Rsvp {
 		$user_identifier = Rsvp_Setup::get_instance()->get_user_identifier( $post_id );
 		$opens_message   = $rsvp->opens_message();
 		$statuses        = $this->get_statuses( $block );
-		$not_open        = '' === $opens_message
+		$not_open_yet    = '' === $opens_message
 			? ''
-			: $this->render_not_open( $statuses['not_open'] ?? null, $rsvp );
+			: $this->render_not_open_yet( $statuses['not_open_yet'] ?? null, $rsvp );
 
-		unset( $statuses['not_open'] );
+		unset( $statuses['not_open_yet'] );
 
 		// Before RSVPs open, the block says when they do, unless the viewer already has a place to manage.
 		if ( '' !== $opens_message && ! $rsvp->is_open_to( $user_identifier ) ) {
-			return $block_instance->replace_content( $block_content, $not_open );
+			return $block_instance->replace_content( $block_content, $not_open_yet );
 		}
 
 		$event = new Event( $post_id );
@@ -207,7 +207,7 @@ final class Rsvp {
 				}
 
 				if ( '' !== $opens_message ) {
-					$inner_blocks_markup .= $this->get_not_open_status( $opens_message, $not_open );
+					$inner_blocks_markup .= $this->get_not_open_yet_status( $opens_message, $not_open_yet );
 				}
 
 				// Set dynamic attributes for interactivity.
@@ -271,12 +271,12 @@ final class Rsvp {
 	 *
 	 * @return string The HTML.
 	 */
-	private function render_not_open( ?string $blocks, Core_Rsvp $rsvp ): string {
+	private function render_not_open_yet( ?string $blocks, Core_Rsvp $rsvp ): string {
 		if ( null === $blocks ) {
 			return Setup::get_instance()->get_opens_markup( $rsvp->opens_message(), $rsvp->opens_viewer_time() );
 		}
 
-		return $this->mark_disabled_buttons( Opening_Date::fill( do_blocks( $blocks ), $rsvp ) );
+		return $this->mark_disabled_buttons( Window_Date::fill( do_blocks( $blocks ), $rsvp ) );
 	}
 
 	/**
@@ -292,7 +292,7 @@ final class Rsvp {
 	 *
 	 * @return string The hidden status.
 	 */
-	private function get_not_open_status( string $opens_message, string $markup ): string {
+	private function get_not_open_yet_status( string $opens_message, string $markup ): string {
 		$warning = sprintf(
 			/* translators: %s: When RSVPs open, such as "RSVPs open on December 29.". */
 			__( '%s If you cancel now, you can\'t RSVP again until then.', 'gatherpress' ),
@@ -300,7 +300,7 @@ final class Rsvp {
 		);
 
 		return sprintf(
-			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="%s">%s</div>',
+			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open_yet" data-cancel-warning="%s">%s</div>',
 			esc_attr( $warning ),
 			$markup
 		);

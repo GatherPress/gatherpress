@@ -162,7 +162,7 @@ class Test_Visibility extends Base {
 	}
 
 	/**
-	 * Before RSVPs open, whenNotOpen decides, and the RSVP flow and other notices hide.
+	 * Before RSVPs open, whenNotOpenYet decides, and the RSVP flow and other notices hide.
 	 *
 	 * @since TBD
 	 *
@@ -174,25 +174,25 @@ class Test_Visibility extends Base {
 	 * @return void
 	 */
 	public function test_should_show_before_rsvps_open(): void {
-		$not_open = new Visibility( false, 'not_open' );
-		$canceled = new Visibility( false, 'canceled' );
-		$notice   = array( 'whenNotOpen' => 'show' );
+		$not_open_yet = new Visibility( false, 'not_open_yet' );
+		$canceled     = new Visibility( false, 'canceled' );
+		$notice       = array( 'whenNotOpenYet' => 'show' );
 
-		$this->assertTrue( $not_open->should_show( '{"whenNotOpen":"show"}' ) );
-		$this->assertFalse( $not_open->should_show( '{"whenNotOpen":"hide"}' ) );
-		$this->assertFalse( $not_open->should_show( '{"onSuccess":"hide","whenPast":"hide"}' ), 'A field hides.' );
-		$this->assertFalse( $not_open->should_show( '{"whenCanceled":"show"}' ), 'It is not canceled.' );
-		$this->assertFalse( $canceled->should_show( '{"whenNotOpen":"show"}' ), 'It will not open.' );
-		$this->assertNull( $not_open->should_show( '{}' ) );
-		$this->assertFalse( ( new Visibility( true ) )->should_show( '{"whenNotOpen":"show"}' ) );
-		$this->assertFalse( ( new Visibility( false, 'past' ) )->should_show( '{"whenNotOpen":"show"}' ) );
+		$this->assertTrue( $not_open_yet->should_show( '{"whenNotOpenYet":"show"}' ) );
+		$this->assertFalse( $not_open_yet->should_show( '{"whenNotOpenYet":"hide"}' ) );
+		$this->assertFalse( $not_open_yet->should_show( '{"onSuccess":"hide","whenPast":"hide"}' ), 'A field hides.' );
+		$this->assertFalse( $not_open_yet->should_show( '{"whenCanceled":"show"}' ), 'It is not canceled.' );
+		$this->assertFalse( $canceled->should_show( '{"whenNotOpenYet":"show"}' ), 'It will not open.' );
+		$this->assertNull( $not_open_yet->should_show( '{}' ) );
+		$this->assertFalse( ( new Visibility( true ) )->should_show( '{"whenNotOpenYet":"show"}' ) );
+		$this->assertFalse( ( new Visibility( false, 'past' ) )->should_show( '{"whenNotOpenYet":"show"}' ) );
 
 		$this->assertTrue( Utility::invoke_hidden_static_method( Visibility::class, 'is_notice', array( $notice ) ) );
 		$this->assertNull(
 			Utility::invoke_hidden_static_method(
 				Visibility::class,
 				'should_show_without_rsvps',
-				array( array(), 'not_open' )
+				array( array(), 'not_open_yet' )
 			)
 		);
 
@@ -200,7 +200,7 @@ class Test_Visibility extends Base {
 			array( 'attrs' => array( 'metadata' => array( 'gatherpressRsvpFormVisibility' => $notice ) ) ),
 		);
 
-		$this->assertTrue( Visibility::has_notice( $blocks, 'not_open' ) );
+		$this->assertTrue( Visibility::has_notice( $blocks, 'not_open_yet' ) );
 		$this->assertFalse( Visibility::has_notice( $blocks, 'canceled' ) );
 	}
 
@@ -225,7 +225,7 @@ class Test_Visibility extends Base {
 		$this->assertSame( '', Visibility::get_event_state( $post_id ) );
 
 		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
-		$this->assertSame( 'not_open', Visibility::get_event_state( $post_id ) );
+		$this->assertSame( 'not_open_yet', Visibility::get_event_state( $post_id ) );
 
 		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
 		$this->assertSame( 'canceled', Visibility::get_event_state( $post_id ) );

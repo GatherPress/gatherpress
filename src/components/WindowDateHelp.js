@@ -11,7 +11,7 @@ import { __ } from '@wordpress/i18n';
  *
  * @return {JSX.Element} The help text, for a control's `help`.
  */
-const OpeningDateHelp = () => (
+const WindowDateHelp = () => (
 	<>
 		{ __(
 			'A date format in brackets, such as [F j, Y], shows when RSVPs open.',
@@ -24,4 +24,4 @@ const OpeningDateHelp = () => (
 	</>
 );
 
-export default OpeningDateHelp;
+export default WindowDateHelp;

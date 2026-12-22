@@ -18,14 +18,14 @@ use WP_HTML_Processor;
 use WP_HTML_Tag_Processor;
 
 /**
- * Class Opening_Date.
+ * Class Window_Date.
  *
  * Organizers write the date as a PHP date format in brackets, such as
  * "RSVPs open on [F j, Y].", anywhere in the text.
  *
  * @since TBD
  */
-final class Opening_Date {
+final class Window_Date {
 
 	/**
 	 * Matches text in brackets.
@@ -158,7 +158,7 @@ final class Opening_Date {
 		$visibility = $tag->get_attribute( 'data-gatherpress-rsvp-form-visibility' );
 		$visibility = is_string( $visibility ) ? json_decode( $visibility, true ) : null;
 
-		return 'show' === ( $visibility['whenNotOpen'] ?? '' ) ? array( $name ) : array();
+		return 'show' === ( $visibility['whenNotOpenYet'] ?? '' ) ? array( $name ) : array();
 	}
 
 	/**
@@ -167,7 +167,7 @@ final class Opening_Date {
 	 * Most letters mean something in a date format, so a word such as "date"
 	 * would be read as one. A format doesn't run three letters together.
 	 *
-	 * Keep the same as isDateFormat() in src/helpers/opening-date.js.
+	 * Keep the same as isDateFormat() in src/helpers/window-date.js.
 	 *
 	 * @since TBD
 	 *

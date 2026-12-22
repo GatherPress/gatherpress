@@ -1720,14 +1720,14 @@ class Test_Rsvp extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::get_not_open_status
+	 * @covers ::get_not_open_yet_status
 	 *
 	 * @return void
 	 */
-	public function test_get_not_open_status(): void {
+	public function test_get_not_open_yet_status(): void {
 		$output = Utility::invoke_hidden_method(
 			Rsvp::get_instance(),
-			'get_not_open_status',
+			'get_not_open_yet_status',
 			array( 'RSVPs open on May 1.', '<p>Soon</p>' )
 		);
 
@@ -1772,7 +1772,7 @@ class Test_Rsvp extends Base {
 		wp_set_current_user( $user_id );
 		$this->assertStringContainsString( 'data-user-details', $render() );
 		$this->assertStringContainsString(
-			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="RSVPs open on',
+			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open_yet" data-cancel-warning="RSVPs open on',
 			$render(),
 			'For when they give up their place.'
 		);
@@ -1801,11 +1801,11 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::transform_block_content
 	 * @covers ::get_statuses
-	 * @covers ::render_not_open
+	 * @covers ::render_not_open_yet
 	 *
 	 * @return void
 	 */
-	public function test_not_open_status(): void {
+	public function test_not_open_yet_status(): void {
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
@@ -1821,8 +1821,8 @@ class Test_Rsvp extends Base {
 				'postId'                => $post_id,
 				'serializedInnerBlocks' => wp_json_encode(
 					array(
-						'attending' => '<p>Going</p>',
-						'not_open'  => $content,
+						'attending'    => '<p>Going</p>',
+						'not_open_yet' => $content,
 					)
 				),
 			),
@@ -1857,7 +1857,7 @@ class Test_Rsvp extends Base {
 		$selected = array(
 			'attrs'       => array(
 				'postId'         => $post_id,
-				'selectedStatus' => 'not_open',
+				'selectedStatus' => 'not_open_yet',
 			),
 			'innerBlocks' => parse_blocks( $content ),
 		) + $block;
@@ -1872,7 +1872,7 @@ class Test_Rsvp extends Base {
 			$output,
 			'Attendees still see their own status.'
 		);
-		$this->assertSame( 1, substr_count( $output, 'data-rsvp-status="not_open"' ) );
+		$this->assertSame( 1, substr_count( $output, 'data-rsvp-status="not_open_yet"' ) );
 		$this->assertStringContainsString( 'Hold on!', $output, 'It is there for when they cancel.' );
 	}
 
@@ -1882,7 +1882,7 @@ class Test_Rsvp extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_statuses
-	 * @covers ::render_not_open
+	 * @covers ::render_not_open_yet
 	 *
 	 * @return void
 	 */
@@ -1895,8 +1895,8 @@ class Test_Rsvp extends Base {
 		);
 		$this->assertSame(
 			array(
-				'past'     => 'Over',
-				'not_open' => '',
+				'past'         => 'Over',
+				'not_open_yet' => '',
 			),
 			Utility::invoke_hidden_method(
 				$instance,
@@ -1904,7 +1904,7 @@ class Test_Rsvp extends Base {
 				array(
 					array(
 						'attrs' => array(
-							'selectedStatus'        => 'not_open',
+							'selectedStatus'        => 'not_open_yet',
 							'serializedInnerBlocks' => '{"past":"Over"}',
 						),
 					),
@@ -1913,11 +1913,15 @@ class Test_Rsvp extends Base {
 		);
 		$this->assertSame(
 			'<p class="gatherpress-rsvp--opens"></p>',
-			Utility::invoke_hidden_method( $instance, 'render_not_open', array( null, new Core_Rsvp( 0 ) ) )
+			Utility::invoke_hidden_method( $instance, 'render_not_open_yet', array( null, new Core_Rsvp( 0 ) ) )
 		);
 		$this->assertSame(
 			'<b>Soon</b>',
-			Utility::invoke_hidden_method( $instance, 'render_not_open', array( '<b>Soon</b>', new Core_Rsvp( 0 ) ) )
+			Utility::invoke_hidden_method(
+				$instance,
+				'render_not_open_yet',
+				array( '<b>Soon</b>', new Core_Rsvp( 0 ) )
+			)
 		);
 	}
 }

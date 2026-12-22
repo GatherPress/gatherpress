@@ -15,7 +15,7 @@ import { select, dispatch, useSelect } from '@wordpress/data';
  */
 import edit from './edit';
 import metadata from './block.json';
-import { OpeningContext } from '../../supports/opening-date';
+import { WindowDateContext } from '../../supports/window-date';
 
 /**
  * Add success visibility controls to block edit component.
@@ -28,7 +28,7 @@ import { OpeningContext } from '../../supports/opening-date';
 const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => {
 	return ( props ) => {
 		const { clientId, attributes } = props;
-		const { isUnset: isAlwaysOpen } = useContext( OpeningContext );
+		const { isUnset: isAlwaysOpen } = useContext( WindowDateContext );
 
 		// Use useSelect for reactive data fetching.
 		const {
@@ -89,7 +89,7 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 		const onSuccess = currentVisibility?.onSuccess || '';
 		const whenPast = currentVisibility?.whenPast || '';
 		const whenCanceled = currentVisibility?.whenCanceled || '';
-		const whenNotOpen = currentVisibility?.whenNotOpen || '';
+		const whenNotOpenYet = currentVisibility?.whenNotOpenYet || '';
 
 		const { updateBlockAttributes } = dispatch( 'core/block-editor' );
 
@@ -201,7 +201,7 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 								'Control visibility when the event is not open for RSVPs yet. If no block is set to Show, the form is replaced by a message saying when RSVPs open.',
 								'gatherpress',
 							) }
-							value={ whenNotOpen }
+							value={ whenNotOpenYet }
 							options={ [
 								{
 									label: __( 'Default', 'gatherpress' ),
@@ -216,7 +216,7 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 									value: 'hide',
 								},
 							] }
-							onChange={ ( value ) => updateVisibility( 'whenNotOpen', value ) }
+							onChange={ ( value ) => updateVisibility( 'whenNotOpenYet', value ) }
 						/>
 					) }
 				</InspectorAdvancedControls>

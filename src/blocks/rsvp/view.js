@@ -164,9 +164,9 @@ function whenStatusShown( container, callback, framesLeft = 60 ) {
  *
  * @return {HTMLElement|null} The message's container, or null when the block shows the status itself.
  */
-function getNotOpenContainer( block, status ) {
+function getNotOpenYetContainer( block, status ) {
 	return [ 'not_attending', 'no_status' ].includes( status )
-		? block?.querySelector( '[data-rsvp-status="not_open"]' ) ?? null
+		? block?.querySelector( '[data-rsvp-status="not_open_yet"]' ) ?? null
 		: null;
 }
 
@@ -286,7 +286,7 @@ const { state, actions } = store( 'gatherpress', {
 			}
 
 			// Someone who gives up their place before RSVPs open can't take it back until then.
-			const notOpen = getNotOpenContainer(
+			const notOpen = getNotOpenYetContainer(
 				element.ref.closest( '.wp-block-gatherpress-rsvp' ),
 				status,
 			);
@@ -343,7 +343,7 @@ const { state, actions } = store( 'gatherpress', {
 					const newStatus =
 						response?.status ??
 						state.posts[ stateKey ].currentUser.status;
-					const notOpenContainer = getNotOpenContainer(
+					const notOpenContainer = getNotOpenYetContainer(
 						rsvpContainer,
 						newStatus,
 					);
@@ -469,8 +469,8 @@ const { state, actions } = store( 'gatherpress', {
 			const innerBlocks =
 				element.ref.querySelectorAll( '[data-rsvp-status]' );
 			const userStatus = state.posts[ stateKey ].currentUser.status;
-			const currentStatus = getNotOpenContainer( element.ref, userStatus )
-				? 'not_open'
+			const currentStatus = getNotOpenYetContainer( element.ref, userStatus )
+				? 'not_open_yet'
 				: userStatus;
 
 			let matched = false;

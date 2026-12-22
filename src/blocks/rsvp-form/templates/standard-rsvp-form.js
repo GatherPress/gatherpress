@@ -6,7 +6,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import NOT_OPEN from '../../rsvp/templates/not-open';
+import NOT_OPEN_YET from '../../rsvp/templates/not-open-yet';
 
 const STANDARD_RSVP_FORM_TEMPLATE = [
 	[
@@ -144,7 +144,7 @@ const STANDARD_RSVP_FORM_TEMPLATE = [
 		{
 			metadata: {
 				gatherpressRsvpFormVisibility: {
-					whenNotOpen: 'show',
+					whenNotOpenYet: 'show',
 				},
 			},
 			style: {
@@ -155,7 +155,7 @@ const STANDARD_RSVP_FORM_TEMPLATE = [
 				},
 			},
 		},
-		NOT_OPEN,
+		NOT_OPEN_YET,
 	],
 	[
 		'gatherpress/form-field',

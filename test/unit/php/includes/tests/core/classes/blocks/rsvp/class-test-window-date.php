@@ -1,6 +1,6 @@
 <?php
 /**
- * Class handles unit tests for GatherPress\Core\Blocks\Rsvp\Opening_Date.
+ * Class handles unit tests for GatherPress\Core\Blocks\Rsvp\Window_Date.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -8,7 +8,7 @@
 
 namespace GatherPress\Tests\Core\Blocks\Rsvp;
 
-use GatherPress\Core\Blocks\Rsvp\Opening_Date;
+use GatherPress\Core\Blocks\Rsvp\Window_Date;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
@@ -17,11 +17,11 @@ use PMC\Unit_Test\Utility;
 use WP_HTML_Tag_Processor;
 
 /**
- * Class Test_Opening_Date.
+ * Class Test_Window_Date.
  *
- * @coversDefaultClass \GatherPress\Core\Blocks\Rsvp\Opening_Date
+ * @coversDefaultClass \GatherPress\Core\Blocks\Rsvp\Window_Date
  */
-class Test_Opening_Date extends Base {
+class Test_Window_Date extends Base {
 
 	/**
 	 * RSVPs of an event on January 5, 2099 at 7pm in New York.
@@ -62,14 +62,14 @@ class Test_Opening_Date extends Base {
 
 		$this->assertSame(
 			'<p>Opens <b>December 6, 2098</b>, a 6th. [More info] &amp; [date]</p>',
-			Opening_Date::fill( '<p>Opens <b>[F j, Y g:i a]</b>, a [jS]. [More info] &amp; [date]</p>', $rsvp )
+			Window_Date::fill( '<p>Opens <b>[F j, Y g:i a]</b>, a [jS]. [More info] &amp; [date]</p>', $rsvp )
 		);
 
 		$untouched = '<a href="?a[Y]=1" title="[Y]">Go</a><script>a[Y] = 1;</script><style>[Y]{}</style>';
 
-		$this->assertSame( $untouched, Opening_Date::fill( $untouched, $rsvp ) );
-		$this->assertSame( '<p>Soon</p>', Opening_Date::fill( '<p>Soon</p>', $rsvp ) );
-		$this->assertSame( '<p>[Y]</p>', Opening_Date::fill( '<p>[Y]</p>', $this->create_rsvp( '' ) ) );
+		$this->assertSame( $untouched, Window_Date::fill( $untouched, $rsvp ) );
+		$this->assertSame( '<p>Soon</p>', Window_Date::fill( '<p>Soon</p>', $rsvp ) );
+		$this->assertSame( '<p>[Y]</p>', Window_Date::fill( '<p>[Y]</p>', $this->create_rsvp( '' ) ) );
 	}
 
 	/**
@@ -87,7 +87,7 @@ class Test_Opening_Date extends Base {
 		$rsvp     = $this->create_rsvp( '2*1' );
 
 		$settings->set( 'show_viewer_timezone', true );
-		$output = Opening_Date::fill( '<p>On [F j] at [g:i a].</p>', $rsvp );
+		$output = Window_Date::fill( '<p>On [F j] at [g:i a].</p>', $rsvp );
 		$settings->set( 'show_viewer_timezone', false );
 
 		$this->assertStringStartsWith( '<p>On January 5 at <span data-wp-interactive="gatherpress"', $output );
@@ -134,7 +134,7 @@ class Test_Opening_Date extends Base {
 	public function test_is_format( string $text, bool $expected ): void {
 		$this->assertSame(
 			$expected,
-			Utility::invoke_hidden_static_method( Opening_Date::class, 'is_format', array( $text ) )
+			Utility::invoke_hidden_static_method( Window_Date::class, 'is_format', array( $text ) )
 		);
 	}
 
@@ -151,12 +151,12 @@ class Test_Opening_Date extends Base {
 	 */
 	public function test_fill_notices(): void {
 		$rsvp   = $this->create_rsvp( '30*24' );
-		$notice = '<div data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpen&quot;:&quot;show&quot;}">';
+		$notice = '<div data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpenYet&quot;:&quot;show&quot;}">';
 		$other  = '<div data-gatherpress-rsvp-form-visibility="{&quot;onSuccess&quot;:&quot;show&quot;}">';
 
 		$this->assertSame(
 			"<p>[Y/N]</p>{$notice}<div>2098<br></div><p>2098</p></div>{$other}[Y]</div><label>[no]</label>",
-			Opening_Date::fill_notices(
+			Window_Date::fill_notices(
 				"<p>[Y/N]</p>{$notice}<div>[Y]<br></div><p>[Y]</p></div>{$other}[Y]</div><label>[no]</label>",
 				$rsvp
 			)
@@ -174,7 +174,7 @@ class Test_Opening_Date extends Base {
 	 */
 	public function test_track_notice(): void {
 		$tag    = new WP_HTML_Tag_Processor(
-			'<b></b><p data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpen&quot;:&quot;show&quot;}">'
+			'<b></b><p data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpenYet&quot;:&quot;show&quot;}">'
 				. 'a<p></p><br></p>'
 		);
 		$notice = array();
@@ -182,7 +182,7 @@ class Test_Opening_Date extends Base {
 
 		while ( $tag->next_token() ) {
 			$notice   = Utility::invoke_hidden_static_method(
-				Opening_Date::class,
+				Window_Date::class,
 				'track_notice',
 				array( $tag, $notice )
 			);

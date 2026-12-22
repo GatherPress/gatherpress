@@ -18,7 +18,7 @@ describe( 'Standard RSVP Form template', () => {
 		);
 		const visibility = attributes.metadata.gatherpressRsvpFormVisibility;
 
-		expect( shouldHideBlock( visibility, 'not_open' ) ).toBe( false );
+		expect( shouldHideBlock( visibility, 'not_open_yet' ) ).toBe( false );
 		expect( shouldHideBlock( visibility, 'default' ) ).toBe( true );
 	} );
 } );

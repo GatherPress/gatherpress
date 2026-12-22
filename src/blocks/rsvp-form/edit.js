@@ -24,13 +24,13 @@ import { createBlock, getBlockTypes } from '@wordpress/blocks';
  * Internal dependencies
  */
 import STANDARD_RSVP_FORM_TEMPLATE from './templates/standard-rsvp-form';
-import OpeningDateHelp from '../../components/OpeningDateHelp';
+import WindowDateHelp from '../../components/WindowDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { OpeningProvider, useIsAlwaysOpen, useNotOpenReset } from '../../supports/opening-date';
+import { WindowDateProvider, useIsAlwaysOpen, useNotOpenYetReset } from '../../supports/window-date';
 import { shouldHideBlock } from './visibility';
 
 /**
@@ -116,7 +116,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	// An event that is always open has no use for the not open yet preview.
 	const isAlwaysOpen = useIsAlwaysOpen( attributes, context );
 
-	useNotOpenReset( isAlwaysOpen, formState, () => setFormState( 'default' ) );
+	useNotOpenYetReset( isAlwaysOpen, formState, () => setFormState( 'default' ) );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 	const { patternPicked } = attributes;
 	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
@@ -333,10 +333,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 									'Preview how blocks appear in different form states. This setting is not saved.',
 									'gatherpress',
 								) }
-								{ 'not_open' === formState && (
+								{ 'not_open_yet' === formState && (
 									<>
 										<br />
-										<OpeningDateHelp />
+										<WindowDateHelp />
 									</>
 								) }
 							</>
@@ -364,7 +364,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								: [
 									{
 										label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
-										value: 'not_open',
+										value: 'not_open_yet',
 									},
 								] ),
 						] }
@@ -404,7 +404,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					/>
 				) }
 				{ ! showPatternPicker && (
-					<OpeningProvider attributes={ attributes } context={ context }>
+					<WindowDateProvider attributes={ attributes } context={ context }>
 						{ patternPicked && 0 === innerBlocks.length ? (
 							<InnerBlocks
 								template={ DEFAULT_TEMPLATE }
@@ -413,7 +413,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 						) : (
 							<InnerBlocks allowedBlocks={ allowedBlocks } />
 						) }
-					</OpeningProvider>
+					</WindowDateProvider>
 				) }
 			</div>
 		</>

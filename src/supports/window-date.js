@@ -17,7 +17,7 @@ import {
 import { OPENS_BEFORE_META } from '../components/RsvpWindow';
 import { getFromSettings } from '../helpers/editor-settings';
 import { findEventPostById } from '../helpers/event';
-import { fillOpeningDate, getOpening } from '../helpers/opening-date';
+import { fillWindowDate, getOpening } from '../helpers/window-date';
 
 /**
  * The blocks whose text shows the date in the editor.
@@ -31,12 +31,12 @@ const TEXT_BLOCKS = [ 'core/paragraph', 'core/heading' ];
 /**
  * When the event of the surrounding RSVP or RSVP Form block opens.
  *
- * `isNotOpen` says whether the blocks inside are what shows before it does,
+ * `isNotOpenYet` says whether the blocks inside are what shows before it does,
  * and `isUnset` that the event is always open.
  *
  * @since TBD
  */
-export const OpeningContext = createContext( { opening: null, isNotOpen: false, isUnset: false } );
+export const WindowDateContext = createContext( { opening: null, isNotOpenYet: false, isUnset: false } );
 
 /**
  * Reads how long before its start a block's event opens for RSVPs.
@@ -95,9 +95,9 @@ export function useIsAlwaysOpen( attributes, context ) {
  * @param {string}   current      The selected status or preview.
  * @param {Function} reset        Switches back to the default.
  */
-export function useNotOpenReset( isAlwaysOpen, current, reset ) {
+export function useNotOpenYetReset( isAlwaysOpen, current, reset ) {
 	useEffect( () => {
-		if ( isAlwaysOpen && 'not_open' === current ) {
+		if ( isAlwaysOpen && 'not_open_yet' === current ) {
 			reset();
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- `reset` is new on every render.
@@ -109,15 +109,15 @@ export function useNotOpenReset( isAlwaysOpen, current, reset ) {
  *
  * @since TBD
  *
- * @param {Object}  props            Component props.
- * @param {Object}  props.attributes The RSVP or RSVP Form block's attributes.
- * @param {Object}  props.context    The block's context.
- * @param {boolean} props.isNotOpen  Whether every block inside is for before RSVPs open.
- * @param {Object}  props.children   The block's content.
+ * @param {Object}  props              Component props.
+ * @param {Object}  props.attributes   The RSVP or RSVP Form block's attributes.
+ * @param {Object}  props.context      The block's context.
+ * @param {boolean} props.isNotOpenYet Whether every block inside is for before RSVPs open.
+ * @param {Object}  props.children     The block's content.
  *
  * @return {JSX.Element} The content.
  */
-export const OpeningProvider = ( { attributes, context, isNotOpen = false, children } ) => {
+export const WindowDateProvider = ( { attributes, context, isNotOpenYet = false, children } ) => {
 	const { postId: ownPostId } = attributes;
 	const { postType, queryId } = context;
 	const postId = ownPostId || context.postId;
@@ -136,13 +136,13 @@ export const OpeningProvider = ( { attributes, context, isNotOpen = false, child
 	const value = useMemo(
 		() => ( {
 			opening: getOpening( opensBefore, dateTimeStart, timezone, showTimezone ),
-			isNotOpen,
+			isNotOpenYet,
 			isUnset,
 		} ),
-		[ opensBefore, dateTimeStart, timezone, showTimezone, isNotOpen, isUnset ],
+		[ opensBefore, dateTimeStart, timezone, showTimezone, isNotOpenYet, isUnset ],
 	);
 
-	return <OpeningContext.Provider value={ value }>{ children }</OpeningContext.Provider>;
+	return <WindowDateContext.Provider value={ value }>{ children }</WindowDateContext.Provider>;
 };
 
 /**
@@ -157,39 +157,39 @@ export const OpeningProvider = ( { attributes, context, isNotOpen = false, child
  *
  * @return {Function} The component showing the date.
  */
-export const withOpeningDate = createHigherOrderComponent(
+export const withWindowDate = createHigherOrderComponent(
 	( BlockEdit ) => ( props ) => {
 		const { attributes, isSelected, name } = props;
-		const inherited = useContext( OpeningContext );
+		const inherited = useContext( WindowDateContext );
 		const { opening } = inherited;
 		// In an RSVP Form, a block set to show before RSVPs open, and what's inside it.
 		const startsNotice =
-			! inherited.isNotOpen &&
+			! inherited.isNotOpenYet &&
 			!! opening &&
-			'show' === attributes?.metadata?.gatherpressRsvpFormVisibility?.whenNotOpen;
+			'show' === attributes?.metadata?.gatherpressRsvpFormVisibility?.whenNotOpenYet;
 		const value = useMemo(
-			() => ( { ...inherited, isNotOpen: inherited.isNotOpen || startsNotice } ),
+			() => ( { ...inherited, isNotOpenYet: inherited.isNotOpenYet || startsNotice } ),
 			[ inherited, startsNotice ],
 		);
-		const isFilled = value.isNotOpen && ! isSelected && TEXT_BLOCKS.includes( name );
+		const isFilled = value.isNotOpenYet && ! isSelected && TEXT_BLOCKS.includes( name );
 		const edit = (
 			<BlockEdit
 				{ ...props }
 				attributes={
 					isFilled
-						? { ...attributes, content: fillOpeningDate( String( attributes.content ?? '' ), opening ) }
+						? { ...attributes, content: fillWindowDate( String( attributes.content ?? '' ), opening ) }
 						: attributes
 				}
 			/>
 		);
 
 		return startsNotice ? (
-			<OpeningContext.Provider value={ value }>{ edit }</OpeningContext.Provider>
+			<WindowDateContext.Provider value={ value }>{ edit }</WindowDateContext.Provider>
 		) : (
 			edit
 		);
 	},
-	'withOpeningDate',
+	'withWindowDate',
 );
 
-addFilter( 'editor.BlockEdit', 'gatherpress/opening-date', withOpeningDate );
+addFilter( 'editor.BlockEdit', 'gatherpress/window-date', withWindowDate );

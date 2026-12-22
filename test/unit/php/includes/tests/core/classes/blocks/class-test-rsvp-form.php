@@ -5083,7 +5083,7 @@ class Test_Rsvp_Form extends Base {
 		$content = sprintf(
 			'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
 				. '<!-- wp:paragraph {"className":"soon","metadata":{'
-				. '"gatherpressRsvpFormVisibility":{"whenNotOpen":"show"}}} -->'
+				. '"gatherpressRsvpFormVisibility":{"whenNotOpenYet":"show"}}} -->'
 				. '<p class="soon">RSVPs open on [F j, Y].</p><!-- /wp:paragraph -->'
 				. '<!-- wp:paragraph {"className":"field","metadata":{'
 				. '"gatherpressRsvpFormVisibility":{"onSuccess":"hide","whenPast":"hide"}}} -->'
@@ -5115,7 +5115,7 @@ class Test_Rsvp_Form extends Base {
 			$output = do_blocks( $content );
 
 			$this->assertStringContainsString( 'RSVPs open on December 6, 2098.', $output );
-			$this->assertStringContainsString( 'data-gatherpress-event-state="not_open"', $output );
+			$this->assertStringContainsString( 'data-gatherpress-event-state="not_open_yet"', $output );
 			$this->assertFalse( $hidden( $output, 'soon' ), 'The notice shows.' );
 			$this->assertTrue( $hidden( $output, 'field' ), 'The fields hide.' );
 		}
@@ -5143,7 +5143,7 @@ class Test_Rsvp_Form extends Base {
 		Utility::invoke_hidden_method(
 			Rsvp_Form::get_instance(),
 			'apply_visibility_rule',
-			array( $tag, '{"whenNotOpen":"show"}', false, 'not_open' )
+			array( $tag, '{"whenNotOpenYet":"show"}', false, 'not_open_yet' )
 		);
 
 		$this->assertSame( 'color: red;', $tag->get_attribute( 'style' ) );
@@ -5180,7 +5180,7 @@ class Test_Rsvp_Form extends Base {
 		$output = do_blocks(
 			sprintf(
 				'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
-					. '<!-- wp:paragraph {"metadata":{"gatherpressRsvpFormVisibility":{"whenNotOpen":"hide"}}} -->'
+					. '<!-- wp:paragraph {"metadata":{"gatherpressRsvpFormVisibility":{"whenNotOpenYet":"hide"}}} -->'
 					. '<p>Name</p><!-- /wp:paragraph --></div><!-- /wp:gatherpress/rsvp-form -->',
 				$ids[1]
 			)

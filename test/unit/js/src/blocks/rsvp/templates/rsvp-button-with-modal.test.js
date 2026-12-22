@@ -16,7 +16,7 @@ import WAITING_LIST from '@src/blocks/rsvp/templates/waiting-list';
 import PAST from '@src/blocks/rsvp/templates/past';
 import CANCELED from '@src/blocks/rsvp/templates/canceled';
 import { getFromSettings } from '@src/helpers/editor-settings';
-import NOT_OPEN from '@src/blocks/rsvp/templates/not-open';
+import NOT_OPEN_YET from '@src/blocks/rsvp/templates/not-open-yet';
 
 describe( 'RSVP Button with Modal templates', () => {
 	it( 'exports an object with all template keys', () => {
@@ -54,15 +54,15 @@ describe( 'RSVP Button with Modal templates', () => {
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.canceled ).toBe( CANCELED );
 	} );
 
-	it( 'maps not_open key to a paragraph with the date to fill in', () => {
-		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.not_open ).toBe( NOT_OPEN );
-		expect( NOT_OPEN[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
+	it( 'maps not_open_yet key to a paragraph with the date to fill in', () => {
+		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.not_open_yet ).toBe( NOT_OPEN_YET );
+		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
 
 		getFromSettings.mockImplementation( ( key ) => ( { dateFormat: 'j F Y', timeFormat: 'H:i' } )[ key ] );
-		expect( NOT_OPEN[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [j F Y H:i].' );
+		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [j F Y H:i].' );
 
 		getFromSettings.mockReturnValue( 'Ymd' );
-		expect( NOT_OPEN[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
+		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
 	} );
 
 	it( 'has exactly 7 template keys', () => {

@@ -42,14 +42,14 @@ import { useSelect } from '@wordpress/data';
  */
 import { findEventPostById } from '@src/helpers/event';
 import {
-	OpeningContext,
-	OpeningProvider,
-	useNotOpenReset,
-	withOpeningDate,
-} from '@src/supports/opening-date';
+	WindowDateContext,
+	WindowDateProvider,
+	useNotOpenYetReset,
+	withWindowDate,
+} from '@src/supports/window-date';
 
 const meta = ( value ) => ( { gatherpress_rsvp_opens_before: value } );
-const Block = withOpeningDate( ( { attributes, children } ) => (
+const Block = withWindowDate( ( { attributes, children } ) => (
 	<div>
 		{ attributes?.content }
 		{ children }
@@ -73,9 +73,9 @@ describe( 'opening date in the editor', () => {
 
 	it( 'shows the date, and the format while the block is selected', () => {
 		const tree = ( isSelected ) => (
-			<OpeningProvider attributes={ {} } context={ { postId: 5 } } isNotOpen>
+			<WindowDateProvider attributes={ {} } context={ { postId: 5 } } isNotOpenYet>
 				{ paragraph( { isSelected } ) }
-			</OpeningProvider>
+			</WindowDateProvider>
 		);
 		const { rerender } = render( tree( false ) );
 
@@ -87,12 +87,12 @@ describe( 'opening date in the editor', () => {
 	it( 'uses the event the block is set to, or its row in a list', () => {
 		render(
 			<>
-				<OpeningProvider attributes={ { postId: 9 } } context={ { postId: 5 } } isNotOpen>
+				<WindowDateProvider attributes={ { postId: 9 } } context={ { postId: 5 } } isNotOpenYet>
 					{ paragraph() }
-				</OpeningProvider>
-				<OpeningProvider attributes={ {} } context={ { postId: 5, queryId: 0 } } isNotOpen>
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5, queryId: 0 } } isNotOpenYet>
 					{ paragraph() }
-				</OpeningProvider>
+				</WindowDateProvider>
 			</>,
 		);
 
@@ -105,13 +105,13 @@ describe( 'opening date in the editor', () => {
 		render(
 			<>
 				{ paragraph() }
-				<OpeningProvider attributes={ {} } context={ {} } isNotOpen>
+				<WindowDateProvider attributes={ {} } context={ {} } isNotOpenYet>
 					{ paragraph() }
-				</OpeningProvider>
-				<OpeningProvider attributes={ { postId: 9 } } context={ {} } isNotOpen>
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ { postId: 9 } } context={ {} } isNotOpenYet>
 					{ paragraph( { attributes: {} } ) }
 					{ paragraph() }
-				</OpeningProvider>
+				</WindowDateProvider>
 			</>,
 		);
 
@@ -120,25 +120,25 @@ describe( 'opening date in the editor', () => {
 
 	it( 'tells an event that is always open from one it cannot ask', () => {
 		const Unset = () => (
-			<OpeningContext.Consumer>{ ( { isUnset } ) => <p>{ String( isUnset ) }</p> }</OpeningContext.Consumer>
+			<WindowDateContext.Consumer>{ ( { isUnset } ) => <p>{ String( isUnset ) }</p> }</WindowDateContext.Consumer>
 		);
 
 		editor.getEditedPostAttribute = () => meta( '' );
 		findEventPostById.mockReturnValue( { meta: meta( '' ) } );
 		render(
 			<>
-				<OpeningProvider attributes={ {} } context={ { postId: 5 } }>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5 } }>
 					<Unset />
-				</OpeningProvider>
-				<OpeningProvider attributes={ {} } context={ {} }>
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ {} } context={ {} }>
 					<Unset />
-				</OpeningProvider>
-				<OpeningProvider attributes={ {} } context={ { postId: 5, queryId: 0 } }>
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5, queryId: 0 } }>
 					<Unset />
-				</OpeningProvider>
-				<OpeningProvider attributes={ { postId: 9 } } context={ { queryId: 0 } }>
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ { postId: 9 } } context={ { queryId: 0 } }>
 					<Unset />
-				</OpeningProvider>
+				</WindowDateProvider>
 			</>,
 		);
 
@@ -154,28 +154,28 @@ describe( 'opening date in the editor', () => {
 	it( 'resets only the not open status, once the event is always open', () => {
 		const reset = jest.fn();
 		const { rerender } = renderHook(
-			( [ isAlwaysOpen, current ] ) => useNotOpenReset( isAlwaysOpen, current, reset ),
-			{ initialProps: [ false, 'not_open' ] },
+			( [ isAlwaysOpen, current ] ) => useNotOpenYetReset( isAlwaysOpen, current, reset ),
+			{ initialProps: [ false, 'not_open_yet' ] },
 		);
 
 		rerender( [ true, 'past' ] );
 		expect( reset ).not.toHaveBeenCalled();
-		rerender( [ true, 'not_open' ] );
+		rerender( [ true, 'not_open_yet' ] );
 		expect( reset ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'fills only what a form shows before RSVPs open', () => {
-		const notice = { metadata: { gatherpressRsvpFormVisibility: { whenNotOpen: 'show' } } };
+		const notice = { metadata: { gatherpressRsvpFormVisibility: { whenNotOpenYet: 'show' } } };
 
 		render(
-			<OpeningProvider attributes={ {} } context={ { postId: 5 } }>
+			<WindowDateProvider attributes={ {} } context={ { postId: 5 } }>
 				{ paragraph( { attributes: { content: 'Field [F j]' } } ) }
 				{ paragraph( { attributes: { ...notice, content: 'Own [F j]' } } ) }
 				<Block name="core/group" attributes={ notice }>
 					{ paragraph() }
 					<Block name="core/code" attributes={ { content: 'Code [F j]' } } />
 				</Block>
-			</OpeningProvider>,
+			</WindowDateProvider>,
 		);
 
 		expect( screen.getByText( 'Field [F j]' ) ).toBeInTheDocument();
