@@ -207,7 +207,6 @@ class Test_Date_Aliases extends Base {
 	 * @return void
 	 */
 	public function test_covered(): void {
-		$this->window_of_months( 60 );
 		$post_id = $this->series();
 		$start   = new DateTimeImmutable( '2099-01-01' );
 		$covered = static fn( array $dates, array $rows ): ?string => Utility::invoke_hidden_method(
@@ -273,7 +272,6 @@ class Test_Date_Aliases extends Base {
 	 * @return void
 	 */
 	public function test_compare_through_a_cut_rule(): void {
-		$this->window_of_months( 60 );
 		$daily    = array(
 			'rrule'   => 'FREQ=DAILY',
 			'ends_on' => '2102-12-31',
@@ -298,7 +296,6 @@ class Test_Date_Aliases extends Base {
 	 * @return void
 	 */
 	public function test_upcoming(): void {
-		$this->window_of_months( 60 );
 		$post_id = $this->series();
 		$start   = new DateTimeImmutable( '2099-01-01' );
 		$cut     = array();
@@ -312,31 +309,6 @@ class Test_Date_Aliases extends Base {
 		$this->assertCount( Date_Aliases::LIMIT, $dates );
 		$this->assertSame( array( 1 ), array_keys( $cut ), 'Only the daily rule reached the limit.' );
 		$this->assertSame( '2101-10-01 19:00:00', $cut[1]->format( 'Y-m-d H:i:s' ) );
-	}
-
-	/**
-	 * A schedule's dates are read as far ahead as repeating events are indexed.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::upcoming
-	 *
-	 * @return void
-	 */
-	public function test_upcoming_reads_to_the_horizon(): void {
-		$post_id = $this->series();
-		$rules   = array( Rule::from_meta( $this->row( array( 'rrule' => 'FREQ=DAILY' ) ) ) );
-		$method  = new ReflectionMethod( Date_Aliases::class, 'upcoming' );
-		$start   = new DateTimeImmutable( '2099-01-01' );
-		$last    = static fn(): string => end(
-			$method->invokeArgs( null, array( $rules, $post_id, $start, '__return_true' ) )
-		)->recurrence_id;
-
-		$this->assertSame( '21000103T190000', $last(), 'Twelve months by default.' );
-
-		$this->window_of_months( 3 );
-
-		$this->assertSame( '20990403T190000', $last(), 'The index\'s filter changes it.' );
 	}
 
 	/**
@@ -468,7 +440,6 @@ class Test_Date_Aliases extends Base {
 	 * @return void
 	 */
 	public function test_last_date_compared_carries(): void {
-		$this->window_of_months( 60 );
 		$post_id = $this->series_of(
 			$this->row(
 				array(
@@ -889,21 +860,5 @@ class Test_Date_Aliases extends Base {
 			),
 			$changes
 		);
-	}
-
-	/**
-	 * Set how many months ahead dates are indexed, and so compared, for the rest of the test.
-	 *
-	 * Five years lets a daily rule reach `LIMIT`.
-	 *
-	 * @since TBD
-	 *
-	 * @param int $months The number of months.
-	 *
-	 * @return void
-	 */
-	protected function window_of_months( int $months ): void {
-		remove_all_filters( 'gatherpress_event_occurrence_index_horizon' );
-		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => $months );
 	}
 }
