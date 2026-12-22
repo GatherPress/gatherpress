@@ -265,16 +265,15 @@ final class Rsvp_Form {
 		$returned            = $this->returned_form;
 		$this->returned_form = null;
 
-		// Validate that the post type supports RSVP, that the post is published
-		// (unless previewing) and its password entered, and that RSVP is both
-		// enabled and open. A single Rsvp() so we don't construct it twice on
-		// the happy path.
+		// Validate that the post is published (unless previewing) and its
+		// password entered, and that RSVP is both enabled, which takes a post
+		// type that supports it, and open. A single Rsvp() so we don't
+		// construct it twice on the happy path.
 		$rsvp  = new Rsvp( $post_id );
 		$event = new Event( $post_id );
 
 		if (
-			! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
-			|| ! Event::is_viewable( $post_id )
+			! Event::is_viewable( $post_id )
 			|| post_password_required( $post_id )
 			|| ! $rsvp->is_enabled()
 			|| ! $rsvp->allows_open_rsvp()
