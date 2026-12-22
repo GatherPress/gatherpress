@@ -593,37 +593,8 @@ final class Rsvp {
 
 		$waiting_list = $responses->waiting_list();
 
-		// If there is no attendance limit, promote all from waiting list to attending.
-		if ( 0 === $this->capacity ) {
-			$promoted_count = 0;
-
-			foreach ( $waiting_list as $state ) {
-				$state = $this->storage->save( Intent::attend( $state ), (int) $state->comment->comment_ID );
-
-				if ( $state instanceof State ) {
-					++$promoted_count;
-
-					/**
-					 * Fires after an RSVP moves off the waiting list to attending.
-					 *
-					 * Lets a site act on the freed spot, for example to tell the
-					 * attendee. GatherPress queues a confirmation email here.
-					 *
-					 * @since 0.37.0
-					 *
-					 * @param int   $post_id Event post ID.
-					 * @param State $state   The promoted RSVP.
-					 */
-					do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state );
-				}
-			}
-
-			Cache::delete( $post_id );
-
-			return $promoted_count;
-		}
-
-		$remaining_spots = $this->capacity - $this->count_attendees();
+		// Without an attendance limit, everyone waiting fits.
+		$remaining_spots = 0 === $this->capacity ? PHP_INT_MAX : $this->capacity - $this->count_attendees();
 
 		// No free spots left.
 		if ( $remaining_spots <= 0 ) {
@@ -656,7 +627,17 @@ final class Rsvp {
 				++$promoted_count;
 				$remaining_spots -= $state->get_attendee_count();
 
-				/** This action is documented in includes/core/classes/rsvp/class-rsvp.php */
+				/**
+				 * Fires after an RSVP moves off the waiting list to attending.
+				 *
+				 * Lets a site act on the freed spot, for example to tell the
+				 * attendee. GatherPress queues a confirmation email here.
+				 *
+				 * @since 0.37.0
+				 *
+				 * @param int   $post_id Event post ID.
+				 * @param State $state   The promoted RSVP.
+				 */
 				do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state );
 			}
 		}
