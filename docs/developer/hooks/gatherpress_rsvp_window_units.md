@@ -31,7 +31,7 @@ return $units;
 
 ## Files
 
-- [includes/core/classes/rsvp/class-window-offset.php:116](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-window-offset.php#L116)
+- [includes/core/classes/rsvp/class-window-offset.php:117](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-window-offset.php#L117)
 ```php
 apply_filters(
 			'gatherpress_rsvp_window_units',
