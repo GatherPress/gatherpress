@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Templates;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -265,5 +266,42 @@ class Test_Event_Email extends Base {
 		$this->assertTrue( ( new Status( $event_id ) )->set( Status::STATUS_CANCELED ) );
 
 		$this->assertStringNotContainsString( 'RSVP Now', Utility::render_template( $template, $args ) );
+	}
+
+	/**
+	 * Before RSVPs open, the email says when they do, and an attendee's keeps its button.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_button_waits_for_rsvps_to_open(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$template = GATHERPRESS_CORE_PATH . '/includes/templates/admin/emails/event-email.php';
+		$args     = array(
+			'event_id' => $post_id,
+			'message'  => '',
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$output = Utility::render_template( $template, $args );
+
+		$this->assertStringContainsString( 'RSVPs open on December 6, 2098.', $output );
+		$this->assertStringNotContainsString( 'RSVP Now', $output );
+
+		$output = Utility::render_template( $template, array_merge( $args, array( 'rsvp_button_label' => 'Change' ) ) );
+
+		$this->assertStringContainsString( 'Change', $output );
+		$this->assertStringNotContainsString( 'RSVPs open on', $output );
 	}
 }

@@ -428,6 +428,39 @@ logged-in user's own email address links the RSVP to their account; any other
 address keeps the typed name and no account, even when a site account has that
 address.
 
+## When RSVPs open
+
+An event can open for RSVPs a while before it, or each of its dates, starts.
+`gatherpress_rsvp_opens_before` holds an amount and a unit, both numbers, where
+the unit is its length in hours: `2*168` is 2 weeks. `Rsvp\Window_Offset` reads it,
+and `Rsvp::opens_at()` returns the moment RSVPs open, or null when they're open.
+
+A unit made of whole days opens RSVPs at the beginning of a day, in the event's
+timezone. Any other unit, such as hours, opens them at a time of day.
+
+The opening only holds back new RSVPs. When it is set or moved later after
+people have responded, what they started goes on: someone attending or on the
+waiting list can change or cancel, an RSVP waiting for email confirmation can
+be confirmed, and people still move up from the waiting list. Someone who
+cancels gives up their place, and can't RSVP again until RSVPs open.
+
+`gatherpress_rsvp_window_units` changes the units to choose from, in the
+editor and in the settings:
+
+```php
+add_filter(
+    'gatherpress_rsvp_window_units',
+    function ( array $units ): array {
+        $units[336] = __( 'Fortnights', 'my-plugin' );
+
+        return $units;
+    }
+);
+```
+
+An event keeps opening at the same time when its unit is no longer offered. Its
+field then shows the same length in the longest unit that fits it.
+
 ## Visibility and anonymous RSVPs
 
 Who can see what about a responder comes down to one capability,

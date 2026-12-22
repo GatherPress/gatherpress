@@ -310,7 +310,6 @@ class Event {
 		$settings    = Settings::get_instance();
 		$date_format = apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
 		$time_format = apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
-		$timezone    = $settings->get( 'show_timezone' ) ? ' T' : '';
 		$show_start  = $type ? in_array( $type, array( 'start', 'both' ), true ) : true;
 		$show_end    = $type ? in_array( $type, array( 'end', 'both' ), true ) : true;
 
@@ -329,19 +328,7 @@ class Event {
 		// Add separator if there's both start and end date/time.
 		$separator = $start && $end ? self::get_datetime_separator( $this, $separator ) : false;
 
-		// Add timezone, event first. A block in a site template renders every
-		// event and cannot know which of them want their zone named, so an
-		// event that says either way is answered before the block is asked.
-		// Saying nothing leaves it to the block, whatever kind of event it is.
-		$preference = $this->get_timezone_preference();
-
-		if ( 'never' === $preference ) {
-			$timezone = false;
-		} elseif ( 'always' === $preference || ( $show_timezone ? 'yes' === $show_timezone : $timezone ) ) {
-			$timezone = $this->get_datetime_start( $timezone ? $timezone : ' T' );
-		} else {
-			$timezone = false;
-		}
+		$timezone = $this->shows_timezone( $show_timezone ) ? $this->get_datetime_start( ' T' ) : false;
 
 		return array(
 			'start'     => $start,
@@ -675,6 +662,31 @@ class Event {
 		$preference = (string) get_post_meta( $this->post->ID, 'gatherpress_show_timezone', true );
 
 		return in_array( $preference, array( 'always', 'never' ), true ) ? $preference : '';
+	}
+
+	/**
+	 * Whether this event's times name their timezone.
+	 *
+	 * The event is asked first. A block in a site template renders every
+	 * event and cannot know which of them want their zone named, so an event
+	 * that says either way is answered before the block is asked. Saying
+	 * nothing leaves it to the block, and then to the site's setting,
+	 * whatever kind of event it is.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $show_timezone What the block says: 'yes', 'no', or empty for nothing.
+	 *
+	 * @return bool True when the timezone is shown.
+	 */
+	public function shows_timezone( string $show_timezone = '' ): bool {
+		return match ( $this->get_timezone_preference() ) {
+			'always' => true,
+			'never'  => false,
+			default  => '' !== $show_timezone
+				? 'yes' === $show_timezone
+				: (bool) Settings::get_instance()->get( 'show_timezone' ),
+		};
 	}
 
 	/**
