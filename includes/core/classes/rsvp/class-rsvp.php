@@ -33,6 +33,7 @@ use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Settings\Roles;
+use GatherPress\Core\User;
 use WP_Comment;
 use WP_Post;
 
@@ -101,7 +102,7 @@ final class Rsvp {
 	/**
 	 * The event meta key for how long before it starts an event, or each of its dates, opens for RSVPs.
 	 *
-	 * A duration, as `Lead_Time` reads it. Empty or unset is open once published.
+	 * A value `Window_Offset` reads, such as `2*168` for 2 weeks. Empty or unset is open once published.
 	 *
 	 * @since TBD
 	 * @var string
@@ -1266,14 +1267,14 @@ final class Rsvp {
 	 *                                no start, or RSVP isn't enabled.
 	 */
 	public function opens_at(): ?DateTimeImmutable {
-		$lead_time = $this->opens_before();
-		$start     = null !== $lead_time && $this->is_enabled() ? $this->start() : null;
+		$offset = $this->opens_before();
+		$start  = null !== $offset && $this->is_enabled() ? $this->start() : null;
 
-		if ( null === $lead_time || null === $start ) {
+		if ( null === $offset || null === $start ) {
 			return null;
 		}
 
-		$opens = $lead_time->before( $start );
+		$opens = $offset->before( $start );
 
 		return $opens->getTimestamp() > time() ? $opens : null;
 	}
@@ -1282,8 +1283,8 @@ final class Rsvp {
 	 * The message for an event, or a date, that doesn't take RSVPs yet.
 	 *
 	 * Names the day, in the event's timezone. When RSVPs open at a time of
-	 * day, it names that too, in the viewer's timezone when they set one, as
-	 * the date blocks do.
+	 * day, it names that too, in the viewer's timezone when they set one, and
+	 * names the timezone when the event's date does.
 	 *
 	 * @since TBD
 	 *
@@ -1310,8 +1311,9 @@ final class Rsvp {
 
 		if ( $is_exact ) {
 			/** This filter is documented in includes/core/classes/event/class-event.php */
-			$format = (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
-			$when   = sprintf(
+			$format  = (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
+			$format .= $this->shows_timezone() ? ' T' : '';
+			$when    = sprintf(
 				/* translators: %1$s: A date. %2$s: A time. */
 				__( '%1$s at %2$s', 'gatherpress' ),
 				$when,
@@ -1324,6 +1326,52 @@ final class Rsvp {
 			? sprintf( __( 'RSVPs open on %s.', 'gatherpress' ), $when )
 			/* translators: %s: A date, or a date and time. */
 			: sprintf( __( 'RSVPs for this date open on %s.', 'gatherpress' ), $when );
+	}
+
+	/**
+	 * What the browser needs to add when RSVPs open in the viewer's own timezone.
+	 *
+	 * Follows the Event Date block: only for a time of day that names its
+	 * timezone, when the site shows viewers their time, and not when a saved
+	 * timezone already converts the message.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, string> The context for the Event Date block's view script, or empty for nothing to add.
+	 */
+	public function opens_viewer_time(): array {
+		$opens = $this->opens_at();
+
+		if (
+			null === $opens
+			|| ! $this->opens_before()?->is_exact()
+			|| ! Settings::get_instance()->get( 'show_viewer_timezone' )
+			|| ! $this->shows_timezone()
+			|| '' !== User::get_instance()->get_saved_timezone()
+		) {
+			return array();
+		}
+
+		return array(
+			'startGmt'      => gmdate( 'Y-m-d H:i:s', $opens->getTimestamp() ),
+			'endGmt'        => '',
+			'eventTimezone' => $opens->getTimezone()->getName(),
+			/* translators: %s: event start in the viewer's timezone. */
+			'singleFormat'  => __( '%s your time', 'gatherpress' ),
+		);
+	}
+
+	/**
+	 * Whether the event, on this RSVP's date, names the timezone of its times.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the timezone is shown.
+	 */
+	private function shows_timezone(): bool {
+		$post_id = $this->post->ID ?? 0;
+
+		return (bool) $this->on_date( static fn(): bool => ( new Event( $post_id ) )->shows_timezone() );
 	}
 
 	/**
@@ -1353,19 +1401,19 @@ final class Rsvp {
 	 * @return void
 	 */
 	public function initialize_opens_before(): void {
-		$post_id  = $this->post->ID ?? 0;
-		$duration = Lead_Time::sanitize( Settings::get_instance()->get( 'rsvp_opens_before' ) );
+		$post_id      = $this->post->ID ?? 0;
+		$opens_before = Window_Offset::sanitize( Settings::get_instance()->get( 'rsvp_opens_before' ) );
 
 		// Its registered default hides from get_post_meta() that the meta was never set.
 		if (
-			'' === $duration
+			'' === $opens_before
 			|| ! registered_meta_key_exists( 'post', self::OPENS_BEFORE_META, (string) get_post_type( $post_id ) )
 			|| metadata_exists( 'post', $post_id, self::OPENS_BEFORE_META )
 		) {
 			return;
 		}
 
-		update_post_meta( $post_id, self::OPENS_BEFORE_META, $duration );
+		update_post_meta( $post_id, self::OPENS_BEFORE_META, $opens_before );
 	}
 
 	/**
@@ -1373,10 +1421,10 @@ final class Rsvp {
 	 *
 	 * @since TBD
 	 *
-	 * @return Lead_Time|null The lead time, or null when RSVPs open once the event is published.
+	 * @return Window_Offset|null The offset, or null when RSVPs open once the event is published.
 	 */
-	private function opens_before(): ?Lead_Time {
-		return Lead_Time::parse( get_post_meta( $this->post->ID ?? 0, self::OPENS_BEFORE_META, true ) );
+	private function opens_before(): ?Window_Offset {
+		return Window_Offset::parse( get_post_meta( $this->post->ID ?? 0, self::OPENS_BEFORE_META, true ) );
 	}
 
 	/**

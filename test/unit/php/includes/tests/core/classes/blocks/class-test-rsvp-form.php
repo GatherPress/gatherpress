@@ -5051,7 +5051,7 @@ class Test_Rsvp_Form extends Base {
 			)
 		);
 
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
 
 		$this->assertSame(
 			'<div class="form"><p class="gatherpress-rsvp--opens">RSVPs open on December 6, 2098.</p></div>',

@@ -1,7 +1,6 @@
 /**
  * WordPress dependencies
  */
-import { _n } from '@wordpress/i18n';
 import { useInstanceId } from '@wordpress/compose';
 import {
 	BaseControl,
@@ -17,13 +16,14 @@ import { useState } from '@wordpress/element';
 /**
  * Internal dependencies
  */
-import { formatLeadTime, MAX_AMOUNT, parseLeadTime } from '../helpers/lead-time';
+import { getFromConfig } from '../helpers/editor-settings';
+import { formatWindowOffset, MAX_AMOUNT, parseWindowOffset } from '../helpers/window-offset';
 
 /**
- * LeadTimeControl component.
+ * WindowOffsetControl component.
  *
- * How long before an event something happens: an amount, and hours, days or
- * weeks. The unit is part of the value, so it is only stored with an amount,
+ * How long before an event something happens: an amount, and a unit such as
+ * days. The unit is part of the value, so it is only stored with an amount,
  * and kept here while there is none.
  *
  * @since TBD
@@ -32,19 +32,18 @@ import { formatLeadTime, MAX_AMOUNT, parseLeadTime } from '../helpers/lead-time'
  * @param {string}   props.label     The amount's label.
  * @param {string}   props.unitLabel The unit's label, for assistive technology.
  * @param {string}   props.help      The help text.
- * @param {string}   props.value     The duration, such as `P2W`, or empty for none.
- * @param {Function} props.onChange  Called with the new duration.
+ * @param {string}   props.value     The stored value, such as `2*168` for 2 weeks, or empty for none.
+ * @param {Function} props.onChange  Called with the new value.
  *
  * @return {JSX.Element} The amount and unit fields.
  */
-const LeadTimeControl = ( { label, unitLabel, help, value, onChange } ) => {
-	const id = useInstanceId( LeadTimeControl, 'gatherpress-lead-time' );
-	const leadTime = parseLeadTime( value );
-	const [ chosenUnit, setChosenUnit ] = useState( 'days' );
-	const unit = leadTime?.unit ?? chosenUnit;
-	const amount = leadTime?.amount ?? '';
-	// Without an amount, the units read as plurals.
-	const count = amount || 2;
+const WindowOffsetControl = ( { label, unitLabel, help, value, onChange } ) => {
+	const id = useInstanceId( WindowOffsetControl, 'gatherpress-window-offset' );
+	const units = getFromConfig( 'rsvpWindowUnits' );
+	const offset = parseWindowOffset( value, units.map( ( { hours } ) => hours ) );
+	const [ chosenUnit, setChosenUnit ] = useState( getFromConfig( 'defaultRsvpWindowUnit' ) );
+	const unit = offset?.unit ?? chosenUnit;
+	const amount = offset?.amount ?? '';
 
 	return (
 		<BaseControl id={ id } help={ help }>
@@ -61,7 +60,7 @@ const LeadTimeControl = ( { label, unitLabel, help, value, onChange } ) => {
 						onChange={ ( next ) => {
 							// Kept for when the amount is cleared, which clears the stored unit too.
 							setChosenUnit( unit );
-							onChange( formatLeadTime( next, unit ) );
+							onChange( formatWindowOffset( next, unit ) );
 						} }
 					/>
 				</FlexBlock>
@@ -71,14 +70,10 @@ const LeadTimeControl = ( { label, unitLabel, help, value, onChange } ) => {
 						label={ unitLabel }
 						hideLabelFromVision
 						value={ unit }
-						options={ [
-							{ value: 'hours', label: _n( 'hour', 'hours', count, 'gatherpress' ) },
-							{ value: 'days', label: _n( 'day', 'days', count, 'gatherpress' ) },
-							{ value: 'weeks', label: _n( 'week', 'weeks', count, 'gatherpress' ) },
-						] }
+						options={ units.map( ( { hours, name } ) => ( { value: hours, label: name } ) ) }
 						onChange={ ( next ) => {
-							setChosenUnit( next );
-							onChange( formatLeadTime( amount, next ) );
+							setChosenUnit( Number( next ) );
+							onChange( formatWindowOffset( amount, next ) );
 						} }
 					/>
 				</FlexItem>
@@ -87,4 +82,4 @@ const LeadTimeControl = ( { label, unitLabel, help, value, onChange } ) => {
 	);
 };
 
-export default LeadTimeControl;
+export default WindowOffsetControl;

@@ -213,7 +213,7 @@ final class Rsvp extends Base {
 						),
 						'field'       => array(
 							'label'   => __( 'Opens', 'gatherpress' ),
-							'type'    => 'lead-time',
+							'type'    => 'window-offset',
 							'options' => array(
 								'default' => '',
 							),

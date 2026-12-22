@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
@@ -3319,6 +3320,33 @@ class Test_Event extends Base {
 			( new Event( $post->ID ) )->get_timezone_preference(),
 			'Failed to assert an unknown preference falls back to the block.'
 		);
+	}
+
+	/**
+	 * The event decides whether times name their timezone, then the block, then the site.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shows_timezone
+	 *
+	 * @return void
+	 */
+	public function test_shows_timezone(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$event   = new Event( $post_id );
+
+		$this->assertTrue( $event->shows_timezone(), 'The site shows it by default.' );
+		$this->assertFalse( $event->shows_timezone( 'no' ) );
+
+		Settings::get_instance()->set( 'show_timezone', false );
+		$this->assertFalse( $event->shows_timezone() );
+		$this->assertTrue( $event->shows_timezone( 'yes' ) );
+
+		update_post_meta( $post_id, 'gatherpress_show_timezone', 'always' );
+		$this->assertTrue( $event->shows_timezone( 'no' ) );
+
+		update_post_meta( $post_id, 'gatherpress_show_timezone', 'never' );
+		$this->assertFalse( $event->shows_timezone( 'yes' ) );
 	}
 
 	/**

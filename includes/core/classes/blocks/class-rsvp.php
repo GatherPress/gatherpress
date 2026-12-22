@@ -149,7 +149,11 @@ final class Rsvp {
 
 		// Before RSVPs open, the block says when they do, unless the viewer already has a place to manage.
 		if ( '' !== $opens_message && ! $rsvp->is_open_to( $user_identifier ) ) {
-			return $block_instance->replace_with_message( $block_content, $opens_message );
+			return $block_instance->replace_with_message(
+				$block_content,
+				$opens_message,
+				$rsvp->opens_viewer_time()
+			);
 		}
 
 		$event        = new Event( $post_id );

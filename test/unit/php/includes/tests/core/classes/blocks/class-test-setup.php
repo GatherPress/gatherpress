@@ -849,5 +849,12 @@ class Test_Setup extends Base {
 			$instance->replace_with_message( '', 'Soon' ),
 			'A block without a wrapper gets one.'
 		);
+
+		$output = $instance->replace_with_message( '<div>', 'Soon', array( 'startGmt' => '2099-01-05 22:00:00' ) );
+
+		$this->assertStringContainsString( 'rsvp--opens" data-wp-interactive="gatherpress"', $output );
+		$this->assertStringContainsString( '2099-01-05 22:00:00', $output );
+		$this->assertStringContainsString( 'data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"', $output );
+		$this->assertStringContainsString( '>Soon<span class="screen-reader-text', $output );
 	}
 }

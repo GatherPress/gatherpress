@@ -22,6 +22,18 @@ jest.mock( '@wordpress/data', () => ( {
 
 jest.mock( '@src/helpers/repeat', () => ( { REPEAT_FIELD: 'gatherpress_repeat' } ) );
 
+jest.mock( '@src/helpers/editor-settings', () => ( {
+	getFromConfig: ( key ) => ( {
+		rsvpWindowUnits: [
+			{ hours: 1, name: 'hours' },
+			{ hours: 24, name: 'days' },
+			{ hours: 168, name: 'weeks' },
+			{ hours: 336, name: 'fortnights' },
+		],
+		defaultRsvpWindowUnit: 24,
+	}[ key ] ),
+} ) );
+
 jest.mock( '@wordpress/components', () => {
 	const BaseControl = ( { children, help } ) => <div>{ children }<p>{ help }</p></div>;
 	BaseControl.VisualLabel = ( { children } ) => <legend>{ children }</legend>;
@@ -80,7 +92,7 @@ describe( 'RsvpWindow component', () => {
 	} );
 
 	it( 'saves when an event that doesn\'t repeat opens', () => {
-		mockEditor( null, { [ OPENS_BEFORE_META ]: 'P2W' } );
+		mockEditor( null, { [ OPENS_BEFORE_META ]: '2*168' } );
 		render( <RsvpWindow /> );
 
 		expect( screen.getByText( 'RSVP window' ) ).toBeInTheDocument();
@@ -90,7 +102,7 @@ describe( 'RsvpWindow component', () => {
 		).toBeInTheDocument();
 
 		fireEvent.change( screen.getByLabelText( 'Opens' ), { target: { value: '3' } } );
-		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ OPENS_BEFORE_META ]: 'P3W' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ OPENS_BEFORE_META ]: '3*168' } } );
 	} );
 
 	it( 'shows each date of a repeating event opening at once as an empty field', () => {

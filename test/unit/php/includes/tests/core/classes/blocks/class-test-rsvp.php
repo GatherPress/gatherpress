@@ -1691,7 +1691,7 @@ class Test_Rsvp extends Base {
 		);
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
-		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, 'P30D' );
+		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, '30*24' );
 
 		$block = array(
 			'blockName'   => 'gatherpress/rsvp-v2',
@@ -1746,7 +1746,7 @@ class Test_Rsvp extends Base {
 		);
 
 		( new Core_Rsvp( $post_id ) )->save( $user_id, 'attending' );
-		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, 'P30D' );
+		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, '30*24' );
 		$this->go_to( get_permalink( $post_id ) );
 
 		wp_set_current_user( $user_id );

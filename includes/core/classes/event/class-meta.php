@@ -26,7 +26,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Rsvp;
-use GatherPress\Core\Rsvp\Lead_Time;
+use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -318,7 +318,7 @@ final class Meta {
 			Rsvp::OPENS_BEFORE_META,
 			array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
-				'sanitize_callback' => array( Lead_Time::class, 'sanitize' ),
+				'sanitize_callback' => array( Window_Offset::class, 'sanitize' ),
 				'show_in_rest'      => true,
 				'single'            => true,
 				'type'              => 'string',

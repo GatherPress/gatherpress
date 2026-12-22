@@ -9,7 +9,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { REPEAT_FIELD } from '../helpers/repeat';
-import LeadTimeControl from './LeadTimeControl';
+import WindowOffsetControl from './WindowOffsetControl';
 
 /**
  * The event meta key for how long before the event, or each date, RSVPs open.
@@ -52,7 +52,7 @@ const RsvpWindow = () => {
 			<BaseControl.VisualLabel as="legend">
 				{ __( 'RSVP window', 'gatherpress' ) }
 			</BaseControl.VisualLabel>
-			<LeadTimeControl
+			<WindowOffsetControl
 				label={ __( 'Opens', 'gatherpress' ) }
 				unitLabel={ __( 'Opens: unit', 'gatherpress' ) }
 				help={

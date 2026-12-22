@@ -4402,7 +4402,7 @@ class Test_Settings extends Base {
 	}
 
 	/**
-	 * A lead time shows its amount and unit, and an inherited one can't change.
+	 * An offset shows its amount and unit, and an inherited one can't change.
 	 *
 	 * @since TBD
 	 *
@@ -4410,20 +4410,20 @@ class Test_Settings extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_render_field_lead_time(): void {
-		$template = GATHERPRESS_CORE_PATH . '/includes/templates/admin/settings/fields/lead-time.php';
+	public function test_render_field_window_offset(): void {
+		$template = GATHERPRESS_CORE_PATH . '/includes/templates/admin/settings/fields/window-offset.php';
 		$args     = array(
 			'name'        => 'gatherpress_settings[rsvp_opens_before]',
 			'label'       => 'Opens',
 			'option'      => 'gatherpress_rsvp_opens_before',
-			'value'       => 'P2W',
+			'value'       => '2*168',
 			'description' => 'Before it starts.',
 		);
 		$output   = GatherPress_Utility::render_template( $template, $args );
 
 		$this->assertStringContainsString( 'name="gatherpress_settings[rsvp_opens_before][amount]"', $output );
 		$this->assertStringContainsString( 'value="2"', $output );
-		$this->assertMatchesRegularExpression( '/<option value="weeks"\s+selected/', $output );
+		$this->assertMatchesRegularExpression( '/<option value="168"\s+selected/', $output );
 		$this->assertStringContainsString( 'Before it starts.', $output );
 		$this->assertStringNotContainsString( 'readonly', $output );
 
@@ -4433,14 +4433,14 @@ class Test_Settings extends Base {
 		$output              = GatherPress_Utility::render_template( $template, $args );
 
 		$this->assertStringContainsString( 'class="small-text" value=""', $output );
-		$this->assertMatchesRegularExpression( '/<option value="days"\s+selected/', $output );
+		$this->assertMatchesRegularExpression( '/<option value="24"\s+selected/', $output );
 		$this->assertStringContainsString( 'readonly', $output );
 		$this->assertStringNotContainsString( 'class="description"', $output );
 		$this->assertSame( '', GatherPress_Utility::render_template( $template, array() ) );
 	}
 
 	/**
-	 * A lead time is stored as a duration, from the form or an import.
+	 * An offset is stored as one value, from the form or an import.
 	 *
 	 * @since TBD
 	 *
@@ -4448,14 +4448,36 @@ class Test_Settings extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_sanitize_page_settings_lead_time(): void {
-		$sanitize = Settings::get_instance()->sanitize_page_settings( array( 'rsvp_opens_before' => 'lead-time' ) );
+	public function test_sanitize_page_settings_window_offset(): void {
+		$sanitize = Settings::get_instance()->sanitize_page_settings( array( 'rsvp_opens_before' => 'window-offset' ) );
 		$form     = array(
 			'amount' => '2',
-			'unit'   => 'weeks',
+			'unit'   => '168',
 		);
 
-		$this->assertSame( 'P2W', $sanitize( array( 'rsvp_opens_before' => $form ) )['rsvp_opens_before'] );
-		$this->assertSame( 'PT6H', $sanitize( array( 'rsvp_opens_before' => 'PT6H' ) )['rsvp_opens_before'] );
+		$this->assertSame( '2*168', $sanitize( array( 'rsvp_opens_before' => $form ) )['rsvp_opens_before'] );
+		$this->assertSame( '6*1', $sanitize( array( 'rsvp_opens_before' => '6*1' ) )['rsvp_opens_before'] );
+	}
+
+	/**
+	 * The editor gets the RSVP window units as a list, so they stay in order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_sends_the_window_units(): void {
+		$config = Settings::get_instance()->add_editor_settings( array() )['gatherpress']['config'];
+
+		$this->assertSame(
+			array(
+				'hours' => 168,
+				'name'  => 'weeks',
+			),
+			$config['rsvpWindowUnits'][2]
+		);
+		$this->assertSame( 24, $config['defaultRsvpWindowUnit'] );
 	}
 }

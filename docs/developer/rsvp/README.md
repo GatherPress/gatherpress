@@ -428,6 +428,33 @@ logged-in user's own email address links the RSVP to their account; any other
 address keeps the typed name and no account, even when a site account has that
 address.
 
+## When RSVPs open
+
+An event can open for RSVPs a while before it, or each of its dates, starts.
+`gatherpress_rsvp_opens_before` holds an amount and a unit, both numbers, where
+the unit is its length in hours: `2*168` is 2 weeks. `Rsvp\Window_Offset` reads it,
+and `Rsvp::opens_at()` returns the moment RSVPs open, or null when they're open.
+
+A unit made of whole days opens RSVPs at the beginning of a day, in the event's
+timezone. Any other unit, such as hours, opens them at a time of day.
+
+`gatherpress_rsvp_window_units` changes the units to choose from, in the
+editor and in the settings:
+
+```php
+add_filter(
+    'gatherpress_rsvp_window_units',
+    function ( array $units ): array {
+        $units[336] = __( 'fortnights', 'my-plugin' );
+
+        return $units;
+    }
+);
+```
+
+An event keeps opening at the same time when its unit is no longer offered. The
+fields then show the same length in the longest unit that fits it.
+
 ## Visibility and anonymous RSVPs
 
 Who can see what about a responder comes down to one capability,

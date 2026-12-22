@@ -358,18 +358,43 @@ final class Setup {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $block_content The block's HTML.
-	 * @param string $message       The message, as plain text.
+	 * @param string                $block_content The block's HTML.
+	 * @param string                $message       The message, as plain text.
+	 * @param array<string, string> $viewer_time   Optional. What `Rsvp::opens_viewer_time()` gives, for a tooltip
+	 *                                             with the time in the viewer's timezone.
 	 *
 	 * @return string The wrapper holding the message.
 	 */
-	public function replace_with_message( string $block_content, string $message ): string {
+	public function replace_with_message(
+		string $block_content,
+		string $message,
+		array $viewer_time = array()
+	): string {
 		preg_match( '/<div\b[^>]*>/i', $block_content, $matches );
 
+		$context = '';
+		$message = esc_html( $message );
+
+		if ( array() !== $viewer_time ) {
+			// The Event Date block's view script works out the label, as in its template.
+			wp_enqueue_script_module( generate_block_asset_handle( 'gatherpress/event-date', 'viewScriptModule' ) );
+
+			$context = ' data-wp-interactive="gatherpress" ' . wp_interactivity_data_wp_context( $viewer_time );
+			$message = sprintf(
+				'<span data-wp-class--gatherpress-tooltip="state.hasViewerTime"'
+				. ' data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"'
+				. ' data-wp-bind--tabindex="state.viewerTimeTabIndex">%s'
+				. '<span class="screen-reader-text gatherpress--screen-reader-text gatherpress-tooltip-notice"'
+				. ' data-wp-text="state.viewerTimeSrLabel"></span></span>',
+				$message
+			);
+		}
+
 		return sprintf(
-			'%s<p class="gatherpress-rsvp--opens">%s</p></div>',
+			'%s<p class="gatherpress-rsvp--opens"%s>%s</p></div>',
 			$matches[0] ?? '<div>',
-			esc_html( $message )
+			$context,
+			$message
 		);
 	}
 }

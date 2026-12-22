@@ -13,7 +13,19 @@ import { useState } from '@wordpress/element';
 /**
  * Internal dependencies
  */
-import LeadTimeControl from '@src/components/LeadTimeControl';
+import WindowOffsetControl from '@src/components/WindowOffsetControl';
+
+jest.mock( '@src/helpers/editor-settings', () => ( {
+	getFromConfig: ( key ) => ( {
+		rsvpWindowUnits: [
+			{ hours: 1, name: 'hours' },
+			{ hours: 24, name: 'days' },
+			{ hours: 168, name: 'weeks' },
+			{ hours: 336, name: 'fortnights' },
+		],
+		defaultRsvpWindowUnit: 24,
+	}[ key ] ),
+} ) );
 
 jest.mock( '@wordpress/components', () => {
 	const BaseControl = ( { children, help } ) => <div>{ children }<p>{ help }</p></div>;
@@ -37,13 +49,13 @@ jest.mock( '@wordpress/components', () => {
 	};
 } );
 
-describe( 'LeadTimeControl component', () => {
+describe( 'WindowOffsetControl component', () => {
 	const mockChange = jest.fn();
 	const Field = ( { initial } ) => {
 		const [ value, setValue ] = useState( initial );
 
 		return (
-			<LeadTimeControl
+			<WindowOffsetControl
 				label="Opens"
 				unitLabel="Unit"
 				help="Before it starts."
@@ -57,38 +69,41 @@ describe( 'LeadTimeControl component', () => {
 	};
 
 	it( 'shows the amount and unit, and saves changes to either', () => {
-		render( <Field initial="P2W" /> );
+		render( <Field initial="2*168" /> );
 
 		expect( screen.getByLabelText( 'Opens' ) ).toHaveValue( 2 );
-		expect( screen.getByLabelText( 'Unit' ) ).toHaveValue( 'weeks' );
+		expect( screen.getByLabelText( 'Unit' ) ).toHaveValue( '168' );
 		expect( screen.getByText( 'Before it starts.' ) ).toBeInTheDocument();
 
 		fireEvent.change( screen.getByLabelText( 'Opens' ), { target: { value: '1' } } );
-		expect( mockChange ).toHaveBeenLastCalledWith( 'P1W' );
-		expect( screen.getByText( 'week' ) ).toBeInTheDocument();
+		expect( mockChange ).toHaveBeenLastCalledWith( '1*168' );
 
-		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: 'hours' } } );
-		expect( mockChange ).toHaveBeenLastCalledWith( 'PT1H' );
+		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: '1' } } );
+		expect( mockChange ).toHaveBeenLastCalledWith( '1*1' );
 	} );
 
 	it( 'keeps the unit while there is no amount', () => {
-		render( <Field initial="PT3H" /> );
+		render( <Field initial="3*1" /> );
 
 		fireEvent.change( screen.getByLabelText( 'Opens' ), { target: { value: '' } } );
 		expect( mockChange ).toHaveBeenLastCalledWith( '' );
-		expect( screen.getByLabelText( 'Unit' ) ).toHaveValue( 'hours' );
+		expect( screen.getByLabelText( 'Unit' ) ).toHaveValue( '1' );
 
-		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: 'weeks' } } );
+		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: '168' } } );
 		expect( mockChange ).toHaveBeenLastCalledWith( '' );
 
 		fireEvent.change( screen.getByLabelText( 'Opens' ), { target: { value: '4' } } );
-		expect( mockChange ).toHaveBeenLastCalledWith( 'P4W' );
+		expect( mockChange ).toHaveBeenLastCalledWith( '4*168' );
+
+		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: '336' } } );
+		expect( mockChange ).toHaveBeenLastCalledWith( '4*336' );
+		expect( screen.getByText( 'fortnights' ) ).toBeInTheDocument();
 	} );
 
 	it( 'starts at days when there is none', () => {
 		render( <Field initial="" /> );
 
 		expect( screen.getByLabelText( 'Opens' ) ).toHaveValue( null );
-		expect( screen.getByLabelText( 'Unit' ) ).toHaveValue( 'days' );
+		expect( screen.getByLabelText( 'Unit' ) ).toHaveValue( '24' );
 	} );
 } );

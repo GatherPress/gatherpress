@@ -2389,7 +2389,7 @@ class Test_Setup extends Base {
 
 		$instance->resolve_pending_rsvp_defaults();
 		delete_post_meta( $existing, 'gatherpress_enable_rsvp' );
-		Settings::get_instance()->set( 'rsvp_opens_before', 'P2W' );
+		Settings::get_instance()->set( 'rsvp_opens_before', '2*168' );
 
 		$new   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$draft = $this->factory->post->create(
@@ -2401,7 +2401,7 @@ class Test_Setup extends Base {
 
 		$this->assertFalse( metadata_exists( 'post', $new, Rsvp::OPENS_BEFORE_META ), 'It waits for shutdown.' );
 		$this->assertSame(
-			'P2W',
+			'2*168',
 			get_post_meta( $draft, Rsvp::OPENS_BEFORE_META, true ),
 			'The editor\'s new post has it at once.'
 		);
@@ -2411,7 +2411,7 @@ class Test_Setup extends Base {
 		wp_update_post( array( 'ID' => $existing ) );
 		$instance->resolve_pending_rsvp_defaults();
 
-		$this->assertSame( 'P2W', get_post_meta( $new, Rsvp::OPENS_BEFORE_META, true ) );
+		$this->assertSame( '2*168', get_post_meta( $new, Rsvp::OPENS_BEFORE_META, true ) );
 		$this->assertTrue( metadata_exists( 'post', $existing, 'gatherpress_enable_rsvp' ) );
 		$this->assertFalse( metadata_exists( 'post', $existing, Rsvp::OPENS_BEFORE_META ) );
 	}

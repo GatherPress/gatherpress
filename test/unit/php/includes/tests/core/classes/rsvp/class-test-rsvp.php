@@ -2606,7 +2606,7 @@ class Test_Rsvp extends Base {
 		$this->assertSame( '', ( new Rsvp( $post_id, $date ) )->opens_message() );
 		$this->assertTrue( ( new Rsvp( $post_id, $date ) )->is_enabled() );
 
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
 
 		$rsvp = new Rsvp( $post_id, $date );
 
@@ -2630,7 +2630,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * An event that doesn't repeat opens for RSVPs its lead time before it starts.
+	 * An event that doesn't repeat opens for RSVPs its set time before it starts.
 	 *
 	 * @since TBD
 	 *
@@ -2644,7 +2644,7 @@ class Test_Rsvp extends Base {
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
 
 		$this->assertNull( ( new Rsvp( $post_id ) )->opens_at(), 'There is no start to count from.' );
 
@@ -2691,11 +2691,11 @@ class Test_Rsvp extends Base {
 				'timezone'       => 'UTC',
 			)
 		);
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P7D' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '7*24' );
 
 		$this->assertNull( ( new Rsvp( $post_id ) )->opens_at(), 'Open all day, 7 days before.' );
 
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P5D' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '5*24' );
 
 		$this->assertNotNull( ( new Rsvp( $post_id ) )->opens_at() );
 	}
@@ -2727,7 +2727,7 @@ class Test_Rsvp extends Base {
 		$this->assertTrue( ( new Rsvp( $post_id ) )->is_open_to( $other ), 'No limit is set.' );
 		( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
 		update_post_meta( $post_id, 'gatherpress_guest_limit', 2 );
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
 
 		$rsvp = new Rsvp( $post_id );
 
@@ -2750,6 +2750,7 @@ class Test_Rsvp extends Base {
 	 * @covers ::opens_at
 	 * @covers ::opens_before
 	 * @covers ::opens_message
+	 * @covers ::shows_timezone
 	 *
 	 * @return void
 	 */
@@ -2768,21 +2769,79 @@ class Test_Rsvp extends Base {
 
 		$this->assertNull( Utility::invoke_hidden_method( new Rsvp( $post_id ), 'opens_before' ) );
 
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'PT2H' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '2*1' );
 
 		$rsvp = new Rsvp( $post_id );
 
 		$this->assertSame( 2, Utility::invoke_hidden_method( $rsvp, 'opens_before' )?->amount );
 		$this->assertSame( '2099-01-05T17:00:00-05:00', $rsvp->opens_at()?->format( 'c' ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'shows_timezone' ) );
+		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm EST.', $rsvp->opens_message() );
+
+		update_post_meta( $post_id, 'gatherpress_show_timezone', 'never' );
 		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm.', $rsvp->opens_message() );
+		delete_post_meta( $post_id, 'gatherpress_show_timezone' );
 
 		add_filter( 'gatherpress_timezone', static fn(): string => 'Europe/London' );
 
-		$this->assertSame( 'RSVPs open on January 5, 2099 at 10:00 pm.', $rsvp->opens_message() );
+		$this->assertSame( 'RSVPs open on January 5, 2099 at 10:00 pm GMT.', $rsvp->opens_message() );
 	}
 
 	/**
-	 * An opening that isn't a duration is stored as none.
+	 * The browser can add its own time under the Event Date block's rules.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_viewer_time
+	 *
+	 * @return void
+	 */
+	public function test_opens_viewer_time(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp    = new Rsvp( $post_id );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		Settings::get_instance()->set( 'show_viewer_timezone', true );
+
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'RSVPs are open.' );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '2*24' );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'A whole day has no time.' );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '2*1' );
+		$this->assertSame(
+			array(
+				'startGmt'      => '2099-01-05 22:00:00',
+				'endGmt'        => '',
+				'eventTimezone' => 'America/New_York',
+				'singleFormat'  => '%s your time',
+			),
+			$rsvp->opens_viewer_time()
+		);
+
+		update_post_meta( $post_id, 'gatherpress_show_timezone', 'never' );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'The time has no label.' );
+		delete_post_meta( $post_id, 'gatherpress_show_timezone' );
+
+		$user_id = $this->factory()->user->create();
+		update_user_meta( $user_id, 'gatherpress_timezone', 'Europe/London' );
+		wp_set_current_user( $user_id );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'The message is already in their timezone.' );
+		wp_set_current_user( 0 );
+
+		Settings::get_instance()->set( 'show_viewer_timezone', false );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'The site does not show it.' );
+	}
+
+	/**
+	 * An opening that isn't an offset is stored as none.
 	 *
 	 * @since TBD
 	 *
@@ -2793,8 +2852,8 @@ class Test_Rsvp extends Base {
 	public function test_opens_before_meta_is_sanitized(): void {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P99999999999999999999D' );
-		$this->assertSame( 'P999D', get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, true ) );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '99999999999999999999*24' );
+		$this->assertSame( '999*24', get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, true ) );
 
 		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'soon' );
 		$this->assertSame( '', get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, true ) );
@@ -2817,11 +2876,11 @@ class Test_Rsvp extends Base {
 
 		$this->assertFalse( metadata_exists( 'post', $post_id, Rsvp::OPENS_BEFORE_META ), 'No default opens at once.' );
 
-		Settings::get_instance()->set( 'rsvp_opens_before', 'P2W' );
+		Settings::get_instance()->set( 'rsvp_opens_before', '2*168' );
 		( new Rsvp( $post_id ) )->initialize_opens_before();
 		( new Rsvp( $other ) )->initialize_opens_before();
 
-		$this->assertSame( array( 'P2W' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
+		$this->assertSame( array( '2*168' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
 		$this->assertFalse( metadata_exists( 'post', $other, Rsvp::OPENS_BEFORE_META ), 'Only events store it.' );
 
 		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '' );
