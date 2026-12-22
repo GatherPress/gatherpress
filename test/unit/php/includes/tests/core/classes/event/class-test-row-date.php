@@ -169,7 +169,7 @@ class Test_Row_Date extends Base {
 				array(
 					'type'     => 'action',
 					'name'     => 'wp_ajax_inline-save',
-					'priority' => 0,
+					'priority' => PHP_INT_MIN,
 					'callback' => array( $instance, 'prepare_quick_edit' ),
 				),
 			),

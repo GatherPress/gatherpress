@@ -68,8 +68,8 @@ final class Row_Date {
 		add_filter( 'post_row_actions', array( $this, 'add_edit_action' ), 10, 2 );
 		// The same, for a hierarchical event post type.
 		add_filter( 'page_row_actions', array( $this, 'add_edit_action' ), 10, 2 );
-		// Before core saves the post and renders its row at 1.
-		add_action( 'wp_ajax_inline-save', array( $this, 'prepare_quick_edit' ), 0 );
+		// First, since core's own callback at 1 saves the post, renders its row and ends the request.
+		add_action( 'wp_ajax_inline-save', array( $this, 'prepare_quick_edit' ), PHP_INT_MIN );
 	}
 
 	/**
