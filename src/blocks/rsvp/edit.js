@@ -24,6 +24,7 @@ import { serialize } from '@wordpress/blocks';
  * Internal dependencies
  */
 import RSVP_BUTTON_WITH_MODAL_TEMPLATES from './templates/rsvp-button-with-modal';
+import OpeningDateHelp from '../../components/OpeningDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
@@ -451,6 +452,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 							<SelectControl
 								__next40pxDefaultSize
 								label={ __( 'Edit Block Status', 'gatherpress' ) }
+								help={ 'not_open' === selectedStatus && <OpeningDateHelp /> }
 								value={ selectedStatus }
 								options={ [
 									{

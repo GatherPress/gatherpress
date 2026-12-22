@@ -24,6 +24,7 @@ import { createBlock, getBlockTypes } from '@wordpress/blocks';
  * Internal dependencies
  */
 import STANDARD_RSVP_FORM_TEMPLATE from './templates/standard-rsvp-form';
+import OpeningDateHelp from '../../components/OpeningDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
@@ -330,10 +331,20 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<SelectControl
 						__next40pxDefaultSize
 						label={ __( 'Form State Preview', 'gatherpress' ) }
-						help={ __(
-							'Preview how blocks appear in different form states. This setting is not saved.',
-							'gatherpress',
-						) }
+						help={
+							<>
+								{ __(
+									'Preview how blocks appear in different form states. This setting is not saved.',
+									'gatherpress',
+								) }
+								{ 'not_open' === formState && (
+									<>
+										<br />
+										<OpeningDateHelp />
+									</>
+								) }
+							</>
+						}
 						value={ formState }
 						options={ [
 							{
