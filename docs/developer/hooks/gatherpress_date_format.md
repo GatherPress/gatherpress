@@ -1,5 +1,8 @@
 # gatherpress_date_format
 
+
+This filter is documented in includes/core/classes/event/class-event.php
+
 ## Auto-generated Example
 
 ```php
@@ -24,6 +27,11 @@ apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
 
 - [includes/core/classes/event/class-occurrence.php:75](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L75)
+```php
+apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
+```
+
+- [includes/core/classes/rsvp/class-rsvp.php:1309](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L1309)
 ```php
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
