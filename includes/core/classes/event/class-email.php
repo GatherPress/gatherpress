@@ -16,6 +16,8 @@ use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
+use GatherPress\Core\Rsvp\Response\Provider\User as User_Provider;
+use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status as Rsvp_Status;
 use GatherPress\Core\Settings;
@@ -369,8 +371,9 @@ final class Email {
 	 * Only dates still to end count: a change doesn't concern someone whose
 	 * date is over, or a date the schedule no longer has. Each email gets one
 	 * row, the one with the lowest comment ID, so someone with RSVPs to
-	 * several dates gets one message. An event whose RSVPs aren't kept per
-	 * date reads its own.
+	 * several dates gets one message. An attendee without an email address
+	 * keeps a row per RSVP. An event whose RSVPs aren't kept per date reads
+	 * its own.
 	 *
 	 * @since TBD
 	 *
@@ -407,10 +410,28 @@ final class Email {
 		$recipients = array();
 
 		foreach ( $rows as $row ) {
-			$recipients[ strtolower( $row['email'] ) ] ??= $row;
+			$recipients[ self::recipient_key( $row ) ] ??= $row;
 		}
 
 		return array_values( $recipients );
+	}
+
+	/**
+	 * The key that tells one person's recipient rows apart from another's.
+	 *
+	 * The lowercased email address. A row without one, from an RSVP provider
+	 * that reaches people another way, is keyed by its RSVP, so attendees
+	 * without an address don't merge into one.
+	 *
+	 * @since TBD
+	 *
+	 * @param array $row A recipient row.
+	 * @phpstan-param Recipient $row
+	 *
+	 * @return string The key.
+	 */
+	private static function recipient_key( array $row ): string {
+		return is_email( $row['email'] ) ? strtolower( $row['email'] ) : 'rsvp:' . $row['comment_id'];
 	}
 
 	/**
@@ -427,7 +448,7 @@ final class Email {
 	 */
 	private function not_attending_any_date( int $post_id ): array {
 		$attending = array_map(
-			static fn( array $row ): string => strtolower( $row['email'] ),
+			self::recipient_key( ... ),
 			$this->every_date_recipients(
 				array(
 					'attending'    => true,
@@ -440,7 +461,7 @@ final class Email {
 		return array_values(
 			array_filter(
 				$this->every_date_recipients( array( 'not_attending' => true ), $post_id ),
-				static fn( array $row ): bool => ! in_array( strtolower( $row['email'] ), $attending, true )
+				static fn( array $row ): bool => ! in_array( self::recipient_key( $row ), $attending, true )
 			)
 		);
 	}
@@ -757,6 +778,7 @@ final class Email {
 					'comment_id' => 0,
 					'email'      => $user->user_email,
 					'name'       => $user->display_name,
+					'provider'   => User_Provider::get_slug(),
 				),
 				get_users()
 			);
@@ -776,7 +798,7 @@ final class Email {
 	 * @param string|null $recurrence_id The date of a repeating event, or null for the date `Rsvp` reads.
 	 * @phpstan-param array<string, mixed> $send
 	 *
-	 * @return array<int, Recipient> Recipient rows, one per RSVP with a valid email.
+	 * @return array<int, Recipient> Recipient rows, one per RSVP whose provider resolves.
 	 */
 	private function get_rsvp_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
 		$recipients  = array();
@@ -952,39 +974,35 @@ final class Email {
 	 * Build a recipient row from an approved RSVP comment.
 	 *
 	 * Uses the account's email and display name when the RSVP belongs to a
-	 * user, and returns null when no valid email is on file so the caller can
-	 * skip the row.
+	 * user, and names the RSVP's provider, which decides how the attendee is
+	 * reached. An attendee without an email address is kept, since their
+	 * provider may reach them another way. Returns null only when the RSVP's
+	 * provider can't be resolved.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Names the RSVP's provider, and keeps an attendee without an email address.
 	 *
 	 * @param WP_Comment $comment RSVP comment row from `Rsvp_Query::get_rsvps()`.
 	 *
-	 * @return Recipient|null Recipient row, or null when no valid email is on file.
+	 * @return Recipient|null Recipient row, or null when the RSVP has no provider.
 	 */
 	private function build_comment_recipient( WP_Comment $comment ): ?array {
-		$user_id = intval( $comment->user_id );
-		$email   = $comment->comment_author_email;
-		$name    = $comment->comment_author;
+		$provider = Provider_Registry::get_instance()->for_comment( $comment );
 
-		if ( $user_id ) {
-			$user = get_userdata( $user_id );
-
-			if ( $user ) {
-				$email = $user->user_email;
-				$name  = $user->display_name;
-			}
-		}
-
-		if ( ! is_email( $email ) ) {
+		if ( null === $provider ) {
 			return null;
 		}
+
+		$user_id = intval( $comment->user_id );
+		$user    = $user_id ? get_userdata( $user_id ) : false;
 
 		return array(
 			'is_user'    => (bool) $user_id,
 			'user_id'    => $user_id,
 			'comment_id' => (int) $comment->comment_ID,
-			'email'      => $email,
-			'name'       => $name,
+			'email'      => $user ? $user->user_email : $comment->comment_author_email,
+			'name'       => $user ? $user->display_name : $comment->comment_author,
+			'provider'   => $provider::get_slug(),
 		);
 	}
 }

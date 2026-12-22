@@ -20,6 +20,7 @@ use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Traits\Singleton;
 use InvalidArgumentException;
+use WP_Comment;
 
 /**
  * Class RSVP Provider Registry - Singleton registry for managing RSVP providers.
@@ -159,6 +160,33 @@ final class Provider_Registry {
 	 */
 	public function get_slugs(): array {
 		return array_keys( $this->providers );
+	}
+
+	/**
+	 * Get the provider that issued an RSVP response.
+	 *
+	 * Reads the provider term on the RSVP comment. Falls back to the user
+	 * provider for a comment with a user ID, then the email provider for one
+	 * with a valid author email, so RSVPs saved before provider terms existed,
+	 * or by a path that doesn't add the term, still resolve.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $comment The comment that stores the RSVP response.
+	 *
+	 * @return Provider|null The provider, or null when none can be resolved.
+	 */
+	public function for_comment( WP_Comment $comment ): ?Provider {
+		$terms    = wp_get_object_terms( (int) $comment->comment_ID, Provider::TAXONOMY );
+		$provider = ! is_wp_error( $terms ) && ! empty( $terms ) ? $this->get( $terms[0]->slug ) : null;
+
+		if ( null === $provider && (int) $comment->user_id > 0 ) {
+			$provider = $this->get( User::get_slug() );
+		} elseif ( null === $provider && is_email( $comment->comment_author_email ) ) {
+			$provider = $this->get( Email::get_slug() );
+		}
+
+		return $provider;
 	}
 
 	/**

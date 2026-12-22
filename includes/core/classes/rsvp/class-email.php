@@ -12,6 +12,7 @@ namespace GatherPress\Core\Rsvp;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp\Response\Provider\Email as Email_Provider;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 
@@ -109,6 +110,8 @@ final class Email {
 				'comment_id' => (int) $comment->comment_ID,
 				'email'      => $token->get_email(),
 				'name'       => $comment->comment_author,
+				// A confirmation link only goes by email, whoever issued the RSVP.
+				'provider'   => Email_Provider::get_slug(),
 			),
 		);
 	}

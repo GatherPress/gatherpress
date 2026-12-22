@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
@@ -999,6 +1000,7 @@ class Test_Email extends Base {
 		// User data wins over comment-author fields when user_id resolves.
 		$this->assertSame( 'user-recipient@example.test', $recipient['email'] );
 		$this->assertSame( 'User Recipient', $recipient['name'] );
+		$this->assertSame( 'user', $recipient['provider'] );
 	}
 
 	/**
@@ -1029,6 +1031,79 @@ class Test_Email extends Base {
 		$this->assertSame( 0, $recipient['user_id'] );
 		$this->assertSame( 'anon@example.test', $recipient['email'] );
 		$this->assertSame( 'Anon', $recipient['name'] );
+		$this->assertSame( 'email', $recipient['provider'] );
+	}
+
+	/**
+	 * Direct-invoke coverage for `build_comment_recipient`: keeps an RSVP
+	 * without an email address whose provider reaches people another way.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::build_comment_recipient
+	 *
+	 * @return void
+	 */
+	public function test_build_comment_recipient_keeps_provider_without_email(): void {
+		$comment_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $this->factory->post->create(),
+				'user_id'              => 0,
+				'comment_author'       => 'Remote Attendee',
+				'comment_author_email' => '',
+				'comment_author_url'   => 'https://social.example/users/remote',
+			)
+		);
+
+		wp_set_object_terms( $comment_id, 'email', Provider::TAXONOMY );
+
+		$recipient = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'build_comment_recipient',
+			array( get_comment( $comment_id ) )
+		);
+
+		$this->assertSame(
+			array(
+				'is_user'    => false,
+				'user_id'    => 0,
+				'comment_id' => $comment_id,
+				'email'      => '',
+				'name'       => 'Remote Attendee',
+				'provider'   => 'email',
+			),
+			$recipient,
+			'The row is kept, and its provider decides whether it can be reached.'
+		);
+	}
+
+	/**
+	 * Direct-invoke coverage for `recipient_key`: an address, lowercased, or else the RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::recipient_key
+	 *
+	 * @return void
+	 */
+	public function test_recipient_key(): void {
+		$key = static fn( string $email, int $comment_id ): string => Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'recipient_key',
+			array(
+				array(
+					'is_user'    => false,
+					'user_id'    => 0,
+					'comment_id' => $comment_id,
+					'email'      => $email,
+					'name'       => '',
+				),
+			)
+		);
+
+		$this->assertSame( 'jane@example.test', $key( 'Jane@Example.test', 3 ) );
+		$this->assertSame( 'rsvp:3', $key( '', 3 ) );
+		$this->assertSame( 'rsvp:4', $key( 'jane@example', 4 ), 'A malformed address is no key either.' );
 	}
 
 	/**

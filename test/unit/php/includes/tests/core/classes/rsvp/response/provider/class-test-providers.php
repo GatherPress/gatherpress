@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Rsvp\Response\Provider;
 
+use GatherPress\Core\Notification;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Provider\Email;
@@ -130,5 +131,58 @@ class Test_Providers extends Base {
 			$email->get_url( new Identity( Identity_Type::EMAIL, 'no-url@example.test' ) ),
 			'Non-URL identities have no profile URL.'
 		);
+	}
+
+	/**
+	 * A provider reaches a valid email address by default, and emails the notification.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Response\Provider\Base::can_notify
+	 * @covers \GatherPress\Core\Rsvp\Response\Provider\Base::notify
+	 *
+	 * @return void
+	 */
+	public function test_base_notifies_by_email(): void {
+		$sent         = array();
+		$notification = static fn( string $email ): Notification => new Notification(
+			array(
+				'is_user'    => false,
+				'user_id'    => 0,
+				'comment_id' => 3,
+				'email'      => $email,
+				'name'       => 'Jane',
+			),
+			'event',
+			array(),
+			static fn(): array => array(
+				'subject' => 'Subject',
+				'body'    => 'Body',
+			)
+		);
+		$provider     = new Email();
+
+		add_filter(
+			'pre_wp_mail',
+			static function ( $previous, array $atts ) use ( &$sent ): bool {
+				$sent[] = $atts['to'];
+
+				return true;
+			},
+			10,
+			2
+		);
+
+		$this->assertTrue( $provider->can_notify( $notification( 'jane@example.test' ) ) );
+		$this->assertFalse( $provider->can_notify( $notification( '' ) ), 'No address, nothing to reach.' );
+		$this->assertFalse(
+			$provider->can_notify( $notification( 'jane@example' ) ),
+			'A malformed address is not reachable.'
+		);
+
+		$this->assertTrue( $provider->notify( $notification( 'jane@example.test' ) ) );
+		$this->assertSame( array( 'jane@example.test' ), $sent );
+
+		remove_all_filters( 'pre_wp_mail' );
 	}
 }

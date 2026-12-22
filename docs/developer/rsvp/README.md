@@ -107,6 +107,62 @@ A provider extends `Base` and implements four abstract methods:
 `get_avatar_url( Identity $identity )` and `get_url( Identity $identity )`
 (profile link), each returning `?string`.
 
+### Notifying attendees
+
+Event updates, change notices, waiting list promotions and reminders are
+delivered through the provider that issued each RSVP. `Base` gives two
+overridable methods, which both receive a `GatherPress\Core\Notification`:
+
+| Method | Default | Purpose |
+|---|---|---|
+| `can_notify( Notification $notification )` | True for a valid email address. | Whether the provider can deliver this notification. When it returns false, the notification is not sent, composed, or included in recipient counts, and the `gatherpress_email_recipient_consent` filter can't override that. Return false for a mail type you leave to another channel. |
+| `notify( Notification $notification )` | Emails it with `Mailer::get_instance()->email( $notification )`. | Delivers the notification, and returns whether it was delivered. |
+
+A `Notification` carries:
+
+- `recipient`: the recipient row. `comment_id` is the RSVP comment, which
+  holds the identity, such as the author URL for a URL identity. It is 0 for
+  a user reached without an RSVP.
+- `type`: the mail type. `event` is a message an organizer sends,
+  `event_change` is a date, venue or status change, `promotion` is a
+  promotion off the waiting list, and `reminder` is a reminder before the
+  event starts.
+- `payload`: the plain data the mail type was queued with, such as `post_id`.
+- `email()`: the composed email (`subject`, `body`, optional `headers`). It
+  is composed in the recipient's locale only when called, so a provider that
+  builds its own message never renders the email template.
+
+Mailer checks the attendee's opt-in first, and calls `notify()` with the
+attendee's locale active. A notification the provider skips is not counted
+as delivered.
+
+```php
+use GatherPress\Core\Notification;
+
+final class Fediverse_Provider extends Base {
+
+	// ...get_slug(), get_identity_type(), get_label().
+
+	public function can_notify( Notification $notification ): bool {
+		// The remote application already announces changes to the event.
+		return 'event_change' !== $notification->type;
+	}
+
+	public function notify( Notification $notification ): bool {
+		$comment = get_comment( $notification->recipient['comment_id'] );
+
+		return my_plugin_send_private_note(
+			$comment->comment_author_url,
+			(int) $notification->payload['post_id'],
+			$notification->email()['body']
+		);
+	}
+}
+```
+
+The open RSVP confirmation is not delivered through the provider. Its
+confirmation link is always sent by email.
+
 ### Registering a provider
 
 Hook `gatherpress_register_rsvp_types` and call `register()` with an instance.

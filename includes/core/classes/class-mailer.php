@@ -15,6 +15,10 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
+use GatherPress\Core\Rsvp\Response\Provider\Email;
+use GatherPress\Core\Rsvp\Response\Provider\User as User_Provider;
+use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Traits\Singleton;
 use WP_User;
 use WP_User_Query;
@@ -29,7 +33,14 @@ use WP_User_Query;
  *
  * @since 0.37.0
  *
- * @phpstan-type Recipient array{is_user: bool, user_id: int, comment_id: int, email: string, name: string}
+ * @phpstan-type Recipient array{
+ *     is_user: bool,
+ *     user_id: int,
+ *     comment_id: int,
+ *     email: string,
+ *     name: string,
+ *     provider?: string
+ * }
  * @phpstan-type ComposedEmail array{subject: string, body: string, headers?: array<int, string>}
  * @phpstan-type Payload array<string, mixed>
  * @phpstan-type MailType array{
@@ -177,22 +188,27 @@ final class Mailer {
 	 * to consent instead, since the confirmation link
 	 * is what approves an open RSVP. The filter lets a site change the rule for
 	 * a specific context, for example a site-wide message that is not about
-	 * events, without touching the other mail paths. A recipient without a
-	 * valid email address never consents, whatever the filter returns.
+	 * events, without touching the other mail paths. A recipient their RSVP
+	 * provider can't reach never consents, whatever the filter returns.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Asks the recipient's RSVP provider whether it can reach them, rather than requiring an email
+	 *               address.
 	 *
-	 * @param array  $recipient Recipient row from a mail path.
-	 * @param string $context   Mail path asking for consent, e.g. `event`, `site_message`, `reminder` or `rsvp`.
-	 * @phpstan-param Recipient $recipient
+	 * @param Notification $notification The notification asking for consent.
+	 * @param Provider     $provider     The provider that would deliver it.
+	 * @param string       $context      Mail path asking for consent, e.g. `event`, `site_message`, `reminder` or
+	 *                                   `rsvp`.
 	 *
 	 * @return bool True when the recipient consents to this email.
 	 */
-	private function has_consent( array $recipient, string $context ): bool {
-		// A missing or malformed address is not a consent question, so no filter can override it.
-		if ( ! is_email( $recipient['email'] ) ) {
+	private function has_consent( Notification $notification, Provider $provider, string $context ): bool {
+		// Whether the recipient can be reached is not a consent question, so no filter can override it.
+		if ( ! $provider->can_notify( $notification ) ) {
 			return false;
 		}
+
+		$recipient = $notification->recipient;
 
 		/**
 		 * Filters whether a recipient consents to a GatherPress email.
@@ -216,6 +232,23 @@ final class Mailer {
 			$recipient,
 			$context
 		);
+	}
+
+	/**
+	 * Get the RSVP provider that delivers to a recipient.
+	 *
+	 * A recipient row names its provider. A row without one, or one naming a
+	 * provider that is no longer registered, is emailed.
+	 *
+	 * @since TBD
+	 *
+	 * @param array $recipient Recipient row from a mail path.
+	 * @phpstan-param Recipient $recipient
+	 *
+	 * @return Provider The provider.
+	 */
+	private function get_provider( array $recipient ): Provider {
+		return Provider_Registry::get_instance()->get( $recipient['provider'] ?? '' ) ?? new Email();
 	}
 
 	/**
@@ -298,27 +331,65 @@ final class Mailer {
 	}
 
 	/**
-	 * Send one email to one recipient while their context is active.
+	 * Email a notification.
+	 *
+	 * What an RSVP provider's default `notify()` does. A provider that
+	 * delivers another way can call it for a notification it would rather
+	 * email. Composes the email only for a valid address.
+	 *
+	 * @since TBD
+	 *
+	 * @param Notification $notification The notification.
+	 *
+	 * @return bool True when WordPress accepted the email for sending.
+	 */
+	public function email( Notification $notification ): bool {
+		$address = $notification->recipient['email'];
+
+		if ( ! is_email( $address ) ) {
+			return false;
+		}
+
+		$email = $notification->email();
+
+		return $this->deliver( $address, $email['subject'], $email['body'], $email['headers'] ?? array() );
+	}
+
+	/**
+	 * Send one notification to one recipient while their context is active.
 	 *
 	 * Runs the whole per-recipient sequence in one place: consent check,
-	 * context switch, compose, deliver, and context restore. Callers only own
-	 * who the recipient is and what the email says, which they return from the
-	 * `$compose` callback so the subject and body are built in the recipient's
-	 * locale and user context.
+	 * context switch, delivery by the recipient's RSVP provider, and context
+	 * restore. Callers only own who the recipient is and what the email says,
+	 * which they return from the `$compose` callback so the subject and body
+	 * are built in the recipient's locale and user context.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Delivers through the recipient's RSVP provider, and takes the mail type and payload for it.
 	 *
 	 * @param array    $recipient Recipient row from a mail path.
 	 * @param callable $compose   Returns `array{subject: string, body: string, headers?: array<int, string>}`
 	 *                            built for the recipient.
 	 * @param string   $context   Mail path asking for consent, e.g. `event`, `site_message` or `rsvp`.
+	 * @param string   $type      The mail type, for the provider. Empty when sent outside a mail type.
+	 * @param array    $payload   Plain data the mail type was queued with, for the provider.
 	 * @phpstan-param Recipient $recipient
 	 * @phpstan-param callable(Recipient): ComposedEmail $compose
+	 * @phpstan-param Payload $payload
 	 *
-	 * @return bool True when the email was delivered, false when consent was withheld.
+	 * @return bool True when the notification was delivered, false when it was not.
 	 */
-	public function send( array $recipient, callable $compose, string $context = self::CONTEXT_EVENT ): bool {
-		if ( ! $this->has_consent( $recipient, $context ) ) {
+	public function send(
+		array $recipient,
+		callable $compose,
+		string $context = self::CONTEXT_EVENT,
+		string $type = '',
+		array $payload = array()
+	): bool {
+		$notification = new Notification( $recipient, $type, $payload, $compose( ... ) );
+		$provider     = $this->get_provider( $recipient );
+
+		if ( ! $this->has_consent( $notification, $provider, $context ) ) {
 			return false;
 		}
 
@@ -328,46 +399,50 @@ final class Mailer {
 		$sender          = wp_get_current_user();
 		$switched_locale = $this->switch_context( $recipient );
 
-		// Deliver while still in the recipient's context, so wp_mail filters
-		// run with the recipient's locale active. A filter or the compose
-		// callback that throws still has to hand the context back, or the next
-		// recipient would be mailed in the wrong locale.
+		// Deliver while still in the recipient's context, so the email is
+		// composed and wp_mail filters run with the recipient's locale active.
+		// A provider, filter or compose callback that throws still has to hand
+		// the context back, or the next recipient would be mailed in the wrong
+		// locale.
 		try {
-			$email = $compose( $recipient );
-
-			return $this->deliver(
-				$recipient['email'],
-				$email['subject'],
-				$email['body'],
-				$email['headers'] ?? array()
-			);
+			return $provider->notify( $notification );
 		} finally {
 			$this->restore_context( $switched_locale, $sender );
 		}
 	}
 
 	/**
-	 * Send one email to each of a list of recipients.
+	 * Send one notification to each of a list of recipients.
 	 *
 	 * Runs `send()` for every recipient, so each one gets their own consent
 	 * check and context, and `$compose` builds their copy.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes the mail type and payload, for each recipient's RSVP provider.
 	 *
 	 * @param array    $recipients Recipient rows from a mail path.
 	 * @param callable $compose    Returns `array{subject: string, body: string, headers?: array<int, string>}`
 	 *                             built for the recipient it receives.
 	 * @param string   $context    Mail path asking for consent, e.g. `event`, `site_message` or `rsvp`.
+	 * @param string   $type       The mail type, for the provider. Empty when sent outside a mail type.
+	 * @param array    $payload    Plain data the mail type was queued with, for the provider.
 	 * @phpstan-param array<int, Recipient> $recipients
 	 * @phpstan-param callable(Recipient): ComposedEmail $compose
+	 * @phpstan-param Payload $payload
 	 *
-	 * @return int How many emails were delivered.
+	 * @return int How many notifications were delivered.
 	 */
-	public function bulk_send( array $recipients, callable $compose, string $context = self::CONTEXT_EVENT ): int {
+	public function bulk_send(
+		array $recipients,
+		callable $compose,
+		string $context = self::CONTEXT_EVENT,
+		string $type = '',
+		array $payload = array()
+	): int {
 		$sent = 0;
 
 		foreach ( $recipients as $recipient ) {
-			$sent += (int) $this->send( $recipient, $compose, $context );
+			$sent += (int) $this->send( $recipient, $compose, $context, $type, $payload );
 		}
 
 		return $sent;
@@ -469,7 +544,16 @@ final class Mailer {
 			$count += count(
 				array_filter(
 					$batch['recipients'],
-					fn( array $recipient ): bool => $this->has_consent( $recipient, $definition['context'] )
+					fn( array $recipient ): bool => $this->has_consent(
+						new Notification(
+							$recipient,
+							$type,
+							$payload,
+							fn( array $row ): array => $definition['compose']( $row, $payload )
+						),
+						$this->get_provider( $recipient ),
+						$definition['context']
+					)
 				)
 			);
 			$cursor = $batch['next'];
@@ -539,22 +623,25 @@ final class Mailer {
 		$sent = $this->bulk_send(
 			$batch['recipients'],
 			fn( array $recipient ): array => $definition['compose']( $recipient, $payload ),
-			$definition['context']
+			$definition['context'],
+			$type,
+			$payload
 		);
 
 		/**
 		 * Fires after one batch of a GatherPress email is sent.
 		 *
-		 * `$sent` counts the emails handed to `wp_mail()`, after the consent
-		 * check, so adding it up over every batch gives how many people the
-		 * email reached. The last batch can be empty, with `$sent` of 0: when
+		 * `$sent` counts the notifications delivered after the consent check,
+		 * whether emailed or sent by an RSVP provider another way, so adding
+		 * it up over every batch gives how many people the email reached. A
+		 * notification a provider skips is not counted. The last batch can be empty, with `$sent` of 0: when
 		 * a batch fills up, the mailer runs one more to find out it was the last.
 		 *
 		 * @since TBD
 		 *
 		 * @param string $type    The mail type, e.g. `event` or `site_message`.
 		 * @param array  $payload Plain data the email was queued with.
-		 * @param int    $sent    How many emails this batch delivered.
+		 * @param int    $sent    How many notifications this batch delivered.
 		 * @param array  $cursor  Where this batch started.
 		 * @phpstan-param Payload $payload
 		 * @phpstan-param Cursor $cursor
@@ -727,6 +814,7 @@ final class Mailer {
 					'comment_id' => 0,
 					'email'      => $user->user_email,
 					'name'       => $user->display_name,
+					'provider'   => User_Provider::get_slug(),
 				),
 				$users
 			),

@@ -13,6 +13,8 @@ namespace GatherPress\Core\Rsvp\Response\Provider;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Mailer;
+use GatherPress\Core\Notification;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 
@@ -132,5 +134,43 @@ abstract class Base {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Check whether this provider can deliver a notification.
+	 *
+	 * Mailer asks before anything else, so a notification this answers no
+	 * for is not sent, counted or composed, and no consent filter can change
+	 * that. The default reaches a valid email address. A provider that
+	 * reaches people another way overrides it, and can answer no for a mail
+	 * type it leaves to some other channel.
+	 *
+	 * @since TBD
+	 *
+	 * @param Notification $notification The notification.
+	 *
+	 * @return bool True when the provider can deliver it.
+	 */
+	public function can_notify( Notification $notification ): bool {
+		return false !== is_email( $notification->recipient['email'] );
+	}
+
+	/**
+	 * Deliver a notification.
+	 *
+	 * Runs in the recipient's context, after Mailer has checked consent and
+	 * `can_notify()`. The default emails it. A provider that delivers another
+	 * way overrides this, and can still call
+	 * `Mailer::get_instance()->email( $notification )` for a notification it
+	 * would rather email.
+	 *
+	 * @since TBD
+	 *
+	 * @param Notification $notification The notification.
+	 *
+	 * @return bool True when it was delivered.
+	 */
+	public function notify( Notification $notification ): bool {
+		return Mailer::get_instance()->email( $notification );
 	}
 }
