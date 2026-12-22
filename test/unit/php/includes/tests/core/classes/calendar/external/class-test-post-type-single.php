@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Post_Type_Single;
 use GatherPress\Core\Calendar\External\Redirect;
 use GatherPress\Core\Calendar\External\Setup;
@@ -311,6 +312,87 @@ class Test_Post_Type_Single extends Base {
 			),
 			$added
 		);
+	}
+
+	/**
+	 * An event post type with rewrites disabled, or one that isn't registered, gets no rules and no fatal error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 *
+	 * @return void
+	 */
+	public function test_init_adds_no_rules_without_rewrites(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		register_post_type(
+			'gp_unrouted',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$unrouted = $this->single( 'gp_unrouted' );
+			$missing  = @$this->single( 'gp_missing' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+			$this->assertSame( $unrouted, $unrouted->init() );
+			$this->assertSame( $missing, $missing->init() );
+			$this->assertSame( $rules, $wp_rewrite->extra_rules_top );
+		} finally {
+			unregister_post_type( 'gp_unrouted' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+		}
+	}
+
+	/**
+	 * An event whose post type has rewrites disabled links to its iCal download with a query arg, which works.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_calendar_link_works_without_rewrites(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		register_post_type(
+			'gp_unrouted',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$instance = $this->single( 'gp_unrouted' );
+			$instance->init();
+
+			$post_id = $this->factory()->post->create( array( 'post_type' => 'gp_unrouted' ) );
+			$url     = ( new External( $post_id ) )->get_ical_url();
+
+			$this->assertSame(
+				add_query_arg( Setup::QUERY_VAR, 'ical', get_permalink( $post_id ) ),
+				$url,
+				'The link has the endpoint as a query arg.'
+			);
+
+			$this->go_to( $url );
+
+			$this->assertSame( $post_id, get_queried_object_id() );
+			$this->assertTrue( $instance->is_valid_query(), 'The endpoint answers the link.' );
+		} finally {
+			unregister_post_type( 'gp_unrouted' );
+			$this->set_permalink_structure( '' );
+		}
 	}
 
 	/**

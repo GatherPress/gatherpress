@@ -80,6 +80,10 @@ final class Post_Type_Single extends Endpoint {
 	public function init(): self {
 		parent::init();
 
+		if ( ! $this->is_registered() || ! $this->has_rewrites() ) {
+			return $this;
+		}
+
 		/**
 		 * Post type object this endpoint was registered for.
 		 *
