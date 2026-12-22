@@ -279,7 +279,7 @@ final class Date_Editor {
 	 * Add **Edit this date** to the admin bar on a date's page.
 	 *
 	 * Hooked to `admin_bar_menu`. Only on the page of one date, not on the
-	 * event's plain URL, which shows whichever date is next.
+	 * event's plain URL, which stands for the series.
 	 *
 	 * @since TBD
 	 *

@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
@@ -25,12 +26,15 @@ use WP_Post;
  * events.wordpress.org already publishes. On that page the event shows that
  * date, and lists and the calendar link each date there.
  *
+ * - The event's plain URL redirects to its next date's page, or its last once all have ended,
+ *   as do its feed, embed and calendar downloads. The sitemap lists that date.
  * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date.
  * - A key the series no longer has, within its dates, redirects: to the same
  *   day's date when only the time moved, or to the next date, with a notice
  *   saying the bookmarked date is no longer on the schedule.
  * - A malformed key, or one outside the series' dates, is a 404.
- * - A date that has ended is `noindex`, so search shows the dates still to come.
+ * - A date that has ended is `noindex`, so search shows the dates still to come, except the
+ *   last one of a series that is over, so search still finds the series.
  *
  * Nothing is stored for this. Recording why a date was removed, and when,
  * comes with the exceptions table.
@@ -77,7 +81,7 @@ final class Date_Pages {
 	protected bool $noticed = false;
 
 	/**
-	 * The repeating event whose plain URL is showing its next date, as the page's queried post.
+	 * The repeating event whose plain URL is showing one of its dates, as the page's queried post.
 	 *
 	 * @since TBD
 	 *
@@ -110,6 +114,7 @@ final class Date_Pages {
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
+		add_filter( 'wp_sitemaps_posts_entry', array( $this, 'sitemap_entry' ), 10, 2 );
 	}
 
 	/**
@@ -140,22 +145,28 @@ final class Date_Pages {
 			// `index.php/` prefix still matches a path-info request.
 			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
 
-			// With a page number after the date, as `wp_link_pages()` links a date's own pages.
-			$regex = sprintf(
-				'%s%s/([^/]+)/(%s)(?:/([0-9]+))?/?$',
-				$prefix,
-				preg_quote( $slug, '#' ),
-				self::KEY_PATTERN
-			);
-			$query = sprintf(
-				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&page=$matches[3]',
+			$base = sprintf( '%s%s/([^/]+)/(%s)', $prefix, preg_quote( $slug, '#' ), self::KEY_PATTERN );
+			$date = sprintf(
+				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]',
 				$post_type,
 				self::QUERY_VAR
 			);
+			// With what WordPress adds to a post's link: a page number, as `wp_link_pages()` links a date's
+			// own pages, a comment page, the comments feed, or the embed.
+			$rules = array(
+				$base . '(?:/([0-9]+))?/?$' => $date . '&page=$matches[3]',
+				sprintf( '%s/%s-([0-9]+)/?$', $base, $wp_rewrite->comments_pagination_base ) =>
+					$date . '&cpage=$matches[3]',
+				sprintf( '%s/(?:%s/)?(feed|rdf|rss|rss2|atom)/?$', $base, $wp_rewrite->feed_base ) =>
+					$date . '&feed=$matches[3]',
+				$base . '/embed/?$'         => $date . '&embed=true',
+			);
 
-			add_rewrite_rule( $regex, $query, 'top' );
+			foreach ( $rules as $regex => $query ) {
+				add_rewrite_rule( $regex, $query, 'top' );
 
-			$stale = $stale || ( is_array( $saved ) && ( $saved[ $regex ] ?? null ) !== $query );
+				$stale = $stale || ( is_array( $saved ) && ( $saved[ $regex ] ?? null ) !== $query );
+			}
 		}
 
 		if ( $stale ) {
@@ -261,12 +272,13 @@ final class Date_Pages {
 	}
 
 	/**
-	 * Show a repeating event's next date on its plain URL.
+	 * Send a repeating event's plain URL to its next date's page, or show a date on it.
 	 *
-	 * The plain URL is the one the sitemap lists and people share, so it stays
-	 * a page of its own rather than redirecting, with its own links. It shows
-	 * the series' next date, or its last once all have ended, instead of its
-	 * first, which for a running series has passed.
+	 * The series isn't an event itself, but holds what its dates share, so
+	 * the plain URL, the one people share, goes to its next date, or its last
+	 * once all have ended. A request that has to stay
+	 * on the plain URL, such as a preview, shows that date there, instead of
+	 * the series' first, which for a running series has passed.
 	 *
 	 * @since TBD
 	 *
@@ -283,6 +295,13 @@ final class Date_Pages {
 			return;
 		}
 
+		if ( $this->can_redirect() ) {
+			// Not a 301, which browsers keep, since the next date changes as dates pass.
+			$this->redirect( $this->next_url( $post, $next ), 302 );
+
+			return;
+		}
+
 		$this->base = $post;
 
 		foreach ( Current_Occurrence::from_occurrence( $next ) as $field => $value ) {
@@ -291,11 +310,117 @@ final class Date_Pages {
 	}
 
 	/**
+	 * Whether a request for a repeating event's plain URL can go to a date's.
+	 *
+	 * Not a preview, which shows unsaved changes to the series. A form sent to
+	 * the URL would lose its fields. An ActivityPub server asks the plain URL
+	 * for the post it was sent, whose ID there can't change with each date.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the request can be redirected.
+	 */
+	protected function can_redirect(): bool {
+		$method = Utility::get_server_input( 'REQUEST_METHOD' );
+		$accept = Utility::get_server_input( 'HTTP_ACCEPT' );
+
+		return ! is_preview()
+			&& in_array( $method, array( '', 'GET', 'HEAD' ), true )
+			&& 1 !== preg_match( '#application/(?:activity|ld)\+json#i', $accept );
+	}
+
+	/**
+	 * A date's URL for a request to its event's plain URL, with the request's endpoint and query args.
+	 *
+	 * The args can matter to the page, such as an RSVP's token or the result
+	 * of a form, or to analytics.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post    $post The event.
+	 * @param Occurrence $date The date.
+	 *
+	 * @return string The URL.
+	 */
+	protected function next_url( WP_Post $post, Occurrence $date ): string {
+		$url  = self::url( (string) get_permalink( $post ), $date->recurrence_id );
+		$args = array();
+
+		wp_parse_str( (string) wp_parse_url( Utility::get_current_url(), PHP_URL_QUERY ), $args );
+
+		// The args that name the event and date, which the URL has its own of.
+		$named = array( 'p', 'post_type', 'name', self::QUERY_VAR );
+		$type  = get_post_type_object( $post->post_type );
+		$named = array_merge( $named, array( (string) $type?->query_var ) );
+
+		// Without pretty permalinks, the endpoint is one of the args.
+		if ( ! str_contains( $url, '?' ) ) {
+			$named  = array_merge( $named, array( 'page', 'cpage', 'feed', 'embed', Calendar_Setup::QUERY_VAR ) );
+			$suffix = $this->endpoint();
+			$url    = '' === $suffix ? $url : user_trailingslashit( trailingslashit( $url ) . $suffix );
+		}
+
+		return add_query_arg( rawurlencode_deep( array_diff_key( $args, array_flip( $named ) ) ), $url );
+	}
+
+	/**
+	 * What the request adds to an event's link, as a path: a calendar download, feed, embed, or page number.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The path, such as `ical` or `comment-page-2`, or empty for the page itself.
+	 */
+	protected function endpoint(): string {
+		global $wp_rewrite;
+
+		$calendar = (string) get_query_var( Calendar_Setup::QUERY_VAR );
+		$feed     = (string) get_query_var( 'feed' );
+		$cpage    = (int) get_query_var( 'cpage' );
+		$page     = (int) get_query_var( 'page' );
+		$feed     = in_array( $feed, array( 'feed', get_default_feed() ), true ) ? '' : '/' . $feed;
+
+		return match ( true ) {
+			'' !== $calendar => rawurlencode( $calendar ),
+			is_feed()        => $wp_rewrite->feed_base . $feed,
+			is_embed()       => 'embed',
+			$cpage > 0       => $wp_rewrite->comments_pagination_base . '-' . $cpage,
+			$page > 0        => (string) $page,
+			default          => '',
+		};
+	}
+
+	/**
+	 * List a repeating event in the sitemap at the date its plain URL goes to.
+	 *
+	 * Hooked to `wp_sitemaps_posts_entry`. Search engines want the URL a page
+	 * is at, not one that redirects.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $entry The sitemap entry.
+	 * @param WP_Post              $post  The post.
+	 *
+	 * @return array<string, mixed> The entry, at the date's URL for a repeating event.
+	 */
+	public function sitemap_entry( array $entry, WP_Post $post ): array {
+		$repeats = post_type_supports( $post->post_type, Event::SUPPORT )
+			&& '' === $post->post_password
+			&& get_post_meta( $post->ID, Rules::META_KEY, false );
+		$date    = $repeats ? ( new Event( $post->ID ) )->occurrences()->primary() : null;
+
+		if ( $date ) {
+			$entry['loc'] = self::url( (string) get_permalink( $post ), $date->recurrence_id );
+		}
+
+		return $entry;
+	}
+
+	/**
 	 * Whether a repeating event's plain URL is the page being shown, outside a loop of other rows.
 	 *
-	 * The plain URL shows the next date, but its links stay its own, so its
-	 * feeds, calendar links, pages and canonical are the plain URL's. A list
-	 * of the event's dates on the page still links each date to its page.
+	 * When the plain URL shows a date rather than redirecting to it, its links
+	 * stay its own, so its pages and canonical are the plain URL's. A list of
+	 * the event's dates on the page still links each date to its page.
 	 *
 	 * @since TBD
 	 *
@@ -312,7 +437,7 @@ final class Date_Pages {
 	/**
 	 * Show the date a URL names, or send the visitor where that date went.
 	 *
-	 * Hooked to `template_redirect`. A repeating event's plain URL shows its next date.
+	 * Hooked to `template_redirect`. A repeating event's plain URL goes to its next date.
 	 *
 	 * @since TBD
 	 *
@@ -386,7 +511,7 @@ final class Date_Pages {
 			return;
 		}
 
-		$next   = $this->next_after( $event, $day );
+		$next   = $this->next_after( $event, $day ) ?? $event->occurrences()->primary();
 		$target = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
@@ -422,7 +547,7 @@ final class Date_Pages {
 		$format        = (string) get_option( 'date_format' );
 		$date          = wp_date( $format, $day->getTimestamp(), new DateTimeZone( 'UTC' ) );
 		$shown         = Current_Occurrence::get_instance()->get( $post_id );
-		// Only a date after the removed one is its next. The plain URL can show an earlier one, a series' last.
+		// Only a date after the removed one is its next. The page can show an earlier one, a series' last.
 		$message = $shown && substr( $shown['datetime_start'], 0, 10 ) > $day->format( 'Y-m-d' )
 			/* translators: %s: A date. */
 			? __( '%s is no longer on the schedule. This is the next date.', 'gatherpress' )
@@ -439,6 +564,8 @@ final class Date_Pages {
 	 * Keep a date page out of search once its date has ended.
 	 *
 	 * Hooked to `wp_robots`. The page still loads, and its links are still followed.
+	 * The last date of a series that is over stays in search, since the
+	 * series' plain URL goes there.
 	 *
 	 * @since TBD
 	 *
@@ -448,11 +575,15 @@ final class Date_Pages {
 	 */
 	public function robots( array $robots ): array {
 		$post = is_singular() ? get_queried_object() : null;
-		$base = $post instanceof WP_Post && $post === $this->base;
-		// The plain URL stays indexed, even showing a series' last date, since it names the series.
-		$date = $post instanceof WP_Post && ! $base ? Current_Occurrence::from_post( $post ) : null;
+		$date = $post instanceof WP_Post ? Current_Occurrence::from_post( $post ) : null;
 
-		if ( $date && $date['datetime_end_gmt'] < current_time( 'mysql', true ) ) {
+		// A date that has ended is the series' primary one only when every date has.
+		if (
+			$post instanceof WP_Post
+			&& $date
+			&& $date['datetime_end_gmt'] < current_time( 'mysql', true )
+			&& ( new Event( $post->ID ) )->occurrences()->primary()?->recurrence_id !== $date['recurrence_id']
+		) {
 			$robots['noindex'] = true;
 		}
 
