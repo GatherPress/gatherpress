@@ -570,6 +570,15 @@ describe( 'rsvp canceling before RSVPs open', () => {
 		expect( window.confirm ).not.toHaveBeenCalled();
 	} );
 
+	it( 'works the same once RSVPs close', () => {
+		container( 'not_open_yet' ).dataset.rsvpStatus = 'closed';
+		state.posts[ 77 ].currentUser.status = 'not_attending';
+		render();
+
+		expect( container( 'closed' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_attending' ).classList ).toContain( 'gatherpress--is-hidden' );
+	} );
+
 	it( 'cancels without a warning when RSVPs are open', async () => {
 		window.confirm = jest.fn();
 		container( 'not_open_yet' ).remove();

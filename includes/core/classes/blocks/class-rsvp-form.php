@@ -284,15 +284,14 @@ final class Rsvp_Form {
 		$has_notice  = isset( Visibility::NO_RSVP_RULES[ $event_state ] )
 			&& Visibility::has_notice( (array) ( $block['innerBlocks'] ?? array() ), $event_state );
 
-		// A form saved before it could have its own content for this says when RSVPs open.
-		if ( 'not_open_yet' === $event_state && ! $has_notice ) {
-			return $block_instance->replace_content(
-				$block_content,
-				$block_instance->get_opens_markup( $rsvp->opens_message(), $rsvp->opens_viewer_time() )
-			);
+		$window = $rsvp->window();
+
+		// A form without its own content for this says when RSVPs open or closed.
+		if ( '' !== $window->message() && ! $has_notice ) {
+			return $block_instance->replace_content( $block_content, $block_instance->get_window_markup( $window ) );
 		}
 
-		$block_content  = Window_Date::fill_notices( $block_content, $rsvp );
+		$block_content  = Window_Date::fill_notices( $block_content, $window );
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );
 		$unique_form_id = $this->generate_form_id( $post_id, $schema_form_id );
 

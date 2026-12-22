@@ -30,7 +30,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { WindowDateProvider, useIsAlwaysOpen, useNotOpenYetReset } from '../../supports/window-date';
+import { WindowDateProvider, useUnsetStates, useUnsetStateReset } from '../../supports/window-date';
 import { shouldHideBlock } from './visibility';
 
 /**
@@ -113,10 +113,10 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpFormPatterns', [
 
 const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const [ formState, setFormState ] = useState( 'default' );
-	// An event that is always open has no use for the not open yet preview.
-	const isAlwaysOpen = useIsAlwaysOpen( attributes, context );
+	// Without an opening or a closing, its preview has no use.
+	const unsetStates = useUnsetStates( attributes, context );
 
-	useNotOpenYetReset( isAlwaysOpen, formState, () => setFormState( 'default' ) );
+	useUnsetStateReset( unsetStates, formState, () => setFormState( 'default' ) );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 	const { patternPicked } = attributes;
 	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
@@ -333,10 +333,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 									'Preview how blocks appear in different form states. This setting is not saved.',
 									'gatherpress',
 								) }
-								{ 'not_open_yet' === formState && (
+								{ [ 'not_open_yet', 'closed' ].includes( formState ) && (
 									<>
 										<br />
-										<WindowDateHelp />
+										<WindowDateHelp state={ formState } />
 									</>
 								) }
 							</>
@@ -359,15 +359,15 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								label: __( 'Canceled (event is canceled)', 'gatherpress' ),
 								value: 'canceled',
 							},
-							...( isAlwaysOpen
-								? []
-								: [
-									{
-										label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
-										value: 'not_open_yet',
-									},
-								] ),
-						] }
+							{
+								label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
+								value: 'not_open_yet',
+							},
+							{
+								label: __( 'Closed (after RSVPs close)', 'gatherpress' ),
+								value: 'closed',
+							},
+						].filter( ( { value } ) => ! unsetStates[ value ] ) }
 						onChange={ setFormState }
 					/>
 				</PanelBody>

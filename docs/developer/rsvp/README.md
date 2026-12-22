@@ -440,29 +440,39 @@ logged-in user's own email address links the RSVP to their account; any other
 address keeps the typed name and no account, even when a site account has that
 address.
 
-## When RSVPs open
+## When RSVPs open and close
 
-An event can open for RSVPs a while before it, or each of its dates, starts.
-`gatherpress_rsvp_opens_before` holds an amount and a unit, both numbers, where
-the unit is its length in hours: `2*168` is 2 weeks. `Rsvp\Window_Offset` reads it,
-and `Rsvp::opens_at()` returns the moment RSVPs open, or null when they're open.
+An event can open for RSVPs a while before it, or each of its dates, starts, and
+close a while before it too. `gatherpress_rsvp_opens_before` and
+`gatherpress_rsvp_closes_before` each hold an amount and a unit, both numbers,
+where the unit is its length in hours: `2*168` is 2 weeks. `Rsvp\Window_Offset`
+reads them, and `Rsvp::window()` returns a `Rsvp\Window`. Its `state()` is
+`not_open_yet`, `closed`, or empty when neither holds RSVPs back, and
+`moment()` and `message()` say when they open or closed.
 
-A unit made of whole days opens RSVPs at the beginning of a day, in the event's
-timezone. Any other unit, such as hours, opens them at a time of day.
+A unit made of whole days opens RSVPs at the beginning of a day and closes them
+at the end of one, in the event's timezone. Any other unit, such as hours, does
+both at a time of day. An empty closing takes RSVPs until the event ends, and
+`0` of any unit closes them when it starts.
 
-The opening only holds back new RSVPs. When it is set or moved later after
+The window only holds back new RSVPs. When it is set or moved after
 people have responded, what they started goes on: someone attending or on the
 waiting list can change or cancel, an RSVP waiting for email confirmation can
 be confirmed, and people still move up from the waiting list. Someone who
-cancels gives up their place, and can't RSVP again until RSVPs open.
+cancels gives up their place, and can't RSVP again until RSVPs open. After they
+close, an attendee can bring fewer guests but not more.
 
-Until then the RSVP block shows its **Not Open Yet** status, which the editor
-offers only while the event has an opening set (or there's no event to ask, as
-in a template), and the RSVP Form
-shows its blocks whose `whenNotOpenYet` rule is `show`. A block saved without
-either shows a message saying when RSVPs open.
+An organizer can add someone outside the window from the RSVP Response block or
+with WP-CLI. Code that has checked the person may do so calls
+`Rsvp::as_organizer()` before `save()`.
 
-In both, a PHP date format in brackets becomes the opening date, wherever it is
+Meanwhile the RSVP block shows its **Not Open Yet** or **Closed** status, and the
+RSVP Form shows its blocks whose `whenNotOpenYet` or `whenClosed` rule is `show`.
+The editor offers each only while the event has an opening or a closing set (or
+there's no event to ask, as in a template). A block saved without them shows a
+message saying when RSVPs open or closed. A closed event that ends is past.
+
+In both, a PHP date format in brackets becomes the opening or closing date, wherever it is
 in the text:
 
 ```html
@@ -473,12 +483,12 @@ in the text:
 
 `Blocks\Rsvp\Window_Date::fill()` replaces it on the page, and
 `src/supports/window-date.js` shows the date in the editor while the paragraph
-isn't selected. When RSVPs open with the day, a format with a time shows only
-the date. When they open at a time of day, the time zone follows the time if
+isn't selected. When RSVPs open or close with the day, a format with a time shows only
+the date. At a time of day, the time zone follows the time if
 the event's date shows one. Words in brackets, such as `[more info]`, stay as
 they are. Text counts as a format only when every letter is a date code, at least
 one is for a day, month, year or hour, and no three are together, so write
-`[Y-m-d]`, not `[Ymd]`. In an RSVP Form, only blocks whose `whenNotOpenYet` rule is
+`[Y-m-d]`, not `[Ymd]`. In an RSVP Form, only blocks whose rule for the state is
 `show`, and what's inside them, are filled in.
 
 Text can hold several, as in `[F j, Y] at [g:i a]`. A time in its own brackets
@@ -498,7 +508,7 @@ add_filter(
 );
 ```
 
-An event keeps opening at the same time when its unit is no longer offered. Its
+An event keeps opening and closing at the same time when its unit is no longer offered. Its
 field then shows the same length in the longest unit that fits it.
 
 ## Visibility and anonymous RSVPs

@@ -11,12 +11,10 @@
 
 namespace GatherPress\Core\Rsvp;
 
-use DateTimeImmutable;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -33,7 +31,6 @@ use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Settings\Roles;
-use GatherPress\Core\User;
 use WP_Comment;
 use WP_Post;
 
@@ -108,6 +105,17 @@ final class Rsvp {
 	 * @var string
 	 */
 	public const OPENS_BEFORE_META = 'gatherpress_rsvp_opens_before';
+
+	/**
+	 * The event meta key for how long before it starts an event, or each of its dates, closes for RSVPs.
+	 *
+	 * A value `Window_Offset` reads, such as `2*24` for 2 days. 0 of any unit is when the event starts. Empty or
+	 * unset is when it ends.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	public const CLOSES_BEFORE_META = 'gatherpress_rsvp_closes_before';
 
 	/**
 	 * Comment meta key flagging a response as anonymous.
@@ -185,6 +193,15 @@ final class Rsvp {
 	 * @var string|null
 	 */
 	protected readonly ?string $recurrence_id;
+
+	/**
+	 * Whether an organizer makes these RSVPs, so the RSVP window doesn't hold them back.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool
+	 */
+	private bool $is_organizer = false;
 
 	/**
 	 * The date's occurrence, looked up on first use. False until then.
@@ -499,6 +516,8 @@ final class Rsvp {
 				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
 				$rsvp = new self( $post_id, $date );
 
+				$rsvp->is_organizer = $this->is_organizer;
+
 				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
 			}
 		);
@@ -510,7 +529,7 @@ final class Rsvp {
 	 * @since 0.37.0
 	 * @since TBD    Reads the capacity again once the lock is held.
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
-	 * @since TBD    Refuses a new response before RSVPs open.
+	 * @since TBD    Refuses a new response before RSVPs open and after they close.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -525,8 +544,8 @@ final class Rsvp {
 		// Get current/prior RSVP response.
 		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
 
-		// Before RSVPs open, only someone who already has a place can change it.
-		if ( null !== $this->opens_at() && ! $this->has_place( $current_response ) ) {
+		// Before RSVPs open, and once they close, only someone who already has a place can change it.
+		if ( '' !== $this->holding_state() && ! $this->has_place( $current_response ) ) {
 			return null;
 		}
 
@@ -1064,7 +1083,7 @@ final class Rsvp {
 	 * @return Intent
 	 */
 	private function constrain_rsvp_intent( Intent $intent, ?State $current_response ): Intent {
-		$guest_limit = intval( $this->date_meta( 'gatherpress_guest_limit' ) );
+		$guest_limit = $this->guest_limit( $current_response );
 
 		$guests    = $intent->data->guests;
 		$anonymous = $intent->data->anonymous;
@@ -1254,167 +1273,56 @@ final class Rsvp {
 	}
 
 	/**
-	 * When the event, or its date, starts taking RSVPs, if it doesn't yet.
-	 *
-	 * An event can open for RSVPs a while before it starts: a number of hours,
-	 * to the minute, or of days or weeks, as that day begins in the event's
-	 * timezone. Each date of a repeating event opens on its own. Events still
-	 * show everywhere; only new RSVPs wait.
+	 * When the event, or its date, takes RSVPs, as of now.
 	 *
 	 * @since TBD
 	 *
-	 * @return DateTimeImmutable|null When RSVPs open, or null when they're open now, nothing says when, the event has
-	 *                                no start, or RSVP isn't enabled.
+	 * @return Window The window. It's open for an event that sets none, has no start, or has RSVP disabled.
 	 */
-	public function opens_at(): ?DateTimeImmutable {
-		$offset = $this->opens_before();
+	public function window(): Window {
+		$post_id    = $this->post->ID ?? 0;
+		$opens      = Window_Offset::parse( get_post_meta( $post_id, self::OPENS_BEFORE_META, true ) );
+		$closes     = Window_Offset::parse( get_post_meta( $post_id, self::CLOSES_BEFORE_META, true ), 0 );
+		$occurrence = null;
 
-		if ( null === $offset || ! $this->is_enabled() ) {
-			return null;
+		if ( ( $opens || $closes ) && $this->is_enabled() ) {
+			$occurrence = null === $this->recurrence_id
+				? ( new Event( $post_id ) )->occurrences()->primary()
+				: $this->occurrence();
 		}
 
-		$occurrence = null === $this->recurrence_id
-			? ( new Event( $this->post->ID ?? 0 ) )->occurrences()->primary()
-			: $this->occurrence();
-
-		if ( null === $occurrence ) {
-			return null;
-		}
-
-		$opens = $offset->before( $occurrence->start );
-
-		return $opens->getTimestamp() > time() ? $opens : null;
-	}
-
-	/**
-	 * The message for an event, or a date, that doesn't take RSVPs yet.
-	 *
-	 * Names the day, and the time too when RSVPs open at a time of day.
-	 *
-	 * @since TBD
-	 *
-	 * @return string The message saying when RSVPs open, or empty when they're open or the event is canceled.
-	 */
-	public function opens_message(): string {
-		$settings = Settings::get_instance();
-		/** This filter is documented in includes/core/classes/event/class-event.php */
-		$format = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
-		$when   = $this->format_opens_at( $format );
-
-		// The RSVP Form's handlers refuse while there is a message, so a format that shows nothing still gives one.
-		if ( '' === trim( $when ) ) {
-			$when = $this->format_opens_at( 'F j, Y' );
-		}
-
-		if ( '' === $when ) {
-			return '';
-		}
-
-		if ( $this->opens_before()?->is_exact() ) {
-			/** This filter is documented in includes/core/classes/event/class-event.php */
-			$format = (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
-			$when   = sprintf(
-				/* translators: %1$s: A date. %2$s: A time. */
-				__( '%1$s at %2$s', 'gatherpress' ),
-				$when,
-				$this->format_opens_at( $format )
-			);
-		}
-
-		return null === $this->recurrence_id
-			/* translators: %s: A date, or a date and time. */
-			? sprintf( __( 'RSVPs open on %s.', 'gatherpress' ), $when )
-			/* translators: %s: A date, or a date and time. */
-			: sprintf( __( 'RSVPs for this date open on %s.', 'gatherpress' ), $when );
-	}
-
-	/**
-	 * When an event, or one of its dates, opens for RSVPs, in a date format.
-	 *
-	 * In the event's timezone. When RSVPs open at a time of day, it's in the
-	 * viewer's timezone when they set one, and names the timezone after the
-	 * time when the event's date does. When they open with the day, a format
-	 * with a date and a time gives only the date.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $format A PHP date format.
-	 *
-	 * @return string The date, or empty when RSVPs are open or the event is canceled.
-	 */
-	public function format_opens_at( string $format ): string {
-		$post_id = $this->post->ID ?? 0;
-		$offset  = $this->opens_before();
-		$opens   = $this->opens_at();
-
-		if (
-			null === $offset
-			|| null === $opens
-			|| $this->on_date( static fn(): bool => ( new Event_Status( $post_id ) )->is_canceled() )
-		) {
-			return '';
-		}
-
-		$zone = $opens->getTimezone();
-
-		return (string) wp_date(
-			$offset->display_format( $format, $this->shows_timezone() ),
-			$opens->getTimestamp(),
-			$offset->is_exact() ? Occurrence::viewer_timezone( $zone ) : $zone
+		return new Window(
+			$post_id,
+			$occurrence,
+			null !== $this->recurrence_id,
+			$opens,
+			$closes,
+			fn( callable $read ): mixed => $this->on_date( $read )
 		);
 	}
 
 	/**
-	 * What the browser needs to add when RSVPs open in the viewer's own timezone.
+	 * Lets these RSVPs be saved outside the window, for someone who manages the event.
 	 *
-	 * Follows the Event Date block: only for a time of day that names its
-	 * timezone, when the site shows viewers their time, and not when a saved
-	 * timezone already converts the message.
-	 *
-	 * @since TBD
-	 *
-	 * @return array<string, string> The context for the Event Date block's view script, or empty for nothing to add.
-	 */
-	public function opens_viewer_time(): array {
-		$opens = $this->opens_at();
-
-		if (
-			null === $opens
-			|| ! $this->opens_before()?->is_exact()
-			|| ! Settings::get_instance()->get( 'show_viewer_timezone' )
-			|| ! $this->shows_timezone()
-			|| '' !== User::get_instance()->get_saved_timezone()
-		) {
-			return array();
-		}
-
-		return array(
-			'startGmt'      => gmdate( 'Y-m-d H:i:s', $opens->getTimestamp() ),
-			'endGmt'        => '',
-			'eventTimezone' => $opens->getTimezone()->getName(),
-			/* translators: %s: event start in the viewer's timezone. */
-			'singleFormat'  => __( '%s your time', 'gatherpress' ),
-		);
-	}
-
-	/**
-	 * Whether the event, on this RSVP's date, names the timezone of its times.
+	 * An organizer can add someone before RSVPs open or after they close. The
+	 * caller checks that they may.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True when the timezone is shown.
+	 * @return self These RSVPs.
 	 */
-	private function shows_timezone(): bool {
-		$post_id = $this->post->ID ?? 0;
+	public function as_organizer(): self {
+		$this->is_organizer = true;
 
-		return (bool) $this->on_date( static fn(): bool => ( new Event( $post_id ) )->shows_timezone() );
+		return $this;
 	}
 
 	/**
-	 * Whether someone can respond now, as far as when RSVPs open goes.
+	 * Whether someone can respond now, as far as the RSVP window goes.
 	 *
 	 * Someone who already has a place can change or cancel it before RSVPs
-	 * open, such as when the opening was set after they responded.
+	 * open, such as when the opening was set after they responded, and after
+	 * they close.
 	 *
 	 * @since TBD
 	 *
@@ -1423,50 +1331,50 @@ final class Rsvp {
 	 * @return bool True when RSVPs are open, or the person is attending or on the waiting list.
 	 */
 	public function is_open_to( mixed $identifier ): bool {
-		return null === $this->opens_at() || $this->has_place( $this->find( $identifier ) );
+		return '' === $this->holding_state() || $this->has_place( $this->find( $identifier ) );
 	}
 
 	/**
-	 * Writes the site's default opening to a new event that has none.
+	 * How many guests someone can bring now.
 	 *
-	 * Stored on the event rather than read live, so changing the site's
-	 * default never closes RSVPs on an event that already exists.
+	 * Once RSVPs close, no more than they already bring.
 	 *
 	 * @since TBD
 	 *
-	 * @return void
+	 * @param mixed $identifier The user ID or email address.
+	 *
+	 * @return int The number of guests.
 	 */
-	public function initialize_opens_before(): void {
-		$post_id      = $this->post->ID ?? 0;
-		$settings     = Settings::get_instance();
-		$opens_before = Window_Offset::sanitize(
-			array(
-				'amount' => $settings->get( 'rsvp_opens_before' ),
-				'unit'   => $settings->get( 'rsvp_opens_unit' ),
-			)
-		);
-
-		// Its registered default hides from get_post_meta() that the meta was never set.
-		if (
-			'' === $opens_before
-			|| ! registered_meta_key_exists( 'post', self::OPENS_BEFORE_META, (string) get_post_type( $post_id ) )
-			|| metadata_exists( 'post', $post_id, self::OPENS_BEFORE_META )
-		) {
-			return;
-		}
-
-		update_post_meta( $post_id, self::OPENS_BEFORE_META, $opens_before );
+	public function guest_limit_for( mixed $identifier ): int {
+		return $this->guest_limit( Window::CLOSED === $this->holding_state() ? $this->find( $identifier ) : null );
 	}
 
 	/**
-	 * How long before it starts the event, or each of its dates, opens for RSVPs.
+	 * How many guests a response can have.
 	 *
 	 * @since TBD
 	 *
-	 * @return Window_Offset|null The offset, or null when RSVPs open once the event is published.
+	 * @param State|null $current_response The response as it is now, or null for none.
+	 *
+	 * @return int The number of guests.
 	 */
-	private function opens_before(): ?Window_Offset {
-		return Window_Offset::parse( get_post_meta( $this->post->ID ?? 0, self::OPENS_BEFORE_META, true ) );
+	private function guest_limit( ?State $current_response ): int {
+		$limit = intval( $this->date_meta( 'gatherpress_guest_limit' ) );
+
+		return Window::CLOSED === $this->holding_state()
+			? min( $limit, $current_response->data->guests ?? 0 )
+			: $limit;
+	}
+
+	/**
+	 * The window's state, when it holds back these RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @return string A state of `Window`, or empty when RSVPs are open or an organizer makes them.
+	 */
+	private function holding_state(): string {
+		return $this->is_organizer ? '' : $this->window()->state();
 	}
 
 	/**

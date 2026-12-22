@@ -14,10 +14,11 @@ import {
 	resolveEventDateData,
 	withOccurrence,
 } from '../blocks/event-date/helpers';
-import { OPENS_BEFORE_META } from '../components/RsvpWindow';
+import { NO_RSVP_RULES } from '../blocks/rsvp-form/visibility';
+import { CLOSES_BEFORE_META, OPENS_BEFORE_META } from '../components/RsvpWindow';
 import { getFromSettings } from '../helpers/editor-settings';
 import { findEventPostById } from '../helpers/event';
-import { fillWindowDate, getOpening } from '../helpers/window-date';
+import { fillWindowDate, getClosing, getOpening } from '../helpers/window-date';
 
 /**
  * The blocks whose text shows the date in the editor.
@@ -29,27 +30,29 @@ import { fillWindowDate, getOpening } from '../helpers/window-date';
 const TEXT_BLOCKS = [ 'core/paragraph', 'core/heading' ];
 
 /**
- * When the event of the surrounding RSVP or RSVP Form block opens.
+ * When the event of the surrounding RSVP or RSVP Form block opens and closes.
  *
- * `isNotOpenYet` says whether the blocks inside are what shows before it does,
- * and `isUnset` that the event is always open.
+ * `moments` holds both, keyed by the state each belongs to: `not_open_yet`
+ * and `closed`. `state` is the one the blocks inside are shown in, if any.
+ * `unsetStates` says which the event never has, since nothing sets them.
  *
  * @since TBD
  */
-export const WindowDateContext = createContext( { opening: null, isNotOpenYet: false, isUnset: false } );
+export const WindowDateContext = createContext( { moments: {}, state: '', unsetStates: {} } );
 
 /**
- * Reads how long before its start a block's event opens for RSVPs.
+ * Reads how long before its start a block's event opens or closes for RSVPs.
  *
  * @since TBD
  *
  * @param {Object} attributes The RSVP or RSVP Form block's attributes.
  * @param {Object} context    The block's context.
+ * @param {string} metaKey    The event meta key.
  *
- * @return {string|undefined} The stored offset, empty when the event is always open, or undefined without an
+ * @return {string|undefined} The stored offset, empty when the event has none, or undefined without an
  *                            event to ask, as in a template or while it loads.
  */
-function useOpensBefore( attributes, context ) {
+function useWindowOffset( attributes, context, metaKey ) {
 	const queryId = context?.queryId;
 	const postId = attributes?.postId || context?.postId;
 
@@ -62,14 +65,14 @@ function useOpensBefore( attributes, context ) {
 				? editor.getEditedPostAttribute( 'meta' )
 				: postId && findEventPostById( select, postId )?.meta;
 
-			return meta?.[ OPENS_BEFORE_META ];
+			return meta?.[ metaKey ];
 		},
-		[ postId, queryId ],
+		[ postId, queryId, metaKey ],
 	);
 }
 
 /**
- * Whether what a block shows before RSVPs open has no use, since its event is always open.
+ * Which states a block's event never has, since it sets no opening or no closing.
  *
  * In a Query Loop every row shares the block, so one row's event doesn't decide.
  *
@@ -78,51 +81,62 @@ function useOpensBefore( attributes, context ) {
  * @param {Object} attributes The RSVP or RSVP Form block's attributes.
  * @param {Object} context    The block's context.
  *
- * @return {boolean} True when it has no use.
+ * @return {{not_open_yet: boolean, closed: boolean}} True for a state with no use.
  */
-export function useIsAlwaysOpen( attributes, context ) {
-	const opensBefore = useOpensBefore( attributes, context );
+export function useUnsetStates( attributes, context ) {
+	const opensBefore = useWindowOffset( attributes, context, OPENS_BEFORE_META );
+	const closesBefore = useWindowOffset( attributes, context, CLOSES_BEFORE_META );
+	const isOneEvent = !! attributes?.postId || undefined === context?.queryId;
 
-	return '' === opensBefore && ( !! attributes?.postId || undefined === context?.queryId );
+	return useMemo(
+		() => ( {
+			not_open_yet: isOneEvent && '' === opensBefore,
+			closed: isOneEvent && '' === closesBefore,
+		} ),
+		[ isOneEvent, opensBefore, closesBefore ],
+	);
 }
 
 /**
- * Leaves the not open yet status or preview once the event is always open.
+ * Leaves a state's status or preview once the event no longer has that state.
  *
  * @since TBD
  *
- * @param {boolean}  isAlwaysOpen What `useIsAlwaysOpen()` gives.
- * @param {string}   current      The selected status or preview.
- * @param {Function} reset        Switches back to the default.
+ * @param {Object}   unsetStates What `useUnsetStates()` gives.
+ * @param {string}   current     The selected status or preview.
+ * @param {Function} reset       Switches back to the default.
  */
-export function useNotOpenYetReset( isAlwaysOpen, current, reset ) {
+export function useUnsetStateReset( unsetStates, current, reset ) {
+	const isUnset = !! unsetStates[ current ];
+
 	useEffect( () => {
-		if ( isAlwaysOpen && 'not_open_yet' === current ) {
+		if ( isUnset ) {
 			reset();
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- `reset` is new on every render.
-	}, [ isAlwaysOpen, current ] );
+	}, [ isUnset ] );
 }
 
 /**
- * Gives the blocks inside an RSVP or RSVP Form block the date its event opens for RSVPs.
+ * Gives the blocks inside an RSVP or RSVP Form block the dates its event opens and closes for RSVPs.
  *
  * @since TBD
  *
- * @param {Object}  props              Component props.
- * @param {Object}  props.attributes   The RSVP or RSVP Form block's attributes.
- * @param {Object}  props.context      The block's context.
- * @param {boolean} props.isNotOpenYet Whether every block inside is for before RSVPs open.
- * @param {Object}  props.children     The block's content.
+ * @param {Object} props            Component props.
+ * @param {Object} props.attributes The RSVP or RSVP Form block's attributes.
+ * @param {Object} props.context    The block's context.
+ * @param {string} props.state      The status every block inside is shown in, if there is one.
+ * @param {Object} props.children   The block's content.
  *
  * @return {JSX.Element} The content.
  */
-export const WindowDateProvider = ( { attributes, context, isNotOpenYet = false, children } ) => {
+export const WindowDateProvider = ( { attributes, context, state = '', children } ) => {
 	const { postId: ownPostId } = attributes;
 	const { postType, queryId } = context;
 	const postId = ownPostId || context.postId;
-	const opensBefore = useOpensBefore( attributes, context );
-	const isUnset = useIsAlwaysOpen( attributes, context );
+	const opensBefore = useWindowOffset( attributes, context, OPENS_BEFORE_META );
+	const closesBefore = useWindowOffset( attributes, context, CLOSES_BEFORE_META );
+	const unsetStates = useUnsetStates( attributes, context );
 	const selected = useSelect(
 		( select ) => resolveEventDateData( select, postType, queryId, postId, !! ownPostId ),
 		[ postId, ownPostId, postType, queryId ],
@@ -135,18 +149,21 @@ export const WindowDateProvider = ( { attributes, context, isNotOpenYet = false,
 	const showTimezone = isTimezoneAppended( timezonePreference, '', getFromSettings( 'showTimezone' ) );
 	const value = useMemo(
 		() => ( {
-			opening: getOpening( opensBefore, dateTimeStart, timezone, showTimezone ),
-			isNotOpenYet,
-			isUnset,
+			moments: {
+				not_open_yet: getOpening( opensBefore, dateTimeStart, timezone, showTimezone ),
+				closed: getClosing( closesBefore, dateTimeStart, timezone, showTimezone ),
+			},
+			state,
+			unsetStates,
 		} ),
-		[ opensBefore, dateTimeStart, timezone, showTimezone, isNotOpenYet, isUnset ],
+		[ opensBefore, closesBefore, dateTimeStart, timezone, showTimezone, state, unsetStates ],
 	);
 
 	return <WindowDateContext.Provider value={ value }>{ children }</WindowDateContext.Provider>;
 };
 
 /**
- * Shows when RSVPs open in place of a date format in brackets.
+ * Shows when RSVPs open or closed in place of a date format in brackets.
  *
  * The format shows while the block is selected, so it can be edited, as with
  * the count in the RSVP Response block's dropdown. Only the format is saved.
@@ -161,29 +178,30 @@ export const withWindowDate = createHigherOrderComponent(
 	( BlockEdit ) => ( props ) => {
 		const { attributes, isSelected, name } = props;
 		const inherited = useContext( WindowDateContext );
-		const { opening } = inherited;
-		// In an RSVP Form, a block set to show before RSVPs open, and what's inside it.
-		const startsNotice =
-			! inherited.isNotOpenYet &&
-			!! opening &&
-			'show' === attributes?.metadata?.gatherpressRsvpFormVisibility?.whenNotOpenYet;
-		const value = useMemo(
-			() => ( { ...inherited, isNotOpenYet: inherited.isNotOpenYet || startsNotice } ),
-			[ inherited, startsNotice ],
-		);
-		const isFilled = value.isNotOpenYet && ! isSelected && TEXT_BLOCKS.includes( name );
+		const { moments } = inherited;
+		const visibility = attributes?.metadata?.gatherpressRsvpFormVisibility;
+		// In an RSVP Form, a block set to show in one of the states, and what's inside it.
+		const ownState = inherited.state
+			? undefined
+			: Object.keys( moments ).find(
+				( key ) => moments[ key ] && 'show' === visibility?.[ NO_RSVP_RULES[ key ] ],
+			);
+		const state = ownState ?? inherited.state;
+		const value = useMemo( () => ( { ...inherited, state } ), [ inherited, state ] );
+		const moment = moments[ state ];
+		const isFilled = moment && ! isSelected && TEXT_BLOCKS.includes( name );
 		const edit = (
 			<BlockEdit
 				{ ...props }
 				attributes={
 					isFilled
-						? { ...attributes, content: fillWindowDate( String( attributes.content ?? '' ), opening ) }
+						? { ...attributes, content: fillWindowDate( String( attributes.content ?? '' ), moment ) }
 						: attributes
 				}
 			/>
 		);
 
-		return startsNotice ? (
+		return ownState ? (
 			<WindowDateContext.Provider value={ value }>{ edit }</WindowDateContext.Provider>
 		) : (
 			edit

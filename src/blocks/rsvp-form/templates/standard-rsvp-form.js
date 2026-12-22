@@ -6,6 +6,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import CLOSED from '../../rsvp/templates/closed';
 import NOT_OPEN_YET from '../../rsvp/templates/not-open-yet';
 
 const STANDARD_RSVP_FORM_TEMPLATE = [
@@ -156,6 +157,24 @@ const STANDARD_RSVP_FORM_TEMPLATE = [
 			},
 		},
 		NOT_OPEN_YET,
+	],
+	[
+		'core/group',
+		{
+			metadata: {
+				gatherpressRsvpFormVisibility: {
+					whenClosed: 'show',
+				},
+			},
+			style: {
+				spacing: {
+					margin: {
+						bottom: '1rem',
+					},
+				},
+			},
+		},
+		CLOSED,
 	],
 	[
 		'gatherpress/form-field',

@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Blocks\Rsvp;
 use GatherPress\Core\Blocks\Rsvp\Window_Date;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Window;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -24,15 +25,15 @@ use WP_HTML_Tag_Processor;
 class Test_Window_Date extends Base {
 
 	/**
-	 * RSVPs of an event on January 5, 2099 at 7pm in New York.
+	 * The RSVP window of an event on January 5, 2099 at 7pm in New York.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $opens_before When it opens for RSVPs.
 	 *
-	 * @return Rsvp The event's RSVPs.
+	 * @return Window The event's RSVP window.
 	 */
-	private function create_rsvp( string $opens_before ): Rsvp {
+	private function create_window( string $opens_before ): Window {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
 		( new Event( $post_id ) )->save_datetimes(
@@ -44,7 +45,7 @@ class Test_Window_Date extends Base {
 		);
 		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, $opens_before );
 
-		return new Rsvp( $post_id );
+		return ( new Rsvp( $post_id ) )->window();
 	}
 
 	/**
@@ -58,18 +59,18 @@ class Test_Window_Date extends Base {
 	 * @return void
 	 */
 	public function test_fill(): void {
-		$rsvp = $this->create_rsvp( '30*24' );
+		$window = $this->create_window( '30*24' );
 
 		$this->assertSame(
 			'<p>Opens <b>December 6, 2098</b>, a 6th. [More info] &amp; [date]</p>',
-			Window_Date::fill( '<p>Opens <b>[F j, Y g:i a]</b>, a [jS]. [More info] &amp; [date]</p>', $rsvp )
+			Window_Date::fill( '<p>Opens <b>[F j, Y g:i a]</b>, a [jS]. [More info] &amp; [date]</p>', $window )
 		);
 
 		$untouched = '<a href="?a[Y]=1" title="[Y]">Go</a><script>a[Y] = 1;</script><style>[Y]{}</style>';
 
-		$this->assertSame( $untouched, Window_Date::fill( $untouched, $rsvp ) );
-		$this->assertSame( '<p>Soon</p>', Window_Date::fill( '<p>Soon</p>', $rsvp ) );
-		$this->assertSame( '<p>[Y]</p>', Window_Date::fill( '<p>[Y]</p>', $this->create_rsvp( '' ) ) );
+		$this->assertSame( $untouched, Window_Date::fill( $untouched, $window ) );
+		$this->assertSame( '<p>Soon</p>', Window_Date::fill( '<p>Soon</p>', $window ) );
+		$this->assertSame( '<p>[Y]</p>', Window_Date::fill( '<p>[Y]</p>', $this->create_window( '' ) ) );
 	}
 
 	/**
@@ -84,10 +85,10 @@ class Test_Window_Date extends Base {
 	 */
 	public function test_fill_with_viewer_time(): void {
 		$settings = Settings::get_instance();
-		$rsvp     = $this->create_rsvp( '2*1' );
+		$window   = $this->create_window( '2*1' );
 
 		$settings->set( 'show_viewer_timezone', true );
-		$output = Window_Date::fill( '<p>On [F j] at [g:i a].</p>', $rsvp );
+		$output = Window_Date::fill( '<p>On [F j] at [g:i a].</p>', $window );
 		$settings->set( 'show_viewer_timezone', false );
 
 		$this->assertStringStartsWith( '<p>On January 5 at <span data-wp-interactive="gatherpress"', $output );
@@ -150,7 +151,7 @@ class Test_Window_Date extends Base {
 	 * @return void
 	 */
 	public function test_fill_notices(): void {
-		$rsvp   = $this->create_rsvp( '30*24' );
+		$window = $this->create_window( '30*24' );
 		$notice = '<div data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpenYet&quot;:&quot;show&quot;}">';
 		$other  = '<div data-gatherpress-rsvp-form-visibility="{&quot;onSuccess&quot;:&quot;show&quot;}">';
 
@@ -158,7 +159,7 @@ class Test_Window_Date extends Base {
 			"<p>[Y/N]</p>{$notice}<div>2098<br></div><p>2098</p></div>{$other}[Y]</div><label>[no]</label>",
 			Window_Date::fill_notices(
 				"<p>[Y/N]</p>{$notice}<div>[Y]<br></div><p>[Y]</p></div>{$other}[Y]</div><label>[no]</label>",
-				$rsvp
+				$window
 			)
 		);
 	}
@@ -184,7 +185,7 @@ class Test_Window_Date extends Base {
 			$notice   = Utility::invoke_hidden_static_method(
 				Window_Date::class,
 				'track_notice',
-				array( $tag, $notice )
+				array( $tag, $notice, 'whenNotOpenYet' )
 			);
 			$depths[] = count( $notice );
 		}

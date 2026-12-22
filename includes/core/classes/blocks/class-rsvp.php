@@ -20,6 +20,7 @@ use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp as Core_Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Setup as Rsvp_Setup;
+use GatherPress\Core\Rsvp\Window;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_HTML_Processor;
@@ -114,7 +115,7 @@ final class Rsvp {
 	 * - Adds `data-wp-interactive` attributes for interactivity.
 	 * - Dynamically renders and serializes inner blocks for each RSVP status.
 	 * - Ensures proper markup updates based on the RSVP status and event state.
-	 * - Marks the disabled buttons of the past, canceled and not open yet templates as unavailable.
+	 * - Marks the disabled buttons of the past, canceled, not open yet and closed templates as unavailable.
 	 *
 	 * @since 0.33.0
 	 * @since TBD    Carries the date of a repeating event.
@@ -146,17 +147,18 @@ final class Rsvp {
 		}
 
 		$user_identifier = Rsvp_Setup::get_instance()->get_user_identifier( $post_id );
-		$opens_message   = $rsvp->opens_message();
+		$window          = $rsvp->window();
+		$is_held_back    = '' !== $window->message();
 		$statuses        = $this->get_statuses( $block );
-		$not_open_yet    = '' === $opens_message
-			? ''
-			: $this->render_not_open_yet( $statuses['not_open_yet'] ?? null, $rsvp );
+		$window_markup   = $is_held_back
+			? $this->render_window_state( $statuses[ $window->state() ] ?? null, $window )
+			: '';
 
-		unset( $statuses['not_open_yet'] );
+		unset( $statuses[ Window::NOT_OPEN_YET ], $statuses[ Window::CLOSED ] );
 
-		// Before RSVPs open, the block says when they do, unless the viewer already has a place to manage.
-		if ( '' !== $opens_message && ! $rsvp->is_open_to( $user_identifier ) ) {
-			return $block_instance->replace_content( $block_content, $not_open_yet );
+		// Outside the RSVP window, the block says when RSVPs open or closed, unless the viewer has a place to manage.
+		if ( $is_held_back && ! $rsvp->is_open_to( $user_identifier ) ) {
+			return $block_instance->replace_content( $block_content, $window_markup );
 		}
 
 		$event = new Event( $post_id );
@@ -206,8 +208,8 @@ final class Rsvp {
 					);
 				}
 
-				if ( '' !== $opens_message ) {
-					$inner_blocks_markup .= $this->get_not_open_yet_status( $opens_message, $not_open_yet );
+				if ( $is_held_back ) {
+					$inner_blocks_markup .= $this->get_window_status( $window, $window_markup );
 				}
 
 				// Set dynamic attributes for interactivity.
@@ -262,46 +264,41 @@ final class Rsvp {
 	}
 
 	/**
-	 * Renders what the block shows before RSVPs open.
+	 * Renders what the block shows before RSVPs open, or after they close.
 	 *
 	 * @since TBD
 	 *
 	 * @param string|null $blocks The status's serialized blocks, or null for a block saved before it had one.
-	 * @param Core_Rsvp   $rsvp   The event's RSVPs.
+	 * @param Window      $window The event's RSVP window.
 	 *
 	 * @return string The HTML.
 	 */
-	private function render_not_open_yet( ?string $blocks, Core_Rsvp $rsvp ): string {
+	private function render_window_state( ?string $blocks, Window $window ): string {
 		if ( null === $blocks ) {
-			return Setup::get_instance()->get_opens_markup( $rsvp->opens_message(), $rsvp->opens_viewer_time() );
+			return Setup::get_instance()->get_window_markup( $window );
 		}
 
-		return $this->mark_disabled_buttons( Window_Date::fill( do_blocks( $blocks ), $rsvp ) );
+		return $this->mark_disabled_buttons( Window_Date::fill( do_blocks( $blocks ), $window ) );
 	}
 
 	/**
-	 * The status shown to someone who gives up their place before RSVPs open.
+	 * The status shown to someone who gives up their place outside the RSVP window.
 	 *
-	 * They can't take the place back until then, so the view script shows this
+	 * They can't take the place back then, so the view script shows this
 	 * instead of a status that offers it, and warns them before they cancel.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $opens_message The message saying when RSVPs open.
-	 * @param string $markup        What the block shows before RSVPs open.
+	 * @param Window $window The event's RSVP window.
+	 * @param string $markup What the block shows in its state.
 	 *
 	 * @return string The hidden status.
 	 */
-	private function get_not_open_yet_status( string $opens_message, string $markup ): string {
-		$warning = sprintf(
-			/* translators: %s: When RSVPs open, such as "RSVPs open on December 29.". */
-			__( '%s If you cancel now, you can\'t RSVP again until then.', 'gatherpress' ),
-			$opens_message
-		);
-
+	private function get_window_status( Window $window, string $markup ): string {
 		return sprintf(
-			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open_yet" data-cancel-warning="%s">%s</div>',
-			esc_attr( $warning ),
+			'<div class="gatherpress--is-hidden" data-rsvp-status="%s" data-cancel-warning="%s">%s</div>',
+			esc_attr( $window->state() ),
+			esc_attr( $window->cancel_warning() ),
 			$markup
 		);
 	}
@@ -472,7 +469,7 @@ final class Rsvp {
 	 * submission.
 	 *
 	 * Logged-out visitors get the Login modal instead, and a past or
-	 * canceled event, or one not open for RSVPs yet, takes none, so none of
+	 * canceled event, or one outside its RSVP window, takes none, so none of
 	 * them gets the form.
 	 *
 	 * @since 0.37.0
@@ -750,7 +747,9 @@ final class Rsvp {
 
 		// Handle guest count field interactivity.
 		if ( 'gatherpress_rsvp_guests' === $field_name ) {
-			$guest_limit = get_post_meta( $post_id, 'gatherpress_guest_limit', true );
+			$guest_limit = ( new Core_Rsvp( $post_id ) )->guest_limit_for(
+				Rsvp_Setup::get_instance()->get_user_identifier( $post_id )
+			);
 
 			// Apply interactivity attributes and max limit for guest count.
 			$tag = new WP_HTML_Tag_Processor( $block_content );

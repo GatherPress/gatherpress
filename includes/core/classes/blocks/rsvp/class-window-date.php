@@ -11,8 +11,9 @@ namespace GatherPress\Core\Blocks\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Blocks\Setup;
-use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Window;
 use GatherPress\Core\Utility;
 use WP_HTML_Processor;
 use WP_HTML_Tag_Processor;
@@ -37,35 +38,35 @@ final class Window_Date {
 	private const PLACEHOLDER = '/\[([^\[\]<>]+)\]/';
 
 	/**
-	 * Replaces each date format in brackets with when RSVPs open.
+	 * Replaces each date format in brackets with when RSVPs open or closed.
 	 *
 	 * Only text changes, not attributes, scripts or styles.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $html The rendered blocks.
-	 * @param Rsvp   $rsvp The event's, or one of its dates', RSVPs.
+	 * @param string $html   The rendered blocks.
+	 * @param Window $window The RSVP window of the event, or of one of its dates.
 	 *
 	 * @return string The HTML, unchanged when RSVPs are open or the event is canceled.
 	 */
-	public static function fill( string $html, Rsvp $rsvp ): string {
-		return self::replace( $html, $rsvp, false );
+	public static function fill( string $html, Window $window ): string {
+		return self::replace( $html, $window, false );
 	}
 
 	/**
-	 * Does the same in an RSVP Form, only inside its blocks set to show before RSVPs open.
+	 * Does the same in an RSVP Form, only inside its blocks set to show in the window's state.
 	 *
 	 * Elsewhere in a form, short text in brackets such as "[Y/N]" is an answer.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $html The form's rendered blocks.
-	 * @param Rsvp   $rsvp The event's, or one of its dates', RSVPs.
+	 * @param string $html   The form's rendered blocks.
+	 * @param Window $window The RSVP window of the event, or of one of its dates.
 	 *
 	 * @return string The HTML, unchanged when RSVPs are open or the event is canceled.
 	 */
-	public static function fill_notices( string $html, Rsvp $rsvp ): string {
-		return self::replace( $html, $rsvp, true );
+	public static function fill_notices( string $html, Window $window ): string {
+		return self::replace( $html, $window, true );
 	}
 
 	/**
@@ -74,23 +75,24 @@ final class Window_Date {
 	 * @since TBD
 	 *
 	 * @param string $html            The HTML.
-	 * @param Rsvp   $rsvp            The RSVPs.
+	 * @param Window $window          The RSVP window.
 	 * @param bool   $is_notices_only Whether to leave text outside a form's notices.
 	 *
 	 * @return string The HTML.
 	 */
-	private static function replace( string $html, Rsvp $rsvp, bool $is_notices_only ): string {
-		if ( ! str_contains( $html, '[' ) || '' === $rsvp->opens_message() ) {
+	private static function replace( string $html, Window $window, bool $is_notices_only ): string {
+		if ( ! str_contains( $html, '[' ) || '' === $window->message() ) {
 			return $html;
 		}
 
 		$tag         = new WP_HTML_Tag_Processor( $html );
-		$viewer_time = $rsvp->opens_viewer_time();
+		$viewer_time = $window->viewer_time();
 		$tooltips    = array();
 		$notice      = array();
+		$rule        = Visibility::NO_RSVP_RULES[ $window->state() ];
 
 		while ( $tag->next_token() ) {
-			$notice = self::track_notice( $tag, $notice );
+			$notice = self::track_notice( $tag, $notice, $rule );
 
 			if ( '#text' !== $tag->get_token_type() || ( $is_notices_only && array() === $notice ) ) {
 				continue;
@@ -99,12 +101,12 @@ final class Window_Date {
 			$text   = $tag->get_modifiable_text();
 			$filled = (string) preg_replace_callback(
 				self::PLACEHOLDER,
-				static function ( array $matches ) use ( $rsvp, $viewer_time, &$tooltips ): string {
+				static function ( array $matches ) use ( $window, $viewer_time, &$tooltips ): string {
 					if ( ! self::is_format( $matches[1] ) ) {
 						return $matches[0];
 					}
 
-					$date = $rsvp->format_opens_at( $matches[1] );
+					$date = $window->format( $matches[1] );
 
 					if ( array() === $viewer_time || '' === Utility::remove_non_time_format_chars( $matches[1] ) ) {
 						return $date;
@@ -128,16 +130,17 @@ final class Window_Date {
 	}
 
 	/**
-	 * Follows whether the processor is inside a block set to show before RSVPs open.
+	 * Follows whether the processor is inside a block set to show in the window's state.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_HTML_Tag_Processor $tag    The processor, at its current token.
 	 * @param string[]              $notice The notice's tag name, once for each one open, or empty outside a notice.
+	 * @param string                $rule   The state's visibility rule.
 	 *
 	 * @return string[] The same, after this token.
 	 */
-	private static function track_notice( WP_HTML_Tag_Processor $tag, array $notice ): array {
+	private static function track_notice( WP_HTML_Tag_Processor $tag, array $notice, string $rule ): array {
 		$name = (string) $tag->get_tag();
 
 		if ( '#tag' !== $tag->get_token_type() || WP_HTML_Processor::is_void( $name ) ) {
@@ -158,7 +161,7 @@ final class Window_Date {
 		$visibility = $tag->get_attribute( 'data-gatherpress-rsvp-form-visibility' );
 		$visibility = is_string( $visibility ) ? json_decode( $visibility, true ) : null;
 
-		return 'show' === ( $visibility['whenNotOpenYet'] ?? '' ) ? array( $name ) : array();
+		return 'show' === ( $visibility[ $rule ] ?? '' ) ? array( $name ) : array();
 	}
 
 	/**

@@ -5190,4 +5190,45 @@ class Test_Rsvp_Form extends Base {
 		$this->assertStringNotContainsString( 'display: none', $output );
 		$this->assertStringNotContainsString( 'aria-hidden="true"', $output );
 	}
+
+	/**
+	 * After RSVPs close, a form shows its own content for that, or a message in its place.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_form_after_rsvps_close(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$form    = static fn( string $rule ): string => sprintf(
+			'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
+				. '<!-- wp:paragraph {"metadata":{"gatherpressRsvpFormVisibility":{"%s":"show"}}} -->'
+				. '<p>Too late since [Y]</p><!-- /wp:paragraph --></div><!-- /wp:gatherpress/rsvp-form -->',
+			$post_id,
+			$rule
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+		$this->go_to( get_permalink( $post_id ) );
+		the_post();
+
+		$output = do_blocks( $form( 'whenClosed' ) );
+
+		$this->assertMatchesRegularExpression( '/>Too late since \d{4}</', $output );
+		$this->assertStringContainsString( 'data-gatherpress-event-state="closed"', $output );
+
+		$output = do_blocks( $form( 'whenNotOpenYet' ) );
+
+		$this->assertStringContainsString( '<p class="gatherpress-rsvp--closed">RSVPs closed on', $output );
+		$this->assertStringNotContainsString( 'Too late', $output );
+	}
 }

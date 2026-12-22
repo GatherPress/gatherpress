@@ -103,11 +103,17 @@ class Test_Window_Offset extends Base {
 	 * @return void
 	 */
 	public function test_create(): void {
-		$offset = Utility::invoke_hidden_static_method( Window_Offset::class, 'create', array( '5', '24' ) );
+		$offset = Utility::invoke_hidden_static_method( Window_Offset::class, 'create', array( '5', '24', 1 ) );
 
 		$this->assertSame( 5, $offset->amount );
 		$this->assertSame( Window_Offset::DAY, $offset->unit );
-		$this->assertNull( Utility::invoke_hidden_static_method( Window_Offset::class, 'create', array( '0', '24' ) ) );
+		$this->assertNull(
+			Utility::invoke_hidden_static_method( Window_Offset::class, 'create', array( '0', '24', 1 ) )
+		);
+		$this->assertSame(
+			0,
+			Utility::invoke_hidden_static_method( Window_Offset::class, 'create', array( '0', '24', 0 ) )->amount
+		);
 	}
 
 	/**
@@ -115,16 +121,16 @@ class Test_Window_Offset extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::before
+	 * @covers ::opening
 	 * @covers ::is_exact
 	 *
 	 * @return void
 	 */
-	public function test_before(): void {
+	public function test_opening(): void {
 		$zone   = new DateTimeZone( 'America/New_York' );
 		$start  = new DateTimeImmutable( '2026-03-08 19:30', $zone );
 		$before = static fn( string $value ): ?string => Window_Offset::parse( $value )
-			?->before( $start )->format( 'c' );
+			?->opening( $start )->format( 'c' );
 
 		$this->assertTrue( Window_Offset::parse( '2*1' )?->is_exact() );
 		$this->assertFalse( Window_Offset::parse( '2*24' )?->is_exact() );
@@ -197,5 +203,31 @@ class Test_Window_Offset extends Base {
 		$this->assertSame( 'F j g:i a', $hours->display_format( 'F j g:i a', false ) );
 		$this->assertSame( 'g:i a P', $hours->display_format( 'g:i a P', true ) );
 		$this->assertSame( 'F j \\a\\t g:i a T', $hours->display_format( 'F j \\a\\t g:i a', true ) );
+	}
+
+	/**
+	 * RSVPs close to the minute, at the end of a day, or for 0 at the start.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::closing
+	 * @covers ::is_exact
+	 * @covers ::parse
+	 * @covers ::sanitize
+	 *
+	 * @return void
+	 */
+	public function test_closing(): void {
+		$start   = new DateTimeImmutable( '2026-03-08 19:30', new DateTimeZone( 'America/New_York' ) );
+		$closing = static fn( string $value ): ?string => Window_Offset::parse( $value, 0 )
+			?->closing( $start )->format( 'c' );
+
+		$this->assertSame( '2026-03-08T17:30:00-04:00', $closing( '2*1' ) );
+		$this->assertSame( '2026-03-06T23:59:59-05:00', $closing( '2*24' ) );
+		$this->assertSame( '2026-03-08T19:30:00-04:00', $closing( '0*1' ) );
+		$this->assertSame( '2026-03-08T19:30:00-04:00', $closing( '0*24' ), 'Not the end of the day.' );
+		$this->assertNull( Window_Offset::parse( '0*24' ) );
+		$this->assertSame( '0*24', Window_Offset::sanitize( '0*24', 0 ) );
+		$this->assertSame( '', Window_Offset::sanitize( '', 0 ) );
 	}
 }

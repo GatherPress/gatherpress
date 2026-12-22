@@ -13,7 +13,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import RsvpWindow, { OPENS_BEFORE_META } from '@src/components/RsvpWindow';
+import RsvpWindow, { CLOSES_BEFORE_META, OPENS_BEFORE_META } from '@src/components/RsvpWindow';
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
@@ -21,6 +21,11 @@ jest.mock( '@wordpress/data', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/repeat', () => ( { REPEAT_FIELD: 'gatherpress_repeat' } ) );
+
+jest.mock( '@src/helpers/datetime', () => ( {
+	createMomentWithTimezone: jest.requireActual( 'moment' ).tz,
+	getTimezone: ( timezone ) => timezone,
+} ) );
 
 jest.mock( '@src/helpers/editor-settings', () => ( {
 	getFromConfig: ( key ) => ( {
@@ -40,6 +45,7 @@ jest.mock( '@wordpress/components', () => {
 
 	return {
 		BaseControl,
+		Notice: ( { children } ) => <div role="alert">{ children }</div>,
 		Flex: ( { children } ) => <div>{ children }</div>,
 		FlexBlock: ( { children } ) => <div>{ children }</div>,
 		FlexItem: ( { children } ) => <div>{ children }</div>,
@@ -70,6 +76,8 @@ const mockEditor = ( repeat, meta ) => {
 	useSelect.mockImplementation( ( callback ) =>
 		callback( () => ( {
 			getEditedPostAttribute: ( key ) => ( 'meta' === key ? meta : repeat ),
+			getDateTimeStart: () => '2099-01-05 19:00:00',
+			getTimezone: () => 'America/New_York',
 		} ) ),
 	);
 };
@@ -113,6 +121,34 @@ describe( 'RsvpWindow component', () => {
 		expect(
 			screen.getByText( 'Before each date starts. Leave empty to open as soon as the event is published.' ),
 		).toBeInTheDocument();
+	} );
+
+	it( 'saves when an event closes, and 0 is a closing', () => {
+		mockEditor( null, { [ OPENS_BEFORE_META ]: '', [ CLOSES_BEFORE_META ]: '2*1' } );
+		render( <RsvpWindow /> );
+
+		expect(
+			screen.getByText( 'Before the event starts. Leave empty to accept RSVPs until it ends.' ),
+		).toBeInTheDocument();
+
+		fireEvent.change( screen.getByLabelText( 'Closes' ), { target: { value: '0' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ CLOSES_BEFORE_META ]: '0*1' } } );
+		fireEvent.change( screen.getByLabelText( 'Closes' ), { target: { value: '' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ CLOSES_BEFORE_META ]: '' } } );
+	} );
+
+	it.each( [
+		[ '1*24', '2*24', true ],
+		[ '2*1', '2*1', true ],
+		[ '2*24', '2*24', false ],
+		[ '2*168', '2*1', false ],
+		[ '', '2*24', false ],
+		[ '2*24', '', false ],
+	] )( 'opening %s and closing %s warns: %s', ( opens, closes, warns ) => {
+		mockEditor( null, { [ OPENS_BEFORE_META ]: opens, [ CLOSES_BEFORE_META ]: closes } );
+		render( <RsvpWindow /> );
+
+		expect( screen.queryAllByRole( 'alert' ) ).toHaveLength( warns ? 1 : 0 );
 	} );
 
 	it( 'shows nothing before the meta loads', () => {

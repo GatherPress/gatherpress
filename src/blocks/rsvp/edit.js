@@ -30,7 +30,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { WindowDateProvider, useIsAlwaysOpen, useNotOpenYetReset } from '../../supports/window-date';
+import { WindowDateProvider, useUnsetStates, useUnsetStateReset } from '../../supports/window-date';
 import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } from './helpers';
 
 /**
@@ -71,6 +71,7 @@ import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } fr
  *         past: [],
  *         canceled: [],
  *         not_open_yet: [],
+ *         closed: [],
  *       },
  *     } ]
  *   );
@@ -336,11 +337,11 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		saveInnerBlocks( selectedStatus, newStatus, innerBlocks ); // Save current inner blocks before switching state
 	};
 
-	// An event that is always open has no use for the Not Open Yet status. What it holds is kept.
-	const isAlwaysOpen = useIsAlwaysOpen( attributes, context );
+	// Without an opening or a closing, its status has no use. What it holds is kept.
+	const unsetStates = useUnsetStates( attributes, context );
 
 	// Part of the same undo step as the change to the setting. On its own, undoing it would bring it right back.
-	useNotOpenYetReset( isAlwaysOpen, selectedStatus, () =>
+	useUnsetStateReset( unsetStates, selectedStatus, () =>
 		handleStatusChange( 'no_status', markNextChangeAsNotPersistent ),
 	);
 
@@ -456,7 +457,11 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 							<SelectControl
 								__next40pxDefaultSize
 								label={ __( 'Edit Block Status', 'gatherpress' ) }
-								help={ 'not_open_yet' === selectedStatus && <WindowDateHelp /> }
+								help={
+									[ 'not_open_yet', 'closed' ].includes( selectedStatus ) && (
+										<WindowDateHelp state={ selectedStatus } />
+									)
+								}
 								value={ selectedStatus }
 								options={ [
 									{
@@ -486,15 +491,15 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 										label: __( 'Canceled Event', 'gatherpress' ),
 										value: 'canceled',
 									},
-									...( isAlwaysOpen
-										? []
-										: [
-											{
-												label: __( 'Not Open Yet', 'gatherpress' ),
-												value: 'not_open_yet',
-											},
-										] ),
-								] }
+									{
+										label: __( 'Not Open Yet', 'gatherpress' ),
+										value: 'not_open_yet',
+									},
+									{
+										label: __( 'Closed', 'gatherpress' ),
+										value: 'closed',
+									},
+								].filter( ( { value } ) => ! unsetStates[ value ] ) }
 								onChange={ ( status ) => handleStatusChange( status ) }
 							/>
 						</PanelBody>
@@ -526,7 +531,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<WindowDateProvider
 						attributes={ attributes }
 						context={ context }
-						isNotOpenYet={ 'not_open_yet' === selectedStatus }
+						state={ selectedStatus }
 					>
 						<InnerBlocks
 							template={ DEFAULT_STATUS_TEMPLATES[ selectedStatus ] }

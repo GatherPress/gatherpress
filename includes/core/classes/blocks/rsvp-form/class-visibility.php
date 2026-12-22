@@ -38,6 +38,7 @@ final class Visibility {
 	const NO_RSVP_RULES = array(
 		'canceled'     => 'whenCanceled',
 		'not_open_yet' => 'whenNotOpenYet',
+		'closed'       => 'whenClosed',
 	);
 
 	/**
@@ -60,12 +61,14 @@ final class Visibility {
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
-	 * @return string `canceled`, `not_open_yet` or `past`, or empty when the event takes RSVPs.
+	 * @return string `canceled`, `not_open_yet`, `closed` or `past`, or empty when the event takes RSVPs.
 	 */
 	public static function get_event_state( int $post_id ): string {
+		$window_state = ( new Rsvp( $post_id ) )->window()->state();
+
 		return match ( true ) {
 			( new Event_Status( $post_id ) )->is_canceled() => 'canceled',
-			null !== ( new Rsvp( $post_id ) )->opens_at()   => 'not_open_yet',
+			'' !== $window_state                            => $window_state,
 			( new Event( $post_id ) )->has_event_past()     => 'past',
 			default                                         => '',
 		};

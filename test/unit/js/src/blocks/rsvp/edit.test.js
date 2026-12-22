@@ -79,10 +79,10 @@ jest.mock( '@src/supports/window-date', () => {
 
 	return {
 		WindowDateProvider: ( { children } ) => children,
-		useIsAlwaysOpen: () => mockIsAlwaysOpen,
-		useNotOpenYetReset: ( isAlwaysOpen, current, reset ) =>
+		useUnsetStates: () => ( { not_open_yet: mockIsAlwaysOpen, closed: false } ),
+		useUnsetStateReset: ( unsetStates, current, reset ) =>
 			useEffect( () => {
-				if ( isAlwaysOpen && 'not_open_yet' === current ) {
+				if ( unsetStates[ current ] ) {
 					reset();
 				}
 			} ),
@@ -144,6 +144,7 @@ describe( 'RSVP block edit', () => {
 
 		expect( screen.getByLabelText( 'Status' ) ).toHaveValue( 'no_status' );
 		expect( screen.queryByText( 'Not Open Yet' ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'Closed' ) ).toBeInTheDocument();
 		expect( mockInnerBlocks ).toEqual( [ 'Button' ] );
 		expect( JSON.parse( attributes.serializedInnerBlocks ).not_open_yet ).toBe( 'My notice' );
 		expect( mockMarkNotPersistent ).toHaveBeenCalledTimes( 3 );

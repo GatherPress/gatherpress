@@ -12,12 +12,12 @@ jest.mock( '@src/helpers/editor-settings', () => ( {
  * Internal dependencies
  */
 import { getFromConfig } from '@src/helpers/editor-settings';
-import { fillWindowDate, getOpening } from '@src/helpers/window-date';
+import { fillWindowDate, getClosing, getOpening } from '@src/helpers/window-date';
 
 const START = '2099-01-05 19:00:00';
 const ZONE = 'America/New_York';
 
-describe( 'opening date', () => {
+describe( 'RSVP window dates', () => {
 	beforeEach( () => {
 		getFromConfig.mockImplementation(
 			( key ) =>
@@ -38,6 +38,18 @@ describe( 'opening date', () => {
 		expect( getOpening( '2*168', START, ZONE, false ) ).toMatchObject( {
 			date: '2098-12-22T05:00:00.000Z',
 			isExact: false,
+		} );
+	} );
+
+	it( 'closes to the minute, at the end of a day, or for 0 at the start', () => {
+		expect( getClosing( '2*1', START, ZONE ).date ).toBe( '2099-01-05T22:00:00.000Z' );
+		expect( getClosing( '2*24', START, ZONE ) ).toMatchObject( {
+			date: '2099-01-04T04:59:59.999Z',
+			isExact: false,
+		} );
+		expect( getClosing( '0*24', START, ZONE ) ).toMatchObject( {
+			date: '2099-01-06T00:00:00.000Z',
+			isExact: true,
 		} );
 	} );
 

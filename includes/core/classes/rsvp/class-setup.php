@@ -406,12 +406,12 @@ final class Setup {
 	 *
 	 * Runs on wp_after_insert_post. The default is written at shutdown by
 	 * `resolve_pending_rsvp_defaults()` through Rsvp::initialize_enabled().
-	 * A new post gets the site's default opening too, which an existing one
+	 * A new post gets the site's default RSVP window too, which an existing one
 	 * never does.
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.3 Writes the default at shutdown instead of during the insert.
-	 * @since TBD    Sets when a new post opens for RSVPs.
+	 * @since TBD    Sets when a new post takes RSVPs.
 	 *
 	 * @param int          $post_id The ID of the post being saved.
 	 * @param WP_Post|null $post    The post being saved.
@@ -430,7 +430,7 @@ final class Setup {
 
 		// The editor reads its new post's meta in this same request, before shutdown, and saves it back.
 		if ( ! $update && 'auto-draft' === $post?->post_status ) {
-			( new Rsvp( $post_id ) )->initialize_opens_before();
+			Window::initialize( $post_id );
 		}
 
 		// This hook fires from inside wp_insert_post(), before the caller
@@ -478,11 +478,10 @@ final class Setup {
 				}
 
 				// Writes only when the meta still does not exist.
-				$rsvp = new Rsvp( $post_id );
-				$rsvp->initialize_enabled();
+				( new Rsvp( $post_id ) )->initialize_enabled();
 
 				if ( $is_new ) {
-					$rsvp->initialize_opens_before();
+					Window::initialize( $post_id );
 				}
 			}
 

@@ -592,6 +592,11 @@ final class Rest_Api {
 
 		list( $user_id, $is_managing_other ) = $this->rsvp_subject( $params, $post_id, $rsvp );
 
+		// The attendee manager names who it's for, even the organizer, and isn't held to the RSVP window.
+		if ( $user_id && isset( $params['user_id'] ) && current_user_can( Event::edit_capability(), $post_id ) ) {
+			$rsvp->as_organizer();
+		}
+
 		$this->maybe_join_site( $user_id, $post_id, $rsvp, $is_managing_other );
 
 		$user_identifier = $user_id;
@@ -830,7 +835,7 @@ final class Rest_Api {
 		$bail      = null;
 
 		// Read once, so RSVPs opening meanwhile can't leave the refusal without a message.
-		$opens_message = $rsvp->opens_message();
+		$window_message = $rsvp->window()->message();
 
 		if ( ! Event::is_viewable( $data['post_id'] ) ) {
 			$bail = array( __( 'Event not found.', 'gatherpress' ), 404 );
@@ -862,8 +867,8 @@ final class Rest_Api {
 			);
 		} elseif ( $event->has_event_past() ) {
 			$bail = array( __( 'Registration for this event is now closed.', 'gatherpress' ), 400 );
-		} elseif ( '' !== $opens_message ) {
-			$bail = array( $opens_message, 403 );
+		} elseif ( '' !== $window_message ) {
+			$bail = array( $window_message, 403 );
 		}
 
 		if ( null !== $bail ) {
@@ -1072,7 +1077,7 @@ final class Rest_Api {
 	 * that capability is required and the target must be a real user. Nobody
 	 * joins for a response that would be refused: a canceled event, a date
 	 * that takes no RSVPs, such as one past the date index's horizon, or an
-	 * event that isn't open for RSVPs yet.
+	 * event that isn't open for RSVPs yet or has closed.
 	 *
 	 * @since TBD
 	 *

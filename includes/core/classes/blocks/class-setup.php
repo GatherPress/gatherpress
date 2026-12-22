@@ -14,6 +14,7 @@ namespace GatherPress\Core\Blocks;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Window;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block_Template;
 use WP_Post;
@@ -370,21 +371,21 @@ final class Setup {
 	}
 
 	/**
-	 * The markup of the message saying when RSVPs open.
+	 * The markup of the message saying when RSVPs open or closed.
 	 *
 	 * Shown by an RSVP or RSVP Form block saved before it could have its own.
 	 *
 	 * @since TBD
 	 *
-	 * @param string                $message     The message, as plain text.
-	 * @param array<string, string> $viewer_time Optional. What `Rsvp::opens_viewer_time()` gives.
+	 * @param Window $window The event's RSVP window.
 	 *
 	 * @return string The paragraph.
 	 */
-	public function get_opens_markup( string $message, array $viewer_time = array() ): string {
+	public function get_window_markup( Window $window ): string {
 		return sprintf(
-			'<p class="gatherpress-rsvp--opens">%s</p>',
-			$this->add_viewer_time( esc_html( $message ), $viewer_time )
+			'<p class="gatherpress-rsvp--%s">%s</p>',
+			Window::CLOSED === $window->state() ? 'closed' : 'opens',
+			$this->add_viewer_time( esc_html( $window->message() ), $window->viewer_time() )
 		);
 	}
 
@@ -394,7 +395,7 @@ final class Setup {
 	 * @since TBD
 	 *
 	 * @param string                $text        The text, escaped.
-	 * @param array<string, string> $viewer_time What `Rsvp::opens_viewer_time()` gives.
+	 * @param array<string, string> $viewer_time What `Window::viewer_time()` gives.
 	 *
 	 * @return string The text, unchanged when there is no time to add.
 	 */

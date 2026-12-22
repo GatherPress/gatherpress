@@ -227,6 +227,9 @@ class Test_Visibility extends Base {
 		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
 		$this->assertSame( 'not_open_yet', Visibility::get_event_state( $post_id ) );
 
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '999*8760' );
+		$this->assertSame( 'closed', Visibility::get_event_state( $post_id ) );
+
 		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
 		$this->assertSame( 'canceled', Visibility::get_event_state( $post_id ) );
 
