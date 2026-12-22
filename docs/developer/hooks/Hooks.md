@@ -185,7 +185,7 @@
 
 ## class-rsvp.php
 
-- [`gatherpress_rsvp_waiting_list_promoted`](gatherpress_rsvp_waiting_list_promoted.md) This action is documented in includes/core/classes/rsvp/class-rsvp.php
+- [`gatherpress_rsvp_waiting_list_promoted`](gatherpress_rsvp_waiting_list_promoted.md) Fires after an RSVP moves off the waiting list to attending.
 
 ## class-rule.php
 
