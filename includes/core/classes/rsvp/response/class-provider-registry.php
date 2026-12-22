@@ -168,7 +168,9 @@ final class Provider_Registry {
 	 * Reads the provider term on the RSVP comment. Falls back to the user
 	 * provider for a comment with a user ID, then the email provider for one
 	 * with a valid author email, so RSVPs saved before provider terms existed,
-	 * or by a path that doesn't add the term, still resolve.
+	 * or by a path that doesn't add the term, still resolve. Reads the term
+	 * cache first, and primes it on a miss, so a list whose terms were primed
+	 * together, or repeated lookups of one RSVP, don't query per RSVP.
 	 *
 	 * @since TBD
 	 *
@@ -177,8 +179,18 @@ final class Provider_Registry {
 	 * @return Provider|null The provider, or null when none can be resolved.
 	 */
 	public function for_comment( WP_Comment $comment ): ?Provider {
-		$terms    = wp_get_object_terms( (int) $comment->comment_ID, Provider::TAXONOMY );
-		$provider = ! is_wp_error( $terms ) && ! empty( $terms ) ? $this->get( $terms[0]->slug ) : null;
+		$comment_id = (int) $comment->comment_ID;
+		$terms      = get_object_term_cache( $comment_id, Provider::TAXONOMY );
+
+		if ( false === $terms ) {
+			$terms = wp_get_object_terms( $comment_id, Provider::TAXONOMY, array( 'update_term_meta_cache' => false ) );
+
+			if ( is_array( $terms ) ) {
+				wp_cache_set( $comment_id, wp_list_pluck( $terms, 'term_id' ), Provider::TAXONOMY . '_relationships' );
+			}
+		}
+
+		$provider = is_array( $terms ) && ! empty( $terms ) ? $this->get( $terms[0]->slug ) : null;
 
 		if ( null === $provider && (int) $comment->user_id > 0 ) {
 			$provider = $this->get( User::get_slug() );

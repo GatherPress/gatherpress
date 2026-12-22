@@ -836,6 +836,9 @@ final class Email {
 			)
 		);
 
+		// Each row looks up its RSVP's provider term, so load them all in one query.
+		update_object_term_cache( $comment_ids, 'comment' );
+
 		foreach ( $comments as $comment ) {
 			// get_rsvps() is typed loosely enough to return counts, so only comment rows
 			// are turned into recipients.

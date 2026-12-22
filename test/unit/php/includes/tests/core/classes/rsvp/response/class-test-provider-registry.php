@@ -274,4 +274,47 @@ class Test_Provider_Registry extends Base {
 
 		$this->assertInstanceOf( Email::class, $provider, 'A WP_Error from the term lookup falls back like no term.' );
 	}
+
+	/**
+	 * A comment's provider is read from the term cache, which a miss primes, so a primed list queries once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::for_comment
+	 *
+	 * @return void
+	 */
+	public function test_for_comment_reads_the_term_cache(): void {
+		$registry = Provider_Registry::get_instance();
+		$post_id  = $this->factory->post->create();
+		$ids      = $this->factory->comment->create_many( 2, array( 'comment_post_ID' => $post_id ) );
+		$lookups  = 0;
+		$count    = static function ( $terms ) use ( &$lookups ) {
+			++$lookups;
+
+			return $terms;
+		};
+
+		foreach ( $ids as $id ) {
+			wp_set_object_terms( $id, User::get_slug(), Provider::TAXONOMY );
+		}
+
+		add_filter( 'get_object_terms', $count );
+
+		$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $ids[0] ) ) );
+		$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $ids[0] ) ) );
+		$this->assertSame( 1, $lookups, 'A miss queries once and primes the cache for the next lookup.' );
+
+		clean_object_term_cache( $ids, 'comment' );
+		update_object_term_cache( $ids, 'comment' );
+		$lookups = 0;
+
+		foreach ( $ids as $id ) {
+			$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $id ) ) );
+		}
+
+		remove_filter( 'get_object_terms', $count );
+
+		$this->assertSame( 0, $lookups, 'Primed terms are read without a query per RSVP.' );
+	}
 }
