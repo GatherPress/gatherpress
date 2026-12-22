@@ -49,7 +49,7 @@ const LeadTimeControl = ( { label, unitLabel, help, value, onChange } ) => {
 	return (
 		<BaseControl id={ id } help={ help }>
 			<Flex align="flex-end">
-				<FlexItem style={ { width: '80px' } }>
+				<FlexBlock>
 					<NumberControl
 						__next40pxDefaultSize
 						id={ id }
@@ -64,8 +64,8 @@ const LeadTimeControl = ( { label, unitLabel, help, value, onChange } ) => {
 							onChange( formatLeadTime( next, unit ) );
 						} }
 					/>
-				</FlexItem>
-				<FlexBlock>
+				</FlexBlock>
+				<FlexItem>
 					<SelectControl
 						__next40pxDefaultSize
 						label={ unitLabel }
@@ -81,7 +81,7 @@ const LeadTimeControl = ( { label, unitLabel, help, value, onChange } ) => {
 							onChange( formatLeadTime( amount, next ) );
 						} }
 					/>
-				</FlexBlock>
+				</FlexItem>
 			</Flex>
 		</BaseControl>
 	);
