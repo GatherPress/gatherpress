@@ -18,10 +18,10 @@ import WindowOffsetControl from '@src/components/WindowOffsetControl';
 jest.mock( '@src/helpers/editor-settings', () => ( {
 	getFromConfig: ( key ) => ( {
 		rsvpWindowUnits: [
-			{ hours: 1, name: 'hours' },
-			{ hours: 24, name: 'days' },
-			{ hours: 168, name: 'weeks' },
-			{ hours: 336, name: 'fortnights' },
+			{ hours: 1, name: 'Hours' },
+			{ hours: 24, name: 'Days' },
+			{ hours: 168, name: 'Weeks' },
+			{ hours: 336, name: 'Fortnights' },
 		],
 		defaultRsvpWindowUnit: 24,
 	}[ key ] ),
@@ -97,7 +97,7 @@ describe( 'WindowOffsetControl component', () => {
 
 		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: '336' } } );
 		expect( mockChange ).toHaveBeenLastCalledWith( '4*336' );
-		expect( screen.getByText( 'fortnights' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Fortnights' ) ).toBeInTheDocument();
 	} );
 
 	it( 'starts at days when there is none', () => {

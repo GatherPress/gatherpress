@@ -451,7 +451,7 @@ editor and in the settings:
 add_filter(
     'gatherpress_rsvp_window_units',
     function ( array $units ): array {
-        $units[336] = __( 'fortnights', 'my-plugin' );
+        $units[336] = __( 'Fortnights', 'my-plugin' );
 
         return $units;
     }

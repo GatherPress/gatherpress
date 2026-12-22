@@ -85,7 +85,7 @@ final class Window_Offset {
 	 * @return array<int, string> Names, keyed by the unit's length in hours.
 	 */
 	public static function units(): array {
-		$hours = array( self::HOUR => __( 'hours', 'gatherpress' ) );
+		$hours = array( self::HOUR => __( 'Hours', 'gatherpress' ) );
 
 		/**
 		 * Filters the units of the RSVP window, for sites that plan in others, such as fortnights.
@@ -103,7 +103,7 @@ final class Window_Offset {
 		 * add_filter(
 		 *     'gatherpress_rsvp_window_units',
 		 *     function ( array $units ): array {
-		 *         $units[336] = __( 'fortnights', 'my-plugin' );
+		 *         $units[336] = __( 'Fortnights', 'my-plugin' );
 		 *
 		 *         return $units;
 		 *     }
@@ -116,8 +116,8 @@ final class Window_Offset {
 		$offered = apply_filters(
 			'gatherpress_rsvp_window_units',
 			$hours + array(
-				self::DAY  => __( 'days', 'gatherpress' ),
-				self::WEEK => __( 'weeks', 'gatherpress' ),
+				self::DAY  => __( 'Days', 'gatherpress' ),
+				self::WEEK => __( 'Weeks', 'gatherpress' ),
 			)
 		);
 

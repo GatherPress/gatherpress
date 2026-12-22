@@ -156,8 +156,8 @@ class Test_Window_Offset extends Base {
 		add_filter(
 			'gatherpress_rsvp_window_units',
 			static fn(): array => array(
-				336    => 'fortnights',
-				168    => 'weeks',
+				336    => 'Fortnights',
+				168    => 'Weeks',
 				0      => 'nothing',
 				8761   => 'too long',
 				'days' => 'days',
@@ -167,9 +167,9 @@ class Test_Window_Offset extends Base {
 
 		$this->assertSame(
 			array(
-				1   => 'hours',
-				168 => 'weeks',
-				336 => 'fortnights',
+				1   => 'Hours',
+				168 => 'Weeks',
+				336 => 'Fortnights',
 			),
 			Window_Offset::units(),
 			'Only numbers with names are kept, in order, and hours are always there.'

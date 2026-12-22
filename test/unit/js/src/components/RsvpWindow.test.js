@@ -25,10 +25,10 @@ jest.mock( '@src/helpers/repeat', () => ( { REPEAT_FIELD: 'gatherpress_repeat' }
 jest.mock( '@src/helpers/editor-settings', () => ( {
 	getFromConfig: ( key ) => ( {
 		rsvpWindowUnits: [
-			{ hours: 1, name: 'hours' },
-			{ hours: 24, name: 'days' },
-			{ hours: 168, name: 'weeks' },
-			{ hours: 336, name: 'fortnights' },
+			{ hours: 1, name: 'Hours' },
+			{ hours: 24, name: 'Days' },
+			{ hours: 168, name: 'Weeks' },
+			{ hours: 336, name: 'Fortnights' },
 		],
 		defaultRsvpWindowUnit: 24,
 	}[ key ] ),

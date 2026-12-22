@@ -4416,7 +4416,7 @@ class Test_Settings extends Base {
 		$this->assertSame(
 			array(
 				'hours' => 168,
-				'name'  => 'weeks',
+				'name'  => 'Weeks',
 			),
 			$config['rsvpWindowUnits'][2]
 		);
