@@ -193,6 +193,128 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * Coverage for the confirmation a magic link shows in the RSVP block.
+	 *
+	 * The confirmation renders inside the container of the visitor's status,
+	 * and only when the query argument names the block's event, so the RSVP
+	 * block of another event on the same page stays quiet.
+	 *
+	 * @since TBD
+	 * @covers ::transform_block_content
+	 * @covers ::get_confirmation_markup
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_shows_magic_link_confirmation(): void {
+		$instance = Rsvp::get_instance();
+		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$other_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user     = $this->mock->user( true )->get();
+
+		( new Core_Rsvp( $post_id ) )->save( $user->ID, 'attending' );
+		( new Core_Rsvp( $other_id ) )->save( $user->ID, 'attending' );
+
+		$block = array(
+			'blockName'   => 'gatherpress/rsvp-v2',
+			'attrs'       => array(
+				'postId'                => $post_id,
+				'selectedStatus'        => 'no_status',
+				'serializedInnerBlocks' => wp_json_encode(
+					array(
+						'no_status'    => '<!-- wp:paragraph --><p>No status content</p><!-- /wp:paragraph -->',
+						'attending'    => '<!-- wp:paragraph --><p>Attending content</p><!-- /wp:paragraph -->',
+						'waiting_list' => '<!-- wp:paragraph --><p>Waiting List content</p><!-- /wp:paragraph -->',
+					)
+				),
+			),
+			'innerBlocks' => array(),
+		);
+
+		$content = sprintf( '<div class="wp-block-gatherpress-rsvp" data-post-id="%d"></div>', $post_id );
+		$render  = static function ( ?string $confirmed ) use ( $instance, $block, $content ): string {
+			remove_all_filters( 'gatherpress_pre_get_http_input' );
+			add_filter(
+				'gatherpress_pre_get_http_input',
+				static function ( $pre_value, $type, $var_name ) use ( $confirmed ) {
+					return INPUT_GET === $type && Rsvp::CONFIRMED_QUERY_ARG === $var_name ? $confirmed : $pre_value;
+				},
+				10,
+				3
+			);
+
+			return $instance->transform_block_content( $content, $block );
+		};
+
+		$this->assertStringContainsString(
+			'<div class="" data-rsvp-status="attending">'
+			. '<p class="gatherpress-rsvp__notice gatherpress-rsvp__confirmation" tabindex="-1"'
+			. ' data-wp-init="callbacks.focusRsvpConfirmation">Your RSVP is confirmed. You are attending.</p>'
+			. '<p class="wp-block-paragraph">Attending content</p></div>',
+			$render( (string) $post_id ),
+			'Failed to assert the confirmation renders first in the container of the visitor\'s status.'
+		);
+		$this->assertStringNotContainsString(
+			'gatherpress-rsvp__confirmation',
+			$render( (string) $other_id ),
+			'Failed to assert a confirmation for another event shows nothing, though the visitor attends both.'
+		);
+		$this->assertStringNotContainsString(
+			'gatherpress-rsvp__confirmation',
+			$render( null ),
+			'Failed to assert a page without the query argument shows no confirmation.'
+		);
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+	}
+
+	/**
+	 * Coverage for each branch of get_confirmation_markup.
+	 *
+	 * @since TBD
+	 * @covers ::get_confirmation_markup
+	 *
+	 * @return void
+	 */
+	public function test_get_confirmation_markup(): void {
+		$instance  = Rsvp::get_instance();
+		$confirmed = '';
+
+		add_filter(
+			'gatherpress_pre_get_http_input',
+			static function ( $pre_value, $type, $var_name ) use ( &$confirmed ) {
+				return INPUT_GET === $type && Rsvp::CONFIRMED_QUERY_ARG === $var_name ? $confirmed : $pre_value;
+			},
+			10,
+			3
+		);
+
+		$confirmed = '42';
+
+		$this->assertStringContainsString(
+			'>Your RSVP is confirmed. The event is full, so you are on the waiting list.</p>',
+			Utility::invoke_hidden_method( $instance, 'get_confirmation_markup', array( 42, 'waiting_list' ) ),
+			'Failed to assert the waiting list confirmation.'
+		);
+		$this->assertStringContainsString(
+			'>Your RSVP is confirmed. You are attending.</p>',
+			Utility::invoke_hidden_method( $instance, 'get_confirmation_markup', array( 42, 'attending' ) ),
+			'Failed to assert the attending confirmation.'
+		);
+		$this->assertSame(
+			'',
+			Utility::invoke_hidden_method( $instance, 'get_confirmation_markup', array( 43, 'attending' ) ),
+			'Failed to assert a query argument for another event shows nothing.'
+		);
+		$this->assertSame(
+			'',
+			Utility::invoke_hidden_method( $instance, 'get_confirmation_markup', array( 42, 'not_attending' ) ),
+			'Failed to assert a status without a confirmation shows nothing.'
+		);
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+	}
+
+	/**
 	 * Tests the transform_block_content method for a past event.
 	 *
 	 * Verifies that the RSVP block is rendered correctly for a past event:

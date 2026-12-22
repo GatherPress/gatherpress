@@ -1123,3 +1123,83 @@ describe( 'rsvp state for one date of a repeating event', () => {
 		expect( display.textContent ).toBe( '+3 guests' );
 	} );
 } );
+
+describe( 'rsvp confirmation after a magic link', () => {
+	afterEach( () => {
+		window.history.replaceState( null, '', '/' );
+		document.body.innerHTML = '';
+	} );
+
+	it( 'moves focus to the confirmation and takes only its query argument off the URL', async () => {
+		window.history.replaceState(
+			null,
+			'',
+			'/event/qa/?gatherpress_rsvp_confirmed=123&other=1#rsvp',
+		);
+		document.body.innerHTML =
+			'<p class="gatherpress-rsvp__confirmation" tabindex="-1">Your RSVP is confirmed. You are attending.</p>';
+
+		const confirmation = document.querySelector( 'p' );
+
+		getElement.mockReturnValue( { ref: confirmation } );
+		store( 'gatherpress' ).callbacks.focusRsvpConfirmation();
+
+		// Focus waits a frame, so moving the status container first does not drop it.
+		expect( document.activeElement ).not.toBe( confirmation );
+
+		await new Promise( ( resolve ) => window.requestAnimationFrame( resolve ) );
+
+		expect( document.activeElement ).toBe( confirmation );
+		expect( window.location.pathname ).toBe( '/event/qa/' );
+		expect( window.location.search ).toBe( '?other=1' );
+		expect( window.location.hash ).toBe( '#rsvp' );
+	} );
+
+	it( 'focuses the first confirmation when the event has two RSVP blocks', async () => {
+		document.body.innerHTML = `
+			<p class="gatherpress-rsvp__confirmation" tabindex="-1">First</p>
+			<p class="gatherpress-rsvp__confirmation" tabindex="-1">Second</p>
+		`;
+
+		const [ first, second ] = document.querySelectorAll( 'p' );
+		const { callbacks } = store( 'gatherpress' );
+
+		getElement.mockReturnValue( { ref: first } );
+		callbacks.focusRsvpConfirmation();
+		getElement.mockReturnValue( { ref: second } );
+		callbacks.focusRsvpConfirmation();
+
+		await new Promise( ( resolve ) => window.requestAnimationFrame( resolve ) );
+
+		expect( document.activeElement ).toBe( first );
+	} );
+
+	it( 'does not show the confirmation again when the person changes the RSVP back', () => {
+		const { state, callbacks } = store( 'gatherpress' );
+
+		state.posts = {};
+		getContext.mockReturnValue( { postId: 77 } );
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp" data-user-details='{"status":"attending","guests":0,"anonymous":0}'>
+				<div data-rsvp-status="attending"><p class="gatherpress-rsvp__confirmation">Confirmed</p>Attending</div>
+				<div data-rsvp-status="not_attending" class="gatherpress--is-hidden">Not attending</div>
+			</div>
+		`;
+
+		const block = document.querySelector( '.wp-block-gatherpress-rsvp' );
+		const attending = block.querySelector( '[data-rsvp-status="attending"]' );
+
+		getElement.mockReturnValue( { ref: block } );
+		callbacks.renderRsvpBlock();
+
+		expect( attending.textContent ).toBe( 'ConfirmedAttending' );
+
+		for ( const status of [ 'not_attending', 'attending' ] ) {
+			state.posts[ 77 ].currentUser.status = status;
+			callbacks.renderRsvpBlock();
+		}
+
+		expect( attending.classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( attending.textContent ).toBe( 'Attending' );
+	} );
+} );
