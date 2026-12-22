@@ -54,6 +54,7 @@ The settings page is organized into tabs, each managed by its own class:
 | `capacity` | number | `50` | Maximum attendees per event (0 = unlimited) |
 | `guest_limit` | number | `0` | Maximum guests per attendee (0-5) |
 | `enable_anonymous_rsvp` | checkbox | `false` | Allow anonymous RSVPs |
+| `author_as_attendee` | checkbox | `true` | RSVP the author as attending when an event is first published |
 | `enable_open_rsvp` | checkbox | `true` | Allow visitors to RSVP without a site account (email verification). Enabled by default. |
 | `enable_waiting_list_emails` | checkbox | `true` | Email attendees when they move off the waiting list |
 | `enable_event_reminders` | checkbox | `true` | Email attendees a reminder before an event starts |

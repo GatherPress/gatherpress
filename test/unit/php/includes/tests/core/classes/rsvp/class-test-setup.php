@@ -209,6 +209,12 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'action',
+				'name'     => 'wp_after_insert_post',
+				'priority' => 20,
+				'callback' => array( $instance, 'maybe_add_author_as_attendee' ),
+			),
+			array(
+				'type'     => 'action',
 				'name'     => 'admin_menu',
 				'priority' => 10,
 				'callback' => array( $instance, 'add_rsvp_submenu_page' ),
@@ -1691,6 +1697,160 @@ class Test_Setup extends Base {
 			'',
 			get_post_meta( $post_id, 'gatherpress_enable_rsvp', true ),
 			'Meta should not be written for non-event post types.'
+		);
+	}
+
+	/**
+	 * Publishing a new event RSVPs its author as attending.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_add_author_as_attendee
+	 *
+	 * @return void
+	 */
+	public function test_maybe_add_author_as_attendee_on_first_publish(): void {
+		$author_id = $this->factory->user->create();
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_author' => $author_id,
+			)
+		);
+
+		$response = ( new Rsvp( $post_id ) )->get( $author_id );
+
+		$this->assertIsArray( $response, 'The author should have an RSVP once the event is published.' );
+		$this->assertSame( 'attending', $response['status'], 'The author should be attending.' );
+	}
+
+	/**
+	 * A draft adds no RSVP, and publishing it later adds the author's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_add_author_as_attendee
+	 *
+	 * @return void
+	 */
+	public function test_maybe_add_author_as_attendee_waits_for_publish(): void {
+		$author_id = $this->factory->user->create();
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_author' => $author_id,
+			)
+		);
+
+		$this->assertNull( ( new Rsvp( $post_id ) )->get( $author_id ), 'A draft should not add the author.' );
+
+		wp_publish_post( $post_id );
+
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $post_id ) )->get( $author_id )['status'],
+			'Publishing the draft should add the author as attending.'
+		);
+	}
+
+	/**
+	 * An author's own RSVP is kept when the event is published again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_add_author_as_attendee
+	 *
+	 * @return void
+	 */
+	public function test_maybe_add_author_as_attendee_keeps_existing_rsvp(): void {
+		$author_id = $this->factory->user->create();
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_author' => $author_id,
+			)
+		);
+
+		( new Rsvp( $post_id ) )->save( $author_id, 'not_attending' );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+		wp_publish_post( $post_id );
+
+		$this->assertSame(
+			'not_attending',
+			( new Rsvp( $post_id ) )->get( $author_id )['status'],
+			'Publishing again should not change the RSVP the author chose.'
+		);
+	}
+
+	/**
+	 * Turning the setting off adds no RSVP for the author.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_add_author_as_attendee
+	 *
+	 * @return void
+	 */
+	public function test_maybe_add_author_as_attendee_respects_setting(): void {
+		Settings::get_instance()->set( 'author_as_attendee', false );
+
+		$author_id = $this->factory->user->create();
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_author' => $author_id,
+			)
+		);
+
+		Settings::get_instance()->set( 'author_as_attendee', true );
+
+		$this->assertNull(
+			( new Rsvp( $post_id ) )->get( $author_id ),
+			'The author should not be added when the setting is off.'
+		);
+	}
+
+	/**
+	 * A post type without RSVP support gets no RSVP for its author.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_add_author_as_attendee
+	 *
+	 * @return void
+	 */
+	public function test_maybe_add_author_as_attendee_skips_non_event_post_type(): void {
+		$author_id = $this->factory->user->create();
+		$post      = $this->factory->post->create_and_get(
+			array(
+				'post_type'   => 'post',
+				'post_status' => 'publish',
+				'post_author' => $author_id,
+			)
+		);
+
+		Setup::get_instance()->maybe_add_author_as_attendee( $post->ID, $post, false, null );
+
+		$this->assertSame(
+			0,
+			(int) get_comments(
+				array(
+					'post_id' => $post->ID,
+					'type'    => Rsvp::COMMENT_TYPE,
+					'count'   => true,
+				)
+			),
+			'No RSVP should be saved for a post type without RSVP support.'
 		);
 	}
 
