@@ -20,6 +20,7 @@ use GatherPress\Core\Rsvp\Response\Provider\User as User_Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status as Rsvp_Status;
+use GatherPress\Core\Rsvp\Storage as Rsvp_Storage;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -372,8 +373,8 @@ final class Email {
 	 * date is over, or a date the schedule no longer has. Each email gets one
 	 * row, the one with the lowest comment ID, so someone with RSVPs to
 	 * several dates gets one message. An attendee without an email address
-	 * keeps a row per RSVP. An event whose RSVPs aren't kept per date reads
-	 * its own.
+	 * is told apart by their RSVP provider and identity instead. An event
+	 * whose RSVPs aren't kept per date reads its own.
 	 *
 	 * @since TBD
 	 *
@@ -420,8 +421,11 @@ final class Email {
 	 * The key that tells one person's recipient rows apart from another's.
 	 *
 	 * The lowercased email address. A row without one, from an RSVP provider
-	 * that reaches people another way, is keyed by its RSVP, so attendees
-	 * without an address don't merge into one.
+	 * that reaches people another way, is keyed by its provider and the
+	 * identity on its RSVP, such as an ActivityPub actor URL, so the same
+	 * attendee's RSVPs to several dates share a key and different attendees
+	 * don't merge into one. A row whose identity can't be read is keyed by
+	 * its RSVP.
 	 *
 	 * @since TBD
 	 *
@@ -431,7 +435,20 @@ final class Email {
 	 * @return string The key.
 	 */
 	private static function recipient_key( array $row ): string {
-		return is_email( $row['email'] ) ? strtolower( $row['email'] ) : 'rsvp:' . $row['comment_id'];
+		if ( is_email( $row['email'] ) ) {
+			return strtolower( $row['email'] );
+		}
+
+		$key      = 'rsvp:' . $row['comment_id'];
+		$provider = Provider_Registry::get_instance()->get( $row['provider'] ?? '' );
+		$comment  = get_comment( $row['comment_id'] );
+
+		if ( null !== $provider && $comment instanceof WP_Comment ) {
+			$identity = Rsvp_Storage::get_identity_from_comment( $comment, $provider::get_identity_type() );
+			$key      = null === $identity ? $key : $provider::get_slug() . ':' . $identity->value;
+		}
+
+		return $key;
 	}
 
 	/**
@@ -765,7 +782,8 @@ final class Email {
 	 * @param string|null $recurrence_id The date of a repeating event, or null for the date `Rsvp` reads.
 	 * @phpstan-param SendOptions $send
 	 *
-	 * @return array<int, Recipient> Recipient rows.
+	 * @return array<int, Recipient> Recipient rows. An RSVP's row can have an empty or invalid `email` when
+	 *                               its provider reaches people another way.
 	 */
 	public function get_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
 		$recipients = array();

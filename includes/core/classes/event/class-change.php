@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -405,14 +406,17 @@ final class Change {
 			return null;
 		}
 
-		// Who the message goes to, on every date of a repeating event, each person once.
-		$attendees = count(
-			Email::get_instance()->every_date_recipients(
-				array(
+		// Who the message reaches, on every date of a repeating event, each person once. Counted
+		// by Mailer, so an attendee their RSVP provider can't reach, or one it leaves to another
+		// channel, isn't counted.
+		$attendees = Mailer::get_instance()->count(
+			Email::CHANGE_TYPE,
+			array(
+				'post_id' => $post_id,
+				'send'    => array(
 					'attending'    => true,
 					'waiting_list' => true,
 				),
-				$post_id
 			)
 		);
 		$headline  = $change->headline();

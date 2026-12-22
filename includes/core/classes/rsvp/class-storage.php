@@ -352,7 +352,7 @@ final class Storage {
 
 		// Resolve identity if not given.
 		if ( null === $identity ) {
-			$identity = $this->get_identity_from_comment( $comment, $provider::get_identity_type() );
+			$identity = self::get_identity_from_comment( $comment, $provider::get_identity_type() );
 
 			if ( null === $identity ) {
 				return null;
@@ -388,13 +388,14 @@ final class Storage {
 	 * Read the identity from a comment based on the declared identity type.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Public and static, so the email recipient lists can tell one attendee from another.
 	 *
 	 * @param WP_Comment    $comment       The RSVP comment.
 	 * @param Identity_Type $identity_type The identity type to read.
 	 *
 	 * @return Identity|null The identity, or null when the stored identifier is invalid.
 	 */
-	private function get_identity_from_comment(
+	public static function get_identity_from_comment(
 		WP_Comment $comment,
 		Identity_Type $identity_type
 	): ?Identity {

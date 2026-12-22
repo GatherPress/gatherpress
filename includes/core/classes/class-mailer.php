@@ -220,7 +220,8 @@ final class Mailer {
 		 *
 		 * @param bool   $consent   Whether the recipient consents. Defaults to the opt-in, or to
 		 *                          true for the `rsvp` context.
-		 * @param array  $recipient Recipient row from a mail path.
+		 * @param array  $recipient Recipient row from a mail path. Its `email` can be empty or
+		 *                          invalid when its RSVP provider reaches people another way.
 		 * @param string $context   Mail path asking for consent.
 		 * @phpstan-param Recipient $recipient
 		 *
@@ -631,10 +632,10 @@ final class Mailer {
 		/**
 		 * Fires after one batch of a GatherPress email is sent.
 		 *
-		 * `$sent` counts the notifications delivered after the consent check,
-		 * whether emailed or sent by an RSVP provider another way, so adding
-		 * it up over every batch gives how many people the email reached. A
-		 * notification a provider skips is not counted. The last batch can be empty, with `$sent` of 0: when
+		 * `$sent` counts the notifications delivered after the consent
+		 * check, whether emailed or sent by an RSVP provider another way, so
+		 * adding it up over every batch gives how many people the email
+		 * reached. A notification a provider skips is not counted. The last batch can be empty, with `$sent` of 0: when
 		 * a batch fills up, the mailer runs one more to find out it was the last.
 		 *
 		 * @since TBD
@@ -724,7 +725,9 @@ final class Mailer {
 		 * Filters one batch of recipients of a GatherPress email.
 		 *
 		 * Lets a site narrow or extend who a batch goes to. Mailer still checks
-		 * each recipient's consent before sending.
+		 * each recipient's consent before sending. A row's `email` can be empty
+		 * or invalid when its RSVP provider, named in `provider`, reaches
+		 * people another way.
 		 *
 		 * @since 0.37.0
 		 *

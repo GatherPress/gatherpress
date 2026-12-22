@@ -143,7 +143,10 @@ abstract class Base {
 	 * for is not sent, counted or composed, and no consent filter can change
 	 * that. The default reaches a valid email address. A provider that
 	 * reaches people another way overrides it, and can answer no for a mail
-	 * type it leaves to some other channel.
+	 * type it leaves to some other channel. Don't call
+	 * `$notification->email()` here: Mailer also asks when it counts
+	 * recipients, outside the recipient's locale, and the email is kept once
+	 * it is composed.
 	 *
 	 * @since TBD
 	 *

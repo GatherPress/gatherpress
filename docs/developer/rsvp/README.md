@@ -123,20 +123,33 @@ A `Notification` carries:
 - `recipient`: the recipient row. `comment_id` is the RSVP comment, which
   holds the identity, such as the author URL for a URL identity. It is 0 for
   a user reached without an RSVP.
-- `type`: the mail type. `event` is a message an organizer sends,
-  `event_change` is a date, venue or status change, `promotion` is a
-  promotion off the waiting list, and `reminder` is a reminder before the
-  event starts.
+- `type`: the mail type, one of the `GatherPress\Core\Event\Email`
+  constants. Compare against the constants rather than the strings:
+
+  | Constant | Value | Sent for |
+  |---|---|---|
+  | `Email::EVENT_TYPE` | `event` | A message an organizer sends to attendees. |
+  | `Email::CHANGE_TYPE` | `event_change` | A change to the date, venue or status, to attending and waiting list. |
+  | `Email::PROMOTION_TYPE` | `waiting_list_promotion` | A promotion off the waiting list. |
+  | `Email::REMINDER_TYPE` | `event_reminder` | A reminder before the event starts. |
+
+  When a change to the date also offers to tell people who aren't
+  attending, that part goes out as `event`, with `every_date` set in its
+  payload, because those people get it under their opt-in.
 - `payload`: the plain data the mail type was queued with, such as `post_id`.
 - `email()`: the composed email (`subject`, `body`, optional `headers`). It
-  is composed in the recipient's locale only when called, so a provider that
-  builds its own message never renders the email template.
+  is composed only when called, so a provider that builds its own message
+  never renders the email template. Call it from `notify()`, which runs in
+  the recipient's locale, not from `can_notify()`: Mailer also asks
+  `can_notify()` when it counts recipients, and the email is kept once it
+  is composed.
 
 Mailer checks the attendee's opt-in first, and calls `notify()` with the
 attendee's locale active. A notification the provider skips is not counted
 as delivered.
 
 ```php
+use GatherPress\Core\Event\Email;
 use GatherPress\Core\Notification;
 
 final class Fediverse_Provider extends Base {
@@ -145,11 +158,15 @@ final class Fediverse_Provider extends Base {
 
 	public function can_notify( Notification $notification ): bool {
 		// The remote application already announces changes to the event.
-		return 'event_change' !== $notification->type;
+		return Email::CHANGE_TYPE !== $notification->type;
 	}
 
 	public function notify( Notification $notification ): bool {
 		$comment = get_comment( $notification->recipient['comment_id'] );
+
+		if ( ! $comment instanceof WP_Comment ) {
+			return false;
+		}
 
 		return my_plugin_send_private_note(
 			$comment->comment_author_url,
@@ -162,6 +179,12 @@ final class Fediverse_Provider extends Base {
 
 The open RSVP confirmation is not delivered through the provider. Its
 confirmation link is always sent by email.
+
+Because these attendees are kept, a recipient row's `email` can be empty
+or not a valid address once a provider like this is installed. Code that
+reads rows through `gatherpress_email_recipients`,
+`gatherpress_email_recipient_consent` or `Event\Email::get_recipients()`
+should check the address, or the row's `provider`, before using it.
 
 ### Registering a provider
 

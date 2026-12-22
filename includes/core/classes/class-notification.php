@@ -49,7 +49,8 @@ final class Notification {
 	 *
 	 * @param array   $recipient Recipient row: `comment_id` names the RSVP, and is 0 for a user reached
 	 *                           without one.
-	 * @param string  $type      The mail type, e.g. `event`, `event_change`, `promotion` or `reminder`.
+	 * @param string  $type      The mail type, e.g. `Event\Email::EVENT_TYPE` or `Event\Email::CHANGE_TYPE`.
+	 *                           Empty for a notification sent outside a mail type.
 	 * @param array   $payload   Plain data the notification was queued with.
 	 * @param Closure $compose   Builds the email for the recipient.
 	 * @phpstan-param Recipient $recipient
@@ -71,7 +72,8 @@ final class Notification {
 	 *
 	 * @since TBD
 	 *
-	 * @return array{subject: string, body: string, headers?: array<int, string>} The email.
+	 * @return array The email: its `subject`, `body` and optional `headers`.
+	 * @phpstan-return ComposedEmail
 	 */
 	public function email(): array {
 		$this->email ??= ( $this->compose )( $this->recipient );

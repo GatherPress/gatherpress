@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -1583,5 +1584,35 @@ class Test_Change extends Base {
 		$this->new_request();
 
 		return $post_id;
+	}
+
+	/**
+	 * The notice counts only the attendees the change message can reach.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_describe_counts_reachable_attendees(): void {
+		$post_id = $this->create_event();
+		$rsvp    = new Rsvp( $post_id );
+
+		$rsvp->save( 'one@example.test', 'attending' );
+		$unreachable = $rsvp->save( 'two@example.test', 'attending' );
+
+		// An RSVP whose address was cleared still names the email provider, which can't reach it.
+		wp_update_comment(
+			array(
+				'comment_ID'           => $unreachable['comment_id'],
+				'comment_author_email' => '',
+			)
+		);
+		wp_set_object_terms( $unreachable['comment_id'], 'email', Provider::TAXONOMY );
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+
+		$this->assertSame( 1, Change::get_instance()->describe( $post_id )['attendees'] );
 	}
 }

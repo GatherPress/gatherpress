@@ -1619,6 +1619,8 @@ class Test_Mailer extends Base {
 	/**
 	 * Build a notification for a recipient.
 	 *
+	 * @since TBD
+	 *
 	 * @param array<string, mixed> $recipient Recipient row.
 	 * @param string               $type      Mail type.
 	 * @param array<string, mixed> $payload   Payload.
@@ -1639,6 +1641,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Register an RSVP provider that reaches people without email, and records what it was asked.
+	 *
+	 * @since TBD
 	 *
 	 * @param bool $reachable What `can_notify()` answers.
 	 *
@@ -1730,6 +1734,8 @@ class Test_Mailer extends Base {
 	/**
 	 * A recipient row for an attendee the test provider reaches, without an email address.
 	 *
+	 * @since TBD
+	 *
 	 * @param array<string, mixed> $overrides Fields to change.
 	 *
 	 * @return array<string, mixed> The row.
@@ -1750,6 +1756,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Check that a recipient's provider is the one it names, or email.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::get_provider
 	 *
@@ -1779,6 +1787,8 @@ class Test_Mailer extends Base {
 	/**
 	 * Check that email() sends to a valid address, and composes nothing for an invalid one.
 	 *
+	 * @since TBD
+	 *
 	 * @covers ::email
 	 *
 	 * @return void
@@ -1807,6 +1817,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Check that send hands a notification to the recipient's provider, which gets the type and payload.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::send
 	 * @covers ::has_consent
@@ -1843,6 +1855,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Check that a provider that can't reach a recipient withholds consent, whatever the filter says.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::send
 	 * @covers ::has_consent
@@ -1886,6 +1900,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Check that a job hands each recipient's provider the job's type and payload, and counts what it delivered.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::process_job
 	 * @covers ::bulk_send
@@ -1942,6 +1958,8 @@ class Test_Mailer extends Base {
 
 	/**
 	 * Check that count() counts the recipients a provider reaches without email, and not those it can't.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::count
 	 *
