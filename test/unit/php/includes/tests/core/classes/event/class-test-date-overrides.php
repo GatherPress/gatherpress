@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use GatherPress\Core\Calendar\External\External;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Date_Editor;
@@ -211,6 +212,7 @@ class Test_Date_Overrides extends Base {
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
+			array( 'action', 'after_delete_post', 10, 'touch_series' ),
 			array( 'filter', 'gatherpress_event_dates_carried', 10, 'carry' ),
 			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
 			array( 'filter', 'single_post_title', 9, 'single_title' ),
@@ -886,6 +888,247 @@ class Test_Date_Overrides extends Base {
 		add_filter( 'post_password_required', '__return_false' );
 		$this->assertSame( array( 'Protected: Huddle with Nilo' ), $titles(), 'Password entered.' );
 		remove_filter( 'post_password_required', '__return_false' );
+	}
+
+	/**
+	 * Set when a post was last modified.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id  The post ID.
+	 * @param string $modified The GMT date and time.
+	 *
+	 * @return void
+	 */
+	private function modified( int $post_id, string $modified ): void {
+		$set = static fn( array $data ): array => array_merge( $data, array( 'post_modified_gmt' => $modified ) );
+
+		add_filter( 'wp_insert_post_data', $set );
+		wp_update_post( array( 'ID' => $post_id ) );
+		remove_filter( 'wp_insert_post_data', $set );
+	}
+
+	/**
+	 * The calendar entry of one of a series' dates.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series        The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return string The VEVENT block.
+	 */
+	private function vevent( int $series, string $recurrence_id ): string {
+		$this->show( $series, $recurrence_id );
+
+		return ( new External( $series ) )->get_ical_event_string();
+	}
+
+	/**
+	 * A date's own title is the one calendars get.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\External\External::get_ical_event_string
+	 * @covers \GatherPress\Core\Calendar\External\External::get_google_destination_url
+	 * @covers \GatherPress\Core\Calendar\External\External::get_yahoo_destination_url
+	 *
+	 * @return void
+	 */
+	public function test_calendar_title(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+
+		$this->assertStringContainsString( 'SUMMARY:Huddle with Nilo', $this->vevent( $series, self::SECOND ) );
+		$this->assertStringContainsString(
+			'text=Huddle%20with%20Nilo',
+			( new External( $series ) )->get_google_destination_url()
+		);
+		$this->assertStringContainsString(
+			'title=Huddle%20with%20Nilo',
+			( new External( $series ) )->get_yahoo_destination_url()
+		);
+		$this->assertStringContainsString( 'SUMMARY:Weekly Huddle', $this->vevent( $series, self::FIRST ) );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertStringContainsString(
+			'SUMMARY:Weekly Huddle',
+			$this->vevent( $series, self::SECOND ),
+			'A protected event keeps its own title until the password is entered.'
+		);
+	}
+
+	/**
+	 * A change to a date raises the sequence of its entry and of the later ones, which share its UID.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::latest_change
+	 * @covers ::overrides_of
+	 * @covers \GatherPress\Core\Calendar\External\External::get_title
+	 * @covers \GatherPress\Core\Calendar\External\External::get_sequence
+	 * @covers \GatherPress\Core\Calendar\External\External::get_modified_gmt
+	 *
+	 * @return void
+	 */
+	public function test_calendar_sequence(): void {
+		$series = $this->series();
+
+		$this->modified( $series, '2030-01-01 10:00:00' );
+		$unchanged = $this->vevent( $series, self::FIRST );
+		$override  = $this->override( $series, self::SECOND );
+
+		$this->modified( $override, '2030-02-01 10:00:00' );
+
+		$this->assertSame( $unchanged, $this->vevent( $series, self::FIRST ), 'An earlier date is as it was.' );
+
+		foreach ( array( self::SECOND, self::THIRD ) as $date ) {
+			$vevent = $this->vevent( $series, $date );
+
+			$this->assertStringContainsString( 'LAST-MODIFIED:20300201T100000Z', $vevent );
+			$this->assertStringContainsString(
+				sprintf( 'SEQUENCE:%d', strtotime( '2030-02-01 10:00:00 UTC' ) - 1577836800 ),
+				$vevent
+			);
+		}
+
+		$this->modified( $series, '2030-03-01 10:00:00' );
+
+		$this->assertStringContainsString(
+			'LAST-MODIFIED:20300301T100000Z',
+			$this->vevent( $series, self::SECOND ),
+			'A later change to the event wins.'
+		);
+		$this->assertSame(
+			'2030-03-01 10:00:00',
+			Utility::invoke_hidden_method( new External( $series ), 'get_modified_gmt' )
+		);
+		$this->assertSame( '', Utility::invoke_hidden_method( new External( 0 ), 'get_modified_gmt' ) );
+		$this->assertSame( '', Utility::invoke_hidden_method( new External( 0 ), 'get_title' ) );
+		$this->assertSame( 'Weekly Huddle', Utility::invoke_hidden_method( new External( $series ), 'get_title' ) );
+
+		// The first date's changes are the newest, so the order they're looked up in doesn't decide.
+		$this->modified( $this->override( $series, self::FIRST ), '2030-05-01 10:00:00' );
+		$this->assertSame(
+			'2030-05-01 10:00:00',
+			Date_Overrides::get_instance()->latest_change( $this->row( $series, self::SECOND ) )
+		);
+
+		// The row's own date wins over the one shown for the event.
+		$this->show( $series, self::FIRST );
+		$this->modified( $override, '2030-06-01 10:00:00' );
+		$this->assertSame(
+			'2030-06-01 10:00:00',
+			Date_Overrides::get_instance()->latest_change( $this->row( $series, self::SECOND ) )
+		);
+
+		// Unpublishing a date's changes still counts.
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => Date_Overrides::DRAFT,
+			)
+		);
+		$this->modified( $override, '2030-07-01 10:00:00' );
+		$this->assertStringContainsString( 'LAST-MODIFIED:20300701T100000Z', $this->vevent( $series, self::SECOND ) );
+
+		Current_Occurrence::get_instance()->set( $series, array() );
+		$this->assertSame(
+			'',
+			Date_Overrides::get_instance()->latest_change( get_post( $series ) ),
+			'With no date shown, no date has changed.'
+		);
+	}
+
+	/**
+	 * Removing a date's changes marks the event modified, so the sequence never drops.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_delete_marks_the_series_modified(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND );
+		$this->modified( $series, '2000-01-01 00:00:00' );
+
+		$this->assertFalse( Date_Overrides::get_instance()->delete( $series, self::THIRD ) );
+		$this->assertSame( '2000-01-01 00:00:00', get_post( $series )->post_modified_gmt );
+
+		$this->assertTrue( Date_Overrides::get_instance()->delete( $series, self::SECOND ) );
+		$this->assertGreaterThan( '2000-01-01 00:00:00', get_post( $series )->post_modified_gmt );
+	}
+
+	/**
+	 * Resetting a date in the editor gives its entry the event's title without lowering its sequence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_reset_keeps_the_calendar_sequence(): void {
+		$series   = $this->series();
+		$override = $this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		$sequence = static fn( string $vevent ): int => (int) preg_replace( '/^.*SEQUENCE:(\d+).*$/s', '$1', $vevent );
+		$request  = new WP_REST_Request( 'DELETE', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override );
+
+		$this->modified( $series, '2021-01-01 10:00:00' );
+		$this->modified( $override, '2022-01-01 10:00:00' );
+
+		$before = $this->vevent( $series, self::SECOND );
+
+		$this->assertStringContainsString( 'SUMMARY:Huddle with Nilo', $before );
+		$this->assertStringContainsString( 'LAST-MODIFIED:20220101T100000Z', $before );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$request->set_param( 'force', true );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+
+		$after = $this->vevent( $series, self::SECOND );
+
+		$this->assertStringContainsString( 'SUMMARY:Weekly Huddle', $after );
+		$this->assertGreaterThan( $sequence( $before ), $sequence( $after ) );
+	}
+
+	/**
+	 * Deleting a series doesn't save it again for each override deleted with it, nor does deleting another post.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_deleting_a_series_does_not_save_it(): void {
+		$series = $this->series();
+		$saved  = array();
+		$record = static function ( int $post_id ) use ( &$saved ): void {
+			$saved[] = $post_id;
+		};
+		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+
+		$this->override( $series, self::SECOND );
+
+		add_action( 'save_post', $record );
+		wp_delete_post( $page, true );
+		wp_delete_post( $series, true );
+		remove_action( 'save_post', $record );
+
+		$this->assertNull( get_post( $series ) );
+		$this->assertSame( array(), $saved );
 	}
 
 	/**

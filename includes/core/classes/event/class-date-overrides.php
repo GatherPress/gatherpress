@@ -179,6 +179,7 @@ final class Date_Overrides {
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
+		add_action( 'after_delete_post', array( $this, 'touch_series' ), 10, 2 );
 		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
 		// Last, since it runs the date's title through every title filter itself.
 		add_filter( 'the_title', array( $this, 'title' ), PHP_INT_MAX, 2 );
@@ -320,6 +321,21 @@ final class Date_Overrides {
 	 * @return WP_Post|null The override, or null when the date has none.
 	 */
 	public function find( int $series_id, string $recurrence_id ): ?WP_Post {
+		$id = $this->overrides_of( $series_id )[ strtolower( $recurrence_id ) ] ?? 0;
+
+		return $id ? get_post( $id ) : null;
+	}
+
+	/**
+	 * A series' override IDs by slug, cached.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return array<string, int> Each override's post ID, by its slug.
+	 */
+	private function overrides_of( int $series_id ): array {
 		$lookup = wp_cache_get( $series_id, self::CACHE_GROUP );
 
 		// All of a series' overrides at once, since a list or calendar asks about many of its dates.
@@ -329,9 +345,7 @@ final class Date_Overrides {
 			wp_cache_set( $series_id, $lookup, self::CACHE_GROUP );
 		}
 
-		$id = $lookup[ strtolower( $recurrence_id ) ] ?? 0;
-
-		return $id ? get_post( $id ) : null;
+		return $lookup;
 	}
 
 	/**
@@ -361,6 +375,41 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * When the changes of the date a series is showing, or of an earlier one, were last modified, in GMT.
+	 *
+	 * For a calendar entry's sequence. A series' dates share one UID, so the
+	 * earlier dates count too: without them the sequence would drop as the
+	 * entry moves on from a changed date, and a client ignores an entry whose
+	 * sequence dropped. A draft counts, so that unpublishing a date's changes
+	 * raises the sequence too.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event post. One carrying a date, as a list row does, shows that date.
+	 *
+	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no date up to the shown one has changes.
+	 */
+	public function latest_change( WP_Post $post ): string {
+		$date = Current_Occurrence::from_post( $post ) ?? Current_Occurrence::get_instance()->get( $post->ID );
+
+		if ( null === $date ) {
+			return '';
+		}
+
+		$shown  = strtolower( $date['recurrence_id'] );
+		$latest = '';
+
+		foreach ( $this->overrides_of( $post->ID ) as $slug => $override_id ) {
+			// Local times, so dates in different timezones within a day of each other can sort out of order.
+			if ( strcmp( (string) $slug, $shown ) <= 0 ) {
+				$latest = max( $latest, (string) ( get_post( $override_id )->post_modified_gmt ?? '' ) );
+			}
+		}
+
+		return $latest;
+	}
+
+	/**
 	 * The override of one date of a series, created if the date doesn't have one yet.
 	 *
 	 * Only for a date the series has, so a date a schedule change removed,
@@ -368,7 +417,9 @@ final class Date_Overrides {
 	 *
 	 * Set what the date overrides on the returned post: its title, content and
 	 * excerpt with `wp_update_post()`, its terms with `wp_set_object_terms()`,
-	 * and its meta with `update_post_meta()`.
+	 * and its meta with `update_post_meta()`. Terms and meta don't change when
+	 * the override was modified, so call `wp_update_post()` after them, or
+	 * subscribed calendars keep the date's old details.
 	 *
 	 * Created while holding the schedule's lock, which a schedule change takes
 	 * to carry overrides with their dates, so the date is checked and its
@@ -739,6 +790,33 @@ final class Date_Overrides {
 			// Stop once a pass finds none, or can't delete one, which the next pass would find again.
 			$more = $ids && count( $deleted ) === count( $ids );
 		} while ( $more );
+	}
+
+	/**
+	 * Mark a series modified once one of its overrides is deleted.
+	 *
+	 * Hooked to `after_delete_post`, so it covers `delete()` and the date
+	 * editor's reset, and runs once the override's caches are gone. A calendar
+	 * entry's sequence counts when an override was modified, so without this it
+	 * would drop with the override, and a client ignores an entry whose
+	 * sequence dropped. A series being deleted is left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's after_delete_post signature.
+	 *
+	 * @param int     $post_id The deleted post ID.
+	 * @param WP_Post $post    The deleted post.
+	 *
+	 * @return void
+	 */
+	public function touch_series( int $post_id, WP_Post $post ): void {
+		$series = Date_Editor::series_of( $post );
+
+		// Still running while `delete_for_series()` deletes a series' overrides.
+		if ( $series && ! doing_action( 'before_delete_post' ) ) {
+			wp_update_post( array( 'ID' => $series->ID ) );
+		}
 	}
 
 	/**
