@@ -3972,7 +3972,7 @@ class Test_Rsvp_Form extends Base {
 
 		// Test with show visibility.
 		$html = '<div class="test-block">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
@@ -3993,7 +3993,7 @@ class Test_Rsvp_Form extends Base {
 
 		// Test with hide visibility.
 		$html = '<div class="test-block">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
@@ -4436,7 +4436,7 @@ class Test_Rsvp_Form extends Base {
 		$instance = Rsvp_Form::get_instance();
 
 		$html = '<div class="test">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		// Call apply_visibility_rule with null visibility_rule.
@@ -5092,7 +5092,7 @@ class Test_Rsvp_Form extends Base {
 			$post_id
 		);
 		$hidden  = static function ( string $html, string $class_name ): bool {
-			$tag = new \WP_HTML_Tag_Processor( $html );
+			$tag = new WP_HTML_Tag_Processor( $html );
 			$tag->next_tag( array( 'class_name' => $class_name ) );
 
 			return str_contains( (string) $tag->get_attribute( 'style' ), 'display: none' );
@@ -5137,7 +5137,7 @@ class Test_Rsvp_Form extends Base {
 	 * @return void
 	 */
 	public function test_apply_visibility_rule_shows_a_hidden_block(): void {
-		$tag = new \WP_HTML_Tag_Processor( '<p style="color: red; display: none;" aria-hidden="true">Soon</p>' );
+		$tag = new WP_HTML_Tag_Processor( '<p style="color: red; display: none;" aria-hidden="true">Soon</p>' );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
