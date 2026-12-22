@@ -1016,7 +1016,7 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * The horizon defaults to 12 months and can be changed, but not below one.
+	 * The horizon defaults to 12 months from now or a given moment, and can be changed, but not below one.
 	 *
 	 * @since TBD
 	 *
@@ -1037,6 +1037,10 @@ class Test_Occurrence_Index extends Base {
 		$this->assertSame( $now->modify( '+1 months' )->format( 'Y-m-d' ), $index->horizon()->format( 'Y-m-d' ) );
 
 		remove_filter( 'gatherpress_event_occurrence_index_horizon', $months );
+
+		$from = new DateTimeImmutable( '2099-01-04 10:00:00', new DateTimeZone( 'UTC' ) );
+
+		$this->assertSame( '2100-01-04 10:00:00', $index->horizon( $from )->format( 'Y-m-d H:i:s' ), 'From a moment.' );
 	}
 
 	/**

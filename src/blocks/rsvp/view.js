@@ -151,6 +151,25 @@ function whenStatusShown( container, callback, framesLeft = 60 ) {
 	);
 }
 
+/**
+ * Gets the block's message saying when RSVPs open, when they aren't open yet.
+ *
+ * The server adds it for someone who already has a place. Without the place
+ * they can't RSVP until then, so it takes over from the statuses that offer to.
+ *
+ * @since TBD
+ *
+ * @param {HTMLElement|null|undefined} block  The RSVP block.
+ * @param {string}                     status The person's status.
+ *
+ * @return {HTMLElement|null} The message's container, or null when the block shows the status itself.
+ */
+function getNotOpenContainer( block, status ) {
+	return [ 'not_attending', 'no_status' ].includes( status )
+		? block?.querySelector( '[data-rsvp-status="not_open"]' ) ?? null
+		: null;
+}
+
 const { state, actions } = store( 'gatherpress', {
 	actions: {
 		updateGuestCount() {
@@ -245,15 +264,6 @@ const { state, actions } = store( 'gatherpress', {
 
 			initPostContext( state, stateKey );
 
-			// This request sends the latest guest count too, so a waiting save is
-			// not needed. A response to an older save may have put an older count
-			// in state, so the count the person entered last goes back first.
-			const pendingGuestCount = cancelGuestCount( stateKey );
-
-			if ( pendingGuestCount ) {
-				state.posts[ stateKey ].currentUser.guests = pendingGuestCount.guests;
-			}
-
 			const setStatus = element.ref.dataset.setStatus ?? '';
 			const currentUserStatus = state.posts[ stateKey ].currentUser.status;
 
@@ -273,6 +283,26 @@ const { state, actions } = store( 'gatherpress', {
 				}
 			} else {
 				status = currentUserStatus;
+			}
+
+			// Someone who gives up their place before RSVPs open can't take it back until then.
+			const notOpen = getNotOpenContainer(
+				element.ref.closest( '.wp-block-gatherpress-rsvp' ),
+				status,
+			);
+
+			// eslint-disable-next-line no-alert
+			if ( notOpen && ! window.confirm( notOpen.dataset.cancelWarning ) ) {
+				return;
+			}
+
+			// This request sends the latest guest count too, so a waiting save is
+			// not needed. A response to an older save may have put an older count
+			// in state, so the count the person entered last goes back first.
+			const pendingGuestCount = cancelGuestCount( stateKey );
+
+			if ( pendingGuestCount ) {
+				state.posts[ stateKey ].currentUser.guests = pendingGuestCount.guests;
 			}
 
 			const guests = state.posts[ stateKey ].currentUser.guests;
@@ -313,9 +343,15 @@ const { state, actions } = store( 'gatherpress', {
 					const newStatus =
 						response?.status ??
 						state.posts[ stateKey ].currentUser.status;
-					const newStatusContainer = rsvpContainer.querySelector(
-						`[data-rsvp-status="${ newStatus }"]`,
+					const notOpenContainer = getNotOpenContainer(
+						rsvpContainer,
+						newStatus,
 					);
+					const newStatusContainer =
+						notOpenContainer ??
+						rsvpContainer.querySelector(
+							`[data-rsvp-status="${ newStatus }"]`,
+						);
 
 					// Move focus only once the new state is on screen. Focus
 					// aimed at a hidden state is dropped to the page body.
@@ -360,6 +396,12 @@ const { state, actions } = store( 'gatherpress', {
 								element.ref,
 								! nextModalButton,
 							);
+
+							// The message has no control to focus, so it takes focus itself.
+							if ( notOpenContainer ) {
+								notOpenContainer.tabIndex = -1;
+								notOpenContainer.focus();
+							}
 						}, 10 );
 					} );
 				},
@@ -426,7 +468,10 @@ const { state, actions } = store( 'gatherpress', {
 
 			const innerBlocks =
 				element.ref.querySelectorAll( '[data-rsvp-status]' );
-			const currentStatus = state.posts[ stateKey ].currentUser.status;
+			const userStatus = state.posts[ stateKey ].currentUser.status;
+			const currentStatus = getNotOpenContainer( element.ref, userStatus )
+				? 'not_open'
+				: userStatus;
 
 			let matched = false;
 

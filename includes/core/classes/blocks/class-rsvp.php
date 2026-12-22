@@ -144,6 +144,18 @@ final class Rsvp {
 			return '';
 		}
 
+		$user_identifier = Rsvp_Setup::get_instance()->get_user_identifier( $post_id );
+		$opens_message   = $rsvp->opens_message();
+
+		// Before RSVPs open, the block says when they do, unless the viewer already has a place to manage.
+		if ( '' !== $opens_message && ! $rsvp->is_open_to( $user_identifier ) ) {
+			return $block_instance->replace_with_message(
+				$block_content,
+				$opens_message,
+				$rsvp->opens_viewer_time()
+			);
+		}
+
 		$event        = new Event( $post_id );
 		$inner_blocks = isset( $block['innerBlocks'] ) ? $block['innerBlocks'] : array();
 		$tag          = new WP_HTML_Tag_Processor( $block_content );
@@ -175,8 +187,7 @@ final class Rsvp {
 			// Serialize the current inner blocks for the saved status.
 			$serialized_inner_blocks[ $saved_status ] = serialize_blocks( $inner_blocks );
 
-			$user_identifier = Rsvp_Setup::get_instance()->get_user_identifier( $post_id );
-			$user_data       = $rsvp->get( $user_identifier ) ?? array();
+			$user_data = $rsvp->get( $user_identifier ) ?? array();
 
 			$filtered_data   = array_intersect_key(
 				$user_data,
@@ -207,6 +218,10 @@ final class Rsvp {
 					);
 				}
 
+				if ( '' !== $opens_message ) {
+					$inner_blocks_markup .= $this->get_not_open_status( $opens_message, $rsvp->opens_viewer_time() );
+				}
+
 				// Set dynamic attributes for interactivity.
 				$tag->set_attribute( 'data-wp-interactive', 'gatherpress' );
 				$context = Occurrence_Link::get_instance()->context( $post_id );
@@ -233,6 +248,33 @@ final class Rsvp {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * The status shown to someone who gives up their place before RSVPs open.
+	 *
+	 * They can't take the place back until then, so the view script shows this
+	 * instead of a status that offers it, and warns them before they cancel.
+	 *
+	 * @since TBD
+	 *
+	 * @param string                $opens_message The message saying when RSVPs open.
+	 * @param array<string, string> $viewer_time   What `Rsvp::opens_viewer_time()` gives.
+	 *
+	 * @return string The hidden status.
+	 */
+	private function get_not_open_status( string $opens_message, array $viewer_time ): string {
+		$warning = sprintf(
+			/* translators: %s: When RSVPs open, such as "RSVPs open on December 29.". */
+			__( '%s If you cancel now, you can\'t RSVP again until then.', 'gatherpress' ),
+			$opens_message
+		);
+
+		return sprintf(
+			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="%s">%s</div>',
+			esc_attr( $warning ),
+			Setup::get_instance()->get_opens_markup( $opens_message, $viewer_time )
+		);
 	}
 
 	/**
@@ -401,7 +443,8 @@ final class Rsvp {
 	 * submission.
 	 *
 	 * Logged-out visitors get the Login modal instead, and a past or
-	 * canceled event takes no RSVPs, so none of them gets the form.
+	 * canceled event, or one not open for RSVPs yet, takes none, so none of
+	 * them gets the form.
 	 *
 	 * @since 0.37.0
 	 *
@@ -422,6 +465,7 @@ final class Rsvp {
 			|| ! $user_identifier
 			|| ( new Event( $post_id ) )->has_event_past()
 			|| ( new Event_Status( $post_id ) )->is_canceled()
+			|| ! ( new Core_Rsvp( $post_id ) )->is_open_to( $user_identifier )
 		) {
 			return $block_content;
 		}

@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Events can open for RSVPs a set time before they start. **RSVP window: Opens** in the RSVP settings panel takes a number of hours, days or weeks, for an event or each date of a repeating event; until then the RSVP block says when RSVPs open. A setting under RSVP Defaults sets it for new events. Left empty, RSVPs open once the event is published, as before.

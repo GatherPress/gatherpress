@@ -827,4 +827,35 @@ class Test_Setup extends Base {
 
 		$this->assertSame( $args, $result );
 	}
+
+	/**
+	 * A message replaces a block's content and keeps its wrapper.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_with_message
+	 * @covers ::get_opens_markup
+	 *
+	 * @return void
+	 */
+	public function test_replace_with_message(): void {
+		$instance = Setup::get_instance();
+
+		$this->assertSame(
+			'<div class="a"><p class="gatherpress-rsvp--opens">1 &lt; 2</p></div>',
+			$instance->replace_with_message( '<div class="a"><b>Old</b></div>', '1 < 2' )
+		);
+		$this->assertSame(
+			'<div><p class="gatherpress-rsvp--opens">Soon</p></div>',
+			$instance->replace_with_message( '', 'Soon' ),
+			'A block without a wrapper gets one.'
+		);
+
+		$output = $instance->replace_with_message( '<div>', 'Soon', array( 'startGmt' => '2099-01-05 22:00:00' ) );
+
+		$this->assertStringContainsString( 'rsvp--opens" data-wp-interactive="gatherpress"', $output );
+		$this->assertStringContainsString( '2099-01-05 22:00:00', $output );
+		$this->assertStringContainsString( 'data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"', $output );
+		$this->assertStringContainsString( '>Soon<span class="screen-reader-text', $output );
+	}
 }

@@ -60,7 +60,7 @@ export const dateWithRsvps = ( { label, rsvps } ) =>
  *
  * @param {string|null|undefined} through The last date compared, or nothing when every date was.
  *
- * @return {string} Such as "This preview covers dates through December 18, 2031.", or nothing.
+ * @return {string} Such as "This preview covers dates through December 18, 2027.", or nothing.
  */
 export const coverage = ( through ) =>
 	through

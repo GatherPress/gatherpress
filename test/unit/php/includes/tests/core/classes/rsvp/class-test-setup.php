@@ -2372,4 +2372,48 @@ class Test_Setup extends Base {
 
 		return $comment_id;
 	}
+
+	/**
+	 * A new event gets the site's default opening, and an existing one doesn't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_set_rsvp_meta_default
+	 * @covers ::resolve_pending_rsvp_defaults
+	 *
+	 * @return void
+	 */
+	public function test_opens_before_default_is_for_new_events(): void {
+		$instance = Setup::get_instance();
+		$existing = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$instance->resolve_pending_rsvp_defaults();
+		delete_post_meta( $existing, 'gatherpress_enable_rsvp' );
+		Settings::get_instance()->set( 'rsvp_opens_before', 2 );
+		Settings::get_instance()->set( 'rsvp_opens_unit', '168' );
+
+		$new   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$draft = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'auto-draft',
+			)
+		);
+
+		$this->assertFalse( metadata_exists( 'post', $new, Rsvp::OPENS_BEFORE_META ), 'It waits for shutdown.' );
+		$this->assertSame(
+			'2*168',
+			get_post_meta( $draft, Rsvp::OPENS_BEFORE_META, true ),
+			'The editor\'s new post has it at once.'
+		);
+
+		// Saved again in the same request, the post is still new.
+		wp_update_post( array( 'ID' => $new ) );
+		wp_update_post( array( 'ID' => $existing ) );
+		$instance->resolve_pending_rsvp_defaults();
+
+		$this->assertSame( '2*168', get_post_meta( $new, Rsvp::OPENS_BEFORE_META, true ) );
+		$this->assertTrue( metadata_exists( 'post', $existing, 'gatherpress_enable_rsvp' ) );
+		$this->assertFalse( metadata_exists( 'post', $existing, Rsvp::OPENS_BEFORE_META ) );
+	}
 }
