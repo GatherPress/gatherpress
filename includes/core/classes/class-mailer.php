@@ -454,19 +454,19 @@ final class Mailer {
 				$sent += (int) $this->send( $recipient, $compose, $context, $type, $payload );
 			} catch ( Exception $exception ) {
 				/**
-				 * Fires when delivering a GatherPress notification to one recipient throws.
+				 * Lets a site record a notification that failed to reach one recipient, for example in a log.
 				 *
-				 * The recipient is counted as not delivered and the batch carries on,
-				 * so this is where a site can record the failure, for example in a
-				 * log. It fires whether or not `WP_DEBUG` is on.
+				 * Fires when delivery to one recipient throws, from the email or from
+				 * an RSVP provider. The recipient is counted as not delivered and the
+				 * batch carries on. Unlike the debugging warning, it fires whether or
+				 * not `WP_DEBUG` is on.
 				 *
 				 * @since TBD
 				 *
-				 * @param string    $type      The mail type, e.g. `event` or `site_message`. Empty when sent
-				 *                             outside a mail type.
-				 * @param array     $payload   Plain data the mail type was queued with.
-				 * @param array     $recipient The recipient row whose delivery failed.
-				 * @param Exception $exception What was thrown.
+				 * @param string     $type      The mail type, e.g. `event`, or empty outside a mail type.
+				 * @param array      $payload   Plain data the mail type was queued with.
+				 * @param array      $recipient The recipient row whose delivery failed.
+				 * @param \Exception $exception What was thrown.
 				 * @phpstan-param Payload $payload
 				 * @phpstan-param Recipient $recipient
 				 */
