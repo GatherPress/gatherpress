@@ -87,9 +87,12 @@ final class Cache {
 	 * Set a GatherPress RSVP cache.
 	 *
 	 * Pass the generation read before the value was built, so a value built
-	 * from RSVPs that changed meanwhile isn't stored, and doesn't replace an
-	 * entry built since. If they change between that check and the write, the
-	 * entry names the old generation, so `get()` doesn't return it.
+	 * from RSVPs that this request changed meanwhile isn't stored. The check is
+	 * best-effort across requests: the generation is usually read from this
+	 * request's memory, so a change made by another request can go unseen, and
+	 * the older value can replace an entry built since. That costs a rebuild,
+	 * not a stale list, because the entry names the old generation and `get()`
+	 * doesn't return it.
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Takes the date of a repeating event, and the generation the value was built in.
