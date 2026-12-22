@@ -110,6 +110,16 @@ import { EventQueryControlsPanel } from '@src/variations/core/query/controls';
 // with it.
 const withEventQueryControls = addFilter.mock.calls[ 0 ][ 2 ];
 
+describe( 'withEventQueryControls registration', () => {
+	it( 'registers under a GatherPress name', () => {
+		expect( addFilter ).toHaveBeenCalledWith(
+			'editor.BlockEdit',
+			'gatherpress/event-query-controls',
+			withEventQueryControls,
+		);
+	} );
+} );
+
 describe( 'EventQueryControlsPanel', () => {
 	const baseProps = ( {
 		postType = 'gatherpress_event',
@@ -368,6 +378,21 @@ describe( 'EventQueryControlsPanel query cleanup (#1756)', () => {
 			expect( lastQueryUpdate() ).toEqual( { postType: 'post' } );
 		},
 	);
+
+	it( 'strips the show-once choice on its own when switching to a non-event post type', () => {
+		usePostTypeSupports.mockReturnValue( false );
+
+		render(
+			<EventQueryControlsPanel
+				clientId="abc"
+				attributes={ {
+					query: { postType: 'post', gatherpress_occurrences: 0 },
+				} }
+			/>,
+		);
+
+		expect( lastQueryUpdate() ).toEqual( { postType: 'post' } );
+	} );
 
 	it( 'does not touch the query when no event-only vars are present', () => {
 		usePostTypeSupports.mockReturnValue( false );

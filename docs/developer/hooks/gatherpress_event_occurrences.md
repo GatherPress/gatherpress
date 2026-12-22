@@ -41,7 +41,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrences.php:121](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L121)
+- [includes/core/classes/event/class-occurrences.php:189](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L189)
 ```php
 apply_filters( 'gatherpress_event_occurrences', $occurrences, $this->post_id(), $from, $to )
 ```

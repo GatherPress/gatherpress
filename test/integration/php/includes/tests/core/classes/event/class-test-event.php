@@ -13,10 +13,12 @@ use DateTimeZone;
 // Deep import on purpose: test_prior_fqn_resolves_to_current_class asserts
 // Event::class equals the real FQN, which the BC alias intentionally is not.
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Venue;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use ReflectionClass;
@@ -3763,5 +3765,236 @@ class Test_Event extends Base {
 		$this->assertSame( '', $protected->get_public_venue_information()['address'], 'Nor does an Editor.' );
 
 		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * Creates an event at a published venue with an address, then gives the venue a status.
+	 *
+	 * The venue keeps its shadow term, so the event stays attached to it, as
+	 * when a site unpublishes a venue its events still use.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param string $status   The venue's status: publish, draft, pending, private, future or trash.
+	 * @param string $password The venue's password.
+	 *
+	 * @return Event The event.
+	 */
+	private function create_event_at_venue_with_status( string $status, string $password = '' ): Event {
+		register_taxonomy_for_object_type( Venue::TAXONOMY, Event::POST_TYPE );
+
+		$venue_id = $this->factory->post->create(
+			array(
+				'post_type'     => Venue::POST_TYPE,
+				'post_status'   => 'publish',
+				'post_title'    => 'Hidden Hall',
+				'post_password' => $password,
+			)
+		);
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $venue_id, 'gatherpress_address', '1 Main St' );
+		wp_set_post_terms( $event_id, ( new Venue( $venue_id ) )->get_term_slug(), Venue::TAXONOMY );
+
+		if ( 'trash' === $status ) {
+			wp_trash_post( $venue_id );
+		} elseif ( 'publish' !== $status ) {
+			$args = array(
+				'ID'          => $venue_id,
+				'post_status' => $status,
+			);
+
+			// A future date keeps a scheduled venue scheduled; core publishes one dated in the past.
+			if ( 'future' === $status ) {
+				$args['post_date']     = gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS );
+				$args['post_date_gmt'] = $args['post_date'];
+			}
+
+			// Core empties the slug of a post moved to pending by someone who can't publish it.
+			$user_id = get_current_user_id();
+
+			wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+			wp_update_post( $args );
+			wp_set_current_user( $user_id );
+		}
+
+		$this->assertSame(
+			$venue_id,
+			Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $event_id )->ID,
+			'Failed to assert the event is still at the venue.'
+		);
+
+		$this->assertSame(
+			$status,
+			get_post_status( $venue_id ),
+			'Failed to assert the venue has the status under test.'
+		);
+
+		return new Event( $event_id );
+	}
+
+	/**
+	 * The statuses that take a venue out of public view.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function data_unpublished_venue_statuses(): array {
+		return array(
+			'draft'   => array( 'draft' ),
+			'pending' => array( 'pending' ),
+			'private' => array( 'private' ),
+			'future'  => array( 'future' ),
+			'trash'   => array( 'trash' ),
+		);
+	}
+
+	/**
+	 * Calendars and feeds get no name or details for a venue that is not
+	 * published, whoever is asking, since a calendar response can be cached for others.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @dataProvider data_unpublished_venue_statuses
+	 *
+	 * @covers ::get_public_venue_information
+	 *
+	 * @param string $status The venue's status.
+	 *
+	 * @return void
+	 */
+	public function test_get_public_venue_information_blanks_an_unpublished_venue( string $status ): void {
+		$event = $this->create_event_at_venue_with_status( $status );
+		$blank = array_fill_keys( array_keys( $event->get_venue_information() ), '' );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( $blank, $event->get_public_venue_information(), 'A logged-out viewer gets nothing.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame( $blank, $event->get_public_venue_information(), 'Nor does someone who can open the venue.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * Emails leave out a venue that is not published, but keep the name of a
+	 * published venue, password-protected or not.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_published_venue_information
+	 *
+	 * @return void
+	 */
+	public function test_get_published_venue_information(): void {
+		$open      = $this->create_event_at_venue_with_status( 'publish' );
+		$protected = $this->create_event_at_venue_with_status( 'publish', 'secret' );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 'Hidden Hall', $open->get_published_venue_information()['name'], 'An open venue is named.' );
+		$this->assertSame(
+			'Hidden Hall',
+			$protected->get_published_venue_information()['name'],
+			'A protected published venue is still named.'
+		);
+		$this->assertSame( '1 Main St', $protected->get_published_venue_information()['address'], 'With its address.' );
+
+		foreach ( array_keys( $this->data_unpublished_venue_statuses() ) as $status ) {
+			$event = $this->create_event_at_venue_with_status( $status );
+
+			$this->assertSame(
+				array_fill_keys( array_keys( $event->get_venue_information() ), '' ),
+				$event->get_published_venue_information(),
+				sprintf( 'A %s venue is not named.', $status )
+			);
+		}
+	}
+
+	/**
+	 * Calendars, feeds and emails leave out a venue term that matches no venue,
+	 * whoever is asking and whatever other venue the event has.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_public_venue_information
+	 * @covers ::get_published_venue_information
+	 * @covers ::get_venue_information_unless_hidden
+	 *
+	 * @return void
+	 */
+	public function test_venue_information_leaves_out_a_term_that_matches_no_venue(): void {
+		$both     = $this->create_event_at_venue_with_status( 'publish' );
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$both_id  = Utility::get_hidden_property( $both, 'post' )->ID;
+		$orphan   = wp_insert_term( 'A Secret Hall', Venue::TAXONOMY, array( 'slug' => '_hall__trashed' ) );
+		$alone    = new Event( $event_id );
+
+		wp_set_object_terms( $event_id, $orphan['term_id'], Venue::TAXONOMY );
+		wp_set_object_terms( $both_id, $orphan['term_id'], Venue::TAXONOMY, true );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame( 'A Secret Hall', $alone->get_venue_information()['name'], 'The term still has the name.' );
+
+		foreach ( array( $alone, $both ) as $event ) {
+			$this->assertSame( '', $event->get_public_venue_information()['name'], 'Calendars and feeds omit it.' );
+			$this->assertSame( '', $event->get_published_venue_information()['name'], 'And so do emails.' );
+		}
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * The shared check blanks a venue that is not published, and a protected one
+	 * only when asked to.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_venue_information_unless_hidden
+	 *
+	 * @return void
+	 */
+	public function test_get_venue_information_unless_hidden(): void {
+		$open      = $this->create_event_at_venue_with_status( 'publish' );
+		$protected = $this->create_event_at_venue_with_status( 'publish', 'secret' );
+		$private   = $this->create_event_at_venue_with_status( 'private' );
+		$online    = new Event( $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+		$name      = static fn( Event $event, bool $password_hides ): string => Utility::invoke_hidden_method(
+			$event,
+			'get_venue_information_unless_hidden',
+			array( $password_hides )
+		)['name'];
+
+		$this->assertTrue( $online->set_online( true ), 'Failed to mark the event online.' );
+
+		$this->assertSame( 'Hidden Hall', $name( $open, true ), 'An open venue is shared.' );
+		$this->assertSame( '', $name( $protected, true ), 'A password hides the venue when it counts.' );
+		$this->assertSame( 'Hidden Hall', $name( $protected, false ), 'A password does not when it does not count.' );
+		$this->assertSame( '', $name( $private, false ), 'A private venue is hidden either way.' );
+		$this->assertSame( '', $name( $private, true ), 'A private venue is hidden with the password check too.' );
+		$this->assertNotSame( '', $name( $online, true ), 'The online-event term has no venue post, so it is kept.' );
+		$this->assertSame(
+			'',
+			$name( new Event( $this->factory->post->create() ), true ),
+			'A post that is not an event has no venue.'
+		);
+	}
+
+	/**
+	 * An event hands out its repeat rules.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rules
+	 *
+	 * @return void
+	 */
+	public function test_rules(): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+
+		$this->assertInstanceOf( Rules::class, ( new Event( $post_id ) )->rules() );
 	}
 }

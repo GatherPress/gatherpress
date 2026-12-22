@@ -9,6 +9,8 @@
 namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Uninstall\Events;
 use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Venue;
@@ -304,7 +306,45 @@ class Test_Events extends Base {
 	}
 
 	/**
-	 * The event date table is dropped with the events.
+	 * Each event's per-date overrides go with it, meta included.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_posts
+	 *
+	 * @return void
+	 */
+	public function test_removes_date_overrides(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_EVENTS );
+
+		$event_id    = (int) self::factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override_id = (int) self::factory()->post->create(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => Date_Overrides::STATUS,
+				'post_parent' => $event_id,
+			)
+		);
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/live' );
+
+		( new Events() )->run();
+
+		$this->assertSame( 0, $this->count_posts( $override_id ), 'The override goes with its event.' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows were deleted.
+		$meta_rows = (int) $wpdb->get_var(
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE post_id = %d", $override_id )
+		);
+
+		$this->assertSame( 0, $meta_rows, 'And so does its meta.' );
+	}
+
+	/**
+	 * The event date table and the date index are dropped with the events.
 	 *
 	 * @covers ::uninstall_site
 	 * @covers ::drop_table
@@ -313,8 +353,12 @@ class Test_Events extends Base {
 	 */
 	public function test_drops_the_event_date_table(): void {
 		$this->arm_uninstall( Preferences::TASK_EVENTS );
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
-		$drops = $this->drop_statements( $this->capture_run() );
+		$queries = $this->capture_run();
+		$drops   = $this->drop_statements( $queries );
+
+		$this->assertFalse( get_option( Occurrence_Index::SCHEMA_OPTION ), 'The dropped index is marked unbuilt.' );
 
 		$this->assertCount( 1, $drops, 'Exactly one drop is issued for the event table.' );
 		$this->assertStringContainsString(
@@ -326,6 +370,17 @@ class Test_Events extends Base {
 			Event::table(),
 			$drops[0],
 			'The drop names the event table for this site, not another one.'
+		);
+		$index = Occurrence_Index::table();
+
+		$this->assertCount(
+			1,
+			array_filter(
+				$queries,
+				static fn( string $query ): bool => str_contains( $query, 'DROP TABLE IF EXISTS' )
+					&& str_contains( $query, $index )
+			),
+			'One drop is issued for the date index of this site.'
 		);
 	}
 

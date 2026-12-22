@@ -67,6 +67,7 @@ final class Calendar extends Base {
 	 * Called from the block's render.php.
 	 *
 	 * @since 0.37.0
+	 * @since 0.37.3 Shows the date a Previous or Next link asked for.
 	 *
 	 * @return string Rendered HTML, or an empty string outside a Query Loop.
 	 */
@@ -82,8 +83,14 @@ final class Calendar extends Base {
 		 *
 		 * @var array<string, mixed> $query
 		 */
-		$page       = Query_Builder::get_requested_page( $this->block->context['queryId'] ?? null );
-		$date_range = Date_Range::from_query( $query, $this->attributes, $page, $this->block );
+		$query_id   = $this->block->context['queryId'] ?? null;
+		$date_range = Date_Range::from_query(
+			$query,
+			$this->attributes,
+			Query_Builder::get_requested_page( $query_id ),
+			$this->block,
+			Query_Builder::get_requested_date( $query_id )
+		);
 
 		// The time grid hours are attributes of the inner week block.
 		$week_block = Html_Renderer::get_inner_template_block( $this->block, Calendar_Week::BLOCK_NAME );
@@ -108,8 +115,8 @@ final class Calendar extends Base {
 		$this->block->context['gatherpress/showWeekends']   = $date_range->week->show_weekends;
 		$this->block->context['gatherpress/timeGridConfig'] = $time_grid;
 
-		$post_ids      = ( new Query_Builder( $this->block, $date_range ) )->get_post_ids();
-		$posts_by_date = ( new Post_Organizer( $date_range, $time_grid ) )->organize( $post_ids );
+		$entries       = ( new Query_Builder( $this->block, $date_range ) )->get_entries();
+		$posts_by_date = ( new Post_Organizer( $date_range, $time_grid ) )->organize( $entries );
 		$calendar_data = ( new Structure_Builder( $date_range ) )->build( $posts_by_date );
 		$renderer      = new Html_Renderer( $this->block, $date_range, $time_grid );
 

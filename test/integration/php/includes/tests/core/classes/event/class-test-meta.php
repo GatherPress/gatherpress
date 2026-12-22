@@ -8,13 +8,18 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use stdClass;
+use WP_Block;
 use WP_REST_Posts_Controller;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -55,6 +60,30 @@ class Test_Meta extends Base {
 				'priority' => 10,
 				'callback' => array( Geo_Sync::get_instance(), 'on_event_saved' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'add_post_metadata',
+				'priority' => 10,
+				'callback' => array( Rules::class, 'guard_write' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'update_post_metadata',
+				'priority' => 10,
+				'callback' => array( Rules::class, 'guard_write' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'delete_post_metadata',
+				'priority' => 10,
+				'callback' => array( Rules::class, 'guard_delete' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'block_bindings_source_value',
+				'priority' => 10,
+				'callback' => array( $instance, 'guard_online_event_link_binding' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -68,6 +97,7 @@ class Test_Meta extends Base {
 	 * @covers ::register_event_date_meta
 	 * @covers ::register_venue_geo_meta
 	 * @covers ::register_event_only_meta
+	 * @covers ::get_event_only_meta
 	 *
 	 * @return void
 	 */
@@ -275,12 +305,35 @@ class Test_Meta extends Base {
 	}
 
 	/**
+	 * An event without its RSVP setting reads the RSVP mode's default, as `Rsvp::is_enabled()` does.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_event_only_meta
+	 *
+	 * @return void
+	 */
+	public function test_enable_rsvp_default_follows_the_rsvp_mode(): void {
+		$meta    = Meta::get_instance();
+		$default = static fn(): mixed => $meta->get_event_only_meta()['gatherpress_enable_rsvp']['default'];
+
+		$this->assertSame( 1, $default(), 'Failed to assert RSVP is on by default.' );
+
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_disabled' );
+		$off = $default();
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+
+		$this->assertSame( 0, $off, 'Failed to assert RSVP is off by default when each event turns it on.' );
+	}
+
+	/**
 	 * Auth callbacks for both meta bands let an editor-capable user
 	 * write the editor-writable keys via `update_post_meta()`.
 	 *
 	 * @covers ::register
 	 * @covers ::register_event_date_meta
 	 * @covers ::register_event_only_meta
+	 * @covers ::get_event_only_meta
 	 *
 	 * @return void
 	 */
@@ -356,6 +409,7 @@ class Test_Meta extends Base {
 				'geo_address'                    => '123 Main St',
 				'geo_public'                     => 1,
 				'gatherpress_online_event_link'  => 'https://example.com',
+				Rules::META_KEY                  => array( array( 'starts_on' => '2025-01-01' ) ),
 			)
 		);
 
@@ -378,6 +432,7 @@ class Test_Meta extends Base {
 		$this->assertArrayNotHasKey( 'geo_longitude', $filtered_meta );
 		$this->assertArrayNotHasKey( 'geo_address', $filtered_meta );
 		$this->assertArrayNotHasKey( 'geo_public', $filtered_meta );
+		$this->assertArrayNotHasKey( Rules::META_KEY, $filtered_meta, 'Rules are read-only through REST for now.' );
 		$this->assertArrayHasKey( 'gatherpress_datetime', $filtered_meta );
 		$this->assertArrayHasKey( 'gatherpress_online_event_link', $filtered_meta );
 	}
@@ -846,5 +901,470 @@ class Test_Meta extends Base {
 		$this->assertSame( $meta, $hide( $at_protected ), 'An Editor sees the location.' );
 
 		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * An open event at a venue that is not published keeps a location copied
+	 * from that venue out of REST for whoever can't open the venue.
+	 *
+	 * Geo_Sync clears the copies when the venue is saved, but a copy stored
+	 * before that, such as a past event's, is still in the meta.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::hide_password_protected_meta
+	 *
+	 * @return void
+	 */
+	public function test_hide_password_protected_meta_for_an_unpublished_venue(): void {
+		register_taxonomy_for_object_type( Venue::TAXONOMY, Event::POST_TYPE );
+
+		$instance = Meta::get_instance();
+		$meta     = array(
+			'gatherpress_datetime_start' => '2026-11-20 18:00:00',
+			'geo_address'                => '1 Main St',
+			'geo_latitude'               => '35.6762',
+			'geo_public'                 => 0,
+		);
+		$venue_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$hide     = static function () use ( $instance, $meta, $event_id ): array {
+			return $instance->hide_password_protected_meta(
+				new WP_REST_Response( array( 'meta' => $meta ) ),
+				get_post( $event_id ),
+				new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events/' . $event_id )
+			)->data['meta'];
+		};
+
+		wp_set_post_terms( $event_id, ( new Venue( $venue_id ) )->get_term_slug(), Venue::TAXONOMY );
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'private',
+			)
+		);
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( '', $hide()['geo_address'], 'A logged-out viewer gets no copied address.' );
+		$this->assertSame( '', $hide()['geo_latitude'], 'A logged-out viewer gets no copied latitude.' );
+		$this->assertSame( $meta['gatherpress_datetime_start'], $hide()['gatherpress_datetime_start'], 'Date stays.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame( '', $hide()['geo_address'], 'A Subscriber gets no copied address.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( $meta, $hide(), 'An Editor, who can open the venue, sees the location.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * The repeat rule meta registers as read-only rows, hidden on protected events.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_event_date_meta
+	 *
+	 * @return void
+	 */
+	public function test_registers_the_rule_meta(): void {
+		unregister_post_meta( Event::POST_TYPE, Rules::META_KEY );
+
+		Meta::get_instance()->register( Event::POST_TYPE );
+
+		$meta = get_registered_meta_keys( 'post', Event::POST_TYPE );
+
+		$this->assertArrayHasKey( Rules::META_KEY, $meta );
+		$this->assertFalse( $meta[ Rules::META_KEY ]['single'], 'One meta row per rule.' );
+		$this->assertSame( 'object', $meta[ Rules::META_KEY ]['type'] );
+		$this->assertSame( '__return_false', $meta[ Rules::META_KEY ]['auth_callback'], 'Read-only for now.' );
+		$this->assertSame(
+			array( 'change_id', 'starts_on', 'ends_on', 'rrule', 'is_all_day', 'times', 'timezone', 'duration' ),
+			array_keys( $meta[ Rules::META_KEY ]['show_in_rest']['schema']['properties'] )
+		);
+		$this->assertContains( Rules::META_KEY, Meta::PASSWORD_PROTECTED_META, 'Rules reveal dates.' );
+	}
+
+	/**
+	 * A password-protected event's rules read as an empty list without the password, and in full with it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hide_password_protected_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_hides_the_rule_meta_behind_a_password(): void {
+		unregister_post_meta( Event::POST_TYPE, Rules::META_KEY );
+		Meta::get_instance()->register( Event::POST_TYPE );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'     => Event::POST_TYPE,
+				'post_status'   => 'publish',
+				'post_password' => 'secret',
+			)
+		);
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			array(
+				'starts_on' => '2026-12-11',
+				'rrule'     => 'FREQ=MONTHLY;BYDAY=2FR',
+				'times'     => array( '20:00' ),
+				'timezone'  => 'America/New_York',
+				'duration'  => 120,
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$request = new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) );
+
+		$this->assertSame( array(), rest_do_request( $request )->get_data()['meta'][ Rules::META_KEY ] );
+
+		$request->set_param( 'password', 'secret' );
+
+		$rules = rest_do_request( $request )->get_data()['meta'][ Rules::META_KEY ];
+
+		$this->assertCount( 1, $rules );
+		$this->assertSame( 'FREQ=MONTHLY;BYDAY=2FR', $rules[0]['rrule'] );
+	}
+
+	/**
+	 * The REST API reads every rule row, including ones with keys added later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_event_date_meta
+	 * @covers ::prepare_rule
+	 *
+	 * @return void
+	 */
+	public function test_rest_reads_the_rule_meta(): void {
+		// Another test can leave the key unregistered, and registrations persist between tests.
+		unregister_post_meta( Event::POST_TYPE, Rules::META_KEY );
+		Meta::get_instance()->register( Event::POST_TYPE );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$row     = array(
+			'starts_on' => '2026-12-11',
+			'rrule'     => 'FREQ=MONTHLY;BYDAY=2FR',
+			'times'     => array( '20:00' ),
+			'timezone'  => 'America/New_York',
+			'duration'  => 120,
+		);
+
+		// Raw rows, so one can carry a key the write methods would drop.
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta( $post_id, Rules::META_KEY, $row );
+		add_post_meta( $post_id, Rules::META_KEY, array_merge( $row, array( 'venue' => 9 ) ) );
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			array_merge(
+				$row,
+				array(
+					'change_id' => 5,
+					'duration'  => '90',
+				)
+			)
+		);
+
+		$request  = new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) );
+		$response = rest_do_request( $request );
+		$rules    = $response->get_data()['meta'][ Rules::META_KEY ];
+
+		$this->assertCount( 3, $rules );
+		$this->assertSame( 'FREQ=MONTHLY;BYDAY=2FR', $rules[0]['rrule'] );
+		$this->assertSame( 9, $rules[1]['venue'] ?? null, 'A row with a key the schema does not list still reads.' );
+		$this->assertSame( '', $rules[2]['change_id'] ?? null, 'A row the rule accepts reads in canonical form.' );
+		$this->assertSame( 90, $rules[2]['duration'] ?? null );
+	}
+
+	/**
+	 * Makes a published event with an online link.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param string $link  The online link.
+	 * @param string $start When the event starts, as a date string.
+	 *
+	 * @return int The event's ID.
+	 */
+	private function make_online_event( string $link, string $start = '+1 day' ): int {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$begin    = new DateTime( $start );
+		$end      = ( clone $begin )->modify( '+2 hours' );
+
+		( new Event( $event_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $begin->format( Event::DATETIME_FORMAT ),
+				'datetime_end'   => $end->format( Event::DATETIME_FORMAT ),
+			)
+		);
+		update_post_meta( $event_id, 'gatherpress_online_event_link', $link );
+
+		return $event_id;
+	}
+
+	/**
+	 * A block bound to the online link gets the link on the event's terms.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$block->context = array( 'postId' => $event_id );
+
+		wp_set_current_user( 0 );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A logged-out viewer does not get the link.'
+		);
+
+		$user_id = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+
+		wp_set_current_user( $user_id );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A user who is not attending does not get the link.'
+		);
+
+		( new Rsvp( $event_id ) )->save( $user_id, 'attending' );
+
+		$this->assertSame(
+			$link,
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A user who is attending gets the link.'
+		);
+
+		$past_id = $this->make_online_event( $link, '-1 day' );
+
+		( new Rsvp( $past_id ) )->save( $user_id, 'attending' );
+
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $past_id ) )->get( $user_id )['status'] ?? null,
+			'Failed to assert the user is attending the past event.'
+		);
+
+		$block->context = array( 'postId' => $past_id );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'Nobody who is attending gets the link once the event has passed.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame(
+			$link,
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'A user who can edit the event gets the link.'
+		);
+	}
+
+	/**
+	 * Values the guard is not for pass through unchanged.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding_leaves_other_values(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$block->context = array( 'postId' => $event_id );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame(
+			$link,
+			$instance->guard_online_event_link_binding( $link, 'core/pattern-overrides', $args, $block ),
+			'Another source is left alone.'
+		);
+		$this->assertSame(
+			'value',
+			$instance->guard_online_event_link_binding(
+				'value',
+				'core/post-meta',
+				array( 'key' => 'gatherpress_max_guest_limit' ),
+				$block
+			),
+			'Another key is left alone.'
+		);
+		$this->assertSame(
+			'value',
+			$instance->guard_online_event_link_binding( 'value', 'core/post-meta', array(), $block ),
+			'A binding without a key is left alone.'
+		);
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( null, 'core/post-meta', $args, $block ),
+			'A value core withheld stays withheld.'
+		);
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( '', 'core/post-meta', $args, $block ),
+			'An empty link is withheld, so the block keeps its content.'
+		);
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( array( $link ), 'core/post-meta', $args, $block ),
+			'A value that is not a string is judged by the event too.'
+		);
+	}
+
+	/**
+	 * A block without a post gets no link, even on the event's own page.
+	 *
+	 * With a post ID of 0, the capability check and the event would both fall
+	 * back to the global post.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding_without_a_post(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$this->go_to( get_permalink( $event_id ) );
+		the_post();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertNull(
+			$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+			'Failed to assert a block without a post does not get the link.'
+		);
+	}
+
+	/**
+	 * In admin, only someone who can edit the event gets the link.
+	 *
+	 * The event skips its attendance check in admin, and admin-ajax requests
+	 * from people without an account run there too.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_guard_online_event_link_binding_in_admin(): void {
+		$instance = Meta::get_instance();
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$args     = array( 'key' => 'gatherpress_online_event_link' );
+		$block    = new WP_Block( array( 'blockName' => 'core/paragraph' ) );
+
+		$block->context = array( 'postId' => $event_id );
+
+		set_current_screen( 'dashboard' );
+
+		try {
+			wp_set_current_user( 0 );
+
+			$this->assertNull(
+				$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+				'Failed to assert a logged-out viewer gets no link in admin.'
+			);
+
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+			$this->assertSame(
+				$link,
+				$instance->guard_online_event_link_binding( $link, 'core/post-meta', $args, $block ),
+				'Failed to assert a user who can edit the event gets the link in admin.'
+			);
+		} finally {
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
+	 * A bound paragraph shows the link only to someone who is attending.
+	 *
+	 * GatherPress protects its meta keys, so core withholds the value today. The
+	 * key is unprotected here to show the guard holds without that.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::guard_online_event_link_binding
+	 *
+	 * @return void
+	 */
+	public function test_bound_paragraph_shows_the_online_link_on_the_events_terms(): void {
+		$link     = 'https://example.org/meet/';
+		$event_id = $this->make_online_event( $link );
+		$markup   = '<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"core/post-meta",'
+			. '"args":{"key":"gatherpress_online_event_link"}}}}} --><p>fallback</p><!-- /wp:paragraph -->';
+		$render   = function () use ( $event_id, $markup ): string {
+			$this->go_to( get_permalink( $event_id ) );
+			the_post();
+
+			return do_blocks( $markup );
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringNotContainsString( $link, $render(), 'The protected key is withheld by core.' );
+
+		// After GatherPress protects its keys at the default priority.
+		add_filter(
+			'is_protected_meta',
+			static fn( bool $is_protected, string $key ): bool =>
+				'gatherpress_online_event_link' === $key ? false : $is_protected,
+			11,
+			2
+		);
+
+		$html = $render();
+
+		$this->assertStringNotContainsString( $link, $html, 'A logged-out viewer does not see the link.' );
+		$this->assertStringContainsString( 'fallback', $html, 'A logged-out viewer sees the block\'s own text.' );
+
+		$user_id = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+
+		wp_set_current_user( $user_id );
+		( new Rsvp( $event_id ) )->save( $user_id, 'attending' );
+
+		$this->assertStringContainsString( $link, $render(), 'A user who is attending sees the link.' );
 	}
 }

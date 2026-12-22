@@ -929,6 +929,53 @@ class Test_General_Block extends Base {
 	}
 
 	/**
+	 * Test venue detail field hides a value of a venue the viewer could not open.
+	 *
+	 * @since 0.37.3
+	 * @covers ::process_venue_detail_field
+	 *
+	 * @return void
+	 */
+	public function test_process_venue_detail_field_follows_venue_visibility(): void {
+		$general_block = General_Block::get_instance();
+		$post_id       = $this->factory->post->create(
+			array(
+				'post_type'   => 'gatherpress_venue',
+				'post_status' => 'private',
+			)
+		);
+
+		add_post_meta( $post_id, 'gatherpress_phone', '555-123-4567' );
+
+		$block_content = '<div class="gatherpress--has-venue-phone">Phone content</div>';
+		$block         = array(
+			'attrs' => array(
+				'className' => 'gatherpress--has-venue-phone',
+				'postId'    => $post_id,
+			),
+		);
+
+		wp_set_current_user( 0 );
+		$anonymous = $general_block->process_venue_detail_field( $block_content, $block );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$viewer = $general_block->process_venue_detail_field( $block_content, $block );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame(
+			'',
+			$anonymous,
+			'Failed to assert the block is hidden from a viewer who cannot open the venue.'
+		);
+		$this->assertSame(
+			$block_content,
+			$viewer,
+			'Failed to assert the block shows to a viewer who can read the venue.'
+		);
+	}
+
+	/**
 	 * Test venue detail field returns content when venue field has value.
 	 *
 	 * @since 0.34.0
@@ -1505,6 +1552,46 @@ class Test_General_Block extends Base {
 			$decoy . $notice . '</a>',
 			$instance->announce_new_tab_links( $decoy . '</a>', $block ),
 			'Failed to assert a closer inside an attribute is passed over.'
+		);
+	}
+
+	/**
+	 * A block whose `className` is not a string renders unchanged.
+	 *
+	 * Block attributes are JSON, so a saved `className` can be a list or a
+	 * number. It holds no classes, so the block is left as it is.
+	 *
+	 * @covers ::process_login_block
+	 * @covers ::process_registration_block
+	 * @covers ::process_venue_detail_field
+	 * @covers ::convert_submit_button
+	 *
+	 * @return void
+	 */
+	public function test_class_name_that_is_not_a_string(): void {
+		$instance = General_Block::get_instance();
+		$content  = '<p class="x">Text</p>';
+
+		foreach ( array( array( 'gatherpress--has-login-url' ), 42 ) as $class_name ) {
+			$block = array(
+				'blockName' => 'core/paragraph',
+				'attrs'     => array( 'className' => $class_name ),
+			);
+
+			$this->assertSame( $content, $instance->process_login_block( $content, $block ) );
+			$this->assertSame( $content, $instance->process_registration_block( $content, $block ) );
+			$this->assertSame( $content, $instance->process_venue_detail_field( $content, $block ) );
+			$this->assertSame( $content, $instance->convert_submit_button( $content, $block ) );
+		}
+
+		$rendered = do_blocks(
+			'<!-- wp:paragraph {"className":["gatherpress--has-venue-address"]} --><p>Text</p><!-- /wp:paragraph -->'
+		);
+
+		$this->assertStringContainsString(
+			'Text',
+			$rendered,
+			'Failed to assert the block renders through every filter.'
 		);
 	}
 }

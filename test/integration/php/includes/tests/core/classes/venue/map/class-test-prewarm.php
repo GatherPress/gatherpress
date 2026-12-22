@@ -133,6 +133,31 @@ class Test_Prewarm extends Base {
 	}
 
 	/**
+	 * A block still saved under the old Venue Map name is warmed too, until 0.39.0.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_combos_from_content
+	 * @covers ::walk_blocks_for_combos
+	 *
+	 * @return void
+	 */
+	public function test_collect_combos_from_content_reads_the_old_block_name(): void {
+		$result = Utility::invoke_hidden_method(
+			Prewarm::get_instance(),
+			'collect_combos_from_content',
+			array(
+				'<!-- wp:gatherpress/venue-map {"zoom":12,"height":300,"aspectRatio":"2/1"} /-->'
+				. '<!-- wp:query --><div class="wp-block-query"><!-- wp:gatherpress/venue-map {"zoom":15} /--></div>'
+				. '<!-- /wp:query -->',
+			)
+		);
+
+		// Only the old Venue Map, not a Query Loop Map.
+		$this->assertSame( array( 12 ), wp_list_pluck( $result, 'zoom' ) );
+	}
+
+	/**
 	 * A single venue-map block in content produces its attributes as a combo.
 	 *
 	 * @covers ::collect_combos_from_content
@@ -143,7 +168,7 @@ class Test_Prewarm extends Base {
 	 */
 	public function test_collect_combos_from_content_extracts_single_block(): void {
 		$instance = Prewarm::get_instance();
-		$content  = '<!-- wp:gatherpress/venue-map {"zoom":15,"width":0,"height":400,"aspectRatio":"16/9"} /-->';
+		$content  = '<!-- wp:gatherpress/map {"zoom":15,"width":0,"height":400,"aspectRatio":"16/9"} /-->';
 
 		$result = Utility::invoke_hidden_method(
 			$instance,
@@ -164,7 +189,7 @@ class Test_Prewarm extends Base {
 	}
 
 	/**
-	 * Nested venue-map blocks (e.g. inside a venue parent) are still found.
+	 * Nested Map blocks (e.g. inside a venue parent) are still found.
 	 *
 	 * @covers ::walk_blocks_for_combos
 	 *
@@ -174,7 +199,7 @@ class Test_Prewarm extends Base {
 		$instance = Prewarm::get_instance();
 		$content  = '<!-- wp:gatherpress/venue -->'
 			. '<div class="wp-block-gatherpress-venue">'
-			. '<!-- wp:gatherpress/venue-map {"zoom":10,"width":800,"height":400,"aspectRatio":"2/1"} /-->'
+			. '<!-- wp:gatherpress/map {"zoom":10,"width":800,"height":400,"aspectRatio":"2/1"} /-->'
 			. '</div>'
 			. '<!-- /wp:gatherpress/venue -->';
 
@@ -616,7 +641,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'wp_template',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":15,"width":800,"height":400,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -670,7 +695,7 @@ class Test_Prewarm extends Base {
 
 		$this->assertFalse(
 			(bool) wp_next_scheduled( Prewarm::CRON_ACTION ),
-			'Templates without venue-map blocks enqueue nothing.'
+			'Templates without Map blocks enqueue nothing.'
 		);
 	}
 
@@ -759,7 +784,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":12,"width":600,"height":300,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -791,7 +816,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":12,"width":600,"height":300,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -821,7 +846,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":5,"width":150,"height":75,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -829,7 +854,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":4,"width":120,"height":60,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1004,7 +1029,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'wp_template',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":11,"width":500,"height":250,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1040,7 +1065,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":8,"width":200,"height":100,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1048,7 +1073,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":9,"width":300,"height":150,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1108,7 +1133,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":13,"width":700,"height":350,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1198,11 +1223,11 @@ class Test_Prewarm extends Base {
 		$instance = Prewarm::get_instance();
 
 		$template          = new \WP_Block_Template();
-		$template->content = '<!-- wp:gatherpress/venue-map '
+		$template->content = '<!-- wp:gatherpress/map '
 			. '{"zoom":7,"width":400,"height":200,"aspectRatio":"2/1"} /-->';
 
 		$part          = new \WP_Block_Template();
-		$part->content = '<!-- wp:gatherpress/venue-map '
+		$part->content = '<!-- wp:gatherpress/map '
 			. '{"zoom":6,"width":350,"height":175,"aspectRatio":"2/1"} /-->';
 
 		$inject = static function ( $query_result, $query, $template_type ) use ( $template, $part ) {
@@ -1284,11 +1309,11 @@ class Test_Prewarm extends Base {
 		$instance = Prewarm::get_instance();
 
 		$template          = new \WP_Block_Template();
-		$template->content = '<!-- wp:gatherpress/venue-map '
+		$template->content = '<!-- wp:gatherpress/map '
 			. '{"zoom":7,"width":400,"height":200,"aspectRatio":"2/1"} /-->';
 
 		$part          = new \WP_Block_Template();
-		$part->content = '<!-- wp:gatherpress/venue-map '
+		$part->content = '<!-- wp:gatherpress/map '
 			. '{"zoom":6,"width":350,"height":175,"aspectRatio":"2/1"} /-->';
 
 		$inject = static function ( $query_result, $query, $template_type ) use ( $template, $part ) {
@@ -1341,7 +1366,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":5,"width":150,"height":75,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1349,7 +1374,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":4,"width":120,"height":60,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1402,7 +1427,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":3,"width":100,"height":50,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1410,7 +1435,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":3,"width":100,"height":50,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1418,7 +1443,7 @@ class Test_Prewarm extends Base {
 			array(
 				'post_type'    => 'gatherpress_event',
 				'post_status'  => 'publish',
-				'post_content' => '<!-- wp:gatherpress/venue-map '
+				'post_content' => '<!-- wp:gatherpress/map '
 					. '{"zoom":3,"width":100,"height":50,"aspectRatio":"2/1"} /-->',
 			)
 		);
@@ -1457,5 +1482,51 @@ class Test_Prewarm extends Base {
 		);
 
 		$this->assertSame( array(), $combos );
+	}
+
+	/**
+	 * A map placed directly in a Query Loop has no static image to warm, as it renders, whatever was saved.
+	 *
+	 * @since TBD Follows where the map sits.
+	 *
+	 * @covers ::walk_blocks_for_combos
+	 *
+	 * @return void
+	 */
+	public function test_walk_blocks_for_combos_skips_query_event_maps(): void {
+		$combos = Utility::invoke_hidden_method(
+			Prewarm::get_instance(),
+			'walk_blocks_for_combos',
+			array(
+				array(
+					array(
+						'blockName'   => 'core/query',
+						'attrs'       => array(),
+						'innerBlocks' => array(
+							array(
+								'blockName' => 'gatherpress/map',
+								'attrs'     => array( 'zoom' => 12 ),
+							),
+						),
+					),
+					array(
+						'blockName'   => 'gatherpress/venue',
+						'attrs'       => array(),
+						'innerBlocks' => array(
+							array(
+								'blockName' => 'gatherpress/map',
+								'attrs'     => array(
+									'zoom'          => 14,
+									'showQueryLoop' => true,
+								),
+							),
+						),
+					),
+				),
+			)
+		);
+
+		// Only the map in the Venue block, which renders as the Venue Map.
+		$this->assertSame( array( 14 ), wp_list_pluck( $combos, 'zoom' ) );
 	}
 }

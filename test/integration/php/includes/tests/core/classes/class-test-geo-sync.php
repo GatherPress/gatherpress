@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -448,15 +449,16 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
-	 * `maybe_refresh()` returns null and writes nothing for an event that
-	 * has already happened — a past event's recorded location isn't
-	 * retroactively updated.
+	 * `maybe_refresh()` gives a past event without a location its venue's
+	 * once, and never updates it after that.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::maybe_refresh
 	 *
 	 * @return void
 	 */
-	public function test_maybe_refresh_skips_past_event(): void {
+	public function test_maybe_refresh_fills_a_past_event_once(): void {
 		$venue = $this->create_linked_venue(
 			'test-past-event-venue',
 			array(
@@ -467,14 +469,189 @@ class Test_Geo_Sync extends Base {
 		);
 		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
 
-		$result = Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+		// Saving the event stores geo_public alone, which is not a location.
+		Geo_Sync::get_instance()->on_event_saved( $event->ID, get_post( $event->ID ) );
+		Geo_Sync::get_instance()->maybe_refresh( $event->ID );
 
-		$this->assertNull( $result, 'Failed to assert a past event is skipped.' );
 		$this->assertSame(
-			'',
+			'40.7128',
 			get_post_meta( $event->ID, 'geo_latitude', true ),
-			'Failed to assert no meta was written for a past event.'
+			'Failed to assert a past event without a location got one.'
 		);
+		$this->assertSame( '-74.006', get_post_meta( $event->ID, 'geo_longitude', true ) );
+
+		update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );
+
+		$this->assertNull(
+			Geo_Sync::get_instance()->maybe_refresh( $event->ID ),
+			'Failed to assert a past event with a location is skipped.'
+		);
+		$this->assertSame( '40.7128', get_post_meta( $event->ID, 'geo_latitude', true ) );
+	}
+
+	/**
+	 * `maybe_refresh()` never rewrites a location a past event already has,
+	 * even a partial one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_keeps_a_past_events_partial_location(): void {
+		$venue = $this->create_linked_venue(
+			'test-past-partial-venue',
+			array(
+				'latitude'  => '40.7128',
+				'longitude' => '-74.006',
+				'address'   => '123 Main St, New York, NY',
+			)
+		);
+		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
+
+		update_post_meta( $event->ID, 'geo_address', 'Old Hall' );
+
+		$this->assertNull( Geo_Sync::get_instance()->maybe_refresh( $event->ID ) );
+		$this->assertSame( 'Old Hall', get_post_meta( $event->ID, 'geo_address', true ) );
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_latitude', true ) );
+	}
+
+	/**
+	 * `maybe_refresh()` keeps a series with dates still to come in step with
+	 * its venue, even though its first date has passed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_follows_the_venue_for_a_running_series(): void {
+		$venue = $this->create_linked_venue(
+			'test-series-venue',
+			array(
+				'latitude'  => '40.7128',
+				'longitude' => '-74.006',
+				'address'   => '123 Main St, New York, NY',
+			)
+		);
+		$event = $this->create_event( '2020-01-06 10:00:00', '2020-01-06 12:00:00', $venue['term_slug'] );
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta(
+			$event->ID,
+			Rules::META_KEY,
+			array(
+				'starts_on' => '2020-01-06',
+				'rrule'     => 'FREQ=WEEKLY',
+				'times'     => array( '10:00' ),
+				'timezone'  => 'America/New_York',
+				'duration'  => 120,
+			)
+		);
+
+		Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+		update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );
+		Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+
+		$this->assertSame(
+			'51.5074',
+			get_post_meta( $event->ID, 'geo_latitude', true ),
+			'Failed to assert a running series follows its venue.'
+		);
+	}
+
+	/**
+	 * A past event whose series has no primary date, as a filter may decide,
+	 * still counts as past: it is filled once and then kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_treats_no_primary_date_as_past(): void {
+		$venue = $this->create_linked_venue(
+			'test-no-primary-venue',
+			array(
+				'latitude'  => '40.7128',
+				'longitude' => '-74.006',
+				'address'   => '123 Main St, New York, NY',
+			)
+		);
+		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
+
+		add_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+
+		try {
+			Geo_Sync::get_instance()->maybe_refresh( $event->ID );
+
+			$this->assertSame(
+				'40.7128',
+				get_post_meta( $event->ID, 'geo_latitude', true ),
+				'Failed to assert a past event without a primary date got a location.'
+			);
+
+			update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );
+
+			$this->assertNull(
+				Geo_Sync::get_instance()->maybe_refresh( $event->ID ),
+				'Failed to assert the location is kept.'
+			);
+			$this->assertSame( '40.7128', get_post_meta( $event->ID, 'geo_latitude', true ) );
+		} finally {
+			remove_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+		}
+	}
+
+	/**
+	 * `maybe_refresh()` writes nothing to a past event until its venue is
+	 * public and has coordinates, so it can still be filled later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_refresh
+	 *
+	 * @return void
+	 */
+	public function test_maybe_refresh_waits_for_a_past_events_venue(): void {
+		$information = array(
+			'latitude'  => '40.7128',
+			'longitude' => '-74.006',
+			'address'   => '123 Main St, New York, NY',
+		);
+		$cases       = array(
+			'draft'              => array( $information, 'draft', '' ),
+			'private'            => array( $information, 'private', '' ),
+			'password protected' => array( $information, 'publish', 'secret' ),
+			'no latitude'        => array( array_merge( $information, array( 'latitude' => '' ) ), 'publish', '' ),
+			'no longitude'       => array( array_merge( $information, array( 'longitude' => '' ) ), 'publish', '' ),
+		);
+
+		foreach ( $cases as $label => list( $meta, $status, $password ) ) {
+			$venue = $this->create_linked_venue( sanitize_title( 'past-wait-' . $label ), $meta, $status );
+
+			// Set before the event exists, so saving the venue has no copies to clear.
+			if ( '' !== $password ) {
+				wp_update_post(
+					array(
+						'ID'            => $venue['post']->ID,
+						'post_password' => $password,
+					)
+				);
+			}
+
+			$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
+
+			$this->assertNull(
+				Geo_Sync::get_instance()->maybe_refresh( $event->ID ),
+				sprintf( 'Failed to assert nothing is written: %s venue.', $label )
+			);
+			$this->assertFalse( metadata_exists( 'post', $event->ID, 'geo_latitude' ), $label );
+			$this->assertFalse( metadata_exists( 'post', $event->ID, 'geo_address' ), $label );
+		}
 	}
 
 	/**
@@ -947,6 +1124,115 @@ class Test_Geo_Sync extends Base {
 		Utility::invoke_hidden_method( Geo_Sync::get_instance(), 'clear_event_copies', array( $draft ) );
 
 		$this->assertNull( term_exists( '_never-published', Venue::TAXONOMY ), 'No term was created or touched.' );
+	}
+
+	/**
+	 * Saving a draft that shares a published venue's slug leaves the location
+	 * of that venue's events.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::clear_event_copies
+	 *
+	 * @return void
+	 */
+	public function test_clear_event_copies_leaves_another_venues_events(): void {
+		$information = array(
+			'latitude'  => '35.6762',
+			'longitude' => '139.6503',
+			'address'   => 'Tokyo, Japan',
+		);
+		$venue       = $this->create_linked_venue( 'shared-hall', $information );
+		$event       = $this->create_event( '2001-01-01 10:00:00', '2001-01-01 12:00:00', $venue['term_slug'] );
+
+		Geo_Sync::write( $event->ID, Geo_Sync::build_values( $information, true ) );
+
+		$draft_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		// A draft saved before slugs were kept unique could take a slug in use.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypasses the slug filter on purpose.
+		$GLOBALS['wpdb']->update(
+			$GLOBALS['wpdb']->posts,
+			array( 'post_name' => 'shared-hall' ),
+			array( 'ID' => $draft_id )
+		);
+		clean_post_cache( $draft_id );
+
+		// Save it again with the shared slug.
+		wp_update_post(
+			array(
+				'ID'         => $draft_id,
+				'post_title' => 'Shared Hall draft',
+			)
+		);
+
+		$this->assertSame( 'shared-hall', get_post( $draft_id )->post_name, 'The draft shares the slug.' );
+		$this->assertSame(
+			'Tokyo, Japan',
+			get_post_meta( $event->ID, 'geo_address', true ),
+			'The event keeps its location.'
+		);
+		$this->assertSame(
+			'',
+			get_post_meta( $draft_id, Geo_Sync::CLEARED_COPIES_META_KEY, true ),
+			'The draft takes no copy of it.'
+		);
+	}
+
+	/**
+	 * Unpublishing a venue clears its events' location when an older draft
+	 * shares its slug, though the slug then resolves to that draft.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::clear_event_copies
+	 *
+	 * @return void
+	 */
+	public function test_clear_event_copies_when_a_draft_shares_the_slug(): void {
+		$information = array(
+			'latitude'  => '35.6762',
+			'longitude' => '139.6503',
+			'address'   => 'Tokyo, Japan',
+		);
+		$draft_id    = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_name'   => 'older-draft',
+			)
+		);
+		$venue       = $this->create_linked_venue( 'shared-hall', $information );
+		$event       = $this->create_event( '2001-01-01 10:00:00', '2001-01-01 12:00:00', $venue['term_slug'] );
+
+		// A draft saved before slugs were kept unique could take a slug in use.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypasses the slug filter on purpose.
+		$GLOBALS['wpdb']->update(
+			$GLOBALS['wpdb']->posts,
+			array( 'post_name' => 'shared-hall' ),
+			array( 'ID' => $draft_id )
+		);
+		clean_post_cache( $draft_id );
+		Geo_Sync::write( $event->ID, Geo_Sync::build_values( $information, true ) );
+		wp_update_post(
+			array(
+				'ID'          => $venue['post']->ID,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame(
+			$draft_id,
+			Venue_Setup::get_instance()->get_venue_post_from_term_slug( $venue['term_slug'] )->ID,
+			'The slug resolves to the older draft.'
+		);
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_address', true ), 'The event loses the address.' );
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_latitude', true ), 'And the latitude.' );
 	}
 
 	/**

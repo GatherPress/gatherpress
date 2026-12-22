@@ -38,7 +38,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-query.php:225](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-query.php#L225)
+- [includes/core/classes/rsvp/class-query.php:223](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-query.php#L223)
 ```php
 apply_filters( 'gatherpress_rsvp_comment_query_exclusion', true, $query )
 ```

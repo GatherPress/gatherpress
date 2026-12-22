@@ -18,12 +18,14 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
+use GatherPress\Core\Blocks\Rsvp_Form\Schema_Source;
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Capability;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Comment;
@@ -73,7 +75,15 @@ final class Rsvp_Form {
 	 * @since 0.36.0
 	 * @var string
 	 */
-	const SCHEMA_ID_FIELD = 'gatherpress_form_schema_id';
+	const SCHEMA_ID_FIELD = 'gatherpress_rsvp_form_schema_id';
+
+	/**
+	 * The hidden input that proves a submission came from a form shown for its event.
+	 *
+	 * @since 0.37.3
+	 * @var string
+	 */
+	const SIGNATURE_FIELD = 'gatherpress_rsvp_form_signature';
 
 	/**
 	 * Built-in field names that should not be processed as custom fields.
@@ -174,6 +184,60 @@ final class Rsvp_Form {
 	}
 
 	/**
+	 * Signs an RSVP Form for the event it is shown for.
+	 *
+	 * The form carries this in a hidden field. Only a page that shows an RSVP
+	 * Form for the event has it, wherever the form is placed: in the event's
+	 * content, on another page with the event ID set, in a Query Loop, or in a
+	 * template or pattern.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param int $post_id The event the form is shown for.
+	 *
+	 * @return string The signature.
+	 */
+	public static function sign_form( int $post_id ): string {
+		$message = implode( '|', array( self::BLOCK_NAME, get_current_blog_id(), $post_id ) );
+
+		return hash_hmac( 'sha256', $message, wp_salt( 'nonce' ) );
+	}
+
+	/**
+	 * Whether an Open RSVP submission came from an RSVP Form shown for its event.
+	 *
+	 * Open RSVP is on by default, so the form's handlers take a submission
+	 * only with the signature of a form shown for the event. Without one, an
+	 * event that shows no form would take RSVPs, and send confirmation emails,
+	 * that its organizer never asked for.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param int    $post_id   The event the submission is for.
+	 * @param string $signature The signature that came with the submission.
+	 *
+	 * @return bool True when the submission may go on.
+	 */
+	public static function accepts_submission( int $post_id, string $signature ): bool {
+		// An empty signature never matches, since the HMAC is never empty.
+		$signed = hash_equals( self::sign_form( $post_id ), $signature );
+
+		/**
+		 * Filters whether an Open RSVP submission may go on.
+		 *
+		 * A submission is taken when it carries the signature of an RSVP Form
+		 * shown for the event. Return true to take submissions from a client
+		 * that shows its own form, such as a headless front end.
+		 *
+		 * @since 0.37.3
+		 *
+		 * @param bool $signed  Whether the submission carries a valid form signature.
+		 * @param int  $post_id The event's post ID.
+		 */
+		return (bool) apply_filters( 'gatherpress_rsvp_form_accepts_submission', $signed, $post_id );
+	}
+
+	/**
 	 * Transform block content to create a functional RSVP form.
 	 *
 	 * Converts the block's div container to a form element and adds necessary
@@ -184,6 +248,8 @@ final class Rsvp_Form {
 	 *
 	 * @since 0.33.0
 	 * @since 0.37.0 Names the form.
+	 * @since 0.37.3 Carries the form's signature for its event.
+	 * @since TBD    Carries the date of a repeating event.
 	 *
 	 * @param string               $block_content The original block content.
 	 * @param array<string, mixed> $block         The block instance array, used to determine the event.
@@ -226,7 +292,11 @@ final class Rsvp_Form {
 		$hidden_fields = '<input type="hidden" name="comment_post_ID" value="' . intval( $post_id ) . '">' .
 			'<input type="hidden" name="' . esc_attr( Rsvp::COMMENT_TYPE ) . '" value="1">' .
 			'<input type="hidden" name="gatherpress_rsvp_form_id" value="' . esc_attr( $unique_form_id ) . '">' .
-			'<input type="hidden" name="gatherpress_form_schema_id" value="' . esc_attr( $schema_form_id ) . '">' .
+			'<input type="hidden" name="' . esc_attr( self::SCHEMA_ID_FIELD ) . '" ' .
+			'value="' . esc_attr( $schema_form_id ) . '">' .
+			'<input type="hidden" name="' . esc_attr( self::SIGNATURE_FIELD ) . '" value="'
+				. esc_attr( self::sign_form( $post_id ) ) . '">' .
+			$this->date_field( $post_id ) .
 			// Names the form's page for wp_get_referer(), which a Referer
 			// header cut to the origin by the Referrer-Policy cannot.
 			wp_referer_field( false );
@@ -263,7 +333,8 @@ final class Rsvp_Form {
 		$tag->set_attribute( 'data-wp-interactive', 'gatherpress' );
 		$tag->set_attribute( 'data-wp-init', 'callbacks.initRsvpForm' );
 		$tag->set_attribute( 'data-wp-on--submit', 'actions.handleRsvpFormSubmit' );
-		$tag->set_attribute( 'data-wp-context', wp_json_encode( array( 'postId' => $post_id ) ) );
+		$context = Occurrence_Link::get_instance()->context( $post_id );
+		$tag->set_attribute( 'data-wp-context', wp_json_encode( $context ) );
 
 		// The form's error reporting runs in an Interactivity module, which
 		// cannot import @wordpress/i18n, so the fallback message is rendered
@@ -859,9 +930,10 @@ final class Rsvp_Form {
 	 * Get the form schema ID for a specific RSVP Form block.
 	 *
 	 * Determines the position-based schema ID for this form block
-	 * by parsing the current post content and finding its index.
+	 * by parsing the content shown and finding its index.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Parses the shown date's own content, for a date of a repeating event that has its own.
 	 *
 	 * @param int                  $post_id The post ID.
 	 * @param array<string, mixed> $block   The current block being rendered.
@@ -869,12 +941,12 @@ final class Rsvp_Form {
 	 * @return string The form schema ID (e.g., 'form_0', 'form_2', '4_form_1' for a nested form).
 	 */
 	private function get_form_schema_id( int $post_id, array $block ): string {
-		$post = get_post( $post_id );
-		if ( ! $post || empty( $post->post_content ) ) {
+		$content = Schema_Source::content( $post_id );
+		if ( '' === $content ) {
 			return 'form_0'; // Fallback.
 		}
 
-		$blocks = array_values( parse_blocks( $post->post_content ) );
+		$blocks = array_values( parse_blocks( $content ) );
 
 		return $this->find_form_schema_id_in_blocks( $blocks, $block ) ?? 'form_0';
 	}
@@ -988,7 +1060,7 @@ final class Rsvp_Form {
 		}
 
 		$post_id        = (int) $comment->comment_post_ID;
-		$form_schema_id = (string) Utility::get_http_input( INPUT_POST, 'gatherpress_form_schema_id' );
+		$form_schema_id = (string) Utility::get_http_input( INPUT_POST, self::SCHEMA_ID_FIELD );
 		$fields         = $this->get_schema_fields( $post_id, $form_schema_id );
 
 		// Process each custom field from the schema.
@@ -1017,6 +1089,7 @@ final class Rsvp_Form {
 	 * Get the custom field definitions for a stored form schema.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
 	 *
 	 * @param int    $post_id        The event post ID the schema belongs to.
 	 * @param string $form_schema_id The submitted form-schema id.
@@ -1032,7 +1105,7 @@ final class Rsvp_Form {
 		// Bail when the form-schema id is missing, when no schemas are stored
 		// for this post, when the requested schema id isn't one of them, or
 		// when the matched schema has no usable field definitions.
-		$schemas = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		$schemas = Schema_Source::schemas( $post_id );
 
 		if ( '' === $form_schema_id
 			|| ! is_array( $schemas )
@@ -1063,6 +1136,7 @@ final class Rsvp_Form {
 	 * here is rejected outright rather than stored with answers missing.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
 	 *
 	 * @param int                  $post_id        The event post ID the schema belongs to.
 	 * @param string               $form_schema_id The submitted form-schema id.
@@ -1072,7 +1146,7 @@ final class Rsvp_Form {
 	 */
 	public function validate_custom_fields( int $post_id, string $form_schema_id, array $values ): array {
 		$errors  = array();
-		$schemas = get_post_meta( $post_id, 'gatherpress_rsvp_form_schemas', true );
+		$schemas = Schema_Source::schemas( $post_id );
 
 		// An event with no stored schemas has no custom fields to answer for.
 		// A schema meta value that is not an array is corrupt rather than
@@ -1357,5 +1431,26 @@ final class Rsvp_Form {
 		}
 
 		return $tag->get_updated_html();
+	}
+
+	/**
+	 * The hidden input naming the date of a repeating event the form RSVPs for.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return string The input, or an empty string for an event whose RSVPs aren't kept per date.
+	 */
+	private function date_field( int $post_id ): string {
+		$date = Occurrence_Link::get_instance()->resolve( $post_id );
+
+		return null === $date
+			? ''
+			: sprintf(
+				'<input type="hidden" name="%s" value="%s">',
+				esc_attr( Occurrence_Link::FORM_FIELD ),
+				esc_attr( $date )
+			);
 	}
 }

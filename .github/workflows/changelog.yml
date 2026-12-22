@@ -1,6 +1,10 @@
 name: 'Changelog entry'
 on:
-  pull_request_target:
+  # `pull_request`, not `pull_request_target`: GitHub blocks the latter on
+  # public repositories by default since December 2, 2026. A pull request
+  # from a fork gets a read-only token, so for those the entry is shown in
+  # the failed check instead of committed or posted as a comment.
+  pull_request:
     # The specific activity types are listed here to include "labeled" and "unlabeled"
     # (which are not included by default for the "pull_request" trigger).
     # This is needed to allow skipping enforcement of the changelog in PRs with specific labels,
@@ -10,12 +14,11 @@ on:
 # Least-privilege scopes for the default GITHUB_TOKEN, matching the workflow's
 # actual API calls:
 #   contents:      write — createOrUpdateFileContents commits the changelog file to the PR branch
-#   pull-requests: write — listFiles + reading PR labels/state
-#   issues:        write — createComment for the fork-PR fallback that posts the file content
+#   pull-requests: read  — listFiles
+# A pull request from a fork gets read-only scopes whatever is asked for here.
 permissions:
   contents: write
-  pull-requests: write
-  issues: write
+  pull-requests: read
 
 jobs:
   # Enforces the addition of a changelog entry (a file in the .github/changelog directory) every pull request.
@@ -24,7 +27,7 @@ jobs:
     steps:
       - name: 'Check for Skip Changelog label, or if the PR is a draft'
         id: check-skip-label
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { payload : { pull_request : { number, labels, draft = false, base : { ref } } } } = context;
@@ -52,7 +55,7 @@ jobs:
       - name: 'Check for changelog file'
         if: steps.check-skip-label.outputs.skip-changelog != 'true'
         id: check-changelog-file
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { repo: { owner, repo }, payload : { pull_request : { number } } } = context;
@@ -95,7 +98,7 @@ jobs:
       - name: 'Check for changelog information in PR body'
         id: check-pr-body
         if: steps.check-skip-label.outputs.skip-changelog != 'true' && steps.check-changelog-file.outputs.has-changelog-file != 'true'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { repo: { owner, repo }, payload : { pull_request : { number, body } } } = context;
@@ -175,7 +178,7 @@ jobs:
         if: steps.check-skip-label.outputs.skip-changelog != 'true' && steps.check-changelog-file.outputs.has-changelog-file != 'true' && steps.check-pr-body.outputs.has-changelog-info == 'true'
         env:
           PR_MESSAGE: '${{ steps.check-pr-body.outputs.message }}'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { repo: { owner, repo }, payload : { pull_request : { number, head : { ref, repo: head_repo } } } } = context;
@@ -218,55 +221,23 @@ jobs:
             const isFromFork = head_repo.full_name !== `${owner}/${repo}`;
 
             if ( isFromFork ) {
-              core.info( 'PR is from a fork, so we cannot create the changelog file automatically.' );
-              // For forks, we cannot create the file automatically, so we add a helpful comment to the PR,
-              // asking the contributor to create the file manually.
-              const commentBody = `👋 Thanks for your contribution!
-
-              I see you have provided all the required changelog information in your PR description. To complete the process, you'll need to create a changelog file in your branch.
-
-              Please create a file named \`.github/changelog/${number}-from-description\` with this content:
-
-              \`\`\`
-              ${content}
-              \`\`\`
-
-              You can do this by either:
-              1. Running \`composer changelog:add\` in your local repository, or
-              2. Creating the file manually with the content above
-
-              Once you've committed and pushed the file to your PR branch, the checks will pass automatically.`;
-
-              // Check for existing comments first
-              let hasExistingComment = false;
-              for await ( const response of github.paginate.iterator( github.rest.issues.listComments, {
-                owner,
-                repo,
-                issue_number: +number,
-                per_page: 100,
-              } ) ) {
-                for ( const comment of response.data ) {
-                  if ( comment.body.includes('👋 Thanks for your contribution!') ) {
-                    hasExistingComment = true;
-                    break;
-                  }
-                }
-                if ( hasExistingComment ) {
-                  core.info( 'A comment already exists, so we will not add another one.' );
-                  break;
-                }
-              }
-
-              // Only post the comment if we haven't posted one before
-              if ( ! hasExistingComment ) {
-                core.info( 'No existing comment found, so we will add a new one.' );
-                await github.rest.issues.createComment( {
-                  owner,
-                  repo,
-                  issue_number: number,
-                  body: commentBody
-                } );
-              }
+              // A fork's token is read-only, so the entry can be neither
+              // committed nor posted as a comment. Show it in the check.
+              core.info( 'PR is from a fork, so the changelog file cannot be created automatically.' );
+              await core.summary
+                .addHeading( 'Changelog entry to add', 3 )
+                .addRaw( `Create \`${ path }\` in your branch with this content, or run \`composer changelog:add\`:` )
+                .addCodeBlock( content )
+                .write();
+              core.setFailed(
+                [
+                  `Your PR has the changelog details, but a PR from a fork can't get the file created automatically.`,
+                  `Create ${ path } in your branch with this content, or run \`composer changelog:add\`:`,
+                  '',
+                  content,
+                  'Once the file is pushed to your branch, this check passes.',
+                ].join( '\n' )
+              );
               return;
             }
 

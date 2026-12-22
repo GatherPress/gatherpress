@@ -44,7 +44,8 @@ Every event has at least one date and time, the next day at 6:00pm if filled by 
 Supported patterns:
 
 * Single-date events  
-* Multi-date events, for now you must fill the end date and time to the end of the event for it to span several days. Recurring events are to be set manually for now. It’s on our roadmap to include recurring functionality.
+* Multi-day events: set the end date and time to the end of the event for it to span several days.
+* Recurring events, which repeat daily, weekly, monthly or yearly, with RSVPs for each date. See [Recurring events](./recurring-events.md).
 * All day events, single or multi-day, which carry a date but no time
 
 Notes:

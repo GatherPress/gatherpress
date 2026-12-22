@@ -9,6 +9,7 @@ import {
 	durationOptions,
 	useMatchedDuration,
 } from '../helpers/datetime';
+import { useIsStartedSeries } from '../helpers/repeat';
 
 /**
  * Duration component for GatherPress.
@@ -32,12 +33,17 @@ const Duration = () => {
 	// equals start + N hours", which is what the SelectControl's display
 	// needs to track. See `useMatchedDuration` for the #1607 context.
 	const duration = useMatchedDuration();
+	const frozen = useIsStartedSeries();
 	const dispatch = useDispatch();
 	const { setDateTimeEnd, setDuration } = dispatch( 'gatherpress/datetime' );
 	return (
 		<SelectControl
 			__next40pxDefaultSize
 			label={ __( 'Duration', 'gatherpress' ) }
+			// Not `disabled`, which takes it out of the tab order, so keyboard users still reach the reason.
+			aria-disabled={ frozen || undefined }
+			// SelectControl ties its own help to the field, so the reason goes there.
+			help={ frozen ? __( 'The first date has passed, so this can\'t change.', 'gatherpress' ) : undefined }
 			value={
 				durationOptions().some( ( option ) => option.value === duration )
 					? duration
@@ -45,6 +51,10 @@ const Duration = () => {
 			}
 			options={ durationOptions() }
 			onChange={ ( value ) => {
+				if ( frozen ) {
+					return;
+				}
+
 				value = 'false' === value ? false : parseFloat( value );
 
 				if ( value ) {

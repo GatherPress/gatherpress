@@ -94,6 +94,7 @@ class Test_Setup extends Base {
 			'gatherpress/dropdown-item',
 			'gatherpress/event-date',
 			'gatherpress/form-field',
+			'gatherpress/map',
 			'gatherpress/modal',
 			'gatherpress/modal-content',
 			'gatherpress/modal-manager',
@@ -108,9 +109,9 @@ class Test_Setup extends Base {
 			'gatherpress/rsvp-template',
 			'gatherpress/venue',
 			'gatherpress/venue-detail',
-			'gatherpress/venue-map',
 		);
 		$block_type_registry = WP_Block_Type_Registry::get_instance();
+		$registered          = Utility::get_hidden_property( $block_type_registry, 'registered_block_types' );
 
 		// Clear out registered blocks.
 		Utility::set_and_get_hidden_property( $block_type_registry, 'registered_block_types', array() );
@@ -119,6 +120,9 @@ class Test_Setup extends Base {
 		$instance->register_blocks();
 
 		$expected = array_keys( Utility::get_hidden_property( $block_type_registry, 'registered_block_types' ) );
+
+		// Put back core's blocks for later tests.
+		Utility::set_and_get_hidden_property( $block_type_registry, 'registered_block_types', $registered );
 
 		$this->assertSame( $blocks, $expected );
 	}

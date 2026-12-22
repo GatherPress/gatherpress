@@ -129,7 +129,7 @@ To adjust the required coverage percentage:
 ### "No coverage data found" Error
 
 This means the file is not included in the coverage report. Possible causes:
-- File was excluded in `phpunit.xml.dist`
+- File was excluded in `phpunit-integration.xml.dist`
 - No tests exist for the file yet
 - File is new and hasn't been added to test suite
 

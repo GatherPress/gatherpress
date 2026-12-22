@@ -34,6 +34,28 @@ const selectWith = ( counts, currentPostId = null ) => ( storeName ) => {
 	};
 };
 
+/**
+ * Builds a `select` stand-in for one date's editor.
+ *
+ * @param {Object} counts Counts keyed by `postId:date`, then status.
+ * @param {Object} series The date's `gatherpress_series` field.
+ *
+ * @return {Function} A select function.
+ */
+const selectInDate = ( counts, series ) => ( storeName ) => {
+	if ( 'core/editor' === storeName ) {
+		return {
+			getCurrentPostId: () => 99,
+			getCurrentPostType: () => 'gatherpress_date',
+			getCurrentPostAttribute: () => series,
+		};
+	}
+
+	return {
+		getCount: ( postId, status, date ) => counts[ `${ postId }:${ date }` ]?.[ status ]?.count ?? null,
+	};
+};
+
 describe( 'getRsvpFilterStatus', () => {
 	it( 'maps each seeded filter class to its status', () => {
 		expect( getRsvpFilterStatus( 'gatherpress--is-attending' ) ).toBe(
@@ -144,5 +166,53 @@ describe( 'resolveRsvpFilterCount', () => {
 				select: selectWith( { attending: { count: 3 } } ),
 			} ),
 		).toBeUndefined();
+	} );
+
+	describe( 'inside an RSVP Response block', () => {
+		const responses = { attending: { count: 6 }, waiting_list: { count: 0 } };
+
+		it( 'counts what the block read for its row or date, without a post', () => {
+			expect(
+				resolveRsvpFilterCount( 'Attending (%d)', {
+					attributes,
+					context: { 'gatherpress/rsvpResponses': responses },
+					select: selectWith( { attending: { count: 3 } } ),
+				} ),
+			).toBe( 'Attending (6)' );
+		} );
+
+		it( 'leaves the placeholder for a status the block has no count for', () => {
+			expect(
+				resolveRsvpFilterCount( 'Not Attending (%d)', {
+					attributes: { className: 'gatherpress--is-not-attending' },
+					context: { 'gatherpress/rsvpResponses': responses },
+					select: selectWith( {} ),
+				} ),
+			).toBe( 'Not Attending (%d)' );
+		} );
+	} );
+
+	describe( "in one date's editor", () => {
+		const series = { id: 7, recurrence_id: '20990112T190000' };
+
+		it( "counts the date's RSVPs of its event when context has no postId", () => {
+			expect(
+				resolveRsvpFilterCount( 'Attending (%d)', {
+					attributes,
+					context: {},
+					select: selectInDate( { '7:20990112T190000': { attending: { count: 4 } } }, series ),
+				} ),
+			).toBe( 'Attending (4)' );
+		} );
+
+		it( "counts another event's usual date", () => {
+			expect(
+				resolveRsvpFilterCount( 'Attending (%d)', {
+					attributes,
+					context,
+					select: selectInDate( { '42:null': { attending: { count: 2 } } }, series ),
+				} ),
+			).toBe( 'Attending (2)' );
+		} );
 	} );
 } );

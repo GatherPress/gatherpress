@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Map settings have their own Maps tab in the GatherPress settings, instead of a section on the Venues tab, since maps also show the posts of a Query Loop. The block default settings drop "venue" from their names (`venue_map_zoom` is now `map_zoom`, and likewise for `render_mode`, `height`, `aspect_ratio`, `scale` and `type`). The GatherPress Alpha 0.38.0 fix renames saved values; until it runs, values saved under the old names are still read, until 0.39.0.

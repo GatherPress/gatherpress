@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A repeating event's own URL shows its next date rather than its first, and lists and the calendar show each of its dates right after activation, including where WP-Cron doesn't run, such as WordPress Playground.

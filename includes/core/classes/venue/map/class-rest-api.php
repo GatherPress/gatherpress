@@ -77,7 +77,7 @@ final class Rest_Api {
 	}
 
 	/**
-	 * Register REST endpoints for the venue-map block.
+	 * Register REST endpoints for the Map block.
 	 *
 	 * Today there's a single endpoint that forces the static PNG files for a
 	 * venue to regenerate — used by the "Regenerate Map" button in the

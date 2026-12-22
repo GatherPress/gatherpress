@@ -4,7 +4,7 @@ These are the upcoming features we're actively developing or planning for future
 
 ## Upcoming Features
 
-- **Recurring events**
+- **More for recurring events**, such as changing or canceling one date of a series
   [#80](https://github.com/GatherPress/gatherpress/issues/80)
 - **Calendar block** for displaying upcoming events
   [#369](https://github.com/GatherPress/gatherpress/issues/369)

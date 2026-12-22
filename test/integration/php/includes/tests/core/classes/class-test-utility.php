@@ -859,6 +859,29 @@ class Test_Utility extends Base {
 	}
 
 	/**
+	 * A timezone PHP knows is kept, normalized; one it does not know becomes the site's.
+	 *
+	 * @covers ::get_known_timezone_string
+	 *
+	 * @return void
+	 */
+	public function test_get_known_timezone_string(): void {
+		$saved = get_option( 'timezone_string' );
+
+		update_option( 'timezone_string', 'Europe/Paris' );
+
+		$known   = Utility::get_known_timezone_string( 'America/New_York' );
+		$offset  = Utility::get_known_timezone_string( 'UTC+5' );
+		$unknown = Utility::get_known_timezone_string( 'Mars/Olympus' );
+
+		update_option( 'timezone_string', $saved );
+
+		$this->assertSame( 'America/New_York', $known );
+		$this->assertSame( '+05:00', $offset );
+		$this->assertSame( 'Europe/Paris', $unknown );
+	}
+
+	/**
 	 * Coverage for get_system_timezone method.
 	 *
 	 * @dataProvider data_get_system_timezone
@@ -970,7 +993,10 @@ class Test_Utility extends Base {
 			}
 		);
 
-		$authenticated_user_id = Utility::ensure_user_authentication();
+		// The site's own scripts send a real POST.
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$authenticated_user_id     = Utility::ensure_user_authentication();
+		unset( $_SERVER['REQUEST_METHOD'] );
 
 		$this->assertSame( $test_user_id, $authenticated_user_id, 'Should return the authenticated user ID' );
 		$this->assertSame(
@@ -1001,15 +1027,16 @@ class Test_Utility extends Base {
 		add_filter( 'determine_current_user', $cookie_user, 100 );
 		wp_set_current_user( 0 );
 
-		$_SERVER['HTTP_ORIGIN'] = 'https://elsewhere.example';
-		$other_result           = Utility::ensure_user_authentication();
-		$other_user             = get_current_user_id();
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_SERVER['HTTP_ORIGIN']    = 'https://elsewhere.example';
+		$other_result              = Utility::ensure_user_authentication();
+		$other_user                = get_current_user_id();
 
 		$_SERVER['HTTP_ORIGIN'] = untrailingslashit( home_url() );
 		$own_result             = Utility::ensure_user_authentication();
 		$own_user               = get_current_user_id();
 
-		unset( $_SERVER['HTTP_ORIGIN'] );
+		unset( $_SERVER['HTTP_ORIGIN'], $_SERVER['REQUEST_METHOD'] );
 		remove_filter( 'determine_current_user', $cookie_user, 100 );
 		wp_set_current_user( 0 );
 
@@ -1039,15 +1066,16 @@ class Test_Utility extends Base {
 		add_filter( 'determine_current_user', $cookie_user, 100 );
 		wp_set_current_user( 0 );
 
-		$_SERVER['HTTP_ORIGIN'] = 'https://example.test';
-		$without_port_result    = Utility::ensure_user_authentication();
-		$without_port_user      = get_current_user_id();
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_SERVER['HTTP_ORIGIN']    = 'https://example.test';
+		$without_port_result       = Utility::ensure_user_authentication();
+		$without_port_user         = get_current_user_id();
 
 		$_SERVER['HTTP_ORIGIN'] = 'https://example.test:8443';
 		$with_port_result       = Utility::ensure_user_authentication();
 		$with_port_user         = get_current_user_id();
 
-		unset( $_SERVER['HTTP_ORIGIN'] );
+		unset( $_SERVER['HTTP_ORIGIN'], $_SERVER['REQUEST_METHOD'] );
 		remove_filter( 'pre_option_home', $site_url );
 		remove_filter( 'pre_option_siteurl', $site_url );
 		remove_filter( 'determine_current_user', $cookie_user, 100 );
@@ -1057,6 +1085,59 @@ class Test_Utility extends Base {
 		$this->assertSame( 0, $without_port_user, 'Failed to assert the host without the port stays logged out.' );
 		$this->assertSame( $user_id, $with_port_result, 'Failed to assert the origin with the port is authenticated.' );
 		$this->assertSame( $user_id, $with_port_user, 'Failed to assert the origin with the port gets its user back.' );
+	}
+
+	/**
+	 * Coverage for ensure_user_authentication leaving a request that a
+	 * `<script>` tag can send as core resolved it.
+	 *
+	 * A `<script>` tag sends a GET with no `Origin` header, and core lets
+	 * `?_method=POST` turn it into a POST route. Only a real POST without
+	 * `_jsonp` gets the user back.
+	 *
+	 * @covers ::ensure_user_authentication
+	 *
+	 * @return void
+	 */
+	public function test_ensure_user_authentication_only_for_a_real_post(): void {
+		$user_id     = $this->factory()->user->create();
+		$cookie_user = static function () use ( $user_id ): int {
+			return $user_id;
+		};
+
+		add_filter( 'determine_current_user', $cookie_user, 100 );
+		wp_set_current_user( 0 );
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$get_result                = Utility::ensure_user_authentication();
+		$get_user                  = get_current_user_id();
+
+		unset( $_SERVER['REQUEST_METHOD'] );
+		$no_method_result = Utility::ensure_user_authentication();
+		$no_method_user   = get_current_user_id();
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_url_params( array( '_jsonp' => 'cb' ) );
+		$jsonp_result = Utility::ensure_user_authentication();
+		$jsonp_user   = get_current_user_id();
+
+		remove_all_filters( 'gatherpress_pre_get_http_input' );
+		$_SERVER['HTTP_ORIGIN'] = untrailingslashit( home_url() );
+		$post_result            = Utility::ensure_user_authentication();
+		$post_user              = get_current_user_id();
+
+		unset( $_SERVER['HTTP_ORIGIN'], $_SERVER['REQUEST_METHOD'] );
+		remove_filter( 'determine_current_user', $cookie_user, 100 );
+		wp_set_current_user( 0 );
+
+		$this->assertFalse( $get_result, 'Failed to assert a GET is not authenticated.' );
+		$this->assertSame( 0, $get_user, 'Failed to assert a GET stays logged out.' );
+		$this->assertFalse( $no_method_result, 'Failed to assert a request with no method is not authenticated.' );
+		$this->assertSame( 0, $no_method_user, 'Failed to assert a request with no method stays logged out.' );
+		$this->assertFalse( $jsonp_result, 'Failed to assert a JSONP request is not authenticated.' );
+		$this->assertSame( 0, $jsonp_user, 'Failed to assert a JSONP request stays logged out.' );
+		$this->assertSame( $user_id, $post_result, 'Failed to assert the site\'s own POST is authenticated.' );
+		$this->assertSame( $user_id, $post_user, 'Failed to assert the site\'s own POST gets its user back.' );
 	}
 
 	/**
@@ -1313,6 +1394,34 @@ class Test_Utility extends Base {
 	}
 
 	/**
+	 * A value that is not a string holds no classes.
+	 *
+	 * A block's `className` attribute can hold any JSON value, so the check
+	 * must answer for every type rather than stop at its signature.
+	 *
+	 * @covers ::has_css_class
+	 *
+	 * @return void
+	 */
+	public function test_has_css_class_with_values_that_are_not_strings(): void {
+		$values = array(
+			'list'   => array( 'gatherpress-target' ),
+			'object' => (object) array( 'class' => 'gatherpress-target' ),
+			'number' => 42,
+			'true'   => true,
+			'false'  => false,
+			'null'   => null,
+		);
+
+		foreach ( $values as $label => $value ) {
+			$this->assertFalse(
+				Utility::has_css_class( $value, 'gatherpress-target' ),
+				sprintf( 'Failed to assert a %s holds no classes.', $label )
+			);
+		}
+	}
+
+	/**
 	 * Tests get_http_input method with various sanitizers.
 	 *
 	 * @since 0.33.0
@@ -1466,6 +1575,45 @@ class Test_Utility extends Base {
 
 		// Clean up.
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
+	}
+
+	/**
+	 * Tests get_server_input reads, sanitizes and defaults $_SERVER values.
+	 *
+	 * @since 0.37.2
+	 * @covers ::get_server_input
+	 *
+	 * @return void
+	 */
+	public function test_get_server_input(): void {
+		$saved = $_SERVER;
+
+		$_SERVER['HTTP_SEC_PURPOSE'] = ' prefetch<b> ';
+		$_SERVER['HTTP_X_TEST']      = 'It\\\'s';
+		$_SERVER['HTTP_X_ARRAY']     = array( 'prefetch' );
+		unset( $_SERVER['HTTP_X_MISSING'] );
+
+		try {
+			$this->assertSame(
+				'prefetch',
+				Utility::get_server_input( 'HTTP_SEC_PURPOSE' ),
+				'Sanitized as text by default.'
+			);
+			$this->assertSame(
+				'PREFETCH<B>',
+				Utility::get_server_input( 'HTTP_SEC_PURPOSE', static fn( $v ) => strtoupper( trim( $v ) ) ),
+				'A given sanitizer is used.'
+			);
+			$this->assertSame( "It's", Utility::get_server_input( 'HTTP_X_TEST' ), 'The value is unslashed.' );
+			$this->assertSame(
+				'',
+				Utility::get_server_input( 'HTTP_X_ARRAY' ),
+				'A value that is not a string is empty.'
+			);
+			$this->assertSame( '', Utility::get_server_input( 'HTTP_X_MISSING' ), 'A missing value is empty.' );
+		} finally {
+			$_SERVER = $saved;
+		}
 	}
 
 	/**

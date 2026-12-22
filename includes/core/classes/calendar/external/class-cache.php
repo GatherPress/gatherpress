@@ -24,8 +24,10 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
+use WP;
 use WP_Post;
 use WP_Post_Type;
 
@@ -114,6 +116,35 @@ final class Cache {
 		add_action( 'added_post_meta', array( $this, 'mark_changed_for_meta' ), 10, 3 );
 		add_action( 'deleted_post_meta', array( $this, 'mark_changed_for_meta' ), 10, 3 );
 		add_action( 'set_object_terms', array( $this, 'mark_changed_for_terms' ), 10, 4 );
+		add_filter( 'pre_get_lastpostmodified', array( $this, 'filter_last_post_modified' ), 10, 2 );
+	}
+
+	/**
+	 * Give core's feed headers the calendar stamp on an iCal feed request.
+	 *
+	 * The rewrite rules set `feed`, so `WP::send_headers()` answers a request
+	 * that sends only `If-Modified-Since` with a 304 when no published post
+	 * changed, before the feed template runs. A change to a private event
+	 * isn't a published post, so a private feed would keep the old copy.
+	 * The stamp moves on every change the feed is built from. A private feed
+	 * never reaches this check, since `Private_Feed::authenticate()` takes its
+	 * validators out of the way.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $last_modified The date, or false to let core look it up.
+	 * @param string $timezone      The timezone asked for.
+	 *
+	 * @return mixed The stamp on a GMT lookup during an iCal feed request, otherwise `$last_modified`.
+	 */
+	public function filter_last_post_modified( mixed $last_modified, string $timezone ): mixed {
+		global $wp;
+
+		$query_vars = $wp instanceof WP ? $wp->query_vars : array();
+		$is_ical    = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
+			&& Setup::ICAL_SLUG === ( $query_vars[ Setup::QUERY_VAR ] ?? '' );
+
+		return $is_ical && 'gmt' === strtolower( $timezone ) ? $this->get_last_modified() : $last_modified;
 	}
 
 	/**
@@ -181,7 +212,11 @@ final class Cache {
 	/**
 	 * Return a cached calendar payload, rendering it on a miss.
 	 *
+	 * A preview can show a date's unpublished changes, so it is neither
+	 * cached nor served from the cache other viewers share.
+	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves previews out of the cache.
 	 *
 	 * @param string   $key      Cache key, unique to the request's scope.
 	 * @param callable $renderer Builds the payload when the cache misses.
@@ -191,7 +226,7 @@ final class Cache {
 	public function remember( string $key, callable $renderer ): string {
 		$max_age = $this->get_max_age();
 
-		if ( 0 === $max_age ) {
+		if ( 0 === $max_age || is_preview() ) {
 			return (string) $renderer();
 		}
 
@@ -266,14 +301,22 @@ final class Cache {
 	 * may keep it and no other. An unpublished or password-protected queried
 	 * post's calendar is meant only for viewers allowed to see the post, so
 	 * it is private even when the viewer's scope is public. Its cache entry
-	 * can still be shared, because those viewers all get the same body.
+	 * can still be shared, because those viewers all get the same body. A
+	 * private feed's address belongs to one user, so it is always private, and
+	 * a preview can show unpublished changes, so it is too.
 	 *
 	 * @since 0.36.1
+	 * @since TBD    A private feed request or a preview is always private.
 	 *
-	 * @return string `public` for the public scope, `private` for any other or
-	 *                for an unpublished or password-protected queried post.
+	 * @return string `public` for the public scope, `private` for any other,
+	 *                for an unpublished or password-protected queried post, or
+	 *                for a private feed request or a preview.
 	 */
 	public function get_cacheability(): string {
+		if ( is_preview() || Private_Feed::get_instance()->is_private_request() ) {
+			return 'private';
+		}
+
 		$queried = get_queried_object();
 
 		if (
@@ -377,13 +420,16 @@ final class Cache {
 	 * Whether a post type contributes to calendar output.
 	 *
 	 * @since 0.36.0
+	 * @since TBD Includes a repeating event's date overrides.
 	 *
 	 * @param string $post_type The post type to test.
 	 *
-	 * @return bool True for event-bearing and venue post types.
+	 * @return bool True for event-bearing and venue post types, and date overrides.
 	 */
 	private function is_calendar_post_type( string $post_type ): bool {
 		return post_type_supports( $post_type, Event::SUPPORT )
-			|| post_type_supports( $post_type, Venue::SUPPORT );
+			|| post_type_supports( $post_type, Venue::SUPPORT )
+			// A date's own title, content or venue changes what its event's feeds show.
+			|| Date_Overrides::POST_TYPE === $post_type;
 	}
 }

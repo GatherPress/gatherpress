@@ -164,7 +164,7 @@ addFilter(
                     'Just the embedded venue map, no contact details.',
                     'my-plugin'
                 ),
-                template: [ [ 'gatherpress/venue-map' ] ],
+                template: [ [ 'gatherpress/map' ] ],
             },
         ];
     }

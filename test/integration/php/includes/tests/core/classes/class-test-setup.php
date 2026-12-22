@@ -10,6 +10,8 @@ namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Shadow_Source;
@@ -504,6 +506,12 @@ class Test_Setup extends Base {
 			'Failed to assert that the GatherPress events table is included in tables to delete.'
 		);
 		$this->assertContains(
+			Occurrence_Index::table(),
+			$result,
+			'The date index table is dropped with the site.'
+		);
+		$this->assertContains( Occurrence_Link::table(), $result, 'The RSVP date table is dropped with the site.' );
+		$this->assertContains(
 			$wpdb->prefix . 'posts',
 			$result,
 			'Failed to assert that original tables are preserved.'
@@ -578,9 +586,16 @@ class Test_Setup extends Base {
 		$table = Event::table();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', Occurrence_Index::table() ) );
 
 		// Activate plugin in single site mode.
 		$instance->activate_gatherpress_plugin( false );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$index_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', Occurrence_Index::table() ) );
+
+		$this->assertSame( Occurrence_Index::table(), $index_exists, 'The date index is created on activation.' );
 
 		// Verify table was created.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
@@ -751,6 +766,7 @@ class Test_Setup extends Base {
 	 * @covers ::create_tables
 	 * @covers ::add_online_event_term
 	 * @covers ::schedule_rewrite_flush
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::create_table
 	 *
 	 * @return void
 	 */
@@ -782,6 +798,39 @@ class Test_Setup extends Base {
 		$this->assertContains( 'datetime_end', $column_names, 'Table should have datetime_end column.' );
 		$this->assertContains( 'datetime_end_gmt', $column_names, 'Table should have datetime_end_gmt column.' );
 		$this->assertContains( 'timezone', $column_names, 'Table should have timezone column.' );
+
+		// The RSVP date table is created along with the events table.
+		$rsvp_table = Occurrence_Link::table();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$rsvp_table_exists = $wpdb->get_var( "SHOW TABLES LIKE '{$rsvp_table}'" );
+
+		$this->assertSame(
+			$rsvp_table,
+			$rsvp_table_exists,
+			'Failed to assert that the RSVP date table was created by create_tables.'
+		);
+
+		// Verify the RSVP date table structure.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table structure.
+		$rsvp_columns = $wpdb->get_results( "DESCRIBE {$rsvp_table}" );
+
+		$rsvp_column_names = array_column( $rsvp_columns, 'Field' );
+
+		$this->assertContains(
+			'comment_id',
+			$rsvp_column_names,
+			'RSVP date table should have comment_id column.'
+		);
+		$this->assertContains(
+			'series_post_id',
+			$rsvp_column_names,
+			'RSVP date table should have series_post_id column.'
+		);
+		$this->assertContains(
+			'recurrence_id',
+			$rsvp_column_names,
+			'RSVP date table should have recurrence_id column.'
+		);
 	}
 
 	/**

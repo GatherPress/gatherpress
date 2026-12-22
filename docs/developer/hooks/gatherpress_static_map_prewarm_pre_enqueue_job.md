@@ -48,7 +48,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/map/class-prewarm.php:410](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-prewarm.php#L410)
+- [includes/core/classes/venue/map/class-prewarm.php:422](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-prewarm.php#L422)
 ```php
 apply_filters(
 			'gatherpress_static_map_prewarm_pre_enqueue_job',

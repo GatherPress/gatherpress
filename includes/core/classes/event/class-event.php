@@ -26,6 +26,7 @@ use GatherPress\Core\Traits\Has_Capabilities;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility as Venue_Visibility;
 use GatherPress\Core\Venue;
 use WP_Post;
 use WP_Term;
@@ -177,6 +178,17 @@ class Event {
 	 */
 	public function occurrences(): Occurrences {
 		return new Occurrences( $this );
+	}
+
+	/**
+	 * The event's repeat rules.
+	 *
+	 * @since TBD
+	 *
+	 * @return Rules The event's rules.
+	 */
+	public function rules(): Rules {
+		return new Rules( $this );
 	}
 
 	/**
@@ -669,15 +681,14 @@ class Event {
 	 * Whether this event runs for whole days rather than at a time.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the loop row's date for a repeating event.
 	 *
 	 * @return bool True when the event is all day.
 	 */
 	public function is_all_day(): bool {
-		if ( ! $this->post ) {
-			return false;
-		}
-
-		return (bool) get_post_meta( $this->post->ID, 'gatherpress_is_all_day', true );
+		// Without a post the ID is 0, which has no meta, so the event isn't all day.
+		return Current_Occurrence::get_instance()->is_all_day( $this->post )
+			?? (bool) get_post_meta( $this->post->ID ?? 0, 'gatherpress_is_all_day', true );
 	}
 
 	/**
@@ -913,9 +924,11 @@ class Event {
 	 *
 	 * Fetches the event's start and end dates/times (local and GMT) along with
 	 * timezone information from post meta. Datetime values are validated before
-	 * being returned.
+	 * being returned. In a loop over a query that joined the date index, a
+	 * repeating event returns the date of the current row instead.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Returns the loop row's date for a repeating event.
 	 *
 	 * @return EventDatetime An associative array detailing the event's schedule and timezone, potentially
 	 * adjusted for user-specific preferences:
@@ -926,6 +939,20 @@ class Event {
 	 *     - 'timezone'           (string) The timezone of the event, adjusted per user or site settings.
 	 */
 	public function get_datetime(): array {
+		return Current_Occurrence::get_instance()->get_datetime( $this->post ) ?? $this->get_saved_datetime();
+	}
+
+	/**
+	 * The event's saved dates, ignoring any loop row's date.
+	 *
+	 * The saved dates are the series' first date for a repeating event. Code
+	 * that writes dates, or builds from the first one, reads these.
+	 *
+	 * @since TBD
+	 *
+	 * @return EventDatetime The saved dates and timezone, with the timezone filtered as in `get_datetime()`.
+	 */
+	public function get_saved_datetime(): array {
 		$data = array(
 			'datetime_start'     => '',
 			'datetime_start_gmt' => '',
@@ -1075,26 +1102,58 @@ class Event {
 	/**
 	 * Retrieves the venue information calendars and feeds may share.
 	 *
-	 * A password-protected venue keeps its name and details out of them for
-	 * everyone. Neither the password cookie nor the right to edit the venue
-	 * counts here: a calendar response can be cached and served to other
-	 * viewers, and an Author's lands in the cache for logged-out viewers.
+	 * A venue that isn't published, or has a password, keeps its name and
+	 * details out of them for everyone. Neither the password cookie nor the
+	 * right to open or edit the venue counts here: a calendar response can be
+	 * cached and served to other viewers, and an Author's lands in the cache
+	 * for logged-out viewers.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published shares nothing either.
 	 *
 	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
 	 */
 	public function get_public_venue_information(): array {
+		return $this->get_venue_information_unless_hidden( true );
+	}
+
+	/**
+	 * Retrieves the venue information emails may carry.
+	 *
+	 * A venue that isn't published keeps its name and details out of them. A
+	 * published venue's password doesn't: an email goes only to its
+	 * recipients, and its name has always been in them.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
+	 */
+	public function get_published_venue_information(): array {
+		return $this->get_venue_information_unless_hidden( false );
+	}
+
+	/**
+	 * Retrieves the venue information, all blank when the venue is hidden.
+	 *
+	 * A venue that isn't published is hidden, and so is one with a password
+	 * when `$password_hides` is true. The viewer's own access doesn't count.
+	 * A venue term that matches no venue hides it too, since nothing says that
+	 * venue is public. An event with only the online-event term keeps what it has.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param bool $password_hides Whether a password on the venue hides it.
+	 *
+	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for a hidden venue.
+	 */
+	private function get_venue_information_unless_hidden( bool $password_hides ): array {
 		$information = $this->get_venue_information();
-		$venue       = $this->post
-			? Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $this->post->ID )
-			: null;
+		$is_hidden   = $this->post
+			&& Venue_Visibility::get_instance()->hides_venue_information( $this->post->ID, $password_hides );
 
-		if ( $venue instanceof WP_Post && '' !== $venue->post_password ) {
-			return array_fill_keys( array_keys( $information ), '' );
-		}
-
-		return $information;
+		return $is_hidden
+			? array_fill_keys( array_keys( $information ), '' )
+			: $information;
 	}
 
 	/**
@@ -1171,7 +1230,9 @@ class Event {
 	 * and ensures consistency in the format of datetime values.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Stores the normalized timezone and fires `gatherpress_event_datetimes_saved`.
+	 * @since TBD Stores the normalized timezone, fires `gatherpress_event_datetimes_saved`, and reads the saved
+	 *            all-day flag rather than a loop row's.
+	 * @since TBD Uses the site's timezone when PHP does not know the stored one.
 	 *
 	 * @param array{post_id?: int, datetime_start?: string, datetime_end?: string, timezone?: string} $params {
 	 *     An array of arguments used to save event data to the custom event table.
@@ -1225,7 +1286,8 @@ class Event {
 		}
 
 		$fields['timezone'] = ( ! empty( $fields['timezone'] ) ) ? $fields['timezone'] : wp_timezone_string();
-		$fields['timezone'] = Utility::normalize_timezone_string( (string) $fields['timezone'] );
+		// A name PHP does not know as a timezone falls back to the site's.
+		$fields['timezone'] = Utility::get_known_timezone_string( (string) $fields['timezone'] );
 		$timezone           = new DateTimeZone( $fields['timezone'] );
 
 		// Everything downstream reads a datetime in one format: the day
@@ -1235,7 +1297,8 @@ class Event {
 		$fields['datetime_start'] = $this->normalize_datetime( (string) $fields['datetime_start'], $timezone );
 		$fields['datetime_end']   = $this->normalize_datetime( (string) $fields['datetime_end'], $timezone );
 
-		if ( $this->is_all_day() ) {
+		// The saved flag, not the date a loop or the calendar shows, since this writes the saved dates.
+		if ( get_post_meta( $this->post->ID, 'gatherpress_is_all_day', true ) ) {
 			$fields['datetime_start'] = self::to_day_boundary( $fields['datetime_start'], 'start' );
 			$fields['datetime_end']   = self::to_day_boundary( $fields['datetime_end'], 'end' );
 		}
@@ -1378,19 +1441,12 @@ class Event {
 	 * reports itself as online.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads a date's own venue, through `get_the_terms`.
 	 *
 	 * @return bool True if the event has the online-event term, false otherwise.
 	 */
 	public function is_online(): bool {
-		// A post type without online-event support has no online state to
-		// report, whether or not the sentinel term happens to be attached.
-		if ( ! $this->post || ! post_type_supports( $this->post->post_type, Venue::ONLINE_SUPPORT ) ) {
-			return false;
-		}
-
-		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( $this->post->post_type );
-
-		return has_term( Venue_Setup::ONLINE_EVENT_TERM_SLUG, $taxonomy, $this->post );
+		return $this->post && Venue_Setup::get_instance()->has_online_event_term( $this->post );
 	}
 
 	/**

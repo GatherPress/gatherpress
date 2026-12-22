@@ -212,6 +212,7 @@ final class Export extends Migrate {
 	 * as serialized string for the current post being exported.
 	 *
 	 * @since 0.30.0
+	 * @since TBD    Exports the saved dates, not a loop row's date.
 	 *
 	 * @param  WP_Post $post Current 'gatherpress_event' post being exported.
 	 *
@@ -223,6 +224,6 @@ final class Export extends Migrate {
 
 		$event = new Event( $post->ID );
 
-		return maybe_serialize( $event->get_datetime() );
+		return maybe_serialize( $event->get_saved_datetime() );
 	}
 }

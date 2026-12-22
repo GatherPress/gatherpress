@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Comment;
@@ -83,6 +84,7 @@ final class Rsvp_Response {
 	 * It uses the `WP_HTML_Tag_Processor` to locate and update the block's attributes.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Carries the date of a repeating event.
 	 *
 	 * @param string               $block_content The original HTML content of the block.
 	 * @param array<string, mixed> $block         An associative array containing block data, including
@@ -131,7 +133,8 @@ final class Rsvp_Response {
 			);
 
 			$tag->set_attribute( 'data-wp-interactive', 'gatherpress' );
-			$tag->set_attribute( 'data-wp-context', wp_json_encode( array( 'postId' => $post_id ) ) );
+			$context = Occurrence_Link::get_instance()->context( $post_id );
+			$tag->set_attribute( 'data-wp-context', wp_json_encode( $context ) );
 			$tag->set_attribute( 'data-counts', wp_json_encode( $counts ) );
 
 			$has_responses = ! empty( $counts['attending'] );

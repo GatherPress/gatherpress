@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+When the address of a venue changes and the new address can't be geocoded, the venue no longer keeps the map location of the previous address. The coordinates are removed and a notice says so, and the address is looked up again the next time the venue is opened in the editor. Coordinates that belong to the address, including ones set by hand, are still kept when a lookup fails.

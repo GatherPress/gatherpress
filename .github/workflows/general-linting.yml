@@ -1,6 +1,7 @@
 name: General Linting
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -20,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Log debug information
         run: |
@@ -31,7 +32,7 @@ jobs:
           composer --version
 
       - name: Install NodeJS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           # Enable built-in functionality for caching and restoring dependencies, which is disabled by default.
@@ -39,22 +40,21 @@ jobs:
           # https://github.com/actions/setup-node#caching-global-packages-data
           cache: 'npm'
 
-      # Restoring the short lived node_modules cache
-      # to be used across all workflows running on the last commit.
-      # https://github.com/actions/cache/blob/main/caching-strategies.md#creating-a-short-lived-cache
-      - uses: actions/cache/restore@v4
+      # Restore node_modules, keyed by the Node version, lockfile and patches,
+      # so every commit with the same dependencies reuses one install.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: node_modules-cache
         with:
           path: |
             ./node_modules
-          key: ${{ runner.os }}-node_modules-${{ github.sha }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
 
       - name: NPM install
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         run: npm ci
 
-      # Creating a short lived node_modules cache
-      - uses: actions/cache/save@v4
+      # Save node_modules for later runs with the same dependencies.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Log debug information
         run: |
@@ -84,7 +84,7 @@ jobs:
           composer --version
 
       - name: Install NodeJS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           # Enable built-in functionality for caching and restoring dependencies, which is disabled by default.
@@ -92,22 +92,21 @@ jobs:
           # https://github.com/actions/setup-node#caching-global-packages-data
           cache: 'npm'
 
-      # Restoring the short lived node_modules cache
-      # to be used across all workflows running on the last commit.
-      # https://github.com/actions/cache/blob/main/caching-strategies.md#creating-a-short-lived-cache
-      - uses: actions/cache/restore@v4
+      # Restore node_modules, keyed by the Node version, lockfile and patches,
+      # so every commit with the same dependencies reuses one install.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: node_modules-cache
         with:
           path: |
             ./node_modules
-          key: ${{ runner.os }}-node_modules-${{ github.sha }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
 
       - name: NPM install
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         run: npm ci
 
-      # Creating a short lived node_modules cache
-      - uses: actions/cache/save@v4
+      # Save node_modules for later runs with the same dependencies.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.node_modules-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:

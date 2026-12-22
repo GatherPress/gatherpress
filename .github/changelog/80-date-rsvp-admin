@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+For a repeating event, reminders and waiting-list and confirmation emails are per date, the Email attendees dialog emails the RSVPs of a date you pick, and the RSVPs screen shows and filters by each RSVP's date.

@@ -21,6 +21,8 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -67,6 +69,8 @@ final class Setup {
 	public function __construct() {
 		Cache::get_instance();
 		Feed_Placeholder::get_instance();
+		Feed_Token::get_instance();
+		Private_Feed::get_instance();
 
 		$this->setup_hooks();
 	}
@@ -580,7 +584,10 @@ final class Setup {
 	/**
 	 * Walk the queried event's related terms into alternate-link entries.
 	 *
+	 * On one date's page, these are that date's own terms, such as its venue.
+	 *
 	 * @since 0.34.0
+	 * @since TBD Reads the terms with `get_the_terms()`, so a date's own terms are used.
 	 *
 	 * @param WP_Post $event The queried event post.
 	 * @param array   $args  Label args from `alternate_link_label_args()`.
@@ -591,7 +598,7 @@ final class Setup {
 	protected function collect_event_term_alternate_links( WP_Post $event, array $args ): array {
 		$taxonomies = get_object_taxonomies( $event );
 
-		// A password-protected event or venue doesn't give the venue away.
+		// A password-protected event or venue, or a venue that isn't published, doesn't give the venue away.
 		if ( Venue_Setup::get_instance()->is_event_venue_hidden( $event ) ) {
 			$taxonomies = array_values(
 				array_diff(
@@ -601,27 +608,19 @@ final class Setup {
 			);
 		}
 
-		// An empty list would match every term on the event, the venue's included.
-		if ( array() === $taxonomies ) {
-			return array();
-		}
-
-		$terms = get_terms(
-			array(
-				'taxonomy'   => $taxonomies,
-				'object_ids' => $event->ID,
-			)
-		);
-
-		// Only a `get_terms` filter can produce this; iterating it would fatal below.
-		if ( is_wp_error( $terms ) ) {
-			return array();
-		}
-
 		$links = array();
 
-		foreach ( $terms as $term ) {
-			$links = array_merge( $links, $this->collect_term_alternate_link( $term, $args ) );
+		foreach ( $taxonomies as $taxonomy ) {
+			$terms = get_the_terms( $event, $taxonomy );
+
+			// False without terms; only a `get_the_terms` filter returns an error.
+			if ( ! is_array( $terms ) ) {
+				continue;
+			}
+
+			foreach ( $terms as $term ) {
+				$links = array_merge( $links, $this->collect_term_alternate_link( $term, $args ) );
+			}
 		}
 
 		return $links;
@@ -757,7 +756,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Filters by any event-bearing taxonomy and shadow-source post type,
-	 *               not only topics and venues.
+	 *               not only topics and venues, and gives a series its next date.
 	 *
 	 * @return string Concatenated VEVENT blocks for the queried events.
 	 */
@@ -779,8 +778,14 @@ final class Setup {
 		);
 		while ( $query->have_posts() ) {
 			$query->the_post();
-			$calendar = new External( (int) get_the_ID() );
-			$output[] = $calendar->get_ical_event_string();
+			$post_id = (int) get_the_ID();
+
+			// A series is upcoming by its next date, so that is the date the feed gives, not its first.
+			$output[] = Current_Occurrence::get_instance()->with(
+				$post_id,
+				( new Event( $post_id ) )->occurrences()->primary(),
+				array( new External( $post_id ), 'get_ical_event_string' )
+			);
 		}
 
 		// Restore original Post Data.
@@ -976,6 +981,7 @@ final class Setup {
 	 *
 	 * @since 0.36.0
 	 * @since 0.36.1    Includes the viewer scope from `Cache::get_viewer_scope()`.
+	 * @since TBD       Includes the date a repeating event's page shows.
 	 *
 	 * @return string Scope-specific cache key.
 	 */
@@ -986,12 +992,21 @@ final class Setup {
 			'paged'  => (int) get_query_var( 'paged' ),
 			'object' => 0,
 			'type'   => '',
+			'date'   => '',
+			'link'   => '',
 			'viewer' => Cache::get_instance()->get_viewer_scope(),
 		);
 
 		if ( $queried_object instanceof WP_Post ) {
+			$occurrence = Current_Occurrence::get_instance()->get( $queried_object->ID );
+
 			$scope['object'] = (int) $queried_object->ID;
 			$scope['type']   = (string) $queried_object->post_type;
+			// Each date page of a repeating event downloads its own date, and the plain URL its next one.
+			// The date `Date_Pages` resolved, not the URL's key, so only the event's real dates make keys.
+			$scope['date'] = (string) ( $occurrence['recurrence_id'] ?? '' );
+			// The plain URL and its next date's page show one date, but each download links to its own page.
+			$scope['link'] = (string) get_permalink( $queried_object );
 		} elseif ( $queried_object instanceof WP_Term ) {
 			$scope['object'] = (int) $queried_object->term_id;
 			$scope['type']   = (string) $queried_object->taxonomy;
@@ -1020,9 +1035,11 @@ final class Setup {
 	 *
 	 * `If-None-Match` wins over `If-Modified-Since` when both are present,
 	 * which is what RFC 9110 asks for: the entity tag is exact where the
-	 * timestamp has one-second resolution.
+	 * timestamp has one-second resolution. A private feed only answers to
+	 * `If-None-Match`.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    A private feed ignores `If-Modified-Since`.
 	 *
 	 * @param string $etag          Current entity tag.
 	 * @param string $last_modified Current GMT modification timestamp.
@@ -1041,6 +1058,12 @@ final class Setup {
 			return in_array( $etag, $tags, true );
 		}
 
+		// A private feed also changes with its owner's access, which the stamp
+		// doesn't follow, so only the body's tag can tell it is unchanged.
+		if ( Private_Feed::get_instance()->is_private_request() ) {
+			return false;
+		}
+
 		// INPUT_SERVER is unreliable under FastCGI.
 		$client_time = isset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] )
 			? sanitize_text_field( wp_unslash( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) )
@@ -1054,6 +1077,40 @@ final class Setup {
 		$current          = strtotime( $last_modified . ' GMT' );
 
 		return false !== $client_timestamp && false !== $current && $client_timestamp >= $current;
+	}
+
+	/**
+	 * Build the iCalendar body, send its headers, and say whether the client already has it.
+	 *
+	 * A private feed is built as its owner, since the events, the cache and
+	 * its headers depend on the user. Everything else stays logged out.
+	 *
+	 * @since TBD
+	 *
+	 * @return array{0: string, 1: bool} The body, and whether a 304 is the answer.
+	 */
+	public function prepare_ics_response(): array {
+		return Private_Feed::get_instance()->as_owner(
+			function (): array {
+				// Prepare the filename.
+				$filename = $this->generate_ics_filename();
+
+				// Build the iCalendar content before the headers now, because the ETag
+				// is a hash of the body. The body is plain text per RFC 5545 (not
+				// HTML), so HTML-sanitizers like `wp_kses_post()` are the wrong tool
+				// here — they would encode `&` into `&amp;` and produce broken .ics
+				// files. The TEXT-property values inside are already escaped at build
+				// time via `External::escape_ical_text()` / sanitized via
+				// `sanitize_text_field()`.
+				$ics_content   = $this->get_ics_body();
+				$etag          = $this->get_etag( $ics_content );
+				$last_modified = Cache::get_instance()->get_last_modified();
+
+				$this->send_ics_headers( $filename, $etag, $last_modified );
+
+				return array( $ics_content, $this->is_not_modified( $etag, $last_modified ) );
+			}
+		);
 	}
 
 	/**
@@ -1079,31 +1136,16 @@ final class Setup {
 		// @codeCoverageIgnoreStart
 		ob_start();
 
-		// Prepare the filename.
-		$filename = $this->generate_ics_filename();
-
-		// Build the iCalendar content before the headers now, because the ETag
-		// is a hash of the body. The body is plain text per RFC 5545 (not
-		// HTML), so HTML-sanitizers like `wp_kses_post()` are the wrong tool
-		// here — they would encode `&` into `&amp;` and produce broken .ics
-		// files. The TEXT-property values inside are already escaped at build
-		// time via `External::escape_ical_text()` / sanitized via
-		// `sanitize_text_field()`.
-		$ics_content   = $this->get_ics_body();
-		$etag          = $this->get_etag( $ics_content );
-		$last_modified = Cache::get_instance()->get_last_modified();
+		list( $ics_content, $not_modified ) = $this->prepare_ics_response();
 
 		// A subscribed client that already holds this exact calendar gets a
 		// validator response instead of the payload.
-		if ( $this->is_not_modified( $etag, $last_modified ) ) {
+		if ( $not_modified ) {
 			ob_end_clean();
-			$this->send_ics_headers( $filename, $etag, $last_modified );
 			status_header( 304 );
 
 			exit();
 		}
-
-		$this->send_ics_headers( $filename, $etag, $last_modified );
 
 		// Send the file size in the header.
 		header( 'Content-Length: ' . strlen( $ics_content ) );
@@ -1250,6 +1292,7 @@ final class Setup {
 	 * event-bearing taxonomy archives, event post-type archives, and the sitewide feed.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Gives a repeating event's date page its own download.
 	 *
 	 * @return string|false Calendar feed or download URL, or false if not an event-related request.
 	 */
@@ -1258,7 +1301,13 @@ final class Setup {
 
 		if ( is_singular() && $queried instanceof WP_Post ) {
 			if ( post_type_supports( $queried->post_type, Event::SUPPORT ) ) {
-				return ( new External( $queried->ID ) )->get_ical_url();
+				// Content negotiation runs before `Date_Pages` sets a date page's date, so the date
+				// the URL names is set here, and a date page negotiates to its own download.
+				return Current_Occurrence::get_instance()->with(
+					$queried->ID,
+					Date_Pages::get_instance()->requested( $queried->ID ),
+					array( new External( $queried->ID ), 'get_ical_url' )
+				);
 			}
 
 			if ( $this->is_tax_like_type_for_event_supporting_types( $queried->post_type ) ) {
@@ -1334,6 +1383,7 @@ final class Setup {
 	 * redirect-loop guard below shipped inverted and unnoticed.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves a date its event doesn't have to `Date_Pages`.
 	 *
 	 * @return string|false The calendar URL to redirect to, or false to leave
 	 *                      the request alone.
@@ -1351,24 +1401,31 @@ final class Setup {
 		// This replaces a substring test between the target and REQUEST_URI.
 		// Every target is the requested URL plus a suffix, so that test matched
 		// on every request and disabled negotiation entirely.
-		if ( is_feed() || '' !== (string) get_query_var( self::QUERY_VAR ) ) {
+		//
+		// A date the event doesn't have is left to `Date_Pages::resolve()`, which
+		// redirects to the right date's page, to negotiate there, or gives a 404.
+		if (
+			is_feed()
+			|| '' !== (string) get_query_var( self::QUERY_VAR )
+			|| Date_Pages::get_instance()->is_unknown_date()
+		) {
 			return false;
 		}
 
 		$calendar_url = $this->get_calendar_url_for_request();
 
-		if ( ! is_string( $calendar_url ) || '' === $calendar_url ) {
-			return false;
-		}
-
-		return $calendar_url;
+		return '' === $calendar_url ? false : $calendar_url;
 	}
 
 	/**
 	 * Add `Vary: Accept` header for event-related HTML views so downstream caches
 	 * (proxies, CDNs) differentiate responses based on the Accept header.
 	 *
+	 * Private feed URLs also get `X-Robots-Tag: noindex, nofollow`: the address
+	 * is a secret and should stay out of search engines.
+	 *
 	 * @since 0.36.0
+	 * @since TBD Adds `X-Robots-Tag` to private feed URLs.
 	 *
 	 * @param array<string, string> $headers Associative array of HTTP headers to be sent.
 	 *
@@ -1384,6 +1441,10 @@ final class Setup {
 			}
 
 			$headers['Vary'] = implode( ', ', $fields );
+		}
+
+		if ( Private_Feed::get_instance()->is_private_request() ) {
+			$headers['X-Robots-Tag'] = 'noindex, nofollow';
 		}
 
 		return $headers;

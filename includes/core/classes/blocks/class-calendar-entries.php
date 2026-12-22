@@ -11,8 +11,11 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Calendar\Projected_Entry;
 use GatherPress\Core\Blocks\Calendar\Style_Processor;
+use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Time_Grid;
+use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block;
 use WP_Post;
@@ -89,6 +92,14 @@ final class Calendar_Entries {
 	 * @var int
 	 */
 	private int $modal_depth = 0;
+
+	/**
+	 * Whether the entry that renders now is projected: a repeating event's date past the date index's horizon.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	private bool $current_is_projected = false;
 
 	/**
 	 * Number of entry templates that render now, more than 1 for a calendar inside an entry.
@@ -256,6 +267,8 @@ final class Calendar_Entries {
 	 * Render a single entry with its innerBlocks content.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keys the entry's directives by its date of a repeating event, and shows a date past the date
+	 *               index's horizon without links.
 	 *
 	 * @param int                  $post_id   Post ID.
 	 * @param WP_Block             $block     The Calendar Entries block instance.
@@ -280,6 +293,12 @@ final class Calendar_Entries {
 			$extra_classes[] = 'gatherpress--is-timed-event';
 		}
 
+		// A repeating event's date past the date index's horizon says it is due, and is not a way in to it.
+		if ( Projection::is_projected( $post_id, $span_data['occurrence'] ?? null ) ) {
+			$extra_classes[] = 'gatherpress--is-projected';
+			$inner_content   = Projected_Entry::without_links( $inner_content );
+		}
+
 		$classnames = trim( $entry_styles['classnames'] . ' ' . implode( ' ', $extra_classes ) );
 
 		return sprintf(
@@ -287,15 +306,36 @@ final class Calendar_Entries {
 			esc_attr( implode( ' ', get_post_class( $classnames, $post_id ) ) ),
 			$this->build_entry_style_attribute( $entry_styles['inline_styles'], $span_data, $row_span, $timed_style ),
 			$this->build_entry_data_attributes( $span_data, $row_span ),
-			$this->build_entry_iapi_directives( $post_id ),
+			$this->build_entry_iapi_directives( $post_id, $span_data ),
 			$inner_content
 		);
+	}
+
+	/**
+	 * Change the blocks of a projected entry: nothing to act with, and a trigger that only opens its modal.
+	 *
+	 * Hooked to render_block only while an entry renders, and it reads the
+	 * entry that renders now. So it reaches a block that a synced pattern
+	 * brings in, and leaves the entries of a calendar inside this entry to
+	 * decide for themselves. The modal still opens, with the event's details.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $block_content Rendered block HTML.
+	 * @param array<string, mixed> $parsed_block  Parsed block.
+	 *
+	 * @return string The block HTML, as `Projected_Entry::block()` gives it for a projected entry, or else unchanged.
+	 */
+	public function filter_projected_block( string $block_content, array $parsed_block ): string {
+		return $this->current_is_projected ? Projected_Entry::block( $block_content, $parsed_block ) : $block_content;
 	}
 
 	/**
 	 * Render entry inner template while managing global post state.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Shows the entry's date of a repeating event, or its saved dates, and restores the date set
+	 *               before.
 	 *
 	 * @param WP_Post              $post      Post object.
 	 * @param WP_Block             $block     Calendar Entries block instance.
@@ -312,20 +352,33 @@ final class Calendar_Entries {
 
 		setup_postdata( $post );
 
+		// The entry's blocks show its date of a repeating event, or else the saved dates, even inside
+		// an entry or a loop row of the same event with a date of its own.
+		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : array();
+		$occurrences = Current_Occurrence::get_instance();
+		$previous    = $occurrences->replace( $post->ID, $occurrence );
+
 		/**
 		 * Parsed inner blocks of the entry template.
 		 *
 		 * @var array<int, array<string, mixed>> $inner_blocks
 		 */
-		$inner_blocks  = is_array( $block->parsed_block['innerBlocks'] ?? null )
+		$inner_blocks = is_array( $block->parsed_block['innerBlocks'] ?? null )
 			? $block->parsed_block['innerBlocks']
 			: array();
-		$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
 
-		wp_reset_postdata();
+		// Finally: an entry rendered inside another entry of the same event, or one that throws,
+		// puts back the date and post that were there before.
+		try {
+			$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
+		} finally {
+			$occurrences->replace( $post->ID, $previous );
 
-		if ( isset( $GLOBALS['post'] ) ) {
-			$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			wp_reset_postdata();
+
+			if ( isset( $GLOBALS['post'] ) ) {
+				$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			}
 		}
 
 		return $inner_content;
@@ -402,14 +455,20 @@ final class Calendar_Entries {
 	 * Build Interactivity API directives for synchronized hover/focus.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Keys a date of a repeating event by its date as well.
 	 *
-	 * @param int $post_id Post ID.
+	 * @param int                  $post_id   Post ID.
+	 * @param array<string, mixed> $span_data The entry, whose date of a repeating event, if any, joins the key.
 	 *
 	 * @return string Directives string.
 	 */
-	private function build_entry_iapi_directives( int $post_id ): string {
+	private function build_entry_iapi_directives( int $post_id, array $span_data ): string {
+		// One date of a repeating event highlights alone, not every date of its series.
+		$key      = $span_data['occurrence']['recurrence_id'] ?? '';
+		$event_id = is_string( $key ) && '' !== $key ? $post_id . ':' . $key : $post_id;
+
 		return ' data-wp-interactive="gatherpress/calendar"'
-			. sprintf( ' data-wp-context="%s"', esc_attr( (string) wp_json_encode( array( 'eventId' => $post_id ) ) ) )
+			. sprintf( ' data-wp-context="%s"', esc_attr( (string) wp_json_encode( array( 'eventId' => $event_id ) ) ) )
 			. ' data-wp-on--mouseenter="actions.hoverEvent"'
 			. ' data-wp-on--mouseleave="actions.unhoverEvent"'
 			. ' data-wp-on--focusin="actions.focusEvent"'
@@ -504,6 +563,32 @@ final class Calendar_Entries {
 	}
 
 	/**
+	 * Hide the repeat sentence of an Event Date in a day cell, where every cell would repeat it.
+	 *
+	 * Hooked to render_block_data only while an entry renders. An Event Date in the modal, or one
+	 * that sets `showRepeat`, keeps its own setting.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $parsed_block Parsed block.
+	 *
+	 * @return array<string, mixed> The block, with `showRepeat` off for an Event Date in a cell.
+	 */
+	public function hide_entry_repeat( array $parsed_block ): array {
+		$attributes = is_array( $parsed_block['attrs'] ?? null ) ? $parsed_block['attrs'] : array();
+
+		if (
+			'gatherpress/event-date' === ( $parsed_block['blockName'] ?? '' )
+			&& 0 === $this->modal_depth
+			&& ! array_key_exists( 'showRepeat', $attributes )
+		) {
+			$parsed_block['attrs'] = array_merge( $attributes, array( 'showRepeat' => false ) );
+		}
+
+		return $parsed_block;
+	}
+
+	/**
 	 * Render the entry template for one event.
 	 *
 	 * While the template renders, the filters below give its blocks this
@@ -536,12 +621,14 @@ final class Calendar_Entries {
 		$previous_span_data        = $this->current_span_data;
 		$previous_shows_post_title = $this->current_shows_post_title;
 		$previous_modal_depth      = $this->modal_depth;
+		$previous_is_projected     = $this->current_is_projected;
 
 		$this->current_post_id          = $post_id;
 		$this->current_post_type        = $post_type;
 		$this->current_span_data        = $span_data;
 		$this->current_shows_post_title = $this->template_shows_post_title( $inner_blocks );
 		$this->modal_depth              = 0;
+		$this->current_is_projected     = Projection::is_projected( $post_id, $span_data['occurrence'] ?? null );
 
 		if ( 0 === $this->render_depth ) {
 			$this->add_entry_filters();
@@ -556,7 +643,7 @@ final class Calendar_Entries {
 			 *
 			 * The calendar has added its filters for this event. Callbacks can
 			 * add their own filters, or remove one of the calendar's, for example:
-			 * remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ), 10 );
+			 * remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ) );
 			 * The calendar removes its own filters after the entry renders. For a
 			 * calendar inside an entry template, that is after the outer entry. The
 			 * action fires once for each entry, so a multi-day event fires it once
@@ -584,6 +671,7 @@ final class Calendar_Entries {
 			$this->current_span_data        = $previous_span_data;
 			$this->current_shows_post_title = $previous_shows_post_title;
 			$this->modal_depth              = $previous_modal_depth;
+			$this->current_is_projected     = $previous_is_projected;
 		}
 	}
 
@@ -608,6 +696,8 @@ final class Calendar_Entries {
 		add_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10, 2 );
+		add_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
+		add_filter( 'render_block', array( $this, 'filter_projected_block' ), 10, 2 );
 	}
 
 	/**
@@ -618,12 +708,14 @@ final class Calendar_Entries {
 	 * @return void
 	 */
 	private function remove_entry_filters(): void {
-		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10 );
-		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ), 10 );
-		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ), 10 );
+		remove_filter( 'render_block', array( $this, 'filter_projected_block' ) );
+		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
+		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ) );
+		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
+		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ) );
 		remove_filter( 'render_block', array( $this, 'track_modal_depth_post' ), PHP_INT_MAX );
-		remove_filter( 'pre_render_block', array( $this, 'track_modal_depth_pre' ), 10 );
-		remove_filter( 'the_title', array( $this, 'filter_empty_title' ), 10 );
+		remove_filter( 'pre_render_block', array( $this, 'track_modal_depth_pre' ) );
+		remove_filter( 'the_title', array( $this, 'filter_empty_title' ) );
 		remove_filter( 'render_block_context', array( $this, 'filter_entry_context' ), PHP_INT_MIN );
 	}
 

@@ -224,6 +224,7 @@ final class Assets {
 	 * interactive block is actually present on the page.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Adds the RSVP messages that name a repeating event's date.
 	 *
 	 * @return void
 	 */
@@ -241,6 +242,21 @@ final class Assets {
 						'gatherpress'
 					),
 					'rsvpNotAttending'      => __( 'Your RSVP was updated. You are not attending.', 'gatherpress' ),
+					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					'rsvpAttendingOn'       => __(
+						'Your RSVP for %s was updated. You are attending.',
+						'gatherpress'
+					),
+					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					'rsvpWaitingListOn'     => __(
+						'Your RSVP for %s was updated. You are on the waiting list.',
+						'gatherpress'
+					),
+					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					'rsvpNotAttendingOn'    => __(
+						'Your RSVP for %s was updated. You are not attending.',
+						'gatherpress'
+					),
 					/* translators: %d: Number of attendees (singular case). */
 					'attendeeCountSingular' => __( '%d attendee.', 'gatherpress' ),
 					/* translators: %d: Number of attendees (plural case). */

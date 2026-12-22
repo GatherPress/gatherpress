@@ -164,6 +164,27 @@ describe( 'RSVP form submission success', () => {
 		expect( success ).toHaveFocus();
 	} );
 
+	it( 'updates the counts of the date the form is for', async () => {
+		const form = buildForm();
+
+		rsvpFormResponse.responses = {
+			attending: { count: 4 },
+			waiting_list: { count: 1 },
+		};
+		state.posts = {};
+		getElement.mockReturnValue( { ref: form } );
+		getContext.mockReturnValue( { postId: 123, recurrenceId: '20990112T190000' } );
+
+		await actions.handleRsvpFormSubmit( { preventDefault: jest.fn() } );
+
+		expect( state.posts[ '123:20990112T190000' ].eventResponses ).toEqual( {
+			attending: 4,
+			waitingList: 1,
+			notAttending: 0,
+		} );
+		expect( state.posts[ 123 ] ).toBeUndefined();
+	} );
+
 	it( 'leaves focus with the error message when the submission fails', async () => {
 		const form = buildForm();
 

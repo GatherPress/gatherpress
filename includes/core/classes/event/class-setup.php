@@ -88,16 +88,28 @@ final class Setup {
 	 * Setup. Each subclass is a singleton, so repeat calls are safe.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Starts the classes that edit and save each date's own values.
 	 *
 	 * @return void
 	 */
 	protected function instantiate_classes(): void {
 		Abilities::get_instance();
 		Admin_List::get_instance();
+		Change::get_instance();
+		Current_Occurrence::get_instance();
+		Date_Aliases::get_instance();
+		Date_Editor::get_instance();
+		Date_Overrides::get_instance();
+		Date_Pages::get_instance();
+		Date_Settings::get_instance();
+		Repeat_Admin::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
+		Occurrence_Index::get_instance();
 		Query::get_instance();
 		Reminder::get_instance();
+		Repeat_Field::get_instance();
+		Repeat_Preview::get_instance();
 		Rest_Api::get_instance();
 		Scheduler::get_instance();
 	}
@@ -120,7 +132,6 @@ final class Setup {
 		add_action( 'template_redirect', array( $this, 'handle_event_archive_redirect' ) );
 		add_action( 'delete_post', array( $this, 'delete_event' ) );
 		add_action( 'wp_after_insert_post', array( $this, 'set_datetimes' ) );
-		add_action( 'save_post', array( $this, 'check_waiting_list' ) );
 		add_filter( 'get_the_date', array( $this, 'get_the_event_date' ), 10, 3 );
 		add_filter( 'the_time', array( $this, 'get_the_event_date' ) );
 		add_filter( 'render_block_core/post-date', array( $this, 'render_event_post_date_block' ), 10, 3 );
@@ -240,7 +251,8 @@ final class Setup {
 		$settings['gatherpress']['config']['eventStatuses'] = Status::all( (string) get_post_type() );
 
 		// Lets the email modal hide the "All Members" option from users the
-		// email route would refuse it to.
+		// email route would refuse it to, and the RSVP manager stop offering
+		// to add members for users the RSVP route would refuse.
 		$settings['gatherpress']['config']['canEmailAllUsers'] = Rest_Api::can_email_all_users(
 			(string) get_post_type()
 		);
@@ -693,28 +705,6 @@ final class Setup {
 	}
 
 	/**
-	 * Checks and updates the waiting list for the given event.
-	 *
-	 * This function initializes an RSVP object for the given post ID
-	 * and checks the waiting list associated with that post.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param int $post_id The ID of the post for which the waiting list should be checked.
-	 *
-	 * @return void
-	 */
-	public function check_waiting_list( int $post_id ): void {
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
-			return;
-		}
-
-		$rsvp = new Rsvp( $post_id );
-
-		$rsvp->check_waiting_list();
-	}
-
-	/**
 	 * Delete event record from custom table when an event is deleted.
 	 *
 	 * This method is called when an event post is deleted, and it ensures that the corresponding
@@ -920,6 +910,7 @@ final class Setup {
 	 * timezone information. It then saves the event's date and time details.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Keeps a started series' dates on its first date.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -930,10 +921,19 @@ final class Setup {
 			return;
 		}
 
+		$rules = ( new Event( $post_id ) )->rules();
+
+		// A started series' first date is fixed, so a request can't move it.
+		if ( $rules->has_started() ) {
+			$rules->keep_saved_dates();
+
+			return;
+		}
+
 		$data = get_post_meta( $post_id, 'gatherpress_datetime', true );
 
 		if ( ! empty( $data ) ) {
-			$this->write_datetimes( $post_id, json_decode( (string) $data, true ) ?? array() );
+			$this->write_datetimes( $post_id, $this->decode_datetime_payload( $data ) );
 
 			return;
 		}
@@ -978,6 +978,36 @@ final class Setup {
 	}
 
 	/**
+	 * Read the saved `gatherpress_datetime` JSON as a datetime payload.
+	 *
+	 * Each part is kept only when it is text. Anything else, including JSON
+	 * that is not an object, reads as empty, so the event falls back to its
+	 * defaults rather than to the stored value.
+	 *
+	 * @since 0.37.2
+	 *
+	 * @param mixed $data The stored meta value.
+	 *
+	 * @return array{dateTimeStart: string, dateTimeEnd: string, timezone: string} Datetime payload.
+	 */
+	protected function decode_datetime_payload( mixed $data ): array {
+		$decoded = is_string( $data ) ? json_decode( $data, true ) : null;
+		$decoded = is_array( $decoded ) ? $decoded : array();
+		$payload = array();
+
+		foreach ( array( 'dateTimeStart', 'dateTimeEnd', 'timezone' ) as $key ) {
+			$payload[ $key ] = is_string( $decoded[ $key ] ?? null ) ? $decoded[ $key ] : '';
+		}
+
+		/**
+		 * The three keys, each a string.
+		 *
+		 * @var array{dateTimeStart: string, dateTimeEnd: string, timezone: string} $payload
+		 */
+		return $payload;
+	}
+
+	/**
 	 * Resolve every post that finished its save without a stored datetime.
 	 *
 	 * Runs on shutdown, so the meta `resolve_datetime_payload()` reads is
@@ -1019,7 +1049,7 @@ final class Setup {
 		$data = get_post_meta( $post_id, 'gatherpress_datetime', true );
 
 		if ( ! empty( $data ) ) {
-			return json_decode( (string) $data, true ) ?? array();
+			return $this->decode_datetime_payload( $data );
 		}
 
 		// Only the individual keys arrived, which is what copying meta key by

@@ -1,0 +1,55 @@
+name: Sync private repository
+
+# Copies develop, main and the release tags from this repository into
+# GatherPress/gatherpress-private, a private copy where sensitive fixes are
+# prepared until they are released. Copying goes one way only: nothing pushes
+# to this repository.
+#
+# It runs here, not in the private repository, because Actions minutes are
+# free for a public repository and limited for a private one. When the
+# private repository ran out, the sync stopped with everything else. Actions
+# are turned off in the private repository's settings, so nothing there runs
+# when this pushes to it.
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sync-private-repo
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Forks have no deploy key, so the job is skipped there.
+    if: github.repository == 'GatherPress/gatherpress'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Copy branches and tags
+        env:
+          # A deploy key of the private repository with write access. It can
+          # push to that repository only.
+          DEPLOY_KEY: ${{ secrets.SYNC_DEPLOY_KEY }}
+          TARGET: git@github.com:GatherPress/gatherpress-private.git
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+
+          git init -q --bare mirror.git
+          cd mirror.git
+          git fetch -q "https://github.com/${GITHUB_REPOSITORY}.git" \
+            '+refs/heads/develop:refs/heads/develop' \
+            '+refs/heads/main:refs/heads/main' \
+            '+refs/tags/*:refs/tags/*'
+
+          # No force push: if develop or main in the private repository has
+          # commits this repository lacks, the push fails instead of discarding
+          # them.
+          git push "$TARGET" refs/heads/develop refs/heads/main
+          git push "$TARGET" --tags

@@ -159,7 +159,8 @@ final class General_Block {
 	 * `gatherpress--has-venue-{field}` checks `gatherpress_{field}` for the
 	 * known venue fields (address, phone, website). This lets wrapper blocks
 	 * like Groups/Rows that contain an icon and a venue-detail block be hidden
-	 * together when the underlying field has no value.
+	 * together when the underlying field has no value. A venue the viewer could
+	 * not open is treated as having no value.
 	 *
 	 * @since 0.34.0
 	 *
@@ -170,6 +171,11 @@ final class General_Block {
 	 */
 	public function process_venue_detail_field( string $block_content, array $block ): string {
 		$class_name = $block['attrs']['className'] ?? '';
+
+		// Only a string can hold classes; a block can save any JSON value here.
+		if ( ! is_string( $class_name ) ) {
+			return $block_content;
+		}
 
 		// Bail when the block isn't tagged with a recognized venue field
 		// suffix — anything outside the allow-list stays as-is.
@@ -190,8 +196,9 @@ final class General_Block {
 
 		$field_value = (string) get_post_meta( $venue_post_id, Utility::prefix_key( $field_name ), true );
 
-		// Hide the entire block when the venue field is empty.
-		return ( '' === $field_value ) ? '' : $block_content;
+		// Hide the entire block when the venue field is empty, and when the viewer
+		// could not open the venue, so the wrapper does not tell them a value exists.
+		return ( '' === $field_value || ! Venue::is_viewable( (int) $venue_post_id ) ) ? '' : $block_content;
 	}
 
 	/**

@@ -12,6 +12,7 @@ export const ENTRY_START_TIME = [
 	{
 		displayType: 'start',
 		startDateFormat: 'G:i',
+		showRepeat: false,
 		style: {
 			spacing: {
 				padding: { top: '0', bottom: '0', left: '0', right: '0' },

@@ -1,0 +1,51 @@
+/**
+ * WordPress dependencies
+ */
+import { __ } from '@wordpress/i18n';
+import { registerPlugin } from '@wordpress/plugins';
+import { PluginDocumentSettingPanel } from '@wordpress/editor';
+import {
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalVStack as VStack,
+} from '@wordpress/components';
+
+/**
+ * Internal dependencies
+ */
+import { usePostTypeSupports } from '../../helpers/event';
+import RepeatSchedule from '../../components/RepeatSchedule';
+import DateSearch from '../../components/RepeatSchedule/DateSearch';
+
+/**
+ * The Repeat schedule panel.
+ *
+ * A collapsible sidebar panel of its own for how an event repeats, beside
+ * Event settings, which keeps the first date's fields, and below it a
+ * search of the dates to come that opens one of them in the editor.
+ *
+ * @since TBD
+ *
+ * @return {JSX.Element|null} The panel, on a post type with event dates.
+ */
+export const RepeatSchedulePanel = () => {
+	const isEvent = usePostTypeSupports( 'gatherpress-event-date' );
+
+	return (
+		isEvent && (
+			<PluginDocumentSettingPanel
+				name="gatherpress-repeat-schedule"
+				title={ __( 'Repeat schedule', 'gatherpress' ) }
+				className="gatherpress-repeat-schedule-panel"
+			>
+				<VStack spacing={ 6 }>
+					<RepeatSchedule />
+					<DateSearch />
+				</VStack>
+			</PluginDocumentSettingPanel>
+		)
+	);
+};
+
+registerPlugin( 'gatherpress-repeat-schedule', {
+	render: RepeatSchedulePanel,
+} );

@@ -83,6 +83,53 @@ describe( 'rsvp-template renderBlocks', () => {
 		expect( body.status ).toBe( 'attending' );
 	} );
 
+	it( 'asks for the date of a repeating event its context names', async () => {
+		getContext.mockReturnValue( { postId: 7, recurrenceId: '20990112T190000' } );
+
+		callbacks.renderBlocks();
+		await Promise.resolve();
+
+		const body = JSON.parse( global.fetch.mock.calls[ 0 ][ 1 ].body );
+
+		expect( body.recurrence_id ).toBe( '20990112T190000' );
+	} );
+
+	it( 'reads the date\'s selection when it renders the responses', async () => {
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp-response">
+				<div class="list"><div class="template"></div><div data-id="1">Old</div></div>
+			</div>
+		`;
+
+		const template = document.querySelector( '.template' );
+
+		template.dataset.blockTemplate = '{"blockName":"gatherpress/rsvp-template"}';
+		template.dataset.blockSignature = 'a'.repeat( 64 );
+		template.closest = () => ( { dataset: { limitEnabled: '1', limit: '8' } } );
+		getElement.mockReturnValue( { ref: template } );
+		getContext.mockReturnValue( { postId: 7, recurrenceId: '20990112T190000' } );
+		store( 'gatherpress' ).state.posts = { '7:20990112T190000': { rsvpSelection: 'waiting_list' } };
+		global.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: () =>
+					Promise.resolve( {
+						success: true,
+						content: '<div data-id="2">New</div>',
+						responses: { attending: { count: 1 } },
+					} ),
+			} ),
+		);
+
+		callbacks.renderBlocks();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		const body = JSON.parse( global.fetch.mock.calls[ 0 ][ 1 ].body );
+
+		expect( body.status ).toBe( 'waiting_list' );
+		expect( document.querySelector( '[data-id="1"]' ) ).toBeNull();
+		expect( document.querySelector( '[data-id="2"]' ).textContent ).toBe( 'New' );
+	} );
+
 	it( 'renders before another RSVP block has registered state.posts', async () => {
 		store( 'gatherpress' ).state.posts = ownState.posts;
 
@@ -92,5 +139,47 @@ describe( 'rsvp-template renderBlocks', () => {
 		const body = JSON.parse( global.fetch.mock.calls[ 0 ][ 1 ].body );
 
 		expect( body.status ).toBe( 'attending' );
+	} );
+
+	it( 'puts the returned responses in place of the old ones', async () => {
+		const container = document.createElement( 'div' );
+		const list = document.createElement( 'div' );
+		const old = document.createElement( 'div' );
+		const template = document.createElement( 'div' );
+
+		container.className = 'wp-block-gatherpress-rsvp-response';
+		container.dataset.limitEnabled = '1';
+		container.dataset.limit = '8';
+		old.dataset.id = 'rsvp-1';
+		old.textContent = 'Old';
+		template.dataset.blockTemplate = '{"blockName":"gatherpress/rsvp-template"}';
+		template.dataset.blockSignature = 'a'.repeat( 64 );
+		list.append( old, template );
+		container.append( list );
+		document.body.append( container );
+
+		getElement.mockReturnValue( { ref: template } );
+		global.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: () =>
+					Promise.resolve( {
+						success: true,
+						content: '<div data-id="rsvp-2">New</div>',
+						responses: { attending: { count: 1 } },
+					} ),
+			} ),
+		);
+
+		callbacks.renderBlocks();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( Array.from( list.children ).map( ( child ) => child.dataset.id ) ).toEqual( [
+			'rsvp-2',
+			undefined,
+		] );
+		expect( list.firstElementChild.textContent ).toBe( 'New' );
+		expect( list.lastElementChild ).toBe( template );
+
+		container.remove();
 	} );
 } );

@@ -18,14 +18,24 @@ import { useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { VenuePluginDocumentSettings } from './slot';
-import { isPostTypeSupporting } from '../../helpers/event';
+import { getEventPostType, usePostTypeSupports } from '../../helpers/event';
 import { usePostTypeLabel } from '../../helpers/editor';
 import { getVenuePostType } from '../../helpers/venue';
 import OnlineEventPanel from './online-event';
 
+/**
+ * The Venue settings panel of an event's editor.
+ *
+ * @since TBD Also in one date's editor, for its event's post type.
+ *
+ * @return {JSX.Element|false} The panel, or false where events have no venue or online link.
+ */
 export default function VenuePluginFill() {
-	const showVenueSection = isPostTypeSupporting( 'gatherpress-venue' );
-	const showOnlineEventSection = isPostTypeSupporting( 'gatherpress-online-event' );
+	// One date of a repeating event can have its own venue and online link, so its editor shows them too.
+	// Its event's post type may load after the first render, so these subscribe.
+	const eventPostType = useSelect( ( select ) => getEventPostType( select ), [] );
+	const showVenueSection = usePostTypeSupports( 'gatherpress-venue', eventPostType );
+	const showOnlineEventSection = usePostTypeSupports( 'gatherpress-online-event', eventPostType );
 	const showPanel = showVenueSection || showOnlineEventSection;
 
 	// Get the current post type and its related venue post type.
@@ -34,8 +44,7 @@ export default function VenuePluginFill() {
 	// But just in case, let's be consistent to stay safe.
 	const { venuePostType } = useSelect(
 		( select ) => {
-			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
-			const currentVenuePostType = getVenuePostType( editorPostType );
+			const currentVenuePostType = getVenuePostType( getEventPostType( select ) );
 			return {
 				venuePostType: currentVenuePostType,
 			};

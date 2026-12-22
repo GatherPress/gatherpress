@@ -4,7 +4,7 @@ GatherPress allows to run **automated & manual php unit tests**, while sharing t
 
 ## Automated tests
 
-Check the results of the [*phpunit-tests action workflow*](https://github.com/GatherPress/gatherpress/actions/workflows/phpunit-tests.yml) at `https://github.com/GatherPress/gatherpress/actions/workflows/phpunit-tests.yml`.
+Check the results of the [*Tests action workflow*](https://github.com/GatherPress/gatherpress/actions/workflows/tests.yml) at `https://github.com/GatherPress/gatherpress/actions/workflows/tests.yml`.
 
 ## Manual tests
 
