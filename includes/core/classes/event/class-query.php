@@ -489,6 +489,7 @@ final class Query {
 	 * for events when viewing them in the WordPress admin panel. It specifically handles sorting by event datetime.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Joins each event's primary date to the list of every event.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param WP_Query              $wp_query     The WP_Query instance (passed by reference).
@@ -552,7 +553,14 @@ final class Query {
 			$bounds ? Date_Query::overlap_condition( Occurrence_Index::ALIAS, 'datetime_start', ...$bounds ) : ''
 		);
 
-		return $this->adjust_event_month_sql( $query_pieces, $month, $wp_query );
+		$query_pieces = $this->adjust_event_month_sql( $query_pieces, $month, $wp_query );
+
+		return Date_Query::join_primary_date(
+			$query_pieces,
+			$gatherpress_events_query,
+			$this->lists_once_by_index( $wp_query ),
+			$wp_query->get( 'order' )
+		);
 	}
 
 	/**
