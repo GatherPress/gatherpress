@@ -6,7 +6,7 @@ import { useBlockProps, InnerBlocks, InspectorAdvancedControls } from '@wordpres
 import { __ } from '@wordpress/i18n';
 import { SelectControl } from '@wordpress/components';
 import { createHigherOrderComponent } from '@wordpress/compose';
-import { Fragment, useEffect } from '@wordpress/element';
+import { Fragment, useContext, useEffect } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { select, dispatch, useSelect } from '@wordpress/data';
 
@@ -15,6 +15,7 @@ import { select, dispatch, useSelect } from '@wordpress/data';
  */
 import edit from './edit';
 import metadata from './block.json';
+import { OpeningContext } from '../../supports/opening-date';
 
 /**
  * Add success visibility controls to block edit component.
@@ -27,6 +28,7 @@ import metadata from './block.json';
 const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => {
 	return ( props ) => {
 		const { clientId, attributes } = props;
+		const { isUnset: isAlwaysOpen } = useContext( OpeningContext );
 
 		// Use useSelect for reactive data fetching.
 		const {
@@ -191,30 +193,32 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 						] }
 						onChange={ ( value ) => updateVisibility( 'whenCanceled', value ) }
 					/>
-					<SelectControl
-						__next40pxDefaultSize
-						label={ __( 'Before RSVPs Open', 'gatherpress' ) }
-						help={ __(
-							'Control visibility when the event is not open for RSVPs yet. If no block is set to Show, the form is replaced by a message saying when RSVPs open.',
-							'gatherpress',
-						) }
-						value={ whenNotOpen }
-						options={ [
-							{
-								label: __( 'Default', 'gatherpress' ),
-								value: '',
-							},
-							{
-								label: __( 'Show', 'gatherpress' ),
-								value: 'show',
-							},
-							{
-								label: __( 'Hide', 'gatherpress' ),
-								value: 'hide',
-							},
-						] }
-						onChange={ ( value ) => updateVisibility( 'whenNotOpen', value ) }
-					/>
+					{ ! isAlwaysOpen && (
+						<SelectControl
+							__next40pxDefaultSize
+							label={ __( 'Before RSVPs Open', 'gatherpress' ) }
+							help={ __(
+								'Control visibility when the event is not open for RSVPs yet. If no block is set to Show, the form is replaced by a message saying when RSVPs open.',
+								'gatherpress',
+							) }
+							value={ whenNotOpen }
+							options={ [
+								{
+									label: __( 'Default', 'gatherpress' ),
+									value: '',
+								},
+								{
+									label: __( 'Show', 'gatherpress' ),
+									value: 'show',
+								},
+								{
+									label: __( 'Hide', 'gatherpress' ),
+									value: 'hide',
+								},
+							] }
+							onChange={ ( value ) => updateVisibility( 'whenNotOpen', value ) }
+						/>
+					) }
 				</InspectorAdvancedControls>
 			</Fragment>
 		);

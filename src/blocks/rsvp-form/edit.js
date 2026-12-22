@@ -29,7 +29,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { OpeningProvider } from '../../supports/opening-date';
+import { OpeningProvider, useOpensBefore } from '../../supports/opening-date';
 import { shouldHideBlock } from './visibility';
 
 /**
@@ -112,6 +112,14 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpFormPatterns', [
 
 const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const [ formState, setFormState ] = useState( 'default' );
+	// An event that is always open has no use for the not open yet preview.
+	const isAlwaysOpen = '' === useOpensBefore( attributes, context );
+
+	useEffect( () => {
+		if ( isAlwaysOpen ) {
+			setFormState( ( current ) => ( 'not_open' === current ? 'default' : current ) );
+		}
+	}, [ isAlwaysOpen ] );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 	const { patternPicked } = attributes;
 	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
@@ -344,10 +352,14 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								label: __( 'Canceled (event is canceled)', 'gatherpress' ),
 								value: 'canceled',
 							},
-							{
-								label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
-								value: 'not_open',
-							},
+							...( isAlwaysOpen
+								? []
+								: [
+									{
+										label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
+										value: 'not_open',
+									},
+								] ),
 						] }
 						onChange={ setFormState }
 					/>

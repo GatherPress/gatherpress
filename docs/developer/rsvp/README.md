@@ -444,7 +444,9 @@ waiting list can change or cancel, an RSVP waiting for email confirmation can
 be confirmed, and people still move up from the waiting list. Someone who
 cancels gives up their place, and can't RSVP again until RSVPs open.
 
-Until then the RSVP block shows its **Not Open Yet** status, and the RSVP Form
+Until then the RSVP block shows its **Not Open Yet** status, which the editor
+offers only while the event has an opening set (or there's no event to ask, as
+in a template), and the RSVP Form
 shows its blocks whose `whenNotOpen` rule is `show`. A block saved without
 either shows a message saying when RSVPs open.
 

@@ -31,11 +31,42 @@ const TEXT_BLOCKS = [ 'core/paragraph', 'core/heading' ];
 /**
  * When the event of the surrounding RSVP or RSVP Form block opens.
  *
- * `isNotOpen` says whether the blocks inside are what shows before it does.
+ * `isNotOpen` says whether the blocks inside are what shows before it does,
+ * and `isUnset` that the event is always open.
  *
  * @since TBD
  */
-const OpeningContext = createContext( { opening: null, isNotOpen: false } );
+export const OpeningContext = createContext( { opening: null, isNotOpen: false, isUnset: false } );
+
+/**
+ * Reads how long before its start a block's event opens for RSVPs.
+ *
+ * @since TBD
+ *
+ * @param {Object} attributes The RSVP or RSVP Form block's attributes.
+ * @param {Object} context    The block's context.
+ *
+ * @return {string|undefined} The stored offset, empty when the event is always open, or undefined without an
+ *                            event to ask, as in a template or while it loads.
+ */
+export function useOpensBefore( attributes, context ) {
+	const queryId = context?.queryId;
+	const postId = attributes?.postId || context?.postId;
+
+	return useSelect(
+		( select ) => {
+			const editor = select( 'core/editor' );
+			const isEdited =
+				!! postId && undefined === queryId && editor?.getCurrentPostId() === postId;
+			const meta = isEdited
+				? editor.getEditedPostAttribute( 'meta' )
+				: postId && findEventPostById( select, postId )?.meta;
+
+			return meta?.[ OPENS_BEFORE_META ];
+		},
+		[ postId, queryId ],
+	);
+}
 
 /**
  * Gives the blocks inside an RSVP or RSVP Form block the date its event opens for RSVPs.
@@ -54,23 +85,12 @@ export const OpeningProvider = ( { attributes, context, isNotOpen = false, child
 	const { postId: ownPostId } = attributes;
 	const { postType, queryId } = context;
 	const postId = ownPostId || context.postId;
+	const opensBefore = useOpensBefore( attributes, context );
 	const selected = useSelect(
-		( select ) => {
-			const editor = select( 'core/editor' );
-			const isEdited =
-				!! postId && undefined === queryId && editor?.getCurrentPostId() === postId;
-			const meta = isEdited
-				? editor.getEditedPostAttribute( 'meta' )
-				: postId && findEventPostById( select, postId )?.meta;
-
-			return {
-				...resolveEventDateData( select, postType, queryId, postId, !! ownPostId ),
-				opensBefore: meta?.[ OPENS_BEFORE_META ],
-			};
-		},
+		( select ) => resolveEventDateData( select, postType, queryId, postId, !! ownPostId ),
 		[ postId, ownPostId, postType, queryId ],
 	);
-	const { opensBefore, dateTimeStart, timezone, timezonePreference } = withOccurrence(
+	const { dateTimeStart, timezone, timezonePreference } = withOccurrence(
 		selected,
 		context[ 'gatherpress/occurrence' ],
 		postId,
@@ -80,6 +100,7 @@ export const OpeningProvider = ( { attributes, context, isNotOpen = false, child
 		() => ( {
 			opening: getOpening( opensBefore, dateTimeStart, timezone, showTimezone ),
 			isNotOpen,
+			isUnset: '' === opensBefore,
 		} ),
 		[ opensBefore, dateTimeStart, timezone, showTimezone, isNotOpen ],
 	);
@@ -110,8 +131,8 @@ export const withOpeningDate = createHigherOrderComponent(
 			!! opening &&
 			'show' === attributes?.metadata?.gatherpressRsvpFormVisibility?.whenNotOpen;
 		const value = useMemo(
-			() => ( { opening, isNotOpen: inherited.isNotOpen || startsNotice } ),
-			[ opening, inherited.isNotOpen, startsNotice ],
+			() => ( { ...inherited, isNotOpen: inherited.isNotOpen || startsNotice } ),
+			[ inherited, startsNotice ],
 		);
 		const isFilled = value.isNotOpen && ! isSelected && TEXT_BLOCKS.includes( name );
 		const edit = (

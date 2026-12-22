@@ -29,7 +29,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { OpeningProvider } from '../../supports/opening-date';
+import { OpeningProvider, useOpensBefore } from '../../supports/opening-date';
 import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } from './helpers';
 
 /**
@@ -329,6 +329,16 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		saveInnerBlocks( selectedStatus, newStatus, innerBlocks ); // Save current inner blocks before switching state
 	};
 
+	// An event that is always open has no use for the Not Open Yet status. What it holds is kept.
+	const isAlwaysOpen = '' === useOpensBefore( attributes, context );
+
+	useEffect( () => {
+		if ( isAlwaysOpen && 'not_open' === selectedStatus ) {
+			handleStatusChange( 'no_status' );
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- Only when the setting or the status changes.
+	}, [ isAlwaysOpen, selectedStatus ] );
+
 	// Hydrate inner blocks for all statuses if not set. Skipped while the
 	// pattern picker is showing — auto-seeding before the user picks would
 	// commit them to the default layout silently.
@@ -373,9 +383,12 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		// ensuring WordPress has properly initialized the post state before we attempt to
 		// hydrate inner blocks. This prevents false "new post" detection that could interfere
 		// with block initialization.
-		setTimeout( () => {
+		const timeout = setTimeout( () => {
 			hydrateInnerBlocks();
 		}, 0 );
+
+		// Statuses that change first, as when Not Open Yet is switched off, would be overwritten.
+		return () => clearTimeout( timeout );
 	}, [ serializedInnerBlocks, setAttributes, selectedStatus, showPatternPicker ] );
 
 	// Apply form field visibility via CSS when event settings change.
@@ -467,10 +480,14 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 										label: __( 'Canceled Event', 'gatherpress' ),
 										value: 'canceled',
 									},
-									{
-										label: __( 'Not Open Yet', 'gatherpress' ),
-										value: 'not_open',
-									},
+									...( isAlwaysOpen
+										? []
+										: [
+											{
+												label: __( 'Not Open Yet', 'gatherpress' ),
+												value: 'not_open',
+											},
+										] ),
 								] }
 								onChange={ handleStatusChange }
 							/>

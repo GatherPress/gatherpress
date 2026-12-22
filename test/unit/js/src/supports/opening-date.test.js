@@ -41,7 +41,7 @@ import { useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { findEventPostById } from '@src/helpers/event';
-import { OpeningProvider, withOpeningDate } from '@src/supports/opening-date';
+import { OpeningContext, OpeningProvider, withOpeningDate } from '@src/supports/opening-date';
 
 const meta = ( value ) => ( { gatherpress_rsvp_opens_before: value } );
 const Block = withOpeningDate( ( { attributes, children } ) => (
@@ -111,6 +111,29 @@ describe( 'opening date in the editor', () => {
 		);
 
 		expect( screen.getAllByText( 'On [F j]' ) ).toHaveLength( 3 );
+	} );
+
+	it( 'tells an event that is always open from one it cannot ask', () => {
+		const Unset = () => (
+			<OpeningContext.Consumer>{ ( { isUnset } ) => <p>{ String( isUnset ) }</p> }</OpeningContext.Consumer>
+		);
+
+		editor.getEditedPostAttribute = () => meta( '' );
+		render(
+			<>
+				<OpeningProvider attributes={ {} } context={ { postId: 5 } }>
+					<Unset />
+				</OpeningProvider>
+				<OpeningProvider attributes={ {} } context={ {} }>
+					<Unset />
+				</OpeningProvider>
+			</>,
+		);
+
+		expect( screen.getAllByText( /true|false/ ).map( ( { textContent } ) => textContent ) ).toEqual( [
+			'true',
+			'false',
+		] );
 	} );
 
 	it( 'fills only what a form shows before RSVPs open', () => {
