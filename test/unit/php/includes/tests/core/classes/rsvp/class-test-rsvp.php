@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Rsvp;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Identity;
@@ -2558,5 +2559,334 @@ class Test_Rsvp extends Base {
 				'gatherpress_capacity'
 			)
 		);
+	}
+
+	/**
+	 * A repeating event's date further ahead than its RSVP limit takes no RSVPs until that many days before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_at
+	 * @covers ::opens_message
+	 * @covers ::is_enabled
+	 * @covers ::start
+	 *
+	 * @return void
+	 */
+	public function test_opens_at_limits_how_far_ahead(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		$date = '20990105T190000';
+
+		$this->assertNull( ( new Rsvp( $post_id, $date ) )->opens_at(), 'No limit is set.' );
+		$this->assertSame( '', ( new Rsvp( $post_id, $date ) )->opens_message() );
+		$this->assertTrue( ( new Rsvp( $post_id, $date ) )->is_enabled() );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$rsvp = new Rsvp( $post_id, $date );
+
+		$this->assertSame( '2098-12-06 00:00', $rsvp->opens_at()?->format( 'Y-m-d H:i' ), 'The day 30 days before.' );
+		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $rsvp->opens_message() );
+		$this->assertSame(
+			'2099-01-05 19:00',
+			Utility::invoke_hidden_method( $rsvp, 'start' )?->format( 'Y-m-d H:i' ),
+			'Counted from the date\'s own start.'
+		);
+		$this->assertTrue( $rsvp->is_enabled(), 'RSVP is still enabled for the date.' );
+		$this->assertNotNull(
+			( new Rsvp( $post_id ) )->opens_at(),
+			'As on the event\'s own page, which shows that date.'
+		);
+
+		$this->assertNull(
+			( new Rsvp( $post_id, '20990106T190000' ) )->opens_at(),
+			'A date the schedule doesn\'t have never opens.'
+		);
+	}
+
+	/**
+	 * An event that doesn't repeat opens for RSVPs its set time before it starts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_at
+	 * @covers ::opens_message
+	 * @covers ::start
+	 *
+	 * @return void
+	 */
+	public function test_opens_at_for_an_event_that_does_not_repeat(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$this->assertNull( ( new Rsvp( $post_id ) )->opens_at(), 'There is no start to count from.' );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$rsvp = new Rsvp( $post_id );
+
+		$this->assertSame( '2098-12-06T00:00:00-05:00', $rsvp->opens_at()?->format( 'c' ), 'In its timezone.' );
+		$this->assertSame( 'RSVPs open on December 6, 2098.', $rsvp->opens_message() );
+		$this->assertNotNull( Utility::invoke_hidden_method( $rsvp, 'start' ) );
+
+		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
+
+		$this->assertSame( '', ( new Rsvp( $post_id ) )->opens_message(), 'A canceled event never opens.' );
+
+		Settings::get_instance()->set( 'rsvp_mode', 'disabled' );
+
+		$this->assertNull( ( new Rsvp( $post_id ) )->opens_at(), 'Nor does one with RSVP disabled.' );
+	}
+
+	/**
+	 * RSVPs open as the opening day begins, whatever time the event starts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_at
+	 *
+	 * @return void
+	 */
+	public function test_opens_at_opens_for_the_whole_day(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$start   = new \DateTimeImmutable( '+7 days', new \DateTimeZone( 'UTC' ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $start->format( 'Y-m-d 23:59:59' ),
+				'datetime_end'   => $start->modify( '+1 day' )->format( 'Y-m-d 23:59:59' ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '7*24' );
+
+		$this->assertNull( ( new Rsvp( $post_id ) )->opens_at(), 'Open all day, 7 days before.' );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '5*24' );
+
+		$this->assertNotNull( ( new Rsvp( $post_id ) )->opens_at() );
+	}
+
+	/**
+	 * Before RSVPs open, someone with a place can change or cancel it, and nobody else can respond.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_locked
+	 * @covers ::is_open_to
+	 * @covers ::has_place
+	 *
+	 * @return void
+	 */
+	public function test_a_place_can_change_before_rsvps_open(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$other   = $this->factory()->user->create();
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$this->assertTrue( ( new Rsvp( $post_id ) )->is_open_to( $other ), 'No limit is set.' );
+		( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 2 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$rsvp = new Rsvp( $post_id );
+
+		$this->assertTrue( $rsvp->is_open_to( $user_id ) );
+		$this->assertFalse( $rsvp->is_open_to( $other ) );
+		$this->assertSame( 1, $rsvp->responses()['attending']['count'], 'The attendee list stays.' );
+		$this->assertSame( 0, $rsvp->save( $other, 'attending' )['comment_id'] );
+		$this->assertNull( $rsvp->find( $other ), 'Nothing is saved.' );
+		$this->assertSame( 2, $rsvp->save( $user_id, 'attending', 0, 2 )['guests'] );
+		$this->assertSame( 'not_attending', $rsvp->save( $user_id, 'not_attending' )['status'] );
+		$this->assertFalse( $rsvp->is_open_to( $user_id ), 'A canceled place is given up until RSVPs open.' );
+		$this->assertFalse( Utility::invoke_hidden_method( $rsvp, 'has_place', array( null ) ) );
+	}
+
+	/**
+	 * RSVPs that open hours before say the time too, in the viewer's timezone when they set one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_at
+	 * @covers ::opens_before
+	 * @covers ::opens_message
+	 * @covers ::shows_timezone
+	 *
+	 * @return void
+	 */
+	public function test_opens_message_in_hours(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$this->assertNull( Utility::invoke_hidden_method( new Rsvp( $post_id ), 'opens_before' ) );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '2*1' );
+
+		$rsvp = new Rsvp( $post_id );
+
+		$this->assertSame( 2, Utility::invoke_hidden_method( $rsvp, 'opens_before' )?->amount );
+		$this->assertSame( '2099-01-05T17:00:00-05:00', $rsvp->opens_at()?->format( 'c' ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'shows_timezone' ) );
+		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm EST.', $rsvp->opens_message() );
+
+		update_post_meta( $post_id, 'gatherpress_show_timezone', 'never' );
+		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm.', $rsvp->opens_message() );
+		delete_post_meta( $post_id, 'gatherpress_show_timezone' );
+
+		add_filter( 'gatherpress_timezone', static fn(): string => 'Europe/London' );
+
+		$this->assertSame( 'RSVPs open on January 5, 2099 at 10:00 pm GMT.', $rsvp->opens_message() );
+	}
+
+	/**
+	 * The browser can add its own time under the Event Date block's rules.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_viewer_time
+	 *
+	 * @return void
+	 */
+	public function test_opens_viewer_time(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp    = new Rsvp( $post_id );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		Settings::get_instance()->set( 'show_viewer_timezone', true );
+
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'RSVPs are open.' );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '2*24' );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'A whole day has no time.' );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '2*1' );
+		$this->assertSame(
+			array(
+				'startGmt'      => '2099-01-05 22:00:00',
+				'endGmt'        => '',
+				'eventTimezone' => 'America/New_York',
+				'singleFormat'  => '%s your time',
+			),
+			$rsvp->opens_viewer_time()
+		);
+
+		update_post_meta( $post_id, 'gatherpress_show_timezone', 'never' );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'The time has no label.' );
+		delete_post_meta( $post_id, 'gatherpress_show_timezone' );
+
+		$user_id = $this->factory()->user->create();
+		update_user_meta( $user_id, 'gatherpress_timezone', 'Europe/London' );
+		wp_set_current_user( $user_id );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'The message is already in their timezone.' );
+		wp_set_current_user( 0 );
+
+		Settings::get_instance()->set( 'show_viewer_timezone', false );
+		$this->assertSame( array(), $rsvp->opens_viewer_time(), 'The site does not show it.' );
+	}
+
+	/**
+	 * An opening that isn't an offset is stored as none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_at
+	 *
+	 * @return void
+	 */
+	public function test_opens_before_meta_is_sanitized(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '99999999999999999999*24' );
+		$this->assertSame( '999*24', get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, true ) );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'soon' );
+		$this->assertSame( '', get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, true ) );
+	}
+
+	/**
+	 * The site's default is stored on an event once, and never over the event's own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::initialize_opens_before
+	 *
+	 * @return void
+	 */
+	public function test_initialize_opens_before(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$other   = $this->factory()->post->create();
+
+		( new Rsvp( $post_id ) )->initialize_opens_before();
+
+		$this->assertFalse( metadata_exists( 'post', $post_id, Rsvp::OPENS_BEFORE_META ), 'No default opens at once.' );
+
+		Settings::get_instance()->set( 'rsvp_opens_before', 2 );
+		Settings::get_instance()->set( 'rsvp_opens_unit', '168' );
+		( new Rsvp( $post_id ) )->initialize_opens_before();
+		( new Rsvp( $other ) )->initialize_opens_before();
+
+		$this->assertSame( array( '2*168' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
+		$this->assertFalse( metadata_exists( 'post', $other, Rsvp::OPENS_BEFORE_META ), 'Only events store it.' );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '' );
+		( new Rsvp( $post_id ) )->initialize_opens_before();
+
+		$this->assertSame( array( '' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
 	}
 }

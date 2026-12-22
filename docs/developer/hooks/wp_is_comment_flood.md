@@ -30,7 +30,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-form.php:856](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L856)
+- [includes/core/classes/rsvp/class-form.php:867](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L867)
 ```php
 apply_filters( 'wp_is_comment_flood', false, $ip, $email, $date, true )
 ```

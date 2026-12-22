@@ -1776,4 +1776,143 @@ class Test_Rsvp extends Base {
 			'The default button keeps the current status.'
 		);
 	}
+
+	/**
+	 * The block says when a date further ahead than the event takes RSVPs opens, in place of its buttons.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_date_not_open_yet(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$block = array(
+			'blockName'   => 'gatherpress/rsvp-v2',
+			'attrs'       => array( 'postId' => $post_id ),
+			'innerBlocks' => array(),
+		);
+		$open  = sprintf( '<div class="wp-block-gatherpress-rsvp" data-post-id="%d">', $post_id );
+
+		$message = $open . '<p class="gatherpress-rsvp--opens">RSVPs for this date open on December 6, 2098.</p></div>';
+
+		$this->assertSame(
+			$message,
+			Rsvp::get_instance()->transform_block_content( $open . '<p>Buttons</p></div>', $block )
+		);
+
+		// The block's later filters, such as the guests and anonymous fields', keep the message.
+		$this->assertStringContainsString(
+			'<p class="gatherpress-rsvp--opens">RSVPs for this date open on December 6, 2098.</p>',
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+			apply_filters( 'render_block_' . Rsvp::BLOCK_NAME, $open . '<p>Buttons</p></div>', $block )
+		);
+	}
+
+	/**
+	 * The status for someone who gives up their place warns that they can't take it back yet.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_not_open_status
+	 *
+	 * @return void
+	 */
+	public function test_get_not_open_status(): void {
+		$output = Utility::invoke_hidden_method(
+			Rsvp::get_instance(),
+			'get_not_open_status',
+			array( 'RSVPs open on May 1.', array() )
+		);
+
+		$this->assertStringContainsString( 'May 1. If you cancel now, you can&#039;t RSVP again', $output );
+		$this->assertStringContainsString( 'rsvp--opens">RSVPs open on May 1.</p></div>', $output );
+	}
+
+	/**
+	 * Before RSVPs open, the block keeps its buttons for someone with a place, and a canceled event says so.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 * @covers ::submit_rsvp_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_block_before_rsvps_open(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$other   = $this->factory()->user->create();
+		$html    = sprintf( '<div class="wp-block-gatherpress-rsvp" data-post-id="%d"></div>', $post_id );
+		$block   = array(
+			'blockName'   => Rsvp::BLOCK_NAME,
+			'attrs'       => array( 'postId' => $post_id ),
+			'innerBlocks' => array(),
+		);
+		$render  = static fn(): string => Rsvp::get_instance()->transform_block_content( $html, $block );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		( new Core_Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, '30*24' );
+		$this->go_to( get_permalink( $post_id ) );
+
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( 'data-user-details', $render() );
+		$this->assertStringContainsString(
+			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="RSVPs open on',
+			$render(),
+			'For when they give up their place.'
+		);
+		$this->assertStringContainsString(
+			'<form',
+			Rsvp::get_instance()->submit_rsvp_without_javascript( $render(), $block )
+		);
+
+		wp_set_current_user( $other );
+		$this->assertStringContainsString( 'RSVPs open on', $render() );
+		$this->assertSame(
+			$render(),
+			Rsvp::get_instance()->submit_rsvp_without_javascript( $render(), $block ),
+			'There is nothing to submit.'
+		);
+
+		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
+		$this->assertStringNotContainsString( 'RSVPs open on', $render() );
+		$this->assertStringContainsString( 'Canceled', $render() );
+	}
 }

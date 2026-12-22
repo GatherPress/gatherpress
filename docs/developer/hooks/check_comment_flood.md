@@ -27,7 +27,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-form.php:853](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L853)
+- [includes/core/classes/rsvp/class-form.php:864](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L864)
 ```php
 do_action( 'check_comment_flood', $ip, $email, $date, true )
 ```

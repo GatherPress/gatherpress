@@ -25,6 +25,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -309,6 +311,20 @@ final class Meta {
 		foreach ( $this->get_event_only_meta() as $meta_key => $args ) {
 			register_post_meta( Event::POST_TYPE, $meta_key, $args );
 		}
+
+		// A repeating event's setting for all its dates, so one date's editor doesn't offer it as an override.
+		register_post_meta(
+			Event::POST_TYPE,
+			Rsvp::OPENS_BEFORE_META,
+			array(
+				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
+				'sanitize_callback' => array( Window_Offset::class, 'sanitize' ),
+				'show_in_rest'      => true,
+				'single'            => true,
+				'type'              => 'string',
+				'default'           => '',
+			)
+		);
 	}
 
 	/**

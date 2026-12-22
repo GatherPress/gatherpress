@@ -476,6 +476,115 @@ describe( 'rsvp updateRsvp focus after the status changes (#2428)', () => {
 } );
 
 /**
+ * Someone who gives up their place before RSVPs open can't take it back until
+ * then, so the block warns them, and then says when RSVPs open.
+ */
+describe( 'rsvp canceling before RSVPs open', () => {
+	let state;
+	let actions;
+	let callbacks;
+
+	beforeEach( () => {
+		( { state, actions, callbacks } = store( 'gatherpress' ) );
+		state.eventApiUrl = 'https://example.test/wp-json/gatherpress/v1';
+		state.posts = { 77: { currentUser: { status: 'attending', guests: 0, anonymous: 0 } } };
+		actions.closeModal = jest.fn();
+		getNonce.clearCache();
+		getContext.mockReturnValue( { postId: 77 } );
+
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp">
+				<div data-rsvp-status="no_status" class="gatherpress--is-hidden"></div>
+				<div data-rsvp-status="attending"><button type="button" data-set-status="not_attending"></button></div>
+				<div data-rsvp-status="not_attending" class="gatherpress--is-hidden"></div>
+				<div data-rsvp-status="not_open" class="gatherpress--is-hidden" data-cancel-warning="Not until May 1.">
+					<p>RSVPs open on May 1.</p>
+				</div>
+			</div>
+		`;
+
+		global.fetch = jest.fn( ( url ) =>
+			Promise.resolve( {
+				status: 200,
+				json: () =>
+					Promise.resolve(
+						url.endsWith( '/nonce' )
+							? { nonce: 'test-nonce' }
+							: { success: true, status: 'not_attending', guests: 0, anonymous: 0 },
+					),
+			} ),
+		);
+	} );
+
+	afterEach( () => {
+		jest.restoreAllMocks();
+		delete global.fetch;
+	} );
+
+	const container = ( status ) => document.querySelector( `[data-rsvp-status="${ status }"]` );
+	const render = () => {
+		getElement.mockReturnValue( { ref: document.querySelector( '.wp-block-gatherpress-rsvp' ) } );
+		callbacks.renderRsvpBlock();
+	};
+	const cancel = () => {
+		getElement.mockReturnValue( { ref: document.querySelector( 'button' ) } );
+		actions.updateRsvp( { preventDefault: jest.fn() } );
+	};
+
+	it( 'keeps the place when the person changes their mind', () => {
+		window.confirm = jest.fn( () => false );
+		cancel();
+
+		expect( window.confirm ).toHaveBeenCalledWith( 'Not until May 1.' );
+		expect( global.fetch ).not.toHaveBeenCalled();
+		expect( state.posts[ 77 ].currentUser.status ).toBe( 'attending' );
+	} );
+
+	it( 'says when RSVPs open once the place is given up, and focuses it', async () => {
+		window.confirm = jest.fn( () => true );
+		cancel();
+
+		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
+		render();
+
+		expect( container( 'not_open' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_attending' ).classList ).toContain( 'gatherpress--is-hidden' );
+
+		await waitFor( () => expect( document.activeElement ).toBe( container( 'not_open' ) ) );
+		expect( actions.closeModal ).toHaveBeenCalled();
+	} );
+
+	it( 'keeps the message away while the person has a place', () => {
+		render();
+
+		expect( container( 'attending' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_open' ).classList ).toContain( 'gatherpress--is-hidden' );
+	} );
+
+	it( 'cancels without a warning when the button is outside its block', async () => {
+		window.confirm = jest.fn();
+		document.querySelector( '.wp-block-gatherpress-rsvp' ).className = '';
+		cancel();
+
+		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
+		expect( window.confirm ).not.toHaveBeenCalled();
+	} );
+
+	it( 'cancels without a warning when RSVPs are open', async () => {
+		window.confirm = jest.fn();
+		container( 'not_open' ).remove();
+		cancel();
+
+		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
+		render();
+
+		await waitFor( () => expect( actions.closeModal ).toHaveBeenCalled() );
+		expect( window.confirm ).not.toHaveBeenCalled();
+		expect( container( 'not_attending' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+	} );
+} );
+
+/**
  * Where focus lands after an RSVP change, with the real modal actions (#2428).
  * Each status container holds a modal manager, as on the front end. jsdom has
  * no layout, so it cannot show focus dropping to the page body; these tests

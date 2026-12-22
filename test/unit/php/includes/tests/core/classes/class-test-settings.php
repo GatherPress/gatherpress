@@ -4400,4 +4400,26 @@ class Test_Settings extends Base {
 			'Failed to assert the preview watches the Custom field.'
 		);
 	}
+
+	/**
+	 * The editor gets the RSVP window units as a list, so they stay in order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_sends_the_window_units(): void {
+		$config = Settings::get_instance()->add_editor_settings( array() )['gatherpress']['config'];
+
+		$this->assertSame(
+			array(
+				'hours' => 168,
+				'name'  => 'Weeks',
+			),
+			$config['rsvpWindowUnits'][2]
+		);
+		$this->assertSame( 24, $config['defaultRsvpWindowUnit'] );
+	}
 }
