@@ -83,8 +83,8 @@ edited on its own, and an occurrence is canceled when its event is.
 
 Each date has its own URL, the event's link plus the key, such as
 `/event/weekly-meetup/20261218T190000/`. A date-only URL goes to that day's
-date, and the plain event URL shows the series' next date. Lists and the
-calendar link each date to its own page.
+date, and the plain event URL redirects to the series' next date, or its last
+once all have ended. Lists and the calendar link each date to its own page.
 
 ### RSVPs
 

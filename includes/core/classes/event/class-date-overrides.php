@@ -976,7 +976,7 @@ final class Date_Overrides {
 	 * Hooked to `pre_handle_404`. Core counts the event's pages, so a date
 	 * with more pages than its event would 404 past the event's last page,
 	 * and one with fewer would show a page it doesn't have. A repeating
-	 * event's plain URL shows its next date, so its pages are that date's.
+	 * event's plain URL goes to its next date, so its pages are that date's.
 	 * An event still behind its password is left to core, so its dates' page
 	 * counts aren't revealed.
 	 *

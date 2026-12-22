@@ -95,7 +95,7 @@ final class Post_Type_Single extends Endpoint {
 		$type_object = $this->type_object;
 
 		if ( post_type_supports( $type_object->name, Event::SUPPORT ) ) {
-			$this->add_date_rule( $type_object->name );
+			$this->add_date_rule( $type_object );
 		}
 
 		return $this;
@@ -111,26 +111,25 @@ final class Post_Type_Single extends Endpoint {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $post_type The event post type.
+	 * @param WP_Post_Type $type The event post type.
 	 *
 	 * @return void
 	 */
-	protected function add_date_rule( string $post_type ): void {
+	protected function add_date_rule( WP_Post_Type $type ): void {
+		list( $path, $named ) = Date_Pages::post_route( $type );
+
 		$regex = sprintf(
-			'%s/([^/]+)/(%s)/(%s)/?$',
+			'%s/%s/(%s)/(%s)/?$',
 			$this->get_rewrite_base(),
+			$path,
 			Date_Pages::KEY_PATTERN,
 			join( '|', $this->get_slugs() )
 		);
-		$query = add_query_arg(
-			array(
-				// Not the post type's own query var, which it can rename or turn off.
-				'post_type'           => $post_type,
-				'name'                => '$matches[1]',
-				Date_Pages::QUERY_VAR => '$matches[2]',
-				$this->query_var      => '$matches[3]',
-			),
-			'index.php'
+		$query = sprintf(
+			'index.php?%s=$matches[1]&%s=$matches[2]&%s=$matches[3]',
+			$named,
+			Date_Pages::QUERY_VAR,
+			$this->query_var
 		);
 
 		add_rewrite_rule( $regex, $query, 'top' );
