@@ -142,11 +142,13 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.3 Leaves the comment notification and comment text hooks to `Comment_Access`.
+	 * @since TBD    Removes a deleted RSVP's terms.
 	 *
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_taxonomy' ) );
+		add_action( 'deleted_comment', array( $this, 'delete_terms' ), 10, 2 );
 		add_action( 'init', array( $this, 'handle_rsvp_token' ) );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
@@ -213,6 +215,33 @@ final class Setup {
 				'show_in_rest'       => false,
 			)
 		);
+	}
+
+	/**
+	 * Remove an RSVP's status and provider when it is deleted.
+	 *
+	 * WordPress core deletes a comment's meta with it but never its terms, so
+	 * without this their rows would be left behind, and the counts of the
+	 * status and provider terms would still include the RSVP. `Flag\Setup`
+	 * removes the flags the same way. A trashed RSVP keeps its terms, since
+	 * it can be restored.
+	 *
+	 * The check reads the comment object the action passes, since the row is
+	 * gone by the time `deleted_comment` fires.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|string $comment_id The deleted comment ID.
+	 * @param WP_Comment $comment    The deleted comment.
+	 *
+	 * @return void
+	 */
+	public function delete_terms( $comment_id, WP_Comment $comment ): void {
+		if ( ! Rsvp::is_comment_type( $comment ) ) {
+			return;
+		}
+
+		wp_delete_object_term_relationships( (int) $comment_id, array( Status::TAXONOMY, Provider::TAXONOMY ) );
 	}
 
 	/**
