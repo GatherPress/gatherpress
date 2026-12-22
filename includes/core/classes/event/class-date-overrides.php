@@ -174,6 +174,7 @@ final class Date_Overrides {
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_insert_post_data', array( $this, 'drop_password' ) );
 		add_filter( 'wp_insert_post_data', array( $this, 'keep_with_date' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_status' ) );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
@@ -610,7 +611,36 @@ final class Date_Overrides {
 		$data['post_parent'] = $existing->post_parent;
 
 		if ( ! $this->carrying ) {
-			$data['post_name'] = wp_slash( $existing->post_name );
+			// A save that sends the trash status has core store the slug suffixed before this runs.
+			$data['post_name'] = wp_slash( (string) preg_replace( '/__trashed$/', '', $existing->post_name ) );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Keep an override in a status its date is looked up by.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as the
+	 * classic edit screen, Bulk Edit or XML-RPC. `lookup()` finds only
+	 * published and draft overrides, so one saved under another status would
+	 * leave its date free for `save()` to give it a second. Publishing stores
+	 * the `inherit` status, and any other status sent, such as private or
+	 * trash, stores a draft, which no viewer sees. The date editor's REST
+	 * saves do the same, or are refused with a reason, before this, in
+	 * `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The post's columns about to be saved, slashed.
+	 *
+	 * @return array<string, mixed> The columns, with a published or draft status for an override.
+	 */
+	public function keep_status( array $data ): array {
+		if ( self::POST_TYPE === ( $data['post_type'] ?? '' ) ) {
+			$data['post_status'] = in_array( $data['post_status'] ?? '', array( 'publish', self::STATUS ), true )
+				? self::STATUS
+				: self::DRAFT;
 		}
 
 		return $data;

@@ -206,6 +206,7 @@ class Test_Date_Overrides extends Base {
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
 			array( 'filter', 'wp_insert_post_data', 10, 'drop_password' ),
 			array( 'filter', 'wp_insert_post_data', 10, 'keep_with_date' ),
+			array( 'filter', 'wp_insert_post_data', 10, 'keep_status' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
@@ -526,6 +527,90 @@ class Test_Date_Overrides extends Base {
 		$this->assertNull( $instance->find( $other, self::FIRST ), 'Another event did not get it.' );
 		$this->assertNull( $instance->find( $other, self::SECOND ), 'Nor at the date sent.' );
 		$this->assertNull( $instance->find( $series, self::SECOND ), 'Nor did another date of its own event.' );
+	}
+
+	/**
+	 * An override is stored published or as a draft, whatever status is sent, and other posts as sent.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_status
+	 *
+	 * @return void
+	 */
+	public function test_keep_status(): void {
+		$instance = Date_Overrides::get_instance();
+		$statuses = array(
+			'publish'              => Date_Overrides::STATUS,
+			Date_Overrides::STATUS => Date_Overrides::STATUS,
+			Date_Overrides::DRAFT  => Date_Overrides::DRAFT,
+			'pending'              => Date_Overrides::DRAFT,
+			'private'              => Date_Overrides::DRAFT,
+			'future'               => Date_Overrides::DRAFT,
+			'trash'                => Date_Overrides::DRAFT,
+		);
+
+		foreach ( $statuses as $sent => $stored ) {
+			$data = array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => $sent,
+			);
+
+			$this->assertSame( $stored, $instance->keep_status( $data )['post_status'], "Sent {$sent}." );
+
+			$data['post_type'] = 'post';
+
+			$this->assertSame( $data, $instance->keep_status( $data ), "Another post keeps {$sent}." );
+		}
+
+		$this->assertSame(
+			Date_Overrides::DRAFT,
+			$instance->keep_status( array( 'post_type' => Date_Overrides::POST_TYPE ) )['post_status'],
+			'An override without a status is a draft.'
+		);
+		$this->assertSame(
+			array( 'post_title' => 'No type' ),
+			$instance->keep_status( array( 'post_title' => 'No type' ) ),
+			'Data without a post type is left alone.'
+		);
+	}
+
+	/**
+	 * A save under a status the lookup doesn't read, as the classic edit screen can send, keeps the date's override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_status
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_keep_status_on_save(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST );
+
+		foreach ( array( 'trash', 'private', 'pending', 'publish' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $override_id,
+					'post_status' => $status,
+				)
+			);
+			wp_cache_delete( $series, Date_Overrides::CACHE_GROUP );
+
+			$this->assertSame(
+				'publish' === $status ? Date_Overrides::STATUS : Date_Overrides::DRAFT,
+				get_post_status( $override_id ),
+				"Sent {$status}."
+			);
+			$this->assertSame( strtolower( self::FIRST ), get_post_field( 'post_name', $override_id ) );
+			$this->assertSame(
+				$override_id,
+				$instance->find( $series, self::FIRST )?->ID,
+				"Its date still finds it after {$status}."
+			);
+		}
 	}
 
 	/**
