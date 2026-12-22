@@ -212,6 +212,7 @@ class Test_Date_Overrides extends Base {
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
+			array( 'action', 'after_delete_post', 10, 'touch_series' ),
 			array( 'filter', 'gatherpress_event_dates_carried', 10, 'carry' ),
 			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
 			array( 'filter', 'single_post_title', 9, 'single_title' ),
@@ -1052,6 +1053,7 @@ class Test_Date_Overrides extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::delete
+	 * @covers ::touch_series
 	 *
 	 * @return void
 	 */
@@ -1066,6 +1068,67 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertTrue( Date_Overrides::get_instance()->delete( $series, self::SECOND ) );
 		$this->assertGreaterThan( '2000-01-01 00:00:00', get_post( $series )->post_modified_gmt );
+	}
+
+	/**
+	 * Resetting a date in the editor gives its entry the event's title without lowering its sequence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_reset_keeps_the_calendar_sequence(): void {
+		$series   = $this->series();
+		$override = $this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		$sequence = static fn( string $vevent ): int => (int) preg_replace( '/^.*SEQUENCE:(\d+).*$/s', '$1', $vevent );
+		$request  = new WP_REST_Request( 'DELETE', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override );
+
+		$this->modified( $series, '2021-01-01 10:00:00' );
+		$this->modified( $override, '2022-01-01 10:00:00' );
+
+		$before = $this->vevent( $series, self::SECOND );
+
+		$this->assertStringContainsString( 'SUMMARY:Huddle with Nilo', $before );
+		$this->assertStringContainsString( 'LAST-MODIFIED:20220101T100000Z', $before );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$request->set_param( 'force', true );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+
+		$after = $this->vevent( $series, self::SECOND );
+
+		$this->assertStringContainsString( 'SUMMARY:Weekly Huddle', $after );
+		$this->assertGreaterThan( $sequence( $before ), $sequence( $after ) );
+	}
+
+	/**
+	 * Deleting a series doesn't save it again for each override deleted with it, nor does deleting another post.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_deleting_a_series_does_not_save_it(): void {
+		$series = $this->series();
+		$saved  = array();
+		$record = static function ( int $post_id ) use ( &$saved ): void {
+			$saved[] = $post_id;
+		};
+		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+
+		$this->override( $series, self::SECOND );
+
+		add_action( 'save_post', $record );
+		wp_delete_post( $page, true );
+		wp_delete_post( $series, true );
+		remove_action( 'save_post', $record );
+
+		$this->assertNull( get_post( $series ) );
+		$this->assertSame( array(), $saved );
 	}
 
 	/**
