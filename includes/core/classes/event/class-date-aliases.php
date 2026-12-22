@@ -60,15 +60,6 @@ final class Date_Aliases {
 	const LIMIT = 1000;
 
 	/**
-	 * How far ahead of the change, or of a later rule's start, dates are compared.
-	 *
-	 * @since TBD
-	 *
-	 * @var string
-	 */
-	const WINDOW = '+5 years';
-
-	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -209,10 +200,10 @@ final class Date_Aliases {
 	/**
 	 * The last date two schedules' lists both hold in full, when either schedule goes on past its list.
 	 *
-	 * A list stops at `LIMIT` dates, and holds each rule's dates only
-	 * `WINDOW` ahead, so a long schedule has dates the lists lack, and past
-	 * the earliest such end the lists can't tell a date one schedule has
-	 * from one it lacks.
+	 * A list stops at `LIMIT` dates, and holds each rule's dates only as
+	 * far ahead as the date index's horizon, so a long schedule has dates
+	 * the lists lack, and past the earliest such end the lists can't tell a
+	 * date one schedule has from one it lacks.
 	 *
 	 * @since TBD
 	 *
@@ -285,7 +276,8 @@ final class Date_Aliases {
 
 		foreach ( $rules as $index => $rule ) {
 			// The last moment of the window `upcoming()` reads the rule's dates in, shown in the rule's timezone.
-			$until = max( $start, $rule->starts_on->modify( $offset ) )->modify( self::WINDOW )->modify( '-1 second' );
+			$until = Occurrence_Index::get_instance()->horizon( max( $start, $rule->starts_on->modify( $offset ) ) );
+			$until = $until->modify( '-1 second' );
 			$stops = array_filter( array( $cut[ $index ] ?? null, $until->setTimezone( $rule->timezone ) ) );
 
 			foreach ( $stops as $stop ) {
@@ -474,7 +466,7 @@ final class Date_Aliases {
 		foreach ( $rules as $index => $rule ) {
 			// From the rule's own start when that's later, so a schedule years ahead is still compared.
 			$from  = max( $start, $rule->starts_on->modify( $offset ) );
-			$until = $from->modify( self::WINDOW );
+			$until = Occurrence_Index::get_instance()->horizon( $from );
 			$found = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, self::LIMIT );
 			$dates = array_merge( $dates, array_filter( $found, $keep ) );
 
@@ -504,7 +496,7 @@ final class Date_Aliases {
 		$from  = $after->modify( '+1 second' );
 
 		foreach ( $rules as $rule ) {
-			$until = $from->modify( self::WINDOW );
+			$until = Occurrence_Index::get_instance()->horizon( $from );
 			$found = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, 1 )[0] ?? null;
 			$first = $found && ( ! $first || $found->start < $first->start ) ? $found : $first;
 		}
@@ -515,10 +507,10 @@ final class Date_Aliases {
 	/**
 	 * Whether a schedule has a date after a moment, however far off.
 	 *
-	 * `first_after()` looks only `WINDOW` ahead, which finds a later time on
-	 * the same date but misses a schedule whose dates are further apart, such
-	 * as one that repeats every six years. So each rule is also asked for its
-	 * next date, which has no such limit.
+	 * `first_after()` looks only as far ahead as the horizon, which finds a
+	 * later time on the same date but misses a schedule whose dates are
+	 * further apart, such as one that repeats every six years. So each rule
+	 * is also asked for its next date, which has no such limit.
 	 *
 	 * @since TBD
 	 *
