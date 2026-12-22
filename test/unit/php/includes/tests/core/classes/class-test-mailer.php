@@ -42,6 +42,8 @@ class Test_Mailer extends Base {
 	/**
 	 * The registered RSVP providers before the test, put back after it.
 	 *
+	 * @since TBD
+	 *
 	 * @var array<string, Provider>
 	 */
 	private array $providers = array();
@@ -1954,6 +1956,72 @@ class Test_Mailer extends Base {
 			'A row naming no provider is still emailed.'
 		);
 		$this->assertSame( 2, $sent );
+	}
+
+	/**
+	 * Check that a recipient whose delivery throws is reported, and the rest of the batch still goes out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::bulk_send
+	 *
+	 * @return void
+	 */
+	public function test_bulk_send_carries_on_past_a_failure(): void {
+		$reported = array();
+
+		add_filter( 'wp_trigger_error_trigger_error', '__return_false' );
+		add_action(
+			'wp_trigger_error_run',
+			static function ( string $function_name, string $message ) use ( &$reported ): void {
+				$reported[] = $message;
+			},
+			10,
+			2
+		);
+
+		$sent = Mailer::get_instance()->bulk_send(
+			array(
+				$this->recipient(
+					array(
+						'is_user'    => false,
+						'comment_id' => 4,
+						'email'      => 'fails@example.test',
+					)
+				),
+				$this->recipient(
+					array(
+						'is_user'    => false,
+						'comment_id' => 5,
+						'email'      => 'works@example.test',
+					)
+				),
+			),
+			static function ( array $recipient ): array {
+				if ( 'fails@example.test' === $recipient['email'] ) {
+					throw new Exception( 'Template missing.' );
+				}
+
+				return array(
+					'subject' => 'Subject',
+					'body'    => 'Body',
+				);
+			},
+			Mailer::CONTEXT_EVENT,
+			'event'
+		);
+
+		remove_all_filters( 'wp_trigger_error_trigger_error' );
+		remove_all_actions( 'wp_trigger_error_run' );
+
+		$this->assertSame( 1, $sent );
+		$this->assertSame( array( 'works@example.test' ), $this->sent );
+		// WordPress reports through wp_trigger_error() only while debugging.
+		$this->assertCount( WP_DEBUG ? 1 : 0, $reported );
+
+		foreach ( $reported as $message ) {
+			$this->assertStringContainsString( 'notification for RSVP 4: Template missing.', $message );
+		}
 	}
 
 	/**

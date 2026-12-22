@@ -50,6 +50,8 @@ class Test_Email extends Base {
 	/**
 	 * The registered RSVP providers before the test, put back after it.
 	 *
+	 * @since TBD
+	 *
 	 * @var array<string, Provider>
 	 */
 	private array $providers = array();

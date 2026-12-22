@@ -15,6 +15,7 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use Exception;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\Provider\User as User_Provider;
@@ -416,10 +417,14 @@ final class Mailer {
 	 * Send one notification to each of a list of recipients.
 	 *
 	 * Runs `send()` for every recipient, so each one gets their own consent
-	 * check and context, and `$compose` builds their copy.
+	 * check and context, and `$compose` builds their copy. A recipient whose
+	 * delivery throws an exception is reported and counted as not delivered,
+	 * so an RSVP provider that fails, or one bad email, doesn't stop the rest
+	 * of the batch.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Takes the mail type and payload, for each recipient's RSVP provider.
+	 * @since TBD    Takes the mail type and payload, for each recipient's RSVP provider, and carries on past a
+	 *               recipient whose delivery throws.
 	 *
 	 * @param array    $recipients Recipient rows from a mail path.
 	 * @param callable $compose    Returns `array{subject: string, body: string, headers?: array<int, string>}`
@@ -443,7 +448,21 @@ final class Mailer {
 		$sent = 0;
 
 		foreach ( $recipients as $recipient ) {
-			$sent += (int) $this->send( $recipient, $compose, $context, $type, $payload );
+			// Only exceptions: an Error is a programming mistake, which should still surface.
+			try {
+				$sent += (int) $this->send( $recipient, $compose, $context, $type, $payload );
+			} catch ( Exception $exception ) {
+				wp_trigger_error(
+					__METHOD__,
+					sprintf(
+						'GatherPress could not deliver a "%1$s" notification for RSVP %2$d: %3$s',
+						$type,
+						$recipient['comment_id'],
+						$exception->getMessage()
+					),
+					E_USER_WARNING
+				);
+			}
 		}
 
 		return $sent;
