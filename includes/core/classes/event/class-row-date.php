@@ -65,6 +65,9 @@ final class Row_Date {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'load-edit.php', array( $this, 'enqueue_assets' ) );
+		add_filter( 'post_row_actions', array( $this, 'add_edit_action' ), 10, 2 );
+		// The same, for a hierarchical event post type.
+		add_filter( 'page_row_actions', array( $this, 'add_edit_action' ), 10, 2 );
 		// Before core saves the post and renders its row at 1.
 		add_action( 'wp_ajax_inline-save', array( $this, 'prepare_quick_edit' ), 0 );
 	}
@@ -99,6 +102,48 @@ final class Row_Date {
 
 		// Admin screens do not load the components stylesheet by default.
 		wp_enqueue_style( 'wp-components' );
+	}
+
+	/**
+	 * Add **Edit date** after a repeating event's Edit, to open the date its row shows.
+	 *
+	 * Edit opens the whole event. Without it, as in the trash or for a user
+	 * who can't edit the event, its dates can't be edited either.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $actions The row's actions.
+	 * @param WP_Post               $post    The post.
+	 *
+	 * @return array<string, string> The actions.
+	 */
+	public function add_edit_action( array $actions, WP_Post $post ): array {
+		$shown = isset( $actions['edit'] ) && self::has_dates( $post->ID )
+			? Current_Occurrence::get_instance()->get( $post->ID )
+			: null;
+
+		if ( null === $shown ) {
+			return $actions;
+		}
+
+		$link = sprintf(
+			'<a href="%s" aria-label="%s">%s</a>',
+			esc_url( Date_Editor::link( $post->ID, $shown['recurrence_id'] ) ),
+			esc_attr(
+				sprintf(
+					/* translators: 1: Event title, 2: the date's start and end. */
+					__( 'Edit one date of &#8220;%1$s&#8221;: %2$s', 'gatherpress' ),
+					$post->post_title,
+					( new Event( $post->ID ) )->get_display_datetime()
+				)
+			),
+			esc_html__( 'Edit date', 'gatherpress' )
+		);
+		$at = (int) array_search( 'edit', array_keys( $actions ), true ) + 1;
+
+		return array_slice( $actions, 0, $at, true )
+			+ array( 'gatherpress_edit_date' => $link )
+			+ array_slice( $actions, $at, null, true );
 	}
 
 	/**

@@ -155,6 +155,18 @@ class Test_Row_Date extends Base {
 					'callback' => array( $instance, 'enqueue_assets' ),
 				),
 				array(
+					'type'     => 'filter',
+					'name'     => 'post_row_actions',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_edit_action' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'page_row_actions',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_edit_action' ),
+				),
+				array(
 					'type'     => 'action',
 					'name'     => 'wp_ajax_inline-save',
 					'priority' => 0,
@@ -185,6 +197,43 @@ class Test_Row_Date extends Base {
 		$instance->enqueue_assets();
 		$this->assertTrue( wp_script_is( 'gatherpress-event-list' ), 'On the list of events.' );
 		$this->assertTrue( wp_style_is( 'wp-components' ), 'With the styles its field needs.' );
+	}
+
+	/**
+	 * A repeating event's row can edit the date it shows, next to editing the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_edit_action
+	 *
+	 * @return void
+	 */
+	public function test_add_edit_action(): void {
+		$instance = Row_Date::get_instance();
+		$post     = get_post( $this->series() );
+		$one_off  = get_post( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+		$date     = ( new Event( $post->ID ) )->occurrences()->find( '20990112T190000' );
+		$actions  = array(
+			'edit'  => 'Edit',
+			'trash' => 'Trash',
+		);
+		$with     = static fn( array $given ): array => Current_Occurrence::get_instance()->with(
+			$post->ID,
+			$date,
+			static fn(): array => $instance->add_edit_action( $given, $post )
+		);
+
+		$this->assertSame( $actions, $instance->add_edit_action( $actions, $one_off ), 'It has one date.' );
+		$this->assertSame( $actions, $instance->add_edit_action( $actions, $post ), 'No date is shown.' );
+		$this->assertSame( array( 'untrash' => 'Restore' ), $with( array( 'untrash' => 'Restore' ) ), 'No Edit.' );
+
+		$added = $with( $actions );
+
+		$this->assertSame( array( 'edit', 'gatherpress_edit_date', 'trash' ), array_keys( $added ) );
+		$this->assertStringContainsString( 'date=20990112T190000', $added['gatherpress_edit_date'] );
+		$this->assertStringContainsString( 'post=' . $post->ID, $added['gatherpress_edit_date'] );
+		$this->assertStringContainsString( 'Huddle&#8221;: January 12, 2099', $added['gatherpress_edit_date'] );
+		$this->assertStringContainsString( '>Edit date</a>', $added['gatherpress_edit_date'] );
 	}
 
 	/**
