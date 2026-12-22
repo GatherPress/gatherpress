@@ -2389,7 +2389,8 @@ class Test_Setup extends Base {
 
 		$instance->resolve_pending_rsvp_defaults();
 		delete_post_meta( $existing, 'gatherpress_enable_rsvp' );
-		Settings::get_instance()->set( 'rsvp_opens_before', '2*168' );
+		Settings::get_instance()->set( 'rsvp_opens_before', 2 );
+		Settings::get_instance()->set( 'rsvp_opens_unit', '168' );
 
 		$new   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$draft = $this->factory->post->create(

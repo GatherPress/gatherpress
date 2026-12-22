@@ -2876,7 +2876,8 @@ class Test_Rsvp extends Base {
 
 		$this->assertFalse( metadata_exists( 'post', $post_id, Rsvp::OPENS_BEFORE_META ), 'No default opens at once.' );
 
-		Settings::get_instance()->set( 'rsvp_opens_before', '2*168' );
+		Settings::get_instance()->set( 'rsvp_opens_before', 2 );
+		Settings::get_instance()->set( 'rsvp_opens_unit', '168' );
 		( new Rsvp( $post_id ) )->initialize_opens_before();
 		( new Rsvp( $other ) )->initialize_opens_before();
 

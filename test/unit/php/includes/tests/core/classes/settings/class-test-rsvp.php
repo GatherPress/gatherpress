@@ -184,6 +184,7 @@ class Test_Rsvp extends Base {
 			'capacity',
 			'guest_limit',
 			'rsvp_opens_before',
+			'rsvp_opens_unit',
 			'enable_anonymous_rsvp',
 		);
 		foreach ( $mode_dependent as $option ) {

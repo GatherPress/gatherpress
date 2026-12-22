@@ -56,7 +56,7 @@ Override per event: Yes.
 
 ### 5. RSVP window
 
-Option: RSVP Window, Opens
+Options: RSVP Window, Opens and Unit
 
 * Sets how many hours, days or weeks before new events RSVPs open.  
 * Leave it empty to open RSVPs as soon as an event is published.  

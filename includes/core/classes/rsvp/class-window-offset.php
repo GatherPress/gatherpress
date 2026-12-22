@@ -176,7 +176,7 @@ final class Window_Offset {
 	 *
 	 * @since TBD
 	 *
-	 * @param mixed $value A stored value, or a form's `amount` and `unit`.
+	 * @param mixed $value A stored value, or its `amount` and `unit`.
 	 *
 	 * @return string The value to store, or empty for none.
 	 */
@@ -186,31 +186,6 @@ final class Window_Offset {
 			: self::parse( $value );
 
 		return null === $offset ? '' : sprintf( '%d*%d', $offset->amount, $offset->unit );
-	}
-
-	/**
-	 * The same offset in a unit there is to choose from.
-	 *
-	 * @since TBD
-	 *
-	 * @return self This offset, or the same length in the longest unit that fits it exactly.
-	 */
-	public function in_offered_unit(): self {
-		$units = self::units();
-
-		if ( isset( $units[ $this->unit ] ) ) {
-			return $this;
-		}
-
-		$hours    = $this->amount * $this->unit;
-		$is_exact = $this->is_exact();
-
-		// A time of day stays one: 2 units of 12 hours are 24 hours, not a day.
-		$fits    = static fn( int $unit ): bool => 0 === $hours % $unit
-			&& ( ! $is_exact || 0 !== $unit % self::DAY );
-		$longest = max( self::HOUR, ...array_filter( array_keys( $units ), $fits ) );
-
-		return new self( intdiv( $hours, $longest ), $longest );
 	}
 
 	/**

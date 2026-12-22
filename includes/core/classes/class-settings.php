@@ -32,7 +32,7 @@ use GatherPress\Core\Traits\Singleton;
  * @phpstan-type SettingsFieldOptions array{
  *     default?: bool|int|string,
  *     choices?: string,
- *     items?: array<string, string>,
+ *     items?: array<int|string, string>,
  *     min?: int|string,
  *     max?: int|string,
  *     type?: string,
@@ -875,8 +875,6 @@ class Settings {
 					// Width/Height "Auto") can round-trip blank without
 					// silently saving 0.
 					'number'       => ( '' === $value || null === $value ) ? '' : intval( $value ),
-					// An amount and its unit from the form, or a stored value from an import.
-					'window-offset'    => Window_Offset::sanitize( $value ),
 					// sanitize_autocomplete() takes a strictly-typed string
 					// argument — a malformed submission delivering an array
 					// here would otherwise throw a TypeError.

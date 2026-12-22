@@ -458,8 +458,8 @@ add_filter(
 );
 ```
 
-An event keeps opening at the same time when its unit is no longer offered. The
-fields then show the same length in the longest unit that fits it.
+An event keeps opening at the same time when its unit is no longer offered. Its
+field then shows the same length in the longest unit that fits it.
 
 ## Visibility and anonymous RSVPs
 

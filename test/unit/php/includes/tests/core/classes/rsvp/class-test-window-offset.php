@@ -140,46 +140,18 @@ class Test_Window_Offset extends Base {
 	}
 
 	/**
-	 * A unit that isn't offered shows as the longest one that fits.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::in_offered_unit
-	 * @covers ::units
-	 *
-	 * @return void
-	 */
-	public function test_in_offered_unit(): void {
-		$expected = array(
-			'14*24' => array( 14, Window_Offset::DAY ),
-			'1*336' => array( 2, Window_Offset::WEEK ),
-			'1*240' => array( 10, Window_Offset::DAY ),
-			'3*12'  => array( 36, Window_Offset::HOUR ),
-			'2*12'  => array( 24, Window_Offset::HOUR ),
-		);
-
-		$this->assertSame( array( 1, 24, 168 ), array_keys( Window_Offset::units() ) );
-
-		foreach ( $expected as $value => $parts ) {
-			$offset = Window_Offset::parse( $value )?->in_offered_unit();
-
-			$this->assertSame( $parts, array( $offset?->amount, $offset?->unit ), $value );
-		}
-	}
-
-	/**
 	 * A plugin can offer other units, as a number of hours and a name.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::units
 	 * @covers ::default_unit
-	 * @covers ::in_offered_unit
 	 *
 	 * @return void
 	 */
 	public function test_units_filter(): void {
 		$this->assertSame( Window_Offset::DAY, Window_Offset::default_unit() );
+		$this->assertSame( array( 1, 24, 168 ), array_keys( Window_Offset::units() ) );
 
 		add_filter(
 			'gatherpress_rsvp_window_units',
@@ -203,6 +175,5 @@ class Test_Window_Offset extends Base {
 			'Only numbers with names are kept, in order, and hours are always there.'
 		);
 		$this->assertSame( Window_Offset::HOUR, Window_Offset::default_unit() );
-		$this->assertSame( 336, Window_Offset::parse( '1*336' )?->in_offered_unit()->unit );
 	}
 }

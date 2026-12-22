@@ -1402,7 +1402,13 @@ final class Rsvp {
 	 */
 	public function initialize_opens_before(): void {
 		$post_id      = $this->post->ID ?? 0;
-		$opens_before = Window_Offset::sanitize( Settings::get_instance()->get( 'rsvp_opens_before' ) );
+		$settings     = Settings::get_instance();
+		$opens_before = Window_Offset::sanitize(
+			array(
+				'amount' => $settings->get( 'rsvp_opens_before' ),
+				'unit'   => $settings->get( 'rsvp_opens_unit' ),
+			)
+		);
 
 		// Its registered default hides from get_post_meta() that the meta was never set.
 		if (

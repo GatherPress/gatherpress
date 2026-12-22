@@ -4402,64 +4402,6 @@ class Test_Settings extends Base {
 	}
 
 	/**
-	 * An offset shows its amount and unit, and an inherited one can't change.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::render_field
-	 *
-	 * @return void
-	 */
-	public function test_render_field_window_offset(): void {
-		$template = GATHERPRESS_CORE_PATH . '/includes/templates/admin/settings/fields/window-offset.php';
-		$args     = array(
-			'name'        => 'gatherpress_settings[rsvp_opens_before]',
-			'label'       => 'Opens',
-			'option'      => 'gatherpress_rsvp_opens_before',
-			'value'       => '2*168',
-			'description' => 'Before it starts.',
-		);
-		$output   = GatherPress_Utility::render_template( $template, $args );
-
-		$this->assertStringContainsString( 'name="gatherpress_settings[rsvp_opens_before][amount]"', $output );
-		$this->assertStringContainsString( 'value="2"', $output );
-		$this->assertMatchesRegularExpression( '/<option value="168"\s+selected/', $output );
-		$this->assertStringContainsString( 'Before it starts.', $output );
-		$this->assertStringNotContainsString( 'readonly', $output );
-
-		$args['value']       = '';
-		$args['description'] = '';
-		$args['disabled']    = true;
-		$output              = GatherPress_Utility::render_template( $template, $args );
-
-		$this->assertStringContainsString( 'class="small-text" value=""', $output );
-		$this->assertMatchesRegularExpression( '/<option value="24"\s+selected/', $output );
-		$this->assertStringContainsString( 'readonly', $output );
-		$this->assertStringNotContainsString( 'class="description"', $output );
-		$this->assertSame( '', GatherPress_Utility::render_template( $template, array() ) );
-	}
-
-	/**
-	 * An offset is stored as one value, from the form or an import.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::sanitize_page_settings
-	 *
-	 * @return void
-	 */
-	public function test_sanitize_page_settings_window_offset(): void {
-		$sanitize = Settings::get_instance()->sanitize_page_settings( array( 'rsvp_opens_before' => 'window-offset' ) );
-		$form     = array(
-			'amount' => '2',
-			'unit'   => '168',
-		);
-
-		$this->assertSame( '2*168', $sanitize( array( 'rsvp_opens_before' => $form ) )['rsvp_opens_before'] );
-		$this->assertSame( '6*1', $sanitize( array( 'rsvp_opens_before' => '6*1' ) )['rsvp_opens_before'] );
-	}
-
-	/**
 	 * The editor gets the RSVP window units as a list, so they stay in order.
 	 *
 	 * @since TBD
