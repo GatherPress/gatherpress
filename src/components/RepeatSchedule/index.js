@@ -422,6 +422,7 @@ const RepeatSchedule = () => {
 					) }
 					<ToggleGroupControl
 						label={ __( 'Ends', 'gatherpress' ) }
+						help={ pattern.ends_on ? undefined : __( 'Keeps repeating. New dates are added as time goes on.', 'gatherpress' ) }
 						value={ pattern.ends_on ? 'on' : 'never' }
 						onChange={ ( value ) =>
 							change( { ends_on: 'on' === value ? defaultEndDate( baseDate ) : null } )
