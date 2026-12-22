@@ -233,7 +233,7 @@ class Test_Row_Date extends Base {
 		$this->assertStringContainsString( 'date=20990112T190000', $added['gatherpress_edit_date'] );
 		$this->assertStringContainsString( 'post=' . $post->ID, $added['gatherpress_edit_date'] );
 		$this->assertStringContainsString( 'Huddle&#8221;: January 12, 2099', $added['gatherpress_edit_date'] );
-		$this->assertStringContainsString( '>Edit date</a>', $added['gatherpress_edit_date'] );
+		$this->assertStringContainsString( '>Edit Date</a>', $added['gatherpress_edit_date'] );
 	}
 
 	/**

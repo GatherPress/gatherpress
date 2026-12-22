@@ -32,7 +32,7 @@ When a schedule change moves a date, its RSVPs move with it, and a bookmarked li
 * **A page for each date.** Each date has its own link, the event's link followed by the date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next date.
 * **Event lists and the calendar.** The Event Query block lists each date as its own entry, and the Event Calendar shows each date on its day. To list a recurring event once, on its next date, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
 * **The Event Date block** shows the repeat schedule under the date. Turn off **Show repeat schedule** in the block's settings to hide it.
-* **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view. Its row describes one date, the next one unless you select it in the **Event date & time** column and search for another, past or upcoming. The title, RSVPs, venue and topics shown are that date's. **Edit** opens the whole event, and **Edit date** opens only the date shown.
+* **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view. Its row describes one date, the next one unless you select it in the **Event date & time** column and search for another, past or upcoming. The title, RSVPs, venue and topics shown are that date's. **Edit** opens the whole event, and **Edit Date** opens only the date shown.
 
 ## Edit one date
 

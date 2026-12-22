@@ -105,7 +105,7 @@ final class Row_Date {
 	}
 
 	/**
-	 * Add **Edit date** after a repeating event's Edit, to open the date its row shows.
+	 * Add **Edit Date** after a repeating event's Edit, to open the date its row shows.
 	 *
 	 * Edit opens the whole event. Without it, as in the trash or for a user
 	 * who can't edit the event, its dates can't be edited either.
@@ -137,7 +137,7 @@ final class Row_Date {
 					( new Event( $post->ID ) )->get_display_datetime()
 				)
 			),
-			esc_html__( 'Edit date', 'gatherpress' )
+			esc_html__( 'Edit Date', 'gatherpress' )
 		);
 		$at = (int) array_search( 'edit', array_keys( $actions ), true ) + 1;
 
