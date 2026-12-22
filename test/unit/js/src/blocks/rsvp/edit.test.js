@@ -147,6 +147,15 @@ describe( 'RSVP block edit', () => {
 		expect( mockInnerBlocks ).toEqual( [ 'Button' ] );
 		expect( JSON.parse( attributes.serializedInnerBlocks ).not_open_yet ).toBe( 'My notice' );
 		expect( mockMarkNotPersistent ).toHaveBeenCalledTimes( 3 );
+
+		// With Opens set again, choosing the status brings the text back.
+		mockIsAlwaysOpen = false;
+		rerender( <Block status="not_open_yet" /> );
+		fireEvent.change( screen.getByLabelText( 'Status' ), { target: { value: 'not_open_yet' } } );
+		act( () => jest.runAllTimers() );
+
+		expect( screen.getByLabelText( 'Status' ) ).toHaveValue( 'not_open_yet' );
+		expect( mockInnerBlocks ).toEqual( [ 'My notice' ] );
 	} );
 
 	it( 'keeps what was written when it opens with Opens already empty', () => {
