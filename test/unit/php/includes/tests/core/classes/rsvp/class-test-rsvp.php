@@ -39,6 +39,19 @@ use WP_Error;
 class Test_Rsvp extends Base {
 
 	/**
+	 * Clears the roles kept on the singleton, so no later test reads this one's list.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Roles::get_instance(), 'user_roles', array() );
+
+		parent::tear_down();
+	}
+
+	/**
 	 * RSVPs to one date of a repeating event use that date's own capacity and guest limit,
 	 * even where the request hasn't set the date, such as an RSVP's approval.
 	 *
