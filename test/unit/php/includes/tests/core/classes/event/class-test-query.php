@@ -5121,7 +5121,6 @@ class Test_Query extends Base {
 	 * @covers ::adjust_admin_event_sorting
 	 * @covers \GatherPress\Core\Event\Date_Query::join_primary_date
 	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
-	 * @covers \GatherPress\Core\Event\Date_Query::primary_order
 	 *
 	 * @return void
 	 */
@@ -5157,7 +5156,6 @@ class Test_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Date_Query::join_primary_date
-	 * @covers \GatherPress\Core\Event\Date_Query::primary_order
 	 *
 	 * @return void
 	 */
