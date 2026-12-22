@@ -45,7 +45,7 @@ class Test_Grid_Parity extends Base {
 	public function data_fixtures(): array {
 		$fixtures = array();
 
-		foreach ( glob( dirname( __DIR__, 6 ) . '/fixtures/calendar-grid/*.json' ) as $file ) {
+		foreach ( glob( dirname( __DIR__, 7 ) . '/unit/fixtures/calendar-grid/*.json' ) as $file ) {
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 			$contents = (string) file_get_contents( $file );
 

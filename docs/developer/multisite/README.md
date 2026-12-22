@@ -79,12 +79,12 @@ That last row is the one that surprises people. A member who sets their timezone
 
 ## Tests
 
-Multisite behavior is covered by a separate PHPUnit suite. Tests that need a network carry `@group multisite`, which `phpunit.xml.dist` excludes, so they do not run in a normal local `npm run test:unit:php`.
+Multisite behavior is covered by a separate PHPUnit suite. Tests that need a network carry `@group multisite`, which `phpunit-integration.xml.dist` excludes, so they do not run in a normal local `npm run test:integration:php`.
 
 Run them with:
 
 ```bash
-npm run test:unit:php:multisite
+npm run test:integration:php:multisite
 ```
 
 CI runs both suites and merges the coverage before the pull request coverage check. Two consequences worth knowing:

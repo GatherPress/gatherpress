@@ -27,12 +27,12 @@ on:
       - '.github/workflows/tests.yml'
       - '.github/coverage-config.json'
       - 'includes/**'
-      - 'test/unit/php**'
+      - 'test/integration/php**'
       - 'test/unit/js**'
       - 'src/**'
       - '*.php'
       - '*.js'
-      - 'phpunit.xml.dist'
+      - 'phpunit-integration.xml.dist'
       - 'phpunit-multisite.xml.dist'
       - 'composer.*'
       - 'package.*'
@@ -87,7 +87,7 @@ jobs:
           npm run wp-env -- run --config .wp-env.test.json wordpress php --version
           npm run wp-env -- run --config .wp-env.test.json wordpress php \
             /var/www/html/wp-content/plugins/gatherpress/vendor/bin/phpunit \
-            -c /var/www/html/wp-content/plugins/gatherpress/phpunit.xml.dist
+            -c /var/www/html/wp-content/plugins/gatherpress/phpunit-integration.xml.dist
 
   php-coverage:
     name: PHPUnit with coverage (PHP 8.3)
@@ -122,7 +122,7 @@ jobs:
       - name: Running PHPUnit Tests
         run: |
           status=0
-          npm run test:unit:php || status=$?
+          npm run test:integration:php || status=$?
           docker cp $(docker ps -aqf "name=wordpress"):/var/www/html/coverage.xml coverage.xml || true
           exit $status
 
@@ -130,7 +130,7 @@ jobs:
         if: ${{ success() || failure() }}
         run: |
           status=0
-          npm run test:unit:php:multisite || status=$?
+          npm run test:integration:php:multisite || status=$?
           docker cp $(docker ps -aqf "name=wordpress"):/var/www/html/coverage-multisite.xml coverage-multisite.xml || true
           exit $status
 

@@ -1,5 +1,5 @@
 <phpunit
-	bootstrap="test/unit/php/bootstrap.php"
+	bootstrap="test/integration/php/bootstrap.php"
 	backupGlobals="false"
 	colors="true"
 	convertErrorsToExceptions="true"
@@ -9,8 +9,8 @@
 	verbose="true"
 	>
 	<testsuites>
-		<testsuite name="test">
-			<directory prefix="class-test-" suffix=".php">./test/unit/php/</directory>
+		<testsuite name="integration">
+			<directory prefix="class-test-" suffix=".php">./test/integration/php/</directory>
 		</testsuite>
 	</testsuites>
 	<groups>

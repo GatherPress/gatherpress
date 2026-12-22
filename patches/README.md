@@ -29,7 +29,7 @@ Newer Composer versions run an audit on transitive dependencies during
 ^7.0 || ^8.0 || ^9.0 || ^10.0` range that wp-env installs) pull in deps
 flagged by advisories `PKSA-5jz8-6tcw-pbk4` and `PKSA-z3gr-8qht-p93v`. The
 audit aborts the install and the wp-env Docker build fails before the
-container is ready, which means `npm run test:unit:php` cannot run.
+container is ready, which means `npm run test:integration:php` cannot run.
 
 The two `composer config` lines disable the audit's "abandoned" warning and
 its "block on advisory" behavior so the install can proceed. Audit results

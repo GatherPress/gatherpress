@@ -22,7 +22,7 @@ import {
  * Both run the fixtures in test/unit/fixtures/calendar-grid and must give the
  * grid each fixture expects, so a change to one side that the other does not
  * make fails. The PHP half is
- * test/unit/php/includes/tests/core/classes/calendar/class-test-grid-parity.php.
+ * test/integration/php/includes/tests/core/classes/calendar/class-test-grid-parity.php.
  */
 const FIXTURES = path.resolve( __dirname, '../../../../../fixtures/calendar-grid' );
 const EVENT_TYPE = 'gatherpress_event';

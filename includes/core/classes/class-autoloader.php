@@ -102,7 +102,7 @@ final class Autoloader {
 					 *        Core\Blocks\Modal     → includes/core/classes/blocks/class-modal.php
 					 *        Core\Rsvp\Type\User   → includes/core/classes/rsvp/type/class-user.php
 					 *
-					 *   B. Test fixtures (`test/unit/php/includes/tests/…`):
+					 *   B. Test fixtures (`test/integration/php/includes/tests/…`):
 					 *      `classes/` lands at the END of the namespace path and
 					 *      the file sits directly inside it —
 					 *        Tests\Core\Test_Geocoding    → includes/tests/core/classes/class-test-geocoding.php
