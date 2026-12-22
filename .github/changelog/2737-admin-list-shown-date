@@ -1,4 +1,4 @@
 Significance: minor
 Type: changed
 
-In the admin list of events, a repeating event's row describes one of its dates. The list of every event shows its next date that hasn't ended, or its latest once all have, rather than its first, and sorting by date follows it. The RSVPs column counts the RSVPs for the date the row shows, sorting by RSVPs counts the same, and its links open the RSVPs screen for that date. A repeating event's date also links to its RSVPs by date.
+In the admin list of events, a repeating event's row describes one of its dates: its next that hasn't ended, or its latest once all have. The date is a search of all the event's dates, past and to come, and picking one updates the row's title, RSVPs, venue and topics to that date's. Sorting by date and by RSVPs follows the date each row shows by default.

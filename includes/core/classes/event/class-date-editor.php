@@ -1012,7 +1012,7 @@ final class Date_Editor {
 	 *
 	 * @return string The text, normalized.
 	 */
-	protected static function normalize( string $text ): string {
+	public static function normalize( string $text ): string {
 		return mb_strtolower( remove_accents( self::ascii_dashes( trim( $text ) ) ) );
 	}
 

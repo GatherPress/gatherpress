@@ -103,6 +103,7 @@ final class Setup {
 		Date_Pages::get_instance();
 		Date_Settings::get_instance();
 		Repeat_Admin::get_instance();
+		Row_Date::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();

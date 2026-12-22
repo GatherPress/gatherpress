@@ -1,0 +1,190 @@
+/**
+ * External dependencies
+ */
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
+
+/**
+ * WordPress dependencies
+ */
+import apiFetch from '@wordpress/api-fetch';
+
+/**
+ * Internal dependencies
+ */
+import RowDate from '@src/event-list/row-date';
+
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+
+const FIRST = { value: '20990105T190000', label: 'January 5, 2099 7:00 pm to 8:00 pm' };
+const SECOND = { value: '20990112T190000', label: 'January 12, 2099 7:00 pm to 8:00 pm' };
+const THIRD = { value: '20990119T190000', label: 'January 19, 2099 7:00 pm to 8:00 pm' };
+
+/**
+ * A promise settled from outside.
+ *
+ * @since TBD
+ *
+ * @return {Object} The promise, with its `resolve` and `reject`.
+ */
+const deferred = () => {
+	const result = {};
+
+	result.promise = new Promise( ( resolve, reject ) => {
+		Object.assign( result, { resolve, reject } );
+	} );
+
+	return result;
+};
+
+const field = () => screen.getByRole( 'combobox', { name: 'Date shown for Huddle' } );
+const options = () => screen.queryAllByRole( 'option' ).map( ( option ) => option.textContent );
+const open = async () => act( async () => field().focus() );
+const type = async ( value ) => act( async () => {
+	fireEvent.change( field(), { target: { value } } );
+} );
+const choose = async ( date ) => act( async () => {
+	fireEvent.click( screen.getByRole( 'option', { name: date.label } ) );
+} );
+const mount = async ( props ) => act( async () => {
+	render( <RowDate postId={ 11 } title="Huddle" initial={ FIRST } onShow={ jest.fn() } { ...props } /> );
+} );
+
+describe( 'RowDate', () => {
+	beforeEach( () => {
+		jest.useFakeTimers();
+		apiFetch.mockReset();
+		apiFetch.mockResolvedValue( { dates: [ FIRST, SECOND, THIRD ] } );
+		window.HTMLElement.prototype.scrollIntoView = jest.fn();
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it( 'shows the row\'s date, and reads the dates only once opened', async () => {
+		await mount();
+
+		expect( field() ).toHaveValue( FIRST.label );
+		expect( apiFetch ).not.toHaveBeenCalled();
+
+		await open();
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( apiFetch.mock.calls[ 0 ][ 0 ].path ).toContain( 'post_id=11&recurrence_id=20990105T190000&search=' );
+		expect( options() ).toEqual( [ FIRST.label, SECOND.label, THIRD.label ] );
+	} );
+
+	it( 'keeps the shown date highlighted as the dates around it load', async () => {
+		await mount( { initial: SECOND } );
+		await open();
+
+		expect( screen.getByRole( 'option', { selected: true } ) ).toHaveTextContent( SECOND.label );
+	} );
+
+	it( 'searches once typing stops, even when an earlier answer arrives meanwhile', async () => {
+		const opened = deferred();
+
+		apiFetch.mockReturnValueOnce( opened.promise );
+		await mount();
+		await open();
+		await type( 'January 1' );
+		await act( async () => opened.resolve( { dates: [ FIRST ] } ) );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( apiFetch.mock.calls[ 1 ][ 0 ].path ).toContain( 'search=January%201' );
+	} );
+
+	it( 'ignores the answer to an earlier search', async () => {
+		const early = deferred();
+
+		apiFetch.mockReturnValueOnce( early.promise );
+		await mount();
+		await open();
+		await type( 'January' );
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+		await act( async () => early.resolve( { dates: [] } ) );
+		expect( options() ).toHaveLength( 3 );
+	} );
+
+	it( 'ignores an earlier search that fails', async () => {
+		const early = deferred();
+
+		apiFetch.mockReturnValueOnce( early.promise );
+		await mount();
+		await open();
+		await type( 'January' );
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+		await act( async () => early.reject( new Error() ) );
+		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'says when the dates could not be loaded', async () => {
+		apiFetch.mockRejectedValueOnce( new Error() );
+		await mount();
+		await open();
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'The dates could not be loaded.' );
+	} );
+
+	it( 'shows the date picked, and searches around it next', async () => {
+		const onShow = jest.fn().mockResolvedValue();
+
+		await mount( { onShow } );
+		await open();
+		await choose( THIRD );
+
+		expect( onShow ).toHaveBeenCalledWith( THIRD, expect.any( Function ) );
+		expect( field() ).toHaveValue( THIRD.label );
+
+		await act( async () => field().blur() );
+		await open();
+		expect( apiFetch.mock.calls.at( -1 )[ 0 ].path ).toContain( 'recurrence_id=20990119T190000' );
+	} );
+
+	it( 'does nothing when the date shown is picked again', async () => {
+		const onShow = jest.fn();
+
+		await mount( { onShow } );
+		await open();
+		await choose( FIRST );
+		expect( onShow ).not.toHaveBeenCalled();
+	} );
+
+	it( 'goes back to the date the row shows when another can\'t be shown', async () => {
+		await mount( { onShow: jest.fn().mockRejectedValue( new Error() ) } );
+		await open();
+		await choose( SECOND );
+
+		expect( field() ).toHaveValue( FIRST.label );
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'The date could not be shown.' );
+	} );
+
+	it.each( [ 'resolve', 'reject' ] )( 'follows the last date picked when an earlier one %ss late', async ( settle ) => {
+		const slow = deferred();
+		const onShow = jest.fn().mockReturnValueOnce( slow.promise ).mockResolvedValue();
+
+		await mount( { onShow } );
+		await open();
+		await choose( SECOND );
+		await act( async () => fireEvent.click( field() ) );
+		await choose( THIRD );
+
+		expect( onShow.mock.calls[ 0 ][ 1 ]() ).toBe( false );
+		expect( onShow.mock.calls[ 1 ][ 1 ]() ).toBe( true );
+
+		await act( async () => slow[ settle ]() );
+		expect( field() ).toHaveValue( THIRD.label );
+		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'shows a date picked before the row was rendered again', async () => {
+		const onShow = jest.fn().mockResolvedValue();
+
+		await mount( { restore: SECOND, onShow } );
+		expect( onShow ).toHaveBeenCalledWith( SECOND, expect.any( Function ) );
+		expect( field() ).toHaveValue( SECOND.label );
+	} );
+} );

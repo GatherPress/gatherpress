@@ -229,7 +229,9 @@ class Test_Rest_Api extends Base {
 		$this->assertSame( 'dates', $routes[3]['route'], 'Failed to assert route is dates.' );
 		$this->assertSame( WP_REST_Server::READABLE, $routes[3]['args']['methods'] );
 		$this->assertSame( array( Date_Editor::get_instance(), 'dates' ), $routes[3]['args']['callback'] );
-		$this->assertCount( 4, $routes, 'The RSVP routes belong to Rsvp\\Rest_Api.' );
+		$this->assertSame( 'row-dates', $routes[4]['route'], 'Failed to assert route is row-dates.' );
+		$this->assertSame( 'row', $routes[5]['route'], 'Failed to assert route is row.' );
+		$this->assertCount( 6, $routes, 'The RSVP routes belong to Rsvp\\Rest_Api.' );
 	}
 
 	/**

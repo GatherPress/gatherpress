@@ -387,7 +387,7 @@ class Test_Repeat_Admin extends Base {
 	}
 
 	/**
-	 * The date column says how a repeating event repeats, and links to its RSVPs by date.
+	 * The date column says how a repeating event repeats.
 	 *
 	 * @since TBD
 	 *
@@ -405,41 +405,6 @@ class Test_Repeat_Admin extends Base {
 		$instance->add_summary( 'rsvps', $post_id );
 		$instance->add_summary( 'datetime', $one_off );
 		$output = ob_get_clean();
-
-		$this->assertSame(
-			'<br><span class="gatherpress-repeat-summary">Every week on Monday.</span>'
-			. sprintf(
-				'<br><a class="gatherpress-repeat-rsvps" href="%s">RSVPs by date</a>',
-				esc_url(
-					admin_url( 'edit.php?post_type=gatherpress_event&page=gatherpress_rsvp&post_id=' . $post_id )
-				)
-			),
-			$output
-		);
-	}
-
-	/**
-	 * A repeating event of a post type without RSVPs gets no link to RSVPs by date.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::add_summary
-	 *
-	 * @return void
-	 */
-	public function test_add_summary_without_rsvps(): void {
-		$instance = Repeat_Admin::get_instance();
-		$post_id  = $this->repeating();
-
-		remove_post_type_support( Event::POST_TYPE, 'gatherpress-rsvp' );
-
-		try {
-			ob_start();
-			$instance->add_summary( 'datetime', $post_id );
-			$output = ob_get_clean();
-		} finally {
-			add_post_type_support( Event::POST_TYPE, 'gatherpress-rsvp' );
-		}
 
 		$this->assertSame( '<br><span class="gatherpress-repeat-summary">Every week on Monday.</span>', $output );
 	}

@@ -918,8 +918,8 @@ final class Admin_List {
 	 */
 	public function custom_columns( string $column, int $post_id ): void {
 		if ( 'datetime' === $column ) {
-			$event = new Event( $post_id );
-			echo esc_html( $event->get_display_datetime() );
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped as it's built.
+			echo Row_Date::get_instance()->render( $post_id );
 		}
 
 		if ( 'rsvps' === $column ) {
