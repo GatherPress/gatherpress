@@ -9,6 +9,27 @@ Pending entries for the next release live as individual files under
 [`.github/changelog/`](.github/changelog/) and get rolled up into a new
 version section by `composer changelog:write` at release time.
 
+## [0.37.3] - 2026-12-21
+### Fixed
+- A block bound to an event's online link now shows the link only to people the Online Event block would show it to. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- A duplicated event (for example with Yoast Duplicate Post) keeps its RSVP setting and can be saved: it no longer gets a second `gatherpress_enable_rsvp` row that made saving fail with a 500. [#2863](https://github.com/GatherPress/gatherpress/pull/2863)
+- A link on another site can no longer change the RSVP of someone who confirmed it from their email. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- An RSVP a moderator unapproved, marked as spam or trashed now stays that way until a moderator approves it again. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- A venue that is not published (draft, pending, private, scheduled or in the trash) stays out of the events that still use it, as the Venue block already did. The Add to Calendar links and downloads and RSS feeds leave the venue out for everyone. The Venue Map block and the event's location fields leave it out for viewers who cannot open the venue. The event's calendar feed links, Post Terms blocks, post classes and REST data leave it out for viewers who cannot open the venue or edit the event. Event emails leave out its name. For viewers who cannot open the venue, its term page is not found, and venue lists (the venue terms in the REST API, term blocks, the tag cloud and the sitemap) leave it out. A venue restored from the trash after another venue took its slug gets a slug of its own, and saving a draft venue no longer clears the location of another venue's events. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- Changing an RSVP through the comment editor or the comments REST route now takes the right to manage RSVPs. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- Keep a venue on its events when a draft given its slug is trashed or deleted. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- Only someone who can email all users can add another user to an event. Authors can still change or remove people who responded to their own events. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The Dropdown block shows the Label Text Color set in the editor instead of always showing a black label. [#2854](https://github.com/GatherPress/gatherpress/pull/2854)
+- The Dropdown block still shows when its item padding setting is saved in an unexpected form, instead of failing with an error. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The Dropdown block uses its color settings only when they are colors, and its default colors otherwise. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The Event Calendar shows a Previous link on its first month. Its Previous and Next links now go by date, so each date range has its own address to bookmark or share, and links from earlier versions still work. [#2874](https://github.com/GatherPress/gatherpress/pull/2874)
+- The Form Field block now renders only its supported field types. Any other value is treated as a text field. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The interactive map shows a custom map attribution as text. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The Open RSVP form now keeps the number of guests between zero and the event's limit, so an event that allows no guests stays that way and a full event stays full. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The Open RSVP form takes RSVPs, and sends confirmation emails, only from an RSVP Form shown for the event, in the event or on another page. A page cached from before this update must be refreshed before its form works again. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The RSVP list shows an Editor the real names of anonymous attendees only when the site's own page asks for it. GatherPress routes no longer answer as JSONP. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+- The Venue Detail block now shows a venue's details only to someone who could open the venue, wherever the block is placed. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
+
 ## [0.37.2] - 2026-12-12
 ### Changed
 - The RSVP blocks ask for a fresh nonce with POST, so no cache stores a visitor's nonce.
@@ -757,6 +778,7 @@ Initial public release. Represents 18+ months of pre-1.0 development and ships t
 - Initial unit test suite with code coverage via SonarCloud.
 - Multilingual screenshots and i18n scaffolding.
 
+[0.37.3]: https://github.com/GatherPress/gatherpress/compare/0.37.2...0.37.3
 [0.37.2]: https://github.com/GatherPress/gatherpress/compare/0.37.1...0.37.2
 [0.37.1]: https://github.com/GatherPress/gatherpress/compare/0.37.0...0.37.1
 [0.37.0]: https://github.com/GatherPress/gatherpress/compare/0.36.2...0.37.0

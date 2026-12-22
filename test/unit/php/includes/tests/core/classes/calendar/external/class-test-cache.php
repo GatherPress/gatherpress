@@ -842,4 +842,21 @@ class Test_Cache extends Base {
 
 		$this->assertSame( 'public', $instance->get_cacheability(), 'An open event\'s calendar stays public.' );
 	}
+
+	/**
+	 * A preview can show unpublished changes, so shared caches don't keep it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_cacheability
+	 *
+	 * @return void
+	 */
+	public function test_get_cacheability_for_a_preview(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->go_to( add_query_arg( 'preview', 'true', get_permalink( $post_id ) ) );
+
+		$this->assertSame( 'private', Cache::get_instance()->get_cacheability() );
+	}
 }

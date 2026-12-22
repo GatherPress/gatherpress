@@ -77,10 +77,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/staging/${{ github.event.repository.name }}"
           rsync -rc --exclude-from=.distignore ./ "$RUNNER_TEMP/staging/${{ github.event.repository.name }}/"
 
-      # The PR number is encoded in the artifact name (instead of a
-      # pr-number.txt payload file) so the downstream `Playground Preview
-      # Comment` workflow can read it via the artifact-listing API and the
-      # downloaded zip stays clean.
+      # The artifact name carries the PR number because the preview proxy and
+      # the "Download .zip" link find the zip by that name. The downstream
+      # `Playground Preview Comment` workflow does not read the number from
+      # it: a fork can edit this file, so that workflow finds the PR from the
+      # workflow_run event and only checks that this run holds the artifact
+      # with that PR's number.
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -197,6 +197,12 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'action',
+				'name'     => 'transition_comment_status',
+				'priority' => 10,
+				'callback' => array( $instance, 'track_unapproval' ),
+			),
+			array(
+				'type'     => 'action',
 				'name'     => 'wp_after_insert_post',
 				'priority' => 10,
 				'callback' => array( $instance, 'maybe_set_rsvp_meta_default' ),
@@ -215,12 +221,6 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'filter',
-				'name'     => 'comment_notification_recipients',
-				'priority' => 10,
-				'callback' => array( $instance, 'remove_rsvp_notification_emails' ),
-			),
-			array(
-				'type'     => 'filter',
 				'name'     => sprintf( 'set_screen_option_%s_per_page', Rsvp::COMMENT_TYPE ),
 				'priority' => 10,
 				'callback' => array( $instance, 'set_rsvp_screen_options' ),
@@ -236,12 +236,6 @@ class Test_Setup extends Base {
 				'name'     => 'get_comments_number',
 				'priority' => 10,
 				'callback' => array( $instance, 'adjust_comments_number' ),
-			),
-			array(
-				'type'     => 'filter',
-				'name'     => 'comment_text',
-				'priority' => 10,
-				'callback' => array( $instance, 'maybe_hide_rsvp_comment_content' ),
 			),
 		);
 
@@ -322,47 +316,6 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Coverage for remove_rsvp_notification_emails method.
-	 *
-	 * @covers ::remove_rsvp_notification_emails
-	 *
-	 * @return void
-	 */
-	public function test_remove_rsvp_notification_emails(): void {
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		// Create an RSVP comment.
-		$rsvp_comment_id = $this->factory->comment->create(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_type'    => Rsvp::COMMENT_TYPE,
-			)
-		);
-
-		// Create a regular comment.
-		$regular_comment_id = $this->factory->comment->create(
-			array(
-				'comment_post_ID' => $post_id,
-			)
-		);
-
-		$instance = Setup::get_instance();
-		$emails   = array( 'test@example.com', 'admin@example.com' );
-
-		// For RSVP comments, should return empty array.
-		$result = $instance->remove_rsvp_notification_emails( $emails, (string) $rsvp_comment_id );
-		$this->assertSame( array(), $result );
-
-		// For regular comments, should return original emails.
-		$result = $instance->remove_rsvp_notification_emails( $emails, (string) $regular_comment_id );
-		$this->assertSame( $emails, $result );
-	}
-
-	/**
 	 * Coverage for get_user_identifier method.
 	 *
 	 * @covers ::get_user_identifier
@@ -439,46 +392,6 @@ class Test_Setup extends Base {
 			$instance->get_user_identifier(),
 			'Without a post ID the current post is used.'
 		);
-	}
-
-	/**
-	 * Coverage for maybe_hide_rsvp_comment_content method.
-	 *
-	 * @covers ::maybe_hide_rsvp_comment_content
-	 *
-	 * @return void
-	 */
-	public function test_maybe_hide_rsvp_comment_content(): void {
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		$rsvp_comment = $this->factory->comment->create_and_get(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_type'    => Rsvp::COMMENT_TYPE,
-				'comment_content' => 'Private RSVP note',
-			)
-		);
-
-		$regular_comment = $this->factory->comment->create_and_get(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_content' => 'Regular comment',
-			)
-		);
-
-		$instance = Setup::get_instance();
-
-		// For RSVP comments, content should be hidden for non-moderators.
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Private RSVP note', $rsvp_comment );
-		$this->assertSame( '', $result );
-
-		// For regular comments, content should be preserved.
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Regular comment', $regular_comment );
-		$this->assertSame( 'Regular comment', $result );
 	}
 
 	/**
@@ -785,6 +698,142 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A link does nothing for an RSVP a moderator unapproved, even on the
+	 * button, and works again once a moderator approves the RSVP.
+	 *
+	 * @since 0.37.3
+	 * @covers ::handle_rsvp_token
+	 * @covers ::track_unapproval
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_leaves_an_unapproved_rsvp(): void {
+		$comment_id = $this->prepare_magic_link( 1 );
+
+		wp_set_comment_status( $comment_id, 'hold' );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler(), 'No confirm page.' );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP stays unapproved.' );
+
+		wp_set_comment_status( $comment_id, 'approve' );
+
+		$this->assertFalse(
+			( new Token( $comment_id ) )->is_moderated(),
+			'Failed to assert the link works again once a moderator approves the RSVP.'
+		);
+	}
+
+	/**
+	 * Coverage for track_unapproval.
+	 *
+	 * @since 0.37.3
+	 * @covers ::track_unapproval
+	 *
+	 * @return void
+	 */
+	public function test_track_unapproval(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 0,
+			)
+		);
+		$other   = $this->factory->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$marked  = static fn( int $comment_id ): string => (string) get_comment_meta(
+			$comment_id,
+			Token::UNAPPROVED_META_KEY,
+			true
+		);
+
+		wp_set_comment_status( $other, 'hold' );
+		$this->assertSame( '', $marked( $other ), 'Failed to assert a comment that is no RSVP is left alone.' );
+
+		wp_set_comment_status( $rsvp_id, 'spam' );
+		$this->assertSame( '', $marked( $rsvp_id ), 'Failed to assert an RSVP nobody confirmed is not marked.' );
+
+		wp_set_comment_status( $rsvp_id, 'approve' );
+		wp_set_comment_status( $rsvp_id, 'hold' );
+		$this->assertSame( '1', $marked( $rsvp_id ), 'Failed to assert an unapproved RSVP is marked.' );
+
+		wp_set_comment_status( $rsvp_id, 'trash' );
+		$this->assertSame( '1', $marked( $rsvp_id ), 'Failed to assert the mark stays while the RSVP is trashed.' );
+
+		wp_set_comment_status( $rsvp_id, 'approve' );
+		$this->assertSame( '', $marked( $rsvp_id ), 'Failed to assert approving the RSVP removes the mark.' );
+
+		wp_set_comment_status( $rsvp_id, 'spam' );
+		wp_set_comment_status( $rsvp_id, 'hold' );
+		$this->assertSame( '1', $marked( $rsvp_id ), 'Failed to assert an RSVP unapproved from spam is marked.' );
+	}
+
+	/**
+	 * An RSVP a moderator moves back to unapproved from spam or trash is marked.
+	 *
+	 * It starts as one nobody confirmed, which has no mark. Only a moderator
+	 * moves an RSVP to unapproved, so after that its link no longer confirms
+	 * it; approving it is up to the moderator.
+	 *
+	 * @since 0.37.3
+	 * @covers ::track_unapproval
+	 *
+	 * @dataProvider data_moves_back_to_unapproved
+	 *
+	 * @param callable $move_back Moves the RSVP away and back to unapproved.
+	 *
+	 * @return void
+	 */
+	public function test_track_unapproval_marks_a_move_back_to_unapproved( callable $move_back ): void {
+		$rsvp_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ),
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 0,
+			)
+		);
+
+		$move_back( $rsvp_id );
+
+		$this->assertSame( '0', get_comment( $rsvp_id )->comment_approved, 'Failed to assert the RSVP is unapproved.' );
+		$this->assertSame( '1', get_comment_meta( $rsvp_id, Token::UNAPPROVED_META_KEY, true ) );
+		$this->assertTrue( ( new Token( $rsvp_id ) )->is_moderated() );
+	}
+
+	/**
+	 * Ways a moderator moves an RSVP back to unapproved.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: callable}>
+	 */
+	public static function data_moves_back_to_unapproved(): array {
+		return array(
+			'unapproved from spam'  => array(
+				static function ( int $rsvp_id ): void {
+					wp_set_comment_status( $rsvp_id, 'spam' );
+					wp_set_comment_status( $rsvp_id, 'hold' );
+				},
+			),
+			'restored from trash'   => array(
+				static function ( int $rsvp_id ): void {
+					wp_trash_comment( $rsvp_id );
+					wp_untrash_comment( $rsvp_id );
+				},
+			),
+			'unapproved from trash' => array(
+				static function ( int $rsvp_id ): void {
+					wp_set_comment_status( $rsvp_id, 'trash' );
+					wp_set_comment_status( $rsvp_id, 'hold' );
+				},
+			),
+		);
+	}
+
+	/**
 	 * Only a POST with the button's field is a press of the button.
 	 *
 	 * @since 0.37.2
@@ -908,58 +957,6 @@ class Test_Setup extends Base {
 
 		// Should return original count for non-event posts.
 		$this->assertSame( 5, $result );
-	}
-
-	/**
-	 * Coverage for maybe_hide_rsvp_comment_content with null comment.
-	 *
-	 * @covers ::maybe_hide_rsvp_comment_content
-	 *
-	 * @return void
-	 */
-	public function test_maybe_hide_rsvp_comment_content_null_comment(): void {
-		$instance = Setup::get_instance();
-
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Test content', null );
-		$this->assertSame( 'Test content', $result );
-	}
-
-	/**
-	 * Coverage for maybe_hide_rsvp_comment_content with moderator capability.
-	 *
-	 * @covers ::maybe_hide_rsvp_comment_content
-	 *
-	 * @return void
-	 */
-	public function test_maybe_hide_rsvp_comment_content_moderator(): void {
-		$user_id = $this->factory->user->create(
-			array(
-				'role' => 'administrator',
-			)
-		);
-		wp_set_current_user( $user_id );
-
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		$rsvp_comment = $this->factory->comment->create_and_get(
-			array(
-				'comment_post_ID' => $post_id,
-				'comment_type'    => Rsvp::COMMENT_TYPE,
-				'comment_content' => 'Private RSVP note',
-			)
-		);
-
-		$instance = Setup::get_instance();
-
-		// For RSVP comments, content should be visible for moderators.
-		$result = $instance->maybe_hide_rsvp_comment_content( 'Private RSVP note', $rsvp_comment );
-		$this->assertSame( 'Private RSVP note', $result );
-
-		wp_set_current_user( 0 );
 	}
 
 	/**
@@ -1523,7 +1520,7 @@ class Test_Setup extends Base {
 	/**
 	 * The RSVP default is not written during the insert, only at shutdown.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 * @covers ::resolve_pending_rsvp_defaults
@@ -1561,7 +1558,7 @@ class Test_Setup extends Base {
 	 * left two rows, so the copy read the default and its REST meta update
 	 * failed with a 500.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 * @covers ::resolve_pending_rsvp_defaults
@@ -1601,7 +1598,7 @@ class Test_Setup extends Base {
 	/**
 	 * A post inserted inside switch_to_blog() gets its RSVP default on its own site.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @group multisite
 	 * @covers ::maybe_set_rsvp_meta_default
@@ -1633,7 +1630,7 @@ class Test_Setup extends Base {
 	/**
 	 * A post that already has its RSVP setting is not queued.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::maybe_set_rsvp_meta_default
 	 *
@@ -1659,7 +1656,7 @@ class Test_Setup extends Base {
 	/**
 	 * A post deleted before shutdown is skipped.
 	 *
-	 * @since TBD
+	 * @since 0.37.3
 	 *
 	 * @covers ::resolve_pending_rsvp_defaults
 	 *

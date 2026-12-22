@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use GatherPress\Core\Calendar\External\External;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Date_Editor;
@@ -205,10 +206,13 @@ class Test_Date_Overrides extends Base {
 			array( 'action', 'init', 13, 'register_taxonomies' ),
 			array( 'filter', 'wp_insert_post_empty_content', 10, 'allow_empty' ),
 			array( 'filter', 'wp_insert_post_data', 10, 'drop_password' ),
+			array( 'filter', 'wp_insert_post_data', 10, 'keep_with_date' ),
+			array( 'filter', 'wp_insert_post_data', 10, 'keep_status' ),
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
+			array( 'action', 'after_delete_post', 10, 'touch_series' ),
 			array( 'filter', 'gatherpress_event_dates_carried', 10, 'carry' ),
 			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
 			array( 'filter', 'single_post_title', 9, 'single_title' ),
@@ -437,6 +441,178 @@ class Test_Date_Overrides extends Base {
 		$this->assertTrue( $instance->allow_empty( true, array( 'post_type' => 'post' ) ) );
 		$this->assertTrue( $instance->allow_empty( true, array() ) );
 		$this->assertFalse( $instance->allow_empty( false, array( 'post_type' => 'post' ) ) );
+	}
+
+	/**
+	 * A save leaves an existing override with its event and date, and other posts as sent.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_keep_with_date(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$other       = $this->series();
+		$override_id = $this->override( $series, self::FIRST );
+		$sent        = array(
+			'post_type'   => Date_Overrides::POST_TYPE,
+			'post_parent' => $other,
+			'post_name'   => strtolower( self::SECOND ),
+		);
+
+		$this->assertSame( $sent, $instance->keep_with_date( $sent, array() ), 'A new override is saved as sent.' );
+		$this->assertSame(
+			$sent,
+			$instance->keep_with_date( $sent, array( 'ID' => $series ) ),
+			'A post that is not an override yet is saved as sent.'
+		);
+
+		$page = array_merge( $sent, array( 'post_type' => 'page' ) );
+
+		$this->assertSame(
+			$page,
+			$instance->keep_with_date( $page, array( 'ID' => $override_id ) ),
+			'A save as another post type is left alone.'
+		);
+		$this->assertSame(
+			array( 'post_title' => 'No type' ),
+			$instance->keep_with_date( array( 'post_title' => 'No type' ), array( 'ID' => $override_id ) ),
+			'Data without a post type is left alone.'
+		);
+
+		$kept = $instance->keep_with_date( $sent, array( 'ID' => $override_id ) );
+
+		$this->assertSame( $series, $kept['post_parent'], 'The override stays with its event.' );
+		$this->assertSame( strtolower( self::FIRST ), $kept['post_name'], 'The override stays with its date.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'carrying', true );
+
+		$carried = $instance->keep_with_date( $sent, array( 'ID' => $override_id ) );
+
+		Utility::set_and_get_hidden_property( $instance, 'carrying', false );
+
+		$this->assertSame( $series, $carried['post_parent'], 'A schedule change keeps the override with its event.' );
+		$this->assertSame( strtolower( self::SECOND ), $carried['post_name'], 'A schedule change renames it.' );
+	}
+
+	/**
+	 * A save that sends another parent and slug, as the classic edit screen can, leaves the override where it was.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_keep_with_date_on_save(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$other       = $this->series();
+		$override_id = $this->override( $series, self::FIRST, array( 'post_title' => 'Guest night' ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_parent' => $other,
+				'post_name'   => strtolower( self::SECOND ),
+				'post_title'  => 'Moved night',
+			)
+		);
+		wp_cache_delete( $series, Date_Overrides::CACHE_GROUP );
+		wp_cache_delete( $other, Date_Overrides::CACHE_GROUP );
+
+		$this->assertSame( 'Moved night', get_post( $override_id )->post_title, 'The rest of the save is stored.' );
+		$this->assertSame( $override_id, $instance->find( $series, self::FIRST )?->ID, 'Still its own date.' );
+		$this->assertNull( $instance->find( $other, self::FIRST ), 'Another event did not get it.' );
+		$this->assertNull( $instance->find( $other, self::SECOND ), 'Nor at the date sent.' );
+		$this->assertNull( $instance->find( $series, self::SECOND ), 'Nor did another date of its own event.' );
+	}
+
+	/**
+	 * An override is stored published or as a draft, whatever status is sent, and other posts as sent.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_status
+	 *
+	 * @return void
+	 */
+	public function test_keep_status(): void {
+		$instance = Date_Overrides::get_instance();
+		$statuses = array(
+			'publish'              => Date_Overrides::STATUS,
+			Date_Overrides::STATUS => Date_Overrides::STATUS,
+			Date_Overrides::DRAFT  => Date_Overrides::DRAFT,
+			'pending'              => Date_Overrides::DRAFT,
+			'private'              => Date_Overrides::DRAFT,
+			'future'               => Date_Overrides::DRAFT,
+			'trash'                => Date_Overrides::DRAFT,
+		);
+
+		foreach ( $statuses as $sent => $stored ) {
+			$data = array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => $sent,
+			);
+
+			$this->assertSame( $stored, $instance->keep_status( $data )['post_status'], "Sent {$sent}." );
+
+			$data['post_type'] = 'post';
+
+			$this->assertSame( $data, $instance->keep_status( $data ), "Another post keeps {$sent}." );
+		}
+
+		$this->assertSame(
+			Date_Overrides::DRAFT,
+			$instance->keep_status( array( 'post_type' => Date_Overrides::POST_TYPE ) )['post_status'],
+			'An override without a status is a draft.'
+		);
+		$this->assertSame(
+			array( 'post_title' => 'No type' ),
+			$instance->keep_status( array( 'post_title' => 'No type' ) ),
+			'Data without a post type is left alone.'
+		);
+	}
+
+	/**
+	 * A save under a status the lookup doesn't read, as the classic edit screen can send, keeps the date's override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_status
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_keep_status_on_save(): void {
+		$instance    = Date_Overrides::get_instance();
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST );
+
+		foreach ( array( 'trash', 'private', 'pending', 'publish' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $override_id,
+					'post_status' => $status,
+				)
+			);
+			wp_cache_delete( $series, Date_Overrides::CACHE_GROUP );
+
+			$this->assertSame(
+				'publish' === $status ? Date_Overrides::STATUS : Date_Overrides::DRAFT,
+				get_post_status( $override_id ),
+				"Sent {$status}."
+			);
+			$this->assertSame( strtolower( self::FIRST ), get_post_field( 'post_name', $override_id ) );
+			$this->assertSame(
+				$override_id,
+				$instance->find( $series, self::FIRST )?->ID,
+				"Its date still finds it after {$status}."
+			);
+		}
 	}
 
 	/**
@@ -712,6 +888,247 @@ class Test_Date_Overrides extends Base {
 		add_filter( 'post_password_required', '__return_false' );
 		$this->assertSame( array( 'Protected: Huddle with Nilo' ), $titles(), 'Password entered.' );
 		remove_filter( 'post_password_required', '__return_false' );
+	}
+
+	/**
+	 * Set when a post was last modified.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id  The post ID.
+	 * @param string $modified The GMT date and time.
+	 *
+	 * @return void
+	 */
+	private function modified( int $post_id, string $modified ): void {
+		$set = static fn( array $data ): array => array_merge( $data, array( 'post_modified_gmt' => $modified ) );
+
+		add_filter( 'wp_insert_post_data', $set );
+		wp_update_post( array( 'ID' => $post_id ) );
+		remove_filter( 'wp_insert_post_data', $set );
+	}
+
+	/**
+	 * The calendar entry of one of a series' dates.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series        The event post ID.
+	 * @param string $recurrence_id The date's recurrence ID.
+	 *
+	 * @return string The VEVENT block.
+	 */
+	private function vevent( int $series, string $recurrence_id ): string {
+		$this->show( $series, $recurrence_id );
+
+		return ( new External( $series ) )->get_ical_event_string();
+	}
+
+	/**
+	 * A date's own title is the one calendars get.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\External\External::get_ical_event_string
+	 * @covers \GatherPress\Core\Calendar\External\External::get_google_destination_url
+	 * @covers \GatherPress\Core\Calendar\External\External::get_yahoo_destination_url
+	 *
+	 * @return void
+	 */
+	public function test_calendar_title(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+
+		$this->assertStringContainsString( 'SUMMARY:Huddle with Nilo', $this->vevent( $series, self::SECOND ) );
+		$this->assertStringContainsString(
+			'text=Huddle%20with%20Nilo',
+			( new External( $series ) )->get_google_destination_url()
+		);
+		$this->assertStringContainsString(
+			'title=Huddle%20with%20Nilo',
+			( new External( $series ) )->get_yahoo_destination_url()
+		);
+		$this->assertStringContainsString( 'SUMMARY:Weekly Huddle', $this->vevent( $series, self::FIRST ) );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertStringContainsString(
+			'SUMMARY:Weekly Huddle',
+			$this->vevent( $series, self::SECOND ),
+			'A protected event keeps its own title until the password is entered.'
+		);
+	}
+
+	/**
+	 * A change to a date raises the sequence of its entry and of the later ones, which share its UID.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::latest_change
+	 * @covers ::overrides_of
+	 * @covers \GatherPress\Core\Calendar\External\External::get_title
+	 * @covers \GatherPress\Core\Calendar\External\External::get_sequence
+	 * @covers \GatherPress\Core\Calendar\External\External::get_modified_gmt
+	 *
+	 * @return void
+	 */
+	public function test_calendar_sequence(): void {
+		$series = $this->series();
+
+		$this->modified( $series, '2030-01-01 10:00:00' );
+		$unchanged = $this->vevent( $series, self::FIRST );
+		$override  = $this->override( $series, self::SECOND );
+
+		$this->modified( $override, '2030-02-01 10:00:00' );
+
+		$this->assertSame( $unchanged, $this->vevent( $series, self::FIRST ), 'An earlier date is as it was.' );
+
+		foreach ( array( self::SECOND, self::THIRD ) as $date ) {
+			$vevent = $this->vevent( $series, $date );
+
+			$this->assertStringContainsString( 'LAST-MODIFIED:20300201T100000Z', $vevent );
+			$this->assertStringContainsString(
+				sprintf( 'SEQUENCE:%d', strtotime( '2030-02-01 10:00:00 UTC' ) - 1577836800 ),
+				$vevent
+			);
+		}
+
+		$this->modified( $series, '2030-03-01 10:00:00' );
+
+		$this->assertStringContainsString(
+			'LAST-MODIFIED:20300301T100000Z',
+			$this->vevent( $series, self::SECOND ),
+			'A later change to the event wins.'
+		);
+		$this->assertSame(
+			'2030-03-01 10:00:00',
+			Utility::invoke_hidden_method( new External( $series ), 'get_modified_gmt' )
+		);
+		$this->assertSame( '', Utility::invoke_hidden_method( new External( 0 ), 'get_modified_gmt' ) );
+		$this->assertSame( '', Utility::invoke_hidden_method( new External( 0 ), 'get_title' ) );
+		$this->assertSame( 'Weekly Huddle', Utility::invoke_hidden_method( new External( $series ), 'get_title' ) );
+
+		// The first date's changes are the newest, so the order they're looked up in doesn't decide.
+		$this->modified( $this->override( $series, self::FIRST ), '2030-05-01 10:00:00' );
+		$this->assertSame(
+			'2030-05-01 10:00:00',
+			Date_Overrides::get_instance()->latest_change( $this->row( $series, self::SECOND ) )
+		);
+
+		// The row's own date wins over the one shown for the event.
+		$this->show( $series, self::FIRST );
+		$this->modified( $override, '2030-06-01 10:00:00' );
+		$this->assertSame(
+			'2030-06-01 10:00:00',
+			Date_Overrides::get_instance()->latest_change( $this->row( $series, self::SECOND ) )
+		);
+
+		// Unpublishing a date's changes still counts.
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => Date_Overrides::DRAFT,
+			)
+		);
+		$this->modified( $override, '2030-07-01 10:00:00' );
+		$this->assertStringContainsString( 'LAST-MODIFIED:20300701T100000Z', $this->vevent( $series, self::SECOND ) );
+
+		Current_Occurrence::get_instance()->set( $series, array() );
+		$this->assertSame(
+			'',
+			Date_Overrides::get_instance()->latest_change( get_post( $series ) ),
+			'With no date shown, no date has changed.'
+		);
+	}
+
+	/**
+	 * Removing a date's changes marks the event modified, so the sequence never drops.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_delete_marks_the_series_modified(): void {
+		$series = $this->series();
+
+		$this->override( $series, self::SECOND );
+		$this->modified( $series, '2000-01-01 00:00:00' );
+
+		$this->assertFalse( Date_Overrides::get_instance()->delete( $series, self::THIRD ) );
+		$this->assertSame( '2000-01-01 00:00:00', get_post( $series )->post_modified_gmt );
+
+		$this->assertTrue( Date_Overrides::get_instance()->delete( $series, self::SECOND ) );
+		$this->assertGreaterThan( '2000-01-01 00:00:00', get_post( $series )->post_modified_gmt );
+	}
+
+	/**
+	 * Resetting a date in the editor gives its entry the event's title without lowering its sequence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_reset_keeps_the_calendar_sequence(): void {
+		$series   = $this->series();
+		$override = $this->override( $series, self::SECOND, array( 'post_title' => 'Huddle with Nilo' ) );
+		$sequence = static fn( string $vevent ): int => (int) preg_replace( '/^.*SEQUENCE:(\d+).*$/s', '$1', $vevent );
+		$request  = new WP_REST_Request( 'DELETE', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override );
+
+		$this->modified( $series, '2021-01-01 10:00:00' );
+		$this->modified( $override, '2022-01-01 10:00:00' );
+
+		$before = $this->vevent( $series, self::SECOND );
+
+		$this->assertStringContainsString( 'SUMMARY:Huddle with Nilo', $before );
+		$this->assertStringContainsString( 'LAST-MODIFIED:20220101T100000Z', $before );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$request->set_param( 'force', true );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+
+		$after = $this->vevent( $series, self::SECOND );
+
+		$this->assertStringContainsString( 'SUMMARY:Weekly Huddle', $after );
+		$this->assertGreaterThan( $sequence( $before ), $sequence( $after ) );
+	}
+
+	/**
+	 * Deleting a series doesn't save it again for each override deleted with it, nor does deleting another post.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::touch_series
+	 *
+	 * @return void
+	 */
+	public function test_deleting_a_series_does_not_save_it(): void {
+		$series = $this->series();
+		$saved  = array();
+		$record = static function ( int $post_id ) use ( &$saved ): void {
+			$saved[] = $post_id;
+		};
+		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+
+		$this->override( $series, self::SECOND );
+
+		add_action( 'save_post', $record );
+		wp_delete_post( $page, true );
+		wp_delete_post( $series, true );
+		remove_action( 'save_post', $record );
+
+		$this->assertNull( get_post( $series ) );
+		$this->assertSame( array(), $saved );
 	}
 
 	/**
@@ -1222,6 +1639,55 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A date at a venue that isn't published hides that venue, as the event's own venue would be.
+	 *
+	 * The date's venue reaches the venue checks through the same terms as the
+	 * event's, so a venue moved back to draft is hidden on the date that uses
+	 * it, and the series' published venue still shows on the other dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Venue\Setup::is_event_venue_hidden
+	 *
+	 * @return void
+	 */
+	public function test_a_date_at_an_unpublished_venue_hides_it(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::SECOND );
+		$setup       = Venue_Setup::get_instance();
+		$venue       = function ( string $name ): int {
+			return $this->factory()->post->create(
+				array(
+					'post_type'   => Venue::POST_TYPE,
+					'post_title'  => ucfirst( $name ),
+					'post_name'   => $name,
+					'post_status' => 'publish',
+				)
+			);
+		};
+
+		$venue( 'hall' );
+		$park = $venue( 'park' );
+
+		Date_Overrides::get_instance()->register_taxonomies();
+		wp_set_object_terms( $series, '_hall', Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, '_park', Venue::TAXONOMY );
+		wp_update_post(
+			array(
+				'ID'          => $park,
+				'post_status' => 'draft',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$this->show( $series, self::SECOND );
+		$this->assertTrue( $setup->is_event_venue_hidden( get_post( $series ) ), 'The date\'s draft venue is hidden.' );
+
+		$this->show( $series, self::FIRST );
+		$this->assertFalse( $setup->is_event_venue_hidden( get_post( $series ) ), 'The series\' venue still shows.' );
+	}
+
+	/**
 	 * A list row's date hides what the event's own response hides, and keeps a title of "0".
 	 *
 	 * @since TBD
@@ -1245,7 +1711,6 @@ class Test_Date_Overrides extends Base {
 				'post_excerpt' => 'Nilo hosts.',
 			)
 		);
-		$hall        = wp_insert_term( 'Hall', Venue::TAXONOMY, array( 'slug' => '_hall' ) );
 		$row         = static function () use ( $series ): WP_Post {
 			$post       = clone get_post( $series );
 			$occurrence = ( new Event( $series ) )->occurrences()->find( self::SECOND );
@@ -1256,6 +1721,18 @@ class Test_Date_Overrides extends Base {
 
 			return $post;
 		};
+
+		// A published venue, since a venue term with no venue behind it is hidden from viewers.
+		$this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_title'  => 'Hall',
+				'post_name'   => 'hall',
+				'post_status' => 'publish',
+			)
+		);
+
+		$hall = array( 'term_id' => (int) get_term_by( 'slug', '_hall', Venue::TAXONOMY )->term_id );
 
 		register_taxonomy( 'gp_not_in_rest', Event::POST_TYPE, array( 'show_in_rest' => false ) );
 		$instance->register_taxonomies();
@@ -2397,6 +2874,60 @@ class Test_Date_Overrides extends Base {
 				'post_parent' => $series,
 				'post_name'   => $slug,
 			)
+		);
+	}
+
+	/**
+	 * A schedule change that a save's listener starts for another event leaves the first one's renames going.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::keep_with_date
+	 *
+	 * @return void
+	 */
+	public function test_carry_goes_on_after_a_nested_carry(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+		$other    = $this->series();
+		$first    = $this->override( $series, self::FIRST );
+		$second   = $this->override( $series, self::SECOND );
+		$nested   = $this->override( $other, self::FIRST );
+		$done     = false;
+		$listener = static function () use ( $instance, $other, &$done ): void {
+			if ( ! $done ) {
+				$done = true;
+
+				$instance->carry( true, $other, array( self::FIRST => '20990216T190000' ) );
+			}
+		};
+
+		add_action( 'post_updated', $listener );
+
+		$carried = $instance->carry(
+			true,
+			$series,
+			array(
+				self::FIRST  => '20990202T190000',
+				self::SECOND => '20990209T190000',
+			)
+		);
+
+		remove_action( 'post_updated', $listener );
+
+		$this->assertTrue( $carried );
+		$this->assertTrue( $done, 'The nested schedule change ran.' );
+		$this->assertSame( '20990216t190000', get_post_field( 'post_name', $nested ), 'The nested rename is stored.' );
+		$this->assertSame( '20990202t190000', get_post_field( 'post_name', $first ) );
+		$this->assertSame(
+			'20990209t190000',
+			get_post_field( 'post_name', $second ),
+			'A rename after the nested change is stored too.'
+		);
+		$this->assertFalse(
+			Utility::get_hidden_property( $instance, 'carrying' ),
+			'Once done, a save can no longer rename an override.'
 		);
 	}
 

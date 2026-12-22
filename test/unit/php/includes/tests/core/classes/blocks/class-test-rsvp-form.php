@@ -344,6 +344,89 @@ class Test_Rsvp_Form extends Base {
 	}
 
 	/**
+	 * Tests transform_block_content signs the form for the event it is shown for.
+	 *
+	 * A form placed on another page names its event with the `postId`
+	 * attribute, and carries that event's signature.
+	 *
+	 * @since 0.37.3
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_adds_the_signature(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$html    = Rsvp_Form::get_instance()->transform_block_content(
+			'<div class="wp-block-gatherpress-rsvp-form">RSVP Form Content</div>',
+			array(
+				'blockName' => 'gatherpress/rsvp-form',
+				'attrs'     => array( 'postId' => $post_id ),
+			)
+		);
+
+		$this->assertStringContainsString(
+			sprintf(
+				'<input type="hidden" name="%s" value="%s">',
+				Rsvp_Form::SIGNATURE_FIELD,
+				Rsvp_Form::sign_form( $post_id )
+			),
+			$html,
+			'Failed to assert the form carries its event\'s signature.'
+		);
+	}
+
+	/**
+	 * A form's signature belongs to one event.
+	 *
+	 * @since 0.37.3
+	 * @covers ::sign_form
+	 *
+	 * @return void
+	 */
+	public function test_sign_form(): void {
+		$signature = Rsvp_Form::sign_form( 12 );
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{64}$/', $signature );
+		$this->assertSame( $signature, Rsvp_Form::sign_form( 12 ), 'Failed to assert the signature is stable.' );
+		$this->assertNotSame( $signature, Rsvp_Form::sign_form( 13 ), 'Failed to assert each event has its own.' );
+	}
+
+	/**
+	 * Only the event's own signature lets a submission go on, unless the filter says so.
+	 *
+	 * @since 0.37.3
+	 * @covers ::accepts_submission
+	 *
+	 * @return void
+	 */
+	public function test_accepts_submission(): void {
+		$this->assertTrue( Rsvp_Form::accepts_submission( 12, Rsvp_Form::sign_form( 12 ) ), 'Own signature.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, Rsvp_Form::sign_form( 13 ) ), 'Another event\'s.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, '' ), 'No signature.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, 'not-a-signature' ), 'A bad signature.' );
+
+		$seen   = array();
+		$filter = static function ( bool $signed, int $post_id ) use ( &$seen ): bool {
+			$seen[] = array( $signed, $post_id );
+
+			return true;
+		};
+
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', $filter, 10, 2 );
+
+		$filtered = Rsvp_Form::accepts_submission( 12, '' );
+
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', $filter );
+
+		$this->assertTrue( $filtered, 'Failed to assert the filter can take a submission with no form.' );
+		$this->assertSame(
+			array( array( false, 12 ) ),
+			$seen,
+			'Failed to assert the filter gets the result and the event ID.'
+		);
+	}
+
+	/**
 	 * Tests that transform_block_content preserves original div attributes.
 	 *
 	 * Verifies that when transforming the div to a form, existing attributes

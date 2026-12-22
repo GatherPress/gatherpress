@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-The Event Calendar shows a Previous link on its first month. Its Previous and Next links now go by date, so each date range has its own address to bookmark or share, and links from earlier versions still work.

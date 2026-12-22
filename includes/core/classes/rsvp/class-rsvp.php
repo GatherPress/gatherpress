@@ -795,7 +795,8 @@ final class Rsvp {
 		$count     = 0;
 
 		foreach ( $attending as $id ) {
-			$count += 1 + (int) get_comment_meta( (int) $id, 'gatherpress_rsvp_guests', true );
+			// A negative count saved by an earlier version must not free up spots.
+			$count += 1 + max( 0, (int) get_comment_meta( (int) $id, 'gatherpress_rsvp_guests', true ) );
 		}
 
 		return $count;

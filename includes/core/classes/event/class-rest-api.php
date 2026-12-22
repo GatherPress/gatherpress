@@ -70,6 +70,45 @@ final class Rest_Api {
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
 		add_action( 'rest_api_init', array( $this, 'register_status_field' ) );
 		add_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $this, 'prepare_event_data' ), 10, 2 );
+		add_filter( 'rest_pre_dispatch', array( $this, 'refuse_jsonp' ), 10, 3 );
+	}
+
+	/**
+	 * Refuses a JSONP request to any GatherPress route.
+	 *
+	 * No GatherPress script reads an answer as JSONP. JSONP lets a
+	 * `<script>` tag on another origin read an answer that was made with the
+	 * visitor's login cookie, so it is refused for the whole namespace,
+	 * including routes added later.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param mixed           $result  The response an earlier filter gave, or null.
+	 * @param WP_REST_Server  $server  The REST server.
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's rest_pre_dispatch hook signature.
+	 *
+	 * @return mixed The earlier result, an error for a JSONP request to a GatherPress route, or null.
+	 */
+	public function refuse_jsonp( mixed $result, WP_REST_Server $server, WP_REST_Request $request ): mixed {
+		$namespace = sprintf( '/%s', GATHERPRESS_REST_NAMESPACE );
+		$route     = $request->get_route();
+
+		if (
+			null !== $result
+			|| null === $request->get_param( '_jsonp' )
+			|| ( $namespace !== $route && ! str_starts_with( $route, $namespace . '/' ) )
+		) {
+			return $result;
+		}
+
+		return new WP_Error(
+			'gatherpress_rest_jsonp_disabled',
+			__( 'GatherPress routes do not answer as JSONP.', 'gatherpress' ),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**

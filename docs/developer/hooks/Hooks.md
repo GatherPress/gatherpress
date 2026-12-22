@@ -180,6 +180,7 @@
 
 ## class-rsvp-form.php
 
+- [`gatherpress_rsvp_form_accepts_submission`](gatherpress_rsvp_form_accepts_submission.md) Filters whether an Open RSVP submission may go on.
 - [`gatherpress_rsvp_form_schemas`](gatherpress_rsvp_form_schemas.md) Filters the RSVP form schemas about to be stored for a post.
 
 ## class-rsvp.php
