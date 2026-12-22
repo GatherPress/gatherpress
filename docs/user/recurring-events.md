@@ -60,6 +60,7 @@ Each date takes its own RSVPs, so someone can attend one date and not another.
 
 * An RSVP on a date's page is for that date. On the event's own page, it is for the next date.
 * The attendee limit and the waiting list apply to each date separately.
+* **RSVP window: Opens**, in the **RSVP settings** panel, sets how long before each date it opens for RSVPs, in hours, days or weeks. With 2 weeks, each date opens at the beginning of the day 2 weeks before it. Hours count back from the start time. Until then its RSVP block says when RSVPs open, and the date still shows on its page, in lists and in the calendar. Leave it empty to open every date as soon as the event is published. Someone who already has a place on a date can still change or cancel it.
 * Confirmation and waiting list emails name the date.
 * The **RSVPs** admin screen has an **Event date** column. Once the list is filtered to a recurring event, you can narrow it to one date.
 

@@ -16,6 +16,7 @@ use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Lock;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
@@ -4916,5 +4917,87 @@ class Test_Rest_Api extends Base {
 				$who
 			);
 		}
+	}
+
+	/**
+	 * A date further ahead than the event takes RSVPs refuses a save, and the form route says when it opens.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 * @covers ::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_refuses_a_date_not_open_yet(): void {
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+
+		wp_set_current_user( $user_id );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+
+		$event_id = $this->far_series();
+		$date     = '20990105T190000';
+
+		update_post_meta( $event_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$request = new WP_REST_Request( 'POST' );
+
+		$request->set_query_params(
+			array(
+				'post_id'       => $event_id,
+				'status'        => 'attending',
+				'recurrence_id' => $date,
+			)
+		);
+
+		$this->assertFalse( Rest_Api::get_instance()->update_rsvp( $request )->data['success'] );
+		$this->assertNull( ( new Rsvp( $event_id, $date ) )->find( $user_id ), 'Nothing is saved.' );
+
+		$form = new WP_REST_Request( 'POST' );
+
+		$form->set_param( 'comment_post_ID', $event_id );
+		$form->set_param( 'author', 'Test Author' );
+		$form->set_param( 'email', 'test@example.com' );
+		$form->set_param( Occurrence_Link::FORM_FIELD, $date );
+
+		$response = Rest_Api::get_instance()->handle_rsvp_form_submission( $form );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertFalse( $response->get_data()['success'] );
+		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $response->get_data()['message'] );
+	}
+
+	/**
+	 * Someone whose RSVP would be refused before RSVPs open doesn't join the site, in multisite.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::maybe_join_site
+	 *
+	 * @return void
+	 */
+	public function test_maybe_join_site_waits_for_rsvps_to_open_multisite(): void {
+		$user_id   = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$site_2_id = $this->factory->blog->create();
+
+		switch_to_blog( $site_2_id );
+		Utility::invoke_hidden_method( Setup::get_instance(), 'create_tables' );
+
+		$post_id = $this->far_series();
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+		Utility::invoke_hidden_method(
+			Rest_Api::get_instance(),
+			'maybe_join_site',
+			array( $user_id, $post_id, new Rsvp( $post_id, '20990105T190000' ), false )
+		);
+
+		$is_member = is_user_member_of_blog( $user_id, $site_2_id );
+
+		restore_current_blog();
+
+		$this->assertFalse( $is_member );
 	}
 }

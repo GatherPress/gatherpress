@@ -77,18 +77,31 @@ final class Occurrence {
 
 		if ( ! $this->is_all_day ) {
 			$format .= ' ' . (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
-
-			/** This filter is documented in includes/core/classes/event/class-event.php */
-			$viewer = (string) apply_filters( 'gatherpress_timezone', $zone->getName() );
-			$viewer = Utility::maybe_convert_utc_offset( $viewer );
-			$zone   = in_array( $viewer, Utility::list_timezone_and_utc_offsets(), true )
-				? new DateTimeZone( Utility::normalize_timezone_string( $viewer ) )
-				: $zone;
+			$zone    = self::viewer_timezone( $zone );
 		}
 
 		/** This filter is documented in includes/core/classes/event/class-event.php */
 		$format = (string) apply_filters( 'gatherpress_datetime_format', $format, 'start', true );
 
 		return trim( (string) wp_date( $format, $this->start->getTimestamp(), $zone ) );
+	}
+
+	/**
+	 * The timezone to show an event's time in.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeZone $zone The event's timezone.
+	 *
+	 * @return DateTimeZone The viewer's timezone when they set one, or else the event's.
+	 */
+	public static function viewer_timezone( DateTimeZone $zone ): DateTimeZone {
+		/** This filter is documented in includes/core/classes/event/class-event.php */
+		$viewer = (string) apply_filters( 'gatherpress_timezone', $zone->getName() );
+		$viewer = Utility::maybe_convert_utc_offset( $viewer );
+
+		return in_array( $viewer, Utility::list_timezone_and_utc_offsets(), true )
+			? new DateTimeZone( Utility::normalize_timezone_string( $viewer ) )
+			: $zone;
 	}
 }
