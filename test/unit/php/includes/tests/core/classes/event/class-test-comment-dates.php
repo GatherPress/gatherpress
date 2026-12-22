@@ -80,6 +80,7 @@ class Test_Comment_Dates extends Base {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 		Utility::set_and_get_hidden_property( Comment_Dates::get_instance(), 'urls', array() );
 		Utility::set_and_get_hidden_property( Comment_Dates::get_instance(), 'dates', array() );
+		Utility::set_and_get_hidden_property( Comment_Dates::get_instance(), 'unread', array() );
 	}
 
 	/**
@@ -633,6 +634,79 @@ class Test_Comment_Dates extends Base {
 
 		$this->assertTrue( $dates->forget_dates( true ) );
 		$this->assertSame( array(), Utility::get_hidden_property( $dates, 'dates' ) );
+	}
+
+	/**
+	 * A list of comments from any dates reads their dates in one query, however long it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember_dates
+	 * @covers ::read_dates
+	 * @covers ::date_of
+	 * @covers ::forget_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::linked_dates
+	 *
+	 * @return void
+	 */
+	public function test_listed_dates_are_read_together(): void {
+		global $wpdb;
+
+		$dates   = Comment_Dates::get_instance();
+		$series  = $this->series();
+		$other   = $this->series();
+		$plain   = $this->comment( $this->factory()->post->create() );
+		$legacy  = $this->legacy( $series );
+		$third   = $this->comment_on( $other, self::THIRD );
+		$note    = $this->comment( $series, array( 'comment_type' => 'note' ) );
+		$seconds = array();
+
+		for ( $i = 0; $i < 10; $i++ ) {
+			$seconds[] = $this->comment_on( $series, self::SECOND );
+		}
+
+		$read = static function ( array $ids ) use ( $dates, $wpdb ): array {
+			wp_cache_flush();
+			get_comments( array( 'comment__in' => $ids ) );
+
+			$queries = $wpdb->num_queries;
+			$found   = array_map( array( $dates, 'date_of' ), $ids );
+
+			return array( $found, $wpdb->num_queries - $queries );
+		};
+
+		list( , $few ) = $read( array( $legacy, $seconds[0] ) );
+		$this->forget();
+		list( $found, $many ) = $read( array( $legacy, ...$seconds ) );
+
+		$this->assertSame( array( self::FIRST, ...array_fill( 0, 10, self::SECOND ) ), $found );
+		$this->assertSame( $few, $many, 'No more queries for a longer list.' );
+
+		$this->forget();
+		$this->assertSame(
+			array( self::THIRD, null, self::FIRST ),
+			$read( array( $third, $plain, $legacy ) )[0],
+			'Across events, with one that does not repeat.'
+		);
+
+		$this->forget();
+		$this->assertSame( array( null ), $read( array( $plain ) )[0], 'No repeating event at all.' );
+
+		$this->forget();
+		get_comments(
+			array(
+				'comment__in' => array( $note, $third ),
+				'type__in'    => array( 'note', 'comment' ),
+			)
+		);
+		$this->assertSame(
+			array( get_current_blog_id() => array( $third => $other ) ),
+			Utility::get_hidden_property( $dates, 'unread' ),
+			'Notes have no date.'
+		);
+
+		wp_delete_comment( $third, true );
+		$this->assertNull( $dates->date_of( $third ), 'Deleted since it was listed.' );
 	}
 
 	/**

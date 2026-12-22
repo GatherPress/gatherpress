@@ -550,6 +550,34 @@ final class Occurrence_Link {
 	}
 
 	/**
+	 * The dates comments are linked to, read together.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $comment_ids The comment IDs, at least one.
+	 *
+	 * @return array<int, string> The recurrence IDs, by comment ID. A comment without a row is left out.
+	 */
+	public function linked_dates( array $comment_ids ): array {
+		global $wpdb;
+
+		$placeholders = implode( ', ', array_fill( 0, count( $comment_ids ), '%d' ) );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders -- Rows by primary key, with a placeholder for each.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT comment_id, recurrence_id FROM %i WHERE comment_id IN ( {$placeholders} )",
+				self::table(),
+				...$comment_ids
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders
+
+		return array_map( 'strval', array_column( (array) $rows, 'recurrence_id', 'comment_id' ) );
+	}
+
+	/**
 	 * Run a callback while an RSVP's event shows the RSVP's date, then put back what it showed before.
 	 *
 	 * For what describes an RSVP outside a request for its date, such as an

@@ -62,6 +62,14 @@ final class Comment_Dates {
 	const MAX_URLS = 10;
 
 	/**
+	 * How many comments' dates to read at once.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const BATCH = 100;
+
+	/**
 	 * URLs looked up in this request, latest last.
 	 *
 	 * @since TBD
@@ -76,6 +84,14 @@ final class Comment_Dates {
 	 * @var array<int, array<int, string>>
 	 */
 	protected array $dates = array();
+
+	/**
+	 * Event IDs of listed comments whose dates haven't been read, by site and comment ID.
+	 *
+	 * @since TBD
+	 * @var array<int, array<int, int>>
+	 */
+	protected array $unread = array();
 
 	/**
 	 * Whether a comment's link is being built with its date shown.
@@ -131,6 +147,8 @@ final class Comment_Dates {
 	 * @return string|null The recurrence ID, or null for a comment that isn't on a repeating event.
 	 */
 	public function date_of( int $comment_id ): ?string {
+		$this->read_dates( $comment_id );
+
 		$known = $this->dates[ get_current_blog_id() ][ $comment_id ] ?? null;
 
 		if ( null !== $known ) {
@@ -356,9 +374,11 @@ final class Comment_Dates {
 	}
 
 	/**
-	 * Remember the date of comments a query narrowed to it, so linking to each needs no query.
+	 * Remember which comments a query found, so linking to each needs no query of its own.
 	 *
-	 * Hooked to `the_comments`.
+	 * Hooked to `the_comments`. A query narrowed to a date says which date
+	 * they're for. Any other list's dates are read together, once one is
+	 * asked for, so a list that shows no dates or links costs nothing.
 	 *
 	 * @since TBD
 	 *
@@ -371,11 +391,20 @@ final class Comment_Dates {
 		$date    = $query->query_vars[ Occurrence_Link::QUERY_VAR ] ?? '';
 		$post_id = (int) ( $query->query_vars['post_id'] ?? 0 );
 
-		if ( is_string( $date ) && '' !== $date && Occurrence_Link::get_instance()->has_dates( $post_id ) ) {
-			foreach ( (array) $comments as $comment ) {
-				if ( $comment instanceof WP_Comment ) {
-					$this->dates[ get_current_blog_id() ][ (int) $comment->comment_ID ] = $date;
-				}
+		$known = is_string( $date ) && '' !== $date && Occurrence_Link::get_instance()->has_dates( $post_id );
+		$site  = get_current_blog_id();
+
+		foreach ( (array) $comments as $comment ) {
+			if ( ! $comment instanceof WP_Comment ) {
+				continue;
+			}
+
+			$comment_id = (int) $comment->comment_ID;
+
+			if ( $known ) {
+				$this->dates[ $site ][ $comment_id ] = $date;
+			} elseif ( ! $this->is_rsvp( $comment->comment_type ) && ! $this->is_editorial( $comment->comment_type ) ) {
+				$this->unread[ $site ][ $comment_id ] = (int) $comment->comment_post_ID;
 			}
 		}
 
@@ -394,7 +423,9 @@ final class Comment_Dates {
 	 * @return void
 	 */
 	public function forget_date( int|string $comment_id ): void {
-		unset( $this->dates[ get_current_blog_id() ][ (int) $comment_id ] );
+		$site = get_current_blog_id();
+
+		unset( $this->dates[ $site ][ (int) $comment_id ], $this->unread[ $site ][ (int) $comment_id ] );
 	}
 
 	/**
@@ -559,6 +590,45 @@ final class Comment_Dates {
 		$args[ Occurrence_Link::QUERY_VAR ] = Occurrence_Link::get_instance()->current_id( $post_id, $date );
 
 		return $args;
+	}
+
+	/**
+	 * Read the dates of a listed comment and those listed after it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The comment ID.
+	 *
+	 * @return void
+	 */
+	protected function read_dates( int $comment_id ): void {
+		$site   = get_current_blog_id();
+		$unread = $this->unread[ $site ] ?? array();
+
+		if ( ! isset( $unread[ $comment_id ] ) ) {
+			return;
+		}
+
+		$from  = (int) array_search( $comment_id, array_keys( $unread ), true );
+		$batch = array_slice( $unread, $from, self::BATCH, true );
+
+		$this->unread[ $site ] = array_diff_key( $unread, $batch );
+
+		// Whether each event repeats is in its meta.
+		_prime_post_caches( array_values( array_unique( $batch ) ), false );
+
+		$link  = Occurrence_Link::get_instance();
+		$batch = array_filter( $batch, array( $link, 'has_dates' ) );
+
+		if ( ! $batch ) {
+			return;
+		}
+
+		$linked = $link->linked_dates( array_keys( $batch ) );
+
+		foreach ( $batch as $id => $post_id ) {
+			$this->dates[ $site ][ $id ] = $linked[ $id ] ?? $link->first_date( $post_id );
+		}
 	}
 
 	/**
