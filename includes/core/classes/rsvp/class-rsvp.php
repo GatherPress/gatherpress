@@ -511,7 +511,7 @@ final class Rsvp {
 	 * @since TBD    Reads the capacity again once the lock is held.
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 * @since TBD    Refuses a new response before RSVPs open.
-	 * @since TBD    Moves the waiting list up after a removal too, and only while the event takes RSVPs.
+	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -677,6 +677,10 @@ final class Rsvp {
 	/**
 	 * Moves an attending RSVP to the waiting list when its capacity check cannot run, then fills any free spot.
 	 *
+	 * A draft fills its spots once it is published instead. An ended event still
+	 * fills them here, since nothing does later. The first in line moves up,
+	 * who may not be the RSVP moved here.
+	 *
 	 * @since 0.37.0
 	 * @since TBD    Leaves the spots of a draft for when it is published.
 	 *
@@ -687,9 +691,8 @@ final class Rsvp {
 	private function fall_back_to_waiting_list( int $comment_id ): bool {
 		$moved = $this->move_to_waiting_list( $comment_id );
 
-		// Another request may have left a spot open at the same time. An ended event is checked too,
-		// since nothing fills its list later, so the RSVP moved here would keep waiting despite a free spot.
-		if ( Waiting_List::get_instance()->is_open( $this->post->ID ?? 0 ) ) {
+		// Another request may have left a spot open at the same time.
+		if ( Waiting_List::get_instance()->has_open_status( $this->post->ID ?? 0 ) ) {
 			$this->check_waiting_list();
 		}
 
