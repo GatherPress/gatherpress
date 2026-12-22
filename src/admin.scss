@@ -509,14 +509,33 @@
 	vertical-align: text-bottom;
 }
 
-// The date a repeating event's row shows in the admin event list, as a search
-// of its dates. It reads as a core field: 32px high, with core's border.
+// The date a repeating event's row shows in the admin event list. It reads as
+// text, with a dotted line to say it can be changed, and opens into a search of
+// the event's dates that looks like a core field: 32px high, with core's border.
 .wp-list-table .gatherpress-row-date {
 	max-width: 22rem;
 
 	// The repeat summary follows on its own line, after a block rather than text.
 	+ br {
 		display: none;
+	}
+
+	.gatherpress-row-date__button {
+		color: inherit;
+		text-align: start;
+		text-decoration: underline dotted 1px;
+		text-underline-offset: 0.25em;
+
+		&:hover,
+		&:focus {
+			color: var(--wp-admin-theme-color, #3858e9);
+		}
+	}
+
+	// Opens over the text, so the row keeps its height and the date its place:
+	// out by the field's border and inset, in px as they are.
+	.gatherpress-row-date__field {
+		margin: -7px -9px -6px;
 	}
 
 	.components-base-control,

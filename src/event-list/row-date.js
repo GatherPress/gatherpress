@@ -9,9 +9,10 @@ import { __, sprintf } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 
 /**
- * The date a repeating event's row shows, as a search of all its dates.
+ * The date a repeating event's row shows, which opens into a search of all its dates.
  *
- * Typing searches the dates on the server, past and to come, so a long series
+ * It reads as text until it's used: a button that swaps to the search field,
+ * and back once a date is picked, Escape is pressed or focus leaves. Typing searches the dates on the server, past and to come, so a long series
  * doesn't load every date. Opening the field offers the dates around the one
  * shown. Picking one shows it in the row, and the field goes back to the
  * earlier date if that fails.
@@ -32,6 +33,10 @@ export default function RowDate( { postId, title, initial, restore = null, onSho
 	const [ dates, setDates ] = useState( [] );
 	const [ isLoading, setIsLoading ] = useState( false );
 	const [ error, setError ] = useState( '' );
+	const [ isEditing, setIsEditing ] = useState( false );
+	const wrapper = useRef( null );
+	// Whether focus goes back to the button, as it does unless it left for something else.
+	const returnFocus = useRef( false );
 	// The date the row shows, to go back to, and the latest search and pick, so an earlier answer is ignored.
 	const shown = useRef( initial );
 	const latestSearch = useRef( 0 );
@@ -80,6 +85,12 @@ export default function RowDate( { postId, title, initial, restore = null, onSho
 		}
 	};
 
+	const close = ( focusButton ) => {
+		findSoon.cancel();
+		returnFocus.current = focusButton;
+		setIsEditing( false );
+	};
+
 	const pick = ( date ) => {
 		const request = ++latestPick.current;
 
@@ -100,6 +111,16 @@ export default function RowDate( { postId, title, initial, restore = null, onSho
 			} );
 	};
 
+	// Focus the field as it opens, which also reads its dates, and the button as it closes.
+	useEffect( () => {
+		if ( isEditing ) {
+			wrapper.current.querySelector( 'input' ).focus();
+		} else if ( returnFocus.current ) {
+			returnFocus.current = false;
+			wrapper.current.querySelector( 'button' ).focus();
+		}
+	}, [ isEditing ] );
+
 	useEffect( () => {
 		if ( restore ) {
 			pick( restore );
@@ -114,33 +135,68 @@ export default function RowDate( { postId, title, initial, restore = null, onSho
 		: [ selected, ...dates ];
 
 	return (
-		<>
-			<ComboboxControl
-				__next40pxDefaultSize
-				label={ sprintf(
-					/* translators: %s: Event title. */
-					__( 'Date shown for %s', 'gatherpress' ),
-					title,
-				) }
-				hideLabelFromVision
-				allowReset={ false }
-				options={ options }
-				value={ selected.value }
-				isLoading={ isLoading }
-				onFilterValueChange={ onSearch }
-				onChange={ ( value ) => {
-					const date = options.find( ( option ) => option.value === value );
+		<div ref={ wrapper }>
+			{ isEditing ? (
+				// The field inside is what's interactive. This only hears its keys and focus on their way up.
+				// eslint-disable-next-line jsx-a11y/no-static-element-interactions
+				<div
+					className="gatherpress-row-date__field"
+					onKeyDown={ ( event ) => {
+						if ( 'Escape' === event.key ) {
+							close( true );
+						}
+					} }
+					onBlur={ ( event ) => {
+						if ( ! event.currentTarget.contains( event.relatedTarget ) ) {
+							close( false );
+						}
+					} }
+				>
+					<ComboboxControl
+						__next40pxDefaultSize
+						label={ sprintf(
+							/* translators: %s: Event title. */
+							__( 'Date shown for %s', 'gatherpress' ),
+							title,
+						) }
+						hideLabelFromVision
+						allowReset={ false }
+						options={ options }
+						value={ selected.value }
+						isLoading={ isLoading }
+						onFilterValueChange={ onSearch }
+						onChange={ ( value ) => {
+							const date = options.find( ( option ) => option.value === value );
 
-					if ( date && value !== selected.value ) {
-						pick( date );
-					}
-				} }
-			/>
+							close( true );
+
+							if ( date && value !== selected.value ) {
+								pick( date );
+							}
+						} }
+					/>
+				</div>
+			) : (
+				<button
+					type="button"
+					className="button-link gatherpress-row-date__button"
+					onClick={ () => setIsEditing( true ) }
+				>
+					{ `${ selected.label } ` }
+					<span className="screen-reader-text">
+						{ sprintf(
+							/* translators: %s: Event title. Read after the date shown. */
+							__( '(change the date shown for %s)', 'gatherpress' ),
+							title,
+						) }
+					</span>
+				</button>
+			) }
 			{ error && (
 				<p className="gatherpress-row-date__error" role="alert">
 					{ error }
 				</p>
 			) }
-		</>
+		</div>
 	);
 }

@@ -39,8 +39,13 @@ const deferred = () => {
 };
 
 const field = () => screen.getByRole( 'combobox', { name: 'Date shown for Huddle' } );
+const button = ( date ) => screen.getByRole( 'button', {
+	name: `${ date.label } (change the date shown for Huddle)`,
+} );
 const options = () => screen.queryAllByRole( 'option' ).map( ( option ) => option.textContent );
-const open = async () => act( async () => field().focus() );
+const open = async () => act( async () => {
+	fireEvent.click( screen.getByRole( 'button' ) );
+} );
 const type = async ( value ) => act( async () => {
 	fireEvent.change( field(), { target: { value } } );
 } );
@@ -63,14 +68,16 @@ describe( 'RowDate', () => {
 		jest.useRealTimers();
 	} );
 
-	it( 'shows the row\'s date, and reads the dates only once opened', async () => {
+	it( 'shows the row\'s date as a button, and reads the dates only once opened', async () => {
 		await mount();
 
-		expect( field() ).toHaveValue( FIRST.label );
+		expect( button( FIRST ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'combobox' ) ).not.toBeInTheDocument();
 		expect( apiFetch ).not.toHaveBeenCalled();
 
 		await open();
 
+		expect( field() ).toHaveFocus();
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 		expect( apiFetch.mock.calls[ 0 ][ 0 ].path ).toContain( 'post_id=11&recurrence_id=20990105T190000&search=' );
 		expect( options() ).toEqual( [ FIRST.label, SECOND.label, THIRD.label ] );
@@ -137,9 +144,8 @@ describe( 'RowDate', () => {
 		await choose( THIRD );
 
 		expect( onShow ).toHaveBeenCalledWith( THIRD, expect.any( Function ) );
-		expect( field() ).toHaveValue( THIRD.label );
+		expect( button( THIRD ) ).toHaveFocus();
 
-		await act( async () => field().blur() );
 		await open();
 		expect( apiFetch.mock.calls.at( -1 )[ 0 ].path ).toContain( 'recurrence_id=20990119T190000' );
 	} );
@@ -151,6 +157,39 @@ describe( 'RowDate', () => {
 		await open();
 		await choose( FIRST );
 		expect( onShow ).not.toHaveBeenCalled();
+		expect( button( FIRST ) ).toHaveFocus();
+	} );
+
+	it( 'goes back to a button on Escape, and drops the search being typed', async () => {
+		await mount();
+		await open();
+		await type( 'January 1' );
+		await act( async () => {
+			fireEvent.keyDown( field(), { key: 'ArrowDown', code: 'ArrowDown' } );
+		} );
+		expect( field() ).toBeInTheDocument();
+
+		await act( async () => {
+			fireEvent.keyDown( field(), { key: 'Escape', code: 'Escape' } );
+		} );
+		expect( button( FIRST ) ).toHaveFocus();
+
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'goes back to a button when focus leaves it, without taking focus back', async () => {
+		await mount();
+		await open();
+
+		// Pressing the list's scrollbar focuses the field's own container.
+		await act( async () => {
+			fireEvent.blur( field(), { relatedTarget: field().closest( '[tabindex="-1"]' ) } );
+		} );
+		expect( field() ).toBeInTheDocument();
+
+		await act( async () => field().blur() );
+		expect( button( FIRST ) ).not.toHaveFocus();
 	} );
 
 	it( 'goes back to the date the row shows when another can\'t be shown', async () => {
@@ -158,7 +197,7 @@ describe( 'RowDate', () => {
 		await open();
 		await choose( SECOND );
 
-		expect( field() ).toHaveValue( FIRST.label );
+		expect( button( FIRST ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'The date could not be shown.' );
 	} );
 
@@ -169,14 +208,14 @@ describe( 'RowDate', () => {
 		await mount( { onShow } );
 		await open();
 		await choose( SECOND );
-		await act( async () => fireEvent.click( field() ) );
+		await open();
 		await choose( THIRD );
 
 		expect( onShow.mock.calls[ 0 ][ 1 ]() ).toBe( false );
 		expect( onShow.mock.calls[ 1 ][ 1 ]() ).toBe( true );
 
 		await act( async () => slow[ settle ]() );
-		expect( field() ).toHaveValue( THIRD.label );
+		expect( button( THIRD ) ).toBeInTheDocument();
 		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
 	} );
 
@@ -185,6 +224,6 @@ describe( 'RowDate', () => {
 
 		await mount( { restore: SECOND, onShow } );
 		expect( onShow ).toHaveBeenCalledWith( SECOND, expect.any( Function ) );
-		expect( field() ).toHaveValue( SECOND.label );
+		expect( button( SECOND ) ).toBeInTheDocument();
 	} );
 } );

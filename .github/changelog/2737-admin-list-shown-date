@@ -1,4 +1,4 @@
 Significance: minor
 Type: changed
 
-In the admin list of events, a repeating event's row describes one of its dates: its next that hasn't ended, or its latest once all have. The date is a search of all the event's dates, past and to come, and picking one updates the row's title, RSVPs, venue and topics to that date's, and an "Edit date" action opens it in the editor. Sorting by date and by RSVPs follows the date each row shows by default.
+In the admin list of events, a repeating event's row describes one of its dates: its next that hasn't ended, or its latest once all have. The date opens into a search of all the event's dates, past and to come, and picking one updates the row's title, RSVPs, venue and topics to that date's, and an "Edit date" action opens it in the editor. Sorting by date and by RSVPs follows the date each row shows by default.
