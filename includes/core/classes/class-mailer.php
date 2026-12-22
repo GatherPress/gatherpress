@@ -418,9 +418,10 @@ final class Mailer {
 	 *
 	 * Runs `send()` for every recipient, so each one gets their own consent
 	 * check and context, and `$compose` builds their copy. A recipient whose
-	 * delivery throws an exception is reported and counted as not delivered,
-	 * so an RSVP provider that fails, or one bad email, doesn't stop the rest
-	 * of the batch.
+	 * delivery throws an exception is counted as not delivered, and reported
+	 * through the `gatherpress_email_delivery_failed` action, and as a
+	 * warning while debugging, so an RSVP provider that fails, or one bad
+	 * email, doesn't stop the rest of the batch.
 	 *
 	 * @since 0.37.0
 	 * @since TBD    Takes the mail type and payload, for each recipient's RSVP provider, and carries on past a
@@ -452,6 +453,25 @@ final class Mailer {
 			try {
 				$sent += (int) $this->send( $recipient, $compose, $context, $type, $payload );
 			} catch ( Exception $exception ) {
+				/**
+				 * Fires when delivering a GatherPress notification to one recipient throws.
+				 *
+				 * The recipient is counted as not delivered and the batch carries on,
+				 * so this is where a site can record the failure, for example in a
+				 * log. It fires whether or not `WP_DEBUG` is on.
+				 *
+				 * @since TBD
+				 *
+				 * @param string    $type      The mail type, e.g. `event` or `site_message`. Empty when sent
+				 *                             outside a mail type.
+				 * @param array     $payload   Plain data the mail type was queued with.
+				 * @param array     $recipient The recipient row whose delivery failed.
+				 * @param Exception $exception What was thrown.
+				 * @phpstan-param Payload $payload
+				 * @phpstan-param Recipient $recipient
+				 */
+				do_action( 'gatherpress_email_delivery_failed', $type, $payload, $recipient, $exception );
+
 				wp_trigger_error(
 					__METHOD__,
 					sprintf(

@@ -1969,7 +1969,21 @@ class Test_Mailer extends Base {
 	 */
 	public function test_bulk_send_carries_on_past_a_failure(): void {
 		$reported = array();
+		$failed   = array();
 
+		add_action(
+			'gatherpress_email_delivery_failed',
+			static function (
+				string $type,
+				array $payload,
+				array $recipient,
+				Exception $error
+			) use ( &$failed ): void {
+				$failed[] = array( $type, $payload, $recipient['comment_id'], $error->getMessage() );
+			},
+			10,
+			4
+		);
 		add_filter( 'wp_trigger_error_trigger_error', '__return_false' );
 		add_action(
 			'wp_trigger_error_run',
@@ -2008,14 +2022,21 @@ class Test_Mailer extends Base {
 				);
 			},
 			Mailer::CONTEXT_EVENT,
-			'event'
+			'event',
+			array( 'post_id' => 8 )
 		);
 
+		remove_all_actions( 'gatherpress_email_delivery_failed' );
 		remove_all_filters( 'wp_trigger_error_trigger_error' );
 		remove_all_actions( 'wp_trigger_error_run' );
 
 		$this->assertSame( 1, $sent );
 		$this->assertSame( array( 'works@example.test' ), $this->sent );
+		$this->assertSame(
+			array( array( 'event', array( 'post_id' => 8 ), 4, 'Template missing.' ) ),
+			$failed,
+			'The failure is reported whether or not WP_DEBUG is on.'
+		);
 		// WordPress reports through wp_trigger_error() only while debugging.
 		$this->assertCount( WP_DEBUG ? 1 : 0, $reported );
 
