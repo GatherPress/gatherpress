@@ -65,6 +65,13 @@ describe( 'opening date', () => {
 		expect( fillOpeningDate( '[g:i a]', getOpening( '2*1', START, ZONE, false ) ) ).toBe( '5:00 pm' );
 	} );
 
+	it( 'reads a non-breaking space in a format, and brackets in any attribute as they are', () => {
+		const opening = getOpening( '30*24', START, ZONE, true );
+
+		expect( fillOpeningDate( '[F&nbsp;j]', opening ) ).toBe( 'December\u00a06' );
+		expect( fillOpeningDate( '<a title=">[Y]">[Y]</a>', opening ) ).toBe( '<a title=">[Y]">2098</a>' );
+	} );
+
 	it( 'leaves words and tags alone', () => {
 		const text = '<a href="?a[Y]=1">[date]</a> [gallery] [x] [1] [US]';
 

@@ -292,7 +292,7 @@ final class Rsvp_Form {
 			);
 		}
 
-		$block_content  = Opening_Date::fill( $block_content, $rsvp );
+		$block_content  = Opening_Date::fill_notices( $block_content, $rsvp );
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );
 		$unique_form_id = $this->generate_form_id( $post_id, $schema_form_id );
 
@@ -641,6 +641,8 @@ final class Rsvp_Form {
 
 		$should_show = ( new Visibility( $is_success, $event_state ) )->should_show( $visibility_rule );
 
+		Visibility::reset( $tag );
+
 		// Apply visibility if determined.
 		if ( false === $should_show ) {
 			// Hide the element with display: none.
@@ -649,13 +651,7 @@ final class Rsvp_Form {
 			$tag->set_attribute( 'style', $updated_styles );
 			$tag->set_attribute( 'aria-hidden', 'true' );
 		} elseif ( true === $should_show ) {
-			// Show the element. It was hidden first when the form is for another event than the current post.
-			$styles = str_replace( 'display: none;', '', (string) $tag->get_attribute( 'style' ), $was_hidden );
-
-			if ( 0 < $was_hidden ) {
-				$tag->set_attribute( 'style', trim( $styles ) );
-			}
-
+			// Show the element explicitly.
 			$tag->set_attribute( 'aria-hidden', 'false' );
 
 			// Add accessibility attributes for success messages.

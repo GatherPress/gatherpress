@@ -30,7 +30,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { OpeningProvider, useOpensBefore } from '../../supports/opening-date';
+import { OpeningProvider, useIsAlwaysOpen, useNotOpenReset } from '../../supports/opening-date';
 import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } from './helpers';
 
 /**
@@ -129,7 +129,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		selectedStatus,
 		patternPicked,
 	} = attributes;
-	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
+	const {
+		replaceInnerBlocks,
+		__unstableMarkNextChangeAsNotPersistent: markNextChangeAsNotPersistent,
+	} = useDispatch( blockEditorStore );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 
 	// Show the pattern picker on a brand-new block — no statuses populated yet
@@ -322,23 +325,24 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	);
 
 	// Handle status change: save current inner blocks and load new ones
-	const handleStatusChange = ( newStatus ) => {
+	const handleStatusChange = ( newStatus, beforeEachChange = () => {} ) => {
+		beforeEachChange();
 		loadInnerBlocksForState( newStatus ); // Load blocks for the new state
+		beforeEachChange();
 		setAttributes( {
 			selectedStatus: newStatus,
 		} ); // Update the state
+		beforeEachChange();
 		saveInnerBlocks( selectedStatus, newStatus, innerBlocks ); // Save current inner blocks before switching state
 	};
 
 	// An event that is always open has no use for the Not Open Yet status. What it holds is kept.
-	const isAlwaysOpen = '' === useOpensBefore( attributes, context );
+	const isAlwaysOpen = useIsAlwaysOpen( attributes, context );
 
-	useEffect( () => {
-		if ( isAlwaysOpen && 'not_open' === selectedStatus ) {
-			handleStatusChange( 'no_status' );
-		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- Only when the setting or the status changes.
-	}, [ isAlwaysOpen, selectedStatus ] );
+	// Part of the same undo step as the change to the setting. On its own, undoing it would bring it right back.
+	useNotOpenReset( isAlwaysOpen, selectedStatus, () =>
+		handleStatusChange( 'no_status', markNextChangeAsNotPersistent ),
+	);
 
 	// Hydrate inner blocks for all statuses if not set. Skipped while the
 	// pattern picker is showing — auto-seeding before the user picks would
@@ -491,7 +495,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 											},
 										] ),
 								] }
-								onChange={ handleStatusChange }
+								onChange={ ( status ) => handleStatusChange( status ) }
 							/>
 						</PanelBody>
 					</InspectorControls>

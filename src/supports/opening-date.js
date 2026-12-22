@@ -3,7 +3,7 @@
  */
 import { createHigherOrderComponent } from '@wordpress/compose';
 import { useSelect } from '@wordpress/data';
-import { createContext, useContext, useMemo } from '@wordpress/element';
+import { createContext, useContext, useEffect, useMemo } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 
 /**
@@ -49,7 +49,7 @@ export const OpeningContext = createContext( { opening: null, isNotOpen: false, 
  * @return {string|undefined} The stored offset, empty when the event is always open, or undefined without an
  *                            event to ask, as in a template or while it loads.
  */
-export function useOpensBefore( attributes, context ) {
+function useOpensBefore( attributes, context ) {
 	const queryId = context?.queryId;
 	const postId = attributes?.postId || context?.postId;
 
@@ -66,6 +66,42 @@ export function useOpensBefore( attributes, context ) {
 		},
 		[ postId, queryId ],
 	);
+}
+
+/**
+ * Whether what a block shows before RSVPs open has no use, since its event is always open.
+ *
+ * In a Query Loop every row shares the block, so one row's event doesn't decide.
+ *
+ * @since TBD
+ *
+ * @param {Object} attributes The RSVP or RSVP Form block's attributes.
+ * @param {Object} context    The block's context.
+ *
+ * @return {boolean} True when it has no use.
+ */
+export function useIsAlwaysOpen( attributes, context ) {
+	const opensBefore = useOpensBefore( attributes, context );
+
+	return '' === opensBefore && ( !! attributes?.postId || undefined === context?.queryId );
+}
+
+/**
+ * Leaves the not open yet status or preview once the event is always open.
+ *
+ * @since TBD
+ *
+ * @param {boolean}  isAlwaysOpen What `useIsAlwaysOpen()` gives.
+ * @param {string}   current      The selected status or preview.
+ * @param {Function} reset        Switches back to the default.
+ */
+export function useNotOpenReset( isAlwaysOpen, current, reset ) {
+	useEffect( () => {
+		if ( isAlwaysOpen && 'not_open' === current ) {
+			reset();
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- `reset` is new on every render.
+	}, [ isAlwaysOpen, current ] );
 }
 
 /**
@@ -86,6 +122,7 @@ export const OpeningProvider = ( { attributes, context, isNotOpen = false, child
 	const { postType, queryId } = context;
 	const postId = ownPostId || context.postId;
 	const opensBefore = useOpensBefore( attributes, context );
+	const isUnset = useIsAlwaysOpen( attributes, context );
 	const selected = useSelect(
 		( select ) => resolveEventDateData( select, postType, queryId, postId, !! ownPostId ),
 		[ postId, ownPostId, postType, queryId ],
@@ -100,9 +137,9 @@ export const OpeningProvider = ( { attributes, context, isNotOpen = false, child
 		() => ( {
 			opening: getOpening( opensBefore, dateTimeStart, timezone, showTimezone ),
 			isNotOpen,
-			isUnset: '' === opensBefore,
+			isUnset,
 		} ),
-		[ opensBefore, dateTimeStart, timezone, showTimezone, isNotOpen ],
+		[ opensBefore, dateTimeStart, timezone, showTimezone, isNotOpen, isUnset ],
 	);
 
 	return <OpeningContext.Provider value={ value }>{ children }</OpeningContext.Provider>;

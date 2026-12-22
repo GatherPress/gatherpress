@@ -2890,4 +2890,31 @@ class Test_Rsvp extends Base {
 
 		$this->assertSame( array( '' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
 	}
+
+	/**
+	 * A site whose date format shows nothing still refuses RSVPs before they open.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_message
+	 *
+	 * @return void
+	 */
+	public function test_opens_message_with_an_empty_date_format(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		foreach ( array( '', ' ' ) as $format ) {
+			add_filter( 'gatherpress_date_format', static fn(): string => $format );
+			$this->assertSame( 'RSVPs open on December 6, 2098.', ( new Rsvp( $post_id ) )->opens_message() );
+		}
+	}
 }

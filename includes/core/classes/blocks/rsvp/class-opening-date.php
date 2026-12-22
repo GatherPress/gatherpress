@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Blocks\Setup;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Utility;
+use WP_HTML_Processor;
 use WP_HTML_Tag_Processor;
 
 /**
@@ -48,6 +49,37 @@ final class Opening_Date {
 	 * @return string The HTML, unchanged when RSVPs are open or the event is canceled.
 	 */
 	public static function fill( string $html, Rsvp $rsvp ): string {
+		return self::replace( $html, $rsvp, false );
+	}
+
+	/**
+	 * Does the same in an RSVP Form, only inside its blocks set to show before RSVPs open.
+	 *
+	 * Elsewhere in a form, short text in brackets such as "[Y/N]" is an answer.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $html The form's rendered blocks.
+	 * @param Rsvp   $rsvp The event's, or one of its dates', RSVPs.
+	 *
+	 * @return string The HTML, unchanged when RSVPs are open or the event is canceled.
+	 */
+	public static function fill_notices( string $html, Rsvp $rsvp ): string {
+		return self::replace( $html, $rsvp, true );
+	}
+
+	/**
+	 * Replaces the date formats.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $html            The HTML.
+	 * @param Rsvp   $rsvp            The RSVPs.
+	 * @param bool   $is_notices_only Whether to leave text outside a form's notices.
+	 *
+	 * @return string The HTML.
+	 */
+	private static function replace( string $html, Rsvp $rsvp, bool $is_notices_only ): string {
 		if ( ! str_contains( $html, '[' ) || '' === $rsvp->opens_message() ) {
 			return $html;
 		}
@@ -55,9 +87,12 @@ final class Opening_Date {
 		$tag         = new WP_HTML_Tag_Processor( $html );
 		$viewer_time = $rsvp->opens_viewer_time();
 		$tooltips    = array();
+		$notice      = array();
 
 		while ( $tag->next_token() ) {
-			if ( '#text' !== $tag->get_token_type() ) {
+			$notice = self::track_notice( $tag, $notice );
+
+			if ( '#text' !== $tag->get_token_type() || ( $is_notices_only && array() === $notice ) ) {
 				continue;
 			}
 
@@ -90,6 +125,40 @@ final class Opening_Date {
 		}
 
 		return strtr( $tag->get_updated_html(), $tooltips );
+	}
+
+	/**
+	 * Follows whether the processor is inside a block set to show before RSVPs open.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_HTML_Tag_Processor $tag    The processor, at its current token.
+	 * @param string[]              $notice The notice's tag name, once for each one open, or empty outside a notice.
+	 *
+	 * @return string[] The same, after this token.
+	 */
+	private static function track_notice( WP_HTML_Tag_Processor $tag, array $notice ): array {
+		$name = (string) $tag->get_tag();
+
+		if ( '#tag' !== $tag->get_token_type() || WP_HTML_Processor::is_void( $name ) ) {
+			return $notice;
+		}
+
+		if ( array() !== $notice ) {
+			// Only tags of the same name can close it.
+			if ( $name === $notice[0] && $tag->is_tag_closer() ) {
+				array_pop( $notice );
+			} elseif ( $name === $notice[0] ) {
+				$notice[] = $name;
+			}
+
+			return $notice;
+		}
+
+		$visibility = $tag->get_attribute( 'data-gatherpress-rsvp-form-visibility' );
+		$visibility = is_string( $visibility ) ? json_decode( $visibility, true ) : null;
+
+		return 'show' === ( $visibility['whenNotOpen'] ?? '' ) ? array( $name ) : array();
 	}
 
 	/**

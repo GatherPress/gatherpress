@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_HTML_Tag_Processor;
 
 /**
  * Class Test_Visibility.
@@ -237,5 +238,30 @@ class Test_Visibility extends Base {
 			) + $dates
 		);
 		$this->assertSame( 'past', Visibility::get_event_state( $past_id ) );
+	}
+
+	/**
+	 * Only hiding added for the current post is taken away, and other styles stay.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::reset
+	 *
+	 * @return void
+	 */
+	public function test_reset(): void {
+		$expected = array(
+			'<p style="display: none;" aria-hidden="true">' => '<p  >',
+			'<p style="color: red; display: none;" aria-hidden="true">' => '<p style="color: red;" >',
+			'<p style="display: none;">' => '<p style="display: none;">',
+		);
+
+		foreach ( $expected as $html => $result ) {
+			$tag = new WP_HTML_Tag_Processor( $html );
+			$tag->next_tag();
+			Visibility::reset( $tag );
+
+			$this->assertSame( $result, $tag->get_updated_html() );
+		}
 	}
 }

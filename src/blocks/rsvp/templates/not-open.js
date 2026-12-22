@@ -7,6 +7,7 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { getFromSettings } from '../../../helpers/editor-settings';
+import { isDateFormat } from '../../../helpers/opening-date';
 
 /**
  * What an event shows before it opens for RSVPs: a sentence saying when it does.
@@ -24,10 +25,13 @@ const NOT_OPEN = [
 		{
 			// Read when the block is created, since the site's formats aren't there yet when this file loads.
 			get content() {
+				const format = `${ getFromSettings( 'dateFormat' ) } ${ getFromSettings( 'timeFormat' ) }`;
+
 				return sprintf(
 					/* translators: %s: A date, or a date and time. */
 					__( 'RSVPs open on %s.', 'gatherpress' ),
-					`[${ getFromSettings( 'dateFormat' ) || 'F j, Y' } ${ getFromSettings( 'timeFormat' ) || 'g:i a' }]`,
+					// A site's format such as "Ymd" would read as a word in brackets.
+					`[${ isDateFormat( format ) ? format : 'F j, Y g:i a' }]`,
 				);
 			},
 		},

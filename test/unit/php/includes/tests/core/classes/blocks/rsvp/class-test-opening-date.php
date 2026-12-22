@@ -14,6 +14,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_HTML_Tag_Processor;
 
 /**
  * Class Test_Opening_Date.
@@ -52,6 +53,7 @@ class Test_Opening_Date extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::fill
+	 * @covers ::replace
 	 *
 	 * @return void
 	 */
@@ -76,6 +78,7 @@ class Test_Opening_Date extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::fill
+	 * @covers ::replace
 	 *
 	 * @return void
 	 */
@@ -133,5 +136,59 @@ class Test_Opening_Date extends Base {
 			$expected,
 			Utility::invoke_hidden_static_method( Opening_Date::class, 'is_format', array( $text ) )
 		);
+	}
+
+	/**
+	 * In a form, only what shows before RSVPs open is filled in.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fill_notices
+	 * @covers ::replace
+	 * @covers ::track_notice
+	 *
+	 * @return void
+	 */
+	public function test_fill_notices(): void {
+		$rsvp   = $this->create_rsvp( '30*24' );
+		$notice = '<div data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpen&quot;:&quot;show&quot;}">';
+		$other  = '<div data-gatherpress-rsvp-form-visibility="{&quot;onSuccess&quot;:&quot;show&quot;}">';
+
+		$this->assertSame(
+			"<p>[Y/N]</p>{$notice}<div>2098<br></div><p>2098</p></div>{$other}[Y]</div><label>[no]</label>",
+			Opening_Date::fill_notices(
+				"<p>[Y/N]</p>{$notice}<div>[Y]<br></div><p>[Y]</p></div>{$other}[Y]</div><label>[no]</label>",
+				$rsvp
+			)
+		);
+	}
+
+	/**
+	 * Follows a notice from its first tag to the one that closes it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::track_notice
+	 *
+	 * @return void
+	 */
+	public function test_track_notice(): void {
+		$tag    = new WP_HTML_Tag_Processor(
+			'<b></b><p data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpen&quot;:&quot;show&quot;}">'
+				. 'a<p></p><br></p>'
+		);
+		$notice = array();
+		$depths = array();
+
+		while ( $tag->next_token() ) {
+			$notice   = Utility::invoke_hidden_static_method(
+				Opening_Date::class,
+				'track_notice',
+				array( $tag, $notice )
+			);
+			$depths[] = count( $notice );
+		}
+
+		$this->assertSame( array( 0, 0, 1, 1, 2, 1, 1, 0 ), $depths );
 	}
 }

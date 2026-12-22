@@ -60,7 +60,7 @@ export function getOpening( value, start, timezone, showTimezone ) {
  *
  * @return {boolean} True for a date format.
  */
-function isDateFormat( text ) {
+export function isDateFormat( text ) {
 	const codes = text.replace( /\\./gsu, ' ' );
 
 	return (
@@ -109,7 +109,9 @@ export function fillOpeningDate( html, opening ) {
 	}
 
 	// Tags match first and stay as they are, so brackets in a link's address do too.
-	return html.replace( /<[^>]*>|\[([^[\]<>]+)\]/g, ( match, format ) =>
-		format && isDateFormat( format ) ? formatOpening( format, opening ) : match,
-	);
+	return html.replace( /<(?:"[^"]*"|'[^']*'|[^'">])*>|\[([^[\]<>]+)\]/g, ( match, text ) => {
+		const format = text?.replaceAll( '&nbsp;', '\u00a0' );
+
+		return format && isDateFormat( format ) ? formatOpening( format, opening ) : match;
+	} );
 }

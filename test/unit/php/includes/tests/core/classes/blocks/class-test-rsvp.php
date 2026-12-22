@@ -1819,7 +1819,12 @@ class Test_Rsvp extends Base {
 			'blockName'   => Rsvp::BLOCK_NAME,
 			'attrs'       => array(
 				'postId'                => $post_id,
-				'serializedInnerBlocks' => wp_json_encode( array( 'not_open' => $content ) ),
+				'serializedInnerBlocks' => wp_json_encode(
+					array(
+						'attending' => '<p>Going</p>',
+						'not_open'  => $content,
+					)
+				),
 			),
 			'innerBlocks' => array(),
 		);
@@ -1862,7 +1867,11 @@ class Test_Rsvp extends Base {
 		wp_set_current_user( $user_id );
 		$output = $render( $block );
 
-		$this->assertStringContainsString( 'data-rsvp-status="no_status"', $output, 'Attendees keep their status.' );
+		$this->assertStringContainsString(
+			'<div class="" data-rsvp-status="attending">',
+			$output,
+			'Attendees still see their own status.'
+		);
 		$this->assertSame( 1, substr_count( $output, 'data-rsvp-status="not_open"' ) );
 		$this->assertStringContainsString( 'Hold on!', $output, 'It is there for when they cancel.' );
 	}

@@ -30,7 +30,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { OpeningProvider, useOpensBefore } from '../../supports/opening-date';
+import { OpeningProvider, useIsAlwaysOpen, useNotOpenReset } from '../../supports/opening-date';
 import { shouldHideBlock } from './visibility';
 
 /**
@@ -114,13 +114,9 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpFormPatterns', [
 const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const [ formState, setFormState ] = useState( 'default' );
 	// An event that is always open has no use for the not open yet preview.
-	const isAlwaysOpen = '' === useOpensBefore( attributes, context );
+	const isAlwaysOpen = useIsAlwaysOpen( attributes, context );
 
-	useEffect( () => {
-		if ( isAlwaysOpen ) {
-			setFormState( ( current ) => ( 'not_open' === current ? 'default' : current ) );
-		}
-	}, [ isAlwaysOpen ] );
+	useNotOpenReset( isAlwaysOpen, formState, () => setFormState( 'default' ) );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 	const { patternPicked } = attributes;
 	const { replaceInnerBlocks } = useDispatch( blockEditorStore );

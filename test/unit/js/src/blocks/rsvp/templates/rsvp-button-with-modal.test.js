@@ -60,6 +60,9 @@ describe( 'RSVP Button with Modal templates', () => {
 
 		getFromSettings.mockImplementation( ( key ) => ( { dateFormat: 'j F Y', timeFormat: 'H:i' } )[ key ] );
 		expect( NOT_OPEN[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [j F Y H:i].' );
+
+		getFromSettings.mockReturnValue( 'Ymd' );
+		expect( NOT_OPEN[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
 	} );
 
 	it( 'has exactly 7 template keys', () => {

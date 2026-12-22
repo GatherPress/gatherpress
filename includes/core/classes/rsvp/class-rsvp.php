@@ -1301,6 +1301,11 @@ final class Rsvp {
 		$format = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
 		$when   = $this->format_opens_at( $format );
 
+		// The RSVP Form's handlers refuse while there is a message, so a format that shows nothing still gives one.
+		if ( '' === trim( $when ) ) {
+			$when = $this->format_opens_at( 'F j, Y' );
+		}
+
 		if ( '' === $when ) {
 			return '';
 		}

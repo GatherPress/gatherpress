@@ -5137,7 +5137,7 @@ class Test_Rsvp_Form extends Base {
 	 * @return void
 	 */
 	public function test_apply_visibility_rule_shows_a_hidden_block(): void {
-		$tag = new \WP_HTML_Tag_Processor( '<p style="color: red; display: none;">Soon</p>' );
+		$tag = new \WP_HTML_Tag_Processor( '<p style="color: red; display: none;" aria-hidden="true">Soon</p>' );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
@@ -5148,5 +5148,46 @@ class Test_Rsvp_Form extends Base {
 
 		$this->assertSame( 'color: red;', $tag->get_attribute( 'style' ) );
 		$this->assertSame( 'false', $tag->get_attribute( 'aria-hidden' ) );
+	}
+
+	/**
+	 * A block hidden for the current post's event shows in a form set to another event its rule doesn't apply to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply_visibility_rule
+	 * @covers ::handle_form_visibility
+	 *
+	 * @return void
+	 */
+	public function test_form_for_an_open_event_on_one_not_open_yet(): void {
+		$ids = $this->factory()->post->create_many( 2, array( 'post_type' => Event::POST_TYPE ) );
+
+		foreach ( $ids as $id ) {
+			( new Event( $id ) )->save_datetimes(
+				array(
+					'datetime_start' => '2099-01-05 19:00:00',
+					'datetime_end'   => '2099-01-05 21:00:00',
+					'timezone'       => 'America/New_York',
+				)
+			);
+		}
+
+		update_post_meta( $ids[0], Rsvp::OPENS_BEFORE_META, '30*24' );
+		$this->go_to( get_permalink( $ids[0] ) );
+		the_post();
+
+		$output = do_blocks(
+			sprintf(
+				'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
+					. '<!-- wp:paragraph {"metadata":{"gatherpressRsvpFormVisibility":{"whenNotOpen":"hide"}}} -->'
+					. '<p>Name</p><!-- /wp:paragraph --></div><!-- /wp:gatherpress/rsvp-form -->',
+				$ids[1]
+			)
+		);
+
+		$this->assertStringContainsString( '>Name</p>', $output );
+		$this->assertStringNotContainsString( 'display: none', $output );
+		$this->assertStringNotContainsString( 'aria-hidden="true"', $output );
 	}
 }

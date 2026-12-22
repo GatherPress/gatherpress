@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
+use WP_HTML_Tag_Processor;
 
 /**
  * Class Visibility.
@@ -144,6 +145,34 @@ final class Visibility {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Takes away the hiding a block got for the current post's event.
+	 *
+	 * Blocks render before their form, which can be set to another event and
+	 * then decides again.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_HTML_Tag_Processor $tag The block's tag.
+	 *
+	 * @return void
+	 */
+	public static function reset( WP_HTML_Tag_Processor $tag ): void {
+		if ( 'true' !== $tag->get_attribute( 'aria-hidden' ) ) {
+			return;
+		}
+
+		$styles = trim( str_replace( 'display: none;', '', (string) $tag->get_attribute( 'style' ) ) );
+
+		$tag->remove_attribute( 'aria-hidden' );
+
+		if ( '' === $styles ) {
+			$tag->remove_attribute( 'style' );
+		} else {
+			$tag->set_attribute( 'style', $styles );
+		}
 	}
 
 	/**

@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, renderHook, screen } from '@testing-library/react';
 
 jest.mock( '@wordpress/data', () => ( { select: jest.fn(), useSelect: jest.fn() } ) );
 jest.mock( '@wordpress/hooks', () => ( { addFilter: jest.fn() } ) );
@@ -41,7 +41,12 @@ import { useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { findEventPostById } from '@src/helpers/event';
-import { OpeningContext, OpeningProvider, withOpeningDate } from '@src/supports/opening-date';
+import {
+	OpeningContext,
+	OpeningProvider,
+	useNotOpenReset,
+	withOpeningDate,
+} from '@src/supports/opening-date';
 
 const meta = ( value ) => ( { gatherpress_rsvp_opens_before: value } );
 const Block = withOpeningDate( ( { attributes, children } ) => (
@@ -119,6 +124,7 @@ describe( 'opening date in the editor', () => {
 		);
 
 		editor.getEditedPostAttribute = () => meta( '' );
+		findEventPostById.mockReturnValue( { meta: meta( '' ) } );
 		render(
 			<>
 				<OpeningProvider attributes={ {} } context={ { postId: 5 } }>
@@ -127,13 +133,35 @@ describe( 'opening date in the editor', () => {
 				<OpeningProvider attributes={ {} } context={ {} }>
 					<Unset />
 				</OpeningProvider>
+				<OpeningProvider attributes={ {} } context={ { postId: 5, queryId: 0 } }>
+					<Unset />
+				</OpeningProvider>
+				<OpeningProvider attributes={ { postId: 9 } } context={ { queryId: 0 } }>
+					<Unset />
+				</OpeningProvider>
 			</>,
 		);
 
+		// Every row of a list shares its block, so a row decides only when the block is set to one event.
 		expect( screen.getAllByText( /true|false/ ).map( ( { textContent } ) => textContent ) ).toEqual( [
 			'true',
 			'false',
+			'false',
+			'true',
 		] );
+	} );
+
+	it( 'resets only the not open status, once the event is always open', () => {
+		const reset = jest.fn();
+		const { rerender } = renderHook(
+			( [ isAlwaysOpen, current ] ) => useNotOpenReset( isAlwaysOpen, current, reset ),
+			{ initialProps: [ false, 'not_open' ] },
+		);
+
+		rerender( [ true, 'past' ] );
+		expect( reset ).not.toHaveBeenCalled();
+		rerender( [ true, 'not_open' ] );
+		expect( reset ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'fills only what a form shows before RSVPs open', () => {
