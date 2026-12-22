@@ -645,21 +645,25 @@ class Test_Date_Editor extends Base {
 
 		$series      = $this->series();
 		$override_id = $this->override( $series );
-		$described   = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
-		$occurrence  = ( new Event( $series ) )->occurrences()->find( self::FIRST );
-		$date        = Current_Occurrence::from_occurrence( $occurrence );
+
+		update_post_meta( $series, Date_Editor::THUMBNAIL_KEY, 42 );
+
+		$described  = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
+		$occurrence = ( new Event( $series ) )->occurrences()->find( self::FIRST );
+		$date       = Current_Occurrence::from_occurrence( $occurrence );
 
 		$this->assertSame(
 			array(
-				'id'            => $series,
-				'post_type'     => Event::POST_TYPE,
-				'title'         => 'Weekly Huddle',
-				'singular_name' => 'Event',
-				'edit_link'     => (string) get_edit_post_link( $series, 'raw' ),
-				'recurrence_id' => self::FIRST,
-				'date'          => '2099-01-05 19:00',
-				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
-				'occurrence'    => array(
+				'id'             => $series,
+				'post_type'      => Event::POST_TYPE,
+				'title'          => 'Weekly Huddle',
+				'singular_name'  => 'Event',
+				'featured_media' => 42,
+				'edit_link'      => (string) get_edit_post_link( $series, 'raw' ),
+				'recurrence_id'  => self::FIRST,
+				'date'           => '2099-01-05 19:00',
+				'url'            => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+				'occurrence'     => array(
 					'recurrence_id' => self::FIRST,
 					'start'         => $date['datetime_start'],
 					'end'           => $date['datetime_end'],

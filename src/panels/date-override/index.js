@@ -29,15 +29,15 @@ import { DATE_POST_TYPE } from '../../helpers/event';
  *
  * Shown while editing one date of a repeating event: which date it is,
  * whether its changes are published yet, links to the event and to the
- * date's page, and a button that removes the date's own details so it
- * follows the event again.
+ * date's page, a button that brings back the event's featured image, and
+ * one that removes the date's own details so it follows the event again.
  *
  * @since TBD
  *
  * @return {JSX.Element|null} The panel, in a date's editor.
  */
 export const DateOverridePanel = () => {
-	const { postType, postId, series, status } = useSelect( ( select ) => {
+	const { postType, postId, series, status, imageId } = useSelect( ( select ) => {
 		const editor = select( 'core/editor' );
 
 		return {
@@ -45,13 +45,16 @@ export const DateOverridePanel = () => {
 			postId: editor.getCurrentPostId(),
 			series: editor.getCurrentPostAttribute( 'gatherpress_series' ),
 			status: editor.getCurrentPostAttribute( 'status' ),
+			imageId: editor.getEditedPostAttribute( 'featured_media' ),
 		};
 	}, [] );
 	const [ isConfirming, setIsConfirming ] = useState( false );
 	const [ isResetting, setIsResetting ] = useState( false );
 	const [ isReset, setIsReset ] = useState( false );
+	const [ isImageRestored, setIsImageRestored ] = useState( false );
 	const [ error, setError ] = useState( '' );
 	const { clearEntityRecordEdits } = useDispatch( coreStore );
+	const { editPost } = useDispatch( 'core/editor' );
 
 	if ( DATE_POST_TYPE !== postType || ! series ) {
 		return null;
@@ -59,6 +62,17 @@ export const DateOverridePanel = () => {
 
 	// The event's post type, such as "production", as a sentence names it.
 	const type = ( series.singular_name || __( 'Event', 'gatherpress' ) ).toLowerCase();
+
+	const hasEventImage = series.featured_media === imageId;
+	// The image is undefined when the theme has no featured images, and a reset date is deleted.
+	const canRestoreImage =
+		!! series.featured_media && undefined !== imageId && ! isReset && ( ! hasEventImage || isImageRestored );
+
+	// Saving a date with the event's image makes the date follow the event's again.
+	const restoreImage = () => {
+		setIsImageRestored( true );
+		editPost( { featured_media: series.featured_media } );
+	};
 
 	const reset = () => {
 		setIsConfirming( false );
@@ -129,6 +143,21 @@ export const DateOverridePanel = () => {
 						type,
 					) }
 				</Button>
+				{ canRestoreImage && (
+					<Button
+						variant="secondary"
+						disabled={ hasEventImage }
+						// Stays, disabled, once clicked, so focus isn't dropped to the page.
+						accessibleWhenDisabled
+						onClick={ restoreImage }
+					>
+						{ sprintf(
+							/* translators: %s: Singular post type label, e.g. "event". */
+							__( 'Use the featured image of the %s', 'gatherpress' ),
+							type,
+						) }
+					</Button>
+				) }
 				{ error && (
 					<Notice status="error" isDismissible={ false }>
 						{ error }

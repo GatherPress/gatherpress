@@ -512,8 +512,9 @@ final class Date_Editor {
 	 *
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
-	 * @return array<string, mixed>|null The event's ID, title, post type name and edit link, and the date's
-	 *                                   recurrence ID, label and URL, or null when the event no longer has the date.
+	 * @return array<string, mixed>|null The event's ID, title, post type name, featured image ID and edit link,
+	 *                                   and the date's recurrence ID, label and URL, or null when the event no
+	 *                                   longer has the date.
 	 */
 	public function describe( array $data ): ?array {
 		$override = get_post( (int) ( $data['id'] ?? 0 ) );
@@ -533,17 +534,18 @@ final class Date_Editor {
 		$occurrence = Current_Occurrence::from_occurrence( $date );
 
 		return array(
-			'id'            => $series->ID,
-			'post_type'     => $series->post_type,
+			'id'             => $series->ID,
+			'post_type'      => $series->post_type,
 			// As saved, without the title filters' entities or "Protected:", since the panel shows it as text.
-			'title'         => $series->post_title,
-			'singular_name' => Utility::post_type_label( 'singular_name', $series->post_type ),
-			'edit_link'     => (string) get_edit_post_link( $series->ID, 'raw' ),
-			'recurrence_id' => $date->recurrence_id,
-			'date'          => self::label( $date ),
-			'url'           => Date_Pages::url( (string) get_permalink( $series ), $date->recurrence_id ),
+			'title'          => $series->post_title,
+			'singular_name'  => Utility::post_type_label( 'singular_name', $series->post_type ),
+			'featured_media' => (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true ),
+			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
+			'recurrence_id'  => $date->recurrence_id,
+			'date'           => self::label( $date ),
+			'url'            => Date_Pages::url( (string) get_permalink( $series ), $date->recurrence_id ),
 			// The date as event blocks read it from a list row, so they show this date.
-			'occurrence'    => array(
+			'occurrence'     => array(
 				'recurrence_id' => $date->recurrence_id,
 				'start'         => $occurrence['datetime_start'],
 				'end'           => $occurrence['datetime_end'],
