@@ -132,7 +132,7 @@ jest.mock( '@wordpress/components', () => {
 				{ suffix }
 			</span>
 		),
-		__experimentalToggleGroupControl: ( { label, value, onChange, children } ) => (
+		__experimentalToggleGroupControl: ( { label, help, value, onChange, children } ) => (
 			<fieldset aria-label={ label }>
 				{ mockReact.Children.map( children, ( child ) => (
 					<button
@@ -143,6 +143,7 @@ jest.mock( '@wordpress/components', () => {
 						{ child.props.label }
 					</button>
 				) ) }
+				{ help && <p>{ help }</p> }
 			</fieldset>
 		),
 		__experimentalToggleGroupControlOption: () => null,
@@ -700,6 +701,21 @@ describe( 'RepeatSchedule component', () => {
 			expect( screen.getByText( unit ) ).toBeInTheDocument();
 			unmount();
 		} );
+	} );
+
+	it( 'explains that a series that never ends keeps adding dates a year ahead', () => {
+		const help = 'Keeps repeating. Dates are added a year ahead as time goes on.';
+
+		mockEditor( { saved: { pattern: weekly, showable: true } } );
+		const { unmount } = render( <RepeatSchedule /> );
+
+		expect( screen.getByText( help ) ).toBeInTheDocument();
+		unmount();
+
+		mockEditor( { saved: { pattern: { ...weekly, ends_on: '2099-06-01' }, showable: true } } );
+		render( <RepeatSchedule /> );
+
+		expect( screen.queryByText( help ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows and keeps the series\' own end, as the server reads it, while a change is scheduled', () => {
