@@ -662,7 +662,11 @@ class Test_Comment_Dates extends Base {
 		$seconds = array();
 
 		for ( $i = 0; $i < 10; $i++ ) {
-			$seconds[] = $this->comment_on( $series, self::SECOND );
+			$seconds[] = $this->comment_on(
+				$series,
+				self::SECOND,
+				array( 'comment_date_gmt' => sprintf( '2026-01-01 00:00:%02d', $i ) )
+			);
 		}
 
 		$read = static function ( array $ids ) use ( $dates, $wpdb ): array {
@@ -681,6 +685,13 @@ class Test_Comment_Dates extends Base {
 
 		$this->assertSame( array( self::FIRST, ...array_fill( 0, 10, self::SECOND ) ), $found );
 		$this->assertSame( $few, $many, 'No more queries for a longer list.' );
+
+		$this->forget();
+		$this->assertSame(
+			$few,
+			$read( array( ...array_reverse( $seconds ), $legacy ) )[1],
+			'Nor when read in the other order.'
+		);
 
 		$this->forget();
 		$this->assertSame(

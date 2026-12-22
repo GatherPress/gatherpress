@@ -593,7 +593,9 @@ final class Comment_Dates {
 	}
 
 	/**
-	 * Read the dates of a listed comment and those listed after it.
+	 * Read the dates of a listed comment and those listed around it.
+	 *
+	 * By fixed blocks of the list, so it takes the same queries read in either order.
 	 *
 	 * @since TBD
 	 *
@@ -609,8 +611,8 @@ final class Comment_Dates {
 			return;
 		}
 
-		$from  = (int) array_search( $comment_id, array_keys( $unread ), true );
-		$batch = array_slice( $unread, $from, self::BATCH, true );
+		$position = (int) array_search( $comment_id, array_keys( $unread ), true );
+		$batch    = array_slice( $unread, $position - $position % self::BATCH, self::BATCH, true );
 
 		$this->unread[ $site ] = array_diff_key( $unread, $batch );
 
