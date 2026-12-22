@@ -463,8 +463,10 @@ isn't selected. When RSVPs open with the day, a format with a time shows only
 the date. When they open at a time of day, the time zone follows the time if
 the event's date shows one. Words in brackets, such as `[more info]`, stay as
 they are: text counts as a format only when every letter is a date code and no
-three are together, so write `[Y-m-d]`, not `[Ymd]`. A backslash keeps a letter
-as text, as in `[F j \a\t g:i a]`.
+three are together, so write `[Y-m-d]`, not `[Ymd]`.
+
+Text can hold several, as in `[F j, Y] at [g:i a]`. A time in its own brackets
+always shows, so that reads "at 12:00 am" when RSVPs open with the day.
 
 `gatherpress_rsvp_window_units` changes the units to choose from, in the
 editor and in the settings:

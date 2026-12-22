@@ -79,7 +79,7 @@ To change what people see before RSVPs open:
 
 - **RSVP block**: choose **Not Open Yet** under **Edit Block Status** in the block's settings, and edit it like any other status.  
 - **RSVP Form block**: select a block inside the form and set **Before RSVPs Open**, under **Advanced**, to **Show** or **Hide**. While no block is set to **Show**, a message saying when RSVPs open takes the form's place.  
-- The date in brackets, such as `[F j, Y g:i a]`, becomes the opening date of each event, or each date of a repeating event. Write any text around it, or change how the date looks with [PHP date formats](https://wordpress.org/documentation/article/customize-date-and-time-format/). The editor shows the date itself while the paragraph isn't selected. The time shows only when RSVPs open a number of hours before.
+- The date in brackets, such as `[F j, Y g:i a]`, becomes the opening date of each event, or each date of a repeating event. Write any text around it, or change how the date looks with [PHP date formats](https://wordpress.org/documentation/article/customize-date-and-time-format/). The editor shows the date itself while the paragraph isn't selected. The time shows only when RSVPs open a number of hours before. To put words between the date and the time, give each its own brackets, such as `[F j, Y] at [g:i a]`; the time then always shows, as 12:00 am when RSVPs open a number of days or weeks before.
 
 What happens when an event is full:
 
