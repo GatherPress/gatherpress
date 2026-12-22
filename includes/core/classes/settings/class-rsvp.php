@@ -241,7 +241,8 @@ final class Rsvp extends Base {
 							),
 						),
 						'show_if'     => array(
-							'rsvp_mode' => array( 'not' => 'disabled' ),
+							'rsvp_mode'         => array( 'not' => 'disabled' ),
+							'rsvp_opens_before' => array( 'not' => '' ),
 						),
 					),
 					'enable_anonymous_rsvp' => array(
