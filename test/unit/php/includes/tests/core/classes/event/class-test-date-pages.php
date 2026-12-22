@@ -951,7 +951,11 @@ class Test_Date_Pages extends Base {
 
 			$results[ $request ] = array(
 				$this->redirected,
-				Utility::invoke_hidden_method( $instance, 'endpoint', array( $args ) ),
+				Utility::invoke_hidden_method(
+					$instance,
+					'endpoint',
+					array( Utility::invoke_hidden_method( $instance, 'path_vars', array( $args ) ) )
+				),
 			);
 		}
 
@@ -1082,6 +1086,7 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::rules
+	 * @covers ::post_route
 	 * @covers ::show_next
 	 *
 	 * @return void
@@ -1089,23 +1094,22 @@ class Test_Date_Pages extends Base {
 	public function test_nested_event(): void {
 		$instance = Date_Pages::get_instance();
 		$found    = array();
-
-		$this->set_permalink_structure( '/%postname%/' );
-
-		$cases = array(
-			'With a query var.' => true,
-			'Without one.'      => false,
+		$cases    = array(
+			'nested' => true,
+			'no-var' => false,
 		);
 
-		foreach ( $cases as $case => $query_var ) {
+		// Core routes a nested post without a query var only when the structure doesn't start with a wildcard.
+		$this->set_permalink_structure( '/%year%/%postname%/' );
+
+		foreach ( $cases as $slug => $query_var ) {
 			register_post_type(
 				'gp_nested',
 				array(
 					'public'       => true,
 					'hierarchical' => true,
 					'query_var'    => $query_var,
-					// A slug of its own, since the rules of the case before stay.
-					'rewrite'      => array( 'slug' => $query_var ? 'nested' : 'flat' ),
+					'rewrite'      => array( 'slug' => $slug ),
 					'supports'     => array( 'title', 'page-attributes', Event::SUPPORT ),
 				)
 			);
@@ -1129,23 +1133,21 @@ class Test_Date_Pages extends Base {
 				)
 			);
 
-			$found[ $case ] = $this->parse_request( '/flat/parent/20261214T190000/' );
+			$this->redirected = null;
+			$this->go_to( get_permalink( $post_id ) );
+			$instance->resolve();
 
-			if ( $query_var ) {
-				$this->redirected = null;
-				$this->go_to( get_permalink( $post_id ) );
-				$instance->resolve();
+			$target = $this->redirected[0] ?? '';
 
-				$target = $this->redirected[0] ?? '';
+			$this->go_to( $target );
 
-				$this->go_to( $target );
+			$child = get_queried_object_id();
+			$key   = get_query_var( Date_Pages::QUERY_VAR );
 
-				$queried = get_queried_object_id();
+			$this->go_to( home_url( "/{$slug}/parent/20261214T190000/" ) );
 
-				$this->go_to( home_url( '/nested/parent/20261214T190000/' ) );
-
-				$found['redirect'] = array( $target, $queried, $post_id, get_queried_object_id(), $parent );
-			}
+			$top            = get_queried_object_id();
+			$found[ $slug ] = array( $target, $key, $child === $post_id, $top === $parent );
 
 			wp_delete_post( $post_id, true );
 			wp_delete_post( $parent, true );
@@ -1154,13 +1156,46 @@ class Test_Date_Pages extends Base {
 
 		$this->set_permalink_structure( '' );
 
-		list( $target, $queried, $post_id, $top, $parent ) = $found['redirect'];
+		foreach ( $found as $slug => list( $target, $key, $is_child, $is_parent ) ) {
+			$this->assertStringEndsWith( "/{$slug}/parent/child/{$key}/", $target );
+			$this->assertNotSame( '', $key, $slug );
+			$this->assertTrue( $is_child, 'The date\'s page is the event\'s: ' . $slug );
+			$this->assertTrue( $is_parent, 'A top-level event\'s date still routes: ' . $slug );
+		}
+	}
 
-		$this->assertMatchesRegularExpression( '#/nested/parent/child/\d{8}T190000/$#', $target );
-		$this->assertSame( $post_id, $queried, 'The date\'s page is the event\'s.' );
-		$this->assertSame( $parent, $top, 'A top-level event\'s date still routes.' );
-		$this->assertSame( 'parent', $found['Without one.']['name'] ?? null );
-		$this->assertSame( 'gp_nested', $found['Without one.']['post_type'] ?? null );
+	/**
+	 * A link with args of its own keeps them once, and takes the request's endpoint as an arg.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_url
+	 * @covers ::path_vars
+	 *
+	 * @return void
+	 */
+	public function test_plain_url_with_its_own_args(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$date     = ( new Event( $post_id ) )->occurrences()->primary();
+		$link     = static fn(): string => 'https://example.org/event/biweekly/?lang=en';
+		$server   = $_SERVER;
+
+		$this->go_to( get_permalink( $post_id ) );
+		add_filter( 'post_type_link', $link );
+		set_query_var( 'feed', 'atom' );
+
+		$_SERVER['REQUEST_URI'] = '/event/biweekly/feed/atom/?lang=en&a=b';
+
+		$url = Utility::invoke_hidden_method( $instance, 'next_url', array( get_post( $post_id ), $date ) );
+
+		$_SERVER = $server;
+		remove_filter( 'post_type_link', $link );
+
+		$this->assertSame(
+			"https://example.org/event/biweekly/?lang=en&gatherpress_occurrence={$date->recurrence_id}&a=b&feed=atom",
+			$url
+		);
 	}
 
 	/**

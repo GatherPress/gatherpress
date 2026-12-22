@@ -295,7 +295,9 @@ class Test_Post_Type_Single extends Base {
 
 		$wp_rewrite->extra_rules_top = array();
 
-		Utility::invoke_hidden_method( $this->single( Event::POST_TYPE ), 'add_date_rule', array( Event::POST_TYPE ) );
+		$type = get_post_type_object( Event::POST_TYPE );
+
+		Utility::invoke_hidden_method( $this->single( Event::POST_TYPE ), 'add_date_rule', array( $type ) );
 
 		$added = $wp_rewrite->extra_rules_top;
 
@@ -312,6 +314,48 @@ class Test_Post_Type_Single extends Base {
 			),
 			$added
 		);
+	}
+
+	/**
+	 * A nested event's date pages get their endpoints too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_date_rule
+	 *
+	 * @return void
+	 */
+	public function test_date_rule_for_a_nested_event(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->set_permalink_structure( '/%postname%/' );
+		register_post_type(
+			'gp_nested',
+			array(
+				'public'       => true,
+				'hierarchical' => true,
+				'rewrite'      => array( 'slug' => 'nested' ),
+				'supports'     => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$this->single( 'gp_nested' )->init();
+			$wp_rewrite->flush_rules( false );
+
+			$vars = $this->parse_request( '/nested/parent/child/20261218T190000/ical/' );
+		} finally {
+			unregister_post_type( 'gp_nested' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
+
+		$this->assertSame( 'parent/child', $vars['gp_nested'] ?? null );
+		$this->assertSame( '20261218T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null );
+		$this->assertSame( 'ical', $vars[ Setup::QUERY_VAR ] ?? null );
 	}
 
 	/**

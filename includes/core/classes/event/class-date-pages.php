@@ -173,11 +173,8 @@ final class Date_Pages {
 		// The front or root, unescaped and unanchored like core's own rules, so an
 		// `index.php/` prefix still matches a path-info request.
 		$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
-		// As core routes a hierarchical type, whose nested posts have their parents' slugs in their
-		// link. Without a query var, core can't route those either.
-		$nested = $type->hierarchical && $type->query_var;
-		$path   = $nested ? '(.+?)' : '([^/]+)';
-		$named  = $nested ? $type->query_var : sprintf( 'post_type=%s&name', $type->name );
+
+		list( $path, $named ) = self::post_route( $type );
 
 		$base = sprintf( '%s%s/%s/(%s)', $prefix, preg_quote( $slug, '#' ), $path, self::KEY_PATTERN );
 		$date = sprintf( 'index.php?%s=$matches[1]&%s=$matches[2]', $named, self::QUERY_VAR );
@@ -192,6 +189,27 @@ final class Date_Pages {
 				$date . '&feed=$matches[3]',
 			$base . '/embed/?$'         => $date . '&embed=true',
 		);
+	}
+
+	/**
+	 * How a rewrite rule finds a post of a type, as core's own rules do.
+	 *
+	 * A hierarchical type's nested posts have their parents' slugs in their
+	 * link. Shared with the calendar's rules for a date's downloads.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post_Type $type The post type.
+	 *
+	 * @return array{string, string} The regex group for the post's path, and the query up to its value.
+	 */
+	public static function post_route( WP_Post_Type $type ): array {
+		// Not a flat type's own query var, which it can rename or turn off.
+		return match ( true ) {
+			! $type->hierarchical => array( '([^/]+)', sprintf( 'post_type=%s&name', $type->name ) ),
+			(bool) $type->query_var => array( '(.+?)', (string) $type->query_var ),
+			default => array( '(.+?)', sprintf( 'post_type=%s&pagename', $type->name ) ),
+		};
 	}
 
 	/**
@@ -368,25 +386,35 @@ final class Date_Pages {
 	protected function next_url( WP_Post $post, Occurrence $date ): string {
 		$url  = self::url( (string) get_permalink( $post ), $date->recurrence_id );
 		$args = array();
+		$own  = array();
 
 		wp_parse_str( (string) wp_parse_url( Utility::get_current_url(), PHP_URL_QUERY ), $args );
+		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $own );
 
 		// The args that name the event and date, which the URL has its own of.
 		$named = array( 'p', 'post_type', 'name', self::QUERY_VAR );
 		$type  = get_post_type_object( $post->post_type );
 		$named = array_merge( $named, array( (string) $type?->query_var ) );
 
-		$suffix = $this->endpoint( $args );
-		$url    = '' === $suffix ? $url : user_trailingslashit( trailingslashit( $url ) . $suffix );
+		$vars   = $this->path_vars( $args );
+		$suffix = $this->endpoint( $vars );
 
+		if ( str_contains( $url, '?' ) ) {
+			// A link can have args with pretty permalinks too, such as a language, and no path fits after those.
+			$args += $vars;
+		} elseif ( '' !== $suffix ) {
+			$url = user_trailingslashit( trailingslashit( $url ) . $suffix );
+		}
+
+		$args = array_diff_key( $args, array_flip( $named ), $own );
 		// Not add_query_arg(), which leaves the args' names unencoded.
-		$query = http_build_query( array_diff_key( $args, array_flip( $named ) ), '', '&', PHP_QUERY_RFC3986 );
+		$query = http_build_query( $args, '', '&', PHP_QUERY_RFC3986 );
 
 		return '' === $query ? $url : $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . $query;
 	}
 
 	/**
-	 * What the request's path adds to an event's link: a calendar download, feed, embed, or page number.
+	 * The query vars the request's path gave: a calendar download, feed, embed, or page number.
 	 *
 	 * One named by a query arg, as they all are without pretty permalinks,
 	 * isn't in the path. It stays an arg, which the date's URL takes too.
@@ -395,28 +423,39 @@ final class Date_Pages {
 	 *
 	 * @param array<int|string, mixed> $args The request's query args.
 	 *
-	 * @return string The path, such as `ical` or `comment-page-2`, or empty for the page itself.
+	 * @return array<string, string> The values, by query var, without the empty ones.
 	 */
-	protected function endpoint( array $args ): string {
-		global $wp_rewrite;
-
+	protected function path_vars( array $args ): array {
 		$vars = array();
 
 		foreach ( array( Calendar_Setup::QUERY_VAR, 'feed', 'embed', 'cpage', 'page' ) as $var ) {
-			$vars[] = isset( $args[ $var ] ) ? '' : (string) get_query_var( $var );
+			$vars[ $var ] = isset( $args[ $var ] ) ? '' : (string) get_query_var( $var );
 		}
 
-		list( $calendar, $feed, $embed, $cpage, $page ) = $vars;
+		return array_filter( $vars );
+	}
 
+	/**
+	 * The path WordPress and the calendar links give those query vars, after an event's link.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $vars The query vars, from `path_vars()`.
+	 *
+	 * @return string The path, such as `ical` or `comment-page-2`, or empty for the page itself.
+	 */
+	protected function endpoint( array $vars ): string {
+		global $wp_rewrite;
+
+		$feed = $vars['feed'] ?? '';
 		$type = in_array( $feed, array( 'feed', get_default_feed() ), true ) ? '' : '/' . $feed;
 
 		return match ( true ) {
-			'' !== $calendar => rawurlencode( $calendar ),
-			'' !== $feed     => $wp_rewrite->feed_base . $type,
-			'' !== $embed    => 'embed',
-			(int) $cpage > 0 => $wp_rewrite->comments_pagination_base . '-' . (int) $cpage,
-			(int) $page > 0  => (string) (int) $page,
-			default          => '',
+			isset( $vars[ Calendar_Setup::QUERY_VAR ] ) => rawurlencode( $vars[ Calendar_Setup::QUERY_VAR ] ),
+			'' !== $feed                                => $wp_rewrite->feed_base . $type,
+			isset( $vars['embed'] )                     => 'embed',
+			isset( $vars['cpage'] )                     => $wp_rewrite->comments_pagination_base . '-' . $vars['cpage'],
+			default                                     => $vars['page'] ?? '',
 		};
 	}
 
