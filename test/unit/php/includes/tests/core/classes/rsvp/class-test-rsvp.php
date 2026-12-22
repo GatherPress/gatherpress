@@ -255,6 +255,74 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * Removing an attendee moves the next person up in the same request.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_locked
+	 *
+	 * @return void
+	 */
+	public function test_removal_moves_the_waiting_list_up(): void {
+		list( $post_id, $users ) = $this->create_full_event( 3 );
+
+		$response = ( new Rsvp( $post_id ) )->save( $users[0], 'no_status' );
+
+		$this->assertSame( Rsvp::DEFAULT_SAVE_RESPONSE, $response, 'A removal still answers with no RSVP.' );
+		$this->assertNull( ( new Rsvp( $post_id ) )->get( $users[0] ), 'The attendee is removed.' );
+		$this->assertSame(
+			array( 'attending', 'waiting_list' ),
+			$this->get_statuses( $post_id, array( $users[1], $users[2] ) ),
+			'Only the first person waiting takes the free place.'
+		);
+	}
+
+	/**
+	 * Removing someone who is waiting frees no place, so no one moves up.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_locked
+	 *
+	 * @return void
+	 */
+	public function test_removal_from_the_waiting_list_moves_no_one_up(): void {
+		list( $post_id, $users ) = $this->create_full_event( 3 );
+
+		( new Rsvp( $post_id ) )->save( $users[1], 'no_status' );
+
+		$this->assertSame(
+			array( 'attending', 'waiting_list' ),
+			$this->get_statuses( $post_id, array( $users[0], $users[2] ) )
+		);
+	}
+
+	/**
+	 * A save that fails doesn't touch the waiting list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_locked
+	 *
+	 * @return void
+	 */
+	public function test_failed_save_leaves_the_waiting_list(): void {
+		list( $post_id, $users ) = $this->create_full_event( 2 );
+
+		// A place is free, so a check of the waiting list would fill it.
+		$this->set_stored_capacity( $post_id, 2 );
+		$fail = static fn(): WP_Error => new WP_Error( 'failed' );
+		add_filter( 'wp_update_comment_data', $fail );
+
+		$response = ( new Rsvp( $post_id ) )->save( $users[0], 'not_attending' );
+
+		remove_filter( 'wp_update_comment_data', $fail );
+
+		$this->assertSame( Rsvp::DEFAULT_SAVE_RESPONSE, $response, 'The save failed.' );
+		$this->assertSame( array( 'waiting_list' ), $this->get_statuses( $post_id, array( $users[1] ) ) );
+	}
+
+	/**
 	 * The capacity check counts the guests the guest limit allows, not the guests asked for.
 	 *
 	 * @since TBD
@@ -2405,6 +2473,78 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * The fallback leaves a draft's free spot until the event is published, and fills an ended event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fall_back_to_waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_fall_back_to_waiting_list_keeps_a_drafts_spot(): void {
+		$draft  = $this->create_event_with_attendee( 5 );
+		$ended  = $this->create_event_with_attendee( 5 );
+		$denied = false;
+
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'draft',
+			)
+		);
+		( new Event( $ended ) )->save_datetimes(
+			array(
+				'datetime_start' => '2020-01-06 19:00:00',
+				'datetime_end'   => '2020-01-06 21:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$on_draft = $this->create_rsvp( $draft, Status::ATTENDING, '1' );
+		$on_ended = $this->create_rsvp( $ended, Status::ATTENDING, '1' );
+
+		// Only each capacity check's lock is denied; a waiting list check gets one.
+		add_filter(
+			'query',
+			static function ( string $query ) use ( &$denied ): string {
+				if ( ! $denied && str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+					$denied = true;
+
+					return 'SELECT 0';
+				}
+
+				return $query;
+			}
+		);
+
+		$this->assertTrue( ( new Rsvp( $draft ) )->enforce_capacity( $on_draft ) );
+
+		$denied = false;
+
+		$this->assertTrue( ( new Rsvp( $ended ) )->enforce_capacity( $on_ended ) );
+		$this->assertTrue(
+			is_object_in_term( $on_draft, Status::TAXONOMY, Status::WAITING_LIST->value ),
+			'Failed to assert no one moves up on a draft.'
+		);
+		$this->assertTrue(
+			is_object_in_term( $on_ended, Status::TAXONOMY, Status::ATTENDING->value ),
+			'Failed to assert an ended event gives the free spot back.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->assertTrue(
+			is_object_in_term( $on_draft, Status::TAXONOMY, Status::ATTENDING->value ),
+			'Failed to assert publishing the draft fills the spot.'
+		);
+	}
+
+	/**
 	 * Coverage for count_attendees counting anonymous RSVPs and guests for a visitor.
 	 *
 	 * @since 0.37.0
@@ -2961,5 +3101,44 @@ class Test_Rsvp extends Base {
 			add_filter( 'gatherpress_date_format', static fn(): string => $format );
 			$this->assertSame( 'RSVPs open on December 6, 2098.', ( new Rsvp( $post_id ) )->opens_message() );
 		}
+	}
+
+	/**
+	 * Creates an event with one place and an RSVP from each of several users, so all but the first wait.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $count The number of users.
+	 *
+	 * @return array{0: int, 1: int[]} The event's post ID and the user IDs, in the order of their RSVPs.
+	 */
+	private function create_full_event( int $count ): array {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$users   = $this->factory()->user->create_many( $count );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $users as $user_id ) {
+			( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		}
+
+		return array( $post_id, $users );
+	}
+
+	/**
+	 * Gets the stored RSVP status of each user.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id The event's post ID.
+	 * @param int[] $users   The user IDs.
+	 *
+	 * @return string[] The statuses, in the same order.
+	 */
+	private function get_statuses( int $post_id, array $users ): array {
+		return array_map(
+			static fn( int $user_id ): string => ( new Rsvp( $post_id ) )->get( $user_id )['status'],
+			$users
+		);
 	}
 }

@@ -100,11 +100,7 @@ final class Waiting_List {
 	 * @return void
 	 */
 	public function process( int $post_id, ?string $recurrence_id = null, int $retries = 0 ): void {
-		// A draft, scheduled or trashed event takes no RSVPs, so publishing it fills its waiting list instead.
-		if (
-			! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
-			|| ! in_array( get_post_status( $post_id ), self::OPEN_STATUSES, true )
-		) {
+		if ( ! $this->is_open( $post_id ) ) {
 			return;
 		}
 
@@ -131,6 +127,39 @@ final class Waiting_List {
 				array( $post_id, $recurrence_id, $retries + 1 )
 			);
 		}
+	}
+
+	/**
+	 * Whether an event, or one of its dates, fills its free spots from the waiting list.
+	 *
+	 * The rule `process()` follows, for an RSVP that frees a spot.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event's post ID.
+	 * @param string|null $recurrence_id Optional. The recurrence ID of the date to check.
+	 *
+	 * @return bool True for a published or private event, on a date that hasn't ended.
+	 */
+	public function can_fill( int $post_id, ?string $recurrence_id = null ): bool {
+		return $this->is_open( $post_id ) && array() !== $this->dates_to_process( $post_id, $recurrence_id );
+	}
+
+	/**
+	 * Whether an event's status lets it take RSVPs.
+	 *
+	 * A draft, scheduled or trashed event takes none, so publishing it fills
+	 * its waiting list instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return bool True when it does.
+	 */
+	public function is_open( int $post_id ): bool {
+		return post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
+			&& in_array( get_post_status( $post_id ), self::OPEN_STATUSES, true );
 	}
 
 	/**

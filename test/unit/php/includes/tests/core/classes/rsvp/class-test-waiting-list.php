@@ -459,6 +459,108 @@ class Test_Waiting_List extends Base {
 	}
 
 	/**
+	 * Someone leaving a draft or an ended event moves no one up, whether removed or not attending.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::can_fill
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::process_locked
+	 *
+	 * @dataProvider data_leaving_statuses
+	 *
+	 * @param string $leaving The status that frees the place.
+	 *
+	 * @return void
+	 */
+	public function test_leaving_a_closed_event_moves_no_one_up( string $leaving ): void {
+		$draft    = $this->single( '+1 day' );
+		$ended    = $this->single( '-1 day' );
+		$private  = $this->single( '+1 day' );
+		$promoted = array();
+
+		add_action(
+			'gatherpress_rsvp_waiting_list_promoted',
+			static function ( int $post_id ) use ( &$promoted ): void {
+				$promoted[] = $post_id;
+			}
+		);
+
+		foreach ( array( $draft, $ended, $private ) as $post_id ) {
+			$attendee = $this->user();
+
+			update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+			( new Rsvp( $post_id ) )->save( $attendee, 'attending' );
+			( new Rsvp( $post_id ) )->save( $this->user(), 'attending' );
+
+			if ( $ended !== $post_id ) {
+				wp_update_post(
+					array(
+						'ID'          => $post_id,
+						'post_status' => $draft === $post_id ? 'draft' : 'private',
+					)
+				);
+			}
+
+			( new Rsvp( $post_id ) )->save( $attendee, $leaving );
+		}
+
+		$this->assertSame( array( $private ), $promoted, 'Only the open event fills its place.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->assertSame( array( $private, $draft ), $promoted, 'Publishing the draft fills its place.' );
+	}
+
+	/**
+	 * The statuses that free an attendee's place.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string}> The status.
+	 */
+	public function data_leaving_statuses(): array {
+		return array(
+			'removed'       => array( 'no_status' ),
+			'not attending' => array( 'not_attending' ),
+		);
+	}
+
+	/**
+	 * An event fills its places while it is published or private, on a date that hasn't ended.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::can_fill
+	 * @covers ::is_open
+	 *
+	 * @return void
+	 */
+	public function test_can_fill(): void {
+		$instance = Waiting_List::get_instance();
+		$series   = $this->series();
+		$draft    = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertTrue( $instance->can_fill( $this->single( '+1 day' ) ) );
+		$this->assertFalse( $instance->can_fill( $this->single( '-1 day' ) ), 'Ended.' );
+		$this->assertFalse( $instance->can_fill( $draft ), 'A draft.' );
+		$this->assertFalse( $instance->can_fill( $this->factory()->post->create() ), 'Not an event.' );
+		$this->assertTrue( $instance->can_fill( $series, '20990112T190000' ) );
+		$this->assertFalse( $instance->can_fill( $series, '20990106T190000' ), 'Not on the schedule.' );
+		$this->assertTrue( $instance->is_open( $series ) );
+		$this->assertFalse( $instance->is_open( $draft ) );
+	}
+
+	/**
 	 * Only dates on the schedule that haven't ended are processed, and an event that doesn't repeat always is.
 	 *
 	 * @since TBD
