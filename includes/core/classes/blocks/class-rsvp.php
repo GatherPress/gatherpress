@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
-use GatherPress\Core\Blocks\Rsvp\Window_Binding;
+use GatherPress\Core\Blocks\Rsvp\Opening_Date;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp as Core_Rsvp;
@@ -150,7 +150,7 @@ final class Rsvp {
 		$statuses        = $this->get_statuses( $block );
 		$not_open        = '' === $opens_message
 			? ''
-			: $this->render_not_open( $statuses['not_open'] ?? null, $post_id, $rsvp );
+			: $this->render_not_open( $statuses['not_open'] ?? null, $rsvp );
 
 		unset( $statuses['not_open'] );
 
@@ -266,26 +266,17 @@ final class Rsvp {
 	 *
 	 * @since TBD
 	 *
-	 * @param string|null $blocks  The status's serialized blocks, or null for a block saved before it had one.
-	 * @param int         $post_id The event's post ID.
-	 * @param Core_Rsvp   $rsvp    The event's RSVPs.
+	 * @param string|null $blocks The status's serialized blocks, or null for a block saved before it had one.
+	 * @param Core_Rsvp   $rsvp   The event's RSVPs.
 	 *
 	 * @return string The HTML.
 	 */
-	private function render_not_open( ?string $blocks, int $post_id, Core_Rsvp $rsvp ): string {
+	private function render_not_open( ?string $blocks, Core_Rsvp $rsvp ): string {
 		if ( null === $blocks ) {
 			return Setup::get_instance()->get_opens_markup( $rsvp->opens_message(), $rsvp->opens_viewer_time() );
 		}
 
-		// The block can be set to another event than the current post, whose date its blocks then show.
-		$add_post_id = static fn( array $context ): array => array( Window_Binding::POST_ID_CONTEXT => $post_id )
-			+ $context;
-
-		add_filter( 'render_block_context', $add_post_id );
-		$markup = $this->mark_disabled_buttons( do_blocks( $blocks ) );
-		remove_filter( 'render_block_context', $add_post_id );
-
-		return $markup;
+		return $this->mark_disabled_buttons( Opening_Date::fill( do_blocks( $blocks ), $rsvp ) );
 	}
 
 	/**

@@ -29,6 +29,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
+import { OpeningProvider } from '../../supports/opening-date';
 import { shouldHideBlock } from './visibility';
 
 /**
@@ -383,15 +384,18 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 						onPick={ handlePatternPick }
 					/>
 				) }
-				{ ! showPatternPicker &&
-					( patternPicked && 0 === innerBlocks.length ? (
-						<InnerBlocks
-							template={ DEFAULT_TEMPLATE }
-							allowedBlocks={ allowedBlocks }
-						/>
-					) : (
-						<InnerBlocks allowedBlocks={ allowedBlocks } />
-					) ) }
+				{ ! showPatternPicker && (
+					<OpeningProvider attributes={ attributes } context={ context }>
+						{ patternPicked && 0 === innerBlocks.length ? (
+							<InnerBlocks
+								template={ DEFAULT_TEMPLATE }
+								allowedBlocks={ allowedBlocks }
+							/>
+						) : (
+							<InnerBlocks allowedBlocks={ allowedBlocks } />
+						) }
+					</OpeningProvider>
+				) }
 			</div>
 		</>
 	);

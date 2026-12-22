@@ -1,4 +1,4 @@
 Significance: minor
 Type: added
 
-What people see before an event opens for RSVPs can be edited: the RSVP block has a **Not Open Yet** status, and blocks in the RSVP Form can be shown or hidden **Before RSVPs Open**. The opening date can be shown as a sentence or by itself. Blocks saved before this keep today's message.
+What people see before an event opens for RSVPs can be edited: the RSVP block has a **Not Open Yet** status, and blocks in the RSVP Form can be shown or hidden **Before RSVPs Open**. A date format in brackets, such as `[F j, Y]`, becomes the opening date. Blocks saved before this keep today's message.

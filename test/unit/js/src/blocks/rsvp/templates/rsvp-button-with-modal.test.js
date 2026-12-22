@@ -1,7 +1,9 @@
 /**
  * External dependencies
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
+
+jest.mock( '@src/helpers/editor-settings', () => ( { getFromSettings: jest.fn() } ) );
 
 /**
  * Internal dependencies
@@ -13,6 +15,7 @@ import NOT_ATTENDING from '@src/blocks/rsvp/templates/not-attending';
 import WAITING_LIST from '@src/blocks/rsvp/templates/waiting-list';
 import PAST from '@src/blocks/rsvp/templates/past';
 import CANCELED from '@src/blocks/rsvp/templates/canceled';
+import { getFromSettings } from '@src/helpers/editor-settings';
 import NOT_OPEN from '@src/blocks/rsvp/templates/not-open';
 
 describe( 'RSVP Button with Modal templates', () => {
@@ -51,12 +54,12 @@ describe( 'RSVP Button with Modal templates', () => {
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.canceled ).toBe( CANCELED );
 	} );
 
-	it( 'maps not_open key to a paragraph bound to when RSVPs open', () => {
+	it( 'maps not_open key to a paragraph with the date to fill in', () => {
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.not_open ).toBe( NOT_OPEN );
-		expect( NOT_OPEN[ 0 ][ 1 ].metadata.bindings.content ).toEqual( {
-			source: 'gatherpress/rsvp-window',
-			args: { key: 'opens_message' },
-		} );
+		expect( NOT_OPEN[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
+
+		getFromSettings.mockImplementation( ( key ) => ( { dateFormat: 'j F Y', timeFormat: 'H:i' } )[ key ] );
+		expect( NOT_OPEN[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [j F Y H:i].' );
 	} );
 
 	it( 'has exactly 7 template keys', () => {

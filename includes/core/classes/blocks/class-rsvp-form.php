@@ -19,6 +19,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
 use GatherPress\Core\Blocks\Rsvp_Form\Schema_Source;
+use GatherPress\Core\Blocks\Rsvp\Opening_Date;
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Capability;
 use GatherPress\Core\Event;
@@ -291,6 +292,7 @@ final class Rsvp_Form {
 			);
 		}
 
+		$block_content  = Opening_Date::fill( $block_content, $rsvp );
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );
 		$unique_form_id = $this->generate_form_id( $post_id, $schema_form_id );
 

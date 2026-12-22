@@ -1,10 +1,18 @@
 /**
  * WordPress dependencies
  */
-import { _x } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
- * What an event shows before it opens for RSVPs: the sentence saying when it does.
+ * Internal dependencies
+ */
+import { getFromSettings } from '../../../helpers/editor-settings';
+
+/**
+ * What an event shows before it opens for RSVPs: a sentence saying when it does.
+ *
+ * The date is a PHP date format in brackets, which the page and the editor's
+ * preview fill in. An event that opens with the day shows only the date.
  *
  * @since TBD
  *
@@ -14,18 +22,13 @@ const NOT_OPEN = [
 	[
 		'core/paragraph',
 		{
-			metadata: {
-				name: _x(
-					'Opening Message',
-					'Block name displayed in the editor',
-					'gatherpress',
-				),
-				bindings: {
-					content: {
-						source: 'gatherpress/rsvp-window',
-						args: { key: 'opens_message' },
-					},
-				},
+			// Read when the block is created, since the site's formats aren't there yet when this file loads.
+			get content() {
+				return sprintf(
+					/* translators: %s: A date, or a date and time. */
+					__( 'RSVPs open on %s.', 'gatherpress' ),
+					`[${ getFromSettings( 'dateFormat' ) || 'F j, Y' } ${ getFromSettings( 'timeFormat' ) || 'g:i a' }]`,
+				);
 			},
 		},
 	],

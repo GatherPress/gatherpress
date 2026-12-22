@@ -1813,8 +1813,7 @@ class Test_Rsvp extends Base {
 		$user_id = $this->factory()->user->create();
 		$html    = '<div class="wp-block-gatherpress-rsvp"></div>';
 		$content = '<!-- wp:paragraph --><p>Hold on!</p><!-- /wp:paragraph -->'
-			. '<!-- wp:paragraph {"metadata":{"bindings":{"content":'
-			. '{"source":"gatherpress/rsvp-window","args":{"key":"opens_date"}}}}} --><p></p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>See you [F j, Y g:i a]</p><!-- /wp:paragraph -->'
 			. '<!-- wp:html --><button class="gatherpress--is-disabled">Soon</button><!-- /wp:html -->';
 		$block   = array(
 			'blockName'   => Rsvp::BLOCK_NAME,
@@ -1844,11 +1843,10 @@ class Test_Rsvp extends Base {
 		$output = $render( $block );
 
 		$this->assertStringContainsString( 'Hold on!', $output );
-		$this->assertStringContainsString( '>December 6, 2098</p>', $output, 'The event\'s date.' );
+		$this->assertStringContainsString( '>See you December 6, 2098</p>', $output, 'The event\'s date.' );
 		$this->assertStringContainsString( 'aria-disabled="true"', $output );
 		$this->assertStringNotContainsString( 'RSVPs open on', $output, 'The default message is replaced.' );
 		$this->assertStringNotContainsString( 'data-rsvp-status', $output );
-		$this->assertStringNotContainsString( '2098', do_blocks( $content ), 'Blocks outside it keep the page.' );
 
 		// The status selected in the editor keeps its blocks as the block's own.
 		$selected = array(
@@ -1906,11 +1904,11 @@ class Test_Rsvp extends Base {
 		);
 		$this->assertSame(
 			'<p class="gatherpress-rsvp--opens"></p>',
-			Utility::invoke_hidden_method( $instance, 'render_not_open', array( null, 0, new Core_Rsvp( 0 ) ) )
+			Utility::invoke_hidden_method( $instance, 'render_not_open', array( null, new Core_Rsvp( 0 ) ) )
 		);
 		$this->assertSame(
 			'<b>Soon</b>',
-			Utility::invoke_hidden_method( $instance, 'render_not_open', array( '<b>Soon</b>', 0, new Core_Rsvp( 0 ) ) )
+			Utility::invoke_hidden_method( $instance, 'render_not_open', array( '<b>Soon</b>', new Core_Rsvp( 0 ) ) )
 		);
 	}
 }

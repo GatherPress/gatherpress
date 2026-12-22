@@ -176,4 +176,26 @@ class Test_Window_Offset extends Base {
 		);
 		$this->assertSame( Window_Offset::HOUR, Window_Offset::default_unit() );
 	}
+
+	/**
+	 * A day loses its time, and a time of day names its timezone once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::display_format
+	 *
+	 * @return void
+	 */
+	public function test_display_format(): void {
+		$days  = Window_Offset::parse( '2*24' );
+		$hours = Window_Offset::parse( '2*1' );
+
+		$this->assertSame( 'F j', $days->display_format( 'F j', true ) );
+		$this->assertSame( 'F j', $days->display_format( 'F j g:i a', true ) );
+		$this->assertSame( 'g:i a', $days->display_format( 'g:i a', true ) );
+		$this->assertSame( 'F j g:i a T', $hours->display_format( 'F j g:i a', true ) );
+		$this->assertSame( 'F j g:i a', $hours->display_format( 'F j g:i a', false ) );
+		$this->assertSame( 'g:i a P', $hours->display_format( 'g:i a P', true ) );
+		$this->assertSame( 'F j \\a\\t g:i a T', $hours->display_format( 'F j \\a\\t g:i a', true ) );
+	}
 }

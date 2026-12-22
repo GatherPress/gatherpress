@@ -29,6 +29,7 @@ import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
+import { OpeningProvider } from '../../supports/opening-date';
 import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } from './helpers';
 
 /**
@@ -499,9 +500,15 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					/>
 				) }
 				{ ! showPatternPicker && (
-					<InnerBlocks
-						template={ DEFAULT_STATUS_TEMPLATES[ selectedStatus ] }
-					/>
+					<OpeningProvider
+						attributes={ attributes }
+						context={ context }
+						isNotOpen={ 'not_open' === selectedStatus }
+					>
+						<InnerBlocks
+							template={ DEFAULT_STATUS_TEMPLATES[ selectedStatus ] }
+						/>
+					</OpeningProvider>
 				) }
 			</div>
 		</>

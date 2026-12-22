@@ -5083,9 +5083,8 @@ class Test_Rsvp_Form extends Base {
 		$content = sprintf(
 			'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
 				. '<!-- wp:paragraph {"className":"soon","metadata":{'
-				. '"gatherpressRsvpFormVisibility":{"whenNotOpen":"show"},'
-				. '"bindings":{"content":{"source":"gatherpress/rsvp-window"}}}} -->'
-				. '<p class="soon"></p><!-- /wp:paragraph -->'
+				. '"gatherpressRsvpFormVisibility":{"whenNotOpen":"show"}}} -->'
+				. '<p class="soon">RSVPs open on [F j, Y].</p><!-- /wp:paragraph -->'
 				. '<!-- wp:paragraph {"className":"field","metadata":{'
 				. '"gatherpressRsvpFormVisibility":{"onSuccess":"hide","whenPast":"hide"}}} -->'
 				. '<p class="field">Name</p><!-- /wp:paragraph -->'

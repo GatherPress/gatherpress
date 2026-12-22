@@ -113,7 +113,6 @@ final class Setup {
 		Modal_Manager::get_instance();
 		Online_Event::get_instance();
 		Rsvp::get_instance();
-		Rsvp\Window_Binding::get_instance();
 		Rsvp_Form::get_instance();
 		Rsvp_Response::get_instance();
 		Rsvp_Template::get_instance();

@@ -1289,15 +1289,31 @@ final class Rsvp {
 	/**
 	 * The message for an event, or a date, that doesn't take RSVPs yet.
 	 *
+	 * Names the day, and the time too when RSVPs open at a time of day.
+	 *
 	 * @since TBD
 	 *
 	 * @return string The message saying when RSVPs open, or empty when they're open or the event is canceled.
 	 */
 	public function opens_message(): string {
-		$when = $this->opens_date();
+		$settings = Settings::get_instance();
+		/** This filter is documented in includes/core/classes/event/class-event.php */
+		$format = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
+		$when   = $this->format_opens_at( $format );
 
 		if ( '' === $when ) {
 			return '';
+		}
+
+		if ( $this->opens_before()?->is_exact() ) {
+			/** This filter is documented in includes/core/classes/event/class-event.php */
+			$format = (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
+			$when   = sprintf(
+				/* translators: %1$s: A date. %2$s: A time. */
+				__( '%1$s at %2$s', 'gatherpress' ),
+				$when,
+				$this->format_opens_at( $format )
+			);
 		}
 
 		return null === $this->recurrence_id
@@ -1308,48 +1324,39 @@ final class Rsvp {
 	}
 
 	/**
-	 * The date an event, or one of its dates, opens for RSVPs.
+	 * When an event, or one of its dates, opens for RSVPs, in a date format.
 	 *
-	 * Names the day, in the event's timezone. When RSVPs open at a time of
-	 * day, it names that too, in the viewer's timezone when they set one, and
-	 * names the timezone when the event's date does.
+	 * In the event's timezone. When RSVPs open at a time of day, it's in the
+	 * viewer's timezone when they set one, and names the timezone after the
+	 * time when the event's date does. When they open with the day, a format
+	 * with a date and a time gives only the date.
 	 *
 	 * @since TBD
 	 *
+	 * @param string $format A PHP date format.
+	 *
 	 * @return string The date, or empty when RSVPs are open or the event is canceled.
 	 */
-	public function opens_date(): string {
+	public function format_opens_at( string $format ): string {
 		$post_id = $this->post->ID ?? 0;
+		$offset  = $this->opens_before();
 		$opens   = $this->opens_at();
 
 		if (
-			null === $opens
+			null === $offset
+			|| null === $opens
 			|| $this->on_date( static fn(): bool => ( new Event_Status( $post_id ) )->is_canceled() )
 		) {
 			return '';
 		}
 
-		$settings = Settings::get_instance();
-		$is_exact = (bool) $this->opens_before()?->is_exact();
-		$zone     = $is_exact ? Occurrence::viewer_timezone( $opens->getTimezone() ) : $opens->getTimezone();
+		$zone = $opens->getTimezone();
 
-		/** This filter is documented in includes/core/classes/event/class-event.php */
-		$format = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
-		$when   = (string) wp_date( $format, $opens->getTimestamp(), $zone );
-
-		if ( $is_exact ) {
-			/** This filter is documented in includes/core/classes/event/class-event.php */
-			$format  = (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
-			$format .= $this->shows_timezone() ? ' T' : '';
-			$when    = sprintf(
-				/* translators: %1$s: A date. %2$s: A time. */
-				__( '%1$s at %2$s', 'gatherpress' ),
-				$when,
-				(string) wp_date( $format, $opens->getTimestamp(), $zone )
-			);
-		}
-
-		return $when;
+		return (string) wp_date(
+			$offset->display_format( $format, $this->shows_timezone() ),
+			$opens->getTimestamp(),
+			$offset->is_exact() ? Occurrence::viewer_timezone( $zone ) : $zone
+		);
 	}
 
 	/**
