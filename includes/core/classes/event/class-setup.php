@@ -96,6 +96,8 @@ final class Setup {
 		Abilities::get_instance();
 		Admin_List::get_instance();
 		Change::get_instance();
+		Comment_Dates::get_instance();
+		Comment_Dates_Admin::get_instance();
 		Current_Occurrence::get_instance();
 		Date_Aliases::get_instance();
 		Date_Editor::get_instance();

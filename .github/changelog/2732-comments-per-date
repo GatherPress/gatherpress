@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Comments on a repeating event now belong to one of its dates. Each date's page, comment count and comments feed show only that date's comments, whether written on the site or received as a pingback, webmention or fediverse reply. The Comments screen has an Event date column, and a date filter once it shows one repeating event. Existing comments stay on the event's first date.
