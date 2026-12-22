@@ -6,7 +6,7 @@ import { describe, expect, it } from '@jest/globals';
 /**
  * Internal dependencies
  */
-import { shouldHideBlock } from '@src/blocks/rsvp-form/visibility';
+import { isNotice, shouldHideBlock } from '@src/blocks/rsvp-form/visibility';
 
 describe( 'RSVP Form Visibility', () => {
 	describe( 'shouldHideBlock', () => {
@@ -229,6 +229,28 @@ describe( 'RSVP Form Visibility', () => {
 				// Event has passed - shown.
 				expect( shouldHideBlock( visibility, 'past' ) ).toBe( false );
 			} );
+		} );
+	} );
+
+	describe( 'events not open for RSVPs yet', () => {
+		it( 'follows whenNotOpenYet when it is set', () => {
+			expect( shouldHideBlock( { whenNotOpenYet: 'show' }, 'not_open_yet' ) ).toBe( false );
+			expect( shouldHideBlock( { whenNotOpenYet: 'hide' }, 'not_open_yet' ) ).toBe( true );
+		} );
+
+		it( 'hides the RSVP flow and other notices, and leaves the rest', () => {
+			expect( shouldHideBlock( { onSuccess: 'hide', whenPast: 'hide' }, 'not_open_yet' ) ).toBe( true );
+			expect( shouldHideBlock( { whenCanceled: 'show' }, 'not_open_yet' ) ).toBe( true );
+			expect( shouldHideBlock( { whenNotOpenYet: 'show' }, 'canceled' ) ).toBe( true );
+			expect( shouldHideBlock( {}, 'not_open_yet' ) ).toBe( false );
+		} );
+
+		it( 'hides its notice in every other state', () => {
+			expect( isNotice( { whenNotOpenYet: 'show' } ) ).toBe( true );
+			expect( isNotice( { whenNotOpenYet: 'hide' } ) ).toBe( false );
+			[ 'default', 'success', 'past' ].forEach( ( formState ) =>
+				expect( shouldHideBlock( { whenNotOpenYet: 'show' }, formState ) ).toBe( true ),
+			);
 		} );
 	} );
 

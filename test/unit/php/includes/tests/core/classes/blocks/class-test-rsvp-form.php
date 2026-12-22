@@ -3972,7 +3972,7 @@ class Test_Rsvp_Form extends Base {
 
 		// Test with show visibility.
 		$html = '<div class="test-block">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
@@ -3982,7 +3982,6 @@ class Test_Rsvp_Form extends Base {
 				$tag,
 				'{"onSuccess":"show"}',
 				true, // is_success.
-				false, // is_past.
 			)
 		);
 
@@ -3994,7 +3993,7 @@ class Test_Rsvp_Form extends Base {
 
 		// Test with hide visibility.
 		$html = '<div class="test-block">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
@@ -4004,7 +4003,6 @@ class Test_Rsvp_Form extends Base {
 				$tag,
 				'{"onSuccess":"hide"}',
 				true, // is_success.
-				false, // is_past.
 			)
 		);
 
@@ -4438,14 +4436,14 @@ class Test_Rsvp_Form extends Base {
 		$instance = Rsvp_Form::get_instance();
 
 		$html = '<div class="test">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		// Call apply_visibility_rule with null visibility_rule.
 		Utility::invoke_hidden_method(
 			$instance,
 			'apply_visibility_rule',
-			array( $tag, null, false, false )
+			array( $tag, null, false )
 		);
 
 		// Tag should remain unchanged.
@@ -5063,5 +5061,133 @@ class Test_Rsvp_Form extends Base {
 				)
 			)
 		);
+	}
+
+	/**
+	 * A form with its own content for before RSVPs open shows that, and hides its fields.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 * @covers ::apply_visibility_attribute
+	 * @covers ::apply_visibility_rule
+	 * @covers ::handle_form_visibility
+	 *
+	 * @return void
+	 */
+	public function test_form_with_its_own_content_before_rsvps_open(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page_id = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$content = sprintf(
+			'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
+				. '<!-- wp:paragraph {"className":"soon","metadata":{'
+				. '"gatherpressRsvpFormVisibility":{"whenNotOpenYet":"show"}}} -->'
+				. '<p class="soon">RSVPs open on [F j, Y].</p><!-- /wp:paragraph -->'
+				. '<!-- wp:paragraph {"className":"field","metadata":{'
+				. '"gatherpressRsvpFormVisibility":{"onSuccess":"hide","whenPast":"hide"}}} -->'
+				. '<p class="field">Name</p><!-- /wp:paragraph -->'
+				. '</div><!-- /wp:gatherpress/rsvp-form -->',
+			$post_id
+		);
+		$hidden  = static function ( string $html, string $class_name ): bool {
+			$tag = new WP_HTML_Tag_Processor( $html );
+			$tag->next_tag( array( 'class_name' => $class_name ) );
+
+			return str_contains( (string) $tag->get_attribute( 'style' ), 'display: none' );
+		};
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		// On the event's page, and on another page with the form set to the event.
+		foreach ( array( $post_id, $page_id ) as $viewed_id ) {
+			$this->go_to( get_permalink( $viewed_id ) );
+			the_post();
+
+			$output = do_blocks( $content );
+
+			$this->assertStringContainsString( 'RSVPs open on December 6, 2098.', $output );
+			$this->assertStringContainsString( 'data-gatherpress-event-state="not_open_yet"', $output );
+			$this->assertFalse( $hidden( $output, 'soon' ), 'The notice shows.' );
+			$this->assertTrue( $hidden( $output, 'field' ), 'The fields hide.' );
+		}
+
+		delete_post_meta( $post_id, Rsvp::OPENS_BEFORE_META );
+		$output = do_blocks( $content );
+
+		$this->assertTrue( $hidden( $output, 'soon' ), 'The notice hides once RSVPs are open.' );
+		$this->assertFalse( $hidden( $output, 'field' ) );
+	}
+
+	/**
+	 * Showing a block takes away the style that hid it, and keeps the rest.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply_visibility_rule
+	 *
+	 * @return void
+	 */
+	public function test_apply_visibility_rule_shows_a_hidden_block(): void {
+		$tag = new WP_HTML_Tag_Processor( '<p style="color: red; display: none;" aria-hidden="true">Soon</p>' );
+		$tag->next_tag();
+
+		Utility::invoke_hidden_method(
+			Rsvp_Form::get_instance(),
+			'apply_visibility_rule',
+			array( $tag, '{"whenNotOpenYet":"show"}', false, 'not_open_yet' )
+		);
+
+		$this->assertSame( 'color: red;', $tag->get_attribute( 'style' ) );
+		$this->assertSame( 'false', $tag->get_attribute( 'aria-hidden' ) );
+	}
+
+	/**
+	 * A block hidden for the current post's event shows in a form set to another event its rule doesn't apply to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply_visibility_rule
+	 * @covers ::handle_form_visibility
+	 *
+	 * @return void
+	 */
+	public function test_form_for_an_open_event_on_one_not_open_yet(): void {
+		$ids = $this->factory()->post->create_many( 2, array( 'post_type' => Event::POST_TYPE ) );
+
+		foreach ( $ids as $id ) {
+			( new Event( $id ) )->save_datetimes(
+				array(
+					'datetime_start' => '2099-01-05 19:00:00',
+					'datetime_end'   => '2099-01-05 21:00:00',
+					'timezone'       => 'America/New_York',
+				)
+			);
+		}
+
+		update_post_meta( $ids[0], Rsvp::OPENS_BEFORE_META, '30*24' );
+		$this->go_to( get_permalink( $ids[0] ) );
+		the_post();
+
+		$output = do_blocks(
+			sprintf(
+				'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
+					. '<!-- wp:paragraph {"metadata":{"gatherpressRsvpFormVisibility":{"whenNotOpenYet":"hide"}}} -->'
+					. '<p>Name</p><!-- /wp:paragraph --></div><!-- /wp:gatherpress/rsvp-form -->',
+				$ids[1]
+			)
+		);
+
+		$this->assertStringContainsString( '>Name</p>', $output );
+		$this->assertStringNotContainsString( 'display: none', $output );
+		$this->assertStringNotContainsString( 'aria-hidden="true"', $output );
 	}
 }

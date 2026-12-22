@@ -2568,8 +2568,8 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::opens_at
 	 * @covers ::opens_message
+	 * @covers ::format_opens_at
 	 * @covers ::is_enabled
-	 * @covers ::start
 	 *
 	 * @return void
 	 */
@@ -2612,11 +2612,6 @@ class Test_Rsvp extends Base {
 
 		$this->assertSame( '2098-12-06 00:00', $rsvp->opens_at()?->format( 'Y-m-d H:i' ), 'The day 30 days before.' );
 		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $rsvp->opens_message() );
-		$this->assertSame(
-			'2099-01-05 19:00',
-			Utility::invoke_hidden_method( $rsvp, 'start' )?->format( 'Y-m-d H:i' ),
-			'Counted from the date\'s own start.'
-		);
 		$this->assertTrue( $rsvp->is_enabled(), 'RSVP is still enabled for the date.' );
 		$this->assertNotNull(
 			( new Rsvp( $post_id ) )->opens_at(),
@@ -2636,7 +2631,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::opens_at
 	 * @covers ::opens_message
-	 * @covers ::start
+	 * @covers ::format_opens_at
 	 *
 	 * @return void
 	 */
@@ -2660,7 +2655,8 @@ class Test_Rsvp extends Base {
 
 		$this->assertSame( '2098-12-06T00:00:00-05:00', $rsvp->opens_at()?->format( 'c' ), 'In its timezone.' );
 		$this->assertSame( 'RSVPs open on December 6, 2098.', $rsvp->opens_message() );
-		$this->assertNotNull( Utility::invoke_hidden_method( $rsvp, 'start' ) );
+		$this->assertSame( 'Dec 6, 2098', $rsvp->format_opens_at( 'M j, Y g:i a' ), 'RSVPs open with the day.' );
+		$this->assertSame( '12:00 am', $rsvp->format_opens_at( 'g:i a' ), 'A time by itself stays.' );
 
 		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
 
@@ -2750,6 +2746,7 @@ class Test_Rsvp extends Base {
 	 * @covers ::opens_at
 	 * @covers ::opens_before
 	 * @covers ::opens_message
+	 * @covers ::format_opens_at
 	 * @covers ::shows_timezone
 	 *
 	 * @return void
@@ -2777,6 +2774,10 @@ class Test_Rsvp extends Base {
 		$this->assertSame( '2099-01-05T17:00:00-05:00', $rsvp->opens_at()?->format( 'c' ) );
 		$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'shows_timezone' ) );
 		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm EST.', $rsvp->opens_message() );
+		$this->assertSame( 'Jan 5 5:00 pm EST', $rsvp->format_opens_at( 'M j g:i a' ) );
+		$this->assertSame( '5:00 pm -05:00', $rsvp->format_opens_at( 'g:i a P' ), 'It names its own timezone.' );
+		$this->assertSame( 'Jan 5 at 5:00 pm EST', $rsvp->format_opens_at( 'M j \\a\\t g:i a' ) );
+		$this->assertSame( 'January 5', $rsvp->format_opens_at( 'F j' ), 'A date alone has no timezone.' );
 
 		update_post_meta( $post_id, 'gatherpress_show_timezone', 'never' );
 		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm.', $rsvp->opens_message() );
@@ -2888,5 +2889,32 @@ class Test_Rsvp extends Base {
 		( new Rsvp( $post_id ) )->initialize_opens_before();
 
 		$this->assertSame( array( '' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
+	}
+
+	/**
+	 * A site whose date format shows nothing still refuses RSVPs before they open.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::opens_message
+	 *
+	 * @return void
+	 */
+	public function test_opens_message_with_an_empty_date_format(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		foreach ( array( '', ' ' ) as $format ) {
+			add_filter( 'gatherpress_date_format', static fn(): string => $format );
+			$this->assertSame( 'RSVPs open on December 6, 2098.', ( new Rsvp( $post_id ) )->opens_message() );
+		}
 	}
 }

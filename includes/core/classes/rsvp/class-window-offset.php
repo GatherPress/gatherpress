@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateInterval;
 use DateTimeImmutable;
+use GatherPress\Core\Utility;
 
 /**
  * Class Window_Offset.
@@ -217,6 +218,37 @@ final class Window_Offset {
 		return $this->is_exact()
 			? $start->sub( new DateInterval( sprintf( 'PT%dH', $hours ) ) )
 			: $start->sub( new DateInterval( sprintf( 'P%dD', intdiv( $hours, self::DAY ) ) ) )->setTime( 0, 0 );
+	}
+
+	/**
+	 * The format to show the moment in.
+	 *
+	 * A time of day names its timezone, unless the format already does. A
+	 * moment that is only a day loses its time, unless the format is only a
+	 * time.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $format         A PHP date format.
+	 * @param bool   $shows_timezone Whether the event names the timezone of its times.
+	 *
+	 * @return string The format.
+	 */
+	public function display_format( string $format, bool $shows_timezone ): string {
+		if ( '' === Utility::remove_non_time_format_chars( $format ) ) {
+			return $format;
+		}
+
+		if ( ! $this->is_exact() ) {
+			$date = Utility::remove_time_format_chars( $format );
+
+			return '' === $date ? $format : $date;
+		}
+
+		// A backslash escapes the letter after it.
+		$names_timezone = 1 === preg_match( '/[eTPpOcr]/', (string) preg_replace( '/\\\\./s', '', $format ) );
+
+		return $format . ( $shows_timezone && ! $names_timezone ? ' T' : '' );
 	}
 
 	/**

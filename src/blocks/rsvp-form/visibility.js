@@ -1,8 +1,34 @@
 /**
+ * The rule for each state of an event that takes no RSVPs, though it hasn't passed.
+ *
+ * Keep the same as Visibility::NO_RSVP_RULES in PHP.
+ *
+ * @since TBD
+ *
+ * @type {Object<string, string>}
+ */
+export const NO_RSVP_RULES = {
+	canceled: 'whenCanceled',
+	not_open_yet: 'whenNotOpenYet',
+};
+
+/**
+ * Whether a block is only for an event that takes no RSVPs.
+ *
+ * @since TBD
+ *
+ * @param {Object} visibility The visibility configuration object.
+ *
+ * @return {boolean} True if one of those states shows it.
+ */
+export const isNotice = ( visibility ) =>
+	Object.values( NO_RSVP_RULES ).some( ( rule ) => 'show' === visibility[ rule ] );
+
+/**
  * Determines if a block should be hidden based on visibility rules and form state.
  *
  * This function implements the visibility logic for RSVP Form blocks, supporting
- * conditional display based on form submission success and event past or canceled status.
+ * conditional display based on form submission success and the event's state: past, canceled or not open for RSVPs yet.
  *
  * Visibility rules:
  * - onSuccess: 'show' | 'hide' | '' (empty = always visible)
@@ -14,38 +40,43 @@
  * - whenCanceled: 'show' | 'hide' | '' (empty = see below)
  *   - 'show' = show when canceled, hide when not canceled
  *   - 'hide' = hide when canceled
+ * - whenNotOpenYet: the same as whenCanceled, before the event opens for RSVPs
  *
  * Precedence:
- * - When event is canceled: whenCanceled decides; without it, blocks with
- *   onSuccess or whenPast are hidden, since a canceled event takes no RSVPs
+ * - When event is canceled or not open yet: that state's rule decides; without
+ *   it, blocks with onSuccess or whenPast are hidden, since the event takes no
+ *   RSVPs, and so are blocks shown only in the other state
  * - When event is past: whenPast takes precedence
  * - When event is not past: onSuccess is used (if set)
  * - Blocks with ONLY whenPast (no onSuccess) are hidden when not past if set to 'show'
  *
- * @param {Object} visibility              The visibility configuration object.
- * @param {string} visibility.onSuccess    Show/hide on form success ('show'|'hide'|'').
- * @param {string} visibility.whenPast     Show/hide when event has passed ('show'|'hide'|'').
- * @param {string} visibility.whenCanceled Show/hide when event is canceled ('show'|'hide'|'').
- * @param {string} formState               Current form state ('default'|'success'|'past'|'canceled').
+ * @param {Object} visibility                The visibility configuration object.
+ * @param {string} visibility.onSuccess      Show/hide on form success ('show'|'hide'|'').
+ * @param {string} visibility.whenPast       Show/hide when event has passed ('show'|'hide'|'').
+ * @param {string} visibility.whenCanceled   Show/hide when event is canceled ('show'|'hide'|'').
+ * @param {string} visibility.whenNotOpenYet Show/hide before the event opens for RSVPs ('show'|'hide'|'').
+ * @param {string} formState                 Current form state ('default'|'success'|'past'|'canceled'|'not_open_yet').
  *
  * @return {boolean} True if block should be hidden, false if it should be shown.
  */
 export const shouldHideBlock = ( visibility, formState ) => {
-	const { onSuccess = '', whenPast = '', whenCanceled = '' } = visibility;
+	const { onSuccess = '', whenPast = '' } = visibility;
 
 	const isPast = 'past' === formState;
 	const isSuccess = 'success' === formState;
 
-	if ( 'canceled' === formState ) {
-		if ( whenCanceled ) {
-			return 'show' !== whenCanceled;
+	if ( NO_RSVP_RULES[ formState ] ) {
+		const rule = visibility[ NO_RSVP_RULES[ formState ] ];
+
+		if ( rule ) {
+			return 'show' !== rule;
 		}
 
-		return !! ( onSuccess || whenPast );
+		return !! ( onSuccess || whenPast || isNotice( visibility ) );
 	}
 
-	// A block meant only for a canceled event stays hidden otherwise.
-	if ( 'show' === whenCanceled ) {
+	// A block meant only for an event that takes no RSVPs stays hidden otherwise.
+	if ( isNotice( visibility ) ) {
 		return true;
 	}
 

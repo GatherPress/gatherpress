@@ -444,6 +444,34 @@ waiting list can change or cancel, an RSVP waiting for email confirmation can
 be confirmed, and people still move up from the waiting list. Someone who
 cancels gives up their place, and can't RSVP again until RSVPs open.
 
+Until then the RSVP block shows its **Not Open Yet** status, which the editor
+offers only while the event has an opening set (or there's no event to ask, as
+in a template), and the RSVP Form
+shows its blocks whose `whenNotOpenYet` rule is `show`. A block saved without
+either shows a message saying when RSVPs open.
+
+In both, a PHP date format in brackets becomes the opening date, wherever it is
+in the text:
+
+```html
+<!-- wp:paragraph -->
+<p>RSVPs open on [F j, Y g:i a]. See you there!</p>
+<!-- /wp:paragraph -->
+```
+
+`Blocks\Rsvp\Window_Date::fill()` replaces it on the page, and
+`src/supports/window-date.js` shows the date in the editor while the paragraph
+isn't selected. When RSVPs open with the day, a format with a time shows only
+the date. When they open at a time of day, the time zone follows the time if
+the event's date shows one. Words in brackets, such as `[more info]`, stay as
+they are. Text counts as a format only when every letter is a date code, at least
+one is for a day, month, year or hour, and no three are together, so write
+`[Y-m-d]`, not `[Ymd]`. In an RSVP Form, only blocks whose `whenNotOpenYet` rule is
+`show`, and what's inside them, are filled in.
+
+Text can hold several, as in `[F j, Y] at [g:i a]`. A time in its own brackets
+always shows, so that reads "at 12:00 am" when RSVPs open with the day.
+
 `gatherpress_rsvp_window_units` changes the units to choose from, in the
 editor and in the settings:
 

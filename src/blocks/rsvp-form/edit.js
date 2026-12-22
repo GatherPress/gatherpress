@@ -24,11 +24,13 @@ import { createBlock, getBlockTypes } from '@wordpress/blocks';
  * Internal dependencies
  */
 import STANDARD_RSVP_FORM_TEMPLATE from './templates/standard-rsvp-form';
+import WindowDateHelp from '../../components/WindowDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
+import { WindowDateProvider, useIsAlwaysOpen, useNotOpenYetReset } from '../../supports/window-date';
 import { shouldHideBlock } from './visibility';
 
 /**
@@ -111,6 +113,10 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpFormPatterns', [
 
 const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const [ formState, setFormState ] = useState( 'default' );
+	// An event that is always open has no use for the not open yet preview.
+	const isAlwaysOpen = useIsAlwaysOpen( attributes, context );
+
+	useNotOpenYetReset( isAlwaysOpen, formState, () => setFormState( 'default' ) );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 	const { patternPicked } = attributes;
 	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
@@ -321,10 +327,20 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<SelectControl
 						__next40pxDefaultSize
 						label={ __( 'Form State Preview', 'gatherpress' ) }
-						help={ __(
-							'Preview how blocks appear in different form states. This setting is not saved.',
-							'gatherpress',
-						) }
+						help={
+							<>
+								{ __(
+									'Preview how blocks appear in different form states. This setting is not saved.',
+									'gatherpress',
+								) }
+								{ 'not_open_yet' === formState && (
+									<>
+										<br />
+										<WindowDateHelp />
+									</>
+								) }
+							</>
+						}
 						value={ formState }
 						options={ [
 							{
@@ -343,6 +359,14 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								label: __( 'Canceled (event is canceled)', 'gatherpress' ),
 								value: 'canceled',
 							},
+							...( isAlwaysOpen
+								? []
+								: [
+									{
+										label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
+										value: 'not_open_yet',
+									},
+								] ),
 						] }
 						onChange={ setFormState }
 					/>
@@ -379,15 +403,18 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 						onPick={ handlePatternPick }
 					/>
 				) }
-				{ ! showPatternPicker &&
-					( patternPicked && 0 === innerBlocks.length ? (
-						<InnerBlocks
-							template={ DEFAULT_TEMPLATE }
-							allowedBlocks={ allowedBlocks }
-						/>
-					) : (
-						<InnerBlocks allowedBlocks={ allowedBlocks } />
-					) ) }
+				{ ! showPatternPicker && (
+					<WindowDateProvider attributes={ attributes } context={ context }>
+						{ patternPicked && 0 === innerBlocks.length ? (
+							<InnerBlocks
+								template={ DEFAULT_TEMPLATE }
+								allowedBlocks={ allowedBlocks }
+							/>
+						) : (
+							<InnerBlocks allowedBlocks={ allowedBlocks } />
+						) }
+					</WindowDateProvider>
+				) }
 			</div>
 		</>
 	);

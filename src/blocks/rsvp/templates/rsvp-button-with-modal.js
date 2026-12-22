@@ -7,11 +7,12 @@ import NOT_ATTENDING from './not-attending';
 import WAITING_LIST from './waiting-list';
 import PAST from './past';
 import CANCELED from './canceled';
+import NOT_OPEN_YET from './not-open-yet';
 
 /**
  * RSVP Button with Modal — bundle of per-status templates that drive the
- * six RSVP block states (no_status, attending, waiting_list, not_attending,
- * past, canceled). Picking this pattern from the picker seeds all six templates into
+ * RSVP block states (no_status, attending, waiting_list, not_attending,
+ * past, canceled, not_open_yet). Picking this pattern from the picker seeds every template into
  * `serializedInnerBlocks`; the editor then renders the active status's tree
  * as inner blocks and switches between them via the inspector dropdown.
  *
@@ -24,6 +25,7 @@ const RSVP_BUTTON_WITH_MODAL_TEMPLATES = {
 	not_attending: NOT_ATTENDING,
 	past: PAST,
 	canceled: CANCELED,
+	not_open_yet: NOT_OPEN_YET,
 };
 
 export default RSVP_BUTTON_WITH_MODAL_TEMPLATES;
