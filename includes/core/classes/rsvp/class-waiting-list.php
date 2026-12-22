@@ -157,7 +157,7 @@ final class Waiting_List {
 	 *
 	 * @return bool True when it does.
 	 */
-	private function is_open( int $post_id ): bool {
+	public function is_open( int $post_id ): bool {
 		return post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
 			&& in_array( get_post_status( $post_id ), self::OPEN_STATUSES, true );
 	}

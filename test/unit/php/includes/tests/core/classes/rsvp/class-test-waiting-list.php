@@ -556,8 +556,8 @@ class Test_Waiting_List extends Base {
 		$this->assertFalse( $instance->can_fill( $this->factory()->post->create() ), 'Not an event.' );
 		$this->assertTrue( $instance->can_fill( $series, '20990112T190000' ) );
 		$this->assertFalse( $instance->can_fill( $series, '20990106T190000' ), 'Not on the schedule.' );
-		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_open', array( $series ) ) );
-		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'is_open', array( $draft ) ) );
+		$this->assertTrue( $instance->is_open( $series ) );
+		$this->assertFalse( $instance->is_open( $draft ) );
 	}
 
 	/**

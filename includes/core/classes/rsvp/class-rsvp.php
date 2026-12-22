@@ -697,6 +697,7 @@ final class Rsvp {
 	 * Moves an attending RSVP to the waiting list when its capacity check cannot run, then fills any free spot.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Leaves the spots of a draft for when it is published.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
@@ -705,8 +706,11 @@ final class Rsvp {
 	private function fall_back_to_waiting_list( int $comment_id ): bool {
 		$moved = $this->move_to_waiting_list( $comment_id );
 
-		// Another request may have left a spot open at the same time.
-		$this->check_waiting_list();
+		// Another request may have left a spot open at the same time. An ended event is checked too,
+		// since nothing fills its list later, so the RSVP moved here would keep waiting despite a free spot.
+		if ( Waiting_List::get_instance()->is_open( $this->post->ID ?? 0 ) ) {
+			$this->check_waiting_list();
+		}
 
 		return $moved;
 	}

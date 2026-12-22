@@ -2473,6 +2473,78 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * The fallback leaves a draft's free spot until the event is published, and fills an ended event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fall_back_to_waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_fall_back_to_waiting_list_keeps_a_drafts_spot(): void {
+		$draft  = $this->create_event_with_attendee( 5 );
+		$ended  = $this->create_event_with_attendee( 5 );
+		$denied = false;
+
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'draft',
+			)
+		);
+		( new Event( $ended ) )->save_datetimes(
+			array(
+				'datetime_start' => '2020-01-06 19:00:00',
+				'datetime_end'   => '2020-01-06 21:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$on_draft = $this->create_rsvp( $draft, Status::ATTENDING, '1' );
+		$on_ended = $this->create_rsvp( $ended, Status::ATTENDING, '1' );
+
+		// Only each capacity check's lock is denied; a waiting list check gets one.
+		add_filter(
+			'query',
+			static function ( string $query ) use ( &$denied ): string {
+				if ( ! $denied && str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+					$denied = true;
+
+					return 'SELECT 0';
+				}
+
+				return $query;
+			}
+		);
+
+		$this->assertTrue( ( new Rsvp( $draft ) )->enforce_capacity( $on_draft ) );
+
+		$denied = false;
+
+		$this->assertTrue( ( new Rsvp( $ended ) )->enforce_capacity( $on_ended ) );
+		$this->assertTrue(
+			is_object_in_term( $on_draft, Status::TAXONOMY, Status::WAITING_LIST->value ),
+			'Failed to assert no one moves up on a draft.'
+		);
+		$this->assertTrue(
+			is_object_in_term( $on_ended, Status::TAXONOMY, Status::ATTENDING->value ),
+			'Failed to assert an ended event gives the free spot back.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'publish',
+			)
+		);
+
+		$this->assertTrue(
+			is_object_in_term( $on_draft, Status::TAXONOMY, Status::ATTENDING->value ),
+			'Failed to assert publishing the draft fills the spot.'
+		);
+	}
+
+	/**
 	 * Coverage for count_attendees counting anonymous RSVPs and guests for a visitor.
 	 *
 	 * @since 0.37.0
