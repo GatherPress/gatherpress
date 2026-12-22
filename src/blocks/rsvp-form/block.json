@@ -13,6 +13,9 @@
 		"queryId",
 		"gatherpress/occurrence"
 	],
+	"providesContext": {
+		"gatherpress/rsvpPostId": "postId"
+	},
 	"attributes": {
 		"patternPicked": {
 			"type": "boolean",

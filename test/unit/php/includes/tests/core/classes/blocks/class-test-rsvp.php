@@ -1728,11 +1728,11 @@ class Test_Rsvp extends Base {
 		$output = Utility::invoke_hidden_method(
 			Rsvp::get_instance(),
 			'get_not_open_status',
-			array( 'RSVPs open on May 1.', array() )
+			array( 'RSVPs open on May 1.', '<p>Soon</p>' )
 		);
 
 		$this->assertStringContainsString( 'May 1. If you cancel now, you can&#039;t RSVP again', $output );
-		$this->assertStringContainsString( 'rsvp--opens">RSVPs open on May 1.</p></div>', $output );
+		$this->assertStringContainsString( '"><p>Soon</p></div>', $output );
 	}
 
 	/**
@@ -1792,5 +1792,125 @@ class Test_Rsvp extends Base {
 		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
 		$this->assertStringNotContainsString( 'RSVPs open on', $render() );
 		$this->assertStringContainsString( 'Canceled', $render() );
+	}
+
+	/**
+	 * The Not Open Yet status shows its own blocks, with the date of the event the block is set to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 * @covers ::get_statuses
+	 * @covers ::render_not_open
+	 *
+	 * @return void
+	 */
+	public function test_not_open_status(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page_id = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$user_id = $this->factory()->user->create();
+		$html    = '<div class="wp-block-gatherpress-rsvp"></div>';
+		$content = '<!-- wp:paragraph --><p>Hold on!</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph {"metadata":{"bindings":{"content":'
+			. '{"source":"gatherpress/rsvp-window","args":{"key":"opens_date"}}}}} --><p></p><!-- /wp:paragraph -->'
+			. '<!-- wp:html --><button class="gatherpress--is-disabled">Soon</button><!-- /wp:html -->';
+		$block   = array(
+			'blockName'   => Rsvp::BLOCK_NAME,
+			'attrs'       => array(
+				'postId'                => $post_id,
+				'serializedInnerBlocks' => wp_json_encode( array( 'not_open' => $content ) ),
+			),
+			'innerBlocks' => array(),
+		);
+		$render  = static fn( array $parsed ): string => Rsvp::get_instance()
+			->transform_block_content( $html, $parsed );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		( new Core_Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		$this->go_to( get_permalink( $page_id ) );
+		the_post();
+
+		$this->assertStringNotContainsString( 'Hold on!', $render( $block ), 'RSVPs are open.' );
+
+		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, '30*24' );
+		$output = $render( $block );
+
+		$this->assertStringContainsString( 'Hold on!', $output );
+		$this->assertStringContainsString( '>December 6, 2098</p>', $output, 'The event\'s date.' );
+		$this->assertStringContainsString( 'aria-disabled="true"', $output );
+		$this->assertStringNotContainsString( 'RSVPs open on', $output, 'The default message is replaced.' );
+		$this->assertStringNotContainsString( 'data-rsvp-status', $output );
+		$this->assertStringNotContainsString( '2098', do_blocks( $content ), 'Blocks outside it keep the page.' );
+
+		// The status selected in the editor keeps its blocks as the block's own.
+		$selected = array(
+			'attrs'       => array(
+				'postId'         => $post_id,
+				'selectedStatus' => 'not_open',
+			),
+			'innerBlocks' => parse_blocks( $content ),
+		) + $block;
+
+		$this->assertStringContainsString( 'Hold on!', $render( $selected ) );
+
+		wp_set_current_user( $user_id );
+		$output = $render( $block );
+
+		$this->assertStringContainsString( 'data-rsvp-status="no_status"', $output, 'Attendees keep their status.' );
+		$this->assertSame( 1, substr_count( $output, 'data-rsvp-status="not_open"' ) );
+		$this->assertStringContainsString( 'Hold on!', $output, 'It is there for when they cancel.' );
+	}
+
+	/**
+	 * The saved statuses are read from both places the editor keeps them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_statuses
+	 * @covers ::render_not_open
+	 *
+	 * @return void
+	 */
+	public function test_get_statuses(): void {
+		$instance = Rsvp::get_instance();
+
+		$this->assertSame(
+			array( 'no_status' => '' ),
+			Utility::invoke_hidden_method( $instance, 'get_statuses', array( array() ) )
+		);
+		$this->assertSame(
+			array(
+				'past'     => 'Over',
+				'not_open' => '',
+			),
+			Utility::invoke_hidden_method(
+				$instance,
+				'get_statuses',
+				array(
+					array(
+						'attrs' => array(
+							'selectedStatus'        => 'not_open',
+							'serializedInnerBlocks' => '{"past":"Over"}',
+						),
+					),
+				)
+			)
+		);
+		$this->assertSame(
+			'<p class="gatherpress-rsvp--opens"></p>',
+			Utility::invoke_hidden_method( $instance, 'render_not_open', array( null, 0, new Core_Rsvp( 0 ) ) )
+		);
+		$this->assertSame(
+			'<b>Soon</b>',
+			Utility::invoke_hidden_method( $instance, 'render_not_open', array( '<b>Soon</b>', 0, new Core_Rsvp( 0 ) ) )
+		);
 	}
 }

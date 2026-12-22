@@ -87,6 +87,7 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 		const onSuccess = currentVisibility?.onSuccess || '';
 		const whenPast = currentVisibility?.whenPast || '';
 		const whenCanceled = currentVisibility?.whenCanceled || '';
+		const whenNotOpen = currentVisibility?.whenNotOpen || '';
 
 		const { updateBlockAttributes } = dispatch( 'core/block-editor' );
 
@@ -189,6 +190,30 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 							},
 						] }
 						onChange={ ( value ) => updateVisibility( 'whenCanceled', value ) }
+					/>
+					<SelectControl
+						__next40pxDefaultSize
+						label={ __( 'Before RSVPs Open', 'gatherpress' ) }
+						help={ __(
+							'Control visibility when the event is not open for RSVPs yet. If no block is set to Show, the form is replaced by a message saying when RSVPs open.',
+							'gatherpress',
+						) }
+						value={ whenNotOpen }
+						options={ [
+							{
+								label: __( 'Default', 'gatherpress' ),
+								value: '',
+							},
+							{
+								label: __( 'Show', 'gatherpress' ),
+								value: 'show',
+							},
+							{
+								label: __( 'Hide', 'gatherpress' ),
+								value: 'hide',
+							},
+						] }
+						onChange={ ( value ) => updateVisibility( 'whenNotOpen', value ) }
 					/>
 				</InspectorAdvancedControls>
 			</Fragment>

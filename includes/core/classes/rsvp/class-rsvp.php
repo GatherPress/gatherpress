@@ -1268,13 +1268,20 @@ final class Rsvp {
 	 */
 	public function opens_at(): ?DateTimeImmutable {
 		$offset = $this->opens_before();
-		$start  = null !== $offset && $this->is_enabled() ? $this->start() : null;
 
-		if ( null === $offset || null === $start ) {
+		if ( null === $offset || ! $this->is_enabled() ) {
 			return null;
 		}
 
-		$opens = $offset->before( $start );
+		$occurrence = null === $this->recurrence_id
+			? ( new Event( $this->post->ID ?? 0 ) )->occurrences()->primary()
+			: $this->occurrence();
+
+		if ( null === $occurrence ) {
+			return null;
+		}
+
+		$opens = $offset->before( $occurrence->start );
 
 		return $opens->getTimestamp() > time() ? $opens : null;
 	}
@@ -1282,15 +1289,36 @@ final class Rsvp {
 	/**
 	 * The message for an event, or a date, that doesn't take RSVPs yet.
 	 *
+	 * @since TBD
+	 *
+	 * @return string The message saying when RSVPs open, or empty when they're open or the event is canceled.
+	 */
+	public function opens_message(): string {
+		$when = $this->opens_date();
+
+		if ( '' === $when ) {
+			return '';
+		}
+
+		return null === $this->recurrence_id
+			/* translators: %s: A date, or a date and time. */
+			? sprintf( __( 'RSVPs open on %s.', 'gatherpress' ), $when )
+			/* translators: %s: A date, or a date and time. */
+			: sprintf( __( 'RSVPs for this date open on %s.', 'gatherpress' ), $when );
+	}
+
+	/**
+	 * The date an event, or one of its dates, opens for RSVPs.
+	 *
 	 * Names the day, in the event's timezone. When RSVPs open at a time of
 	 * day, it names that too, in the viewer's timezone when they set one, and
 	 * names the timezone when the event's date does.
 	 *
 	 * @since TBD
 	 *
-	 * @return string The message saying when RSVPs open, or empty when they're open or the event is canceled.
+	 * @return string The date, or empty when RSVPs are open or the event is canceled.
 	 */
-	public function opens_message(): string {
+	public function opens_date(): string {
 		$post_id = $this->post->ID ?? 0;
 		$opens   = $this->opens_at();
 
@@ -1321,11 +1349,7 @@ final class Rsvp {
 			);
 		}
 
-		return null === $this->recurrence_id
-			/* translators: %s: A date, or a date and time. */
-			? sprintf( __( 'RSVPs open on %s.', 'gatherpress' ), $when )
-			/* translators: %s: A date, or a date and time. */
-			: sprintf( __( 'RSVPs for this date open on %s.', 'gatherpress' ), $when );
+		return $when;
 	}
 
 	/**
@@ -1444,21 +1468,6 @@ final class Rsvp {
 	 */
 	private function has_place( ?State $response ): bool {
 		return in_array( $response?->data->status, array( Status::ATTENDING, Status::WAITING_LIST ), true );
-	}
-
-	/**
-	 * When the event, or these RSVPs' date, starts.
-	 *
-	 * @since TBD
-	 *
-	 * @return DateTimeImmutable|null The start in the event's timezone, or null when it has none.
-	 */
-	private function start(): ?DateTimeImmutable {
-		$occurrence = null === $this->recurrence_id
-			? ( new Event( $this->post->ID ?? 0 ) )->occurrences()->primary()
-			: $this->occurrence();
-
-		return $occurrence?->start;
 	}
 
 	/**

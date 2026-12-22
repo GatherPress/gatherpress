@@ -829,31 +829,36 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A message replaces a block's content and keeps its wrapper.
+	 * A message replaces a block's content, keeps its wrapper, and can add the viewer's time.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::replace_with_message
+	 * @covers ::replace_content
 	 * @covers ::get_opens_markup
+	 * @covers ::add_viewer_time
 	 *
 	 * @return void
 	 */
-	public function test_replace_with_message(): void {
+	public function test_replace_content(): void {
 		$instance = Setup::get_instance();
 
 		$this->assertSame(
-			'<div class="a"><p class="gatherpress-rsvp--opens">1 &lt; 2</p></div>',
-			$instance->replace_with_message( '<div class="a"><b>Old</b></div>', '1 < 2' )
+			'<div class="a"><p>New</p></div>',
+			$instance->replace_content( '<div class="a"><b>Old</b></div>', '<p>New</p>' )
 		);
 		$this->assertSame(
-			'<div><p class="gatherpress-rsvp--opens">Soon</p></div>',
-			$instance->replace_with_message( '', 'Soon' ),
+			'<div><p>New</p></div>',
+			$instance->replace_content( '', '<p>New</p>' ),
 			'A block without a wrapper gets one.'
 		);
+		$this->assertSame(
+			'<p class="gatherpress-rsvp--opens">1 &lt; 2</p>',
+			$instance->get_opens_markup( '1 < 2' )
+		);
 
-		$output = $instance->replace_with_message( '<div>', 'Soon', array( 'startGmt' => '2099-01-05 22:00:00' ) );
+		$output = $instance->get_opens_markup( 'Soon', array( 'startGmt' => '2099-01-05 22:00:00' ) );
 
-		$this->assertStringContainsString( 'rsvp--opens" data-wp-interactive="gatherpress"', $output );
+		$this->assertStringContainsString( 'rsvp--opens"><span data-wp-interactive="gatherpress"', $output );
 		$this->assertStringContainsString( '2099-01-05 22:00:00', $output );
 		$this->assertStringContainsString( 'data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"', $output );
 		$this->assertStringContainsString( '>Soon<span class="screen-reader-text', $output );

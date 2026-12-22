@@ -75,6 +75,12 @@ What is confirmed:
 - **RSVP window: Opens** sets how many hours, days or weeks before an event RSVPs open. Until then the RSVP block says when they open. When it's set in hours, that includes the time, with the time zone shown the same way as on the event's date. Empty means they open as soon as the event is published. People who already have a place can still change or cancel it, but someone who cancels can't RSVP again until RSVPs open. Each date of a repeating event opens on its own; see [Recurring events](./recurring-events.md#rsvps-for-each-date).  
 - Defaults come from global settings.
 
+To change what people see before RSVPs open:
+
+- **RSVP block**: choose **Not Open Yet** under **Edit Block Status** in the block's settings, and edit it like any other status.  
+- **RSVP Form block**: select a block inside the form and set **Before RSVPs Open**, under **Advanced**, to **Show** or **Hide**. While no block is set to **Show**, a message saying when RSVPs open takes the form's place.  
+- The opening date is filled in for each event, or each date of a repeating event. To write your own text around it, select the paragraph and set **Text**, under **RSVP Window**, to **Only the date**.
+
 What happens when an event is full:
 
 - New RSVPs are prevented once the limit is reached.  

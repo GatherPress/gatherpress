@@ -444,6 +444,27 @@ waiting list can change or cancel, an RSVP waiting for email confirmation can
 be confirmed, and people still move up from the waiting list. Someone who
 cancels gives up their place, and can't RSVP again until RSVPs open.
 
+Until then the RSVP block shows its **Not Open Yet** status, and the RSVP Form
+shows its blocks whose `whenNotOpen` rule is `show`. A block saved without
+either shows a message saying when RSVPs open. The message comes from the
+`gatherpress/rsvp-window` block binding source, which any Paragraph, Heading or
+other block with bindable text can use:
+
+```html
+<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"gatherpress/rsvp-window","args":{"key":"opens_date"}}}}} -->
+<p></p>
+<!-- /wp:paragraph -->
+```
+
+| `key` | Example |
+| --- | --- |
+| `opens_message` (default) | RSVPs open on December 29, 2026. |
+| `opens_date` | December 29, 2026 |
+
+Both name the time too when RSVPs open at a time of day, follow the date of a
+repeating event being viewed, and are empty once RSVPs are open or the event is
+canceled.
+
 `gatherpress_rsvp_window_units` changes the units to choose from, in the
 editor and in the settings:
 

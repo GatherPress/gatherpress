@@ -34,13 +34,13 @@ import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } fr
 /**
  * Starter patterns offered by the RSVP block's pattern picker.
  *
- * Unlike single-template blocks, RSVP carries six inner-block templates
+ * Unlike single-template blocks, RSVP carries several inner-block templates
  * (one per status) that get serialized into the `serializedInnerBlocks`
  * attribute. A pattern entry therefore exposes both `template` (the
  * `no_status` tree, used by the modal's `<BlockPreview>` thumbnail and as
  * the initially-active inner blocks on insert) and `statusTemplates` (a map
- * of status → template tuple tree, used by `handlePatternPick` to seed all
- * six statuses at once).
+ * of status → template tuple tree, used by `handlePatternPick` to seed
+ * every status at once).
  *
  * Filterable via `gatherpress.rsvpPatterns` so other plugins or themes can
  * register their own RSVP layouts. Each entry is shaped
@@ -68,6 +68,7 @@ import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } fr
  *         not_attending: [],
  *         past: [],
  *         canceled: [],
+ *         not_open: [],
  *       },
  *     } ]
  *   );
@@ -77,7 +78,7 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpPatterns', [
 		name: 'gatherpress/rsvp-button-with-modal',
 		title: __( 'RSVP Button with Modal', 'gatherpress' ),
 		description: __(
-			'An RSVP button that opens a modal — six inner-block layouts, one per RSVP status (no response, attending, waiting list, not attending, past, canceled).',
+			'An RSVP button that opens a modal, with a layout for each RSVP status: no response, attending, waiting list, not attending, past, canceled and not open yet.',
 			'gatherpress',
 		),
 		template: RSVP_BUTTON_WITH_MODAL_TEMPLATES.no_status,
@@ -140,7 +141,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const handlePatternPick = ( pattern ) => {
 		// RSVP patterns carry a per-status `statusTemplates` map (alongside
 		// the `template` used by the modal preview). Serialize every status
-		// up front so all six inspector tabs are pre-populated, then
+		// up front so every status is pre-populated, then
 		// replaceInnerBlocks for the active status so the canvas shows
 		// content immediately.
 		const bundle = pattern.statusTemplates || {
@@ -464,6 +465,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 									{
 										label: __( 'Canceled Event', 'gatherpress' ),
 										value: 'canceled',
+									},
+									{
+										label: __( 'Not Open Yet', 'gatherpress' ),
+										value: 'not_open',
 									},
 								] }
 								onChange={ handleStatusChange }

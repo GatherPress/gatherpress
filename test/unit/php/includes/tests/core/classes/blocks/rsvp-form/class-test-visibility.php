@@ -9,7 +9,11 @@
 namespace GatherPress\Tests\Core\Blocks\Rsvp_Form;
 
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rsvp;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Visibility.
@@ -29,7 +33,7 @@ class Test_Visibility extends Base {
 	 * @return void
 	 */
 	public function test_should_show_without_rules(): void {
-		$visibility = new Visibility( false, false );
+		$visibility = new Visibility( false );
 
 		$this->assertNull( $visibility->should_show( 'invalid-json' ), 'Should return null for invalid JSON' );
 		$this->assertNull( $visibility->should_show( '{}' ), 'Should return null for an empty rule' );
@@ -45,7 +49,7 @@ class Test_Visibility extends Base {
 	 * @return void
 	 */
 	public function test_should_show_when_past(): void {
-		$past = new Visibility( false, true );
+		$past = new Visibility( false, 'past' );
 
 		$this->assertTrue( $past->should_show( '{"whenPast":"show"}' ) );
 		$this->assertFalse( $past->should_show( '{"whenPast":"hide"}' ) );
@@ -61,7 +65,7 @@ class Test_Visibility extends Base {
 	 * @return void
 	 */
 	public function test_should_show_before_past_with_only_when_past(): void {
-		$upcoming = new Visibility( false, false );
+		$upcoming = new Visibility( false );
 
 		$this->assertFalse(
 			$upcoming->should_show( '{"whenPast":"show"}' ),
@@ -80,8 +84,8 @@ class Test_Visibility extends Base {
 	 * @return void
 	 */
 	public function test_should_show_on_success(): void {
-		$success = new Visibility( true, false );
-		$default = new Visibility( false, false );
+		$success = new Visibility( true );
+		$default = new Visibility( false );
 
 		$this->assertTrue( $success->should_show( '{"onSuccess":"show"}' ) );
 		$this->assertFalse( $success->should_show( '{"onSuccess":"hide"}' ) );
@@ -95,13 +99,14 @@ class Test_Visibility extends Base {
 	 * @since 0.37.0
 	 *
 	 * @covers ::should_show
-	 * @covers ::should_show_when_canceled
+	 * @covers ::should_show_without_rsvps
+	 * @covers ::is_notice
 	 *
 	 * @return void
 	 */
 	public function test_should_show_when_canceled(): void {
-		$canceled = new Visibility( false, false, true );
-		$upcoming = new Visibility( false, false );
+		$canceled = new Visibility( false, 'canceled' );
+		$upcoming = new Visibility( false );
 
 		$this->assertTrue( $canceled->should_show( '{"whenCanceled":"show"}' ) );
 		$this->assertFalse( $canceled->should_show( '{"whenCanceled":"hide"}' ) );
@@ -117,12 +122,13 @@ class Test_Visibility extends Base {
 	 *
 	 * @since 0.37.0
 	 *
-	 * @covers ::has_canceled_notice
-	 * @covers ::should_show_when_canceled
+	 * @covers ::has_notice
+	 * @covers ::should_show_without_rsvps
+	 * @covers ::is_notice
 	 *
 	 * @return void
 	 */
-	public function test_has_canceled_notice(): void {
+	public function test_has_notice(): void {
 		$notice = array(
 			'attrs' => array(
 				'metadata' => array(
@@ -131,11 +137,11 @@ class Test_Visibility extends Base {
 			),
 		);
 
-		$this->assertFalse( Visibility::has_canceled_notice( array() ) );
-		$this->assertFalse( Visibility::has_canceled_notice( array( array( 'innerBlocks' => array() ) ) ) );
-		$this->assertTrue( Visibility::has_canceled_notice( array( $notice ) ) );
+		$this->assertFalse( Visibility::has_notice( array(), 'canceled' ) );
+		$this->assertFalse( Visibility::has_notice( array( array( 'innerBlocks' => array() ) ), 'canceled' ) );
+		$this->assertTrue( Visibility::has_notice( array( $notice ), 'canceled' ) );
 		$this->assertTrue(
-			Visibility::has_canceled_notice( array( array( 'innerBlocks' => array( $notice ) ) ) ),
+			Visibility::has_notice( array( array( 'innerBlocks' => array( $notice ) ) ), 'canceled' ),
 			'A nested canceled notice is found.'
 		);
 
@@ -149,8 +155,87 @@ class Test_Visibility extends Base {
 		);
 
 		$this->assertFalse(
-			Visibility::has_canceled_notice( array( $hidden_group ) ),
+			Visibility::has_notice( array( $hidden_group ), 'canceled' ),
 			'A notice inside a block hidden for a canceled event does not count.'
 		);
+	}
+
+	/**
+	 * Before RSVPs open, whenNotOpen decides, and the RSVP flow and other notices hide.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::should_show
+	 * @covers ::should_show_without_rsvps
+	 * @covers ::is_notice
+	 * @covers ::has_notice
+	 *
+	 * @return void
+	 */
+	public function test_should_show_before_rsvps_open(): void {
+		$not_open = new Visibility( false, 'not_open' );
+		$canceled = new Visibility( false, 'canceled' );
+		$notice   = array( 'whenNotOpen' => 'show' );
+
+		$this->assertTrue( $not_open->should_show( '{"whenNotOpen":"show"}' ) );
+		$this->assertFalse( $not_open->should_show( '{"whenNotOpen":"hide"}' ) );
+		$this->assertFalse( $not_open->should_show( '{"onSuccess":"hide","whenPast":"hide"}' ), 'A field hides.' );
+		$this->assertFalse( $not_open->should_show( '{"whenCanceled":"show"}' ), 'It is not canceled.' );
+		$this->assertFalse( $canceled->should_show( '{"whenNotOpen":"show"}' ), 'It will not open.' );
+		$this->assertNull( $not_open->should_show( '{}' ) );
+		$this->assertFalse( ( new Visibility( true ) )->should_show( '{"whenNotOpen":"show"}' ) );
+		$this->assertFalse( ( new Visibility( false, 'past' ) )->should_show( '{"whenNotOpen":"show"}' ) );
+
+		$this->assertTrue( Utility::invoke_hidden_static_method( Visibility::class, 'is_notice', array( $notice ) ) );
+		$this->assertNull(
+			Utility::invoke_hidden_static_method(
+				Visibility::class,
+				'should_show_without_rsvps',
+				array( array(), 'not_open' )
+			)
+		);
+
+		$blocks = array(
+			array( 'attrs' => array( 'metadata' => array( 'gatherpressRsvpFormVisibility' => $notice ) ) ),
+		);
+
+		$this->assertTrue( Visibility::has_notice( $blocks, 'not_open' ) );
+		$this->assertFalse( Visibility::has_notice( $blocks, 'canceled' ) );
+	}
+
+	/**
+	 * An event's state follows whether it is canceled, not open yet or past.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_state
+	 *
+	 * @return void
+	 */
+	public function test_get_event_state(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$dates   = array(
+			'datetime_start' => '2099-01-05 19:00:00',
+			'datetime_end'   => '2099-01-05 21:00:00',
+			'timezone'       => 'UTC',
+		);
+
+		( new Event( $post_id ) )->save_datetimes( $dates );
+		$this->assertSame( '', Visibility::get_event_state( $post_id ) );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+		$this->assertSame( 'not_open', Visibility::get_event_state( $post_id ) );
+
+		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
+		$this->assertSame( 'canceled', Visibility::get_event_state( $post_id ) );
+
+		$past_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		( new Event( $past_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2020-01-05 19:00:00',
+				'datetime_end'   => '2020-01-05 21:00:00',
+			) + $dates
+		);
+		$this->assertSame( 'past', Visibility::get_event_state( $past_id ) );
 	}
 }

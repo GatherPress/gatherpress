@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
+use GatherPress\Core\Blocks\Rsvp\Window_Binding;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp as Core_Rsvp;
@@ -113,7 +114,7 @@ final class Rsvp {
 	 * - Adds `data-wp-interactive` attributes for interactivity.
 	 * - Dynamically renders and serializes inner blocks for each RSVP status.
 	 * - Ensures proper markup updates based on the RSVP status and event state.
-	 * - Marks the disabled buttons of the past and canceled templates as unavailable.
+	 * - Marks the disabled buttons of the past, canceled and not open yet templates as unavailable.
 	 *
 	 * @since 0.33.0
 	 * @since TBD    Carries the date of a repeating event.
@@ -146,20 +147,20 @@ final class Rsvp {
 
 		$user_identifier = Rsvp_Setup::get_instance()->get_user_identifier( $post_id );
 		$opens_message   = $rsvp->opens_message();
+		$statuses        = $this->get_statuses( $block );
+		$not_open        = '' === $opens_message
+			? ''
+			: $this->render_not_open( $statuses['not_open'] ?? null, $post_id, $rsvp );
+
+		unset( $statuses['not_open'] );
 
 		// Before RSVPs open, the block says when they do, unless the viewer already has a place to manage.
 		if ( '' !== $opens_message && ! $rsvp->is_open_to( $user_identifier ) ) {
-			return $block_instance->replace_with_message(
-				$block_content,
-				$opens_message,
-				$rsvp->opens_viewer_time()
-			);
+			return $block_instance->replace_content( $block_content, $not_open );
 		}
 
-		$event        = new Event( $post_id );
-		$inner_blocks = isset( $block['innerBlocks'] ) ? $block['innerBlocks'] : array();
-		$tag          = new WP_HTML_Tag_Processor( $block_content );
-		$attributes   = isset( $block['attrs'] ) ? $block['attrs'] : array();
+		$event = new Event( $post_id );
+		$tag   = new WP_HTML_Tag_Processor( $block_content );
 
 		if ( $tag->next_tag() ) {
 			/**
@@ -174,19 +175,6 @@ final class Rsvp {
 			 * rendered inner block set in a container with a `data-rsvp-status`
 			 * attribute.
 			 */
-			$saved_status = $attributes['selectedStatus'] ?? 'no_status';
-
-			// Decode serialized inner blocks from attributes.
-			$serialized_inner_blocks = $attributes['serializedInnerBlocks'] ?? '';
-			$serialized_inner_blocks = json_decode( $serialized_inner_blocks, true );
-
-			if ( ! is_array( $serialized_inner_blocks ) ) {
-				$serialized_inner_blocks = array();
-			}
-
-			// Serialize the current inner blocks for the saved status.
-			$serialized_inner_blocks[ $saved_status ] = serialize_blocks( $inner_blocks );
-
 			$user_data = $rsvp->get( $user_identifier ) ?? array();
 
 			$filtered_data   = array_intersect_key(
@@ -197,18 +185,18 @@ final class Rsvp {
 
 			if ( ( new Event_Status( $post_id ) )->is_canceled() ) {
 				$inner_blocks_markup = $this->mark_disabled_buttons(
-					do_blocks( $serialized_inner_blocks['canceled'] ?? $this->get_default_canceled_template() )
+					do_blocks( $statuses['canceled'] ?? $this->get_default_canceled_template() )
 				);
 			} elseif ( $event->has_event_past() ) {
 				$inner_blocks_markup = $this->mark_disabled_buttons(
-					do_blocks( $serialized_inner_blocks['past'] ?? '' )
+					do_blocks( $statuses['past'] ?? '' )
 				);
 			} else {
-				unset( $serialized_inner_blocks['past'], $serialized_inner_blocks['canceled'] );
+				unset( $statuses['past'], $statuses['canceled'] );
 				// Render inner blocks for all statuses.
 				$inner_blocks_markup = '';
 
-				foreach ( $serialized_inner_blocks as $status => $serialized_inner_block ) {
+				foreach ( $statuses as $status => $serialized_inner_block ) {
 					$class                = $status !== $filtered_status ? 'gatherpress--is-hidden' : '';
 					$inner_blocks_markup .= sprintf(
 						'<div class="%s" data-rsvp-status="%s">%s</div>',
@@ -219,7 +207,7 @@ final class Rsvp {
 				}
 
 				if ( '' !== $opens_message ) {
-					$inner_blocks_markup .= $this->get_not_open_status( $opens_message, $rsvp->opens_viewer_time() );
+					$inner_blocks_markup .= $this->get_not_open_status( $opens_message, $not_open );
 				}
 
 				// Set dynamic attributes for interactivity.
@@ -251,6 +239,56 @@ final class Rsvp {
 	}
 
 	/**
+	 * The inner blocks saved for each RSVP status.
+	 *
+	 * The status selected in the editor keeps its blocks as the block's own
+	 * inner blocks, and the others keep theirs in an attribute.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $block The parsed block.
+	 *
+	 * @return array<string, string> The serialized blocks, keyed by status.
+	 */
+	private function get_statuses( array $block ): array {
+		$attributes = $block['attrs'] ?? array();
+		$selected   = $attributes['selectedStatus'] ?? 'no_status';
+		$statuses   = json_decode( $attributes['serializedInnerBlocks'] ?? '', true );
+		$statuses   = is_array( $statuses ) ? $statuses : array();
+
+		$statuses[ $selected ] = serialize_blocks( $block['innerBlocks'] ?? array() );
+
+		return $statuses;
+	}
+
+	/**
+	 * Renders what the block shows before RSVPs open.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $blocks  The status's serialized blocks, or null for a block saved before it had one.
+	 * @param int         $post_id The event's post ID.
+	 * @param Core_Rsvp   $rsvp    The event's RSVPs.
+	 *
+	 * @return string The HTML.
+	 */
+	private function render_not_open( ?string $blocks, int $post_id, Core_Rsvp $rsvp ): string {
+		if ( null === $blocks ) {
+			return Setup::get_instance()->get_opens_markup( $rsvp->opens_message(), $rsvp->opens_viewer_time() );
+		}
+
+		// The block can be set to another event than the current post, whose date its blocks then show.
+		$add_post_id = static fn( array $context ): array => array( Window_Binding::POST_ID_CONTEXT => $post_id )
+			+ $context;
+
+		add_filter( 'render_block_context', $add_post_id );
+		$markup = $this->mark_disabled_buttons( do_blocks( $blocks ) );
+		remove_filter( 'render_block_context', $add_post_id );
+
+		return $markup;
+	}
+
+	/**
 	 * The status shown to someone who gives up their place before RSVPs open.
 	 *
 	 * They can't take the place back until then, so the view script shows this
@@ -258,12 +296,12 @@ final class Rsvp {
 	 *
 	 * @since TBD
 	 *
-	 * @param string                $opens_message The message saying when RSVPs open.
-	 * @param array<string, string> $viewer_time   What `Rsvp::opens_viewer_time()` gives.
+	 * @param string $opens_message The message saying when RSVPs open.
+	 * @param string $markup        What the block shows before RSVPs open.
 	 *
 	 * @return string The hidden status.
 	 */
-	private function get_not_open_status( string $opens_message, array $viewer_time ): string {
+	private function get_not_open_status( string $opens_message, string $markup ): string {
 		$warning = sprintf(
 			/* translators: %s: When RSVPs open, such as "RSVPs open on December 29.". */
 			__( '%s If you cancel now, you can\'t RSVP again until then.', 'gatherpress' ),
@@ -273,7 +311,7 @@ final class Rsvp {
 		return sprintf(
 			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="%s">%s</div>',
 			esc_attr( $warning ),
-			Setup::get_instance()->get_opens_markup( $opens_message, $viewer_time )
+			$markup
 		);
 	}
 

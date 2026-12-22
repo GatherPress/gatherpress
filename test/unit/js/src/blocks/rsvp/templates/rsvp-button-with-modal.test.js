@@ -13,6 +13,7 @@ import NOT_ATTENDING from '@src/blocks/rsvp/templates/not-attending';
 import WAITING_LIST from '@src/blocks/rsvp/templates/waiting-list';
 import PAST from '@src/blocks/rsvp/templates/past';
 import CANCELED from '@src/blocks/rsvp/templates/canceled';
+import NOT_OPEN from '@src/blocks/rsvp/templates/not-open';
 
 describe( 'RSVP Button with Modal templates', () => {
 	it( 'exports an object with all template keys', () => {
@@ -50,10 +51,18 @@ describe( 'RSVP Button with Modal templates', () => {
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.canceled ).toBe( CANCELED );
 	} );
 
-	it( 'has exactly 6 template keys', () => {
+	it( 'maps not_open key to a paragraph bound to when RSVPs open', () => {
+		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.not_open ).toBe( NOT_OPEN );
+		expect( NOT_OPEN[ 0 ][ 1 ].metadata.bindings.content ).toEqual( {
+			source: 'gatherpress/rsvp-window',
+			args: { key: 'opens_message' },
+		} );
+	} );
+
+	it( 'has exactly 7 template keys', () => {
 		const keys = Object.keys( RSVP_BUTTON_WITH_MODAL_TEMPLATES );
 
-		expect( keys.length ).toBe( 6 );
+		expect( keys.length ).toBe( 7 );
 	} );
 
 	it( 'all template values are arrays', () => {

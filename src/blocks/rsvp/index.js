@@ -8,6 +8,7 @@ import { useBlockProps, InnerBlocks } from '@wordpress/block-editor';
  */
 import edit from './edit';
 import metadata from './block.json';
+import './bindings';
 import './style.scss';
 
 /**

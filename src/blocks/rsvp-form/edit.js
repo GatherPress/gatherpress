@@ -343,6 +343,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								label: __( 'Canceled (event is canceled)', 'gatherpress' ),
 								value: 'canceled',
 							},
+							{
+								label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
+								value: 'not_open',
+							},
 						] }
 						onChange={ setFormState }
 					/>

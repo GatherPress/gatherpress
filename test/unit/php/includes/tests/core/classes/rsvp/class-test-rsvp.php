@@ -2568,8 +2568,8 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::opens_at
 	 * @covers ::opens_message
+	 * @covers ::opens_date
 	 * @covers ::is_enabled
-	 * @covers ::start
 	 *
 	 * @return void
 	 */
@@ -2612,11 +2612,6 @@ class Test_Rsvp extends Base {
 
 		$this->assertSame( '2098-12-06 00:00', $rsvp->opens_at()?->format( 'Y-m-d H:i' ), 'The day 30 days before.' );
 		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $rsvp->opens_message() );
-		$this->assertSame(
-			'2099-01-05 19:00',
-			Utility::invoke_hidden_method( $rsvp, 'start' )?->format( 'Y-m-d H:i' ),
-			'Counted from the date\'s own start.'
-		);
 		$this->assertTrue( $rsvp->is_enabled(), 'RSVP is still enabled for the date.' );
 		$this->assertNotNull(
 			( new Rsvp( $post_id ) )->opens_at(),
@@ -2636,7 +2631,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::opens_at
 	 * @covers ::opens_message
-	 * @covers ::start
+	 * @covers ::opens_date
 	 *
 	 * @return void
 	 */
@@ -2660,7 +2655,7 @@ class Test_Rsvp extends Base {
 
 		$this->assertSame( '2098-12-06T00:00:00-05:00', $rsvp->opens_at()?->format( 'c' ), 'In its timezone.' );
 		$this->assertSame( 'RSVPs open on December 6, 2098.', $rsvp->opens_message() );
-		$this->assertNotNull( Utility::invoke_hidden_method( $rsvp, 'start' ) );
+		$this->assertSame( 'December 6, 2098', $rsvp->opens_date() );
 
 		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
 
@@ -2750,6 +2745,7 @@ class Test_Rsvp extends Base {
 	 * @covers ::opens_at
 	 * @covers ::opens_before
 	 * @covers ::opens_message
+	 * @covers ::opens_date
 	 * @covers ::shows_timezone
 	 *
 	 * @return void
