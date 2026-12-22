@@ -94,7 +94,8 @@ Since 0.35.0 an RSVP response is attributed to a **provider**, the source of the
 
 ### The provider contract
 
-A provider extends `Base` and implements four abstract methods:
+A provider extends `Base`, implements its three abstract methods, and usually
+overrides `get_display_name()`, which returns an empty string by default:
 
 | Method | Returns | Purpose |
 |---|---|---|
@@ -144,13 +145,36 @@ A `Notification` carries:
   `can_notify()` when it counts recipients, and the email is kept once it
   is composed.
 
-Mailer checks the attendee's opt-in first, and calls `notify()` with the
-attendee's locale active. A notification the provider skips is not counted
-as delivered.
+Mailer calls `notify()` with the attendee's locale active. A notification
+the provider skips is not counted as delivered.
+
+**Consent is the provider's to record.** Before `can_notify()`, Mailer
+checks the attendee's opt-in for the kinds of mail that need one:
+`event` follows the event updates opt-in, and `event_reminder` follows it
+too for an attendee without an account. `event_change` and
+`waiting_list_promotion` are about the attendee's own RSVP, so they skip
+it. For an RSVP without a user account the opt-in is the
+`gatherpress_event_updates_opt_in` comment meta, and a missing value means
+opted in, the same as an open RSVP saved without the checkbox. The site's
+`gatherpress_event_updates_default_opt_in` filter applies to user accounts
+only. So a provider that asks its attendees for consent should store
+`1` or `0` in that comment meta when it saves the RSVP, and one that
+shouldn't send a kind of mail at all should decline it in `can_notify()`.
+
+**Site settings still apply.** Nothing is queued for a type the site has
+turned off: waiting list promotions follow the waiting list email setting,
+and reminders follow the reminder settings. A provider receives only what
+would otherwise have been emailed.
+
+**Register on every request, cron included.** Notifications are sent from
+WP-Cron. A provider that isn't registered in that request can't be
+resolved, and its attendees without an email address are skipped.
 
 ```php
 use GatherPress\Core\Event\Email;
 use GatherPress\Core\Notification;
+use GatherPress\Core\Rsvp\Response\Provider\Base;
+use WP_Comment;
 
 final class Fediverse_Provider extends Base {
 
@@ -180,8 +204,10 @@ final class Fediverse_Provider extends Base {
 The open RSVP confirmation is not delivered through the provider. Its
 confirmation link is always sent by email.
 
-Because these attendees are kept, a recipient row's `email` can be empty
-or not a valid address once a provider like this is installed. Code that
+A recipient row is kept whenever its RSVP's provider resolves, so a row's
+`email` can be empty or not a valid address: an attendee from a provider
+like this one, or a core RSVP whose address was cleared. Mailer skips rows
+it can't reach, but code that
 reads rows through `gatherpress_email_recipients`,
 `gatherpress_email_recipient_consent` or `Event\Email::get_recipients()`
 should check the address, or the row's `provider`, before using it.

@@ -412,14 +412,16 @@ final class Change {
 		$attendees = Mailer::get_instance()->count(
 			Email::CHANGE_TYPE,
 			array(
-				'post_id' => $post_id,
-				'send'    => array(
+				'post_id'    => $post_id,
+				'send'       => array(
 					'attending'    => true,
 					'waiting_list' => true,
 				),
+				// As the change message is queued, so a provider or filter sees the same payload.
+				'every_date' => true,
 			)
 		);
-		$headline  = $change->headline();
+		$headline = $change->headline();
 
 		return array(
 			'keys'                => $change->keys,

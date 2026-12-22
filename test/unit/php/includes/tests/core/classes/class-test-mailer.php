@@ -1668,6 +1668,13 @@ class Test_Mailer extends Base {
 			public array $calls = array();
 
 			/**
+			 * Whether `notify()` throws.
+			 *
+			 * @var bool
+			 */
+			public bool $throws = false;
+
+			/**
 			 * Class constructor.
 			 *
 			 * @param bool $reachable What `can_notify()` answers.
@@ -1715,13 +1722,19 @@ class Test_Mailer extends Base {
 			}
 
 			/**
-			 * Record the notification.
+			 * Record the notification, or throw when told to.
 			 *
 			 * @param Notification $notification The notification.
+			 *
+			 * @throws Exception When `$throws` is set.
 			 *
 			 * @return bool
 			 */
 			public function notify( Notification $notification ): bool {
+				if ( $this->throws ) {
+					throw new Exception( 'Remote server unreachable.' );
+				}
+
 				$this->calls[] = $notification;
 
 				return true;
@@ -2043,6 +2056,94 @@ class Test_Mailer extends Base {
 		foreach ( $reported as $message ) {
 			$this->assertStringContainsString( 'notification for RSVP 4: Template missing.', $message );
 		}
+	}
+
+	/**
+	 * Check that a provider's attendee who opted out gets only the mail about their own RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send
+	 * @covers ::has_consent
+	 *
+	 * @return void
+	 */
+	public function test_send_follows_the_opt_in_of_a_providers_attendee(): void {
+		$provider   = $this->register_provider();
+		$comment_id = $this->factory->comment->create();
+		$compose    = static fn(): array => array(
+			'subject' => 'Subject',
+			'body'    => 'Body',
+		);
+		$recipient  = $this->fediverse_recipient( array( 'comment_id' => $comment_id ) );
+		$mailer     = Mailer::get_instance();
+
+		update_comment_meta( $comment_id, 'gatherpress_event_updates_opt_in', '0' );
+
+		$this->assertFalse( $mailer->send( $recipient, $compose, Mailer::CONTEXT_EVENT, 'event' ) );
+		$this->assertFalse( $mailer->send( $recipient, $compose, Mailer::CONTEXT_REMINDER, 'event_reminder' ) );
+		$this->assertTrue(
+			$mailer->send( $recipient, $compose, Mailer::CONTEXT_RSVP, 'waiting_list_promotion' ),
+			'Mail about their own RSVP skips the opt-in.'
+		);
+		$this->assertSame(
+			array( 'waiting_list_promotion' ),
+			array_column( $provider->calls, 'type' )
+		);
+	}
+
+	/**
+	 * Check that a provider throwing for one attendee is reported, hands the context back, and the batch carries on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::bulk_send
+	 * @covers ::send
+	 *
+	 * @return void
+	 */
+	public function test_bulk_send_carries_on_past_a_provider_that_throws(): void {
+		$provider         = $this->register_provider();
+		$provider->throws = true;
+		$sender_id        = $this->factory->user->create();
+		$failed           = array();
+
+		wp_set_current_user( $sender_id );
+		add_filter( 'wp_trigger_error_trigger_error', '__return_false' );
+		add_action(
+			'gatherpress_email_delivery_failed',
+			static function ( string $type, array $payload, array $row, Exception $error ) use ( &$failed ): void {
+				$failed[] = $error->getMessage();
+			},
+			10,
+			4
+		);
+
+		$sent = Mailer::get_instance()->bulk_send(
+			array(
+				$this->fediverse_recipient(),
+				$this->recipient(
+					array(
+						'is_user'    => false,
+						'comment_id' => 10,
+					)
+				),
+			),
+			static fn(): array => array(
+				'subject' => 'Subject',
+				'body'    => 'Body',
+			),
+			Mailer::CONTEXT_EVENT,
+			'event'
+		);
+
+		remove_all_actions( 'gatherpress_email_delivery_failed' );
+		remove_all_filters( 'wp_trigger_error_trigger_error' );
+
+		$this->assertSame( 1, $sent );
+		$this->assertSame( array( 'Remote server unreachable.' ), $failed );
+		$this->assertSame( array( 'recipient@example.test' ), $this->sent, 'The next recipient is still emailed.' );
+		$this->assertSame( $sender_id, get_current_user_id(), 'The context is handed back.' );
 	}
 
 	/**

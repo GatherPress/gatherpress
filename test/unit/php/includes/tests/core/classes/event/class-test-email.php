@@ -1126,10 +1126,10 @@ class Test_Email extends Base {
 			$key( '', $remote, 'fediverse' ),
 			'An attendee without an address is keyed by their provider and identity.'
 		);
-		$this->assertSame( 'rsvp:3', $key( '', 3 ), 'A row naming no provider is keyed by its RSVP.' );
-		$this->assertSame( 'rsvp:999999', $key( '', 999999, 'fediverse' ), 'So is a row whose RSVP is gone.' );
+		$this->assertSame( '#3', $key( '', 3 ), 'A row naming no provider is keyed by its RSVP.' );
+		$this->assertSame( '#999999', $key( '', 999999, 'fediverse' ), 'So is a row whose RSVP is gone.' );
 		$this->assertSame(
-			"rsvp:{$invalid}",
+			"#{$invalid}",
 			$key( 'jane@example', $invalid, 'email' ),
 			'And one whose identity is not valid.'
 		);

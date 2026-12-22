@@ -439,7 +439,8 @@ final class Email {
 			return strtolower( $row['email'] );
 		}
 
-		$key      = 'rsvp:' . $row['comment_id'];
+		// A provider slug can't contain `#`, so this can't match a provider's key.
+		$key      = '#' . $row['comment_id'];
 		$provider = Provider_Registry::get_instance()->get( $row['provider'] ?? '' );
 		$comment  = get_comment( $row['comment_id'] );
 

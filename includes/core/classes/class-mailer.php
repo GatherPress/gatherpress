@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Exception;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
-use GatherPress\Core\Rsvp\Response\Provider\Email;
+use GatherPress\Core\Rsvp\Response\Provider\Email as Email_Provider;
 use GatherPress\Core\Rsvp\Response\Provider\User as User_Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Traits\Singleton;
@@ -250,7 +250,7 @@ final class Mailer {
 	 * @return Provider The provider.
 	 */
 	private function get_provider( array $recipient ): Provider {
-		return Provider_Registry::get_instance()->get( $recipient['provider'] ?? '' ) ?? new Email();
+		return Provider_Registry::get_instance()->get( $recipient['provider'] ?? '' ) ?? new Email_Provider();
 	}
 
 	/**
@@ -674,8 +674,9 @@ final class Mailer {
 		 * `$sent` counts the notifications delivered after the consent
 		 * check, whether emailed or sent by an RSVP provider another way, so
 		 * adding it up over every batch gives how many people the email
-		 * reached. A notification a provider skips is not counted. The last batch can be empty, with `$sent` of 0: when
-		 * a batch fills up, the mailer runs one more to find out it was the last.
+		 * reached. A notification a provider skips is not counted. The last
+		 * batch can be empty, with `$sent` of 0: when a batch fills up, the
+		 * mailer runs one more to find out it was the last.
 		 *
 		 * @since TBD
 		 *
