@@ -357,16 +357,18 @@ final class Token {
 	/**
 	 * Retrieves the email address from the RSVP comment.
 	 *
+	 * The address says whose RSVP the token is for, so it is read as stored:
+	 * `get_comment()` leaves it out of an anonymous RSVP.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Returns the address of an anonymous RSVP too.
 	 *
 	 * @return string The comment author's email address, or empty string if not available.
 	 */
 	public function get_email(): string {
-		if ( ! $this->comment ) {
-			return '';
-		}
+		$stored = Comment_Access::get_stored_comment( (int) $this->comment?->comment_ID );
 
-		return $this->comment->comment_author_email;
+		return (string) $stored?->comment_author_email;
 	}
 
 	/**

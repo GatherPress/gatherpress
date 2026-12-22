@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+People who RSVP by email and choose to be anonymous now get the confirmation email and the event's emails, count as attendees, move up from the waiting list, and can change their RSVP. Turning "anonymous" off again brings back the attendee's name.

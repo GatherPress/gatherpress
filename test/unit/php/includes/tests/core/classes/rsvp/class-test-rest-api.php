@@ -2196,6 +2196,42 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * An attendee who RSVP'd by email can go on changing the RSVP after choosing to be anonymous.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_with_token_of_an_anonymous_rsvp(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$comment_id = ( new Rsvp( $post_id ) )->save( 'test@example.com', 'attending' )['comment_id'];
+		$token      = ( new Token( $comment_id ) )->generate_token();
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+
+		$change = static function ( string $status, int $anonymous ) use ( $post_id ): array {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'post_id', $post_id );
+			$request->set_param( 'status', $status );
+			$request->set_param( 'anonymous', $anonymous );
+
+			$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+			return array( $data['success'], $data['status'], $data['anonymous'] );
+		};
+
+		$this->assertSame( array( true, 'attending', 1 ), $change( 'attending', 1 ) );
+		$this->assertSame( array( true, 'not_attending', 1 ), $change( 'not_attending', 1 ), 'It can be canceled.' );
+		$this->assertSame( array( true, 'attending', 0 ), $change( 'attending', 0 ), 'And shown again.' );
+	}
+
+	/**
 	 * Coverage for update_rsvp with past event.
 	 *
 	 * @covers ::update_rsvp

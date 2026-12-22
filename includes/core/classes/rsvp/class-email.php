@@ -87,7 +87,11 @@ final class Email {
 	/**
 	 * Get the person a queued confirmation email goes to.
 	 *
+	 * Read as stored, since the email is sent without a user, who would get an
+	 * anonymous RSVP without its address.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Includes anonymous RSVPs.
 	 *
 	 * @param array $payload The queued email: its `comment_id`.
 	 * @phpstan-param Payload $payload
@@ -96,7 +100,7 @@ final class Email {
 	 */
 	private function get_confirmation_recipient( array $payload ): array {
 		$token   = new Token( (int) ( $payload['comment_id'] ?? 0 ) );
-		$comment = $token->get_comment();
+		$comment = Comment_Access::get_stored_comment( (int) $token->get_comment()?->comment_ID );
 
 		if ( ! $comment ) {
 			return array();
