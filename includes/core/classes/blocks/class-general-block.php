@@ -273,11 +273,8 @@ final class General_Block {
 			return $block_content;
 		}
 
-		$rsvp = new Rsvp( $post_id );
-
-		// A date that doesn't take RSVPs yet keeps the block's message saying when it opens.
-		if ( ! $rsvp->is_enabled() ) {
-			return '' === $rsvp->opens_message() ? '' : $block_content;
+		if ( ! ( new Rsvp( $post_id ) )->is_enabled() ) {
+			return '';
 		}
 
 		// Get max guest limit from event settings.
@@ -327,11 +324,8 @@ final class General_Block {
 			return $block_content;
 		}
 
-		$rsvp = new Rsvp( $post_id );
-
-		// A date that doesn't take RSVPs yet keeps the block's message saying when it opens.
-		if ( ! $rsvp->is_enabled() ) {
-			return '' === $rsvp->opens_message() ? '' : $block_content;
+		if ( ! ( new Rsvp( $post_id ) )->is_enabled() ) {
+			return '';
 		}
 
 		// Get anonymous RSVP setting from event.

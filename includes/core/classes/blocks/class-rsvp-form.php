@@ -219,6 +219,12 @@ final class Rsvp_Form {
 			return '';
 		}
 
+		$opens_message = $rsvp->opens_message();
+
+		if ( '' !== $opens_message ) {
+			return $block_instance->replace_with_message( $block_content, $opens_message );
+		}
+
 		$is_canceled = ( new Event_Status( $post_id ) )->is_canceled();
 
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );

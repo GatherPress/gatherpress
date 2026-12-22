@@ -2375,4 +2375,47 @@ class Test_Setup extends Base {
 
 		return $comment_id;
 	}
+
+	/**
+	 * A new event gets the site's days ahead limit, and an existing one doesn't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_set_rsvp_meta_default
+	 * @covers ::resolve_pending_rsvp_defaults
+	 *
+	 * @return void
+	 */
+	public function test_days_ahead_default_is_for_new_events(): void {
+		$instance = Setup::get_instance();
+		$existing = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$instance->resolve_pending_rsvp_defaults();
+		delete_post_meta( $existing, 'gatherpress_enable_rsvp' );
+		Settings::get_instance()->set( 'rsvp_days_ahead', 14 );
+
+		$new   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$draft = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'auto-draft',
+			)
+		);
+
+		$this->assertFalse( metadata_exists( 'post', $new, Rsvp::DAYS_AHEAD_META ), 'It waits for shutdown.' );
+		$this->assertSame(
+			14,
+			(int) get_post_meta( $draft, Rsvp::DAYS_AHEAD_META, true ),
+			'The editor\'s new post has it at once.'
+		);
+
+		// Saved again in the same request, the post is still new.
+		wp_update_post( array( 'ID' => $new ) );
+		wp_update_post( array( 'ID' => $existing ) );
+		$instance->resolve_pending_rsvp_defaults();
+
+		$this->assertSame( 14, (int) get_post_meta( $new, Rsvp::DAYS_AHEAD_META, true ) );
+		$this->assertTrue( metadata_exists( 'post', $existing, 'gatherpress_enable_rsvp' ) );
+		$this->assertFalse( metadata_exists( 'post', $existing, Rsvp::DAYS_AHEAD_META ) );
+	}
 }

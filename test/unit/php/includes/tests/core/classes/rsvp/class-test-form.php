@@ -5003,7 +5003,7 @@ class Test_Form extends Base {
 			)
 		);
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
-		update_option( 'date_format', 'F j, Y' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
 
 		$this->expectException( 'WPDieException' );

@@ -148,7 +148,7 @@ final class Setup {
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
-		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
+		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ), 10, 3 );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
 		add_filter( 'allowed_block_types_all', array( $this, 'filter_rsvp_block_types' ) );
 		add_filter( 'comment_notification_recipients', array( $this, 'remove_rsvp_notification_emails' ), 10, 2 );
@@ -364,25 +364,35 @@ final class Setup {
 	}
 
 	/**
-	 * Queues the RSVP default of a post saved without one.
+	 * Queues the RSVP defaults of a post saved without them.
 	 *
 	 * Runs on wp_after_insert_post. The default is written at shutdown by
 	 * `resolve_pending_rsvp_defaults()` through Rsvp::initialize_enabled().
+	 * A new post gets the site's days ahead limit too, which an existing one
+	 * never does.
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Writes the default at shutdown instead of during the insert.
+	 * @since TBD    Sets a new post's days ahead limit.
 	 *
-	 * @param int $post_id The ID of the post being saved.
+	 * @param int          $post_id The ID of the post being saved.
+	 * @param WP_Post|null $post    The post being saved.
+	 * @param bool         $update  Whether the post existed before.
 	 *
 	 * @return void
 	 */
-	public function maybe_set_rsvp_meta_default( int $post_id ): void {
-		// Nothing to queue for other post types, or when the meta is already stored.
+	public function maybe_set_rsvp_meta_default( int $post_id, ?WP_Post $post = null, bool $update = false ): void {
+		// Nothing to queue for other post types, or when an existing post's meta is already stored.
 		if (
 			! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
-			|| metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' )
+			|| ( $update && metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ) )
 		) {
 			return;
+		}
+
+		// The editor reads its new post's meta in this same request, before shutdown, and saves it back.
+		if ( ! $update && 'auto-draft' === $post?->post_status ) {
+			( new Rsvp( $post_id ) )->initialize_days_ahead();
 		}
 
 		// This hook fires from inside wp_insert_post(), before the caller
@@ -391,7 +401,10 @@ final class Setup {
 		// leave two rows, the first one winning every single-value read, and
 		// the REST meta update of the copy failing with a 500. Decide at
 		// shutdown instead, as Event\Setup::set_datetimes() does (#2116).
-		$this->pending_rsvp_defaults[ get_current_blog_id() ][ $post_id ] = true;
+		$site_id = get_current_blog_id();
+		$is_new  = ! $update || ( $this->pending_rsvp_defaults[ $site_id ][ $post_id ] ?? false );
+
+		$this->pending_rsvp_defaults[ $site_id ][ $post_id ] = $is_new;
 
 		add_action( 'shutdown', array( $this, 'resolve_pending_rsvp_defaults' ) );
 	}
@@ -419,7 +432,7 @@ final class Setup {
 				switch_to_blog( $site_id );
 			}
 
-			foreach ( array_keys( $post_ids ) as $post_id ) {
+			foreach ( $post_ids as $post_id => $is_new ) {
 				// The post can be gone by shutdown: a duplicate that failed, or
 				// an insert rolled back after this hook ran.
 				if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
@@ -427,7 +440,12 @@ final class Setup {
 				}
 
 				// Writes only when the meta still does not exist.
-				( new Rsvp( $post_id ) )->initialize_enabled();
+				$rsvp = new Rsvp( $post_id );
+				$rsvp->initialize_enabled();
+
+				if ( $is_new ) {
+					$rsvp->initialize_days_ahead();
+				}
 			}
 
 			if ( $switched ) {

@@ -352,4 +352,24 @@ final class Setup {
 		}
 		return $args;
 	}
+
+	/**
+	 * Keep a block's wrapper, and show a message in place of what's inside.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $block_content The block's HTML.
+	 * @param string $message       The message, as plain text.
+	 *
+	 * @return string The wrapper holding the message.
+	 */
+	public function replace_with_message( string $block_content, string $message ): string {
+		preg_match( '/<div\b[^>]*>/i', $block_content, $matches );
+
+		return sprintf(
+			'%s<p class="gatherpress-rsvp--opens">%s</p></div>',
+			$matches[0] ?? '<div>',
+			esc_html( $message )
+		);
+	}
 }

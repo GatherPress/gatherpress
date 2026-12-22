@@ -1690,7 +1690,7 @@ class Test_Rsvp extends Base {
 			)
 		);
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
-		update_option( 'date_format', 'F j, Y' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 		update_post_meta( $post_id, Core_Rsvp::DAYS_AHEAD_META, 30 );
 
 		$block = array(
@@ -1713,5 +1713,59 @@ class Test_Rsvp extends Base {
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
 			apply_filters( 'render_block_' . Rsvp::BLOCK_NAME, $open . '<p>Buttons</p></div>', $block )
 		);
+	}
+
+	/**
+	 * Before RSVPs open, the block keeps its buttons for someone with a place, and a canceled event says so.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 * @covers ::submit_rsvp_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_block_before_rsvps_open(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$other   = $this->factory()->user->create();
+		$html    = sprintf( '<div class="wp-block-gatherpress-rsvp" data-post-id="%d"></div>', $post_id );
+		$block   = array(
+			'blockName'   => Rsvp::BLOCK_NAME,
+			'attrs'       => array( 'postId' => $post_id ),
+			'innerBlocks' => array(),
+		);
+		$render  = static fn(): string => Rsvp::get_instance()->transform_block_content( $html, $block );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		( new Core_Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		update_post_meta( $post_id, Core_Rsvp::DAYS_AHEAD_META, 30 );
+		$this->go_to( get_permalink( $post_id ) );
+
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( 'data-rsvp-status', $render() );
+		$this->assertStringContainsString(
+			'<form',
+			Rsvp::get_instance()->submit_rsvp_without_javascript( $render(), $block )
+		);
+
+		wp_set_current_user( $other );
+		$this->assertStringContainsString( 'RSVPs open on', $render() );
+		$this->assertSame(
+			$render(),
+			Rsvp::get_instance()->submit_rsvp_without_javascript( $render(), $block ),
+			'There is nothing to submit.'
+		);
+
+		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
+		$this->assertStringNotContainsString( 'RSVPs open on', $render() );
+		$this->assertStringContainsString( 'Canceled', $render() );
 	}
 }

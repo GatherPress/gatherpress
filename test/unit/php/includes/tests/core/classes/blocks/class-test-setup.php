@@ -827,4 +827,27 @@ class Test_Setup extends Base {
 
 		$this->assertSame( $args, $result );
 	}
+
+	/**
+	 * A message replaces a block's content and keeps its wrapper.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace_with_message
+	 *
+	 * @return void
+	 */
+	public function test_replace_with_message(): void {
+		$instance = Setup::get_instance();
+
+		$this->assertSame(
+			'<div class="a"><p class="gatherpress-rsvp--opens">1 &lt; 2</p></div>',
+			$instance->replace_with_message( '<div class="a"><b>Old</b></div>', '1 < 2' )
+		);
+		$this->assertSame(
+			'<div><p class="gatherpress-rsvp--opens">Soon</p></div>',
+			$instance->replace_with_message( '', 'Soon' ),
+			'A block without a wrapper gets one.'
+		);
+	}
 }

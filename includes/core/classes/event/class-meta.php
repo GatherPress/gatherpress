@@ -308,13 +308,13 @@ final class Meta {
 			register_post_meta( Event::POST_TYPE, $meta_key, $args );
 		}
 
-		// The whole series' setting, so one date's editor doesn't offer it as an override.
+		// A repeating event's setting for all its dates, so one date's editor doesn't offer it as an override.
 		register_post_meta(
 			Event::POST_TYPE,
 			Rsvp::DAYS_AHEAD_META,
 			array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
-				'sanitize_callback' => 'absint',
+				'sanitize_callback' => array( Rsvp::class, 'sanitize_days_ahead' ),
 				'show_in_rest'      => true,
 				'single'            => true,
 				'type'              => 'integer',

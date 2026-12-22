@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Rsvp as Core_Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -192,6 +193,36 @@ final class Rsvp extends Base {
 								'default' => 0,
 								'min'     => '0',
 								'max'     => '5',
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode' => array( 'not' => 'disabled' ),
+						),
+					),
+					'rsvp_days_ahead'       => array(
+						'labels'      => array(
+							'name' => __( 'Days Ahead People Can RSVP', 'gatherpress' ),
+						),
+						'description' => sprintf(
+							/* translators: %1$s: Plural post type label, e.g. "Events". */
+							__(
+								'RSVPs open this many days before the start. Set to 0 for no limit. Existing %1$s keep their own limit.', // phpcs:ignore Generic.Files.LineLength.TooLong
+								'gatherpress'
+							),
+							Utility::post_type_label( 'name', Event::POST_TYPE )
+						),
+						'field'       => array(
+							'label'   => sprintf(
+								/* translators: %s: Plural post type label, e.g. "Events". */
+								__( 'The default number of days for new %s.', 'gatherpress' ),
+								Utility::post_type_label( 'name', Event::POST_TYPE )
+							),
+							'type'    => 'number',
+							'size'    => 'small',
+							'options' => array(
+								'default' => 0,
+								'min'     => '0',
+								'max'     => (string) Core_Rsvp::MAX_DAYS_AHEAD,
 							),
 						),
 						'show_if'     => array(

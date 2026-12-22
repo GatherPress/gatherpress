@@ -65,12 +65,22 @@ describe( 'RsvpDaysAhead component', () => {
 		useDispatch.mockReturnValue( { editPost: mockEditPost } );
 	} );
 
-	it( 'shows nothing for an event that doesn\'t repeat', () => {
+	it( 'shows nothing where the limit isn\'t stored, such as in one date\'s editor', () => {
 		mockEditor( { pattern: null }, {} );
 
 		const { container } = render( <RsvpDaysAhead /> );
 
 		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'shows for an event that doesn\'t repeat', () => {
+		mockEditor( null, { [ DAYS_AHEAD_META ]: 14 } );
+		render( <RsvpDaysAhead /> );
+
+		expect( screen.getByLabelText( 'Days ahead people can RSVP' ) ).toHaveValue( 14 );
+		expect(
+			screen.getByText( 'RSVPs open this many days before the event starts. Leave empty for no limit.' ),
+		).toBeInTheDocument();
 	} );
 
 	it( 'shows no limit as an empty field', () => {
@@ -104,10 +114,11 @@ describe( 'RsvpDaysAhead component', () => {
 		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ DAYS_AHEAD_META ]: 0 } } );
 	} );
 
-	it( 'reads an unset limit as none', () => {
+	it( 'shows nothing before the meta loads', () => {
 		mockEditor( weekly, undefined );
-		render( <RsvpDaysAhead /> );
 
-		expect( screen.getByLabelText( 'Days ahead people can RSVP' ) ).toHaveValue( null );
+		const { container } = render( <RsvpDaysAhead /> );
+
+		expect( container ).toBeEmptyDOMElement();
 	} );
 } );

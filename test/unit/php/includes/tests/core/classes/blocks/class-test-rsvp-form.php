@@ -4946,4 +4946,39 @@ class Test_Rsvp_Form extends Base {
 		);
 		$this->assertStringNotContainsString( 'gatherpress-form-error', $html, 'Every error had a field to show it.' );
 	}
+
+	/**
+	 * The form says when RSVPs open, in place of its fields, until they do.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_before_rsvps_open(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+
+		$this->assertSame(
+			'<div class="form"><p class="gatherpress-rsvp--opens">RSVPs open on December 6, 2098.</p></div>',
+			Rsvp_Form::get_instance()->transform_block_content(
+				'<div class="form">Fields</div>',
+				array(
+					'blockName' => 'gatherpress/rsvp-form',
+					'attrs'     => array( 'postId' => $post_id ),
+				)
+			)
+		);
+	}
 }

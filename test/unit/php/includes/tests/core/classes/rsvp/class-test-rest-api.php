@@ -4365,7 +4365,7 @@ class Test_Rest_Api extends Base {
 		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
 
 		wp_set_current_user( $user_id );
-		update_option( 'date_format', 'F j, Y' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 
 		$event_id = $this->far_series();
 		$date     = '20990105T190000';
@@ -4397,5 +4397,38 @@ class Test_Rest_Api extends Base {
 		$this->assertSame( 403, $response->get_status() );
 		$this->assertFalse( $response->get_data()['success'] );
 		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $response->get_data()['message'] );
+	}
+
+	/**
+	 * Someone whose RSVP would be refused before RSVPs open doesn't join the site, in multisite.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::maybe_join_site
+	 *
+	 * @return void
+	 */
+	public function test_maybe_join_site_waits_for_rsvps_to_open_multisite(): void {
+		$user_id   = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$site_2_id = $this->factory->blog->create();
+
+		switch_to_blog( $site_2_id );
+		Utility::invoke_hidden_method( Setup::get_instance(), 'create_tables' );
+
+		$post_id = $this->far_series();
+
+		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+		Utility::invoke_hidden_method(
+			Rest_Api::get_instance(),
+			'maybe_join_site',
+			array( $user_id, $post_id, new Rsvp( $post_id, '20990105T190000' ), false )
+		);
+
+		$is_member = is_user_member_of_blog( $user_id, $site_2_id );
+
+		restore_current_blog();
+
+		$this->assertFalse( $is_member );
 	}
 }
