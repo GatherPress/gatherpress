@@ -2,7 +2,11 @@
  * WordPress dependencies
  */
 import { __, sprintf } from '@wordpress/i18n';
-import { Button } from '@wordpress/components';
+import {
+	Button,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalVStack as VStack,
+} from '@wordpress/components';
 import { createHigherOrderComponent } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { useRef } from '@wordpress/element';
@@ -48,16 +52,18 @@ export const withEventImage = createHigherOrderComponent(
 
 			return (
 				<div ref={ wrapper } tabIndex={ -1 }>
-					<PostFeaturedImage { ...props } />
-					{ ! imageId && (
-						<Button variant="link" onClick={ restore }>
-							{ sprintf(
-								/* translators: %s: Singular post type label, e.g. "event". */
-								__( 'Use the featured image of the %s', 'gatherpress' ),
-								( series.singular_name || __( 'Event', 'gatherpress' ) ).toLowerCase(),
-							) }
-						</Button>
-					) }
+					<VStack spacing={ 2 }>
+						<PostFeaturedImage { ...props } />
+						{ ! imageId && (
+							<Button variant="link" onClick={ restore }>
+								{ sprintf(
+									/* translators: %s: Singular post type label, e.g. "event". */
+									__( 'Use the featured image of the %s', 'gatherpress' ),
+									( series.singular_name || __( 'Event', 'gatherpress' ) ).toLowerCase(),
+								) }
+							</Button>
+						) }
+					</VStack>
 				</div>
 			);
 		},

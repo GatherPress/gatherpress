@@ -23,6 +23,7 @@ jest.mock( '@wordpress/components', () => ( {
 			{ children }
 		</button>
 	),
+	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
 } ) );
 
 const editPost = jest.fn();
@@ -69,7 +70,8 @@ describe( "bringing back the event's featured image on a date", () => {
 		rerender( <Control label="The image" /> );
 
 		expect( eventImageButton() ).toBeNull();
-		expect( screen.getByText( 'The image' ).parentElement ).toHaveFocus();
+		expect( document.activeElement ).toContainElement( screen.getByText( 'The image' ) );
+		expect( document.body ).not.toHaveFocus();
 	} );
 
 	it( 'names the event as its post type does', () => {
