@@ -25,6 +25,7 @@ use GatherPress\Core\Rsvp\Response\Provider_Registry;
 // Rsvp::class equals the real FQN, which the BC alias intentionally is not.
 use GatherPress\Core\Rsvp\Rsvp;
 use GatherPress\Core\Settings;
+use GatherPress\Core\Settings\Roles;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use ReflectionClass;
@@ -923,6 +924,50 @@ class Test_Rsvp extends Base {
 			$rsvp->attending_limit_reached( $current_response ),
 			'Failed to assert that limit has not been reached.'
 		);
+	}
+
+	/**
+	 * Listing the attendees builds the settings tree at most once, and still sorts organizers first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::responses
+	 * @covers ::sort_by_role
+	 *
+	 * @return void
+	 */
+	public function test_responses_read_the_roles_once(): void {
+		$post_id   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp      = new Rsvp( $post_id );
+		$users     = $this->factory->user->create_many( 6 );
+		$organizer = array( array( 'id' => $users[4] ) );
+		$builds    = 0;
+
+		foreach ( $users as $user_id ) {
+			$rsvp->save( $user_id, 'attending' );
+		}
+
+		update_option( 'gatherpress_settings', array( 'organizer' => wp_json_encode( $organizer ) ) );
+		Utility::set_and_get_hidden_property( Roles::get_instance(), 'user_roles', array() );
+		Cache::delete( $post_id );
+		add_filter(
+			'gatherpress_sub_pages',
+			static function ( array $sub_pages ) use ( &$builds ): array {
+				++$builds;
+
+				return $sub_pages;
+			}
+		);
+
+		$records = $rsvp->responses()['attending']['records'];
+
+		$this->assertSame( 1, $builds, 'Failed to assert the settings are read once for the list.' );
+		$this->assertCount( 6, $records );
+		$this->assertSame( $users[4], $records[0]['user_id'], 'Failed to assert the organizer is first.' );
+		$this->assertSame( 'Organizer', $records[0]['role'] );
+		$this->assertSame( 'Member', $records[1]['role'] );
+
+		delete_option( 'gatherpress_settings' );
 	}
 
 	/**
