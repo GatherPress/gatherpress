@@ -98,6 +98,7 @@ final class Setup {
 		Change::get_instance();
 		Comment_Dates::get_instance();
 		Comment_Dates_Admin::get_instance();
+		Date_Embed::get_instance();
 		Current_Occurrence::get_instance();
 		Date_Aliases::get_instance();
 		Date_Editor::get_instance();

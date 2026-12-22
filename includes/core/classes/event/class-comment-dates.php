@@ -698,27 +698,17 @@ final class Comment_Dates {
 	 * @return string The recurrence ID, or an empty string when that URL names none.
 	 */
 	protected function looked_up_date( int $post_id ): string {
-		$urls = array_reverse( $this->urls );
+		$post = get_post( $post_id );
 
-		foreach ( $urls as $url ) {
-			if ( url_to_postid( $url ) === $post_id ) {
-				$args = array();
-
-				wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
-
-				$path  = (string) wp_parse_url( $url, PHP_URL_PATH );
-				$match = array();
-
-				preg_match( '#/(' . Date_Pages::KEY_PATTERN . ')(?:/|$)#', $path, $match );
-
-				$key = $args[ Date_Pages::QUERY_VAR ] ?? $match[1] ?? '';
-
-				return is_string( $key ) ? $key : '';
+		foreach ( array_reverse( $this->urls ) as $url ) {
+			if ( $post && url_to_postid( $url ) === $post_id ) {
+				return Date_Pages::key_in( $url, $post );
 			}
 		}
 
 		return '';
 	}
+
 
 	/**
 	 * The date an event shows, for an event that repeats.

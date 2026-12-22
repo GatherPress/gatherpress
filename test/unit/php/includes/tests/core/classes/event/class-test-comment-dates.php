@@ -64,6 +64,7 @@ class Test_Comment_Dates extends Base {
 	 */
 	public function tear_down(): void {
 		$this->forget();
+		$GLOBALS['wp_rewrite']->remove_permastruct( Event::POST_TYPE );
 		$this->set_permalink_structure( '' );
 
 		parent::tear_down();
@@ -730,6 +731,8 @@ class Test_Comment_Dates extends Base {
 	 * @return void
 	 */
 	public function test_comment_link(): void {
+		$this->set_permalink_structure( '' );
+
 		$link   = Occurrence_Link::get_instance();
 		$series = $this->series();
 

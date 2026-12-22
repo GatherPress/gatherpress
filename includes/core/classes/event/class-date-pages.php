@@ -246,6 +246,54 @@ final class Date_Pages {
 	}
 
 	/**
+	 * The date key in an event's URL, in its path or its query.
+	 *
+	 * Right after the event's own slug, which can itself look like a date.
+	 *
+	 * @since TBD
+	 *
+	 * @param string  $url  A URL of the event.
+	 * @param WP_Post $post The event.
+	 *
+	 * @return string The key, or an empty string for a URL that names no date.
+	 */
+	public static function key_in( string $url, WP_Post $post ): string {
+		$args  = array();
+		$match = array();
+		$slug  = preg_quote( rawurldecode( $post->post_name ), '#' );
+		$path  = rawurldecode( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+
+		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
+		preg_match( '#/' . $slug . '/(' . self::KEY_PATTERN . ')(?:/|$)#', $path, $match );
+
+		$key = $args[ self::QUERY_VAR ] ?? $match[1] ?? '';
+
+		return is_string( $key ) ? $key : '';
+	}
+
+	/**
+	 * The date a key's page shows or redirects to.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $key   The date's key.
+	 *
+	 * @return Occurrence|null The date, or null for a key whose page isn't found.
+	 */
+	public function leads_to( Event $event, string $key ): ?Occurrence {
+		$day = $this->day_of( $key );
+
+		if ( ! $day ) {
+			return null;
+		}
+
+		return $event->occurrences()->find( $key )
+			?? $this->moved_to( $event, $key )
+			?? ( $this->within_dates( $event, $day ) ? $this->after_removed( $event, $day ) : null );
+	}
+
+	/**
 	 * The date of an event that the request's URL names.
 	 *
 	 * For code that runs before `resolve()` has set the page's date, such as
@@ -513,7 +561,8 @@ final class Date_Pages {
 	 *
 	 * When the plain URL shows a date rather than redirecting to it, its links
 	 * stay its own, so its pages and canonical are the plain URL's. A list of
-	 * the event's dates on the page still links each date to its page.
+	 * the event's dates on the page still links each date to its page, and so
+	 * does an embed of one.
 	 *
 	 * @since TBD
 	 *
@@ -524,6 +573,7 @@ final class Date_Pages {
 	protected function is_plain_page( int $post_id ): bool {
 		return null !== $this->base
 			&& $this->base->ID === $post_id
+			&& ! Date_Embed::get_instance()->is_building( $post_id )
 			&& ( $GLOBALS['post'] ?? null ) === $this->base;
 	}
 
@@ -585,15 +635,10 @@ final class Date_Pages {
 	protected function send_elsewhere( Event $event, string $key ): void {
 		$day       = $this->day_of( $key );
 		$permalink = (string) get_permalink( $event->post->ID ?? 0 );
-		$carried   = Date_Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
-		$carried   = null !== $carried && null !== $event->occurrences()->find( $carried ) ? $carried : null;
-		$same_day  = $day ? $this->first_on( $event, $day ) : null;
-		// The same occurrence, which a schedule change gave a new date or time, or else the
-		// same day's date: only the time moved, or the URL named just the day.
-		$moved = $carried ?? $same_day?->recurrence_id;
+		$moved     = $this->moved_to( $event, $key );
 
 		if ( null !== $moved ) {
-			$this->redirect( self::url( $permalink, $moved ), 302 );
+			$this->redirect( self::url( $permalink, $moved->recurrence_id ), 302 );
 
 			return;
 		}
@@ -604,10 +649,46 @@ final class Date_Pages {
 			return;
 		}
 
-		$next   = $this->next_after( $event, $day ) ?? $event->occurrences()->primary();
+		$next   = $this->after_removed( $event, $day );
 		$target = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
+	}
+
+	/**
+	 * The date a key the series doesn't have became.
+	 *
+	 * The same occurrence, which a schedule change gave a new date or time,
+	 * or else the same day's date: only the time moved, or the URL named just
+	 * the day.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $key   The date's key.
+	 *
+	 * @return Occurrence|null The date, or null if it's gone.
+	 */
+	protected function moved_to( Event $event, string $key ): ?Occurrence {
+		$day     = $this->day_of( $key );
+		$carried = Date_Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
+
+		return ( null === $carried ? null : $event->occurrences()->find( $carried ) )
+			?? ( $day ? $this->first_on( $event, $day ) : null );
+	}
+
+	/**
+	 * The date to show for a removed one: the next after it, or else where the event's plain URL goes.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $day   The removed date's day, at midnight UTC.
+	 *
+	 * @return Occurrence|null The date, or null for an event without any.
+	 */
+	protected function after_removed( Event $event, DateTimeImmutable $day ): ?Occurrence {
+		return $this->next_after( $event, $day ) ?? $event->occurrences()->primary();
 	}
 
 	/**
