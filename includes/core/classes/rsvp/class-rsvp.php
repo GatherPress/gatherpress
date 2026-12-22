@@ -11,7 +11,6 @@
 
 namespace GatherPress\Core\Rsvp;
 
-use DateInterval;
 use DateTimeImmutable;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
@@ -100,22 +99,14 @@ final class Rsvp {
 	public const SUPPORT = 'gatherpress-rsvp';
 
 	/**
-	 * The event meta key for how many days before it starts an event, or each of its dates, takes RSVPs.
+	 * The event meta key for how long before it starts an event, or each of its dates, opens for RSVPs.
 	 *
-	 * Zero or unset is no limit.
+	 * A duration, as `Lead_Time` reads it. Empty or unset is open once published.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
-	public const DAYS_AHEAD_META = 'gatherpress_rsvp_days_ahead';
-
-	/**
-	 * The furthest ahead a days ahead limit can reach, in days.
-	 *
-	 * @since TBD
-	 * @var int
-	 */
-	public const MAX_DAYS_AHEAD = 3650;
+	public const OPENS_BEFORE_META = 'gatherpress_rsvp_opens_before';
 
 	/**
 	 * Comment meta key flagging a response as anonymous.
@@ -1264,26 +1255,25 @@ final class Rsvp {
 	/**
 	 * When the event, or its date, starts taking RSVPs, if it doesn't yet.
 	 *
-	 * An event can limit how far ahead people RSVP, as a number of days before
-	 * it starts. RSVPs open as that day begins in the event's timezone, so the
-	 * day alone says when. Each date of a repeating event opens on its own.
-	 * Events still show everywhere; only new RSVPs wait.
+	 * An event can open for RSVPs a while before it starts: a number of hours,
+	 * to the minute, or of days or weeks, as that day begins in the event's
+	 * timezone. Each date of a repeating event opens on its own. Events still
+	 * show everywhere; only new RSVPs wait.
 	 *
 	 * @since TBD
 	 *
-	 * @return DateTimeImmutable|null When RSVPs open, or null when they're open now, the event has no limit or no
-	 *                                start, or RSVP isn't enabled.
+	 * @return DateTimeImmutable|null When RSVPs open, or null when they're open now, nothing says when, the event has
+	 *                                no start, or RSVP isn't enabled.
 	 */
 	public function opens_at(): ?DateTimeImmutable {
-		$post_id = $this->post->ID ?? 0;
-		$days    = self::sanitize_days_ahead( get_post_meta( $post_id, self::DAYS_AHEAD_META, true ) );
-		$start   = 0 < $days && $this->is_enabled() ? $this->start() : null;
+		$lead_time = $this->opens_before();
+		$start     = null !== $lead_time && $this->is_enabled() ? $this->start() : null;
 
-		if ( null === $start ) {
+		if ( null === $lead_time || null === $start ) {
 			return null;
 		}
 
-		$opens = $start->sub( new DateInterval( sprintf( 'P%dD', $days ) ) )->setTime( 0, 0 );
+		$opens = $lead_time->before( $start );
 
 		return $opens->getTimestamp() > time() ? $opens : null;
 	}
@@ -1291,9 +1281,13 @@ final class Rsvp {
 	/**
 	 * The message for an event, or a date, that doesn't take RSVPs yet.
 	 *
+	 * Names the day, in the event's timezone. When RSVPs open at a time of
+	 * day, it names that too, in the viewer's timezone when they set one, as
+	 * the date blocks do.
+	 *
 	 * @since TBD
 	 *
-	 * @return string The message naming the day RSVPs open, or empty when they're open or the event is canceled.
+	 * @return string The message saying when RSVPs open, or empty when they're open or the event is canceled.
 	 */
 	public function opens_message(): string {
 		$post_id = $this->post->ID ?? 0;
@@ -1306,22 +1300,37 @@ final class Rsvp {
 			return '';
 		}
 
+		$settings = Settings::get_instance();
+		$is_exact = (bool) $this->opens_before()?->is_exact();
+		$zone     = $is_exact ? Occurrence::viewer_timezone( $opens->getTimezone() ) : $opens->getTimezone();
+
 		/** This filter is documented in includes/core/classes/event/class-event.php */
-		$format = (string) apply_filters( 'gatherpress_date_format', Settings::get_instance()->get( 'date_format' ) );
-		$day    = (string) wp_date( $format, $opens->getTimestamp(), $opens->getTimezone() );
+		$format = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
+		$when   = (string) wp_date( $format, $opens->getTimestamp(), $zone );
+
+		if ( $is_exact ) {
+			/** This filter is documented in includes/core/classes/event/class-event.php */
+			$format = (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
+			$when   = sprintf(
+				/* translators: %1$s: A date. %2$s: A time. */
+				__( '%1$s at %2$s', 'gatherpress' ),
+				$when,
+				(string) wp_date( $format, $opens->getTimestamp(), $zone )
+			);
+		}
 
 		return null === $this->recurrence_id
-			/* translators: %s: A date. */
-			? sprintf( __( 'RSVPs open on %s.', 'gatherpress' ), $day )
-			/* translators: %s: A date. */
-			: sprintf( __( 'RSVPs for this date open on %s.', 'gatherpress' ), $day );
+			/* translators: %s: A date, or a date and time. */
+			? sprintf( __( 'RSVPs open on %s.', 'gatherpress' ), $when )
+			/* translators: %s: A date, or a date and time. */
+			: sprintf( __( 'RSVPs for this date open on %s.', 'gatherpress' ), $when );
 	}
 
 	/**
-	 * Whether someone can respond now, as far as the days ahead limit goes.
+	 * Whether someone can respond now, as far as when RSVPs open goes.
 	 *
 	 * Someone who already has a place can change or cancel it before RSVPs
-	 * open, such as when the limit was set after they responded.
+	 * open, such as when the opening was set after they responded.
 	 *
 	 * @since TBD
 	 *
@@ -1334,20 +1343,7 @@ final class Rsvp {
 	}
 
 	/**
-	 * Keep a days ahead limit within its range.
-	 *
-	 * @since TBD
-	 *
-	 * @param mixed $days The number of days.
-	 *
-	 * @return int The days, from 0 for no limit to the maximum.
-	 */
-	public static function sanitize_days_ahead( mixed $days ): int {
-		return is_numeric( $days ) ? (int) min( self::MAX_DAYS_AHEAD, max( 0, $days ) ) : 0;
-	}
-
-	/**
-	 * Writes the site's default days ahead limit to a new event that has none.
+	 * Writes the site's default opening to a new event that has none.
 	 *
 	 * Stored on the event rather than read live, so changing the site's
 	 * default never closes RSVPs on an event that already exists.
@@ -1356,20 +1352,31 @@ final class Rsvp {
 	 *
 	 * @return void
 	 */
-	public function initialize_days_ahead(): void {
-		$post_id = $this->post->ID ?? 0;
-		$days    = self::sanitize_days_ahead( Settings::get_instance()->get( 'rsvp_days_ahead' ) );
+	public function initialize_opens_before(): void {
+		$post_id  = $this->post->ID ?? 0;
+		$duration = Lead_Time::sanitize( Settings::get_instance()->get( 'rsvp_opens_before' ) );
 
 		// Its registered default hides from get_post_meta() that the meta was never set.
 		if (
-			0 === $days
-			|| ! registered_meta_key_exists( 'post', self::DAYS_AHEAD_META, (string) get_post_type( $post_id ) )
-			|| metadata_exists( 'post', $post_id, self::DAYS_AHEAD_META )
+			'' === $duration
+			|| ! registered_meta_key_exists( 'post', self::OPENS_BEFORE_META, (string) get_post_type( $post_id ) )
+			|| metadata_exists( 'post', $post_id, self::OPENS_BEFORE_META )
 		) {
 			return;
 		}
 
-		update_post_meta( $post_id, self::DAYS_AHEAD_META, $days );
+		update_post_meta( $post_id, self::OPENS_BEFORE_META, $duration );
+	}
+
+	/**
+	 * How long before it starts the event, or each of its dates, opens for RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @return Lead_Time|null The lead time, or null when RSVPs open once the event is published.
+	 */
+	private function opens_before(): ?Lead_Time {
+		return Lead_Time::parse( get_post_meta( $this->post->ID ?? 0, self::OPENS_BEFORE_META, true ) );
 	}
 
 	/**

@@ -956,4 +956,33 @@ class Test_Occurrences extends Base {
 
 		$this->assertSame( array( '20270108T200000' ), $read );
 	}
+
+	/**
+	 * An event's time shows in the viewer's timezone when they set a valid one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence::viewer_timezone
+	 *
+	 * @return void
+	 */
+	public function test_viewer_timezone(): void {
+		$zone = new DateTimeZone( 'America/New_York' );
+
+		$this->assertSame( 'America/New_York', Occurrence::viewer_timezone( $zone )->getName() );
+
+		$viewer = 'Europe/London';
+		add_filter(
+			'gatherpress_timezone',
+			static function () use ( &$viewer ): string {
+				return $viewer;
+			}
+		);
+
+		$this->assertSame( 'Europe/London', Occurrence::viewer_timezone( $zone )->getName() );
+
+		$viewer = 'Nowhere/Special';
+
+		$this->assertSame( 'America/New_York', Occurrence::viewer_timezone( $zone )->getName() );
+	}
 }

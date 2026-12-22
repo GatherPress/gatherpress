@@ -26,6 +26,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Lead_Time;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -314,14 +315,14 @@ final class Meta {
 		// A repeating event's setting for all its dates, so one date's editor doesn't offer it as an override.
 		register_post_meta(
 			Event::POST_TYPE,
-			Rsvp::DAYS_AHEAD_META,
+			Rsvp::OPENS_BEFORE_META,
 			array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
-				'sanitize_callback' => array( Rsvp::class, 'sanitize_days_ahead' ),
+				'sanitize_callback' => array( Lead_Time::class, 'sanitize' ),
 				'show_in_rest'      => true,
 				'single'            => true,
-				'type'              => 'integer',
-				'default'           => 0,
+				'type'              => 'string',
+				'default'           => '',
 			)
 		);
 	}

@@ -5136,7 +5136,7 @@ class Test_Form extends Base {
 		);
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
 
 		$this->expectException( 'WPDieException' );
 		$this->expectExceptionMessage( 'RSVPs for this date open on December 6, 2098.' );

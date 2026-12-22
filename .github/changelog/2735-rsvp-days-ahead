@@ -1,4 +1,0 @@
-Significance: minor
-Type: added
-
-Events can limit how far ahead people RSVP. **Days ahead people can RSVP** in the RSVP settings panel opens an event, or each date of a repeating event, for RSVPs that many days before it starts; until then the RSVP block says when RSVPs open. A setting under RSVP Defaults sets it for new events, and no limit is the default.

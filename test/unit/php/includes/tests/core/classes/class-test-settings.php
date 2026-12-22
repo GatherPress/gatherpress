@@ -4400,4 +4400,62 @@ class Test_Settings extends Base {
 			'Failed to assert the preview watches the Custom field.'
 		);
 	}
+
+	/**
+	 * A lead time shows its amount and unit, and an inherited one can't change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_field
+	 *
+	 * @return void
+	 */
+	public function test_render_field_lead_time(): void {
+		$template = GATHERPRESS_CORE_PATH . '/includes/templates/admin/settings/fields/lead-time.php';
+		$args     = array(
+			'name'        => 'gatherpress_settings[rsvp_opens_before]',
+			'label'       => 'Opens',
+			'option'      => 'gatherpress_rsvp_opens_before',
+			'value'       => 'P2W',
+			'description' => 'Before it starts.',
+		);
+		$output   = GatherPress_Utility::render_template( $template, $args );
+
+		$this->assertStringContainsString( 'name="gatherpress_settings[rsvp_opens_before][amount]"', $output );
+		$this->assertStringContainsString( 'value="2"', $output );
+		$this->assertMatchesRegularExpression( '/<option value="weeks"\s+selected/', $output );
+		$this->assertStringContainsString( 'Before it starts.', $output );
+		$this->assertStringNotContainsString( 'readonly', $output );
+
+		$args['value']       = '';
+		$args['description'] = '';
+		$args['disabled']    = true;
+		$output              = GatherPress_Utility::render_template( $template, $args );
+
+		$this->assertStringContainsString( 'class="small-text" value=""', $output );
+		$this->assertMatchesRegularExpression( '/<option value="days"\s+selected/', $output );
+		$this->assertStringContainsString( 'readonly', $output );
+		$this->assertStringNotContainsString( 'class="description"', $output );
+		$this->assertSame( '', GatherPress_Utility::render_template( $template, array() ) );
+	}
+
+	/**
+	 * A lead time is stored as a duration, from the form or an import.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sanitize_page_settings
+	 *
+	 * @return void
+	 */
+	public function test_sanitize_page_settings_lead_time(): void {
+		$sanitize = Settings::get_instance()->sanitize_page_settings( array( 'rsvp_opens_before' => 'lead-time' ) );
+		$form     = array(
+			'amount' => '2',
+			'unit'   => 'weeks',
+		);
+
+		$this->assertSame( 'P2W', $sanitize( array( 'rsvp_opens_before' => $form ) )['rsvp_opens_before'] );
+		$this->assertSame( 'PT6H', $sanitize( array( 'rsvp_opens_before' => 'PT6H' ) )['rsvp_opens_before'] );
+	}
 }

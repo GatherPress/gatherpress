@@ -292,7 +292,7 @@ class Test_Event_Email extends Base {
 			)
 		);
 
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
 
 		$output = Utility::render_template( $template, $args );
 

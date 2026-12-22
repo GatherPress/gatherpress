@@ -2606,7 +2606,7 @@ class Test_Rsvp extends Base {
 		$this->assertSame( '', ( new Rsvp( $post_id, $date ) )->opens_message() );
 		$this->assertTrue( ( new Rsvp( $post_id, $date ) )->is_enabled() );
 
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
 
 		$rsvp = new Rsvp( $post_id, $date );
 
@@ -2630,7 +2630,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * An event that doesn't repeat opens for RSVPs its days ahead before it starts.
+	 * An event that doesn't repeat opens for RSVPs its lead time before it starts.
 	 *
 	 * @since TBD
 	 *
@@ -2644,7 +2644,7 @@ class Test_Rsvp extends Base {
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
 
 		$this->assertNull( ( new Rsvp( $post_id ) )->opens_at(), 'There is no start to count from.' );
 
@@ -2691,11 +2691,11 @@ class Test_Rsvp extends Base {
 				'timezone'       => 'UTC',
 			)
 		);
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 7 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P7D' );
 
 		$this->assertNull( ( new Rsvp( $post_id ) )->opens_at(), 'Open all day, 7 days before.' );
 
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 5 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P5D' );
 
 		$this->assertNotNull( ( new Rsvp( $post_id ) )->opens_at() );
 	}
@@ -2727,7 +2727,7 @@ class Test_Rsvp extends Base {
 		$this->assertTrue( ( new Rsvp( $post_id ) )->is_open_to( $other ), 'No limit is set.' );
 		( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
 		update_post_meta( $post_id, 'gatherpress_guest_limit', 2 );
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
 
 		$rsvp = new Rsvp( $post_id );
 
@@ -2743,26 +2743,61 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * A days ahead limit stays within its range, however it is stored.
+	 * RSVPs that open hours before say the time too, in the viewer's timezone when they set one.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::sanitize_days_ahead
+	 * @covers ::opens_at
+	 * @covers ::opens_before
+	 * @covers ::opens_message
+	 *
+	 * @return void
+	 */
+	public function test_opens_message_in_hours(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$this->assertNull( Utility::invoke_hidden_method( new Rsvp( $post_id ), 'opens_before' ) );
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'PT2H' );
+
+		$rsvp = new Rsvp( $post_id );
+
+		$this->assertSame( 2, Utility::invoke_hidden_method( $rsvp, 'opens_before' )?->amount );
+		$this->assertSame( '2099-01-05T17:00:00-05:00', $rsvp->opens_at()?->format( 'c' ) );
+		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm.', $rsvp->opens_message() );
+
+		add_filter( 'gatherpress_timezone', static fn(): string => 'Europe/London' );
+
+		$this->assertSame( 'RSVPs open on January 5, 2099 at 10:00 pm.', $rsvp->opens_message() );
+	}
+
+	/**
+	 * An opening that isn't a duration is stored as none.
+	 *
+	 * @since TBD
+	 *
 	 * @covers ::opens_at
 	 *
 	 * @return void
 	 */
-	public function test_sanitize_days_ahead(): void {
-		$this->assertSame( 30, Rsvp::sanitize_days_ahead( '30' ) );
-		$this->assertSame( 0, Rsvp::sanitize_days_ahead( -5 ) );
-		$this->assertSame( 0, Rsvp::sanitize_days_ahead( '' ) );
-		$this->assertSame( Rsvp::MAX_DAYS_AHEAD, Rsvp::sanitize_days_ahead( 999999999999999 ) );
-
+	public function test_opens_before_meta_is_sanitized(): void {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 999999999999999 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P99999999999999999999D' );
+		$this->assertSame( 'P999D', get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, true ) );
 
-		$this->assertSame( Rsvp::MAX_DAYS_AHEAD, (int) get_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, true ) );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'soon' );
+		$this->assertSame( '', get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, true ) );
 	}
 
 	/**
@@ -2770,28 +2805,28 @@ class Test_Rsvp extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::initialize_days_ahead
+	 * @covers ::initialize_opens_before
 	 *
 	 * @return void
 	 */
-	public function test_initialize_days_ahead(): void {
+	public function test_initialize_opens_before(): void {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$other   = $this->factory()->post->create();
 
-		( new Rsvp( $post_id ) )->initialize_days_ahead();
+		( new Rsvp( $post_id ) )->initialize_opens_before();
 
-		$this->assertFalse( metadata_exists( 'post', $post_id, Rsvp::DAYS_AHEAD_META ), 'No default is no limit.' );
+		$this->assertFalse( metadata_exists( 'post', $post_id, Rsvp::OPENS_BEFORE_META ), 'No default opens at once.' );
 
-		Settings::get_instance()->set( 'rsvp_days_ahead', 14 );
-		( new Rsvp( $post_id ) )->initialize_days_ahead();
-		( new Rsvp( $other ) )->initialize_days_ahead();
+		Settings::get_instance()->set( 'rsvp_opens_before', 'P2W' );
+		( new Rsvp( $post_id ) )->initialize_opens_before();
+		( new Rsvp( $other ) )->initialize_opens_before();
 
-		$this->assertSame( array( '14' ), get_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, false ) );
-		$this->assertFalse( metadata_exists( 'post', $other, Rsvp::DAYS_AHEAD_META ), 'Only events store it.' );
+		$this->assertSame( array( 'P2W' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
+		$this->assertFalse( metadata_exists( 'post', $other, Rsvp::OPENS_BEFORE_META ), 'Only events store it.' );
 
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 0 );
-		( new Rsvp( $post_id ) )->initialize_days_ahead();
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '' );
+		( new Rsvp( $post_id ) )->initialize_opens_before();
 
-		$this->assertSame( array( '0' ), get_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, false ) );
+		$this->assertSame( array( '' ), get_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, false ) );
 	}
 }

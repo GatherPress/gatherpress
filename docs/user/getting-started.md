@@ -54,12 +54,12 @@ Option: Maximum Number of Guests
 
 Override per event: Yes.
 
-### 5. Days ahead people can RSVP
+### 5. RSVP window
 
-Option: Days Ahead People Can RSVP
+Option: RSVP Window, Opens
 
-* Sets how many days before new events RSVPs open.  
-* A value of `0` means no limit, so people can RSVP as soon as an event is published.  
+* Sets how many hours, days or weeks before new events RSVPs open.  
+* Leave it empty to open RSVPs as soon as an event is published.  
 * Changing it does not affect existing events.
 
 Override per event: Yes.

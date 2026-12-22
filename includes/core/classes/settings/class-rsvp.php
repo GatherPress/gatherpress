@@ -16,7 +16,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Reminder;
-use GatherPress\Core\Rsvp as Core_Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -199,30 +198,24 @@ final class Rsvp extends Base {
 							'rsvp_mode' => array( 'not' => 'disabled' ),
 						),
 					),
-					'rsvp_days_ahead'       => array(
+					'rsvp_opens_before'     => array(
 						'labels'      => array(
-							'name' => __( 'Days Ahead People Can RSVP', 'gatherpress' ),
+							'name' => __( 'RSVP Window', 'gatherpress' ),
 						),
 						'description' => sprintf(
-							/* translators: %1$s: Plural post type label, e.g. "Events". */
+							/* translators: %1$s: Singular post type label, e.g. "event". %2$s: Plural label. */
 							__(
-								'RSVPs open this many days before the start. Set to 0 for no limit. Existing %1$s keep their own limit.', // phpcs:ignore Generic.Files.LineLength.TooLong
+								'Before the %1$s starts. Leave empty to open as soon as it is published. Existing %2$s keep their own.', // phpcs:ignore Generic.Files.LineLength.TooLong
 								'gatherpress'
 							),
-							Utility::post_type_label( 'name', Event::POST_TYPE )
+							strtolower( Utility::post_type_label( 'singular_name', Event::POST_TYPE ) ),
+							strtolower( Utility::post_type_label( 'name', Event::POST_TYPE ) )
 						),
 						'field'       => array(
-							'label'   => sprintf(
-								/* translators: %s: Plural post type label, e.g. "Events". */
-								__( 'The default number of days for new %s.', 'gatherpress' ),
-								Utility::post_type_label( 'name', Event::POST_TYPE )
-							),
-							'type'    => 'number',
-							'size'    => 'small',
+							'label'   => __( 'Opens', 'gatherpress' ),
+							'type'    => 'lead-time',
 							'options' => array(
-								'default' => 0,
-								'min'     => '0',
-								'max'     => (string) Core_Rsvp::MAX_DAYS_AHEAD,
+								'default' => '',
 							),
 						),
 						'show_if'     => array(

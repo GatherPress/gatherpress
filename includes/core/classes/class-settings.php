@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Legacy\Map_Settings;
 use GatherPress\Core\Map\Carto;
+use GatherPress\Core\Rsvp\Lead_Time;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -863,6 +864,8 @@ class Settings {
 					// Width/Height "Auto") can round-trip blank without
 					// silently saving 0.
 					'number'       => ( '' === $value || null === $value ) ? '' : intval( $value ),
+					// An amount and its unit from the form, or a duration from an import.
+					'lead-time'    => Lead_Time::sanitize( $value ),
 					// sanitize_autocomplete() takes a strictly-typed string
 					// argument — a malformed submission delivering an array
 					// here would otherwise throw a TypeError.

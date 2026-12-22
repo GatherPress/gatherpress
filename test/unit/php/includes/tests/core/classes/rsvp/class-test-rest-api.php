@@ -4939,7 +4939,7 @@ class Test_Rest_Api extends Base {
 		$event_id = $this->far_series();
 		$date     = '20990105T190000';
 
-		update_post_meta( $event_id, Rsvp::DAYS_AHEAD_META, 30 );
+		update_post_meta( $event_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
 
 		$request = new WP_REST_Request( 'POST' );
 
@@ -4987,7 +4987,7 @@ class Test_Rest_Api extends Base {
 
 		$post_id = $this->far_series();
 
-		update_post_meta( $post_id, Rsvp::DAYS_AHEAD_META, 30 );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, 'P30D' );
 		Utility::invoke_hidden_method(
 			Rest_Api::get_instance(),
 			'maybe_join_site',
