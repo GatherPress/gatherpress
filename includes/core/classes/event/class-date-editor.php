@@ -602,6 +602,8 @@ final class Date_Editor {
 	 * the event's, and so are the RSVP and online-link meta and the terms of
 	 * a taxonomy it has none in. A published override, stored as `inherit`,
 	 * reads as `publish`, so the editor offers to update it or switch it to a draft.
+	 * A removed featured image reads as 0 in every context, since `NO_THUMBNAIL`
+	 * is only how it is stored, and core would save it back as attachment 1.
 	 *
 	 * @since TBD
 	 *
@@ -614,13 +616,19 @@ final class Date_Editor {
 	 * @return WP_REST_Response The response, with the event's values filled in.
 	 */
 	public function prefill( WP_REST_Response $response, WP_Post $post, WP_REST_Request $request ): WP_REST_Response {
-		$series = self::series_of( $post );
+		$series  = self::series_of( $post );
+		$data    = $response->get_data();
+		$removed = self::NO_THUMBNAIL === ( $data['featured_media'] ?? null );
+
+		if ( $removed ) {
+			$data['featured_media'] = 0;
+			$response->set_data( $data );
+		}
 
 		if ( 'edit' !== $request['context'] || ! $series ) {
 			return $response;
 		}
 
-		$data           = $response->get_data();
 		$data['status'] = self::status_of( $post );
 
 		foreach ( self::FIELDS as $field => $column ) {
@@ -629,9 +637,7 @@ final class Date_Editor {
 			}
 		}
 
-		if ( self::NO_THUMBNAIL === ( $data['featured_media'] ?? null ) ) {
-			$data['featured_media'] = 0;
-		} elseif ( isset( $data['featured_media'] ) && ! $data['featured_media'] ) {
+		if ( ! $removed && isset( $data['featured_media'] ) && ! $data['featured_media'] ) {
 			$data['featured_media'] = (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true );
 		}
 

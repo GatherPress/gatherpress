@@ -1971,6 +1971,16 @@ class Test_Date_Overrides extends Base {
 		$this->assertSame( 'Date summary.', $own['excerpt'] ?? null, "Failed to assert the date's own excerpt." );
 		$this->assertSame( $image_id, $own['featured_media'] ?? null, "The date's own featured image." );
 
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, Date_Editor::NO_THUMBNAIL );
+
+		$this->assertSame(
+			Date_Editor::NO_THUMBNAIL,
+			$fields( $override_id )['featured_media'] ?? null,
+			"A removed image is sent, so the editor's list doesn't show the event's."
+		);
+
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, $image_id );
+
 		$this->assertSame( 'Huddle with Nilo', $own['title'] );
 		$this->assertStringContainsString( 'Date body.', $own['content'] );
 		$this->assertSame( array( $topic['term_id'] ), $own['terms'][ Topic::TAXONOMY ] ?? null );

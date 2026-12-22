@@ -1242,6 +1242,25 @@ class Test_Date_Editor extends Base {
 			'A removed image stays removed.'
 		);
 
+		$request->set_param( 'context', 'view' );
+		$this->assertSame(
+			0,
+			$instance->prefill( new WP_REST_Response( $removed ), get_post( $override_id ), $request )
+				->get_data()['featured_media'],
+			'How a removed image is stored is not shown in the view context.'
+		);
+
+		$request->set_param( 'context', 'edit' );
+		$this->assertArrayNotHasKey(
+			'featured_media',
+			$instance->prefill(
+				new WP_REST_Response( array( 'status' => 'inherit' ) ),
+				get_post( $override_id ),
+				$request
+			)->get_data(),
+			'An image the request left out is not added.'
+		);
+
 		$orphan = get_post( $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) ) );
 
 		$this->assertSame(
