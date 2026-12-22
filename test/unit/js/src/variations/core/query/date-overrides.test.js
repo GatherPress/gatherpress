@@ -304,6 +304,19 @@ describe( 'date overrides in the editor list of each date', () => {
 		expect( container.querySelector( '[data-identifier]' ) ).toBeNull();
 	} );
 
+	it( 'shows no image on a row whose date removed it', () => {
+		const getMedia = jest.fn();
+
+		useSelect.mockImplementation( ( callback ) => callback( () => ( { getMedia } ) ) );
+
+		const { container } = render( <Edit { ...props( 'core/post-featured-image', { featured_media: -1 } ) } /> );
+
+		expect( getMedia ).not.toHaveBeenCalled();
+		expect( container.querySelector( 'figure' ) ).not.toBeNull();
+		expect( container.querySelector( 'img' ) ).toBeNull();
+		expect( container.textContent ).not.toContain( 'series value' );
+	} );
+
 	it( "shows a date's own featured image once it loads", () => {
 		const getMedia = jest.fn( () => ( { source_url: 'https://example.org/park.jpg', alt_text: 'The park' } ) );
 

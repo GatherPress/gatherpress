@@ -1160,6 +1160,11 @@ final class Date_Overrides {
 			ARRAY_FILTER_USE_KEY
 		);
 
+		// Read as empty, so the date shows no image instead of the event's.
+		if ( Date_Editor::NO_THUMBNAIL === (int) ( $own[ Date_Editor::THUMBNAIL_KEY ][0] ?? 0 ) ) {
+			$own[ Date_Editor::THUMBNAIL_KEY ] = array( '' );
+		}
+
 		if ( '' === $meta_key ) {
 			return array_merge( self::raw_meta( $object_id ), $own );
 		}

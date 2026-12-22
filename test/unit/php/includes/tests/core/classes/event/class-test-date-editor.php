@@ -646,21 +646,25 @@ class Test_Date_Editor extends Base {
 
 		$series      = $this->series();
 		$override_id = $this->override( $series );
-		$described   = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
-		$occurrence  = ( new Event( $series ) )->occurrences()->find( self::FIRST );
-		$date        = Current_Occurrence::from_occurrence( $occurrence );
+
+		update_post_meta( $series, Date_Editor::THUMBNAIL_KEY, 42 );
+
+		$described  = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
+		$occurrence = ( new Event( $series ) )->occurrences()->find( self::FIRST );
+		$date       = Current_Occurrence::from_occurrence( $occurrence );
 
 		$this->assertSame(
 			array(
-				'id'            => $series,
-				'post_type'     => Event::POST_TYPE,
-				'title'         => 'Weekly Huddle',
-				'singular_name' => 'Event',
-				'edit_link'     => (string) get_edit_post_link( $series, 'raw' ),
-				'recurrence_id' => self::FIRST,
-				'date'          => '2099-01-05 19:00',
-				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
-				'occurrence'    => array(
+				'id'             => $series,
+				'post_type'      => Event::POST_TYPE,
+				'title'          => 'Weekly Huddle',
+				'singular_name'  => 'Event',
+				'featured_media' => 42,
+				'edit_link'      => (string) get_edit_post_link( $series, 'raw' ),
+				'recurrence_id'  => self::FIRST,
+				'date'           => '2099-01-05 19:00',
+				'url'            => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+				'occurrence'     => array(
 					'recurrence_id' => self::FIRST,
 					'start'         => $date['datetime_start'],
 					'end'           => $date['datetime_end'],
@@ -1236,6 +1240,34 @@ class Test_Date_Editor extends Base {
 		$kept = $instance->prefill( new WP_REST_Response( $own ), get_post( $override_id ), $request )->get_data();
 
 		$this->assertSame( 7, $kept['featured_media'], "The date's own image is kept." );
+
+		$removed = array_merge( $data, array( 'featured_media' => -1 ) );
+
+		$this->assertSame(
+			0,
+			$instance->prefill( new WP_REST_Response( $removed ), get_post( $override_id ), $request )
+				->get_data()['featured_media'],
+			'A removed image stays removed.'
+		);
+
+		$request->set_param( 'context', 'view' );
+		$this->assertSame(
+			0,
+			$instance->prefill( new WP_REST_Response( $removed ), get_post( $override_id ), $request )
+				->get_data()['featured_media'],
+			'How a removed image is stored is not shown in the view context.'
+		);
+
+		$request->set_param( 'context', 'edit' );
+		$this->assertArrayNotHasKey(
+			'featured_media',
+			$instance->prefill(
+				new WP_REST_Response( array( 'status' => 'inherit' ) ),
+				get_post( $override_id ),
+				$request
+			)->get_data(),
+			'An image the request left out is not added.'
+		);
 
 		$orphan = get_post( $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) ) );
 
@@ -2480,21 +2512,83 @@ class Test_Date_Editor extends Base {
 		$series      = $this->series();
 		$override_id = $this->override( $series );
 		$instance    = Date_Editor::get_instance();
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE );
 
 		update_post_meta( $series, Date_Editor::THUMBNAIL_KEY, 42 );
 		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, 42 );
-		$instance->keep_thumbnail_change( get_post( $override_id ) );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
 
 		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
 
 		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, 7 );
-		$instance->keep_thumbnail_change( get_post( $override_id ) );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
 
 		$this->assertSame( '7', get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, true ) );
 
 		delete_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY );
-		$instance->keep_thumbnail_change( get_post( $override_id ) );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
 
+		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
+
+		$request->set_param( 'featured_media', 0 );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
+
+		$this->assertSame(
+			'-1',
+			get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, true ),
+			'Removing the image is kept.'
+		);
+
+		delete_post_meta( $series, Date_Editor::THUMBNAIL_KEY );
+		delete_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
+
+		$this->assertSame(
+			array(),
+			get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ),
+			'Without an image on the event there is nothing to remove.'
+		);
+	}
+
+	/**
+	 * A date saved without an image stays without one, and takes the event's again when it is picked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_thumbnail_change
+	 * @covers ::prefill
+	 * @covers \GatherPress\Core\Event\Date_Overrides::meta
+	 *
+	 * @return void
+	 */
+	public function test_removed_thumbnail_round_trip(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$image_id    = $this->factory()->attachment->create_upload_object( DIR_TESTDATA . '/images/canola.jpg' );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+		set_post_thumbnail( $series, $image_id );
+		$request->set_param( 'featured_media', 0 );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 0, $response->get_data()['featured_media'], 'The editor shows no image.' );
+
+		$occurrence = ( new Event( $series ) )->occurrences()->find( self::FIRST );
+
+		Current_Occurrence::get_instance()->set( $series, Current_Occurrence::from_occurrence( $occurrence ) );
+
+		$this->assertFalse( has_post_thumbnail( $series ), 'The date page shows no image.' );
+		$this->assertSame( '', get_post_meta( $series )[ Date_Editor::THUMBNAIL_KEY ][0] );
+
+		Current_Occurrence::get_instance()->set( $series, array() );
+
+		$request->set_param( 'featured_media', $image_id );
+
+		$this->assertSame( $image_id, rest_do_request( $request )->get_data()['featured_media'] );
 		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
 	}
 
