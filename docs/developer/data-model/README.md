@@ -328,6 +328,10 @@ Cancelling or moving one date, which will be stored on the same post, is still t
 
 A series can't stop repeating, as with `{ "pattern": null }`, while a date after its first has RSVPs: its rules are refused with `gatherpress_rules_dated_rsvps`, since every date's RSVPs would then count for the one date left. `Rsvp\Occurrence_Link` refuses it through the `gatherpress_event_rules_refusal` filter, which `Event\Rules` applies to every write.
 
+## Comment dates
+
+Every other comment on a repeating event has a row in the same table, whatever its type and whether or not the post type supports RSVPs. `Event\Comment_Dates` writes it when the comment is inserted. A comment without a row, such as one from before this or an imported one, belongs to the event's first date, so nothing needs migrating. Editor notes belong to no date. Unlike RSVPs, comments don't keep a series from stopping: its rows are dropped, and every comment stays on the event. See [Comments per date of a repeating event](../rsvp/README.md#comments-per-date-of-a-repeating-event).
+
 ## REST endpoints
 
 Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST_NAMESPACE`.

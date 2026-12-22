@@ -74,6 +74,18 @@ An RSVP to a repeating event is for one of its dates, so someone can attend one 
 
 The table has the same name and schema as the one the Recurring Events plugin on events.wordpress.org uses, so the rows it has already written carry over. Removing RSVPs on uninstall deletes only the rows of comments that are gone, and drops the table once it's empty.
 
+## Comments per date of a repeating event
+
+Comments other than RSVPs belong to a date too: discussion, pingbacks, webmentions, and fediverse replies and likes. `Event\Comment_Dates` hooks WordPress's own comment hooks, so a comment type or plugin doesn't have to opt in. The rows are in the same table.
+
+- **Which date a new comment gets.** A reply gets its parent's. Otherwise it's the first of these that the event has: the `gatherpress_recurrence_id` its form was posted with, the date being shown, and the date in the last URL looked up for the event with `url_to_postid()`, which is how pingbacks, webmentions and ActivityPub find the post. Without any, it's the event's next date, where its plain URL goes.
+- **Comments without a row** belong to the event's first date.
+- **Reading.** While an event shows a date, a comment query on it (`post_id`) and `get_comments_number()` are that date's. Pass `gatherpress_recurrence_id` to ask for another date, or an empty string for every date. Outside a date, a query returns every date's comments.
+- **REST.** `/wp/v2/comments` takes `gatherpress_recurrence_id` along with one `post`.
+- **Links and feeds.** `get_comment_link()` goes to the comment's date's page, and a date page's comments feed has only its comments.
+- **From code.** `Comment_Dates::date_of( $comment_id )` says which date a comment is for. Its row is written first thing on `wp_insert_comment`, so callbacks at any other priority can read it.
+- **Admin.** The Comments screen has an Event date column, and once it shows one repeating event's comments, a date filter.
+
 ## RSVP providers (identity sources)
 
 Since 0.35.0 an RSVP response is attributed to a **provider**, the source of the responder's identity. GatherPress ships two: `user` (a logged-in WordPress account) and `email` (an address supplied through the open RSVP form). Companion plugins can add their own (a membership system, an external ticketing platform, an SSO directory), so responses from those sources are stored, displayed, and de-duplicated alongside the built-in ones.

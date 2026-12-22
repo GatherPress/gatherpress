@@ -25,7 +25,7 @@ Once the first date has started, a change applies from a later date, and the dat
 * A change set for a later date shows under the pattern until that date. **Cancel this scheduled change** removes it.
 * When the series has ended, the panel says so, with its last date.
 
-When a schedule change moves a date, its RSVPs move with it, and a bookmarked link to it leads to its new date.
+When a schedule change moves a date, its RSVPs and comments move with it, and a bookmarked link to it leads to its new date.
 
 ## Where each date shows
 
@@ -63,6 +63,14 @@ Each date takes its own RSVPs, so someone can attend one date and not another.
 * **RSVP window: Opens**, in the **RSVP settings** panel, sets how long before each date it opens for RSVPs, in hours, days or weeks. With 2 weeks, each date opens at the beginning of the day 2 weeks before it. Hours count back from the start time. Until then its RSVP block says when RSVPs open, and the date still shows on its page, in lists and in the calendar. Leave it empty to open every date as soon as the event is published. Someone who already has a place on a date can still change or cancel it.
 * Confirmation and waiting list emails name the date.
 * The **RSVPs** admin screen has an **Event date** column. Once the list is filtered to a recurring event, you can narrow it to one date.
+
+## Comments for each date
+
+Each date has its own comments, so a conversation about one week's event doesn't show on the others.
+
+* A comment on a date's page is for that date, and a reply stays with the comment it answers. Pingbacks and comments from other sites go to the date they link to, or the next date if they link to the event itself.
+* Comments made before the event had separate comments for each date are on its first date.
+* The **Comments** admin screen has an **Event date** column. Once the list shows one recurring event's comments, you can narrow it to one date.
 
 ## Emails
 
