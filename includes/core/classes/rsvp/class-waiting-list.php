@@ -146,9 +146,9 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Whether an event's status lets it take RSVPs.
+	 * Whether an event's post type and status let it take RSVPs.
 	 *
-	 * The status only: not whether its date has ended, or whether its RSVPs have opened.
+	 * Not whether its date has ended, or whether its RSVPs have opened.
 	 * A draft, scheduled or trashed event takes none, so publishing it fills
 	 * its waiting list instead.
 	 *
