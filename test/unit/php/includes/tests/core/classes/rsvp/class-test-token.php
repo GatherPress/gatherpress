@@ -1276,6 +1276,56 @@ class Test_Token extends Base {
 	}
 
 	/**
+	 * Real methods and origins, and whether each may use a magic-link session.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 */
+	public function data_session_requests(): array {
+		return array(
+			'link on any site'        => array( 'GET', '', false ),
+			'GET with the own origin' => array( 'GET', 'own', false ),
+			'PUT'                     => array( 'PUT', 'own', false ),
+			'no method'               => array( '', '', false ),
+			'POST from another site'  => array( 'POST', 'https://elsewhere.example', false ),
+			'POST from the site'      => array( 'POST', 'own', true ),
+			'POST with no origin'     => array( 'POST', '', true ),
+		);
+	}
+
+	/**
+	 * Tests that only the site's own POST may change an RSVP with a session cookie.
+	 *
+	 * @since 0.37.3
+	 * @covers ::can_authorize_change
+	 *
+	 * @dataProvider data_session_requests
+	 *
+	 * @param string $method  The real HTTP method.
+	 * @param string $origin  The `Origin` header, or `own` for the site's origin.
+	 * @param bool   $allowed Whether the session may be used.
+	 *
+	 * @return void
+	 */
+	public function test_can_authorize_change( string $method, string $origin, bool $allowed ): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$saved   = ( new Rsvp( $post_id ) )->save( 'test@example.com', 'attending' );
+		$token   = ( new Token( $saved['comment_id'] ) )->generate_token();
+		$origin  = 'own' === $origin ? untrailingslashit( home_url() ) : $origin;
+		$check   = static fn(): bool => Token::can_authorize_change( $post_id );
+
+		$this->assertFalse(
+			$this->with_request_method( $method, $check, $origin ),
+			'Without a session cookie nothing is authorized.'
+		);
+
+		$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+
+		$this->assertSame( $allowed, $this->with_request_method( $method, $check, $origin ) );
+	}
+
+	/**
 	 * Coverage for has_session_cookie.
 	 *
 	 * @covers ::has_session_cookie
@@ -1308,6 +1358,86 @@ class Test_Token extends Base {
 		$this->assertSame( is_ssl(), $options['secure'] );
 		$this->assertTrue( $options['httponly'] );
 		$this->assertSame( 'Lax', $options['samesite'] );
+	}
+
+	/**
+	 * Coverage for from_cookie ending the session of an RSVP that is no longer approved.
+	 *
+	 * @since 0.37.3
+	 * @covers ::from_cookie
+	 * @dataProvider data_statuses_that_end_a_session
+	 *
+	 * @param string $status The status a moderator gives the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_from_cookie_needs_an_approved_rsvp( string $status ): void {
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$this->set_rsvp_session_cookie( $post_id, ( new Token( $comment_id ) )->generate_token()->get_token_string() );
+
+		$this->assertNotNull( Token::from_cookie( $post_id ), 'Failed to assert an approved RSVP has a session.' );
+
+		wp_set_comment_status( $comment_id, $status );
+
+		$this->assertNull( Token::from_cookie( $post_id ), 'Failed to assert the session ended.' );
+
+		wp_set_comment_status( $comment_id, 'approve' );
+
+		$this->assertNotNull(
+			Token::from_cookie( $post_id ),
+			'Failed to assert the session works again once a moderator approves the RSVP.'
+		);
+	}
+
+	/**
+	 * Statuses a moderator can give an approved RSVP.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_statuses_that_end_a_session(): array {
+		return array(
+			'unapproved' => array( 'hold' ),
+			'spam'       => array( 'spam' ),
+			'trash'      => array( 'trash' ),
+		);
+	}
+
+	/**
+	 * Coverage for is_moderated.
+	 *
+	 * @since 0.37.3
+	 * @covers ::is_moderated
+	 *
+	 * @return void
+	 */
+	public function test_is_moderated(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$make    = fn( int|string $approved ): int => $this->factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => $approved,
+			)
+		);
+		$held    = $make( 1 );
+
+		wp_set_comment_status( $held, 'hold' );
+
+		$this->assertTrue( ( new Token( 0 ) )->is_moderated(), 'Failed to assert no RSVP counts as moderated.' );
+		$this->assertFalse( ( new Token( $make( 0 ) ) )->is_moderated(), 'Failed to assert a waiting RSVP is not.' );
+		$this->assertFalse( ( new Token( $make( 1 ) ) )->is_moderated(), 'Failed to assert an approved RSVP is not.' );
+		$this->assertTrue( ( new Token( $make( 'spam' ) ) )->is_moderated(), 'Failed to assert spam is.' );
+		$this->assertTrue( ( new Token( $make( 'trash' ) ) )->is_moderated(), 'Failed to assert trash is.' );
+		$this->assertTrue( ( new Token( $held ) )->is_moderated(), 'Failed to assert an unapproved RSVP is.' );
 	}
 
 	/**

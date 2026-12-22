@@ -19,7 +19,6 @@ use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Email as Event_Email;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
@@ -27,12 +26,14 @@ use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionClass;
 use WP_Error;
 use WP_HTML_Tag_Processor;
 use WP_REST_Request;
@@ -57,6 +58,7 @@ class Test_Rsvp_Dates extends Base {
 		global $wpdb;
 
 		parent::set_up();
+		$this->extend_index_horizon();
 
 		Occurrence_Link::get_instance()->maybe_install();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -380,12 +382,12 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
-	 * @covers \GatherPress\Core\Event\Rest_Api::rsvp_responses
-	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
-	 * @covers \GatherPress\Core\Event\Rest_Api::with_date_label
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_responses
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::with_date_label
 	 * @covers \GatherPress\Core\Event\Occurrence::label
 	 *
 	 * @return void
@@ -399,6 +401,8 @@ class Test_Rsvp_Dates extends Base {
 
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
+		// The requests below carry no form signature, as a page's RSVP Form would.
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 		$request = static function ( string $method, string $route, array $params ): array {
 			$request = new WP_REST_Request( $method, '/gatherpress/v1/event/' . $route );
 
@@ -525,7 +529,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
 	 *
 	 * @return void
 	 */
@@ -567,7 +571,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
 	 *
 	 * @return void
 	 */
@@ -631,7 +635,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
 	 *
 	 * @return void
 	 */
@@ -678,7 +682,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
 	 *
 	 * @return void
 	 */
@@ -697,13 +701,17 @@ class Test_Rsvp_Dates extends Base {
 
 		$saved = ( new Rsvp( $series, $open[0] ) )->save( 'sam@example.org', 'attending', 0, 0 );
 		$token = ( new Token( $saved['comment_id'] ) )->generate_token();
-		$rsvp  = fn( string $date, string $status = 'attending' ): bool => (bool) $this->dispatch(
+		// A session changes an RSVP only on the site's own POST.
+		$rsvp = fn( string $date, string $status = 'attending' ): bool => (bool) $this->with_request_method(
 			'POST',
-			'rsvp',
-			array(
-				'post_id'       => $series,
-				'status'        => $status,
-				'recurrence_id' => $date,
+			fn(): array => $this->dispatch(
+				'POST',
+				'rsvp',
+				array(
+					'post_id'       => $series,
+					'status'        => $status,
+					'recurrence_id' => $date,
+				)
 			)
 		)[1]['success'];
 
@@ -875,8 +883,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::prepare_form_submission
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::resolve
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::has_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::recurrence_id_arg
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
 	 *
 	 * @return void
 	 */
@@ -965,7 +973,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::with_date_label
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::with_date_label
 	 *
 	 * @return void
 	 */
@@ -1024,8 +1032,8 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::restore_shown_dates
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::restore_shown_dates
 	 *
 	 * @return void
 	 */
@@ -1087,7 +1095,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
 	 *
 	 * @return void
 	 */
@@ -1154,7 +1162,7 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Storage::save
 	 * @covers \GatherPress\Core\Rsvp\Storage::all
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::link_to_shown_date
-	 * @covers \GatherPress\Core\Event\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
 	 *
 	 * @return void
 	 */
@@ -1432,7 +1440,7 @@ class Test_Rsvp_Dates extends Base {
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::repeats
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::carry
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::dates_with_rsvps
-	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::handle_rsvp_form_submission
 	 *
 	 * @return void
 	 */
@@ -1818,6 +1826,144 @@ class Test_Rsvp_Dates extends Base {
 	}
 
 	/**
+	 * Run code while holding the locks a save takes: for a date, the schedule's lock and then the RSVP lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::locked
+	 *
+	 * @return void
+	 */
+	public function test_locked_holds_the_locks_a_save_takes(): void {
+		$series = $this->series();
+		$single = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$held   = static function ( int $post_id ): array {
+			$locks = ( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+
+			return array(
+				'rules' => isset( $locks[ ( new Lock( $post_id, 'rules' ) )->name ] ),
+				'rsvp'  => isset( $locks[ ( new Lock( $post_id ) )->name ] ),
+			);
+		};
+
+		$this->assertSame(
+			array(
+				'rules' => true,
+				'rsvp'  => true,
+			),
+			( new Rsvp( $series, '20990112T190000' ) )->locked( static fn(): array => $held( $series ) ),
+			'A date holds the schedule lock and the RSVP lock.'
+		);
+		$this->assertSame(
+			array(
+				'rules' => false,
+				'rsvp'  => true,
+			),
+			( new Rsvp( $single ) )->locked( static fn(): array => $held( $single ) ),
+			'An event not kept per date holds the RSVP lock.'
+		);
+
+		$refuse = static fn( string $query ): string => str_contains( $query, 'GET_LOCK(' ) ? 'SELECT 0' : $query;
+		$ran    = false;
+
+		add_filter( 'query', $refuse );
+		$result = ( new Rsvp( $single ) )->locked(
+			static function () use ( &$ran ): bool {
+				$ran = true;
+
+				return true;
+			}
+		);
+		remove_filter( 'query', $refuse );
+
+		$this->assertNull( $result, 'A lock not granted gives null.' );
+		$this->assertFalse( $ran, 'Without the lock the code does not run.' );
+	}
+
+	/**
+	 * For a date a schedule change moved before the lock, the code is handed the RSVPs of the date it moved to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::locked
+	 *
+	 * @return void
+	 */
+	public function test_locked_hands_over_the_date_a_change_moved(): void {
+		$series = $this->series();
+		$rsvp   = new Rsvp( $series, '20990112T190000' );
+
+		( new Event( $series ) )->rules()->change_from(
+			'2099-01-12',
+			array(
+				array(
+					'starts_on' => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '20:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertSame(
+			'20990112T200000',
+			$rsvp->locked( static fn( Rsvp $current ): ?string => $current->recurrence_id() ),
+			'The code works with the date as the change left it.'
+		);
+
+		$single = new Rsvp( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+
+		$this->assertSame(
+			$single,
+			$single->locked( static fn( Rsvp $current ): Rsvp => $current ),
+			'An event not kept per date hands over its own RSVPs.'
+		);
+	}
+
+	/**
+	 * For a date, a lock not granted runs nothing and leaves no lock held, whichever of the two it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::locked
+	 *
+	 * @return void
+	 */
+	public function test_locked_date_runs_nothing_without_both_locks(): void {
+		$series = $this->series();
+
+		foreach ( array( 'rules', 'rsvp' ) as $scope ) {
+			$name   = ( new Lock( $series, $scope ) )->name;
+			$query  = "GET_LOCK( '{$name}'";
+			$refuse = static fn( string $sql ): string => str_contains( $sql, $query ) ? 'SELECT 0' : $sql;
+			$ran    = false;
+
+			add_filter( 'query', $refuse );
+
+			try {
+				$result = ( new Rsvp( $series, '20990112T190000' ) )->locked(
+					static function () use ( &$ran ): bool {
+						$ran = true;
+
+						return true;
+					}
+				);
+			} finally {
+				remove_filter( 'query', $refuse );
+			}
+
+			$this->assertNull( $result, sprintf( 'Without the %s lock, locked() gives null.', $scope ) );
+			$this->assertFalse( $ran, sprintf( 'Without the %s lock, nothing runs.', $scope ) );
+			$this->assertSame(
+				array(),
+				( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' ),
+				sprintf( 'Without the %s lock, no lock is left held.', $scope )
+			);
+		}
+	}
+
+	/**
 	 * A dated RSVP waits out a schedule change, then saves to its date as the change left it.
 	 *
 	 * @since TBD
@@ -1832,7 +1978,7 @@ class Test_Rsvp_Dates extends Base {
 		$rsvp   = new Rsvp( $series, '20990112T190000' );
 		$held   = null;
 		$watch  = static function () use ( &$held, $series ): void {
-			$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+			$locks = ( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
 			$held  = isset( $locks[ ( new Lock( $series, 'rules' ) )->name ] );
 		};
 
@@ -1931,7 +2077,7 @@ class Test_Rsvp_Dates extends Base {
 		);
 		$watch   = static function ( string $query ) use ( &$held, $series ): string {
 			if ( str_starts_with( $query, 'REPLACE INTO' ) ) {
-				$locks = ( new \ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
+				$locks = ( new ReflectionClass( Lock::class ) )->getStaticPropertyValue( 'held' );
 				$held  = isset( $locks[ ( new Lock( $series, 'rules' ) )->name ] );
 			}
 
@@ -2096,8 +2242,8 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::rsvp_status_html
-	 * @covers \GatherPress\Core\Event\Rest_Api::show_requested_date
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_status_html
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::show_requested_date
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Template::sign_template
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Template::verify_template
 	 *
@@ -2598,7 +2744,7 @@ class Test_Rsvp_Dates extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rest_Api::handle_rsvp_form_submission
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::handle_rsvp_form_submission
 	 * @covers \GatherPress\Core\Blocks\Rsvp_Form::get_schema_fields
 	 *
 	 * @return void
@@ -2635,6 +2781,7 @@ class Test_Rsvp_Dates extends Base {
 				'dietary'                   => 'None',
 				'shirt'                     => 'L',
 				Occurrence_Link::FORM_FIELD => '20990112T190000',
+				Rsvp_Form::SIGNATURE_FIELD  => Rsvp_Form::sign_form( $series ),
 			)
 		);
 

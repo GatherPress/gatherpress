@@ -263,7 +263,14 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 
 	$gatherpress_wrapper_attr_args['data-wp-interactive'] = 'gatherpress/map';
 	$gatherpress_wrapper_attr_args['data-wp-init']        = 'callbacks.init';
-	$gatherpress_wrapper_attr_args['data-wp-context']     = (string) wp_json_encode( $gatherpress_block_context );
+	// The JSON_HEX_* flags leave no character reference in the attribute for the
+	// browser to decode, so the script gets each string exactly as PHP made it.
+	// Without them, a custom attribution saved as `&lt;img …&gt;` reached
+	// Leaflet's attribution control as a tag.
+	$gatherpress_wrapper_attr_args['data-wp-context'] = (string) wp_json_encode(
+		$gatherpress_block_context,
+		JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+	);
 }
 
 printf(

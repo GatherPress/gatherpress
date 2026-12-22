@@ -43,7 +43,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/blocks/class-rsvp-form.php:703](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-rsvp-form.php#L703)
+- [includes/core/classes/blocks/class-rsvp-form.php:768](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-rsvp-form.php#L768)
 ```php
 apply_filters( 'gatherpress_rsvp_form_schemas', $schemas, $post_id )
 ```

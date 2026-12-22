@@ -26,12 +26,12 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-rsvp.php:558](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L558)
+- [includes/core/classes/rsvp/class-rsvp.php:595](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L595)
 ```php
 do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state )
 ```
 
-- [includes/core/classes/rsvp/class-rsvp.php:601](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L601)
+- [includes/core/classes/rsvp/class-rsvp.php:638](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L638)
 ```php
 do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state )
 ```

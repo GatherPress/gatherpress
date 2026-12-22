@@ -15,6 +15,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Exception;
 use GatherPress\Core\Utility;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
+use WP_Post;
 
 /**
  * Class Stored_Change.
@@ -135,11 +137,15 @@ final class Stored_Change {
 	/**
 	 * The message that says what changed, with the old and the new value.
 	 *
+	 * A venue that isn't published is not named, as in the other event emails.
+	 *
 	 * @since TBD
+	 *
+	 * @param string $event_post_type Optional. The event's post type, to find its venue post type.
 	 *
 	 * @return string The message, one change per line.
 	 */
-	public function message(): string {
+	public function message( string $event_post_type = '' ): string {
 		$before = $this->before;
 		$after  = $this->after;
 		$lines  = array();
@@ -167,8 +173,8 @@ final class Stored_Change {
 				'venue'          => sprintf(
 					/* translators: 1: Old venue. 2: New venue. */
 					__( 'Venue: was %1$s, now %2$s.', 'gatherpress' ),
-					$this->format_venue( $before->venue ),
-					$this->format_venue( $after->venue )
+					$this->format_venue( $before->venue, $event_post_type ),
+					$this->format_venue( $after->venue, $event_post_type )
 				),
 				default          => sprintf(
 					/* translators: 1: Old event status. 2: New event status. */
@@ -215,18 +221,44 @@ final class Stored_Change {
 	/**
 	 * Format the venue terms of an event.
 	 *
+	 * A venue that isn't published is left out, as
+	 * `Event::get_published_venue_information()` does for the other event
+	 * emails; a published venue's password doesn't hide its name. A venue
+	 * term that matches no venue is left out too, since nothing says that venue
+	 * is public. The online-event term keeps its name.
+	 *
 	 * @since TBD
 	 *
-	 * @param array<string, string> $venue Term names keyed by slug.
+	 * @param array<string, string> $venue           Term names keyed by slug.
+	 * @param string                $event_post_type Optional. The event's post type, to find its venue post type.
 	 *
-	 * @return string The names, or "no venue".
+	 * @return string The names, "no venue", or "a venue that is not public" when none can be named.
 	 */
-	private function format_venue( array $venue ): string {
+	private function format_venue( array $venue, string $event_post_type = '' ): string {
 		if ( empty( $venue ) ) {
 			return __( 'no venue', 'gatherpress' );
 		}
 
+		$venue_setup = Venue_Setup::get_instance();
+		$shown       = array_filter(
+			$venue,
+			static function ( string $slug ) use ( $venue_setup, $event_post_type ): bool {
+				if ( ! $venue_setup->is_venue_term_slug( $slug ) ) {
+					return true;
+				}
+
+				$post = $venue_setup->get_venue_post_from_term_slug( $slug, $event_post_type );
+
+				return $post instanceof WP_Post && 'publish' === $post->post_status;
+			},
+			ARRAY_FILTER_USE_KEY
+		);
+
+		if ( empty( $shown ) ) {
+			return __( 'a venue that is not public', 'gatherpress' );
+		}
+
 		// Term names are stored with entities, and the message is plain text.
-		return html_entity_decode( implode( ', ', $venue ), ENT_QUOTES, 'UTF-8' );
+		return html_entity_decode( implode( ', ', $shown ), ENT_QUOTES, 'UTF-8' );
 	}
 }

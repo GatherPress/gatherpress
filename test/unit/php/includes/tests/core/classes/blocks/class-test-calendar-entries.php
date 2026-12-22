@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Blocks\Calendar_Entries;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event;
@@ -141,6 +142,129 @@ class Test_Calendar_Entries extends Base {
 
 		$this->assertStringContainsString( 'gatherpress--has-time-grid', $output );
 		$this->assertStringEndsWith( '></div>', $output, 'Failed to assert an empty time grid column.' );
+	}
+
+	/**
+	 * A repeating event's date past the date index's horizon renders without links, and one within it keeps them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry
+	 * @covers ::filter_projected_block
+	 * @covers ::render_entry_template
+	 *
+	 * @return void
+	 */
+	public function test_render_entry_past_the_horizon(): void {
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Repeating Calendar Event',
+			)
+		)->get()->ID;
+		$horizon  = Occurrence_Index::get_instance()->horizon();
+		$date     = static fn( string $modify ): array => Current_Occurrence::from_occurrence(
+			( new Event( $event_id ) )->occurrences()->starting_in(
+				$horizon->modify( $modify ),
+				$horizon->modify( $modify . ' +7 days' )
+			)[0]
+		);
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '-7 days' ) ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		$template = '<!-- wp:post-title {"isLink":true,"linkTarget":"_blank","rel":"nofollow"} /-->';
+		$entry    = static fn( array $occurrence ): array => array(
+			array(
+				'id'         => $event_id,
+				'occurrence' => $occurrence,
+			),
+		);
+		$within   = $this->render_entries( $template, $entry( $date( '-2 months' ) ) );
+		$past     = $this->render_entries( $template, $entry( $date( '+2 months' ) ) );
+
+		$this->assertStringContainsString( 'href=', $within );
+		$this->assertStringNotContainsString( 'gatherpress--is-projected', $within );
+
+		$this->assertStringContainsString( 'gatherpress--is-projected', $past );
+		$this->assertStringContainsString( 'Repeating Calendar Event', $past, 'The entry still names the event.' );
+		$this->assertStringNotContainsString( '<a', $past, 'Without its link.' );
+		$this->assertStringNotContainsString( 'href=', $past );
+		$this->assertStringNotContainsString( 'target=', $past );
+		$this->assertStringNotContainsString( 'rel=', $past );
+
+		$modal  = '<!-- wp:gatherpress/modal-manager --><div class="wp-block-gatherpress-modal-manager">'
+			. '<!-- wp:post-title {"isLink":true,"className":"gatherpress-modal--trigger-open"} /-->'
+			. '<!-- wp:gatherpress/modal --><div class="wp-block-gatherpress-modal">'
+			. '<!-- wp:gatherpress/modal-content --><div class="wp-block-gatherpress-modal-content">'
+			. '<!-- wp:paragraph --><p>In the modal</p><!-- /wp:paragraph -->'
+			. '</div><!-- /wp:gatherpress/modal-content --></div><!-- /wp:gatherpress/modal -->'
+			. '</div><!-- /wp:gatherpress/modal-manager -->';
+		$within = $this->render_entries( $modal, $entry( $date( '-2 months' ) ) );
+		$past   = $this->render_entries( $modal, $entry( $date( '+2 months' ) ) );
+
+		$link = get_permalink( $event_id );
+
+		$this->assertStringContainsString( 'In the modal', $within );
+		$this->assertStringContainsString( 'actions.openModal', $within );
+		$this->assertStringContainsString( $link, $within );
+
+		$this->assertStringContainsString( 'In the modal', $past, 'A date past the horizon still has its modal.' );
+		$this->assertStringContainsString( 'actions.openModal', $past, 'And its title still opens it.' );
+		$this->assertStringContainsString( 'tabindex="0"', $past, 'From the keyboard too.' );
+		$this->assertStringNotContainsString( $link, $past, 'Nothing in it leads to the event.' );
+
+		// A synced pattern brings its trigger in only as it renders.
+		$pattern_id = $this->factory()->post->create(
+			array(
+				'post_type'    => 'wp_block',
+				'post_status'  => 'publish',
+				'post_content' => $modal,
+			)
+		);
+		$pattern    = sprintf( '<!-- wp:block {"ref":%d} /-->', $pattern_id );
+		$past       = $this->render_entries( $pattern, $entry( $date( '+2 months' ) ) );
+
+		$this->assertStringContainsString( 'In the modal', $past );
+		$this->assertStringContainsString( 'tabindex="0"', $past, 'A trigger from a synced pattern is wired too.' );
+		$this->assertStringNotContainsString( $link, $past );
+		$this->assertFalse( Utility::get_hidden_property( Calendar_Entries::get_instance(), 'current_is_projected' ) );
+		$this->assertFalse(
+			has_filter( 'render_block', array( Calendar_Entries::get_instance(), 'filter_projected_block' ) )
+		);
+	}
+
+	/**
+	 * Only an entry that is a note has its blocks changed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_projected_block
+	 *
+	 * @return void
+	 */
+	public function test_filter_projected_block(): void {
+		$instance = Calendar_Entries::get_instance();
+		$trigger  = array( 'attrs' => array( 'className' => 'gatherpress-modal--trigger-open' ) );
+		$html     = '<a href="/event/">Title</a>';
+
+		$this->assertSame( $html, $instance->filter_projected_block( $html, $trigger ) );
+
+		Utility::set_and_get_hidden_property( $instance, 'current_is_projected', true );
+
+		$this->assertSame( '<a >Title</a>', $instance->filter_projected_block( $html, $trigger ) );
+
+		Utility::set_and_get_hidden_property( $instance, 'current_is_projected', false );
 	}
 
 	/**
@@ -539,6 +663,8 @@ class Test_Calendar_Entries extends Base {
 	 */
 	public function test_cell_hides_the_repeat_sentence(): void {
 		$instance = Calendar_Entries::get_instance();
+		// A date the date index holds: one past its horizon is a note, without a modal.
+		$day      = gmdate( 'Y-m-d', strtotime( 'next monday' ) );
 		$event_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -549,7 +675,7 @@ class Test_Calendar_Entries extends Base {
 		( new Event( $event_id ) )->rules()->replace(
 			array(
 				array(
-					'starts_on' => '2099-01-05',
+					'starts_on' => $day,
 					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
 					'times'     => array( '19:00' ),
 					'timezone'  => 'UTC',
@@ -571,11 +697,11 @@ class Test_Calendar_Entries extends Base {
 			array(
 				'id'         => $event_id,
 				'occurrence' => array(
-					'recurrence_id'      => '20990105T190000',
-					'datetime_start'     => '2099-01-05 19:00:00',
-					'datetime_start_gmt' => '2099-01-05 19:00:00',
-					'datetime_end'       => '2099-01-05 20:00:00',
-					'datetime_end_gmt'   => '2099-01-05 20:00:00',
+					'recurrence_id'      => str_replace( '-', '', $day ) . 'T190000',
+					'datetime_start'     => $day . ' 19:00:00',
+					'datetime_start_gmt' => $day . ' 19:00:00',
+					'datetime_end'       => $day . ' 20:00:00',
+					'datetime_end_gmt'   => $day . ' 20:00:00',
 					'timezone'           => 'UTC',
 				),
 			),
@@ -746,7 +872,7 @@ class Test_Calendar_Entries extends Base {
 
 		add_action( 'gatherpress_calendar_entry_render', $callback, 10, 4 );
 		$this->render_entries( '<!-- wp:post-title /-->', array( array( 'id' => $post_id ) ) );
-		remove_action( 'gatherpress_calendar_entry_render', $callback, 10 );
+		remove_action( 'gatherpress_calendar_entry_render', $callback );
 
 		$this->assertSame( $post_id, $received[0] );
 		$this->assertSame( 'post', $received[1] );

@@ -66,6 +66,7 @@ class Test_Date_Editor extends Base {
 	 */
 	public function set_up(): void {
 		parent::set_up();
+		$this->extend_index_horizon();
 
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 		Utility::set_and_get_hidden_property( Date_Editor::get_instance(), 'shown', array() );
@@ -706,12 +707,15 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( '2099-01-05', $day['date'], 'An all-day date shows without a time.' );
 		$this->assertTrue( $day['occurrence']['is_all_day'] );
 
+		// As a schedule change renames an override, which no other save can.
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', true );
 		wp_update_post(
 			array(
 				'ID'        => $override_id,
 				'post_name' => '20990106t190000',
 			)
 		);
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', false );
 		$this->assertNull(
 			Date_Editor::get_instance()->describe( array( 'id' => $override_id ) ),
 			'Null when the event no longer has the date.'
@@ -1733,12 +1737,14 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( 1, $waiting(), 'Failed to assert creating a published override fills nothing.' );
 
 		// As Date_Overrides::carry() moves an override, keeping its status.
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', true );
 		wp_update_post(
 			array(
 				'ID'        => $override_id,
 				'post_name' => strtolower( self::FIRST ),
 			)
 		);
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', false );
 
 		$this->assertSame( 1, $waiting(), 'Failed to assert an override kept published fills nothing.' );
 

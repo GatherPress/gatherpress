@@ -144,6 +144,14 @@ final class Date_Overrides {
 	protected array $moved = array();
 
 	/**
+	 * Whether a schedule change is renaming overrides, so `keep_with_date()` lets their slugs change.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	protected bool $carrying = false;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -165,6 +173,8 @@ final class Date_Overrides {
 		add_action( 'init', array( $this, 'register_taxonomies' ), 13 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
 		add_filter( 'wp_insert_post_data', array( $this, 'drop_password' ) );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_with_date' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_status' ) );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
@@ -623,6 +633,75 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * Keep an override with its event and date, whatever a save sends.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as the
+	 * classic edit screen, Quick Edit or XML-RPC. Whoever can edit an event
+	 * can edit its overrides, so a save that gave an override another parent
+	 * would hand it to an event its editor may not be able to edit, and one
+	 * that gave it another slug would move it to another date. Only a
+	 * schedule change, through `carry()`, renames an override. The date
+	 * editor's REST saves drop both before this, in `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data    The post's columns about to be saved, slashed.
+	 * @param array<string, mixed> $postarr The post as the save was given it.
+	 *
+	 * @return array<string, mixed> The columns, with the stored parent and slug for an existing override.
+	 */
+	public function keep_with_date( array $data, array $postarr ): array {
+		$post_id = (int) ( $postarr['ID'] ?? 0 );
+		// A new post has no ID, and get_post( 0 ) would return the global post.
+		$existing = $post_id ? get_post( $post_id ) : null;
+
+		if (
+			self::POST_TYPE !== ( $data['post_type'] ?? '' )
+			|| ! $existing instanceof WP_Post
+			|| self::POST_TYPE !== $existing->post_type
+		) {
+			return $data;
+		}
+
+		$data['post_parent'] = $existing->post_parent;
+
+		if ( ! $this->carrying ) {
+			// A save that sends the trash status has core store the slug suffixed before this runs.
+			$data['post_name'] = wp_slash( (string) preg_replace( '/__trashed$/', '', $existing->post_name ) );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Keep an override in a status its date is looked up by.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as the
+	 * classic edit screen, Bulk Edit or XML-RPC. `lookup()` finds only
+	 * published and draft overrides, so one saved under another status would
+	 * leave its date free for `save()` to give it a second. Publishing stores
+	 * the `inherit` status, and any other status sent, such as private or
+	 * trash, stores a draft, which no viewer sees. The date editor's REST
+	 * saves do the same, or are refused with a reason, before this, in
+	 * `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The post's columns about to be saved, slashed.
+	 *
+	 * @return array<string, mixed> The columns, with a published or draft status for an override.
+	 */
+	public function keep_status( array $data ): array {
+		if ( self::POST_TYPE === ( $data['post_type'] ?? '' ) ) {
+			$data['post_status'] = in_array( $data['post_status'] ?? '', array( 'publish', self::STATUS ), true )
+				? self::STATUS
+				: self::DRAFT;
+		}
+
+		return $data;
+	}
+
+	/**
 	 * Keep an override's slug its date's recurrence ID.
 	 *
 	 * Hooked to `wp_unique_post_slug`. Core suffixes an all-digit slug, such
@@ -761,18 +840,26 @@ final class Date_Overrides {
 
 		$this->moved[ $post_id ] = array_merge( $this->moved[ $post_id ] ?? array(), array_keys( $moves ) );
 
-		foreach ( $moves as $override_id => $to ) {
-			$renamed = wp_update_post(
-				array(
-					'ID'        => $override_id,
-					'post_name' => $to,
-				),
-				true
-			);
+		// Put back as found, so a schedule change a save's listener starts doesn't end this one's renames.
+		$was_carrying   = $this->carrying;
+		$this->carrying = true;
 
-			if ( is_wp_error( $renamed ) ) {
-				return false;
+		try {
+			foreach ( $moves as $override_id => $to ) {
+				$renamed = wp_update_post(
+					array(
+						'ID'        => $override_id,
+						'post_name' => $to,
+					),
+					true
+				);
+
+				if ( is_wp_error( $renamed ) ) {
+					return false;
+				}
 			}
+		} finally {
+			$this->carrying = $was_carrying;
 		}
 
 		return true;

@@ -13,6 +13,7 @@ use GatherPress\Core\Setup as Core_Setup;
 use GatherPress\Core\Venue\Map\Setup as Map_Setup;
 use GatherPress\Core\Venue\Meta;
 use GatherPress\Core\Venue\Setup;
+use GatherPress\Core\Venue\Visibility;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PasswordHash;
@@ -30,6 +31,11 @@ use WP_REST_Response;
  * @coversDefaultClass \GatherPress\Core\Venue\Setup
  */
 class Test_Setup extends Base {
+
+	/**
+	 * Venues and events to test with.
+	 */
+	use Venue_Status_Fixture;
 
 	/**
 	 * Venue\Setup hands the map subsystem off to `Map\Setup` and the
@@ -57,6 +63,11 @@ class Test_Setup extends Base {
 			Meta::class,
 			Meta::get_instance(),
 			'Venue\Meta must be instantiated so meta registration is wired.'
+		);
+		$this->assertInstanceOf(
+			Visibility::class,
+			Visibility::get_instance(),
+			'Venue\Visibility must be instantiated so hidden venues stay hidden.'
 		);
 	}
 
@@ -1626,41 +1637,6 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Creates a published venue and an event at it.
-	 *
-	 * @param string $password       The event's post password.
-	 * @param string $venue_password Optional. The venue's post password.
-	 *
-	 * @return int[] The event ID and the venue term ID.
-	 */
-	private function create_event_at_venue( string $password, string $venue_password = '' ): array {
-		// Another test in this class unregisters the venue taxonomy.
-		register_taxonomy_for_object_type( Venue::TAXONOMY, Event::POST_TYPE );
-
-		$venue_id = $this->factory()->post->create(
-			array(
-				'post_type'     => Venue::POST_TYPE,
-				'post_status'   => 'publish',
-				'post_title'    => 'Hidden Hall',
-				'post_password' => $venue_password,
-			)
-		);
-		$event_id = $this->factory()->post->create(
-			array(
-				'post_type'     => Event::POST_TYPE,
-				'post_status'   => 'publish',
-				'post_password' => $password,
-			)
-		);
-
-		wp_set_post_terms( $event_id, ( new Venue( $venue_id ) )->get_term_slug(), Venue::TAXONOMY );
-
-		$term_ids = wp_get_object_terms( $event_id, Venue::TAXONOMY, array( 'fields' => 'ids' ) );
-
-		return array( $event_id, (int) $term_ids[0] );
-	}
-
-	/**
 	 * The REST filters that keep a protected event's venue hidden are wired per event post type.
 	 *
 	 * @since 0.36.1
@@ -2143,6 +2119,236 @@ class Test_Setup extends Base {
 		wp_set_current_user( $author );
 
 		$this->assertStringContainsString( 'Hidden Hall', $render( $at_protected ), 'The Author sees the venue.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * An unpublished venue is hidden from the event's outputs, except for whoever
+	 * edits the event, who keeps it in the editor so a save doesn't drop it.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::is_event_venue_hidden
+	 * @covers ::hide_password_protected_venue
+	 * @covers ::hide_password_protected_venue_class
+	 *
+	 * @return void
+	 */
+	public function test_is_event_venue_hidden_for_an_unpublished_venue(): void {
+		$instance                  = Setup::get_instance();
+		list( $at_draft )          = $this->create_event_at_venue( '' );
+		list( $at_private, $term ) = $this->create_event_at_venue( '' );
+		$has_venue_class           = static function ( int $post_id ): bool {
+			$pattern = '/^' . preg_quote( Venue::TAXONOMY . '-', '/' ) . '/';
+
+			return array() !== preg_grep( $pattern, get_post_class( '', $post_id ) );
+		};
+		$rest_venue                = static fn( int $post_id ): array
+			=> rest_do_request( '/wp/v2/gatherpress_events/' . $post_id )->get_data()[ Venue::TAXONOMY ];
+		$hidden                    = static fn( int $post_id ): bool
+			=> $instance->is_event_venue_hidden( get_post( $post_id ) );
+
+		$this->set_venue_status( $at_draft, 'draft' );
+		$this->set_venue_status( $at_private, 'private' );
+
+		rest_get_server();
+		// rest_api_init only fires for the first server a run creates.
+		$instance->register_password_protected_venue_rest_hooks();
+
+		wp_set_current_user( 0 );
+
+		$this->assertTrue( $hidden( $at_draft ), 'A draft venue is hidden.' );
+		$this->assertTrue( $hidden( $at_private ), 'A private venue is hidden.' );
+		$this->assertSame( array(), $rest_venue( $at_private ), 'The REST record leaves the private venue out.' );
+		$this->assertFalse( $has_venue_class( $at_private ), 'The post classes leave the private venue out.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertTrue( $hidden( $at_private ), 'A Subscriber does not see it.' );
+
+		// An Author who edits their own event at someone else's private venue
+		// keeps the venue, or the editor would drop it on the next save.
+		$author = $this->factory()->user->create( array( 'role' => 'author' ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $at_private,
+				'post_author' => $author,
+			)
+		);
+		wp_set_current_user( $author );
+
+		$this->assertFalse( $hidden( $at_private ), 'The event\'s Author sees it.' );
+		$this->assertSame( array( $term ), $rest_venue( $at_private ), 'The event\'s Author gets the venue in REST.' );
+		$this->assertTrue(
+			Visibility::get_instance()->is_venue_hidden_from_viewer( get_post( $at_private ) ),
+			'The venue itself stays hidden from the event\'s Author.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertFalse( $hidden( $at_draft ), 'An Editor sees a draft venue.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * The Map block's venue details leave out a venue that is not published for
+	 * whoever can't open it, and the password cases behave as before.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @dataProvider data_unpublished_venue_statuses
+	 *
+	 * @covers ::get_venue_meta
+	 *
+	 * @param string $status The venue's status.
+	 *
+	 * @return void
+	 */
+	public function test_get_venue_meta_leaves_out_an_unpublished_venue( string $status ): void {
+		$instance      = Setup::get_instance();
+		list( $event ) = $this->create_event_at_venue( '' );
+		$venue_id      = $instance->get_venue_post_from_event_post_id( $event )->ID;
+		$event_author  = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$address       = static fn(): ?string
+			=> $instance->get_venue_meta( $event, Event::POST_TYPE )['address'] ?? null;
+
+		update_post_meta( $venue_id, 'gatherpress_address', '1 Hidden Lane' );
+		wp_update_post(
+			array(
+				'ID'          => $event,
+				'post_author' => $event_author,
+			)
+		);
+
+		wp_set_current_user( 0 );
+		$this->assertSame( '1 Hidden Lane', $address(), 'A published venue gives its address.' );
+
+		$this->set_venue_status( $event, $status );
+
+		$this->assertNull( $address(), 'A logged-out viewer gets no address.' );
+		$this->assertArrayNotHasKey(
+			'name',
+			$instance->get_venue_meta( $event, Event::POST_TYPE ),
+			'A logged-out viewer gets no venue name.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertNull( $address(), 'A Subscriber gets no address.' );
+
+		wp_set_current_user( $event_author );
+		$this->assertNull( $address(), 'Editing the event does not give the venue\'s address.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( '1 Hidden Lane', $address(), 'An Editor, who can open the venue, gets the address.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * The Map block's venue details still follow the event's password and the
+	 * venue's own password.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_venue_meta
+	 *
+	 * @return void
+	 */
+	public function test_get_venue_meta_keeps_the_password_cases(): void {
+		$instance             = Setup::get_instance();
+		list( $protected )    = $this->create_event_at_venue( 'secret' );
+		list( $at_protected ) = $this->create_event_at_venue( '', 'secret' );
+		$event_author         = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$venue_name           = static fn( int $post_id ): ?string
+			=> $instance->get_venue_meta( $post_id, Event::POST_TYPE )['name'] ?? null;
+
+		wp_update_post(
+			array(
+				'ID'          => $protected,
+				'post_author' => $event_author,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $at_protected,
+				'post_author' => $event_author,
+			)
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertNull( $venue_name( $protected ), 'A protected event hides it from a Subscriber.' );
+		$this->assertNull( $venue_name( $at_protected ), 'A protected venue hides it from a Subscriber.' );
+
+		wp_set_current_user( $event_author );
+
+		$this->assertSame( 'Hidden Hall', $venue_name( $protected ), 'The event\'s Author sees through its password.' );
+		$this->assertNull( $venue_name( $at_protected ), 'The venue password hides it from the event\'s Author.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * A Post Terms block for the venue taxonomy prints nothing for an event
+	 * whose venue is a draft or private, and other taxonomies still print.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::hide_password_protected_venue_post_terms
+	 *
+	 * @return void
+	 */
+	public function test_hide_password_protected_venue_post_terms_for_an_unpublished_venue(): void {
+		list( $at_draft )   = $this->create_event_at_venue( '' );
+		list( $at_private ) = $this->create_event_at_venue( '' );
+		$topic              = $this->factory()->term->create(
+			array(
+				'taxonomy' => 'gatherpress_topic',
+				'name'     => 'Open Topic',
+			)
+		);
+		$render             = static function ( int $post_id, string $taxonomy = Venue::TAXONOMY ): string {
+			return ( new WP_Block(
+				array(
+					'blockName'    => 'core/post-terms',
+					'attrs'        => array( 'term' => $taxonomy ),
+					'innerBlocks'  => array(),
+					'innerHTML'    => '',
+					'innerContent' => array(),
+				),
+				array(
+					'postId'   => $post_id,
+					'postType' => Event::POST_TYPE,
+				)
+			) )->render();
+		};
+
+		wp_set_post_terms( $at_draft, array( $topic ), 'gatherpress_topic' );
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Hidden Hall', $render( $at_draft ), 'A published venue is printed.' );
+
+		$this->set_venue_status( $at_draft, 'draft' );
+		$this->set_venue_status( $at_private, 'private' );
+
+		$this->assertSame( '', $render( $at_draft ), 'A draft venue is not printed.' );
+		$this->assertSame( '', $render( $at_private ), 'A private venue is not printed.' );
+		$this->assertStringContainsString(
+			'Open Topic',
+			$render( $at_draft, 'gatherpress_topic' ),
+			'The event\'s topics are still printed.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame( '', $render( $at_private ), 'A Subscriber does not get a private venue.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertStringContainsString( 'Hidden Hall', $render( $at_private ), 'An Editor gets a private venue.' );
 
 		wp_set_current_user( 0 );
 	}

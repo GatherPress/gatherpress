@@ -110,6 +110,16 @@ import { EventQueryControlsPanel } from '@src/variations/core/query/controls';
 // with it.
 const withEventQueryControls = addFilter.mock.calls[ 0 ][ 2 ];
 
+describe( 'withEventQueryControls registration', () => {
+	it( 'registers under a GatherPress name', () => {
+		expect( addFilter ).toHaveBeenCalledWith(
+			'editor.BlockEdit',
+			'gatherpress/event-query-controls',
+			withEventQueryControls,
+		);
+	} );
+} );
+
 describe( 'EventQueryControlsPanel', () => {
 	const baseProps = ( {
 		postType = 'gatherpress_event',

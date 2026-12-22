@@ -428,7 +428,7 @@ final class Change {
 				html_entity_decode( get_the_title( $post_id ), ENT_QUOTES, 'UTF-8' ),
 				$headline
 			),
-			'message'             => $change->message(),
+			'message'             => $change->message( (string) get_post_type( $post_id ) ),
 			'attendees'           => $attendees,
 			'offer_not_attending' => $change->has_datetime_change(),
 			// A save that the site sends on its own at shutdown leaves nothing for

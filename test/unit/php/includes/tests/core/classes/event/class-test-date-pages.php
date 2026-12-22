@@ -367,6 +367,79 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
+	 * The date a URL names, read before the page resolves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::requested
+	 *
+	 * @return void
+	 */
+	public function test_requested(): void {
+		$post_id  = $this->series();
+		$instance = Date_Pages::get_instance();
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261218T190000', get_permalink( $post_id ) ) );
+
+		$this->assertSame(
+			'20261218T190000',
+			$instance->requested( $post_id )?->recurrence_id,
+			'A date the series has.'
+		);
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261216T190000', get_permalink( $post_id ) ) );
+
+		$this->assertNull( $instance->requested( $post_id ), 'A date the series does not have.' );
+
+		$this->go_to( get_permalink( $post_id ) );
+
+		$this->assertNull( $instance->requested( $post_id ), 'No date in the URL.' );
+	}
+
+	/**
+	 * Only an event page whose URL has a date the event doesn't have is unknown, and never a protected event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_unknown_date
+	 *
+	 * @return void
+	 */
+	public function test_is_unknown_date(): void {
+		$post_id   = $this->series();
+		$instance  = Date_Pages::get_instance();
+		$permalink = get_permalink( $post_id );
+		$missing   = add_query_arg( Date_Pages::QUERY_VAR, '20261218', $permalink );
+
+		$this->go_to( $missing );
+		$this->assertTrue( $instance->is_unknown_date(), 'A date-only URL is not a date\'s key.' );
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261218T190000', $permalink ) );
+		$this->assertFalse( $instance->is_unknown_date(), 'A date the series has.' );
+
+		$this->go_to( $permalink );
+		$this->assertFalse( $instance->is_unknown_date(), 'No date in the URL.' );
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261218', home_url( '/' ) ) );
+		$this->assertFalse( $instance->is_unknown_date(), 'Not a single post.' );
+
+		$other = get_permalink( $this->factory()->post->create() );
+
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, '20261218', $other ) );
+		$this->assertFalse( $instance->is_unknown_date(), 'Not an event.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->go_to( $missing );
+		$this->assertFalse( $instance->is_unknown_date(), 'A protected event does not say which dates it has.' );
+	}
+
+	/**
 	 * A date's URL is a path segment with pretty permalinks, and a query arg without.
 	 *
 	 * @since TBD

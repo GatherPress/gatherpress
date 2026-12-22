@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-A duplicated event (for example with Yoast Duplicate Post) keeps its RSVP setting and can be saved: it no longer gets a second `gatherpress_enable_rsvp` row that made saving fail with a 500.
