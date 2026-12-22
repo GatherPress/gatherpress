@@ -48,7 +48,7 @@ A date's changes start as a draft. Until you publish them, the date's page shows
 
 Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
 
-To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. To bring back only the event's featured image, click **Use the featured image of the event** in the same panel, then save. To change every date, click **Edit all dates of this event**.
+To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every date, click **Edit all dates of this event**.
 
 A date with no venue of its own shows the event's, so removing a date's venue brings back the event's, and so does removing all of its topics. To make one date online, turn on **This is an online event** in its **Venue settings** and add its link.
 

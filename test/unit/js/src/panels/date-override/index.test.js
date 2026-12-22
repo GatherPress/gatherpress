@@ -108,16 +108,14 @@ const SERIES = {
  * @param {string} post.postType Its post type.
  * @param {Object} post.series   Its event, as `gatherpress_series`.
  * @param {string} post.status   Its status.
- * @param {number} post.imageId  The featured image picked in the editor.
  *
  * @return {void}
  */
-const editing = ( { postType = 'gatherpress_date', series = SERIES, status = 'publish', imageId } = {} ) => {
+const editing = ( { postType = 'gatherpress_date', series = SERIES, status = 'publish' } = {} ) => {
 	const select = () => ( {
 		getCurrentPostType: () => postType,
 		getCurrentPostId: () => 55,
 		getCurrentPostAttribute: ( name ) => ( 'status' === name ? status : series ),
-		getEditedPostAttribute: () => imageId,
 	} );
 
 	useSelect.mockImplementation( ( callback ) => callback( select ) );
@@ -148,15 +146,11 @@ const confirmReset = async () => {
 
 describe( 'DateOverridePanel', () => {
 	const clearEntityRecordEdits = jest.fn();
-	const editPost = jest.fn();
-	const WITH_IMAGE = { ...SERIES, featured_media: 42 };
-	const imageButton = () => screen.queryByRole( 'button', { name: 'Use the featured image of the event' } );
 
 	beforeEach( () => {
 		apiFetch.mockReset();
 		clearEntityRecordEdits.mockReset();
-		editPost.mockReset();
-		useDispatch.mockReturnValue( { clearEntityRecordEdits, editPost } );
+		useDispatch.mockReturnValue( { clearEntityRecordEdits } );
 		editing();
 	} );
 
@@ -225,49 +219,6 @@ describe( 'DateOverridePanel', () => {
 			'Anything left as the event has it keeps following the event.',
 		);
 		expect( screen.getByRole( 'button', { name: 'Use the details of the event' } ) ).toBeInTheDocument();
-	} );
-
-	it.each( [
-		[ 'removed the image', 0 ],
-		[ 'has its own image', 7 ],
-	] )( "brings back the event's image on a date that %s, and keeps focus on the button", ( _, imageId ) => {
-		editing( { series: WITH_IMAGE, imageId } );
-
-		const { rerender } = render( <DateOverridePanel /> );
-
-		imageButton().focus();
-		fireEvent.click( imageButton() );
-
-		expect( editPost ).toHaveBeenCalledWith( { featured_media: 42 } );
-
-		editing( { series: WITH_IMAGE, imageId: 42 } );
-		rerender( <DateOverridePanel /> );
-
-		expect( imageButton() ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( imageButton() ).toHaveFocus();
-	} );
-
-	it.each( [
-		[ "the date shows the event's image", { series: WITH_IMAGE, imageId: 42 } ],
-		[ 'the event has no image', { series: { ...SERIES, featured_media: 0 }, imageId: 7 } ],
-		[ 'the theme has no featured images', { series: WITH_IMAGE } ],
-	] )( "does not offer the event's image when %s", ( _, post ) => {
-		editing( post );
-		render( <DateOverridePanel /> );
-
-		expect( imageButton() ).toBeNull();
-	} );
-
-	it( "does not offer the event's image once the date is reset", async () => {
-		apiFetch.mockResolvedValue( {} );
-		editing( { series: WITH_IMAGE, imageId: 0 } );
-		render( <DateOverridePanel /> );
-
-		expect( imageButton() ).toBeInTheDocument();
-
-		await confirmReset();
-
-		expect( imageButton() ).toBeNull();
 	} );
 
 	it( 'names the reset dialog for screen readers', () => {
