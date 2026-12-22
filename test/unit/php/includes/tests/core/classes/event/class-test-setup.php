@@ -11,6 +11,8 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Event\Admin_List;
+use GatherPress\Core\Event\Comment_Dates;
+use GatherPress\Core\Event\Comment_Dates_Admin;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Meta;
@@ -85,17 +87,19 @@ class Test_Setup extends Base {
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
 		$siblings  = array(
-			Admin_List::class         => array( 'query_vars', 'query_vars' ),
-			Current_Occurrence::class => array( 'the_post', 'track_row' ),
-			Date_Overrides::class     => array( 'clean_post_cache', 'flush' ),
-			Meta::class               => array( 'registered_post_type', 'register' ),
-			Occurrence_Index::class   => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
-			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
-			Reminder::class           => array( Reminder::SWEEP_ACTION, 'sweep' ),
-			Repeat_Field::class       => array( 'rest_api_init', 'register' ),
-			Repeat_Preview::class     => array( 'rest_api_init', 'register' ),
-			Rest_Api::class           => array( 'rest_api_init', 'register_endpoints' ),
-			Scheduler::class          => array( 'transition_post_status', 'handle_transition_post_status' ),
+			Admin_List::class          => array( 'query_vars', 'query_vars' ),
+			Comment_Dates::class       => array( 'the_comments', 'remember_dates' ),
+			Comment_Dates_Admin::class => array( 'restrict_manage_comments', 'render_filter' ),
+			Current_Occurrence::class  => array( 'the_post', 'track_row' ),
+			Date_Overrides::class      => array( 'clean_post_cache', 'flush' ),
+			Meta::class                => array( 'registered_post_type', 'register' ),
+			Occurrence_Index::class    => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Query::class               => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
+			Reminder::class            => array( Reminder::SWEEP_ACTION, 'sweep' ),
+			Repeat_Field::class        => array( 'rest_api_init', 'register' ),
+			Repeat_Preview::class      => array( 'rest_api_init', 'register' ),
+			Rest_Api::class            => array( 'rest_api_init', 'register_endpoints' ),
+			Scheduler::class           => array( 'transition_post_status', 'handle_transition_post_status' ),
 		);
 		$originals = array();
 

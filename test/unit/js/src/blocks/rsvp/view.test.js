@@ -497,7 +497,7 @@ describe( 'rsvp canceling before RSVPs open', () => {
 				<div data-rsvp-status="no_status" class="gatherpress--is-hidden"></div>
 				<div data-rsvp-status="attending"><button type="button" data-set-status="not_attending"></button></div>
 				<div data-rsvp-status="not_attending" class="gatherpress--is-hidden"></div>
-				<div data-rsvp-status="not_open" class="gatherpress--is-hidden" data-cancel-warning="Not until May 1.">
+				<div data-rsvp-status="not_open_yet" class="gatherpress--is-hidden" data-cancel-warning="Not until May 1.">
 					<p>RSVPs open on May 1.</p>
 				</div>
 			</div>
@@ -547,10 +547,10 @@ describe( 'rsvp canceling before RSVPs open', () => {
 		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
 		render();
 
-		expect( container( 'not_open' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_open_yet' ).classList ).not.toContain( 'gatherpress--is-hidden' );
 		expect( container( 'not_attending' ).classList ).toContain( 'gatherpress--is-hidden' );
 
-		await waitFor( () => expect( document.activeElement ).toBe( container( 'not_open' ) ) );
+		await waitFor( () => expect( document.activeElement ).toBe( container( 'not_open_yet' ) ) );
 		expect( actions.closeModal ).toHaveBeenCalled();
 	} );
 
@@ -558,7 +558,7 @@ describe( 'rsvp canceling before RSVPs open', () => {
 		render();
 
 		expect( container( 'attending' ).classList ).not.toContain( 'gatherpress--is-hidden' );
-		expect( container( 'not_open' ).classList ).toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_open_yet' ).classList ).toContain( 'gatherpress--is-hidden' );
 	} );
 
 	it( 'cancels without a warning when the button is outside its block', async () => {
@@ -572,7 +572,7 @@ describe( 'rsvp canceling before RSVPs open', () => {
 
 	it( 'cancels without a warning when RSVPs are open', async () => {
 		window.confirm = jest.fn();
-		container( 'not_open' ).remove();
+		container( 'not_open_yet' ).remove();
 		cancel();
 
 		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );

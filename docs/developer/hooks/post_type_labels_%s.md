@@ -18,7 +18,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-setup.php:387](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L387)
+- [includes/core/classes/event/class-setup.php:390](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-setup.php#L390)
 ```php
 apply_filters(
 			sprintf( // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound

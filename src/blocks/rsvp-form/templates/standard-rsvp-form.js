@@ -3,6 +3,11 @@
  */
 import { __ } from '@wordpress/i18n';
 
+/**
+ * Internal dependencies
+ */
+import NOT_OPEN_YET from '../../rsvp/templates/not-open-yet';
+
 const STANDARD_RSVP_FORM_TEMPLATE = [
 	[
 		'core/group',
@@ -133,6 +138,24 @@ const STANDARD_RSVP_FORM_TEMPLATE = [
 				},
 			],
 		],
+	],
+	[
+		'core/group',
+		{
+			metadata: {
+				gatherpressRsvpFormVisibility: {
+					whenNotOpenYet: 'show',
+				},
+			},
+			style: {
+				spacing: {
+					margin: {
+						bottom: '1rem',
+					},
+				},
+			},
+		},
+		NOT_OPEN_YET,
 	],
 	[
 		'gatherpress/form-field',

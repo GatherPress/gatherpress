@@ -450,7 +450,7 @@ final class Date_Overrides {
 				wp_cache_delete( $series_id, self::CACHE_GROUP );
 
 				if ( ! $this->has_date( $series_id, $recurrence_id ) ) {
-					return $this->no_such_date( $series_id );
+					return self::no_such_date( $series_id );
 				}
 
 				$existing = $this->find( $series_id, $recurrence_id );
@@ -520,7 +520,7 @@ final class Date_Overrides {
 	 *
 	 * @return WP_Error The error, with a 404 status.
 	 */
-	private function no_such_date( int $series_id ): WP_Error {
+	public static function no_such_date( int $series_id ): WP_Error {
 		$singular = Utility::post_type_label( 'singular_name', (string) get_post_type( $series_id ) );
 
 		return new WP_Error(
@@ -976,7 +976,7 @@ final class Date_Overrides {
 	 * Hooked to `pre_handle_404`. Core counts the event's pages, so a date
 	 * with more pages than its event would 404 past the event's last page,
 	 * and one with fewer would show a page it doesn't have. A repeating
-	 * event's plain URL shows its next date, so its pages are that date's.
+	 * event's plain URL goes to its next date, so its pages are that date's.
 	 * An event still behind its password is left to core, so its dates' page
 	 * counts aren't revealed.
 	 *

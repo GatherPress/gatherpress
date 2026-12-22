@@ -1,6 +1,6 @@
 <?php
 /**
- * Links RSVPs to the date of a repeating event they're for.
+ * Links RSVPs, and other comments, to the date of a repeating event they're for.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -41,6 +41,8 @@ use WP_Error;
  *   before an event started repeating need no migration.
  * - The table has the same name and schema as the one the Recurring Events
  *   plugin on events.wordpress.org already uses, so its rows carry over.
+ * - Every other comment on a repeating event has a row here too, which
+ *   `Event\Comment_Dates` writes and reads.
  *
  * @since TBD
  */
@@ -218,6 +220,19 @@ final class Occurrence_Link {
 		return $this->is_ready()
 			&& post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
 			&& $this->repeats( $post_id );
+	}
+
+	/**
+	 * Whether an event's comments can be linked to its dates.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True for a repeating event, whether or not its post type supports RSVPs.
+	 */
+	public function has_dates( int $post_id ): bool {
+		return $this->is_ready() && $this->repeats( $post_id );
 	}
 
 	/**
@@ -401,10 +416,10 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Move RSVPs with the dates a schedule change carried over.
+	 * Move RSVPs and other comments with the dates a schedule change carried over.
 	 *
-	 * Hooked to `gatherpress_event_dates_carried`. An RSVP belongs to its
-	 * occurrence, whatever its date and time become. RSVPs without a row are
+	 * Hooked to `gatherpress_event_dates_carried`. A comment belongs to its
+	 * occurrence, whatever its date and time become. Those without a row are
 	 * the first date's, so when the first date changes they're bound to the
 	 * old one first, and move with it. An event that stopped repeating drops
 	 * its rows, since `refuse_merging_dates()` kept any for a later date. Part
@@ -417,7 +432,7 @@ final class Occurrence_Link {
 	 * @param array<string, string> $map      Each carried date's old ID to its new one.
 	 * @param string|null           $previous The first date's ID before the change.
 	 *
-	 * @return mixed True once the RSVPs followed their dates, false if a write failed, or the earlier failure.
+	 * @return mixed True once the comments followed their dates, false if a write failed, or the earlier failure.
 	 */
 	public function carry( mixed $carried, int $post_id, array $map, ?string $previous ): mixed {
 		if ( false === $carried || is_wp_error( $carried ) || ! $this->is_ready() ) {
@@ -507,14 +522,24 @@ final class Occurrence_Link {
 	 * @return string|null The recurrence ID, or null for an RSVP whose event isn't kept per date.
 	 */
 	public function date_of( int $comment_id ): ?string {
-		global $wpdb;
-
 		$comment = get_comment( $comment_id );
 		$post_id = $comment instanceof WP_Comment ? (int) $comment->comment_post_ID : 0;
 
-		if ( ! $this->applies_to( $post_id ) ) {
-			return null;
-		}
+		return $this->applies_to( $post_id ) ? $this->linked_date( $comment_id, $post_id ) : null;
+	}
+
+	/**
+	 * The date a comment on a repeating event is linked to, or the event's first date without a row.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The comment ID.
+	 * @param int $post_id    The event post ID.
+	 *
+	 * @return string The recurrence ID.
+	 */
+	public function linked_date( int $comment_id, int $post_id ): string {
+		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One row by primary key.
 		$linked = $wpdb->get_var(
@@ -522,6 +547,34 @@ final class Occurrence_Link {
 		);
 
 		return is_string( $linked ) ? $linked : $this->first_date( $post_id );
+	}
+
+	/**
+	 * The dates comments are linked to, read together.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $comment_ids The comment IDs, at least one.
+	 *
+	 * @return array<int, string> The recurrence IDs, by comment ID. A comment without a row is left out.
+	 */
+	public function linked_dates( array $comment_ids ): array {
+		global $wpdb;
+
+		$placeholders = implode( ', ', array_fill( 0, count( $comment_ids ), '%d' ) );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders -- Rows by primary key, with a placeholder for each.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT comment_id, recurrence_id FROM %i WHERE comment_id IN ( {$placeholders} )",
+				self::table(),
+				...$comment_ids
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders
+
+		return array_map( 'strval', array_column( (array) $rows, 'recurrence_id', 'comment_id' ) );
 	}
 
 	/**
@@ -766,10 +819,10 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Narrow an RSVP query on one event to one date.
+	 * Narrow a comment query on one event to one date.
 	 *
 	 * Hooked to `comments_clauses`. Applies when the query sets `post_id` and
-	 * `gatherpress_recurrence_id`. The first date also takes RSVPs without a row.
+	 * `gatherpress_recurrence_id`. The first date also takes comments without a row.
 	 *
 	 * @since TBD
 	 *
@@ -794,9 +847,9 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * SQL narrowing a query on the comments table to one date's RSVPs.
+	 * SQL narrowing a query on the comments table to one date.
 	 *
-	 * The first date also takes RSVPs without a row.
+	 * The first date also takes comments without a row.
 	 *
 	 * @since TBD
 	 *
@@ -828,7 +881,7 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Give each date's RSVP query its own cache key.
+	 * Give each date's comment query its own cache key.
 	 *
 	 * Hooked to `pre_get_comments`. Core builds the key from its own query
 	 * vars only, so without this two dates of one event share a cached result.
@@ -843,7 +896,7 @@ final class Occurrence_Link {
 		$recurrence_id = $query->query_vars[ self::QUERY_VAR ] ?? '';
 
 		if ( is_string( $recurrence_id ) && '' !== $recurrence_id ) {
-			// The first date takes unlinked RSVPs, so a schedule change that moves it changes the key too.
+			// The first date takes unlinked comments, so a schedule change that moves it changes the key too.
 			$first = $this->first_date( (int) ( $query->query_vars['post_id'] ?? 0 ) );
 
 			$query->query_vars['cache_domain'] = ( $query->query_vars['cache_domain'] ?? 'core' )
@@ -866,7 +919,7 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Give an event's RSVPs without a row a row for a date.
+	 * Give an event's RSVPs and other comments without a row a row for a date.
 	 *
 	 * @since TBD
 	 *
@@ -884,20 +937,19 @@ final class Occurrence_Link {
 				'INSERT INTO %i (comment_id, series_post_id, recurrence_id)
 				SELECT c.comment_ID, %d, %s FROM %i AS c
 				LEFT JOIN %i AS l ON l.comment_id = c.comment_ID
-				WHERE c.comment_post_ID = %d AND c.comment_type = %s AND l.comment_id IS NULL',
+				WHERE c.comment_post_ID = %d AND l.comment_id IS NULL',
 				self::table(),
 				$post_id,
 				$recurrence_id,
 				$wpdb->comments,
 				self::table(),
-				$post_id,
-				Rsvp::COMMENT_TYPE
+				$post_id
 			)
 		);
 	}
 
 	/**
-	 * Remove every RSVP row of an event.
+	 * Remove every row of an event.
 	 *
 	 * @since TBD
 	 *
@@ -920,7 +972,7 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Move an event's RSVP rows from old date IDs to new ones, all at once.
+	 * Move an event's rows from old date IDs to new ones, all at once.
 	 *
 	 * One statement, so a date that is both moved from and moved to, as when
 	 * every date shifts along, moves each row once.

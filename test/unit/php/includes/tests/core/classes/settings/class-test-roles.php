@@ -95,6 +95,64 @@ class Test_Roles extends Base {
 	}
 
 	/**
+	 * The settings tree is built once however often the roles are read, and again for another language.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_user_roles
+	 *
+	 * @return void
+	 */
+	public function test_get_user_roles_reads_the_settings_once(): void {
+		$instance = Roles::get_instance();
+		$builds   = 0;
+		$count    = static function ( array $sub_pages ) use ( &$builds ): array {
+			++$builds;
+
+			return $sub_pages;
+		};
+		$locale   = static fn(): string => 'de_DE';
+
+		Utility::set_and_get_hidden_property( $instance, 'user_roles', array() );
+		add_filter( 'gatherpress_sub_pages', $count );
+
+		$first = $instance->get_user_roles();
+
+		$this->assertSame( $first, $instance->get_user_roles() );
+		$this->assertSame( 1, $builds, 'The second read uses the roles of the first.' );
+
+		add_filter( 'determine_locale', $locale );
+		$instance->get_user_roles();
+		$this->assertSame( 2, $builds, 'Another language has its own labels.' );
+
+		remove_filter( 'determine_locale', $locale );
+		$instance->get_user_roles();
+		$this->assertSame( 2, $builds, 'The first language is still kept.' );
+	}
+
+	/**
+	 * A list read before the roles were registered isn't kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_user_roles
+	 *
+	 * @return void
+	 */
+	public function test_get_user_roles_reads_an_empty_list_again(): void {
+		$instance = Roles::get_instance();
+
+		Utility::set_and_get_hidden_property( $instance, 'user_roles', array() );
+		add_filter( 'gatherpress_sub_pages', '__return_empty_array', PHP_INT_MAX );
+
+		$this->assertSame( array(), $instance->get_user_roles(), 'The roles section is not there.' );
+
+		remove_filter( 'gatherpress_sub_pages', '__return_empty_array', PHP_INT_MAX );
+
+		$this->assertArrayHasKey( 'organizer', $instance->get_user_roles() );
+	}
+
+	/**
 	 * Coverage for get_user_role method.
 	 *
 	 * @covers ::get_user_role
