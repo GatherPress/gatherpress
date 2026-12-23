@@ -17,6 +17,7 @@ jest.mock( '@src/helpers/datetime', () => ( {
 } ) );
 jest.mock( '@src/components/RsvpWindow', () => ( {
 	OPENS_BEFORE_META: 'gatherpress_rsvp_opens_before',
+	CLOSES_BEFORE_META: 'gatherpress_rsvp_closes_before',
 } ) );
 jest.mock( '@src/blocks/event-date/helpers', () => ( {
 	isTimezoneAppended: jest.fn( () => false ),
@@ -44,11 +45,14 @@ import { findEventPostById } from '@src/helpers/event';
 import {
 	WindowDateContext,
 	WindowDateProvider,
-	useNotOpenYetReset,
+	useUnsetStateReset,
 	withWindowDate,
 } from '@src/supports/window-date';
 
-const meta = ( value ) => ( { gatherpress_rsvp_opens_before: value } );
+const meta = ( opens, closes = '' ) => ( {
+	gatherpress_rsvp_opens_before: opens,
+	gatherpress_rsvp_closes_before: closes,
+} );
 const Block = withWindowDate( ( { attributes, children } ) => (
 	<div>
 		{ attributes?.content }
@@ -59,7 +63,7 @@ const paragraph = ( props ) => (
 	<Block name="core/paragraph" attributes={ { content: 'On [F j]' } } { ...props } />
 );
 
-describe( 'opening date in the editor', () => {
+describe( 'RSVP window dates in the editor', () => {
 	let editor;
 
 	beforeEach( () => {
@@ -73,7 +77,7 @@ describe( 'opening date in the editor', () => {
 
 	it( 'shows the date, and the format while the block is selected', () => {
 		const tree = ( isSelected ) => (
-			<WindowDateProvider attributes={ {} } context={ { postId: 5 } } isNotOpenYet>
+			<WindowDateProvider attributes={ {} } context={ { postId: 5 } } state="not_open_yet">
 				{ paragraph( { isSelected } ) }
 			</WindowDateProvider>
 		);
@@ -87,10 +91,10 @@ describe( 'opening date in the editor', () => {
 	it( 'uses the event the block is set to, or its row in a list', () => {
 		render(
 			<>
-				<WindowDateProvider attributes={ { postId: 9 } } context={ { postId: 5 } } isNotOpenYet>
+				<WindowDateProvider attributes={ { postId: 9 } } context={ { postId: 5 } } state="not_open_yet">
 					{ paragraph() }
 				</WindowDateProvider>
-				<WindowDateProvider attributes={ {} } context={ { postId: 5, queryId: 0 } } isNotOpenYet>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5, queryId: 0 } } state="not_open_yet">
 					{ paragraph() }
 				</WindowDateProvider>
 			</>,
@@ -105,10 +109,10 @@ describe( 'opening date in the editor', () => {
 		render(
 			<>
 				{ paragraph() }
-				<WindowDateProvider attributes={ {} } context={ {} } isNotOpenYet>
+				<WindowDateProvider attributes={ {} } context={ {} } state="not_open_yet">
 					{ paragraph() }
 				</WindowDateProvider>
-				<WindowDateProvider attributes={ { postId: 9 } } context={ {} } isNotOpenYet>
+				<WindowDateProvider attributes={ { postId: 9 } } context={ {} } state="not_open_yet">
 					{ paragraph( { attributes: {} } ) }
 					{ paragraph() }
 				</WindowDateProvider>
@@ -118,13 +122,15 @@ describe( 'opening date in the editor', () => {
 		expect( screen.getAllByText( 'On [F j]' ) ).toHaveLength( 3 );
 	} );
 
-	it( 'tells an event that is always open from one it cannot ask', () => {
+	it( 'tells an event without an opening or a closing from one it cannot ask', () => {
 		const Unset = () => (
-			<WindowDateContext.Consumer>{ ( { isUnset } ) => <p>{ String( isUnset ) }</p> }</WindowDateContext.Consumer>
+			<WindowDateContext.Consumer>{ ( { unsetStates } ) => (
+				<p>{ `${ unsetStates.not_open_yet } ${ unsetStates.closed }` }</p>
+			) }</WindowDateContext.Consumer>
 		);
 
 		editor.getEditedPostAttribute = () => meta( '' );
-		findEventPostById.mockReturnValue( { meta: meta( '' ) } );
+		findEventPostById.mockReturnValue( { meta: meta( '1*24' ) } );
 		render(
 			<>
 				<WindowDateProvider attributes={ {} } context={ { postId: 5 } }>
@@ -144,24 +150,59 @@ describe( 'opening date in the editor', () => {
 
 		// Every row of a list shares its block, so a row decides only when the block is set to one event.
 		expect( screen.getAllByText( /true|false/ ).map( ( { textContent } ) => textContent ) ).toEqual( [
-			'true',
-			'false',
-			'false',
-			'true',
+			'true true',
+			'false false',
+			'false false',
+			'false true',
 		] );
 	} );
 
-	it( 'resets only the not open status, once the event is always open', () => {
+	it( 'resets a status only once its event no longer has it', () => {
 		const reset = jest.fn();
 		const { rerender } = renderHook(
-			( [ isAlwaysOpen, current ] ) => useNotOpenYetReset( isAlwaysOpen, current, reset ),
-			{ initialProps: [ false, 'not_open_yet' ] },
+			( [ unsetStates, current ] ) => useUnsetStateReset( unsetStates, current, reset ),
+			{ initialProps: [ { closed: false }, 'closed' ] },
 		);
 
-		rerender( [ true, 'past' ] );
+		rerender( [ { closed: true }, 'past' ] );
 		expect( reset ).not.toHaveBeenCalled();
-		rerender( [ true, 'not_open_yet' ] );
+		rerender( [ { closed: true }, 'closed' ] );
 		expect( reset ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'shows when RSVPs closed in what is for then', () => {
+		editor.getEditedPostAttribute = () => meta( '30*24', '2*24' );
+		const notice = { metadata: { gatherpressRsvpFormVisibility: { whenClosed: 'show' } } };
+
+		render(
+			<>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5 } } state="closed">
+					{ paragraph() }
+					{ paragraph( { attributes: {} } ) }
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5 } }>
+					{ paragraph( { attributes: { ...notice, content: 'Own [F j]' } } ) }
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5 } } preview="closed">
+					{ paragraph( {
+						attributes: {
+							metadata: {
+								gatherpressRsvpFormVisibility: { whenNotOpenYet: 'show', whenClosed: 'show' },
+							},
+							content: 'Both [F j]',
+						},
+					} ) }
+				</WindowDateProvider>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5 } } state="no_status">
+					{ paragraph( { attributes: { content: 'Default [F j]' } } ) }
+				</WindowDateProvider>
+			</>,
+		);
+
+		expect( screen.getByText( 'On January 3' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Own January 3' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Both January 3' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Default [F j]' ) ).toBeInTheDocument();
 	} );
 
 	it( 'fills only what a form shows before RSVPs open', () => {

@@ -194,7 +194,7 @@ into auto-loaded Venue blocks. Receives the context-resolved template
 
 The RSVP block carries an inner-block template for each RSVP status
 (`no_status`, `attending`, `waiting_list`, `not_attending`, `past`, `canceled`,
-`not_open_yet`), that get serialized into the `serializedInnerBlocks` attribute. A pattern entry therefore has
+`not_open_yet`, `closed`), that get serialized into the `serializedInnerBlocks` attribute. A pattern entry therefore has
 a richer shape than the other blocks: alongside `template` (used for the modal's
 `<BlockPreview>` thumbnail and as the initial active inner blocks), it exposes
 `statusTemplates` (a map of status → template tuple tree), that the RSVP-specific
@@ -231,6 +231,7 @@ addFilter(
                 past: [ /* ... */ ],
                 canceled: [ /* ... */ ],
                 not_open_yet: [ /* ... */ ],
+                closed: [ /* ... */ ],
             },
         },
     ]

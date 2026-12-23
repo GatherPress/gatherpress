@@ -435,12 +435,12 @@ final class Setup {
 	 *
 	 * Runs on wp_after_insert_post. The default is written at shutdown by
 	 * `resolve_pending_rsvp_defaults()` through Rsvp::initialize_enabled().
-	 * A new post gets the site's default opening too, which an existing one
+	 * A new post gets the site's default RSVP window too, which an existing one
 	 * never does.
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.3 Writes the default at shutdown instead of during the insert.
-	 * @since TBD    Sets when a new post opens for RSVPs.
+	 * @since TBD    Sets when a new post takes RSVPs.
 	 *
 	 * @param int          $post_id The ID of the post being saved.
 	 * @param WP_Post|null $post    The post being saved.
@@ -459,7 +459,7 @@ final class Setup {
 
 		// The editor reads its new post's meta in this same request, before shutdown, and saves it back.
 		if ( ! $update && 'auto-draft' === $post?->post_status ) {
-			( new Rsvp( $post_id ) )->initialize_opens_before();
+			Window::initialize( $post_id );
 		}
 
 		// This hook fires from inside wp_insert_post(), before the caller
@@ -507,11 +507,10 @@ final class Setup {
 				}
 
 				// Writes only when the meta still does not exist.
-				$rsvp = new Rsvp( $post_id );
-				$rsvp->initialize_enabled();
+				( new Rsvp( $post_id ) )->initialize_enabled();
 
 				if ( $is_new ) {
-					$rsvp->initialize_opens_before();
+					Window::initialize( $post_id );
 				}
 			}
 
@@ -855,6 +854,7 @@ final class Setup {
 	 *               and does nothing for an RSVP marked as spam or trashed.
 	 * @since 0.37.3 Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
+	 * @since TBD    Refuses to confirm once RSVPs have closed.
 	 *
 	 * @return void
 	 */
@@ -877,6 +877,8 @@ final class Setup {
 
 		// An RSVP already confirmed only needs the session.
 		if ( ! $moderated && '0' === $status ) {
+			$this->refuse_after_closing( $rsvp_token, $post );
+
 			if ( ! $this->is_confirm_request() ) {
 				$this->show_confirm_page( $post );
 			}
@@ -921,6 +923,44 @@ final class Setup {
 	public function is_confirm_request(): bool {
 		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
 			&& '1' === Utility::get_http_input( INPUT_POST, self::CONFIRM_FIELD );
+	}
+
+	/**
+	 * Stop with a page saying when RSVPs closed, if they have.
+	 *
+	 * An RSVP counts from when it is confirmed, so one submitted in time is
+	 * too late once the event, or its date, has closed.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token   $rsvp_token The token of an RSVP waiting for confirmation.
+	 * @param WP_Post $post       The event the RSVP is for.
+	 *
+	 * @return void
+	 */
+	private function refuse_after_closing( Token $rsvp_token, WP_Post $post ): void {
+		$date   = Occurrence_Link::get_instance()->date_of( (int) $rsvp_token->get_comment()?->comment_ID );
+		$window = ( new Rsvp( $post->ID, $date ) )->window();
+
+		if ( Window::CLOSED !== $window->state() ) {
+			return;
+		}
+
+		wp_die(
+			esc_html(
+				sprintf(
+					/* translators: %s: When RSVPs closed, such as "RSVPs closed on December 29." */
+					__( '%s Your RSVP wasn\'t confirmed in time.', 'gatherpress' ),
+					$window->message()
+				)
+			),
+			esc_html__( 'RSVPs Closed', 'gatherpress' ),
+			array(
+				'response'  => 403,
+				'link_url'  => esc_url( (string) get_permalink( $post ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
 	}
 
 	/**

@@ -5148,4 +5148,36 @@ class Test_Form extends Base {
 			)
 		);
 	}
+
+	/**
+	 * After RSVPs close, the form is refused and says when they did.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_after_rsvps_close(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+
+		$this->expectException( 'WPDieException' );
+		$this->expectExceptionMessage( 'RSVPs closed on ' );
+
+		Form::get_instance()->preprocess_rsvp_comment(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_content' => 'RSVP comment',
+			)
+		);
+	}
 }

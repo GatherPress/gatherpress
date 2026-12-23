@@ -12,12 +12,13 @@ import {
 	removeNonTimePHPFormatChars,
 	removeTimePHPFormatChars,
 } from './datetime';
+import { getFromSettings } from './editor-settings';
 
 /**
- * When an event opens for RSVPs, counted back from its start.
+ * Counts back from an event's start.
  *
- * Mirrors `Window_Offset::before()` in PHP: hours count back to the minute,
- * and units made of whole days give the beginning of the day.
+ * Mirrors `Window_Offset` in PHP: hours, and an amount of 0, count to the
+ * minute, and units made of whole days to one end of the day.
  *
  * @since TBD
  *
@@ -25,10 +26,11 @@ import {
  * @param {string}  start        The event's start, in its timezone.
  * @param {string}  timezone     The event's timezone.
  * @param {boolean} showTimezone Whether the event names its timezone.
+ * @param {string}  edge         The end of the day a day counts to, `startOf` or `endOf`.
  *
- * @return {{date: string, timezone: string, isExact: boolean, showTimezone: boolean}|null} When it opens, or null when nothing says.
+ * @return {{date: string, timezone: string, isExact: boolean, showTimezone: boolean}|null} The moment, or null when nothing says.
  */
-export function getOpening( value, start, timezone, showTimezone ) {
+function countBack( value, start, timezone, showTimezone, edge ) {
 	const match = /^(\d+)\*(\d+)$/.exec( value ?? '' );
 
 	if ( ! match || ! start ) {
@@ -37,16 +39,62 @@ export function getOpening( value, start, timezone, showTimezone ) {
 
 	const zone = getTimezone( timezone );
 	const hours = Number( match[ 1 ] ) * Number( match[ 2 ] );
-	const isExact = 0 !== Number( match[ 2 ] ) % 24;
-	const opens = createMomentWithTimezone( start, zone );
+	const isExact = 0 === hours || 0 !== Number( match[ 2 ] ) % 24;
+	const moment = createMomentWithTimezone( start, zone );
 
 	if ( isExact ) {
-		opens.subtract( hours, 'hours' );
+		moment.subtract( hours, 'hours' );
 	} else {
-		opens.subtract( hours / 24, 'days' ).startOf( 'day' );
+		moment.subtract( hours / 24, 'days' )[ edge ]( 'day' );
 	}
 
-	return { date: opens.toISOString(), timezone: zone, isExact, showTimezone };
+	return { date: moment.toISOString(), timezone: zone, isExact, showTimezone };
+}
+
+/**
+ * When an event opens for RSVPs. Days count to the beginning of the day.
+ *
+ * @since TBD
+ *
+ * @param {string}  value        The stored offset, such as `2*168` for 2 weeks.
+ * @param {string}  start        The event's start, in its timezone.
+ * @param {string}  timezone     The event's timezone.
+ * @param {boolean} showTimezone Whether the event names its timezone.
+ *
+ * @return {Object|null} What `countBack()` gives.
+ */
+export const getOpening = ( value, start, timezone, showTimezone ) =>
+	countBack( value, start, timezone, showTimezone, 'startOf' );
+
+/**
+ * When an event closes for RSVPs. Days count to the end of the day.
+ *
+ * @since TBD
+ *
+ * @param {string}  value        The stored offset, such as `2*24` for 2 days.
+ * @param {string}  start        The event's start, in its timezone.
+ * @param {string}  timezone     The event's timezone.
+ * @param {boolean} showTimezone Whether the event names its timezone.
+ *
+ * @return {Object|null} What `countBack()` gives.
+ */
+export const getClosing = ( value, start, timezone, showTimezone ) =>
+	countBack( value, start, timezone, showTimezone, 'endOf' );
+
+/**
+ * The format in brackets that new content starts with: the site's own for a date and a time.
+ *
+ * @since TBD
+ *
+ * @return {string} The format, in brackets.
+ */
+export function getDefaultPlaceholder() {
+	const format = `${ getFromSettings( 'dateFormat' ) } ${ getFromSettings( 'timeFormat' ) }`;
+
+	// A site's format such as "Ymd" would read as a word in brackets, and one with brackets would end early.
+	const isUsable = isDateFormat( format ) && ! /[[\]<>]/.test( format );
+
+	return `[${ isUsable ? format : 'F j, Y g:i a' }]`;
 }
 
 /**
@@ -70,17 +118,17 @@ export function isDateFormat( text ) {
 }
 
 /**
- * Formats when an event opens. Mirrors `Window_Offset::display_format()` in PHP.
+ * Formats when an event opens or closes. Mirrors `Window_Offset::display_format()` in PHP.
  *
  * @since TBD
  *
- * @param {string} format  A PHP date format.
- * @param {Object} opening What `getOpening()` gives.
+ * @param {string} format A PHP date format.
+ * @param {Object} moment What `getOpening()` or `getClosing()` gives.
  *
  * @return {string} The date.
  */
-function formatWindowDate( format, opening ) {
-	const { date, timezone, isExact, showTimezone } = opening;
+function formatWindowDate( format, moment ) {
+	const { date, timezone, isExact, showTimezone } = moment;
 	const hasTime = '' !== removeNonTimePHPFormatChars( format );
 	let shown = format;
 
@@ -94,17 +142,17 @@ function formatWindowDate( format, opening ) {
 }
 
 /**
- * Replaces each date format in brackets with when RSVPs open, for the editor's preview.
+ * Replaces each date format in brackets with when RSVPs open or closed, for the editor's preview.
  *
  * @since TBD
  *
- * @param {string}      html    The block's text, with its markup.
- * @param {Object|null} opening What `getOpening()` gives.
+ * @param {string}      html   The block's text, with its markup.
+ * @param {Object|null} moment What `getOpening()` or `getClosing()` gives.
  *
- * @return {string} The text to show, unchanged when nothing says when RSVPs open.
+ * @return {string} The text to show, unchanged when nothing says when.
  */
-export function fillWindowDate( html, opening ) {
-	if ( ! opening ) {
+export function fillWindowDate( html, moment ) {
+	if ( ! moment ) {
 		return html;
 	}
 
@@ -112,6 +160,6 @@ export function fillWindowDate( html, opening ) {
 	return html.replace( /<(?:"[^"]*"|'[^']*'|[^'">])*>|\[([^[\]<>]+)\]/g, ( match, text ) => {
 		const format = text?.replaceAll( '&nbsp;', '\u00a0' );
 
-		return format && isDateFormat( format ) ? formatWindowDate( format, opening ) : match;
+		return format && isDateFormat( format ) ? formatWindowDate( format, moment ) : match;
 	} );
 }

@@ -52,11 +52,12 @@ export function parseWindowOffset( value, units ) {
  *
  * @param {number|string} amount How many of the unit.
  * @param {number|string} unit   The unit's length in hours.
+ * @param {number}        min    The smallest amount.
  *
  * @return {string} The value, or empty when there is no amount.
  */
-export function formatWindowOffset( amount, unit ) {
-	const whole = Math.min( MAX_AMOUNT, parseInt( amount, 10 ) || 0 );
+export function formatWindowOffset( amount, unit, min = 1 ) {
+	const whole = Math.min( MAX_AMOUNT, parseInt( amount, 10 ) );
 
-	return 1 > whole ? '' : `${ whole }*${ unit }`;
+	return whole >= min ? `${ whole }*${ unit }` : '';
 }

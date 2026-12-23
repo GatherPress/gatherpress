@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Events can close for RSVPs a set time before they start, for a final count. **RSVP window: Closes** takes a number of hours, days or weeks, for an event or each date of a repeating event, with a default for new events under RSVP Defaults. After RSVPs close, attendees can cancel but can't add guests, and the RSVP and RSVP Form blocks show an editable **Closed** message. An RSVP waiting for email confirmation has to be confirmed before then. Organizers can add people before RSVPs open and after they close. Left empty, RSVPs are accepted until the event ends, as before.

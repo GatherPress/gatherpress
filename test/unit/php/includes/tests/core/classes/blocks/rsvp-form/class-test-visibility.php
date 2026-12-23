@@ -186,6 +186,10 @@ class Test_Visibility extends Base {
 		$this->assertNull( $not_open_yet->should_show( '{}' ) );
 		$this->assertFalse( ( new Visibility( true ) )->should_show( '{"whenNotOpenYet":"show"}' ) );
 		$this->assertFalse( ( new Visibility( false, 'past' ) )->should_show( '{"whenNotOpenYet":"show"}' ) );
+		$this->assertTrue(
+			( new Visibility( false, 'past' ) )->should_show( '{"whenClosed":"show","whenPast":"show"}' ),
+			'Its own rule for a past event decides.'
+		);
 
 		$this->assertTrue( Utility::invoke_hidden_static_method( Visibility::class, 'is_notice', array( $notice ) ) );
 		$this->assertNull(
@@ -226,6 +230,9 @@ class Test_Visibility extends Base {
 
 		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
 		$this->assertSame( 'not_open_yet', Visibility::get_event_state( $post_id ) );
+
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '999*8760' );
+		$this->assertSame( 'closed', Visibility::get_event_state( $post_id ) );
 
 		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
 		$this->assertSame( 'canceled', Visibility::get_event_state( $post_id ) );

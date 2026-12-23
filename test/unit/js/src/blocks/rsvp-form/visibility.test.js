@@ -243,6 +243,15 @@ describe( 'RSVP Form Visibility', () => {
 			expect( shouldHideBlock( { whenCanceled: 'show' }, 'not_open_yet' ) ).toBe( true );
 			expect( shouldHideBlock( { whenNotOpenYet: 'show' }, 'canceled' ) ).toBe( true );
 			expect( shouldHideBlock( {}, 'not_open_yet' ) ).toBe( false );
+			expect( shouldHideBlock( { whenClosed: 'show' }, 'not_open_yet' ) ).toBe( true );
+			expect( shouldHideBlock( { whenClosed: 'show' }, 'closed' ) ).toBe( false );
+			expect( shouldHideBlock( { onSuccess: 'hide' }, 'closed' ) ).toBe( true );
+		} );
+
+		it( 'follows whenPast for a notice once the event has passed', () => {
+			expect( shouldHideBlock( { whenClosed: 'show', whenPast: 'show' }, 'past' ) ).toBe( false );
+			expect( shouldHideBlock( { whenClosed: 'show', whenPast: 'show' }, 'default' ) ).toBe( true );
+			expect( shouldHideBlock( { whenClosed: 'show', whenPast: 'hide' }, 'past' ) ).toBe( true );
 		} );
 
 		it( 'hides its notice in every other state', () => {

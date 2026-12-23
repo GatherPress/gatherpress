@@ -28,7 +28,7 @@ import { WindowDateContext } from '../../supports/window-date';
 const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => {
 	return ( props ) => {
 		const { clientId, attributes } = props;
-		const { isUnset: isAlwaysOpen } = useContext( WindowDateContext );
+		const { unsetStates } = useContext( WindowDateContext );
 
 		// Use useSelect for reactive data fetching.
 		const {
@@ -90,6 +90,7 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 		const whenPast = currentVisibility?.whenPast || '';
 		const whenCanceled = currentVisibility?.whenCanceled || '';
 		const whenNotOpenYet = currentVisibility?.whenNotOpenYet || '';
+		const whenClosed = currentVisibility?.whenClosed || '';
 
 		const { updateBlockAttributes } = dispatch( 'core/block-editor' );
 
@@ -193,7 +194,7 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 						] }
 						onChange={ ( value ) => updateVisibility( 'whenCanceled', value ) }
 					/>
-					{ ! isAlwaysOpen && (
+					{ ! unsetStates.not_open_yet && (
 						<SelectControl
 							__next40pxDefaultSize
 							label={ __( 'Before RSVPs Open', 'gatherpress' ) }
@@ -217,6 +218,32 @@ const withFormVisibilityControls = createHigherOrderComponent( ( BlockEdit ) => 
 								},
 							] }
 							onChange={ ( value ) => updateVisibility( 'whenNotOpenYet', value ) }
+						/>
+					) }
+					{ ! unsetStates.closed && (
+						<SelectControl
+							__next40pxDefaultSize
+							label={ __( 'After RSVPs Close', 'gatherpress' ) }
+							help={ __(
+								'Control visibility once RSVPs close, until the event ends. If no block is set to Show, the form is replaced by a message saying when RSVPs closed.',
+								'gatherpress',
+							) }
+							value={ whenClosed }
+							options={ [
+								{
+									label: __( 'Default', 'gatherpress' ),
+									value: '',
+								},
+								{
+									label: __( 'Show', 'gatherpress' ),
+									value: 'show',
+								},
+								{
+									label: __( 'Hide', 'gatherpress' ),
+									value: 'hide',
+								},
+							] }
+							onChange={ ( value ) => updateVisibility( 'whenClosed', value ) }
 						/>
 					) }
 				</InspectorAdvancedControls>
