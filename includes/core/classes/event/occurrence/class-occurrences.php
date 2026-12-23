@@ -314,6 +314,27 @@ final class Occurrences {
 	}
 
 	/**
+	 * The first occurrence across the rules that hasn't ended at a moment and isn't canceled on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment to look from.
+	 * @param Rule[]|null       $rules  Optional. The rules to look in. Defaults to the event's.
+	 *
+	 * @return Occurrence|null The occurrence, or null if every one left is canceled.
+	 *
+	 * @throws Exception If an occurrence cannot be built.
+	 */
+	public function next_to_go_ahead( DateTimeImmutable $moment, ?array $rules = null ): ?Occurrence {
+		$next = array_map(
+			fn( Rule $rule ): ?Occurrence => $this->next_active( $rule, $moment ),
+			$rules ?? $this->rules()
+		);
+
+		return self::merge( array_filter( $next ) )[0] ?? null;
+	}
+
+	/**
 	 * The first of the event's occurrences that starts on a date.
 	 *
 	 * @since TBD
@@ -371,26 +392,25 @@ final class Occurrences {
 	 */
 	protected function primary_from_rules( array $rules, ?DateTimeImmutable $now = null ): ?Occurrence {
 		$now      = $now ?? new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
-		$active   = array();
 		$upcoming = array();
 		$ended    = array();
 
 		foreach ( $rules as $rule ) {
-			$active[]   = $this->next_active( $rule, $now );
 			$upcoming[] = $rule->next_occurrence( $now, $this->post_id(), $this->status() );
 			$ended[]    = $rule->previous_occurrence( $now, $this->post_id(), $this->status() );
 		}
 
-		$active   = self::merge( array_filter( $active ) );
 		$upcoming = self::merge( array_filter( $upcoming ) );
 		$ended    = self::merge( array_filter( $ended ) );
-		$primary  = $active[0] ?? $upcoming[0] ?? end( $ended );
+		$primary  = $this->next_to_go_ahead( $now, $rules ) ?? $upcoming[0] ?? end( $ended );
 
 		return $primary ? $this->with_own_statuses( array( $primary ) )[0] : null;
 	}
 
 	/**
 	 * A rule's first occurrence that hasn't ended and isn't canceled on its own.
+	 *
+	 * Once the whole series is canceled, one canceled on its own is no different from the others.
 	 *
 	 * @since TBD
 	 *
@@ -402,15 +422,16 @@ final class Occurrences {
 	 * @throws Exception If a date cannot be built.
 	 */
 	protected function next_active( Rule $rule, DateTimeImmutable $now ): ?Occurrence {
-		$canceled = array_filter(
+		$status   = $this->status();
+		$canceled = Event_Status::STATUS_CANCELED === $status ? array() : array_filter(
 			Status::of_occurrences( $this->post_id() ),
-			static fn( string $status ): bool => Event_Status::STATUS_CANCELED === $status
+			static fn( string $own ): bool => Event_Status::STATUS_CANCELED === $own
 		);
-		$next     = $rule->next_occurrence( $now, $this->post_id(), $this->status() );
+		$next     = $rule->next_occurrence( $now, $this->post_id(), $status );
 
 		// Each step passes a canceled occurrence, and a series has few.
 		while ( $next && isset( $canceled[ strtolower( $next->recurrence_id ) ] ) ) {
-			$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id(), $this->status() );
+			$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id(), $status );
 		}
 
 		return $next;

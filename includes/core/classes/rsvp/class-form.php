@@ -17,7 +17,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -248,7 +247,7 @@ final class Form {
 		$event = new Event( $post_id );
 
 		// Prevent RSVPs to canceled events.
-		if ( ( new Event_Status( $post_id ) )->is_canceled() ) {
+		if ( ( new Rsvp( $post_id ) )->is_canceled() ) {
 			$singular = Utility::post_type_label( 'singular_name', (string) get_post_type( $post_id ) );
 			wp_die(
 				esc_html(

@@ -579,7 +579,7 @@ final class Email {
 	private function get_reminder_attendees( array $payload ): array {
 		$post_id       = (int) ( $payload['post_id'] ?? 0 );
 		$start         = (string) ( $payload['start'] ?? '' );
-		$recurrence_id = self::occurrence_of( $payload );
+		$recurrence_id = self::reminder_occurrence( $payload );
 		// An occurrence that moved since the reminder was queued is reminded for its new start.
 		$current = null === $recurrence_id
 			? get_post_meta( $post_id, Scheduler::START_META_KEY, true )
@@ -597,7 +597,7 @@ final class Email {
 		return $this->get_rsvp_recipients(
 			array( 'attending' => true ),
 			$post_id,
-			self::reminder_occurrence( $payload )
+			$recurrence_id
 		);
 	}
 

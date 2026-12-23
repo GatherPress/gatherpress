@@ -44,11 +44,12 @@ class Test_Pages extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @var array{current: mixed, noticed: mixed}
+	 * @var array{current: mixed, noticed: mixed, canceled_noticed: mixed}
 	 */
 	protected array $found = array(
-		'current' => array(),
-		'noticed' => false,
+		'current'          => array(),
+		'noticed'          => false,
+		'canceled_noticed' => false,
 	);
 
 	/**
@@ -64,8 +65,9 @@ class Test_Pages extends Base {
 		$this->redirected = null;
 		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ), 10, 2 );
 		$this->found = array(
-			'current' => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
-			'noticed' => Utility::get_hidden_property( Occurrence_Pages::get_instance(), 'noticed' ),
+			'current'          => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
+			'noticed'          => Utility::get_hidden_property( Occurrence_Pages::get_instance(), 'noticed' ),
+			'canceled_noticed' => Utility::get_hidden_property( Occurrence_Pages::get_instance(), 'canceled_noticed' ),
 		);
 		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'noticed', false );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
@@ -81,6 +83,11 @@ class Test_Pages extends Base {
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', $this->found['current'] );
 		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'noticed', $this->found['noticed'] );
+		Utility::set_and_get_hidden_property(
+			Occurrence_Pages::get_instance(),
+			'canceled_noticed',
+			$this->found['canceled_noticed']
+		);
 
 		parent::tear_down();
 	}
@@ -1753,15 +1760,34 @@ class Test_Pages extends Base {
 		$cancel( '20350105T190000' );
 
 		$content = $notice();
-		$next    = ( new Event( $post_id ) )->occurrences()->primary();
 
 		$this->assertStringContainsString(
 			'This occurrence has been canceled. The next occurrence is <a href="',
 			$content
 		);
-		$this->assertStringContainsString( $next->recurrence_id, $content );
+		$this->assertStringContainsString( '20350115T190000', $content );
 		$this->assertStringEndsWith( '<p>Body</p>', $content );
 		$this->assertSame( '<p>Again</p>', $instance->add_canceled_notice( '<p>Again</p>' ), 'Once per page.' );
+
+		add_filter( 'get_the_excerpt', array( $instance, 'add_canceled_notice' ) );
+		Utility::set_and_get_hidden_property( $instance, 'canceled_noticed', false );
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- A core filter.
+		$this->assertSame( 'Excerpt', apply_filters( 'get_the_excerpt', 'Excerpt', get_post( $post_id ) ) );
+		$this->assertFalse( Utility::get_hidden_property( $instance, 'canceled_noticed' ), 'The page keeps its own.' );
+
+		add_filter( 'post_password_required', '__return_true' );
+		$this->assertSame( '<p>Body</p>', $notice(), 'A password is still needed.' );
+		remove_filter( 'post_password_required', '__return_true' );
+
+		$cancel( '20350115T190000' );
+		$this->visit( $post_id, '20350115T190000' );
+
+		$this->assertStringStartsWith(
+			'<p class="gatherpress-occurrence-notice" role="status">This occurrence has been canceled.</p>',
+			$notice(),
+			'An earlier occurrence is not called the next one.'
+		);
 
 		( new Status( $post_id ) )->set( 'canceled' );
 

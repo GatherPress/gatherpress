@@ -2901,4 +2901,43 @@ class Test_Rsvp_Occurrences extends Base {
 		$this->assertFalse( $respond( '20990112T190000' ), 'The canceled occurrence.' );
 		$this->assertTrue( $respond( '20990119T190000' ), 'Another occurrence.' );
 	}
+
+	/**
+	 * A request that names no occurrence is refused when the first one, which its RSVP would go to, is canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::is_canceled
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::takes_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_a_canceled_first_occurrence_takes_no_unnamed_rsvp(): void {
+		$series = $this->series();
+		$first  = Occurrence_Link::get_instance()->first_occurrence( $series );
+
+		wp_set_current_user( $this->factory()->user->create() );
+
+		$respond = function () use ( $series ): bool {
+			$this->forget_shown_occurrences();
+
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'post_id', $series );
+			$request->set_param( 'status', 'attending' );
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'];
+		};
+
+		$this->assertTrue( $respond() );
+		$this->assertFalse( ( new Rsvp( $series ) )->is_canceled() );
+
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $series, $first ) ),
+			'canceled'
+		);
+
+		$this->assertFalse( $respond() );
+		$this->assertTrue( ( new Rsvp( $series ) )->is_canceled() );
+		$this->assertFalse( ( new Rsvp( $series, '20990119T190000' ) )->is_canceled(), 'Another occurrence.' );
+	}
 }

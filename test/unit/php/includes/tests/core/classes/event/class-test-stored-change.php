@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Logistics;
+use GatherPress\Core\Event\Status;
 use GatherPress\Core\Event\Stored_Change;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -94,6 +95,24 @@ class Test_Stored_Change extends Base {
 
 		$this->assertFalse( $venue->has_datetime_change(), 'Failed to assert a venue change is not a date change.' );
 		$this->assertTrue( $timezone->has_datetime_change(), 'Failed to assert a time zone change is a date change.' );
+	}
+
+	/**
+	 * One occurrence's change names it, with the default status when none is stored.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::headline
+	 *
+	 * @return void
+	 */
+	public function test_headline_of_an_occurrence(): void {
+		$none = new Logistics( '', '', '', array(), array() );
+
+		$this->assertSame(
+			'The status of May 1 changed to ' . Status::label( '' ) . '.',
+			( new Stored_Change( array( 'status' ), $none, $none ) )->headline( 'May 1' )
+		);
 	}
 
 	/**

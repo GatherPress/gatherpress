@@ -495,7 +495,13 @@ final class Rest_Api {
 			$post_id = intval( $params['post_id'] );
 			$key     = (string) ( $params['recurrence_id'] ?? '' );
 			$result  = Change::get_instance()->send(
-				'' === $key ? $post_id : (int) Occurrence_Overrides::get_instance()->find( $post_id, $key )?->ID,
+				'' === $key
+					? $post_id
+					: (int) Occurrence_Overrides::get_instance()->find(
+						$post_id,
+						// A schedule change since the message was opened can have moved the occurrence.
+						Occurrence_Link::get_instance()->current_id( $post_id, $key )
+					)?->ID,
 				! empty( $params['send']['not_attending'] ),
 				$params['message'] ?? '',
 				$params['subject'] ?? '',

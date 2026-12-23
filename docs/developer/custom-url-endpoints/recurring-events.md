@@ -131,8 +131,8 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past occurrences in subscribed calendars do not change. |
 | One occurrence on its own | `RECURRENCE-ID` | The occurrence's key, with the series' `UID`, as in a per-occurrence download. |
 
-A canceled occurrence's own `VEVENT`, as in a per-occurrence download, has its
-key as `RECURRENCE-ID` and `STATUS:CANCELLED`. When the generator writes rules,
+A per-occurrence download of a canceled occurrence has `STATUS:CANCELLED`. It
+doesn't have the `RECURRENCE-ID` described above yet. When the generator writes rules,
 an occurrence canceled on its own maps to an `EXDATE` in the series' `VEVENT`,
 and an edited one to a second `VEVENT` with the series' `UID` and its original
 key as `RECURRENCE-ID`. An occurrence can't be moved yet. If that is added, it

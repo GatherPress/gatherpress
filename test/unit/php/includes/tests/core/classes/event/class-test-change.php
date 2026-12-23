@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Email;
 use GatherPress\Core\Event\Logistics;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
@@ -1739,7 +1740,11 @@ class Test_Change extends Base {
 		};
 
 		$this->assertSame( 409, $send( $other )->get_status(), 'The other occurrence has no change to tell.' );
-		$this->assertTrue( $send( $canceled )->get_data()['success'] );
+
+		// A message opened before a schedule change names the occurrence's old ID.
+		update_post_meta( $series, Occurrence_Aliases::META_KEY, array( '20000101T090000' => $canceled ) );
+
+		$this->assertTrue( $send( '20000101T090000' )->get_data()['success'] );
 		$this->assertNull( $instance->get( $override ), 'Sending uses the change up.' );
 
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- The job's own hook.

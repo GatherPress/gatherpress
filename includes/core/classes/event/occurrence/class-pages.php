@@ -843,9 +843,16 @@ final class Pages {
 		$this->canceled_noticed = true;
 
 		$notice = esc_html__( 'This occurrence has been canceled.', 'gatherpress' );
-		$next   = ( new Event( $post_id ) )->occurrences()->primary();
+		$event  = ( new Event( $post_id ) )->occurrences();
+		$shown  = $event->find( (string) ( Current::get_instance()->get( $post_id )['recurrence_id'] ?? '' ) );
+		// After the canceled one, or after now when that's over, so an earlier one is never called the next.
+		$next = $shown
+			? $event->next_to_go_ahead(
+				max( $shown->end->modify( '+1 second' ), new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) )
+			)
+			: null;
 
-		if ( $next && ! $next->is_canceled() && $next->end->getTimestamp() > time() ) {
+		if ( $next ) {
 			$url     = Current::get_instance()->with(
 				$post_id,
 				$next,

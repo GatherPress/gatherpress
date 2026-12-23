@@ -118,6 +118,8 @@ final class Status {
 	/**
 	 * The canceled occurrences, of every series, that can still be under way or to come.
 	 *
+	 * Not those of a canceled series, which are all alike.
+	 *
 	 * For a list query, which picks the occurrence a series shows in SQL.
 	 *
 	 * @since TBD
@@ -141,10 +143,13 @@ final class Status {
 			$wpdb->prepare(
 				"SELECT CONCAT( overrides.post_parent, ':', UPPER( overrides.post_name ) ) FROM %i AS overrides
 				INNER JOIN %i AS statuses ON statuses.object_id = overrides.ID
-				WHERE statuses.term_taxonomy_id = %d AND overrides.post_type = %s AND overrides.post_status = %s
-				AND overrides.post_name >= %s",
+				LEFT JOIN %i AS series ON series.object_id = overrides.post_parent AND series.term_taxonomy_id = %d
+				WHERE series.object_id IS NULL AND statuses.term_taxonomy_id = %d
+				AND overrides.post_type = %s AND overrides.post_status = %s AND overrides.post_name >= %s",
 				$wpdb->posts,
 				$wpdb->term_relationships,
+				$wpdb->term_relationships,
+				$term->term_taxonomy_id,
 				$term->term_taxonomy_id,
 				Overrides::POST_TYPE,
 				Overrides::STATUS,

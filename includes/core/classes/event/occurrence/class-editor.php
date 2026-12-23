@@ -479,8 +479,8 @@ final class Editor {
 						'The operational status of the occurrence. The default one follows the event.',
 						'gatherpress'
 					),
+					// No `enum`: which statuses there are depends on the event's post type, so saving checks it.
 					'type'        => 'string',
-					'enum'        => Event_Status::slugs(),
 					'context'     => array( 'edit' ),
 				),
 			)
@@ -497,9 +497,12 @@ final class Editor {
 	 * @return string The status slug, or the default one when the occurrence follows its event.
 	 */
 	public function get_status( array $data ): string {
-		$status = Status::own( get_post( (int) $data['id'] ) );
+		$override = get_post( (int) $data['id'] );
+		$status   = Status::own( $override );
 
-		return '' === $status ? Event_Status::default_slug() : $status;
+		return '' === $status
+			? Event_Status::default_slug( (string) get_post_type( self::series_of( $override ) ) )
+			: $status;
 	}
 
 	/**
@@ -520,7 +523,7 @@ final class Editor {
 			: new WP_Error(
 				'gatherpress_status_not_saved',
 				__( 'The status of this occurrence could not be saved.', 'gatherpress' ),
-				array( 'status' => 500 )
+				array( 'status' => 400 )
 			);
 	}
 

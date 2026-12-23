@@ -3157,7 +3157,7 @@ class Test_Overrides extends Base {
 	 * @covers \GatherPress\Core\Event\Occurrence\Status::of_occurrences
 	 * @covers \GatherPress\Core\Event\Occurrence\Status::of_series
 	 * @covers ::terms
-	 * @covers \GatherPress\Core\Event\Occurrence::with_status
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrence::with_status
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::with_own_statuses
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::status
 	 *
@@ -3342,6 +3342,7 @@ class Test_Overrides extends Base {
 	 *
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::primary_from_rules
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_to_go_ahead
 	 *
 	 * @return void
 	 */
@@ -3354,6 +3355,15 @@ class Test_Overrides extends Base {
 
 		Occurrence_Status::set( get_post( $this->override( $series, self::FIRST ) ), 'canceled' );
 		Occurrence_Status::set( get_post( $this->override( $series, self::SECOND ) ), 'canceled' );
+
+		$this->assertSame( self::THIRD, $primary() );
+
+		( new Status( $series ) )->set( 'canceled' );
+
+		$this->assertSame( self::FIRST, $primary(), 'Once the whole series is canceled, it stays on the first.' );
+		$this->assertSame( array(), Occurrence_Status::canceled(), 'As in a list query.' );
+
+		( new Status( $series ) )->set( 'scheduled' );
 
 		$this->assertSame( self::THIRD, $primary() );
 

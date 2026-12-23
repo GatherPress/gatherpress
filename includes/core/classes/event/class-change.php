@@ -538,7 +538,8 @@ final class Change {
 		 *
 		 * @param array{attending: bool, waiting_list: bool, not_attending: bool} $send    The groups to send to.
 		 * @param string[]                                                         $keys    What changed.
-		 * @param int                                                              $post_id The event post ID.
+		 * @param int                                                              $post_id The event post ID, or an
+		 *                                                                                  occurrence's override.
 		 */
 		$send = (array) apply_filters(
 			'gatherpress_event_logistics_change_recipients',
@@ -779,7 +780,7 @@ final class Change {
 		 *                          `datetime_end`, `timezone`, `venue`, `status`.
 		 * @param string[] $found   Every value that changed since the last message, including
 		 *                          a status change that does not count by default.
-		 * @param int      $post_id The event post ID.
+		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
 		$keys = (array) apply_filters( 'gatherpress_event_logistics_change_fields', $keys, $found, $post_id );
 		$keys = array_values( array_intersect( $found, $keys ) );
@@ -801,7 +802,7 @@ final class Change {
 		 *
 		 * @param bool     $show_notice Whether the editor shows the notice. Default true.
 		 * @param string[] $keys        What changed.
-		 * @param int      $post_id     The event post ID.
+		 * @param int      $post_id     The event post ID, or an occurrence's override, a child of the event.
 		 */
 		$show_notice = (bool) apply_filters( 'gatherpress_event_logistics_change_show_notice', true, $keys, $post_id );
 
@@ -857,7 +858,7 @@ final class Change {
 		 *
 		 * @param bool     $send    Whether to send now. Default false.
 		 * @param string[] $keys    What changed.
-		 * @param int      $post_id The event post ID.
+		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
 		return (bool) apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id );
 	}

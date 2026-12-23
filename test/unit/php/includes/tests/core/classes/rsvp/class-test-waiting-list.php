@@ -13,6 +13,9 @@ use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -160,6 +163,7 @@ class Test_Waiting_List extends Base {
 		$hooks    = array(
 			array( 'wp_after_insert_post', 'process' ),
 			array( 'wp_after_insert_post', 'process_on_publish' ),
+			array( 'set_object_terms', 'process_on_restore' ),
 			array( Waiting_List::RETRY_ACTION, 'process' ),
 		);
 
@@ -595,5 +599,56 @@ class Test_Waiting_List extends Base {
 		$this->assertSame( array( '20990112T190000' ), $dates( $series, '20990112T190000' ) );
 		$this->assertSame( array(), $dates( $series, '20990106T190000' ), 'Not on the schedule.' );
 		$this->assertSame( array(), $dates( $this->series( '2020-01-06' ), '20200106T190000' ), 'Ended.' );
+	}
+
+	/**
+	 * A canceled occurrence or event fills nothing until it's no longer canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_on_restore
+	 * @covers ::occurrences_to_process
+	 *
+	 * @return void
+	 */
+	public function test_canceled_keeps_its_waiting_list_until_restored(): void {
+		$instance = Waiting_List::get_instance();
+		$series   = $this->series();
+		$override = get_post( Occurrence_Overrides::get_instance()->save( $series, '20990112T190000' ) );
+		$rsvp     = new Rsvp( $series, '20990112T190000' );
+		$status   = static fn(): string => ( new Rsvp( $series, '20990112T190000' ) )
+			->get( 'wait@example.test' )['status'];
+
+		$rsvp->save( 'wait@example.test', 'attending' );
+		wp_set_object_terms(
+			(int) $rsvp->get( 'wait@example.test' )['comment_id'],
+			'waiting_list',
+			Status::TAXONOMY
+		);
+
+		$this->assertSame( 'waiting_list', $status() );
+
+		Occurrence_Status::set( $override, 'canceled' );
+
+		$this->assertFalse( $instance->can_fill( $series, '20990112T190000' ) );
+		$this->assertTrue( $instance->can_fill( $series, '20990119T190000' ), 'Another occurrence.' );
+
+		$instance->process( $series );
+
+		$this->assertSame( 'waiting_list', $status(), 'Nobody is promoted to a canceled occurrence.' );
+
+		Occurrence_Status::set( $override, 'scheduled' );
+
+		$this->assertSame( 'attending', $status(), 'Restoring it fills the spot.' );
+
+		$single = $this->single( '+1 day' );
+
+		( new Event_Status( $single ) )->set( 'canceled' );
+
+		$this->assertFalse( $instance->can_fill( $single ), 'A canceled event.' );
+
+		( new Event_Status( $single ) )->set( 'scheduled' );
+
+		$this->assertTrue( $instance->can_fill( $single ) );
 	}
 }

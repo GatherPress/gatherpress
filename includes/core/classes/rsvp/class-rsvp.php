@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -1233,6 +1234,21 @@ final class Rsvp {
 		$post_id = $this->post->ID ?? 0;
 
 		return (bool) $this->on_occurrence( static fn(): bool => metadata_exists( 'post', $post_id, $meta_key ) );
+	}
+
+	/**
+	 * Whether the event is canceled, on these RSVPs' occurrence.
+	 *
+	 * That's the occurrence an RSVP is saved to, which a request for a repeating event may not name.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the occurrence or the whole event is canceled.
+	 */
+	public function is_canceled(): bool {
+		$post_id = $this->post->ID ?? 0;
+
+		return (bool) $this->on_occurrence( static fn(): bool => ( new Event_Status( $post_id ) )->is_canceled() );
 	}
 
 	/**

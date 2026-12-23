@@ -3228,4 +3228,34 @@ class Test_Editor extends Base {
 
 		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
 	}
+
+	/**
+	 * An occurrence that follows its event reports the default status of the event's post type.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_status
+	 * @covers ::update_status
+	 *
+	 * @return void
+	 */
+	public function test_status_of_a_post_type_with_its_own(): void {
+		add_filter(
+			'gatherpress_event_statuses',
+			static fn( array $statuses, string $post_type ): array => Event::POST_TYPE === $post_type
+				? array( 'tentative' => array( 'label' => 'Tentative' ) ) + $statuses
+				: $statuses,
+			10,
+			2
+		);
+
+		$instance = Occurrence_Editor::get_instance();
+		$override = $this->override( $this->series() );
+
+		$this->assertSame( 'tentative', $instance->get_status( array( 'id' => $override ) ) );
+		$this->assertTrue( $instance->update_status( 'canceled', get_post( $override ) ) );
+		$this->assertSame( 'canceled', $instance->get_status( array( 'id' => $override ) ) );
+		$this->assertTrue( $instance->update_status( 'tentative', get_post( $override ) ) );
+		$this->assertSame( 'tentative', $instance->get_status( array( 'id' => $override ) ) );
+	}
 }

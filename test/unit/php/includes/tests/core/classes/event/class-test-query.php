@@ -5272,5 +5272,35 @@ class Test_Query extends Base {
 			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => true ) ) ),
 			'A list of each occurrence keeps the canceled one.'
 		);
+
+		global $wpdb;
+
+		// Every event, in a window that starts on the canceled occurrence, and past ones, which show the latest.
+		$within = $wpdb->prepare(
+			' AND %i.post_id = %d AND %i.recurrence_id >= %s',
+			Occurrence_Index::ALIAS,
+			$series,
+			Occurrence_Index::ALIAS,
+			$next
+		);
+		$pieces = array(
+			'join'    => '',
+			'fields'  => '',
+			'orderby' => '',
+		);
+		$now    = gmdate( Event::DATETIME_FORMAT );
+		$window = Occurrence_Query::join_shown_occurrence( $pieces, 'all', 'datetime_end_gmt', $now, 'ASC', $within );
+		$past   = Occurrence_Query::join_shown_occurrence( $pieces, 'past', 'datetime_end_gmt', $now, 'ASC' );
+
+		// phpcs:disable WordPress.DB -- Running the clauses under test.
+		$this->assertSame(
+			$primary,
+			$wpdb->get_var(
+				'SELECT ' . Occurrence_Index::SHOWN_ALIAS . ".recurrence_id FROM {$wpdb->posts}{$window['join']}"
+			),
+			'A month or window of every event.'
+		);
+		// phpcs:enable WordPress.DB
+		$this->assertStringNotContainsString( 'NOT IN', $past['join'] );
 	}
 }
