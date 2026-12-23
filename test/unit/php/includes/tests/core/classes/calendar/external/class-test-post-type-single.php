@@ -8,9 +8,16 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use GatherPress\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Post_Type_Single;
+use GatherPress\Core\Calendar\External\Redirect;
+use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Calendar\External\Template;
+use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Event;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP;
 
 /**
  * Class Test_Post_Type_Single.
@@ -156,5 +163,382 @@ class Test_Post_Type_Single extends Base {
 		remove_filter( 'post_password_required', '__return_false' );
 
 		$this->assertTrue( $entered, 'A viewer who entered the password should get the calendar links.' );
+	}
+
+	/**
+	 * The endpoints of a repeating event's date pages route to the event, with the date's key.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::add_date_rule
+	 *
+	 * @return void
+	 */
+	public function test_init_routes_the_endpoints_of_date_pages(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			$slug     = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+			$instance = $this->single( Event::POST_TYPE );
+			$regex    = $slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$';
+			$query    = sprintf(
+				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&%s=$matches[3]',
+				Event::POST_TYPE,
+				Date_Pages::QUERY_VAR,
+				Setup::QUERY_VAR
+			);
+
+			$this->assertSame( $instance, $instance->init(), 'Failed to assert that init returns the endpoint.' );
+			$this->assertSame(
+				$query,
+				$wp_rewrite->extra_rules_top[ $regex ] ?? null,
+				'Failed to assert that the date pages get their endpoints.'
+			);
+
+			$wp_rewrite->flush_rules( false );
+
+			$cases = array(
+				"/{$slug}/talk/20261218T190000/ical/"    => array( '20261218T190000', 'ical' ),
+				"/{$slug}/talk/20261218/google-calendar" => array( '20261218', 'google-calendar' ),
+				"/{$slug}/talk/ical/"                    => array( null, 'ical' ),
+				"/{$slug}/talk/20261218T190000/"         => array( '20261218T190000', null ),
+			);
+
+			foreach ( $cases as $path => list( $key, $endpoint ) ) {
+				$vars = $this->parse_request( $path );
+				$this->assertSame( 'talk', $vars['name'] ?? null, $path );
+				$this->assertSame( Event::POST_TYPE, $vars['post_type'] ?? null, $path );
+				$this->assertSame( $key, $vars[ Date_Pages::QUERY_VAR ] ?? null, $path );
+				$this->assertSame( $endpoint, $vars[ Setup::QUERY_VAR ] ?? null, $path );
+			}
+		} finally {
+			// Flushing merges the permastructs' rules into the top rules, so put back the ones found.
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
+	}
+
+	/**
+	 * Date page endpoints route behind a permalink front and with path-info permalinks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_date_rule
+	 *
+	 * @return void
+	 */
+	public function test_date_rule_with_a_front(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+		$cases = array(
+			'/blog/%postname%/'      => '/blog/meetup/talk/20261218T190000/ical/',
+			'/index.php/%postname%/' => '/index.php/meetup/talk/20261218T190000/ical/',
+		);
+
+		try {
+			foreach ( $cases as $structure => $path ) {
+				$this->set_permalink_structure( $structure );
+				register_post_type(
+					'gp_fronted',
+					array(
+						'public'    => true,
+						// The rule should not need the post type's own query var.
+						'query_var' => false,
+						'rewrite'   => array(
+							'slug'       => 'meetup',
+							'with_front' => true,
+						),
+						'supports'  => array( Event::SUPPORT ),
+					)
+				);
+				$this->single( 'gp_fronted' )->init();
+				$wp_rewrite->flush_rules( false );
+
+				$vars = $this->parse_request( $path );
+
+				$this->assertSame( 'gp_fronted', $vars['post_type'] ?? null, $structure );
+				$this->assertSame( 'talk', $vars['name'] ?? null, $structure );
+				$this->assertSame( '20261218T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null, $structure );
+				$this->assertSame( 'ical', $vars[ Setup::QUERY_VAR ] ?? null, $structure );
+
+				unregister_post_type( 'gp_fronted' );
+			}
+		} finally {
+			unregister_post_type( 'gp_fronted' );
+
+			// Flushing merges the permastructs' rules into the top rules, so put back the ones found.
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
+	}
+
+	/**
+	 * The date rule, added directly, since xdebug may not trace a helper called from its own class.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_date_rule
+	 *
+	 * @return void
+	 */
+	public function test_add_date_rule(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+		$slug  = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+
+		$wp_rewrite->extra_rules_top = array();
+
+		$type = get_post_type_object( Event::POST_TYPE );
+
+		Utility::invoke_hidden_method( $this->single( Event::POST_TYPE ), 'add_date_rule', array( $type ) );
+
+		$added = $wp_rewrite->extra_rules_top;
+
+		$wp_rewrite->extra_rules_top = $rules;
+
+		$this->assertSame(
+			array(
+				$slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$' => sprintf(
+					'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&%s=$matches[3]',
+					Event::POST_TYPE,
+					Date_Pages::QUERY_VAR,
+					Setup::QUERY_VAR
+				),
+			),
+			$added
+		);
+	}
+
+	/**
+	 * A nested event's date pages get their endpoints too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_date_rule
+	 *
+	 * @return void
+	 */
+	public function test_date_rule_for_a_nested_event(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->set_permalink_structure( '/%postname%/' );
+		register_post_type(
+			'gp_nested',
+			array(
+				'public'       => true,
+				'hierarchical' => true,
+				'rewrite'      => array( 'slug' => 'nested' ),
+				'supports'     => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$this->single( 'gp_nested' )->init();
+			$wp_rewrite->flush_rules( false );
+
+			$vars = $this->parse_request( '/nested/parent/child/20261218T190000/ical/' );
+		} finally {
+			unregister_post_type( 'gp_nested' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
+
+		$this->assertSame( 'parent/child', $vars['gp_nested'] ?? null );
+		$this->assertSame( '20261218T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null );
+		$this->assertSame( 'ical', $vars[ Setup::QUERY_VAR ] ?? null );
+	}
+
+	/**
+	 * An event post type with rewrites disabled, or one that isn't registered, gets no rules and no fatal error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 *
+	 * @return void
+	 */
+	public function test_init_adds_no_rules_without_rewrites(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		register_post_type(
+			'gp_unrouted',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$unrouted = $this->single( 'gp_unrouted' );
+			$missing  = @$this->single( 'gp_missing' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+			$this->assertSame( $unrouted, $unrouted->init() );
+			$this->assertSame( $missing, $missing->init() );
+			$this->assertSame( $rules, $wp_rewrite->extra_rules_top );
+		} finally {
+			unregister_post_type( 'gp_unrouted' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+		}
+	}
+
+	/**
+	 * An event whose post type has rewrites disabled links to its iCal download with a query arg, which works.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_calendar_link_works_without_rewrites(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		register_post_type(
+			'gp_unrouted',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( Event::SUPPORT ),
+			)
+		);
+
+		try {
+			$instance = $this->single( 'gp_unrouted' );
+			$instance->init();
+
+			$post_id = $this->factory()->post->create( array( 'post_type' => 'gp_unrouted' ) );
+			$url     = ( new External( $post_id ) )->get_ical_url();
+
+			$this->assertSame(
+				add_query_arg( Setup::QUERY_VAR, 'ical', get_permalink( $post_id ) ),
+				$url,
+				'The link has the endpoint as a query arg.'
+			);
+
+			$this->go_to( $url );
+
+			$this->assertSame( $post_id, get_queried_object_id() );
+			$this->assertTrue( $instance->is_valid_query(), 'The endpoint answers the link.' );
+		} finally {
+			unregister_post_type( 'gp_unrouted' );
+			$this->set_permalink_structure( '' );
+		}
+	}
+
+	/**
+	 * A post type without event dates has no date pages, so it gets no date rule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 *
+	 * @return void
+	 */
+	public function test_init_skips_the_date_rule_without_event_dates(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		register_post_type(
+			'gp_dateless',
+			array(
+				'public'  => true,
+				'rewrite' => array( 'slug' => 'dateless' ),
+			)
+		);
+
+		try {
+			$this->single( 'gp_dateless' )->init();
+
+			$this->assertArrayHasKey( 'dateless/([^/]+)/(ical|google-calendar)/?$', $wp_rewrite->extra_rules_top );
+			$this->assertArrayNotHasKey(
+				'dateless/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$',
+				$wp_rewrite->extra_rules_top,
+				'Failed to assert that a post type without event dates gets no date rule.'
+			);
+		} finally {
+			unregister_post_type( 'gp_dateless' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+		}
+	}
+
+	/**
+	 * An endpoint with an iCal template and a Google Calendar redirect.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_type The post type.
+	 *
+	 * @return Post_Type_Single The endpoint, not yet initialized.
+	 */
+	protected function single( string $post_type ): Post_Type_Single {
+		return new Post_Type_Single(
+			array(
+				new Template(
+					'ical',
+					static function () {
+						return array( 'file_name' => 'foo.php' );
+					}
+				),
+				new Redirect(
+					'google-calendar',
+					static function () {
+						return 'https://example.org/';
+					}
+				),
+			),
+			Setup::QUERY_VAR,
+			$post_type
+		);
+	}
+
+	/**
+	 * The query vars WordPress reads from a request path, served as path info when it starts with index.php.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $path The requested path.
+	 *
+	 * @return array<string, mixed> The query vars.
+	 */
+	protected function parse_request( string $path ): array {
+		$server = $_SERVER;
+
+		$_SERVER['REQUEST_URI'] = $path;
+		$_SERVER['PHP_SELF']    = '/index.php';
+
+		if ( str_starts_with( $path, '/index.php/' ) ) {
+			$_SERVER['PATH_INFO'] = substr( $path, strlen( '/index.php' ) );
+		}
+
+		$wp = new WP();
+
+		// A fresh WP has only core's query vars and the `query_vars` filter's, so add the post types'.
+		foreach ( get_post_types( array(), 'objects' ) as $post_type ) {
+			if ( $post_type->query_var ) {
+				$wp->add_query_var( $post_type->query_var );
+			}
+		}
+
+		$wp->parse_request();
+
+		$_SERVER = $server; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+
+		return $wp->query_vars;
 	}
 }

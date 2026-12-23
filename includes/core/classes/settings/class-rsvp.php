@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -196,6 +197,97 @@ final class Rsvp extends Base {
 						),
 						'show_if'     => array(
 							'rsvp_mode' => array( 'not' => 'disabled' ),
+						),
+					),
+					'rsvp_opens_before'     => array(
+						'labels'      => array(
+							'name' => __( 'RSVP Window', 'gatherpress' ),
+						),
+						'description' => sprintf(
+							/* translators: %1$s: Singular post type label, e.g. "event". %2$s: Plural label. */
+							__(
+								'How long before the %1$s starts. Leave empty to open as soon as it is published. Existing %2$s keep their own.', // phpcs:ignore Generic.Files.LineLength.TooLong
+								'gatherpress'
+							),
+							strtolower( Utility::post_type_label( 'singular_name', Event::POST_TYPE ) ),
+							strtolower( Utility::post_type_label( 'name', Event::POST_TYPE ) )
+						),
+						'field'       => array(
+							'label'       => __( 'Opens', 'gatherpress' ),
+							'type'        => 'number',
+							'size'        => 'small',
+							'allow_empty' => true,
+							'options'     => array(
+								'default' => '',
+								'min'     => '1',
+								'max'     => (string) Window_Offset::MAX_AMOUNT,
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode' => array( 'not' => 'disabled' ),
+						),
+					),
+					'rsvp_opens_unit'       => array(
+						'labels'      => array(
+							'name' => '',
+						),
+						'description' => '',
+						'field'       => array(
+							'label'   => __( 'Unit', 'gatherpress' ),
+							'type'    => 'select',
+							'options' => array(
+								'default' => (string) Window_Offset::default_unit(),
+								'items'   => Window_Offset::units(),
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode'         => array( 'not' => 'disabled' ),
+							'rsvp_opens_before' => array( 'not' => '' ),
+						),
+					),
+					'rsvp_closes_before'    => array(
+						'labels'      => array(
+							'name' => '',
+						),
+						'description' => sprintf(
+							/* translators: %s: Singular post type label, e.g. "event". */
+							__(
+								'How long before the %s starts. Leave empty to accept RSVPs until it ends.',
+								'gatherpress'
+							),
+							strtolower( Utility::post_type_label( 'singular_name', Event::POST_TYPE ) )
+						) . ' ' . __( 'Set to 0 to close RSVPs when it starts.', 'gatherpress' ),
+						'field'       => array(
+							'label'       => __( 'Closes', 'gatherpress' ),
+							'type'        => 'number',
+							'size'        => 'small',
+							'allow_empty' => true,
+							'options'     => array(
+								'default' => '',
+								'min'     => '0',
+								'max'     => (string) Window_Offset::MAX_AMOUNT,
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode' => array( 'not' => 'disabled' ),
+						),
+					),
+					'rsvp_closes_unit'      => array(
+						'labels'      => array(
+							'name' => '',
+						),
+						'description' => '',
+						'field'       => array(
+							'label'   => __( 'Unit', 'gatherpress' ),
+							'type'    => 'select',
+							'options' => array(
+								'default' => (string) Window_Offset::default_unit(),
+								'items'   => Window_Offset::units(),
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode'          => array( 'not' => 'disabled' ),
+							'rsvp_closes_before' => array( 'not' => '' ),
 						),
 					),
 					'enable_anonymous_rsvp' => array(

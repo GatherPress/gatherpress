@@ -20,9 +20,10 @@ if ( ! isset( $event_id, $token_url ) ) {
 	return;
 }
 
+// A venue that isn't published stays out of the email; a published venue's password doesn't.
 $gatherpress_event       = new Event( $event_id );
 $gatherpress_event_image = get_post_thumbnail_id( $event_id );
-$gatherpress_venue       = $gatherpress_event->get_venue_information()['name'];
+$gatherpress_venue       = $gatherpress_event->get_published_venue_information()['name'];
 ?>
 <!DOCTYPE html>
 <html <?php language_attributes(); ?>>

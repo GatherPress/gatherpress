@@ -37,7 +37,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-date-aliases.php:149](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-date-aliases.php#L149)
+- [includes/core/classes/event/class-date-aliases.php:141](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-date-aliases.php#L141)
 ```php
 apply_filters(
 			'gatherpress_event_dates_carried',

@@ -11,7 +11,9 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Calendar\Projected_Entry;
 use GatherPress\Core\Blocks\Calendar\Style_Processor;
+use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Traits\Singleton;
@@ -90,6 +92,14 @@ final class Calendar_Entries {
 	 * @var int
 	 */
 	private int $modal_depth = 0;
+
+	/**
+	 * Whether the entry that renders now is projected: a repeating event's date past the date index's horizon.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	private bool $current_is_projected = false;
 
 	/**
 	 * Number of entry templates that render now, more than 1 for a calendar inside an entry.
@@ -257,7 +267,8 @@ final class Calendar_Entries {
 	 * Render a single entry with its innerBlocks content.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Keys the entry's directives by its date of a repeating event.
+	 * @since TBD    Keys the entry's directives by its date of a repeating event, and shows a date past the date
+	 *               index's horizon without links.
 	 *
 	 * @param int                  $post_id   Post ID.
 	 * @param WP_Block             $block     The Calendar Entries block instance.
@@ -282,6 +293,12 @@ final class Calendar_Entries {
 			$extra_classes[] = 'gatherpress--is-timed-event';
 		}
 
+		// A repeating event's date past the date index's horizon says it is due, and is not a way in to it.
+		if ( Projection::is_projected( $post_id, $span_data['occurrence'] ?? null ) ) {
+			$extra_classes[] = 'gatherpress--is-projected';
+			$inner_content   = Projected_Entry::without_links( $inner_content );
+		}
+
 		$classnames = trim( $entry_styles['classnames'] . ' ' . implode( ' ', $extra_classes ) );
 
 		return sprintf(
@@ -292,6 +309,25 @@ final class Calendar_Entries {
 			$this->build_entry_iapi_directives( $post_id, $span_data ),
 			$inner_content
 		);
+	}
+
+	/**
+	 * Change the blocks of a projected entry: nothing to act with, and a trigger that only opens its modal.
+	 *
+	 * Hooked to render_block only while an entry renders, and it reads the
+	 * entry that renders now. So it reaches a block that a synced pattern
+	 * brings in, and leaves the entries of a calendar inside this entry to
+	 * decide for themselves. The modal still opens, with the event's details.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $block_content Rendered block HTML.
+	 * @param array<string, mixed> $parsed_block  Parsed block.
+	 *
+	 * @return string The block HTML, as `Projected_Entry::block()` gives it for a projected entry, or else unchanged.
+	 */
+	public function filter_projected_block( string $block_content, array $parsed_block ): string {
+		return $this->current_is_projected ? Projected_Entry::block( $block_content, $parsed_block ) : $block_content;
 	}
 
 	/**
@@ -585,12 +621,14 @@ final class Calendar_Entries {
 		$previous_span_data        = $this->current_span_data;
 		$previous_shows_post_title = $this->current_shows_post_title;
 		$previous_modal_depth      = $this->modal_depth;
+		$previous_is_projected     = $this->current_is_projected;
 
 		$this->current_post_id          = $post_id;
 		$this->current_post_type        = $post_type;
 		$this->current_span_data        = $span_data;
 		$this->current_shows_post_title = $this->template_shows_post_title( $inner_blocks );
 		$this->modal_depth              = 0;
+		$this->current_is_projected     = Projection::is_projected( $post_id, $span_data['occurrence'] ?? null );
 
 		if ( 0 === $this->render_depth ) {
 			$this->add_entry_filters();
@@ -605,7 +643,7 @@ final class Calendar_Entries {
 			 *
 			 * The calendar has added its filters for this event. Callbacks can
 			 * add their own filters, or remove one of the calendar's, for example:
-			 * remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ), 10 );
+			 * remove_filter( 'the_title', array( Calendar_Entries::get_instance(), 'filter_empty_title' ) );
 			 * The calendar removes its own filters after the entry renders. For a
 			 * calendar inside an entry template, that is after the outer entry. The
 			 * action fires once for each entry, so a multi-day event fires it once
@@ -633,6 +671,7 @@ final class Calendar_Entries {
 			$this->current_span_data        = $previous_span_data;
 			$this->current_shows_post_title = $previous_shows_post_title;
 			$this->modal_depth              = $previous_modal_depth;
+			$this->current_is_projected     = $previous_is_projected;
 		}
 	}
 
@@ -658,6 +697,7 @@ final class Calendar_Entries {
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
 		add_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10, 2 );
 		add_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
+		add_filter( 'render_block', array( $this, 'filter_projected_block' ), 10, 2 );
 	}
 
 	/**
@@ -668,13 +708,14 @@ final class Calendar_Entries {
 	 * @return void
 	 */
 	private function remove_entry_filters(): void {
-		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ), 10 );
-		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ), 10 );
-		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ), 10 );
-		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ), 10 );
+		remove_filter( 'render_block', array( $this, 'filter_projected_block' ) );
+		remove_filter( 'render_block_data', array( $this, 'hide_entry_repeat' ) );
+		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_event_date_link' ) );
+		remove_filter( 'render_block_gatherpress/event-date', array( $this, 'filter_multiday_event_date' ) );
+		remove_filter( 'render_block_core/post-title', array( $this, 'filter_post_title_span' ) );
 		remove_filter( 'render_block', array( $this, 'track_modal_depth_post' ), PHP_INT_MAX );
-		remove_filter( 'pre_render_block', array( $this, 'track_modal_depth_pre' ), 10 );
-		remove_filter( 'the_title', array( $this, 'filter_empty_title' ), 10 );
+		remove_filter( 'pre_render_block', array( $this, 'track_modal_depth_pre' ) );
+		remove_filter( 'the_title', array( $this, 'filter_empty_title' ) );
 		remove_filter( 'render_block_context', array( $this, 'filter_entry_context' ), PHP_INT_MIN );
 	}
 

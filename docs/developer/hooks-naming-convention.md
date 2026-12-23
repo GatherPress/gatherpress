@@ -31,14 +31,14 @@ The subsystem segment names a single area of the plugin. The current set:
 | `asset_*` | Stylesheet/script registration, enqueue gating, and block-asset coverage shared with companion plugins. |
 | `event_*` | Event lifecycle, queries, feed output. Its `event_change_*` area covers a change to the date, venue, or status of a published event and the message that tells attendees about it. |
 | `venue_*` | Venue post type resolution, structured-address sync. |
-| `rsvp_*` | RSVP storage (comment-based), attendee management, comment-query coexistence. |
-| `calendar_*` | The calendar: the weekend days, the post limit and the time grid rows of a calendar view, and the action before a calendar entry renders. Its `calendar_external_*` area gets events into calendars outside GatherPress: iCal / Outlook / Google / Yahoo URL builders, .ics file & feed responses, `<head>` alternate-link tags. |
+| `rsvp_*` | RSVP storage (comment-based), attendee management, comment-query coexistence, when RSVPs open. |
+| `calendar_*` | The calendar: the weekend days, the post limit and the time grid rows of a calendar view, and the action before a calendar entry renders. Its `calendar_projection_*` area covers a repeating event's dates past the date index's horizon: how far ahead they show, and the blocks left out of them. Its `calendar_external_*` area gets events into calendars outside GatherPress: iCal / Outlook / Google / Yahoo URL builders, .ics file & feed responses, `<head>` alternate-link tags. |
 | `geocode_*` / `async_geocode_*` | Photon geocoding (sync filters use `geocode_`, async/cron lifecycle uses `async_geocode_`). |
 | `map_*` | Map config that applies to **both** interactive and static rendering (zoom, height, provider registry). |
 | `interactive_map_*` | Leaflet client-side basemap **only** (tile URL, attribution). |
 | `static_map_*` | Server-side OSM tile compositor and PNG output **only**. |
 | `static_map_prewarm_*` | Prewarm cron family (batch sizes, run/sweep actions, enqueue short-circuit). |
-| `email_*` | Mailer: consent, queuing and batching email jobs, who each batch goes to, and the event update email's subject. |
+| `email_*` | Mailer: consent, queuing and batching email jobs, who each batch goes to, the event update email's subject, and what happened to each job and delivery. Covers notifications an RSVP provider delivers another way too, since they go through the same jobs. |
 | `site_message_*` | Messages sent from the Email page in the Events menu. |
 | `settings_*` | Admin settings UI surfaces. |
 | `shadow_*` | Shadow taxonomies (`_<post_type>`) auto-registered for `gatherpress-shadow-source` CPTs and the wiring that attaches them to event-bearing CPTs. |

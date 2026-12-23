@@ -136,19 +136,25 @@ class Test_Email extends Base {
 			array( array( 'comment_id' => $id ) )
 		);
 
-		$this->assertSame( array(), $recipient( 0 ), 'Without an RSVP there is nobody to send to.' );
-		$this->assertSame(
+		$expected = array(
 			array(
-				array(
-					'is_user'    => false,
-					'user_id'    => 0,
-					'comment_id' => $comment_id,
-					'email'      => 'visitor@example.test',
-					'name'       => 'Visitor',
-				),
+				'is_user'    => false,
+				'user_id'    => 0,
+				'comment_id' => $comment_id,
+				'email'      => 'visitor@example.test',
+				'name'       => 'Visitor',
+				'provider'   => 'email',
 			),
-			$recipient( $comment_id )
 		);
+
+		$this->assertSame( array(), $recipient( 0 ), 'Without an RSVP there is nobody to send to.' );
+		$this->assertSame( $expected, $recipient( $comment_id ) );
+
+		// The email is sent without a user, as WP-Cron does.
+		update_comment_meta( $comment_id, Rsvp::ANONYMOUS_META_KEY, 1 );
+		wp_set_current_user( 0 );
+
+		$this->assertSame( $expected, $recipient( $comment_id ), 'An anonymous RSVP needs confirming too.' );
 	}
 
 	/**

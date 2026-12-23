@@ -42,9 +42,10 @@ final class Date_Rest_Fields {
 	 * title, content, excerpt, featured image, terms or meta when they come
 	 * with the row. Only what the override sets is included: a field it leaves
 	 * to the series is left out. So is what the event's own response hides
-	 * from the reader: the content and excerpt behind the event's password,
+	 * from the viewer: the content and excerpt behind the event's password,
 	 * the venue behind its password or the venue's, and terms of taxonomies
-	 * that aren't in the REST API.
+	 * that aren't in the REST API. The date's title is left out behind the
+	 * event's password too, as `Date_Overrides::title()` does.
 	 *
 	 * @since TBD
 	 *
@@ -159,7 +160,7 @@ final class Date_Rest_Fields {
 		$raw    = Date_Overrides::raw_meta( $override->ID );
 		$fields = array_filter(
 			array(
-				'title'          => $override->post_title,
+				'title'          => $hidden ? '' : $override->post_title,
 				'content'        => $hidden ? '' : self::rest_content( $override ),
 				'excerpt'        => $hidden ? '' : self::rest_excerpt( $post, $override ),
 				'featured_media' => (int) ( $raw[ Date_Editor::THUMBNAIL_KEY ][0] ?? 0 ),

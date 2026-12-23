@@ -9,7 +9,7 @@ A recurring event is one event with many dates, such as a user group that meets 
 3. Under **Repeats**, choose **Daily**, **Weekly**, **Monthly** or **Yearly**. **Does not repeat** turns it off.
 4. Set how often it repeats, such as every 2 weeks.
 5. For a weekly event, choose the days under **Repeats on**. For a monthly event, choose a day of the month, such as day 15, or a weekday, such as the second Friday.
-6. Under **Ends**, choose **Never**, or **On a date** and pick the last date.
+6. Under **Ends**, choose **Never**, or **On a date** and set the last date: type its day, month and year, or pick it from the calendar.
 7. Save the event.
 
 The panel sums the schedule up in a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027."
@@ -25,14 +25,15 @@ Once the first date has started, a change applies from a later date, and the dat
 * A change set for a later date shows under the pattern until that date. **Cancel this scheduled change** removes it.
 * When the series has ended, the panel says so, with its last date.
 
-When a schedule change moves a date, its RSVPs move with it, and a bookmarked link to it leads to its new date.
+When a schedule change moves a date, its RSVPs and comments move with it, and a bookmarked link to it leads to its new date.
 
 ## Where each date shows
 
 * **A page for each date.** Each date has its own link, the event's link followed by the date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next date.
 * **Event lists and the calendar.** The Event Query block lists each date as its own entry, and the Event Calendar shows each date on its day. To list a recurring event once, on its next date, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
 * **The Event Date block** shows the repeat schedule under the date. Turn off **Show repeat schedule** in the block's settings to hide it.
-* **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view.
+* **Embeds** show the date whose link you paste into a post, here or on another site. On the same site, the event's own link always embeds its next date. On another site, it embeds the date that is next when you paste it, and stays on that date.
+* **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view. Its row describes one date, the next one unless you select it in the **Event date & time** column and search for another, past or upcoming. The title, RSVPs, venue and topics shown are that date's. **Edit** opens the whole event, and **Edit Date** opens only the date shown.
 
 ## Edit one date
 
@@ -48,7 +49,7 @@ A date's changes start as a draft. Until you publish them, the date's page shows
 
 Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
 
-To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. To change every date, click **Edit all dates of this event**.
+To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every date, click **Edit all dates of this event**.
 
 A date with no venue of its own shows the event's, so removing a date's venue brings back the event's, and so does removing all of its topics. To make one date online, turn on **This is an online event** in its **Venue settings** and add its link.
 
@@ -60,8 +61,18 @@ Each date takes its own RSVPs, so someone can attend one date and not another.
 
 * An RSVP on a date's page is for that date. On the event's own page, it is for the next date.
 * The attendee limit and the waiting list apply to each date separately.
+* **RSVP window: Opens**, in the **RSVP settings** panel, sets how long before each date it opens for RSVPs, in hours, days or weeks. With 2 weeks, each date opens at the beginning of the day 2 weeks before it. Hours count back from the start time. Until then its RSVP block says when RSVPs open, and the date still shows on its page, in lists and in the calendar. Leave it empty to open every date as soon as the event is published. Someone who already has a place on a date can still change or cancel it.
+* **RSVP window: Closes** sets how long before each date its RSVPs close, counted the same way, with days and weeks closing at the end of the day. Leave it empty to accept RSVPs until each date ends.
 * Confirmation and waiting list emails name the date.
 * The **RSVPs** admin screen has an **Event date** column. Once the list is filtered to a recurring event, you can narrow it to one date.
+
+## Comments for each date
+
+Each date has its own comments, so a conversation about one week's event doesn't show on the others.
+
+* A comment on a date's page is for that date, and a reply stays with the comment it answers. Pingbacks and comments from other sites go to the date they link to, or the next date if they link to the event itself.
+* Comments made before the event had separate comments for each date are on its first date.
+* The **Comments** admin screen has an **Event date** column. Once the list shows one recurring event's comments, you can narrow it to one date.
 
 ## Emails
 

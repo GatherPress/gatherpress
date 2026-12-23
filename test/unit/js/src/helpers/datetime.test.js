@@ -963,6 +963,18 @@ describe( 'removeNonTimePHPFormatChars', () => {
 		).toBe( 'H:i \\U\\h\\r' );
 	} );
 
+	test( 'keeps the whole time when the date is around it or inside it', () => {
+		expect( removeNonTimePHPFormatChars( 'F j g:i a, Y' ) ).toBe( 'g:i a' );
+		expect( removeNonTimePHPFormatChars( 'g F j, Y i' ) ).toBe( 'g i' );
+		expect( removeNonTimePHPFormatChars( 'F j, Y g:i a (l)' ) ).toBe( 'g:i a' );
+		expect( removeNonTimePHPFormatChars( 'F j, Y g:i a\\,' ) ).toBe( 'g:i a\\,' );
+		expect( removeNonTimePHPFormatChars( 'F j, Y (g:i a)' ) ).toBe( '(g:i a)' );
+		expect(
+			removeNonTimePHPFormatChars( 'F j, Y g:i a - F j, Y g:i a' ),
+		).toBe( 'g:i a - g:i a' );
+		expect( removeNonTimePHPFormatChars( '\\a\\t' ) ).toBe( '' );
+	} );
+
 	test( 'handles format with mixed characters', () => {
 		// Format like "F j, Y g:i a".
 		const format = 'F j, Y g:i a';
@@ -1319,6 +1331,8 @@ describe( 'removeTimePHPFormatChars', () => {
 
 	test( 'drops the timezone with the time', () => {
 		expect( removeTimePHPFormatChars( 'F j, Y T' ) ).toBe( 'F j, Y' );
+		expect( removeTimePHPFormatChars( 'T F j, Y' ) ).toBe( 'F j, Y' );
+		expect( removeTimePHPFormatChars( 'F j,T Y' ) ).toBe( 'F j, Y' );
 		expect( removeTimePHPFormatChars( 'D, M j, Y, g:i a T' ) ).toBe(
 			'D, M j, Y',
 		);
@@ -1351,6 +1365,28 @@ describe( 'removeTimePHPFormatChars', () => {
 		);
 	} );
 
+	test.each( [
+		[ 'time before the year', 'F j g:i a, Y', 'F j, Y' ],
+		[ 'time after the weekday', 'l g:i a, F j', 'l, F j' ],
+		[ 'time in two pieces around the date', 'g F j, Y i', 'F j, Y' ],
+		[ 'comma before the middle time', 'F j, g:i a Y', 'F j, Y' ],
+		[ 'middle time with escaped words', 'j. F \\u\\m H:i \\U\\h\\r, Y', 'j. F, Y' ],
+		[ 'middle time with a timezone', 'F j g:i a T, Y', 'F j, Y' ],
+		[ 'time in two places', 'l g a, F j H:i, Y', 'l, F j, Y' ],
+		[ 'middle time in japanese', 'Y年 H:i n月j日', 'Y年 n月j日' ],
+		[ 'french with an escaped accent', 'j F Y \\à G \\h i', 'j F Y' ],
+		[ 'non-breaking space after the middle time', 'F j g:i a\u00a0Y', 'F j Y' ],
+		[ 'non-breaking space before the middle time', 'F j\u00a0g:i a, Y', 'F j, Y' ],
+		[ 'non-breaking space at the end', 'F j, Y\u00a0g:i a', 'F j, Y' ],
+		[ 'middle time and nothing between', 'mHd', 'm d' ],
+		[ 'weekday in brackets after the time', 'F j, Y g:i a (l)', 'F j, Y (l)' ],
+		[ 'date in brackets after the time', 'D g:i a [F j]', 'D [F j]' ],
+		[ 'time in brackets', 'F j, Y (g:i a)', 'F j, Y' ],
+		[ 'dash before the middle time', 'F j - g:i a Y', 'F j - Y' ],
+	] )( 'puts the date back together: %s', ( name, format, expected ) => {
+		expect( removeTimePHPFormatChars( format ) ).toBe( expected );
+	} );
+
 	test( 'keeps unescaped day suffixes such as Japanese and Korean', () => {
 		expect( removeTimePHPFormatChars( 'Y年n月j日 H:i' ) ).toBe( 'Y年n月j日' );
 		expect( removeTimePHPFormatChars( 'Y년 n월 j일 H:i' ) ).toBe(
@@ -1363,6 +1399,14 @@ describe( 'removeTimePHPFormatChars', () => {
  * Coverage for tokenizePHPDateFormat.
  */
 describe( 'tokenizePHPDateFormat', () => {
+	test( 'does not split an escaped emoji', () => {
+		expect( tokenizePHPDateFormat( '\\🎉 j' ) ).toEqual( [
+			{ type: 'literal', value: '\\🎉' },
+			{ type: 'char', value: ' ' },
+			{ type: 'char', value: 'j' },
+		] );
+	} );
+
 	test( 'keeps a run of escaped characters as one literal', () => {
 		const tokens = tokenizePHPDateFormat( 'j. F Y, H:i \\U\\h\\r' );
 

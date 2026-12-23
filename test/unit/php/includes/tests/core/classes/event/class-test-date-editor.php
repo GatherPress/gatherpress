@@ -17,7 +17,6 @@ use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Date_Settings;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Core\Event\Rule;
 use GatherPress\Core\Rsvp\Lock;
@@ -646,21 +645,25 @@ class Test_Date_Editor extends Base {
 
 		$series      = $this->series();
 		$override_id = $this->override( $series );
-		$described   = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
-		$occurrence  = ( new Event( $series ) )->occurrences()->find( self::FIRST );
-		$date        = Current_Occurrence::from_occurrence( $occurrence );
+
+		update_post_meta( $series, Date_Editor::THUMBNAIL_KEY, 42 );
+
+		$described  = Date_Editor::get_instance()->describe( array( 'id' => $override_id ) );
+		$occurrence = ( new Event( $series ) )->occurrences()->find( self::FIRST );
+		$date       = Current_Occurrence::from_occurrence( $occurrence );
 
 		$this->assertSame(
 			array(
-				'id'            => $series,
-				'post_type'     => Event::POST_TYPE,
-				'title'         => 'Weekly Huddle',
-				'singular_name' => 'Event',
-				'edit_link'     => (string) get_edit_post_link( $series, 'raw' ),
-				'recurrence_id' => self::FIRST,
-				'date'          => '2099-01-05 19:00',
-				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
-				'occurrence'    => array(
+				'id'             => $series,
+				'post_type'      => Event::POST_TYPE,
+				'title'          => 'Weekly Huddle',
+				'singular_name'  => 'Event',
+				'featured_media' => 42,
+				'edit_link'      => (string) get_edit_post_link( $series, 'raw' ),
+				'recurrence_id'  => self::FIRST,
+				'date'           => '2099-01-05 19:00',
+				'url'            => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
+				'occurrence'     => array(
 					'recurrence_id' => self::FIRST,
 					'start'         => $date['datetime_start'],
 					'end'           => $date['datetime_end'],
@@ -707,12 +710,15 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( '2099-01-05', $day['date'], 'An all-day date shows without a time.' );
 		$this->assertTrue( $day['occurrence']['is_all_day'] );
 
+		// As a schedule change renames an override, which no other save can.
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', true );
 		wp_update_post(
 			array(
 				'ID'        => $override_id,
 				'post_name' => '20990106t190000',
 			)
 		);
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', false );
 		$this->assertNull(
 			Date_Editor::get_instance()->describe( array( 'id' => $override_id ) ),
 			'Null when the event no longer has the date.'
@@ -1234,6 +1240,34 @@ class Test_Date_Editor extends Base {
 
 		$this->assertSame( 7, $kept['featured_media'], "The date's own image is kept." );
 
+		$removed = array_merge( $data, array( 'featured_media' => -1 ) );
+
+		$this->assertSame(
+			0,
+			$instance->prefill( new WP_REST_Response( $removed ), get_post( $override_id ), $request )
+				->get_data()['featured_media'],
+			'A removed image stays removed.'
+		);
+
+		$request->set_param( 'context', 'view' );
+		$this->assertSame(
+			0,
+			$instance->prefill( new WP_REST_Response( $removed ), get_post( $override_id ), $request )
+				->get_data()['featured_media'],
+			'How a removed image is stored is not shown in the view context.'
+		);
+
+		$request->set_param( 'context', 'edit' );
+		$this->assertArrayNotHasKey(
+			'featured_media',
+			$instance->prefill(
+				new WP_REST_Response( array( 'status' => 'inherit' ) ),
+				get_post( $override_id ),
+				$request
+			)->get_data(),
+			'An image the request left out is not added.'
+		);
+
 		$orphan = get_post( $this->factory()->post->create( array( 'post_type' => Date_Overrides::POST_TYPE ) ) );
 
 		$this->assertSame(
@@ -1558,7 +1592,7 @@ class Test_Date_Editor extends Base {
 	 *
 	 * @covers \GatherPress\Core\Event\Date_Settings::lock_meta_update
 	 * @covers \GatherPress\Core\Event\Date_Settings::locked_meta_write
-	 * @covers \GatherPress\Core\Event\Date_Settings::fill_freed_spots
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process
 	 *
 	 * @return void
 	 */
@@ -1582,6 +1616,202 @@ class Test_Date_Editor extends Base {
 		$this->assertSame( 1, $before['waiting_list']['count'] );
 		$this->assertSame( 2, $after['attending']['count'], 'Failed to assert the waiting attendee moved up.' );
 		$this->assertSame( 0, $after['waiting_list']['count'] );
+	}
+
+	/**
+	 * A larger capacity saved in a draft moves the date's waiting list up once the draft is published.
+	 *
+	 * Through the REST API, as the editor saves: Save draft sends the
+	 * capacity, and Publish sends only the status, since the capacity is
+	 * unchanged. Switching to a draft and publishing again moves no one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 *
+	 * @return void
+	 */
+	public function test_publishing_a_draft_fills_the_waiting_list(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST, Date_Overrides::DRAFT );
+		$route       = '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id;
+		$users       = $this->factory()->user->create_many( 3 );
+		$save        = function ( array $params ) use ( $route ): void {
+			$request = new WP_REST_Request( 'POST', $route );
+
+			$request->set_body_params( $params );
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		};
+		$attending   = static function () use ( $series ): array {
+			$ids = array_column( ( new Rsvp( $series, self::FIRST ) )->responses()['attending']['records'], 'user_id' );
+
+			sort( $ids );
+
+			return $ids;
+		};
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[0], 'attending' );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[1], 'attending' );
+
+		$save(
+			array(
+				'status' => 'draft',
+				'meta'   => array( 'gatherpress_capacity' => 2 ),
+			)
+		);
+
+		$this->assertSame( array( $users[0] ), $attending(), "Failed to assert a draft's capacity moves no one up." );
+
+		$save( array( 'status' => 'publish' ) );
+
+		$this->assertSame( Date_Overrides::STATUS, get_post_status( $override_id ) );
+		$this->assertSame(
+			array( $users[0], $users[1] ),
+			$attending(),
+			'Failed to assert publishing the draft moves the waiting attendee up.'
+		);
+
+		( new Rsvp( $series, self::FIRST ) )->save( $users[2], 'attending' );
+
+		$this->assertSame(
+			1,
+			( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'],
+			'Failed to assert a new RSVP waits once the date is full.'
+		);
+
+		$save( array( 'status' => 'draft' ) );
+
+		$this->assertSame( array( $users[0], $users[1] ), $attending(), 'Failed to assert a draft moves no one down.' );
+
+		$save( array( 'status' => 'publish' ) );
+
+		$this->assertSame(
+			array( $users[0], $users[1] ),
+			$attending(),
+			'Failed to assert publishing again changes no one.'
+		);
+	}
+
+	/**
+	 * Publishing a draft with a new capacity fills the date up to the capacity published, not the draft's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 *
+	 * @return void
+	 */
+	public function test_publish_fills_to_the_capacity_it_saves(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST, Date_Overrides::DRAFT );
+		$route       = '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id;
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Date_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 3 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		foreach (
+			array(
+				array(
+					'status' => 'draft',
+					'meta'   => array( 'gatherpress_capacity' => 3 ),
+				),
+				array(
+					'status' => 'publish',
+					'meta'   => array( 'gatherpress_capacity' => 2 ),
+				),
+			) as $params
+		) {
+			$request = new WP_REST_Request( 'POST', $route );
+
+			$request->set_body_params( $params );
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		}
+
+		$responses = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		$this->assertSame( 2, $responses['attending']['count'], "Failed to assert the draft's capacity isn't filled." );
+		$this->assertSame( 1, $responses['waiting_list']['count'] );
+	}
+
+	/**
+	 * Only an override that becomes published fills its date's waiting list, not one created, moved or kept published.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 *
+	 * @return void
+	 */
+	public function test_process_on_publish_only_when_published(): void {
+		$series  = $this->series();
+		$waiting = static fn(): int => ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'];
+
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		// The event's own capacity rises without a save of the event, so a spot is free and nothing filled it.
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+
+		$override_id = $this->override( $series );
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert creating a published override fills nothing.' );
+
+		// As Date_Overrides::carry() moves an override, keeping its status.
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', true );
+		wp_update_post(
+			array(
+				'ID'        => $override_id,
+				'post_name' => strtolower( self::FIRST ),
+			)
+		);
+		Utility::set_and_get_hidden_property( Date_Overrides::get_instance(), 'carrying', false );
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert an override kept published fills nothing.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_status' => Date_Overrides::DRAFT,
+			)
+		);
+
+		$this->assertSame( 1, $waiting(), 'Failed to assert a draft fills nothing.' );
+
+		$orphan = $this->factory()->post->create(
+			array(
+				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_status' => Date_Overrides::DRAFT,
+			)
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $orphan,
+				'post_status' => Date_Overrides::STATUS,
+			)
+		);
+
+		$this->assertSame( 1, $waiting(), 'An override without an event is left alone.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_status' => Date_Overrides::STATUS,
+			)
+		);
+
+		$this->assertSame( 0, $waiting(), 'Failed to assert publishing the override fills the free spot.' );
 	}
 
 	/**
@@ -1786,61 +2016,6 @@ class Test_Date_Editor extends Base {
 			$request['meta'],
 			'Failed to assert the value is left to save as sent.'
 		);
-	}
-
-	/**
-	 * A date's freed spots are filled only while it is to come, and tried again later when the lock is busy.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Date_Settings::fill_freed_spots
-	 *
-	 * @return void
-	 */
-	public function test_fill_freed_spots(): void {
-		$series = $this->series();
-		$page   = $this->factory()->post->create( array( 'post_type' => 'page' ) );
-		$deny   = static fn( string $query ): string => str_starts_with( $query, 'SELECT GET_LOCK(' )
-			? 'SELECT 0'
-			: $query;
-		$ended  = '20990112T190000';
-		$queued = static fn( int $post_id, string $date ): bool => (bool) wp_next_scheduled(
-			Date_Settings::FILL_ACTION,
-			array( $post_id, $date )
-		);
-		// One date of the event that has already ended.
-		$past = static fn( ?Occurrence $occurrence, int $post_id, string $key ): ?Occurrence => $ended === $key
-			? new Occurrence(
-				$post_id,
-				$key,
-				new DateTimeImmutable( '-2 hours', new DateTimeZone( 'UTC' ) ),
-				new DateTimeImmutable( '-1 hour', new DateTimeZone( 'UTC' ) )
-			)
-			: $occurrence;
-
-		add_filter( 'gatherpress_event_occurrence_by_key', $past, 10, 3 );
-		add_filter( 'query', $deny );
-
-		foreach (
-			array(
-				array( $series, self::FIRST ),
-				array( $series, '20990106T190000' ),
-				array( $series, $ended ),
-				array( $page, self::FIRST ),
-			) as list( $post_id, $date )
-		) {
-			Date_Settings::get_instance()->fill_freed_spots( $post_id, $date );
-		}
-
-		remove_filter( 'query', $deny );
-		remove_filter( 'gatherpress_event_occurrence_by_key', $past, 10 );
-
-		$this->assertTrue( $queued( $series, self::FIRST ), 'Failed to assert a busy fill is tried again.' );
-		$this->assertFalse( $queued( $series, '20990106T190000' ), 'An unscheduled date keeps its waiting list.' );
-		$this->assertFalse( $queued( $series, $ended ), 'Failed to assert an ended date keeps its waiting list.' );
-		$this->assertFalse( $queued( $page, self::FIRST ), 'Not an event that takes RSVPs.' );
-
-		wp_unschedule_hook( Date_Settings::FILL_ACTION );
 	}
 
 	/**
@@ -2108,6 +2283,222 @@ class Test_Date_Editor extends Base {
 	}
 
 	/**
+	 * A date can't have a password of its own, whatever its status, and an empty one saves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 * @covers ::refused_password
+	 *
+	 * @return void
+	 */
+	public function test_keep_changes_refuses_a_password(): void {
+		$instance = Date_Editor::get_instance();
+
+		foreach ( array( 'publish', 'draft' ) as $status ) {
+			$refused = $instance->keep_changes(
+				(object) array(
+					'post_status'   => $status,
+					'post_password' => 'secret',
+				)
+			);
+
+			$this->assertInstanceOf( WP_Error::class, $refused, "A password is refused for the {$status} status." );
+			$this->assertSame( 'gatherpress_date_password', $refused->get_error_code() );
+			$this->assertSame( array( 'status' => 400 ), $refused->get_error_data() );
+			$this->assertStringContainsString( 'password', $refused->get_error_message() );
+		}
+
+		$this->assertSame(
+			'gatherpress_date_status',
+			$instance->keep_changes(
+				(object) array(
+					'post_status'   => 'private',
+					'post_password' => 'secret',
+				)
+			)->get_error_code(),
+			'A refused status is named first.'
+		);
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+
+		$this->assertEquals(
+			(object) array(
+				'ID'            => $override_id,
+				'post_status'   => Date_Overrides::STATUS,
+				'post_password' => '',
+			),
+			$instance->keep_changes(
+				(object) array(
+					'ID'            => $override_id,
+					'post_status'   => 'publish',
+					'post_password' => '',
+				)
+			),
+			'An empty password, as the editor sends when switching back to Public, saves.'
+		);
+	}
+
+	/**
+	 * Through the REST API the editor saves with, a date's own password is refused, and a stored one is cleared.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 * @covers ::refused_password
+	 * @covers \GatherPress\Core\Event\Date_Overrides::drop_password
+	 *
+	 * @return void
+	 */
+	public function test_rest_save_refuses_a_password(): void {
+		global $wpdb;
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST, Date_Overrides::DRAFT );
+		$save        = static function ( array $params ) use ( $override_id ): WP_REST_Response {
+			$request = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			return rest_do_request( $request );
+		};
+
+		$response = $save(
+			array(
+				'title'    => 'Guest night',
+				'status'   => 'publish',
+				'password' => 'secret',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gatherpress_date_password', $response->as_error()->get_error_code() );
+		$this->assertSame( '', get_post( $override_id )->post_password, 'No password is stored.' );
+		$this->assertSame( Date_Overrides::DRAFT, get_post( $override_id )->post_status, 'The date is not published.' );
+		$this->assertSame( '', get_post( $override_id )->post_title, 'Nothing of the refused save is stored.' );
+
+		$response = $save(
+			array(
+				'status'   => 'publish',
+				'password' => '',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), 'An empty password saves.' );
+		$this->assertSame( Date_Overrides::STATUS, get_post( $override_id )->post_status );
+
+		// A password stored before dates refused one, written directly since no save stores one now.
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$wpdb->posts,
+			array( 'post_password' => 'stored' ),
+			array( 'ID' => $override_id )
+		);
+		clean_post_cache( $override_id );
+
+		$this->assertSame( 'stored', get_post( $override_id )->post_password );
+
+		$response = $save( array( 'title' => 'Guest night' ) );
+
+		$this->assertSame( 200, $response->get_status(), 'A save without a password goes through.' );
+		$this->assertSame( 'Guest night', get_post( $override_id )->post_title );
+		$this->assertSame( '', get_post( $override_id )->post_password, 'The stored password is cleared.' );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'event',
+			)
+		);
+
+		$response = $save(
+			array(
+				'title'   => 'Members night',
+				'content' => 'Members only plan.',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), 'A date of a protected event saves.' );
+		$this->assertSame( 'Members night', get_post( $override_id )->post_title );
+		$this->assertSame( '', get_post( $override_id )->post_password );
+
+		// The date's page, as someone without the event's password sees it.
+		wp_set_current_user( 0 );
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, self::FIRST, get_permalink( $series ) ) );
+		Date_Pages::get_instance()->resolve();
+		the_post();
+
+		$page = get_echo( 'the_content' );
+
+		$this->assertStringContainsString( 'post-password-form', $page, "The page shows the event's password form." );
+		$this->assertStringNotContainsString( 'Members only plan.', $page, "The date's content stays hidden." );
+
+		add_filter( 'post_password_required', '__return_false' );
+		$this->go_to( add_query_arg( Date_Pages::QUERY_VAR, self::FIRST, get_permalink( $series ) ) );
+		Date_Pages::get_instance()->resolve();
+		the_post();
+
+		$page = get_echo( 'the_content' );
+
+		remove_filter( 'post_password_required', '__return_false' );
+
+		$this->assertStringContainsString( 'Members only plan.', $page, 'With the password, its content shows.' );
+	}
+
+	/**
+	 * An autosave sent with a date's own password is refused, and stores none if a save goes ahead anyway.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 * @covers ::refused_password
+	 * @covers \GatherPress\Core\Event\Date_Overrides::drop_password
+	 *
+	 * @return void
+	 */
+	public function test_autosave_stores_no_password(): void {
+		$user_id = $this->factory()->user->create( array( 'role' => 'administrator' ) );
+
+		wp_set_current_user( $user_id );
+
+		$override_id = $this->override( $this->series( $user_id ), self::FIRST, Date_Overrides::DRAFT );
+		$request     = new WP_REST_Request(
+			'POST',
+			'/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id . '/autosaves'
+		);
+
+		$request->set_param( 'id', $override_id );
+		$request->set_param( 'title', 'Secret night' );
+		$request->set_param( 'password', 'secret' );
+
+		// Called directly: the autosave route defines DOING_AUTOSAVE for the rest of the test run.
+		$prepared = Utility::invoke_hidden_method(
+			get_post_type_object( Date_Overrides::POST_TYPE )->get_rest_controller(),
+			'prepare_item_for_database',
+			array( $request )
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $prepared );
+		$this->assertSame( 'gatherpress_date_password', $prepared->get_error_code() );
+
+		// The route still writes an author's draft when preparing fails, so that write must store no password.
+		wp_update_post(
+			array(
+				'ID'            => $override_id,
+				'post_title'    => 'Guest night',
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertSame( 'Guest night', get_post( $override_id )->post_title );
+		$this->assertSame( '', get_post( $override_id )->post_password, 'No password is stored.' );
+	}
+
+	/**
 	 * A featured image is kept only when it differs from the event's.
 	 *
 	 * @since TBD
@@ -2120,21 +2511,83 @@ class Test_Date_Editor extends Base {
 		$series      = $this->series();
 		$override_id = $this->override( $series );
 		$instance    = Date_Editor::get_instance();
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE );
 
 		update_post_meta( $series, Date_Editor::THUMBNAIL_KEY, 42 );
 		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, 42 );
-		$instance->keep_thumbnail_change( get_post( $override_id ) );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
 
 		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
 
 		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, 7 );
-		$instance->keep_thumbnail_change( get_post( $override_id ) );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
 
 		$this->assertSame( '7', get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, true ) );
 
 		delete_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY );
-		$instance->keep_thumbnail_change( get_post( $override_id ) );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
 
+		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
+
+		$request->set_param( 'featured_media', 0 );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
+
+		$this->assertSame(
+			'-1',
+			get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, true ),
+			'Removing the image is kept.'
+		);
+
+		delete_post_meta( $series, Date_Editor::THUMBNAIL_KEY );
+		delete_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY );
+		$instance->keep_thumbnail_change( get_post( $override_id ), $request );
+
+		$this->assertSame(
+			array(),
+			get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ),
+			'Without an image on the event there is nothing to remove.'
+		);
+	}
+
+	/**
+	 * A date saved without an image stays without one, and takes the event's again when it is picked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_thumbnail_change
+	 * @covers ::prefill
+	 * @covers \GatherPress\Core\Event\Date_Overrides::meta
+	 *
+	 * @return void
+	 */
+	public function test_removed_thumbnail_round_trip(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$image_id    = $this->factory()->attachment->create_upload_object( DIR_TESTDATA . '/images/canola.jpg' );
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override_id );
+
+		set_post_thumbnail( $series, $image_id );
+		$request->set_param( 'featured_media', 0 );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 0, $response->get_data()['featured_media'], 'The editor shows no image.' );
+
+		$occurrence = ( new Event( $series ) )->occurrences()->find( self::FIRST );
+
+		Current_Occurrence::get_instance()->set( $series, Current_Occurrence::from_occurrence( $occurrence ) );
+
+		$this->assertFalse( has_post_thumbnail( $series ), 'The date page shows no image.' );
+		$this->assertSame( '', get_post_meta( $series )[ Date_Editor::THUMBNAIL_KEY ][0] );
+
+		Current_Occurrence::get_instance()->set( $series, array() );
+
+		$request->set_param( 'featured_media', $image_id );
+
+		$this->assertSame( $image_id, rest_do_request( $request )->get_data()['featured_media'] );
 		$this->assertSame( array(), get_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, false ) );
 	}
 

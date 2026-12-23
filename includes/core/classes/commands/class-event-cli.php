@@ -132,7 +132,7 @@ final class Event_Cli extends WP_CLI {
 			return; // @phpstan-ignore deadCode.unreachable
 		}
 
-		$response = ( new Rsvp( $event_id, $date ) )->save( $user_id, $status, $anonymous, $guests );
+		$response = ( new Rsvp( $event_id, $date ) )->as_organizer()->save( $user_id, $status, $anonymous, $guests );
 
 		// A save that didn't happen, such as a date link that couldn't be written, comes back without its event.
 		if ( empty( $response['post_id'] ) ) {

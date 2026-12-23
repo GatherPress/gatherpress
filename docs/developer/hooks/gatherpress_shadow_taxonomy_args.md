@@ -30,7 +30,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-shadow-source.php:403](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-shadow-source.php#L403)
+- [includes/core/classes/class-shadow-source.php:412](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-shadow-source.php#L412)
 ```php
 apply_filters( 'gatherpress_shadow_taxonomy_args', $args, $post_type )
 ```

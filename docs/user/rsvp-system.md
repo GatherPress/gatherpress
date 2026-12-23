@@ -72,7 +72,15 @@ What is confirmed:
 
 - Total number of people allowed at the event. A value of 0 indicates no limit.  
 - A maximum number of guests per attendee can be set.  
+- **RSVP window: Opens** sets how many hours, days or weeks before an event RSVPs open. Until then the RSVP block says when they open. When it's set in hours, that includes the time, with the time zone shown the same way as on the event's date. Empty means they open as soon as the event is published. People who already have a place can still change or cancel it, but someone who cancels can't RSVP again until RSVPs open. Each date of a repeating event opens on its own; see [Recurring events](./recurring-events.md#rsvps-for-each-date).  
+- **RSVP window: Closes** sets how many hours, days or weeks before an event RSVPs close, such as when you need a final count. Days and weeks close at the end of that day. Empty means RSVPs are accepted until the event ends, and 0 closes them when it starts. Afterward, attendees can still cancel or bring fewer guests, but nobody new can RSVP. An RSVP sent with the RSVP Form counts only once its email link is confirmed, so that has to happen before RSVPs close too. When a spot opens up, people still move up from the waiting list. An organizer can still add someone from the RSVP Response block.  
 - Defaults come from global settings.
+
+To change what people see before RSVPs open or after they close, set **Opens** or **Closes** first. While one is empty its options below are hidden, and what you wrote is kept.
+
+- **RSVP block**: choose **Not Open Yet** or **Closed** under **Edit Block Status** in the block's settings, and edit it like any other status.  
+- **RSVP Form block**: select a block inside the form and set **Before RSVPs Open** or **After RSVPs Close**, under **Advanced**, to **Show** or **Hide**. While no block is set to **Show**, a message saying when RSVPs open or closed takes the form's place.  
+- The date in brackets, such as `[F j, Y g:i a]`, becomes the opening or closing date of each event, or each date of a repeating event. Write any text around it, or change how the date looks with [PHP date formats](https://wordpress.org/documentation/article/customize-date-and-time-format/). The editor shows the date itself while the paragraph isn't selected. The time shows only when RSVPs open or close a number of hours before. To put words between the date and the time, give each its own brackets, such as `[F j, Y] at [g:i a]`; the time then always shows, as 12:00 am when RSVPs open a number of days or weeks before, and 11:59 pm when they close.
 
 What happens when an event is full:
 

@@ -23,6 +23,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Exception;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Status;
 
 /**
@@ -176,7 +177,7 @@ final class External {
 
 		$params = array(
 			'action'   => 'TEMPLATE',
-			'text'     => sanitize_text_field( $post->post_title ),
+			'text'     => sanitize_text_field( $this->get_title() ),
 			'dates'    => sanitize_text_field( $datetime ),
 			'details'  => sanitize_text_field( $description ),
 			'location' => sanitize_text_field( $location ),
@@ -257,7 +258,7 @@ final class External {
 				'v'     => '60',
 				'view'  => 'd',
 				'type'  => '20',
-				'title' => sanitize_text_field( $post->post_title ),
+				'title' => sanitize_text_field( $this->get_title() ),
 			),
 			array_map( 'sanitize_text_field', $timing ),
 			array(
@@ -309,7 +310,7 @@ final class External {
 			$dtend_line     = sprintf( 'DTEND:%s', sanitize_text_field( $datetime_end ) );
 		}
 
-		$modified_gmt = strtotime( $post->post_modified_gmt );
+		$modified_gmt = strtotime( $this->get_modified_gmt() );
 
 		if ( false === $modified_gmt ) {
 			// DTSTAMP is required by RFC 5545, so an unparsable date still needs one.
@@ -328,7 +329,7 @@ final class External {
 		}
 
 		$permalink   = (string) get_permalink( $post );
-		$summary     = self::escape_ical_text( $post->post_title );
+		$summary     = self::escape_ical_text( $this->get_title() );
 		$description = self::escape_ical_text( $description );
 		$location    = self::escape_ical_text( $location );
 
@@ -355,6 +356,42 @@ final class External {
 	}
 
 	/**
+	 * Title of this event, or of the date it shows when that date has its own.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The unfiltered title, or an empty string when the event post can't be resolved.
+	 */
+	private function get_title(): string {
+		$post = $this->event->post;
+
+		return $post ? Date_Overrides::get_instance()->single_title( $post->post_title, $post ) : '';
+	}
+
+	/**
+	 * When this event's VEVENT last changed, in GMT.
+	 *
+	 * The event's own modification time, or that of a date's changes when
+	 * those are later.
+	 *
+	 * @since TBD
+	 *
+	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when the event post can't be resolved.
+	 */
+	private function get_modified_gmt(): string {
+		$post = $this->event->post;
+
+		if ( ! $post ) {
+			return '';
+		}
+
+		$changed = Date_Overrides::get_instance()->latest_change( $post );
+
+		// Both are `Y-m-d H:i:s`, which sorts as text.
+		return $changed > $post->post_modified_gmt ? $changed : $post->post_modified_gmt;
+	}
+
+	/**
 	 * Revision number for this event's VEVENT, per RFC 5545 §3.8.7.4.
 	 *
 	 * Clients only treat an incoming VEVENT as a revision of one they already
@@ -363,7 +400,7 @@ final class External {
 	 * showing its original date in a subscribed calendar.
 	 *
 	 * The value is seconds since `SEQUENCE_EPOCH`, read from
-	 * `post_modified_gmt`. That field only moves forward, so the sequence is
+	 * `get_modified_gmt()`. That time only moves forward, so the sequence is
 	 * strictly monotonic per event, which is the only thing the property
 	 * requires. It emits around 2.1e8 today and reaches the RFC's INTEGER
 	 * ceiling of 2147483647 in 2088.
@@ -381,17 +418,12 @@ final class External {
 	 * out-of-range INTEGER instead risks clients rejecting the whole VEVENT.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Counts a change to a date's own values.
 	 *
 	 * @return int Non-negative revision number for this event.
 	 */
 	private function get_sequence(): int {
-		$post = $this->event->post;
-
-		if ( ! $post ) {
-			return 0;
-		}
-
-		$modified = strtotime( $post->post_modified_gmt );
+		$modified = strtotime( $this->get_modified_gmt() );
 
 		if ( false === $modified ) {
 			return 0;

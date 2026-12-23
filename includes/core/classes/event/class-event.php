@@ -26,6 +26,7 @@ use GatherPress\Core\Traits\Has_Capabilities;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility as Venue_Visibility;
 use GatherPress\Core\Venue;
 use WP_Post;
 use WP_Term;
@@ -309,7 +310,6 @@ class Event {
 		$settings    = Settings::get_instance();
 		$date_format = apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
 		$time_format = apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
-		$timezone    = $settings->get( 'show_timezone' ) ? ' T' : '';
 		$show_start  = $type ? in_array( $type, array( 'start', 'both' ), true ) : true;
 		$show_end    = $type ? in_array( $type, array( 'end', 'both' ), true ) : true;
 
@@ -328,19 +328,7 @@ class Event {
 		// Add separator if there's both start and end date/time.
 		$separator = $start && $end ? self::get_datetime_separator( $this, $separator ) : false;
 
-		// Add timezone, event first. A block in a site template renders every
-		// event and cannot know which of them want their zone named, so an
-		// event that says either way is answered before the block is asked.
-		// Saying nothing leaves it to the block, whatever kind of event it is.
-		$preference = $this->get_timezone_preference();
-
-		if ( 'never' === $preference ) {
-			$timezone = false;
-		} elseif ( 'always' === $preference || ( $show_timezone ? 'yes' === $show_timezone : $timezone ) ) {
-			$timezone = $this->get_datetime_start( $timezone ? $timezone : ' T' );
-		} else {
-			$timezone = false;
-		}
+		$timezone = $this->shows_timezone( $show_timezone ) ? $this->get_datetime_start( ' T' ) : false;
 
 		return array(
 			'start'     => $start,
@@ -674,6 +662,31 @@ class Event {
 		$preference = (string) get_post_meta( $this->post->ID, 'gatherpress_show_timezone', true );
 
 		return in_array( $preference, array( 'always', 'never' ), true ) ? $preference : '';
+	}
+
+	/**
+	 * Whether this event's times name their timezone.
+	 *
+	 * The event is asked first. A block in a site template renders every
+	 * event and cannot know which of them want their zone named, so an event
+	 * that says either way is answered before the block is asked. Saying
+	 * nothing leaves it to the block, and then to the site's setting,
+	 * whatever kind of event it is.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $show_timezone What the block says: 'yes', 'no', or empty for nothing.
+	 *
+	 * @return bool True when the timezone is shown.
+	 */
+	public function shows_timezone( string $show_timezone = '' ): bool {
+		return match ( $this->get_timezone_preference() ) {
+			'always' => true,
+			'never'  => false,
+			default  => '' !== $show_timezone
+				? 'yes' === $show_timezone
+				: (bool) Settings::get_instance()->get( 'show_timezone' ),
+		};
 	}
 
 	/**
@@ -1101,26 +1114,58 @@ class Event {
 	/**
 	 * Retrieves the venue information calendars and feeds may share.
 	 *
-	 * A password-protected venue keeps its name and details out of them for
-	 * everyone. Neither the password cookie nor the right to edit the venue
-	 * counts here: a calendar response can be cached and served to other
-	 * viewers, and an Author's lands in the cache for logged-out viewers.
+	 * A venue that isn't published, or has a password, keeps its name and
+	 * details out of them for everyone. Neither the password cookie nor the
+	 * right to open or edit the venue counts here: a calendar response can be
+	 * cached and served to other viewers, and an Author's lands in the cache
+	 * for logged-out viewers.
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published shares nothing either.
 	 *
 	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
 	 */
 	public function get_public_venue_information(): array {
+		return $this->get_venue_information_unless_hidden( true );
+	}
+
+	/**
+	 * Retrieves the venue information emails may carry.
+	 *
+	 * A venue that isn't published keeps its name and details out of them. A
+	 * published venue's password doesn't: an email goes only to its
+	 * recipients, and its name has always been in them.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for such a venue.
+	 */
+	public function get_published_venue_information(): array {
+		return $this->get_venue_information_unless_hidden( false );
+	}
+
+	/**
+	 * Retrieves the venue information, all blank when the venue is hidden.
+	 *
+	 * A venue that isn't published is hidden, and so is one with a password
+	 * when `$password_hides` is true. The viewer's own access doesn't count.
+	 * A venue term that matches no venue hides it too, since nothing says that
+	 * venue is public. An event with only the online-event term keeps what it has.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param bool $password_hides Whether a password on the venue hides it.
+	 *
+	 * @return array<string, string> The shape of {@see self::get_venue_information()}, all blank for a hidden venue.
+	 */
+	private function get_venue_information_unless_hidden( bool $password_hides ): array {
 		$information = $this->get_venue_information();
-		$venue       = $this->post
-			? Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $this->post->ID )
-			: null;
+		$is_hidden   = $this->post
+			&& Venue_Visibility::get_instance()->hides_venue_information( $this->post->ID, $password_hides );
 
-		if ( $venue instanceof WP_Post && '' !== $venue->post_password ) {
-			return array_fill_keys( array_keys( $information ), '' );
-		}
-
-		return $information;
+		return $is_hidden
+			? array_fill_keys( array_keys( $information ), '' )
+			: $information;
 	}
 
 	/**

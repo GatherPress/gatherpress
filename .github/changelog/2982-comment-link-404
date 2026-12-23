@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Comment links, comment pages, feeds and embeds of a repeating event's date no longer lead to a 404 for event types registered without pretty links.

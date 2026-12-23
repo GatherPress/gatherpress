@@ -249,11 +249,14 @@ final class Repeat_Field {
 	/**
 	 * The field's schema.
 	 *
+	 * The preview route checks its value against it too, so a value a save
+	 * would refuse isn't previewed.
+	 *
 	 * @since TBD
 	 *
 	 * @return array<string, mixed> The schema.
 	 */
-	protected function schema(): array {
+	public function schema(): array {
 		return array(
 			'description' => __( 'The event\'s repeating schedule.', 'gatherpress' ),
 			'type'        => array( 'object', 'null' ),

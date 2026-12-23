@@ -98,6 +98,8 @@ class Test_Event_Cli extends Base {
 	 * @return void
 	 */
 	public function test_rsvp_to_a_date(): void {
+		$this->extend_index_horizon();
+
 		Occurrence_Link::get_instance()->maybe_install();
 
 		$cli_event = new Event_Cli();
@@ -192,5 +194,66 @@ class Test_Event_Cli extends Base {
 			sprintf( 'Error: The RSVP for Event ID "%d" could not be saved for User ID "%d".', $post_id, $user->ID ),
 			trim( $output )
 		);
+	}
+
+	/**
+	 * The command line adds someone before RSVPs open and after they close, for one date too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_outside_the_rsvp_window(): void {
+		$this->extend_index_horizon();
+
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$users   = $this->factory()->user->create_many( 3 );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$add     = static fn( int $user_id, array $more = array() ): string => Utility::buffer_and_return(
+			array( new Event_Cli(), 'rsvp' ),
+			array(
+				array(),
+				array(
+					'event_id' => $post_id,
+					'user_id'  => $user_id,
+				) + $more,
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 5 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '1*1' );
+		$this->assertStringStartsWith( 'Success:', $add( $users[0] ), 'Before RSVPs open.' );
+
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '4*1' );
+		$this->assertStringStartsWith( 'Success:', $add( $users[1] ), 'After RSVPs close.' );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( $users[0] )['status'] );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( $users[1] )['status'] );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$date = '20990112T190000';
+
+		$this->assertStringStartsWith( 'Success:', $add( $users[2], array( 'date' => $date ) ), 'For one date.' );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id, $date ) )->get( $users[2] )['status'] );
 	}
 }

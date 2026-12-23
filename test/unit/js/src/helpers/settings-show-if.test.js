@@ -273,6 +273,26 @@ describe( 'settings-show-if helper', () => {
 			expect( dependent.classList.contains( HIDDEN_CLASS ) ).toBe( true );
 		} );
 
+		it( 'shows the row while a value is typed, and hides it when the field is emptied', () => {
+			const { controlling, dependent, marker } = buildFixture( {
+				controllingType: 'text',
+				controllingValue: '',
+				conditions: { map_platform: { not: '' } },
+				initiallyHidden: true,
+			} );
+
+			wireMarker( marker );
+			expect( dependent.classList.contains( HIDDEN_CLASS ) ).toBe( true );
+
+			controlling.value = '2';
+			controlling.dispatchEvent( new Event( 'input' ) );
+			expect( dependent.classList.contains( HIDDEN_CLASS ) ).toBe( false );
+
+			controlling.value = '';
+			controlling.dispatchEvent( new Event( 'input' ) );
+			expect( dependent.classList.contains( HIDDEN_CLASS ) ).toBe( true );
+		} );
+
 		it( 'supports an array of expected values (OR within one key)', () => {
 			const { controlling, dependent, marker } = buildFixture( {
 				controllingType: 'select',

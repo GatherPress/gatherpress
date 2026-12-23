@@ -64,6 +64,14 @@ final class Dropdown {
 	const DEFAULT_COLOR_LIGHT_GRAY = '#EEEEEE';
 
 	/**
+	 * Default item padding, in pixels, for each side.
+	 *
+	 * @since 0.37.3
+	 * @var int
+	 */
+	const DEFAULT_ITEM_PADDING = 8;
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -92,6 +100,93 @@ final class Dropdown {
 	}
 
 	/**
+	 * Get a color setting, or its default when the value is not a color.
+	 *
+	 * The colors are printed into CSS, where escaping for HTML does not stop a
+	 * value from adding declarations or rules. So the whole value has to be a hex
+	 * color, a keyword, or a color function with balanced parentheses. Theme
+	 * palettes can hold any of these.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param array<string, mixed> $attributes    The block's attributes.
+	 * @param string               $name          The color attribute's name.
+	 * @param string               $default_color The color to use instead of a missing or invalid one.
+	 *
+	 * @return string The color.
+	 */
+	private function get_color( array $attributes, string $name, string $default_color ): string {
+		$color     = $attributes[ $name ] ?? '';
+		$functions = 'rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|var';
+		$pattern   = '/^(?:#[0-9a-f]{3,8}|[a-z]+|(?:' . $functions . ')(\((?:[\w\s.,%\/+#-]|(?1))*+\)))$/iD';
+
+		// A url() is never a color, though a var() fallback could hold one.
+		$is_color = is_string( $color )
+			&& 1 === preg_match( $pattern, $color )
+			&& ! str_contains( strtolower( $color ), 'url(' );
+
+		return $is_color ? $color : $default_color;
+	}
+
+	/**
+	 * Get the dropdown's ID, reduced to letters, digits, hyphens and underscores.
+	 *
+	 * It is used in CSS selectors as well as in the `id` and `aria-controls`
+	 * attributes, which all have to match.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 *
+	 * @return string The ID, or '' when there is none.
+	 */
+	private function get_dropdown_id( array $attributes ): string {
+		$dropdown_id = $attributes['dropdownId'] ?? '';
+
+		return is_string( $dropdown_id ) ? (string) preg_replace( '/[^A-Za-z0-9_-]/', '', $dropdown_id ) : '';
+	}
+
+	/**
+	 * Get a whole number of pixels from a saved number or text such as `8px`.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param mixed $value The saved value.
+	 *
+	 * @return int The pixels, or 0 when the value is not a number or text.
+	 */
+	private function to_pixels( mixed $value ): int {
+		return is_int( $value ) || is_float( $value ) || is_string( $value ) ? intval( $value ) : 0;
+	}
+
+	/**
+	 * Get the item padding, in pixels, for each side.
+	 *
+	 * The setting is saved as an object with a value for each side. When it is
+	 * missing or not an array, every side gets the block's default of 8. A side
+	 * that is missing or not a number gives 0, which is what the editor shows.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 *
+	 * @return array{top: int, right: int, bottom: int, left: int} The padding for each side.
+	 */
+	private function get_item_padding( array $attributes ): array {
+		$item_padding = $attributes['itemPadding'] ?? null;
+		$side         = fn( string $name ): int => is_array( $item_padding )
+			? $this->to_pixels( $item_padding[ $name ] ?? 0 )
+			: self::DEFAULT_ITEM_PADDING;
+
+		return array(
+			'top'    => $side( 'top' ),
+			'right'  => $side( 'right' ),
+			'bottom' => $side( 'bottom' ),
+			'left'   => $side( 'left' ),
+		);
+	}
+
+	/**
 	 * Generate and add inline styles for the dropdown block.
 	 *
 	 * This method generates the necessary styles for the dropdown block and appends
@@ -107,20 +202,15 @@ final class Dropdown {
 	 */
 	public function generate_block_styles( string $block_content, array $block ): string {
 		$attributes             = $block['attrs'] ?? array();
-		$dropdown_id            = $attributes['dropdownId'] ?? '';
+		$dropdown_id            = $this->get_dropdown_id( $attributes );
 		$open_on                = $attributes['openOn'] ?? 'click';
-		$item_padding           = $attributes['itemPadding'] ?? array(
-			'top'    => 8,
-			'right'  => 8,
-			'bottom' => 8,
-			'left'   => 8,
-		);
-		$item_text_color        = $attributes['itemTextColor'] ?? self::DEFAULT_COLOR_BLACK;
-		$item_bg_color          = $attributes['itemBgColor'] ?? self::DEFAULT_COLOR_WHITE;
-		$item_hover_text_color  = $attributes['itemHoverTextColor'] ?? self::DEFAULT_COLOR_BLACK;
-		$item_hover_bg_color    = $attributes['itemHoverBgColor'] ?? self::DEFAULT_COLOR_LIGHT_GRAY;
-		$item_divider_color     = $attributes['itemDividerColor'] ?? self::DEFAULT_COLOR_BLACK;
-		$item_divider_thickness = $attributes['itemDividerThickness'] ?? 1;
+		$item_padding           = $this->get_item_padding( $attributes );
+		$item_text_color        = $this->get_color( $attributes, 'itemTextColor', self::DEFAULT_COLOR_BLACK );
+		$item_bg_color          = $this->get_color( $attributes, 'itemBgColor', self::DEFAULT_COLOR_WHITE );
+		$item_hover_text_color  = $this->get_color( $attributes, 'itemHoverTextColor', self::DEFAULT_COLOR_BLACK );
+		$item_hover_bg_color    = $this->get_color( $attributes, 'itemHoverBgColor', self::DEFAULT_COLOR_LIGHT_GRAY );
+		$item_divider_color     = $this->get_color( $attributes, 'itemDividerColor', self::DEFAULT_COLOR_BLACK );
+		$item_divider_thickness = $this->to_pixels( $attributes['itemDividerThickness'] ?? 1 );
 
 		// Generate styles.
 		$styles = sprintf(
@@ -139,15 +229,15 @@ final class Dropdown {
 				}
 			',
 			esc_attr( $dropdown_id ),
-			intval( $item_padding['top'] ),
-			intval( $item_padding['right'] ),
-			intval( $item_padding['bottom'] ),
-			intval( $item_padding['left'] ),
+			$item_padding['top'],
+			$item_padding['right'],
+			$item_padding['bottom'],
+			$item_padding['left'],
 			esc_attr( $item_text_color ),
 			esc_attr( $item_bg_color ),
 			esc_attr( $item_hover_text_color ),
 			esc_attr( $item_hover_bg_color ),
-			intval( $item_divider_thickness ),
+			$item_divider_thickness,
 			esc_attr( $item_divider_color )
 		);
 
@@ -260,10 +350,10 @@ final class Dropdown {
 		$tag                       = new WP_HTML_Tag_Processor( $block_content );
 		$attributes                = $block['attrs'] ?? array();
 		$open_on                   = $attributes['openOn'] ?? 'click';
-		$label_color               = $attributes['labelTextColor'] ?? self::DEFAULT_COLOR_BLACK;
-		$dropdown_id               = $attributes['dropdownId'] ?? '';
+		$label_color               = $this->get_color( $attributes, 'labelTextColor', self::DEFAULT_COLOR_BLACK );
+		$dropdown_id               = $this->get_dropdown_id( $attributes );
 		$dropdown_border_thickness = $attributes['dropdownBorderThickness'] ?? 1;
-		$dropdown_border_color     = $attributes['dropdownBorderColor'] ?? self::DEFAULT_COLOR_BLACK;
+		$dropdown_border_color     = $this->get_color( $attributes, 'dropdownBorderColor', self::DEFAULT_COLOR_BLACK );
 		$dropdown_border_radius    = $attributes['dropdownBorderRadius'] ?? 8;
 		$dropdown_z_index          = $attributes['dropdownZIndex'] ?? 1001;
 		$dropdown_width            = $attributes['dropdownWidth'] ?? 240;
@@ -303,12 +393,10 @@ final class Dropdown {
 
 			$existing_styles = $tag->get_attribute( 'style' );
 
-			if ( ! empty( $label_color ) ) {
-				$new_style     = sprintf( 'color: %s;', $label_color );
-				$merged_styles = trim( $existing_styles . ' ' . $new_style );
+			$new_style     = sprintf( 'color: %s;', $label_color );
+			$merged_styles = trim( $existing_styles . ' ' . $new_style );
 
-				$tag->set_attribute( 'style', $merged_styles );
-			}
+			$tag->set_attribute( 'style', $merged_styles );
 
 			$block_content = $tag->get_updated_html();
 		}

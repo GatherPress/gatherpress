@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Pasting the link of one date of a repeating event into a post, on the same site or another, now embeds that date instead of the event's next one.

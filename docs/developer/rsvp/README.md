@@ -74,6 +74,18 @@ An RSVP to a repeating event is for one of its dates, so someone can attend one 
 
 The table has the same name and schema as the one the Recurring Events plugin on events.wordpress.org uses, so the rows it has already written carry over. Removing RSVPs on uninstall deletes only the rows of comments that are gone, and drops the table once it's empty.
 
+## Comments per date of a repeating event
+
+Comments other than RSVPs belong to a date too: discussion, pingbacks, webmentions, and fediverse replies and likes. `Event\Comment_Dates` hooks WordPress's own comment hooks, so a comment type or plugin doesn't have to opt in. The rows are in the same table.
+
+- **Which date a new comment gets.** A reply gets its parent's. Otherwise it's the first of these that the event has: the `gatherpress_recurrence_id` its form was posted with, the date being shown, and the date in the last URL looked up for the event with `url_to_postid()`, which is how pingbacks, webmentions and ActivityPub find the post. Without any, it's the event's next date, where its plain URL goes.
+- **Comments without a row** belong to the event's first date.
+- **Reading.** While an event shows a date, a comment query on it (`post_id`) and `get_comments_number()` are that date's. Pass `gatherpress_recurrence_id` to ask for another date, or an empty string for every date. Outside a date, a query returns every date's comments.
+- **REST.** `/wp/v2/comments` takes `gatherpress_recurrence_id` along with one `post`.
+- **Links and feeds.** `get_comment_link()` goes to the comment's date's page, and a date page's comments feed has only its comments.
+- **From code.** `Comment_Dates::date_of( $comment_id )` says which date a comment is for. Its row is written first thing on `wp_insert_comment`, so callbacks at any other priority can read it.
+- **Admin.** The Comments screen has an Event date column, and once it shows one repeating event's comments, a date filter.
+
 ## RSVP providers (identity sources)
 
 Since 0.35.0 an RSVP response is attributed to a **provider**, the source of the responder's identity. GatherPress ships two: `user` (a logged-in WordPress account) and `email` (an address supplied through the open RSVP form). Companion plugins can add their own (a membership system, an external ticketing platform, an SSO directory), so responses from those sources are stored, displayed, and de-duplicated alongside the built-in ones.
@@ -94,7 +106,8 @@ Since 0.35.0 an RSVP response is attributed to a **provider**, the source of the
 
 ### The provider contract
 
-A provider extends `Base` and implements four abstract methods:
+A provider extends `Base`, implements its three abstract methods, and usually
+overrides `get_display_name()`, which returns an empty string by default:
 
 | Method | Returns | Purpose |
 |---|---|---|
@@ -106,6 +119,122 @@ A provider extends `Base` and implements four abstract methods:
 `Base` also provides two overridable helpers with sensible defaults:
 `get_avatar_url( Identity $identity )` and `get_url( Identity $identity )`
 (profile link), each returning `?string`.
+
+### Notifying attendees
+
+Event updates, change notices, waiting list promotions and reminders are
+delivered through the provider that issued each RSVP. `Base` gives two
+overridable methods, which both receive a `GatherPress\Core\Notification`:
+
+| Method | Default | Purpose |
+|---|---|---|
+| `handles_notification( Notification $notification )` | True for a valid email address. | Whether the provider handles this notification. When it returns false, the notification is not sent, composed, or included in recipient counts, and the `gatherpress_email_recipient_consent` filter can't override that. Return false for a mail type you leave to another channel. |
+| `notify( Notification $notification )` | Emails it with `Mailer::get_instance()->email( $notification )`. | Delivers the notification. Returns true once it is delivered, or queued for delivery by a provider that sends later, and false when it can't be. Mailer doesn't retry a false return. |
+
+A `Notification` carries:
+
+- `recipient`: the recipient row. `comment_id` is the RSVP comment, which
+  holds the identity, such as the author URL for a URL identity. It is 0 for
+  a user reached without an RSVP. Read the identity with
+  `Rsvp\Storage::get_identity_from_comment()`, not from `get_comment()`:
+  `get_comment()` withholds an anonymous RSVP's name, email and URL from
+  most readers, WP-Cron included, which is where notifications are sent.
+- `type`: the mail type, one of the `GatherPress\Core\Event\Email`
+  constants. Compare against the constants rather than the strings:
+
+  | Constant | Value | Sent for |
+  |---|---|---|
+  | `Email::EVENT_TYPE` | `event` | A message an organizer sends to attendees. |
+  | `Email::CHANGE_TYPE` | `event_change` | A change to the date, venue or status, to attending and waiting list. |
+  | `Email::PROMOTION_TYPE` | `waiting_list_promotion` | A promotion off the waiting list. |
+  | `Email::REMINDER_TYPE` | `event_reminder` | A reminder before the event starts. |
+
+  When a change to the date also offers to tell people who aren't
+  attending, that part goes out as `event`, with `every_date` set in its
+  payload, because those people get it under their opt-in.
+- `payload`: the plain data the mail type was queued with, such as `post_id`.
+- `email()`: the composed email (`subject`, `body`, optional `headers`). It
+  is composed only when called, so a provider that builds its own message
+  never renders the email template. Call it from `notify()`, not from
+  `handles_notification()`: Mailer also asks `handles_notification()` when
+  it counts recipients, outside the recipient's context, and the email is
+  kept once it is composed.
+
+Mailer calls `notify()` in the recipient's context: their locale, for an
+attendee with a user account, and otherwise the site's. A notification the
+provider skips is not counted as delivered.
+
+**Consent is the provider's to record.** Mailer asks
+`handles_notification()` first, for every attendee, including those who
+opted out and when it only counts recipients. Then it checks the
+attendee's opt-in for the kinds of mail that need one:
+`event` follows the event updates opt-in, and `event_reminder` follows it
+too for an attendee without an account. `event_change` and
+`waiting_list_promotion` are about the attendee's own RSVP, so they skip
+it. For an RSVP without a user account the opt-in is the
+`gatherpress_event_updates_opt_in` comment meta, and a missing value means
+opted in, the same as an open RSVP saved without the checkbox. The site's
+`gatherpress_event_updates_default_opt_in` filter applies to user accounts
+only. So a provider that asks its attendees for consent should store
+`1` or `0` in that comment meta when it saves the RSVP, and one that
+shouldn't send a kind of mail at all should decline it in `handles_notification()`.
+
+**Site settings still apply.** Nothing is queued for a type the site has
+turned off: waiting list promotions follow the waiting list email setting,
+and reminders follow the reminder settings. A provider receives only what
+would otherwise have been emailed.
+
+**Register on every request, cron included.** Notifications are sent from
+WP-Cron. A provider that isn't registered in that request can't be
+resolved, and its attendees without an email address are skipped.
+
+```php
+use GatherPress\Core\Event\Email;
+use GatherPress\Core\Notification;
+use GatherPress\Core\Rsvp\Response\Provider\Base;
+use GatherPress\Core\Rsvp\Storage;
+use WP_Comment;
+
+final class Fediverse_Provider extends Base {
+
+	// ...get_slug(), get_identity_type(), get_label().
+
+	public function handles_notification( Notification $notification ): bool {
+		// The remote application already announces changes to the event.
+		return Email::CHANGE_TYPE !== $notification->type;
+	}
+
+	public function notify( Notification $notification ): bool {
+		$comment = get_comment( $notification->recipient['comment_id'] );
+
+		// Read as stored: get_comment() hides an anonymous RSVP's URL in cron.
+		$actor = $comment instanceof WP_Comment
+			? Storage::get_identity_from_comment( $comment, self::get_identity_type() )?->value
+			: null;
+
+		if ( ! is_string( $actor ) ) {
+			return false;
+		}
+
+		return my_plugin_send_private_note(
+			$actor,
+			(int) $notification->payload['post_id'],
+			$notification->email()['body']
+		);
+	}
+}
+```
+
+The open RSVP confirmation is not delivered through the provider. Its
+confirmation link is always sent by email.
+
+A recipient row is kept whenever its RSVP's provider resolves, so a row's
+`email` can be empty or not a valid address: an attendee from a provider
+like this one, or a core RSVP whose address was cleared. Mailer skips rows
+it can't reach, but code that
+reads rows through `gatherpress_email_recipients`,
+`gatherpress_email_recipient_consent` or `Event\Email::get_recipients()`
+should check the address, or the row's `provider`, before using it.
 
 ### Registering a provider
 
@@ -401,6 +530,15 @@ per-event `gatherpress_enable_open_rsvp` post meta (unset means enabled).
 `Rsvp::allows_open_rsvp()` resolves both; when it returns false the RSVP Form
 block renders nothing and form or REST submissions are rejected with a 403.
 
+A submission must also come from an RSVP Form shown for the event. The form
+carries `Rsvp_Form::sign_form()` for its event in the
+`gatherpress_rsvp_form_signature` hidden field, wherever the form is placed: in
+the event's content, on another page with the event ID set, in a Query Loop,
+or in a template or pattern. `Rsvp_Form::accepts_submission()` checks it, and
+both ways of sending the form reject a submission without it with the same
+403. A client that shows its own form, such as a headless front end, can use
+the `gatherpress_rsvp_form_accepts_submission` filter.
+
 Since 0.37.2 both ways of sending the form (the `rsvp-form` REST endpoint and the
 post to `wp-comments-post.php`) give the same answer for every submission. A
 submission from an address that already has an RSVP for the event and date
@@ -419,6 +557,78 @@ logged-in user's own email address links the RSVP to their account; any other
 address keeps the typed name and no account, even when a site account has that
 address.
 
+## When RSVPs open and close
+
+An event can open for RSVPs a while before it, or each of its dates, starts, and
+close a while before it too. `gatherpress_rsvp_opens_before` and
+`gatherpress_rsvp_closes_before` each hold an amount and a unit, both numbers,
+where the unit is its length in hours: `2*168` is 2 weeks. `Rsvp\Window_Offset`
+reads them, and `Rsvp::window()` returns a `Rsvp\Window`. Its `state()` is
+`not_open_yet`, `closed`, or empty when neither holds RSVPs back, and
+`moment()` and `message()` say when they open or closed.
+
+A unit made of whole days opens RSVPs at the beginning of a day and closes them
+at the end of one, in the event's timezone. Any other unit, such as hours, does
+both at a time of day. An empty closing takes RSVPs until the event ends, and
+`0` of any unit closes them when it starts.
+
+The window only holds back new RSVPs. When it is set or moved after
+people have responded, what they started goes on: someone attending or on the
+waiting list can change or cancel, and people still move up from the waiting
+list. An RSVP waiting for email confirmation can be confirmed until RSVPs
+close, since it counts from when it is confirmed. Someone who
+cancels gives up their place, and can't RSVP again until RSVPs open. After they
+close, an attendee can bring fewer guests but not more.
+
+An organizer can add someone outside the window from the RSVP Response block or
+with WP-CLI. Code that has checked the person may do so calls
+`Rsvp::as_organizer()` before `save()`.
+
+Meanwhile the RSVP block shows its **Not Open Yet** or **Closed** status, and the
+RSVP Form shows its blocks whose `whenNotOpenYet` or `whenClosed` rule is `show`.
+The editor offers each only while the event has an opening or a closing set (or
+there's no event to ask, as in a template). A block saved without them shows a
+message saying when RSVPs open or closed. A closed event that ends is past.
+
+In both, a PHP date format in brackets becomes the opening or closing date, wherever it is
+in the text:
+
+```html
+<!-- wp:paragraph -->
+<p>RSVPs open on [F j, Y g:i a]. See you there!</p>
+<!-- /wp:paragraph -->
+```
+
+`Blocks\Rsvp\Window_Date::fill()` replaces it on the page, and
+`src/supports/window-date.js` shows the date in the editor while the paragraph
+isn't selected. When RSVPs open or close with the day, a format with a time shows only
+the date. At a time of day, the time zone follows the time if
+the event's date shows one. Words in brackets, such as `[more info]`, stay as
+they are. Text counts as a format only when every letter is a date code, at least
+one is for a day, month, year or hour, and no three are together, so write
+`[Y-m-d]`, not `[Ymd]`. In an RSVP Form, only blocks whose rule for the state is
+`show`, and what's inside them, are filled in.
+
+Text can hold several, as in `[F j, Y] at [g:i a]`. A time in its own brackets
+always shows, so that reads "at 12:00 am" when RSVPs open with the day.
+
+`gatherpress_rsvp_window_units` changes the units to choose from, in the
+editor and in the settings:
+
+```php
+add_filter(
+    'gatherpress_rsvp_window_units',
+    function ( array $units ): array {
+        $units[336] = __( 'Fortnights', 'my-plugin' );
+
+        return $units;
+    }
+);
+```
+
+An event keeps opening and closing at the same time when its unit is no longer offered. Its
+field then shows the same length in the longest unit that fits it.
+
 ## Visibility and anonymous RSVPs
 
 Who can see what about a responder comes down to one capability,
@@ -430,23 +640,27 @@ Without the capability, a viewer gets:
 
 - **Anonymous response**: name "Anonymous", no email, no profile URL, and the
   default avatar. This applies to `get_comment()` readers
-  (`Rsvp\Query::prepare_rsvp_comment()`), the comments REST `author` field
-  (`Rsvp\Query::mask_anonymous_rsvp_rest_author()`), the RSVP response record
-  (`Rsvp\Response\Serializer::to_array()`), and avatars
+  (`Rsvp\Comment_Access::prepare_rsvp_comment()`), the comments REST `author`
+  field (`Rsvp\Comment_Access::mask_anonymous_rsvp_rest_author()`), the RSVP
+  response record (`Rsvp\Response\Serializer::to_array()`), and avatars
   (`Blocks\Rsvp_Response::modify_avatar_for_gatherpress_rsvp()`). The REST
   `author` field and the response record also withhold the user ID, but a
-  `get_comment()` reader still gets the stored `user_id`.
+  `get_comment()` reader still gets the stored `user_id`. Code that acts on an
+  RSVP rather than showing it, such as sending the attendee an email, reads the
+  real values with `Rsvp\Comment_Access::get_stored_comment()`. Never show
+  anyone what that returns.
 - **Response identified only by email**: name "Attendee" and no identifier, so
   the address is not published.
 - **The core comment route**: `/wp/v2/comments/<id>` answers an RSVP with the
   404 core gives an unknown ID, on read, update and delete, unless the viewer
-  has the capability, sent the RSVP, or can edit the comment
-  (`Rsvp\Query::hide_rsvp_from_comment_route()`). The event's author can edit
-  its comments, so they still read RSVPs there, masked as above.
+  has the capability or sent the RSVP
+  (`Rsvp\Comment_Access::hide_rsvp_from_comment_route()`). Editing an RSVP
+  through that route or core's comment screens takes the capability too, even
+  for the event's author (`Rsvp\Comment_Access::require_rsvp_capability_to_edit()`).
 - **The RSVP routes**: unless the viewer can edit the event or has the
   capability, the `rsvp-responses`, `rsvp-status-html` and `rsvp` routes
   leave the comment and user IDs, the response time, the provider and the
-  identifier out of each record (`Event\Rest_Api::roster_for_viewer()`).
+  identifier out of each record (`Rsvp\Rest_Api::roster_for_viewer()`).
   The attendee list on the page needs none of them.
 
 Avatars for RSVPs are resolved by core, because GatherPress adds

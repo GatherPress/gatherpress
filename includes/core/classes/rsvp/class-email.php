@@ -12,6 +12,7 @@ namespace GatherPress\Core\Rsvp;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp\Response\Provider\Email as Email_Provider;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 
@@ -87,7 +88,11 @@ final class Email {
 	/**
 	 * Get the person a queued confirmation email goes to.
 	 *
+	 * Read as stored, since the email is sent without a user, who would get an
+	 * anonymous RSVP without its address.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Includes anonymous RSVPs.
 	 *
 	 * @param array $payload The queued email: its `comment_id`.
 	 * @phpstan-param Payload $payload
@@ -96,7 +101,7 @@ final class Email {
 	 */
 	private function get_confirmation_recipient( array $payload ): array {
 		$token   = new Token( (int) ( $payload['comment_id'] ?? 0 ) );
-		$comment = $token->get_comment();
+		$comment = Comment_Access::get_stored_comment( (int) $token->get_comment()?->comment_ID );
 
 		if ( ! $comment ) {
 			return array();
@@ -109,6 +114,8 @@ final class Email {
 				'comment_id' => (int) $comment->comment_ID,
 				'email'      => $token->get_email(),
 				'name'       => $comment->comment_author,
+				// A confirmation link only goes by email, whoever issued the RSVP.
+				'provider'   => Email_Provider::get_slug(),
 			),
 		);
 	}

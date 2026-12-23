@@ -1176,15 +1176,20 @@ final class Occurrence_Index {
 	 *
 	 * @since TBD
 	 *
-	 * @return DateTimeImmutable The moment, in UTC.
+	 * @param DateTimeImmutable|null $from Where to count from, or null for now.
+	 *
+	 * @return DateTimeImmutable The moment, in UTC unless `$from` is in another timezone.
 	 */
-	public function horizon(): DateTimeImmutable {
+	public function horizon( ?DateTimeImmutable $from = null ): DateTimeImmutable {
 		/**
 		 * Filters how many months ahead repeating events are indexed for queries.
 		 *
 		 * Lists and calendars show a repeating event's dates up to this far
 		 * ahead. A longer horizon stores more rows; dates beyond it still
-		 * resolve by key for per-date pages and RSVPs.
+		 * resolve by key for per-date pages, show on calendars as projected dates, and
+		 * take no RSVPs until the horizon reaches them. The Repeat schedule
+		 * panel's change preview lists dates this far ahead of the first date
+		 * it compares.
 		 *
 		 * @since TBD
 		 *
@@ -1194,7 +1199,7 @@ final class Occurrence_Index {
 		 */
 		$months = (int) apply_filters( 'gatherpress_event_occurrence_index_horizon', self::HORIZON_MONTHS );
 
-		return $this->utc( 'now' )->modify( sprintf( '+%d months', max( 1, $months ) ) );
+		return ( $from ?? $this->utc( 'now' ) )->modify( sprintf( '+%d months', max( 1, $months ) ) );
 	}
 
 	/**
