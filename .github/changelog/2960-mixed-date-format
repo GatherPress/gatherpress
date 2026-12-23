@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A date format with the time in the middle, such as `F j g:i a, Y`, keeps its whole date when the time is left out. An all-day event shows "January 5, 2099" with it instead of "January 5".
