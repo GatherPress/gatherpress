@@ -100,7 +100,7 @@ final class Waiting_List {
 	 * @return void
 	 */
 	public function process( int $post_id, ?string $recurrence_id = null, int $retries = 0 ): void {
-		if ( ! $this->is_open( $post_id ) ) {
+		if ( ! $this->has_open_status( $post_id ) ) {
 			return;
 		}
 
@@ -142,12 +142,13 @@ final class Waiting_List {
 	 * @return bool True for a published or private event, on a date that hasn't ended.
 	 */
 	public function can_fill( int $post_id, ?string $recurrence_id = null ): bool {
-		return $this->is_open( $post_id ) && array() !== $this->dates_to_process( $post_id, $recurrence_id );
+		return $this->has_open_status( $post_id ) && array() !== $this->dates_to_process( $post_id, $recurrence_id );
 	}
 
 	/**
-	 * Whether an event's status lets it take RSVPs.
+	 * Whether an event's post type and status let it take RSVPs.
 	 *
+	 * Not whether its date has ended, or whether its RSVPs have opened.
 	 * A draft, scheduled or trashed event takes none, so publishing it fills
 	 * its waiting list instead.
 	 *
@@ -157,7 +158,7 @@ final class Waiting_List {
 	 *
 	 * @return bool True when it does.
 	 */
-	public function is_open( int $post_id ): bool {
+	public function has_open_status( int $post_id ): bool {
 		return post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
 			&& in_array( get_post_status( $post_id ), self::OPEN_STATUSES, true );
 	}
