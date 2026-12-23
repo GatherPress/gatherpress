@@ -79,7 +79,9 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * Count the queries a hydrate_many() call runs.
+	 * Count the queries a hydrate_many() call runs with only the comments cached.
+	 *
+	 * That is how a comment query leaves them, apart from the meta it also loads.
 	 *
 	 * @since TBD
 	 *
@@ -89,6 +91,9 @@ class Test_Storage extends Base {
 	 */
 	protected function count_hydrate_many_queries( array $comments ): int {
 		global $wpdb;
+
+		wp_cache_flush();
+		_prime_comment_caches( array_map( 'intval', wp_list_pluck( $comments, 'comment_ID' ) ), false );
 
 		$before = $wpdb->num_queries;
 
@@ -106,7 +111,6 @@ class Test_Storage extends Base {
 	 * @covers ::hydrate
 	 * @covers ::hydrate_data
 	 * @covers ::get_status
-	 * @covers ::get_value_from_object_terms
 	 * @covers ::add_identity_comment_data
 	 *
 	 * @return void
@@ -562,29 +566,6 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * The term-value reader returns null for a termless object, invoked
-	 * directly per the same-class-delegation coverage rule.
-	 *
-	 * @covers ::get_value_from_object_terms
-	 *
-	 * @return void
-	 */
-	public function test_get_value_from_object_terms_without_terms(): void {
-		list( $event_id, $storage ) = $this->make_storage();
-
-		$termless_id = $this->factory->comment->create( array( 'comment_post_ID' => $event_id ) );
-
-		$this->assertNull(
-			Utility::invoke_hidden_method(
-				$storage,
-				'get_value_from_object_terms',
-				array( $termless_id, Provider::TAXONOMY )
-			),
-			'A termless object reads as null.'
-		);
-	}
-
-	/**
 	 * A failing comment update surfaces as false instead of a State.
 	 *
 	 * @covers ::save
@@ -961,8 +942,6 @@ class Test_Storage extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::hydrate_many
-	 * @covers ::get_term_slugs
-	 * @covers ::get_provider_slug
 	 * @covers ::get_identity_from_comment
 	 *
 	 * @return void
@@ -1095,7 +1074,6 @@ class Test_Storage extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::hydrate_many
-	 * @covers ::get_provider_slug
 	 *
 	 * @return void
 	 */
@@ -1124,7 +1102,6 @@ class Test_Storage extends Base {
 	 *
 	 * @since TBD
 	 * @covers ::hydrate_many
-	 * @covers ::get_provider_slug
 	 *
 	 * @return void
 	 */
@@ -1147,12 +1124,10 @@ class Test_Storage extends Base {
 	/**
 	 * The number of queries doesn't grow with the number of comments.
 	 *
-	 * Both measured runs follow a warm-up of the full set, so only the term
-	 * lookup, which is keyed by the comment IDs it's asked about, still runs.
+	 * Every RSVP has its own account, so this covers the accounts too.
 	 *
 	 * @since TBD
 	 * @covers ::hydrate_many
-	 * @covers ::get_term_slugs
 	 *
 	 * @return void
 	 */
@@ -1168,9 +1143,6 @@ class Test_Storage extends Base {
 
 		$comments = $this->get_rsvp_comments( $storage );
 
-		// Warm the term and meta caches for every comment.
-		Storage::hydrate_many( $comments );
-
 		$few  = $this->count_hydrate_many_queries( array_slice( $comments, 0, 2 ) );
 		$many = $this->count_hydrate_many_queries( array_slice( $comments, 0, 5 ) );
 
@@ -1178,126 +1150,32 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * Provider resolution prefers a registered term, then falls back to the
-	 * user, then the email, then gives up.
+	 * The status reads the same with and without cached terms, and a failed lookup is no status.
 	 *
 	 * @since TBD
-	 * @covers ::get_provider_slug
+	 * @covers ::get_status
 	 *
 	 * @return void
 	 */
-	public function test_get_provider_slug_fallbacks(): void {
-		list( $event_id, $storage ) = $this->make_storage();
-
-		$user_comment = get_comment(
-			$this->factory->comment->create(
-				array(
-					'comment_post_ID' => $event_id,
-					'user_id'         => $this->factory->user->create(),
-				)
-			)
-		);
-
-		$this->assertSame(
-			Email::get_slug(),
-			Utility::invoke_hidden_method( $storage, 'get_provider_slug', array( $user_comment, Email::get_slug() ) ),
-			'A registered term wins.'
-		);
-		$this->assertSame(
-			User::get_slug(),
-			Utility::invoke_hidden_method( $storage, 'get_provider_slug', array( $user_comment, 'not-registered' ) ),
-			'An unregistered term falls back to the user.'
-		);
-		$this->assertSame(
-			User::get_slug(),
-			Utility::invoke_hidden_method( $storage, 'get_provider_slug', array( $user_comment, null ) ),
-			'No term falls back to the user.'
-		);
-
-		$email_comment = get_comment(
-			$this->factory->comment->create(
-				array(
-					'comment_post_ID'      => $event_id,
-					'user_id'              => 0,
-					'comment_author_email' => 'slug@example.test',
-				)
-			)
-		);
-
-		$this->assertSame(
-			Email::get_slug(),
-			Utility::invoke_hidden_method( $storage, 'get_provider_slug', array( $email_comment, null ) ),
-			'An author email falls back to the email provider.'
-		);
-
-		$orphan_comment = get_comment(
-			$this->factory->comment->create(
-				array(
-					'comment_post_ID'      => $event_id,
-					'user_id'              => 0,
-					'comment_author_email' => '',
-				)
-			)
-		);
-
-		$this->assertNull(
-			Utility::invoke_hidden_method( $storage, 'get_provider_slug', array( $orphan_comment, null ) ),
-			'No term, user or email resolves no provider.'
-		);
-	}
-
-	/**
-	 * The term reader returns the status and provider slug of each comment.
-	 *
-	 * @since TBD
-	 * @covers ::get_term_slugs
-	 *
-	 * @return void
-	 */
-	public function test_get_term_slugs_reads_status_and_provider(): void {
+	public function test_get_status_from_cache_query_and_error(): void {
 		list( , $storage ) = $this->make_storage();
 
-		$attending = $storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
-		$waiting   = $storage->save( $this->user_intent( $this->factory->user->create(), Status::WAITING_LIST ), null );
-
-		$attending_id = (int) $attending->comment->comment_ID;
-		$waiting_id   = (int) $waiting->comment->comment_ID;
-
-		$slugs = Utility::invoke_hidden_method(
-			$storage,
-			'get_term_slugs',
-			array( array( $attending_id, $waiting_id ) )
-		);
-
-		$this->assertSame( 'attending', $slugs[ $attending_id ][ Status::TAXONOMY ] );
-		$this->assertSame( 'waiting_list', $slugs[ $waiting_id ][ Status::TAXONOMY ] );
-		$this->assertSame( 'user', $slugs[ $attending_id ][ Provider::TAXONOMY ] );
-	}
-
-	/**
-	 * A failing term lookup leaves no slugs, so the RSVPs fall back to the
-	 * comment and read as having no status.
-	 *
-	 * @since TBD
-	 * @covers ::get_term_slugs
-	 * @covers ::hydrate_many
-	 *
-	 * @return void
-	 */
-	public function test_get_term_slugs_returns_nothing_on_a_term_error(): void {
-		list( , $storage ) = $this->make_storage();
-
-		$state = $storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+		$state = $storage->save( $this->user_intent( $this->factory->user->create(), Status::WAITING_LIST ), null );
 		$id    = (int) $state->comment->comment_ID;
 
-		$fail = static fn () => new WP_Error( 'simulated', 'Simulated term failure.' );
+		clean_object_term_cache( $id, 'comment' );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $id ), 'Read from the database.' );
+
+		update_object_term_cache( array( $id ), 'comment' );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $id ), 'Read from the cache.' );
+
+		clean_object_term_cache( $id, 'comment' );
+
+		$fail   = static fn () => new WP_Error( 'simulated', 'Simulated term failure.' );
 		add_filter( 'get_object_terms', $fail );
-
-		$states = Storage::hydrate_many( array( $state->comment ) );
-
+		$status = Storage::get_status( $id );
 		remove_filter( 'get_object_terms', $fail );
 
-		$this->assertSame( Status::NO_STATUS, $states[ $id ]->data->status, 'Without terms the status is none.' );
-		$this->assertInstanceOf( User::class, $states[ $id ]->provider, 'The provider still resolves from the user.' );
+		$this->assertSame( Status::NO_STATUS, $status, 'A failed lookup is no status.' );
 	}
 }

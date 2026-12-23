@@ -2207,11 +2207,17 @@ class Test_List_Table extends Base {
 			'An RSVP without a resolvable provider renders a dash.'
 		);
 
-		// A row a filter or a caller built without a state renders a dash too.
+		// A row a filter or a caller built without a state reads the provider from the comment.
+		$this->assertSame(
+			$user_label,
+			$this->list_table->column_default( array( 'comment_ID' => $stamped ), 'type' ),
+			'A row without a state still shows its provider.'
+		);
+
 		$this->assertSame(
 			'-',
-			$this->list_table->column_default( array( 'comment_ID' => $stamped ), 'type' ),
-			'A row without a state renders a dash.'
+			$this->list_table->column_default( array(), 'type' ),
+			'A row without a comment renders a dash.'
 		);
 	}
 
@@ -3862,6 +3868,87 @@ class Test_List_Table extends Base {
 			'An RSVP without a state keeps core\'s avatar.'
 		);
 		$this->assertStringNotContainsString( 'user-edit.php', $cell, 'And has no profile link.' );
+	}
+
+	/**
+	 * An RSVP whose account was deleted keeps its response, type, name and address.
+	 *
+	 * @since TBD
+	 * @covers ::column_default
+	 * @covers ::column_attendee
+	 * @covers ::get_attendee_name
+	 *
+	 * @return void
+	 */
+	public function test_deleted_account_keeps_its_response_and_type(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$user_id    = $this->factory->user->create();
+		$comment_id = $this->make_user_rsvp(
+			Status::ATTENDING,
+			array(
+				'user_id'              => $user_id,
+				'comment_author'       => 'Former Member',
+				'comment_author_email' => 'former@example.test',
+			)
+		);
+
+		// Removes the account for good on multisite too, where wp_delete_user() only takes it off the site.
+		self::delete_user( $user_id );
+
+		$row  = $this->with_state( $comment_id );
+		$cell = $this->list_table->column_attendee( $row );
+
+		$this->assertNull( $row['state'], 'The account is gone, so there is no state.' );
+		$this->assertSame( 'Attending', $this->list_table->column_default( $row, 'response' ) );
+		$this->assertSame(
+			Provider_Registry::get_instance()->get( 'user' )::get_label(),
+			$this->list_table->column_default( $row, 'type' )
+		);
+		$this->assertStringContainsString( 'Former Member', $cell );
+		$this->assertStringContainsString( 'mailto:former@example.test', $cell );
+	}
+
+	/**
+	 * An account whose RSVP has no state links to its edit screen, and an RSVP without an address shows none.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_without_a_state_or_an_address(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		if ( is_multisite() ) {
+			grant_super_admin( get_current_user_id() );
+		}
+
+		$user_id    = $this->factory->user->create();
+		$comment_id = $this->make_user_rsvp( null, array( 'user_id' => $user_id ) );
+
+		// The email provider can't identify an RSVP without an address.
+		wp_set_object_terms( $comment_id, 'email', Provider::TAXONOMY );
+
+		$row = $this->with_state( $comment_id );
+
+		$this->assertNull( $row['state'] );
+		$this->assertStringContainsString(
+			esc_url( get_edit_user_link( $user_id ) ),
+			$this->list_table->column_attendee( $row )
+		);
+
+		$orphan = $this->make_user_rsvp(
+			null,
+			array(
+				'user_id'              => 0,
+				'comment_author_email' => '',
+			)
+		);
+
+		$this->assertStringNotContainsString(
+			'mailto:',
+			$this->list_table->column_attendee( $this->with_state( $orphan ) )
+		);
 	}
 
 	/**

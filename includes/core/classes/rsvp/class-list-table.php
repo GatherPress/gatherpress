@@ -18,6 +18,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
+use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use WP_List_Table;
@@ -673,9 +674,6 @@ final class List_Table extends WP_List_Table {
 		$items  = $rsvp_query->get_rsvps( Check_In_Controls::filter_query( $this->add_response_filter( $args ) ) );
 		$states = Storage::hydrate_many( $items );
 
-		// The names and avatars below read these users: one query instead of one per row.
-		cache_users( array_unique( array_filter( array_map( 'intval', wp_list_pluck( $items, 'user_id' ) ) ) ) );
-
 		return array_map(
 			static function ( $item ) use ( $states ): array {
 				$item_array                = (array) $item;
@@ -773,10 +771,10 @@ final class List_Table extends WP_List_Table {
 
 		switch ( $column_name ) {
 			case 'response':
+				// The status doesn't depend on whose RSVP it is, so one without a state still has it.
 				$state  = $item['state'] ?? null;
-				$output = $state instanceof State && Status::NO_STATUS !== $state->data->status
-					? $state->data->status->label()
-					: '-';
+				$status = $state instanceof State ? $state->data->status : Storage::get_status( $comment_id );
+				$output = Status::NO_STATUS !== $status ? $status->label() : '-';
 				break;
 			case 'event':
 				$event_title = is_scalar( $item['event_title'] ?? null ) ? (string) $item['event_title'] : '';
@@ -821,7 +819,14 @@ final class List_Table extends WP_List_Table {
 			case 'type':
 				$state    = $item['state'] ?? null;
 				$provider = $state instanceof State ? $state->provider : null;
-				$output   = $provider ? $provider::get_label() : '-';
+				$comment  = $provider ? null : Comment_Access::get_stored_comment( $comment_id );
+
+				// An RSVP without a state, such as one whose account was deleted, can still have a provider.
+				if ( $comment ) {
+					$provider = Provider_Registry::get_instance()->for_comment( $comment );
+				}
+
+				$output = $provider ? $provider::get_label() : '-';
 				break;
 			default:
 				// Default assignment already covers this arm.
@@ -869,13 +874,14 @@ final class List_Table extends WP_List_Table {
 	/**
 	 * Resolves the display name for an RSVP entry.
 	 *
-	 * Registered users are shown by their display name; open (account-less)
-	 * RSVPs — and stale user IDs whose account was deleted — fall back to the
-	 * submitted author name. Mirrors the resolution used when rendering the
-	 * Attendee column, and always returns a non-empty name so the checkbox
+	 * The RSVP's provider names it, such as by an account's display name. Without
+	 * a name from the provider, as for open (account-less) RSVPs and those whose
+	 * account was deleted, the submitted author name is used. Used by the
+	 * Attendee column too, and always returns a non-empty name so the checkbox
 	 * label never renders as a bare "Select ".
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Reads the name from the RSVP's provider.
 	 *
 	 * @param array<string, mixed> $item RSVP comment data.
 	 *
@@ -992,7 +998,7 @@ final class List_Table extends WP_List_Table {
 		}
 
 		// An account's address is the account's, not the one the RSVP was filled in with.
-		// `cache_users()` primed the user in get_rsvps(). A deleted account keeps the RSVP's own address.
+		// `Storage::hydrate_many()` loaded the user. A deleted account keeps the RSVP's own address.
 		if ( ! empty( $item['user_id'] ) ) {
 			$user = get_userdata( (int) $item['user_id'] );
 

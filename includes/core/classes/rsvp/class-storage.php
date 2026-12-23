@@ -18,13 +18,12 @@ use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Intent;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
-use GatherPress\Core\Rsvp\Response\Provider\Email;
-use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use InvalidArgumentException;
 use WP_Comment;
+use WP_Term;
 
 /**
  * Class Storage.
@@ -120,7 +119,7 @@ final class Storage {
 		// The identity already pins the row (a user id or an email is
 		// unique per event); the provider is passed through so hydration
 		// uses it directly instead of re-resolving from the comment.
-		return $this->hydrate( $rsvp, $identity, $provider );
+		return self::hydrate( $rsvp, $identity, $provider );
 	}
 
 	/**
@@ -238,7 +237,7 @@ final class Storage {
 			$identity->display_name = $comment->comment_author;
 		}
 
-		return $this->hydrate( $comment, $identity, $intent->provider ) ?? false;
+		return self::hydrate( $comment, $identity, $intent->provider ) ?? false;
 	}
 
 	/**
@@ -273,7 +272,7 @@ final class Storage {
 		$states = array();
 
 		foreach ( $this->rsvp_query->get_rsvps( $args ) as $comment ) {
-			$state = $this->hydrate( $comment );
+			$state = self::hydrate( $comment );
 
 			if ( $state ) {
 				$states[] = $state;
@@ -316,9 +315,9 @@ final class Storage {
 	/**
 	 * Build RSVP states from many comments at once.
 	 *
-	 * Needs only the comments, not an event. Meta and terms are loaded in bulk, so
-	 * the number of queries doesn't grow with the number of comments. Comments
-	 * that aren't resolvable RSVPs are skipped.
+	 * Needs only the comments, not an event. Meta, terms and accounts are loaded
+	 * in bulk, so the number of queries doesn't grow with the number of comments.
+	 * Comments that aren't resolvable RSVPs are skipped.
 	 *
 	 * @since TBD
 	 *
@@ -341,53 +340,12 @@ final class Storage {
 
 		$ids = array_keys( $rsvps );
 
-		// One query for the meta of comments not cached yet; none when the comment query primed it.
+		// One query each for the meta, the terms and the accounts read below.
 		update_meta_cache( 'comment', $ids );
+		update_object_term_cache( $ids, 'comment' );
+		cache_users( array_unique( array_filter( array_map( 'intval', wp_list_pluck( $rsvps, 'user_id' ) ) ) ) );
 
-		// One query for every status and provider term.
-		$slugs     = self::get_term_slugs( $ids );
-		$registry  = Provider_Registry::get_instance();
-		$providers = array();
-		$states    = array();
-
-		foreach ( $rsvps as $id => $comment ) {
-			$provider_slug = self::get_provider_slug( $comment, $slugs[ $id ][ Provider::TAXONOMY ] ?? null );
-
-			if ( null === $provider_slug ) {
-				continue;
-			}
-
-			// Each provider is built once, however many RSVPs use it.
-			$provider = $providers[ $provider_slug ] ??= $registry->get( $provider_slug );
-
-			if ( null === $provider ) {
-				continue; // @codeCoverageIgnore
-			}
-
-			$identity = self::get_identity_from_comment( $comment, $provider::get_identity_type() );
-
-			if ( null === $identity ) {
-				continue;
-			}
-
-			// All meta of the comment, straight from the cache.
-			$meta   = get_comment_meta( $id );
-			$status = Status::tryFrom( (string) ( $slugs[ $id ][ Status::TAXONOMY ] ?? '' ) ) ?? Status::NO_STATUS;
-
-			$states[ $id ] = new State(
-				new Data(
-					$identity,
-					$status,
-					(int) ( $meta['gatherpress_rsvp_guests'][0] ?? 0 ),
-					(bool) ( $meta['gatherpress_rsvp_anonymous'][0] ?? false ),
-					$comment->comment_date
-				),
-				$provider,
-				$comment
-			);
-		}
-
-		return $states;
+		return array_filter( array_map( static fn ( WP_Comment $rsvp ): ?State => self::hydrate( $rsvp ), $rsvps ) );
 	}
 
 	/**
@@ -421,7 +379,7 @@ final class Storage {
 	 *
 	 * @return State|null The hydrated state, or null when the comment is not a resolvable RSVP.
 	 */
-	private function hydrate(
+	private static function hydrate(
 		WP_Comment $comment,
 		?Identity $identity = null,
 		?Provider $provider = null
@@ -448,7 +406,7 @@ final class Storage {
 			}
 		}
 
-		$data = $this->hydrate_data( $comment, $identity );
+		$data = self::hydrate_data( $comment, $identity );
 
 		return new State( $data, $provider, $comment );
 	}
@@ -463,12 +421,12 @@ final class Storage {
 	 *
 	 * @return Data The RSVP response data.
 	 */
-	private function hydrate_data( WP_Comment $comment, Identity $identity ): Data {
+	private static function hydrate_data( WP_Comment $comment, Identity $identity ): Data {
 		$timestamp  = $comment->comment_date;
 		$comment_id = (int) $comment->comment_ID;
 		$anonymous  = (bool) get_comment_meta( $comment_id, 'gatherpress_rsvp_anonymous', true );
 		$guests     = (int) get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true );
-		$status     = $this->get_status( $comment_id );
+		$status     = self::get_status( $comment_id );
 
 		return new Data( $identity, $status, $guests, $anonymous, $timestamp );
 	}
@@ -526,40 +484,26 @@ final class Storage {
 	/**
 	 * Get the RSVP status stored for a comment.
 	 *
+	 * Reads the term cache first, so a list whose terms were loaded together
+	 * doesn't query per RSVP.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Public and static, so a list can show the status of an RSVP that has no state.
 	 *
 	 * @param int $comment_id The comment ID of the RSVP response.
 	 *
 	 * @return Status The stored status, or Status::NO_STATUS when none is set.
 	 */
-	private function get_status( int $comment_id ): Status {
-		$status = Status::tryFrom( (string) $this->get_value_from_object_terms( $comment_id, Status::TAXONOMY ) );
+	public static function get_status( int $comment_id ): Status {
+		$terms = get_object_term_cache( $comment_id, Status::TAXONOMY );
 
-		if ( null === $status ) {
-			$status = Status::NO_STATUS;
+		if ( false === $terms ) {
+			$terms = wp_get_object_terms( $comment_id, Status::TAXONOMY );
 		}
 
-		return $status;
-	}
+		$term = is_array( $terms ) ? ( $terms[0] ?? null ) : null;
 
-	/**
-	 * Get a single term slug of a taxonomy for an object.
-	 *
-	 * @since 0.35.0
-	 *
-	 * @param int    $id       The object ID.
-	 * @param string $taxonomy The taxonomy of the term.
-	 *
-	 * @return string|null The first term's slug, or null when the object has none.
-	 */
-	private function get_value_from_object_terms( int $id, string $taxonomy ): ?string {
-		$terms = wp_get_object_terms( $id, $taxonomy );
-
-		if ( ! empty( $terms ) && is_array( $terms ) ) {
-			return $terms[0]->slug;
-		}
-
-		return null;
+		return Status::tryFrom( $term instanceof WP_Term ? $term->slug : '' ) ?? Status::NO_STATUS;
 	}
 
 	/**
@@ -627,73 +571,5 @@ final class Storage {
 		}
 
 		return $args;
-	}
-
-	/**
-	 * Get the status and provider term slugs of many comments in one query.
-	 *
-	 * @since TBD
-	 *
-	 * @param int[] $comment_ids The comment IDs.
-	 *
-	 * @return array<int, array<string, string>> Slugs keyed by comment ID, then taxonomy.
-	 */
-	private static function get_term_slugs( array $comment_ids ): array {
-		/**
-		 *  The param all_with_object_id adds the object_id property.
-		 *
-		 * @var \WP_Error|array<int, \WP_Term&object{object_id: numeric-string|int}> $terms
-		 */
-		$terms = wp_get_object_terms(
-			$comment_ids,
-			array( Status::TAXONOMY, Provider::TAXONOMY ),
-			array(
-				'fields'                 => 'all_with_object_id',
-				'update_term_meta_cache' => false, // Nothing here reads term meta.
-			)
-		);
-
-		if ( is_wp_error( $terms ) ) {
-			return array();
-		}
-
-		$slugs = array();
-
-		foreach ( $terms as $term ) {
-			// First term wins, matching get_value_from_object_terms().
-			$slugs[ (int) $term->object_id ][ $term->taxonomy ] ??= $term->slug;
-		}
-
-		return $slugs;
-	}
-
-	/**
-	 * Get the slug of the provider behind an RSVP comment.
-	 *
-	 * Prefers the stored provider term and falls back to the user or email
-	 * provider, so RSVPs saved before provider terms existed still resolve.
-	 * Resolves the same provider as `Provider_Registry::for_comment()`, from a
-	 * term that was already loaded in bulk.
-	 *
-	 * @since TBD
-	 *
-	 * @param WP_Comment  $comment   The RSVP comment.
-	 * @param string|null $term_slug The comment's provider term slug, if it has one.
-	 *
-	 * @return string|null The provider slug, or null when none can be resolved.
-	 */
-	private static function get_provider_slug( WP_Comment $comment, ?string $term_slug ): ?string {
-		if ( $term_slug && Provider_Registry::get_instance()->is_registered( $term_slug ) ) {
-			return $term_slug;
-		}
-
-		if ( $comment->user_id > 0 ) {
-			return User::get_slug();
-		}
-
-		// As stored, since an anonymous RSVP's address is withheld from most viewers.
-		$stored = Comment_Access::get_stored_comment( (int) $comment->comment_ID ) ?? $comment;
-
-		return is_email( $stored->comment_author_email ) ? Email::get_slug() : null;
 	}
 }
