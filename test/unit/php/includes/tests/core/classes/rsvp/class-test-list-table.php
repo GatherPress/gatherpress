@@ -3822,8 +3822,8 @@ class Test_List_Table extends Base {
 	}
 
 	/**
-	 * The attendee cell shows the avatar and the profile link the provider gives,
-	 * and falls back to core's avatar for an RSVP without a state.
+	 * The attendee cell shows the avatar the provider gives, and falls back to
+	 * core's avatar for an RSVP without a state.
 	 *
 	 * @since TBD
 	 * @covers ::column_attendee
@@ -3853,14 +3853,6 @@ class Test_List_Table extends Base {
 			'The avatar source is the provider\'s URL, sized for the table.'
 		);
 
-		$this->assertStringContainsString(
-			esc_url( (string) $provider->get_url( $row['state']->data->identity ) ),
-			$cell,
-			'An account links to the profile the provider gives.'
-		);
-
-		$this->assertStringContainsString( 'rel="nofollow ugc noopener"', $cell );
-
 		$cell = $this->list_table->column_attendee( $this->rsvp );
 
 		$this->assertStringContainsString(
@@ -3868,7 +3860,44 @@ class Test_List_Table extends Base {
 			$cell,
 			'An RSVP without a state keeps core\'s avatar.'
 		);
-		$this->assertStringNotContainsString( 'user-edit.php', $cell, 'And has no profile link.' );
+		$this->assertStringNotContainsString( 'user-edit.php', $cell, 'And has no account to link to.' );
+	}
+
+	/**
+	 * The name links to the account's edit screen only for a viewer who can edit that account.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_links_the_name_by_capability(): void {
+		$user_id = $this->factory->user->create( array( 'display_name' => 'Linked Person' ) );
+		$row     = $this->with_state( $this->make_user_rsvp( null, array( 'user_id' => $user_id ) ) );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		if ( is_multisite() ) {
+			grant_super_admin( get_current_user_id() );
+		}
+
+		$this->assertStringContainsString(
+			'<a href="' . esc_url( admin_url( 'user-edit.php?user_id=' . $user_id ) ) . '">',
+			$this->list_table->column_attendee( $row )
+		);
+
+		// An editor manages RSVPs but can't edit other users.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertTrue( current_user_can( Rsvp::CAPABILITY ) );
+
+		$cell = $this->list_table->column_attendee( $row );
+
+		$this->assertStringContainsString( 'Linked Person', $cell );
+		$this->assertStringNotContainsString( 'user-edit.php', $cell );
+		$this->assertStringNotContainsString(
+			esc_url( get_author_posts_url( $user_id ) ),
+			$cell,
+			'The name does not link to the public author page instead.'
+		);
 	}
 
 	/**
@@ -3953,8 +3982,8 @@ class Test_List_Table extends Base {
 	}
 
 	/**
-	 * An RSVP from an external provider that knows no name or profile shows the submitted
-	 * name, linked to the account's edit screen.
+	 * An RSVP from an external provider that knows no name shows the submitted name,
+	 * linked to the account's edit screen.
 	 *
 	 * @since TBD
 	 * @covers ::column_default
@@ -3963,7 +3992,7 @@ class Test_List_Table extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_external_provider_without_a_name_or_profile(): void {
+	public function test_external_provider_without_a_name(): void {
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
 		if ( is_multisite() ) {
 			grant_super_admin( get_current_user_id() );

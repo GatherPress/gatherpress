@@ -912,11 +912,12 @@ final class List_Table extends WP_List_Table {
 	 * The method creates different action links based on the current status of the RSVP comment
 	 * and handles security by creating nonces for each action.
 	 *
-	 * The avatar and profile link come from the RSVP's provider, so any provider,
-	 * including external ones, shows what it knows about its identities.
+	 * The avatar comes from the RSVP's provider, so any provider, including external
+	 * ones, shows what it knows about its identities. The name links to the account's
+	 * edit screen for a viewer who can edit that account.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Reads the name, avatar and profile link from the RSVP's provider.
+	 * @since TBD    Reads the name and avatar from the RSVP's provider, and links the name to the account.
 	 *
 	 * @param array<string, mixed> $item RSVP comment data for the RSVP entry.
 	 *
@@ -986,16 +987,10 @@ final class List_Table extends WP_List_Table {
 			}
 		}
 
-		$state       = $item['state'] ?? null;
-		$email       = (string) $item['comment_author_email'];
-		$avatar_url  = null;
-		$profile_url = null;
-
-		// The provider knows how to show its own identities.
-		if ( $state instanceof State ) {
-			$avatar_url  = $state->provider->get_avatar_url( $state->data->identity );
-			$profile_url = $state->provider->get_url( $state->data->identity );
-		}
+		$state      = $item['state'] ?? null;
+		$email      = (string) $item['comment_author_email'];
+		$edit_url   = '';
+		$avatar_url = $state instanceof State ? $state->provider->get_avatar_url( $state->data->identity ) : null;
 
 		// An account's address is the account's, not the one the RSVP was filled in with.
 		// `Storage::hydrate_many()` loaded the user. A deleted account keeps the RSVP's own address.
@@ -1003,8 +998,8 @@ final class List_Table extends WP_List_Table {
 			$user = get_userdata( (int) $item['user_id'] );
 
 			if ( $user ) {
-				$email         = $user->user_email;
-				$profile_url ??= get_edit_user_link( $user->ID ); // Only when the provider has no profile URL.
+				$email    = $user->user_email;
+				$edit_url = get_edit_user_link( $user->ID ); // Empty when the viewer can't edit this user.
 			}
 		}
 
@@ -1024,7 +1019,7 @@ final class List_Table extends WP_List_Table {
 				'username'      => $this->get_attendee_name( $item ),
 				'email'         => $email,
 				'avatar_url'    => $avatar_url,
-				'profile_url'   => $profile_url,
+				'edit_url'      => $edit_url,
 				'ip_search_url' => $ip_search_url,
 			),
 			false
