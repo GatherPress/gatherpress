@@ -3617,25 +3617,25 @@ class Test_List_Table extends Base {
 	}
 
 	/**
-	 * A repeating event's RSVPs show their date, and the list narrows to one date when asked.
+	 * A repeating event's RSVPs show their occurrence, and the list narrows to one occurrence when asked.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::column_occurrence
 	 * @covers ::get_filtered_recurrence_id
-	 * @covers ::add_date_filter
+	 * @covers ::add_occurrence_filter
 	 * @covers ::get_rsvps
 	 * @covers ::get_rsvp_count
 	 * @covers ::get_views
 	 * @covers ::extra_tablenav
 	 * @covers \GatherPress\Core\Rsvp\Setup::render_rsvp_admin_page
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_label
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_options
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_label
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_options
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
 	 *
 	 * @return void
 	 */
-	public function test_dates_of_a_repeating_event(): void {
+	public function test_occurrences_of_a_repeating_event(): void {
 		$this->extend_index_horizon();
 
 		Occurrence_Link::get_instance()->maybe_install();
@@ -3686,12 +3686,16 @@ class Test_List_Table extends Base {
 
 		$this->assertSame(
 			'January 13, 2099 7:00 pm (removed)',
-			$link->date_label( $post_id, '20990113T190000' ),
-			'A date the event no longer has reads from its ID.'
+			$link->occurrence_label( $post_id, '20990113T190000' ),
+			'An occurrence the event no longer has reads from its ID.'
 		);
-		$this->assertSame( 'January 13, 2099 (removed)', $link->date_label( $post_id, '20990113' ), 'All day.' );
-		$this->assertSame( '20991399T190000', $link->date_label( $post_id, '20991399T190000' ), 'Not a date.' );
-		$this->assertSame( 'soon', $link->date_label( $post_id, 'soon' ) );
+		$this->assertSame( 'January 13, 2099 (removed)', $link->occurrence_label( $post_id, '20990113' ), 'All day.' );
+		$this->assertSame(
+			'20991399T190000',
+			$link->occurrence_label( $post_id, '20991399T190000' ),
+			'Not an occurrence.'
+		);
+		$this->assertSame( 'soon', $link->occurrence_label( $post_id, 'soon' ) );
 
 		$this->set_url_params(
 			array(
@@ -3721,7 +3725,7 @@ class Test_List_Table extends Base {
 		$this->assertStringContainsString(
 			'<input type="hidden" name="recurrence_id" value="20990112T190000" />',
 			$page,
-			'Searching keeps the date.'
+			'Searching keeps the occurrence.'
 		);
 		$this->assertStringContainsString( esc_attr( '"label":"January 5, 2099 7:00 pm"' ), $toolbar );
 
@@ -3734,10 +3738,10 @@ class Test_List_Table extends Base {
 		);
 
 		$this->assertSame( '', $table->get_filtered_recurrence_id(), 'Not one of its dates with RSVPs.' );
-		$this->assertCount( 2, Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'Every date.' );
+		$this->assertCount( 2, Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'Every occurrence.' );
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
 
-		// A bookmarked date a schedule change moved is followed to where it went.
+		// A bookmarked occurrence a schedule change moved is followed to where it went.
 		( new Event( $post_id ) )->rules()->change_from(
 			'2099-01-12',
 			array(

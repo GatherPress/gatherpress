@@ -115,7 +115,7 @@ describe( 'sendRsvpApiRequest', () => {
 		delete global.fetch;
 	} );
 
-	it( 'keeps each date of a series apart', async () => {
+	it( 'keeps each occurrence of a series apart', async () => {
 		rsvpPayload = {
 			success: true,
 			status: 'attending',
@@ -194,7 +194,7 @@ describe( 'sendRsvpApiRequest', () => {
 		expect( second.save_order ).toBe( first.save_order + 1 );
 	} );
 
-	it( 'sends the date of a repeating event, and leaves it out otherwise', async () => {
+	it( 'sends the occurrence of a repeating event, and leaves it out otherwise', async () => {
 		rsvpPayload = { success: true, status: 'attending', guests: 0, anonymous: false };
 
 		await sendRsvpApiRequest(
@@ -380,14 +380,14 @@ describe( 'sendRsvpApiRequest announcements', () => {
 		);
 	} );
 
-	it( 'names the date of a repeating event', async () => {
+	it( 'names the occurrence of a repeating event', async () => {
 		const send = async ( status, label ) => {
 			rsvpPayload = {
 				success: true,
 				status,
 				guests: 0,
 				anonymous: false,
-				date_label: label,
+				occurrence_label: label,
 				responses: { attending: { count: 2 } },
 			};
 
@@ -410,7 +410,7 @@ describe( 'sendRsvpApiRequest announcements', () => {
 			'polite',
 		);
 
-		// A date with a replacement pattern in it is kept as is.
+		// An occurrence with a replacement pattern in it is kept as is.
 		await send( 'not_attending', '$& 25' );
 		expect( speak ).toHaveBeenLastCalledWith(
 			'Your RSVP for $& 25 was updated. You are not attending. 2 attendees.',
@@ -422,7 +422,7 @@ describe( 'sendRsvpApiRequest announcements', () => {
 		await send( 'attending', '11 décembre 2099' );
 		expect( speak ).toHaveBeenLastCalledWith( 'Le 11 décembre 2099 : vous participez. 2 attendees.', 'polite' );
 
-		// Without the dated strings, as from a page cached before they existed, the message leaves the date out.
+		// Without the dated strings, as from a page cached before they existed, the message leaves the occurrence out.
 		delete mockInteractivityState.i18n.rsvpAttendingOn;
 		await send( 'attending', 'December 11, 2099' );
 		expect( speak ).toHaveBeenLastCalledWith(
@@ -802,7 +802,7 @@ describe( 'manageFocusTrap', () => {
 } );
 
 describe( 'postKey', () => {
-	it( 'is the post ID, with the date for a repeating event', () => {
+	it( 'is the post ID, with the occurrence for a repeating event', () => {
 		expect( postKey( { postId: 123 } ) ).toBe( 123 );
 		expect( postKey( { postId: 123, recurrenceId: '20990105T190000' } ) ).toBe( '123:20990105T190000' );
 		expect( postKey( { recurrenceId: '20990105T190000' } ) ).toBe( 0 );

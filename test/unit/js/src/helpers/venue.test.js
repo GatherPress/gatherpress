@@ -694,7 +694,7 @@ describe( 'GetVenuePostFromEventId', () => {
 		expect( result.current ).toEqual( mockVenuePost );
 	} );
 
-	it( "uses a date's own venue term, without querying the event's", () => {
+	it( "uses an occurrence's own venue term, without querying the event's", () => {
 		const eventTerms = jest.fn( () => [ { id: 5, slug: '_event-venue' } ] );
 		const termIds = [];
 		const mockVenuePost = [ { id: 30, title: 'Park' } ];
@@ -740,7 +740,7 @@ describe( 'GetVenuePostFromEventId', () => {
 		expect( eventTerms ).not.toHaveBeenCalled();
 	} );
 
-	it( "uses a date's own venue term when no online term is configured", () => {
+	it( "uses an occurrence's own venue term when no online term is configured", () => {
 		const eventTerms = jest.fn( () => [ { id: 5, slug: '_event-venue' } ] );
 		const termIds = [];
 		const mockVenuePost = [ { id: 30, title: 'Park' } ];
@@ -778,7 +778,7 @@ describe( 'GetVenuePostFromEventId', () => {
 		expect( eventTerms ).not.toHaveBeenCalled();
 	} );
 
-	it( 'gives no venue for a date whose only own venue term is the online one', () => {
+	it( 'gives no venue for an occurrence whose only own venue term is the online one', () => {
 		useSelect.mockImplementation( ( callback ) =>
 			callback(
 				jest.fn( ( store ) =>

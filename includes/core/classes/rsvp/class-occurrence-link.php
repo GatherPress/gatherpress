@@ -1,6 +1,6 @@
 <?php
 /**
- * Links RSVPs, and other comments, to the date of a repeating event they're for.
+ * Links RSVPs, and other comments, to the occurrence of a repeating event they're for.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -13,12 +13,12 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Occurrences;
-use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
@@ -31,18 +31,18 @@ use WP_Error;
  * Class Occurrence_Link.
  *
  * An RSVP stays a comment on the event. For an event that repeats, a row in
- * `{prefix}gatherpress_occurrence_comments` says which date it's for, keyed
- * by the comment and the date's recurrence ID, so someone can attend one
- * date and not another.
+ * `{prefix}gatherpress_occurrence_comments` says which occurrence it's for, keyed
+ * by the comment and the occurrence's recurrence ID, so someone can attend one
+ * occurrence and not another.
  *
  * - Only events whose post type supports both RSVPs and event dates, and
  *   that have repeat rules, get rows. Other events work as before.
- * - An RSVP without a row belongs to the event's first date, so RSVPs made
+ * - An RSVP without a row belongs to the event's first occurrence, so RSVPs made
  *   before an event started repeating need no migration.
  * - The table has the same name and schema as the one the Recurring Events
  *   plugin on events.wordpress.org already uses, so its rows carry over.
  * - Every other comment on a repeating event has a row here too, which
- *   `Event\Comment_Dates` writes and reads.
+ *   `Event\Occurrence\Comments` writes and reads.
  *
  * @since TBD
  */
@@ -86,7 +86,7 @@ final class Occurrence_Link {
 	const INSTALL_FAILED_TRANSIENT = 'gatherpress_occurrence_comments_install_failed';
 
 	/**
-	 * Comment query var narrowing RSVPs to one date.
+	 * Comment query var narrowing RSVPs to one occurrence.
 	 *
 	 * @since TBD
 	 * @var string
@@ -94,7 +94,7 @@ final class Occurrence_Link {
 	const QUERY_VAR = 'gatherpress_recurrence_id';
 
 	/**
-	 * Form field naming the date of a repeating event an RSVP form is for.
+	 * Form field naming the occurrence of a repeating event an RSVP form is for.
 	 *
 	 * Prefixed, so it can't share a name with a custom field of the form.
 	 *
@@ -124,8 +124,8 @@ final class Occurrence_Link {
 		add_filter( 'comments_clauses', array( $this, 'scope_clauses' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key' ) );
 		add_action( 'deleted_comment', array( $this, 'unlink' ) );
-		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 4 );
-		add_filter( 'gatherpress_event_rules_refusal', array( $this, 'refuse_merging_dates' ), 10, 3 );
+		add_filter( 'gatherpress_event_occurrences_carried', array( $this, 'carry' ), 10, 4 );
+		add_filter( 'gatherpress_event_rules_refusal', array( $this, 'refuse_merging_occurrences' ), 10, 3 );
 	}
 
 	/**
@@ -208,7 +208,7 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Whether an event's RSVPs are kept per date.
+	 * Whether an event's RSVPs are kept per occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -223,7 +223,7 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Whether an event's comments can be linked to its dates.
+	 * Whether an event's comments can be linked to its occurrences.
 	 *
 	 * @since TBD
 	 *
@@ -231,33 +231,34 @@ final class Occurrence_Link {
 	 *
 	 * @return bool True for a repeating event, whether or not its post type supports RSVPs.
 	 */
-	public function has_dates( int $post_id ): bool {
+	public function has_occurrences( int $post_id ): bool {
 		return $this->is_ready() && $this->repeats( $post_id );
 	}
 
 	/**
-	 * The date an event's RSVPs are read and written for.
+	 * The occurrence an event's RSVPs are read and written for.
 	 *
-	 * The date asked for, as the event has it now. Otherwise the date being
-	 * shown: a date page's or a list row's, or the event's first date. A
-	 * date asked for that the event doesn't have, or that two moments share,
+	 * The occurrence asked for, as the event has it now. Otherwise the occurrence being
+	 * shown: an occurrence page's or a list row's, or the event's first occurrence. A
+	 * occurrence asked for that the event doesn't have, or that two moments share,
 	 * is returned as asked, and `Storage` then refuses it rather than another
-	 * date standing in. So does every date while the table isn't there.
+	 * occurrence standing in. So does every occurrence while the table isn't there.
 	 *
 	 * @since TBD
 	 *
 	 * @param int         $post_id       The event post ID.
-	 * @param string|null $recurrence_id The date asked for, if any.
+	 * @param string|null $recurrence_id The occurrence asked for, if any.
 	 *
-	 * @return string|null The recurrence ID, or null without RSVPs, or without a date asked for on an event whose
-	 *                     RSVPs aren't kept per date.
+	 * @return string|null The recurrence ID, or null without RSVPs, or without an occurrence asked for on an event
+	 *                     whose RSVPs aren't kept per occurrence.
 	 */
 	public function resolve( int $post_id, ?string $recurrence_id = null ): ?string {
 		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
 			return null;
 		}
 
-		// Kept as asked even once the event stops repeating, so storage refuses it rather than the event's one date.
+		// Kept as asked even once the event stops repeating, so storage refuses it rather than the event's one
+		// occurrence.
 		if ( null !== $recurrence_id ) {
 			return $this->current_id( $post_id, $recurrence_id );
 		}
@@ -268,11 +269,11 @@ final class Occurrence_Link {
 
 		$shown = Current_Occurrence::get_instance()->get( $post_id );
 
-		return $shown['recurrence_id'] ?? $this->first_date( $post_id );
+		return $shown['recurrence_id'] ?? $this->first_occurrence( $post_id );
 	}
 
 	/**
-	 * The interactivity context an RSVP block gives its event: its post ID, and the date for a repeating event.
+	 * The interactivity context an RSVP block gives its event: its post ID, and the occurrence for a repeating event.
 	 *
 	 * @since TBD
 	 *
@@ -281,27 +282,27 @@ final class Occurrence_Link {
 	 * @return array<string, int|string> The context.
 	 */
 	public function context( int $post_id ): array {
-		$date = $this->resolve( $post_id );
+		$recurrence_id = $this->resolve( $post_id );
 
-		return null === $date ? array( 'postId' => $post_id ) : array(
+		return null === $recurrence_id ? array( 'postId' => $post_id ) : array(
 			'postId'       => $post_id,
-			'recurrenceId' => $date,
+			'recurrenceId' => $recurrence_id,
 		);
 	}
 
 	/**
-	 * Make a date the one the event shows for the rest of the request.
+	 * Make an occurrence the one the event shows for the rest of the request.
 	 *
-	 * Used where a request names the date, such as an RSVP request or form,
-	 * so the event's dates, whether it has passed, and every RSVP read in the
-	 * request are that date's.
+	 * Used where a request names the occurrence, such as an RSVP request or form,
+	 * so the event's occurrences, whether it has passed, and every RSVP read in the
+	 * request are that occurrence's.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return bool True if the event has the date.
+	 * @return bool True if the event has the occurrence.
 	 */
 	public function show( int $post_id, string $recurrence_id ): bool {
 		$recurrence_id = $this->current_id( $post_id, $recurrence_id );
@@ -317,41 +318,41 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Run a callback with a date as the one its event shows, then put back what was shown before.
+	 * Run a callback with an occurrence as the one its event shows, then put back what was shown before.
 	 *
 	 * For work outside a page request that reads the event's date or link,
-	 * such as composing a queued email about one date. A date a schedule
+	 * such as composing a queued email about one occurrence. An occurrence a schedule
 	 * change moved since it was queued is followed to where it went.
 	 *
 	 * @since TBD
 	 *
 	 * @param int         $post_id       The event post ID.
-	 * @param string|null $recurrence_id The date, or null to run the callback as is.
+	 * @param string|null $recurrence_id The occurrence, or null to run the callback as is.
 	 * @param callable    $callback      The callback.
 	 *
 	 * @return mixed What the callback returns.
 	 */
-	public function with_date( int $post_id, ?string $recurrence_id, callable $callback ): mixed {
-		$date       = null === $recurrence_id ? null : $this->current_id( $post_id, $recurrence_id );
-		$occurrence = null === $date ? null : $this->occurrence_for( $post_id, $date );
+	public function with_occurrence( int $post_id, ?string $recurrence_id, callable $callback ): mixed {
+		$current_id = null === $recurrence_id ? null : $this->current_id( $post_id, $recurrence_id );
+		$occurrence = null === $current_id ? null : $this->occurrence_for( $post_id, $current_id );
 
 		return Current_Occurrence::get_instance()->with( $post_id, $occurrence, $callback );
 	}
 
 	/**
-	 * The occurrence a date names, including one the event no longer has.
+	 * The occurrence an occurrence names, including one the event no longer has.
 	 *
-	 * A date a shortened series dropped still has RSVPs, and what describes
-	 * them, such as an email, shows that date rather than another. It is
+	 * An occurrence a shortened series dropped still has RSVPs, and what describes
+	 * them, such as an email, shows that occurrence rather than another. It is
 	 * read from its ID, which holds its local start, and lasts as long as
-	 * the event's dates do.
+	 * the event's occurrences do.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return Occurrence|null The occurrence, or null for an ID that isn't a date.
+	 * @return Occurrence|null The occurrence, or null for an ID that isn't an occurrence.
 	 */
 	public function occurrence_for( int $post_id, string $recurrence_id ): ?Occurrence {
 		$event      = new Event( $post_id );
@@ -378,16 +379,16 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Whether an event has a date.
+	 * Whether an event has an occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
 	 * @return bool True if the event produces it.
 	 */
-	public function has_date( int $post_id, string $recurrence_id ): bool {
+	public function has_occurrence( int $post_id, string $recurrence_id ): bool {
 		return $this->is_ready()
 			&& $this->repeats( $post_id )
 			&& 1 === preg_match( '/^\d{8}(T\d{6})?$/', $recurrence_id )
@@ -396,60 +397,60 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * A date ID as the event has it now: the ID a schedule change carried it to, or itself.
+	 * An occurrence ID as the event has it now: the ID a schedule change carried it to, or itself.
 	 *
 	 * A page or form left open across a change still names the occurrence's old ID.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date ID.
+	 * @param string $recurrence_id The occurrence ID.
 	 *
 	 * @return string The current ID.
 	 */
 	public function current_id( int $post_id, string $recurrence_id ): string {
-		if ( $this->has_date( $post_id, $recurrence_id ) ) {
+		if ( $this->has_occurrence( $post_id, $recurrence_id ) ) {
 			return $recurrence_id;
 		}
 
-		return Date_Aliases::get_instance()->follow( $post_id, $recurrence_id ) ?? $recurrence_id;
+		return Occurrence_Aliases::get_instance()->follow( $post_id, $recurrence_id ) ?? $recurrence_id;
 	}
 
 	/**
-	 * Move RSVPs and other comments with the dates a schedule change carried over.
+	 * Move RSVPs and other comments with the occurrences a schedule change carried over.
 	 *
-	 * Hooked to `gatherpress_event_dates_carried`. A comment belongs to its
+	 * Hooked to `gatherpress_event_occurrences_carried`. A comment belongs to its
 	 * occurrence, whatever its date and time become. Those without a row are
-	 * the first date's, so when the first date changes they're bound to the
+	 * the first occurrence's, so when the first occurrence changes they're bound to the
 	 * old one first, and move with it. An event that stopped repeating drops
-	 * its rows, since `refuse_merging_dates()` kept any for a later date. Part
+	 * its rows, since `refuse_merging_occurrences()` kept any for a later occurrence. Part
 	 * of the schedule's write, so a failed write here undoes it.
 	 *
 	 * @since TBD
 	 *
 	 * @param mixed                 $carried  True so far, or why something couldn't follow.
 	 * @param int                   $post_id  The event post ID.
-	 * @param array<string, string> $map      Each carried date's old ID to its new one.
-	 * @param string|null           $previous The first date's ID before the change.
+	 * @param array<string, string> $map      Each carried occurrence's old ID to its new one.
+	 * @param string|null           $previous The first occurrence's ID before the change.
 	 *
-	 * @return mixed True once the comments followed their dates, false if a write failed, or the earlier failure.
+	 * @return mixed True once the comments followed their occurrences, false if a write failed, or the earlier failure.
 	 */
 	public function carry( mixed $carried, int $post_id, array $map, ?string $previous ): mixed {
 		if ( false === $carried || is_wp_error( $carried ) || ! $this->is_ready() ) {
 			return $carried;
 		}
 
-		// Without rules, every RSVP is the one date's, so rows would only name dates it no longer has.
+		// Without rules, every RSVP is the one occurrence's, so rows would only name occurrences it no longer has.
 		if ( ! get_post_meta( $post_id, Rules::META_KEY, false ) ) {
 			return $this->unlink_event( $post_id );
 		}
 
-		// Kept up while RSVPs are turned off, so the links still name the right dates when they're back on.
+		// Kept up while RSVPs are turned off, so the links still name the right occurrences when they're back on.
 		if ( ! $this->repeats( $post_id ) ) {
 			return true;
 		}
 
-		$moved_first = null !== $previous && $previous !== $this->first_date( $post_id );
+		$moved_first = null !== $previous && $previous !== $this->first_occurrence( $post_id );
 		$pinned      = ! $moved_first || $this->pin_unlinked( $post_id, $previous );
 		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
@@ -460,10 +461,10 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Refuse to stop a series repeating while a date after its first has RSVPs.
+	 * Refuse to stop a series repeating while an occurrence after its first has RSVPs.
 	 *
 	 * Hooked to `gatherpress_event_rules_refusal`. Without rules, every RSVP
-	 * would count for the one date left, so one person could hold several and
+	 * would count for the one occurrence left, so one person could hold several and
 	 * the count could pass the event's capacity.
 	 *
 	 * @since TBD
@@ -474,21 +475,21 @@ final class Occurrence_Link {
 	 *
 	 * @return mixed The refusal, or why the event can't stop repeating.
 	 */
-	public function refuse_merging_dates( mixed $refusal, int $post_id, array $rows ): mixed {
+	public function refuse_merging_occurrences( mixed $refusal, int $post_id, array $rows ): mixed {
 		if ( null !== $refusal || array() !== $rows ) {
 			return $refusal;
 		}
 
-		$later = array_diff( $this->dates_with_rsvps( $post_id ), array( $this->first_date( $post_id ) ) );
+		$later = array_diff( $this->occurrences_with_rsvps( $post_id ), array( $this->first_occurrence( $post_id ) ) );
 
 		return array() === $later ? null : new WP_Error(
-			'gatherpress_rules_dated_rsvps',
-			__( "People have RSVPed to this event's later dates, so it can't stop repeating.", 'gatherpress' )
+			'gatherpress_rules_occurrence_rsvps',
+			__( "People have RSVPed to this event's later occurrences, so it can't stop repeating.", 'gatherpress' )
 		);
 	}
 
 	/**
-	 * The recurrence ID of an event's first date, which RSVPs without a row belong to.
+	 * The recurrence ID of an event's first occurrence, which RSVPs without a row belong to.
 	 *
 	 * @since TBD
 	 *
@@ -496,7 +497,7 @@ final class Occurrence_Link {
 	 *
 	 * @return string The recurrence ID, or an empty string for an event without a saved date.
 	 */
-	public function first_date( int $post_id ): string {
+	public function first_occurrence( int $post_id ): string {
 		$event = new Event( $post_id );
 		$saved = $event->get_saved_datetime();
 
@@ -513,23 +514,23 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * The date an RSVP is for.
+	 * The occurrence an RSVP is for.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
-	 * @return string|null The recurrence ID, or null for an RSVP whose event isn't kept per date.
+	 * @return string|null The recurrence ID, or null for an RSVP whose event isn't kept per occurrence.
 	 */
-	public function date_of( int $comment_id ): ?string {
+	public function occurrence_of( int $comment_id ): ?string {
 		$comment = get_comment( $comment_id );
 		$post_id = $comment instanceof WP_Comment ? (int) $comment->comment_post_ID : 0;
 
-		return $this->applies_to( $post_id ) ? $this->linked_date( $comment_id, $post_id ) : null;
+		return $this->applies_to( $post_id ) ? $this->linked_occurrence( $comment_id, $post_id ) : null;
 	}
 
 	/**
-	 * The date a comment on a repeating event is linked to, or the event's first date without a row.
+	 * The occurrence a comment on a repeating event is linked to, or the event's first occurrence without a row.
 	 *
 	 * @since TBD
 	 *
@@ -538,7 +539,7 @@ final class Occurrence_Link {
 	 *
 	 * @return string The recurrence ID.
 	 */
-	public function linked_date( int $comment_id, int $post_id ): string {
+	public function linked_occurrence( int $comment_id, int $post_id ): string {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One row by primary key.
@@ -546,11 +547,11 @@ final class Occurrence_Link {
 			$wpdb->prepare( 'SELECT recurrence_id FROM %i WHERE comment_id = %d', self::table(), $comment_id )
 		);
 
-		return is_string( $linked ) ? $linked : $this->first_date( $post_id );
+		return is_string( $linked ) ? $linked : $this->first_occurrence( $post_id );
 	}
 
 	/**
-	 * The dates comments are linked to, read together.
+	 * The occurrences comments are linked to, read together.
 	 *
 	 * @since TBD
 	 *
@@ -558,7 +559,7 @@ final class Occurrence_Link {
 	 *
 	 * @return array<int, string> The recurrence IDs, by comment ID. A comment without a row is left out.
 	 */
-	public function linked_dates( array $comment_ids ): array {
+	public function linked_occurrences( array $comment_ids ): array {
 		global $wpdb;
 
 		$placeholders = implode( ', ', array_fill( 0, count( $comment_ids ), '%d' ) );
@@ -578,10 +579,10 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Run a callback while an RSVP's event shows the RSVP's date, then put back what it showed before.
+	 * Run a callback while an RSVP's event shows the RSVP's occurrence, then put back what it showed before.
 	 *
-	 * For what describes an RSVP outside a request for its date, such as an
-	 * email, so its event's dates, link and RSVPs are that date's.
+	 * For what describes an RSVP outside a request for its occurrence, such as an
+	 * email, so its event's occurrences, link and RSVPs are that occurrence's.
 	 *
 	 * @since TBD
 	 *
@@ -590,22 +591,22 @@ final class Occurrence_Link {
 	 *
 	 * @return mixed What the callback returns.
 	 */
-	public function with_date_of( int $comment_id, callable $callback ): mixed {
+	public function with_occurrence_of( int $comment_id, callable $callback ): mixed {
 		$post_id = (int) ( get_comment( $comment_id )->comment_post_ID ?? 0 );
 
-		return $this->with_date( $post_id, $this->date_of( $comment_id ), $callback );
+		return $this->with_occurrence( $post_id, $this->occurrence_of( $comment_id ), $callback );
 	}
 
 	/**
-	 * The dates of an event that have RSVPs: its first date, and every date an RSVP is linked to.
+	 * The occurrences of an event that have RSVPs: its first occurrence, and every occurrence an RSVP is linked to.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return string[] The recurrence IDs, or none for an event whose RSVPs aren't kept per date.
+	 * @return string[] The recurrence IDs, or none for an event whose RSVPs aren't kept per occurrence.
 	 */
-	public function dates_with_rsvps( int $post_id ): array {
+	public function occurrences_with_rsvps( int $post_id ): array {
 		global $wpdb;
 
 		// By the rows stored, so it holds while RSVPs are turned off.
@@ -613,7 +614,7 @@ final class Occurrence_Link {
 			return array();
 		}
 
-		// RSVPs only, since the table can also link other comments to their dates.
+		// RSVPs only, since the table can also link other comments to their occurrences.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
 		$linked = $wpdb->get_col(
 			$wpdb->prepare(
@@ -627,30 +628,32 @@ final class Occurrence_Link {
 			)
 		);
 
-		$dates = array_values( array_unique( array_filter( array( $this->first_date( $post_id ), ...$linked ) ) ) );
+		$occurrences = array_values(
+			array_unique( array_filter( array( $this->first_occurrence( $post_id ), ...$linked ) ) )
+		);
 
-		// In date order, since an ID starts with its day.
-		sort( $dates, SORT_STRING );
+		// In occurrence order, since an ID starts with its day.
+		sort( $occurrences, SORT_STRING );
 
-		return $dates;
+		return $occurrences;
 	}
 
 	/**
-	 * A date of an event, as people read it.
+	 * An occurrence of an event, as people read it.
 	 *
-	 * As the event's date blocks show it, without a time for an all-day date.
-	 * A date the event no longer has, such as one a shortened series dropped,
+	 * As the event's date blocks show it, without a time for an all-day occurrence.
+	 * An occurrence the event no longer has, such as one a shortened series dropped,
 	 * still has RSVPs, so it reads from its ID, which holds its local start,
 	 * and says it was removed.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return string The date, or the ID for one that isn't a date.
+	 * @return string The occurrence, or the ID for one that isn't an occurrence.
 	 */
-	public function date_label( int $post_id, string $recurrence_id ): string {
+	public function occurrence_label( int $post_id, string $recurrence_id ): string {
 		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
 
 		if ( null !== $occurrence ) {
@@ -659,34 +662,35 @@ final class Occurrence_Link {
 
 		$removed = $this->occurrence_for( $post_id, $recurrence_id );
 
-		// A date the event no longer has says so.
+		// An occurrence the event no longer has says so.
 		return null === $removed
 			? $recurrence_id
-			/* translators: %s: A date the event no longer has, with RSVPs still kept for it. */
+			/* translators: %s: An occurrence the event no longer has, with RSVPs still kept for it. */
 			: sprintf( __( '%s (removed)', 'gatherpress' ), $removed->label() );
 	}
 
 	/**
-	 * The dates of an event that have RSVPs, as options to choose from.
+	 * The occurrences of an event that have RSVPs, as options to choose from.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return array<int, array{value: string, label: string}> The options, or none for an event not kept per date.
+	 * @return array<int, array{value: string, label: string}> The options, or none for an event not kept per
+	 *                                                         occurrence.
 	 */
-	public function date_options( int $post_id ): array {
+	public function occurrence_options( int $post_id ): array {
 		return array_map(
-			fn( string $date ): array => array(
-				'value' => $date,
-				'label' => $this->date_label( $post_id, $date ),
+			fn( string $occurrence ): array => array(
+				'value' => $occurrence,
+				'label' => $this->occurrence_label( $post_id, $occurrence ),
 			),
-			$this->dates_with_rsvps( $post_id )
+			$this->occurrences_with_rsvps( $post_id )
 		);
 	}
 
 	/**
-	 * Record which date an RSVP is for.
+	 * Record which occurrence an RSVP is for.
 	 *
 	 * Clears the comment caches, so a query made between the comment's insert
 	 * and this row, such as by a `wp_insert_comment` callback, isn't reused.
@@ -695,7 +699,7 @@ final class Occurrence_Link {
 	 *
 	 * @param int    $comment_id    The RSVP's comment ID.
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
 	 * @return bool True if recorded.
 	 */
@@ -719,7 +723,7 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Link a new RSVP to the date its event shows.
+	 * Link a new RSVP to the occurrence its event shows.
 	 *
 	 * For RSVPs created outside `Storage`, such as by the RSVP form. Call it
 	 * before the RSVP's status term is written.
@@ -728,9 +732,10 @@ final class Occurrence_Link {
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
-	 * @return bool False if the date couldn't be linked, true otherwise, including for an event not kept per date.
+	 * @return bool False if the occurrence couldn't be linked, true otherwise, including for an event not kept per
+	 *              occurrence.
 	 */
-	public function link_to_shown_date( int $comment_id ): bool {
+	public function link_to_shown_occurrence( int $comment_id ): bool {
 		$post_id = (int) get_comment( $comment_id )?->comment_post_ID;
 		$shown   = Current_Occurrence::get_instance()->get( $post_id )['recurrence_id'] ?? null;
 
@@ -743,12 +748,15 @@ final class Occurrence_Link {
 			function () use ( $comment_id, $post_id, $shown ): bool {
 				wp_cache_delete( $post_id, 'post_meta' );
 
-				$date = $this->resolve( $post_id, $shown );
+				$recurrence_id = $this->resolve( $post_id, $shown );
 
-				// An event that stopped repeating without a date chosen has nothing to link. A chosen date it no
-				// longer has, or that two moments share, can't hold the RSVP apart from another's.
-				return null === $date
-					|| ( $this->has_date( $post_id, $date ) && $this->link( $comment_id, $post_id, $date ) );
+				// An event that stopped repeating without an occurrence chosen has nothing to link. A chosen occurrence
+				// it no longer has, or that two moments share, can't hold the RSVP apart from another's.
+				return null === $recurrence_id
+					|| (
+						$this->has_occurrence( $post_id, $recurrence_id )
+						&& $this->link( $comment_id, $post_id, $recurrence_id )
+					);
 			}
 		);
 	}
@@ -756,10 +764,10 @@ final class Occurrence_Link {
 	/**
 	 * Prepare a request posting the RSVP form through the comments system.
 	 *
-	 * Shows the posted date, so the RSVP is checked and saved for it, and
-	 * stops core's duplicate check, which can't tell dates apart, from
-	 * refusing someone's RSVP to a second date. The form's own duplicate
-	 * check runs per date instead.
+	 * Shows the posted occurrence, so the RSVP is checked and saved for it, and
+	 * stops core's duplicate check, which can't tell occurrences apart, from
+	 * refusing someone's RSVP to a second occurrence. The form's own duplicate
+	 * check runs per occurrence instead.
 	 *
 	 * Hooked to `pre_comment_on_post`, which runs once every post type is registered.
 	 *
@@ -770,22 +778,22 @@ final class Occurrence_Link {
 	 * @return void
 	 */
 	public function prepare_form_submission( int $post_id ): void {
-		$date = Utility::get_http_input( INPUT_POST, self::FORM_FIELD );
+		$recurrence_id = Utility::get_http_input( INPUT_POST, self::FORM_FIELD );
 
-		// Sent but not a date the event has, such as from a form left open across a schedule change, or not a
+		// Sent but not an occurrence the event has, such as from a form left open across a schedule change, or not a
 		// string at all. Only a repeating event's form sends one, so one that stopped repeating refuses it too.
-		// Without the field, the event's usual date.
-		$sent    = '' !== $date || filter_has_var( INPUT_POST, self::FORM_FIELD );
+		// Without the field, the event's usual occurrence.
+		$sent    = '' !== $recurrence_id || filter_has_var( INPUT_POST, self::FORM_FIELD );
 		$repeats = $this->applies_to( $post_id );
 
 		if ( ! $sent && ! $repeats ) {
 			return;
 		}
 
-		if ( $sent && ! ( $repeats && $this->show( $post_id, $date ) ) ) {
+		if ( $sent && ! ( $repeats && $this->show( $post_id, $recurrence_id ) ) ) {
 			wp_die(
-				esc_html__( 'That date is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
-				esc_html__( 'Date not available', 'gatherpress' ),
+				esc_html__( 'That occurrence is no longer on the schedule. Reload to choose another.', 'gatherpress' ),
+				esc_html__( 'Occurrence not available', 'gatherpress' ),
 				array(
 					'response'  => 409,
 					'back_link' => true,
@@ -819,17 +827,17 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Narrow a comment query on one event to one date.
+	 * Narrow a comment query on one event to one occurrence.
 	 *
 	 * Hooked to `comments_clauses`. Applies when the query sets `post_id` and
-	 * `gatherpress_recurrence_id`. The first date also takes comments without a row.
+	 * `gatherpress_recurrence_id`. The first occurrence also takes comments without a row.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, string> $clauses The query's clauses.
 	 * @param WP_Comment_Query      $query   The query.
 	 *
-	 * @return array<string, string> The clauses, narrowed to the date.
+	 * @return array<string, string> The clauses, narrowed to the occurrence.
 	 */
 	public function scope_clauses( array $clauses, WP_Comment_Query $query ): array {
 		$recurrence_id = $query->query_vars[ self::QUERY_VAR ] ?? '';
@@ -847,14 +855,14 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * SQL narrowing a query on the comments table to one date.
+	 * SQL narrowing a query on the comments table to one occurrence.
 	 *
-	 * The first date also takes comments without a row.
+	 * The first occurrence also takes comments without a row.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
 	 * @return array{join: string, where: string} A join to add, and a condition starting with ` AND`.
 	 */
@@ -869,22 +877,22 @@ final class Occurrence_Link {
 			$post_id
 		);
 
-		$on_date  = $wpdb->prepare( '%i.recurrence_id = %s', 'gatherpress_oc', $recurrence_id );
-		$unlinked = $wpdb->prepare( '%i.comment_id IS NULL', 'gatherpress_oc' );
+		$on_occurrence = $wpdb->prepare( '%i.recurrence_id = %s', 'gatherpress_oc', $recurrence_id );
+		$unlinked      = $wpdb->prepare( '%i.comment_id IS NULL', 'gatherpress_oc' );
 
 		return array(
 			'join'  => $wpdb->prepare( ' LEFT JOIN %i AS %i ON', self::table(), 'gatherpress_oc' ) . $on,
-			'where' => $this->first_date( $post_id ) === $recurrence_id
-				? " AND ( {$on_date} OR {$unlinked} )"
-				: " AND {$on_date}",
+			'where' => $this->first_occurrence( $post_id ) === $recurrence_id
+				? " AND ( {$on_occurrence} OR {$unlinked} )"
+				: " AND {$on_occurrence}",
 		);
 	}
 
 	/**
-	 * Give each date's comment query its own cache key.
+	 * Give each occurrence's comment query its own cache key.
 	 *
 	 * Hooked to `pre_get_comments`. Core builds the key from its own query
-	 * vars only, so without this two dates of one event share a cached result.
+	 * vars only, so without this two occurrences of one event share a cached result.
 	 *
 	 * @since TBD
 	 *
@@ -896,16 +904,16 @@ final class Occurrence_Link {
 		$recurrence_id = $query->query_vars[ self::QUERY_VAR ] ?? '';
 
 		if ( is_string( $recurrence_id ) && '' !== $recurrence_id ) {
-			// The first date takes unlinked comments, so a schedule change that moves it changes the key too.
-			$first = $this->first_date( (int) ( $query->query_vars['post_id'] ?? 0 ) );
+			// The first occurrence takes unlinked comments, so a schedule change that moves it changes the key too.
+			$first = $this->first_occurrence( (int) ( $query->query_vars['post_id'] ?? 0 ) );
 
 			$query->query_vars['cache_domain'] = ( $query->query_vars['cache_domain'] ?? 'core' )
-				. ':gatherpress_date_' . $recurrence_id . ':' . $first;
+				. ':gatherpress_occurrence_' . $recurrence_id . ':' . $first;
 		}
 	}
 
 	/**
-	 * Whether an event repeats, with a post type that has event dates, so RSVPs to it belong to dates.
+	 * Whether an event repeats, with a post type that has event dates, so RSVPs to it belong to occurrences.
 	 *
 	 * @since TBD
 	 *
@@ -919,12 +927,12 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Give an event's RSVPs and other comments without a row a row for a date.
+	 * Give an event's RSVPs and other comments without a row a row for an occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date.
+	 * @param string $recurrence_id The occurrence.
 	 *
 	 * @return bool True once written.
 	 */
@@ -972,10 +980,10 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Move an event's rows from old date IDs to new ones, all at once.
+	 * Move an event's rows from old occurrence IDs to new ones, all at once.
 	 *
-	 * One statement, so a date that is both moved from and moved to, as when
-	 * every date shifts along, moves each row once.
+	 * One statement, so an occurrence that is both moved from and moved to, as when
+	 * every occurrence shifts along, moves each row once.
 	 *
 	 * @since TBD
 	 *
@@ -1012,17 +1020,17 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Whether a date ID names more than one moment, so RSVPs to it can't be told apart.
+	 * Whether an occurrence ID names more than one moment, so RSVPs to it can't be told apart.
 	 *
-	 * Rules in different timezones in effect together can give two dates one
+	 * Rules in different timezones in effect together can give two occurrences one
 	 * ID. Saving refuses such rules, but imported meta can still hold them.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The date's ID.
+	 * @param string $recurrence_id The occurrence's ID.
 	 *
-	 * @return bool True if two of the event's rules have a date with that ID at different times.
+	 * @return bool True if two of the event's rules have an occurrence with that ID at different times.
 	 */
 	protected function is_ambiguous( int $post_id, string $recurrence_id ): bool {
 		$starts = array();

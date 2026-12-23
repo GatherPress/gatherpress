@@ -19,7 +19,7 @@ use WP_HTML_Tag_Processor;
 /**
  * Class Projected_Entry.
  *
- * A repeating event's date past the date index's horizon shows on a calendar
+ * A repeating event's date past the occurrence index's horizon shows on a calendar
  * to say it is due, not as a way in to it. `Calendar_Entries`
  * decides which entries those are, and this class changes their content.
  *
@@ -112,7 +112,7 @@ final class Projected_Entry {
 	 */
 	public static function action_blocks(): array {
 		/**
-		 * Filters the blocks a calendar leaves out of a repeating event's date past the date index's horizon.
+		 * Filters the blocks a calendar leaves out of a repeating event's date past the occurrence index's horizon.
 		 *
 		 * Such a date has no occurrence yet, so a calendar shows its details
 		 * without anything to act on it with. Add a block of your own that

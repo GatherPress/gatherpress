@@ -135,7 +135,7 @@ function CreateVenueForm( { search, ...props } ) {
 
 	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	// This is necessary because CreateVenueForm can be rendered from slotfill.js without any props.
-	// In one date's editor, that's its repeating event's post type.
+	// In one occurrence's editor, that's its repeating event's post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||
@@ -319,10 +319,12 @@ function CreateVenueForm( { search, ...props } ) {
 	};
 
 	/**
-	 * Fetches the term based on the slug of the newly created venue post and updates the currently edited event with the venue taxonomy term.
+	 * Fetches the term based on the slug of the newly created venue post and updates the currently edited event with
+	 * the venue taxonomy term.
 	 *
 	 * @param {string}   newPostSlug              The slug of the newly created venue post.
-	 * @param {Function} wpUpdateVenueTaxonomyIds Callback to update the venue taxonomy of the currently edited event with the given terms.
+	 * @param {Function} wpUpdateVenueTaxonomyIds Callback to update the venue taxonomy of the currently edited event
+	 *                                            with the given terms.
 	 */
 	const fetchTermAndUpdateEvent = async (
 		newPostSlug,
@@ -418,7 +420,7 @@ function CreateVenueForm( { search, ...props } ) {
 		setIsCreating( true );
 		setSaveError( null );
 		try {
-			// The post being edited, or in one date's editor its event, takes the venue as a term.
+			// The post being edited, or in one occurrence's editor its event, takes the venue as a term.
 			if ( isPostTypeSupporting( 'gatherpress-venue', getEventPostType() ) ) {
 				// This should only run for the VenueTermsCombobox.
 				await updateVenueTermOnEventPost();

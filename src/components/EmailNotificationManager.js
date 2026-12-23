@@ -14,7 +14,7 @@ import { CHANGE_NOTICE_ID, getChangeNoticeText } from '../helpers/event-change';
 /**
  * Email Notification Manager Component.
  *
- * After a save of a published event with a date still to come, offers to
+ * After a save of a published event with an occurrence still to come, offers to
  * tell the attendees when the save changed the date, the time, the time zone,
  * the venue, or the status. The server detects the change and sends it in
  * the save response as `gatherpress_logistics_change`. After any other save, no
@@ -48,8 +48,8 @@ const EmailNotificationManager = () => {
 				// Email-update notice targets RSVP attendees, so only surface it on
 				// post types that actually carry `gatherpress-rsvp` support. Event-
 				// date-only post types have no attendee list to email. Whether the
-				// event still has a date to come is the server's call: a repeating
-				// event keeps its first date's end after that date passes, so the
+				// event still has an occurrence to come is the server's call: a repeating
+				// event keeps its first occurrence's end after that occurrence passes, so the
 				// server leaves the change out of the response once none is left.
 				shouldShowNotice: 'publish' === status && isRsvpPostType(),
 				// What the last save changed, from the saved record, not the edits.

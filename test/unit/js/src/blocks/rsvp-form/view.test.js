@@ -164,7 +164,7 @@ describe( 'RSVP form submission success', () => {
 		expect( success ).toHaveFocus();
 	} );
 
-	it( 'updates the counts of the date the form is for', async () => {
+	it( 'updates the counts of the occurrence the form is for', async () => {
 		const form = buildForm();
 
 		rsvpFormResponse.responses = {

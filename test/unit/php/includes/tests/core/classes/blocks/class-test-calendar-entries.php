@@ -8,11 +8,11 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Blocks\Calendar_Entries;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -145,7 +145,7 @@ class Test_Calendar_Entries extends Base {
 	}
 
 	/**
-	 * A repeating event's date past the date index's horizon renders without links, and one within it keeps them.
+	 * A repeating event's date past the occurrence index's horizon renders without links, and one within it keeps them.
 	 *
 	 * @since TBD
 	 *
@@ -219,7 +219,11 @@ class Test_Calendar_Entries extends Base {
 		$this->assertStringContainsString( 'actions.openModal', $within );
 		$this->assertStringContainsString( $link, $within );
 
-		$this->assertStringContainsString( 'In the modal', $past, 'A date past the horizon still has its modal.' );
+		$this->assertStringContainsString(
+			'In the modal',
+			$past,
+			'An occurrence past the horizon still has its modal.'
+		);
 		$this->assertStringContainsString( 'actions.openModal', $past, 'And its title still opens it.' );
 		$this->assertStringContainsString( 'tabindex="0"', $past, 'From the keyboard too.' );
 		$this->assertStringNotContainsString( $link, $past, 'Nothing in it leads to the event.' );
@@ -663,7 +667,7 @@ class Test_Calendar_Entries extends Base {
 	 */
 	public function test_cell_hides_the_repeat_sentence(): void {
 		$instance = Calendar_Entries::get_instance();
-		// A date the date index holds: one past its horizon is a note, without a modal.
+		// An occurrence the occurrence index holds: one past its horizon is a note, without a modal.
 		$day      = gmdate( 'Y-m-d', strtotime( 'next monday' ) );
 		$event_id = $this->factory()->post->create(
 			array(
@@ -975,7 +979,7 @@ class Test_Calendar_Entries extends Base {
 	}
 
 	/**
-	 * An entry for one date of a repeating event renders that date, and leaves nothing behind.
+	 * An entry for one occurrence of a repeating event renders that occurrence, and leaves nothing behind.
 	 *
 	 * @since TBD
 	 *
@@ -983,7 +987,7 @@ class Test_Calendar_Entries extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_entry_renders_its_date(): void {
+	public function test_entry_renders_its_occurrence(): void {
 		$post_id    = $this->create_event();
 		$occurrence = array(
 			'recurrence_id'      => '20261021T100000',
@@ -1010,23 +1014,23 @@ class Test_Calendar_Entries extends Base {
 		);
 		remove_action( 'gatherpress_calendar_entry_render', $callback );
 
-		$this->assertSame( '2026-10-21 10:00:00', $seen, 'The entry renders its own date.' );
+		$this->assertSame( '2026-10-21 10:00:00', $seen, 'The entry renders its own occurrence.' );
 		$this->assertStringContainsString( 'datetime="2026-10-21T10:00:00', $output, 'Event Date shows it.' );
-		$this->assertStringNotContainsString( '2026-10-14', $output, 'Not the saved first date.' );
-		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date is cleared after.' );
+		$this->assertStringNotContainsString( '2026-10-14', $output, 'Not the saved first occurrence.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The occurrence is cleared after.' );
 	}
 
 	/**
-	 * An entry inside another entry of the same event puts the outer date back, even when it throws.
+	 * An entry inside another entry of the same event puts the outer occurrence back, even when it throws.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::render_entry_inner_content
-	 * @covers \GatherPress\Core\Event\Current_Occurrence::replace
+	 * @covers \GatherPress\Core\Event\Occurrence\Current::replace
 	 *
 	 * @return void
 	 */
-	public function test_entry_restores_the_outer_date(): void {
+	public function test_entry_restores_the_outer_occurrence(): void {
 		$post_id    = $this->create_event();
 		$outer      = array(
 			'recurrence_id'      => '20261014T100000',
@@ -1053,11 +1057,11 @@ class Test_Calendar_Entries extends Base {
 
 		$previous = $occurrence->replace( $post_id, $outer );
 
-		// Finally: the shared instance keeps its state across tests, so a failed assertion mustn't leave a date.
+		// Finally: the shared instance keeps its state across tests, so a failed assertion mustn't leave an occurrence.
 		try {
 			$this->render_entries( '<!-- wp:post-title /-->', $day_posts );
 
-			$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its date.' );
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'The outer entry keeps its occurrence.' );
 
 			$throw = static function (): void {
 				throw new \RuntimeException( 'The entry failed.' );
@@ -1073,14 +1077,14 @@ class Test_Calendar_Entries extends Base {
 
 			remove_action( 'gatherpress_calendar_entry_render', $throw );
 
-			$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no date behind.' );
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'A failed entry leaves no occurrence behind.' );
 
 			$inside = 'unset';
 			$saved  = static function ( int $id ) use ( $occurrence, &$inside ): void {
 				$inside = $occurrence->get( $id );
 			};
 
-			// A loop over the event's dates is running too, on another date.
+			// A loop over the event's occurrences is running too, on another occurrence.
 			$loop = new \WP_Query();
 			$row  = get_post( $post_id );
 
@@ -1105,9 +1109,16 @@ class Test_Calendar_Entries extends Base {
 
 			$occurrence->untrack( $loop );
 
-			$this->assertNull( $inside, 'An entry without a date shows the saved dates, not the outer date or row.' );
-			$this->assertSame( $outer, $occurrence->get( $post_id ), 'Then the outer date is back.' );
-			$this->assertSame( $outer, $occurrence->replace( $post_id, null ), 'Replacing returns the date before.' );
+			$this->assertNull(
+				$inside,
+				'An entry without an occurrence shows the saved dates, not the outer occurrence or row.'
+			);
+			$this->assertSame( $outer, $occurrence->get( $post_id ), 'Then the outer occurrence is back.' );
+			$this->assertSame(
+				$outer,
+				$occurrence->replace( $post_id, null ),
+				'Replacing returns the occurrence before.'
+			);
 			$this->assertNull( $occurrence->replace( $post_id, null ) );
 		} finally {
 			$occurrence->replace( $post_id, $previous );
@@ -1115,7 +1126,8 @@ class Test_Calendar_Entries extends Base {
 	}
 
 	/**
-	 * A date of a repeating event is keyed by its date as well, so hovering it highlights only that date.
+	 * An occurrence of a repeating event is keyed by its occurrence as well, so hovering it highlights only that
+	 * occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -1123,7 +1135,7 @@ class Test_Calendar_Entries extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_entry_key_includes_its_date(): void {
+	public function test_entry_key_includes_its_occurrence(): void {
 		$instance = Calendar_Entries::get_instance();
 		$keyed    = Utility::invoke_hidden_method(
 			$instance,

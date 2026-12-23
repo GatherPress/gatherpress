@@ -73,7 +73,7 @@ describe( 'RSVP count view', () => {
 		state.posts = {};
 	} );
 
-	it( 'keeps each date of a repeating event under its own key', () => {
+	it( 'keeps each occurrence of a repeating event under its own key', () => {
 		const element = countElement( { counts: JSON.stringify( { attending: 3, waiting_list: 1 } ) } );
 
 		getElement.mockReturnValue( { ref: element } );

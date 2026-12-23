@@ -17,9 +17,11 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Exception;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
-use GatherPress\Core\Rsvp;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -253,12 +255,12 @@ final class Admin_List {
 	 * in the events table (no date set yet) are excluded from both
 	 * buckets — they only appear under the All view.
 	 *
-	 * Once the date index is built, an event counts as upcoming while any
-	 * of its dates is, and as past once any of them is, so a running
+	 * Once the occurrence index is built, an event counts as upcoming while any
+	 * of its occurrences is, and as past once any of them is, so a running
 	 * repeating event counts in both, as it lists in both.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Counts a repeating event by all of its dates.
+	 * @since TBD    Counts a repeating event by all of its occurrences.
 	 *
 	 * @param string $post_type The event post type to count.
 	 *
@@ -597,7 +599,7 @@ final class Admin_List {
 	 * table have no event date and appear under no month.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads every date of a repeating event from the date index once it's built.
+	 * @since TBD    Reads every occurrence of a repeating event from the occurrence index once it's built.
 	 *
 	 * @param string $post_type The event post type to collect months for.
 	 *
@@ -606,7 +608,8 @@ final class Admin_List {
 	protected function get_event_date_months( string $post_type ): array {
 		global $wpdb;
 
-		// Once built, the date index has every date of a series, so a later month of a series is offered too.
+		// Once built, the occurrence index has every occurrence of a series, so a later month of a series is offered
+		// too.
 		$table = Occurrence_Index::get_instance()->is_ready() ? Occurrence_Index::table() : Event::table();
 
 		// The appended status clause is one of two fixed strings, but the
@@ -852,12 +855,12 @@ final class Admin_List {
 	}
 
 	/**
-	 * Count only the RSVPs of the date each row shows when sorting by RSVPs.
+	 * Count only the RSVPs of the occurrence each row shows when sorting by RSVPs.
 	 *
-	 * Hooked to `posts_clauses`, which runs after the date each row shows is
-	 * joined. An RSVP without a recorded date is for the event's first date,
-	 * so it counts when the row shows that date. A row without a date joined,
-	 * or a site without RSVP dates recorded, counts every RSVP as before.
+	 * Hooked to `posts_clauses`, which runs after the occurrence each row shows is
+	 * joined. An RSVP without a recorded occurrence is for the event's first occurrence,
+	 * so it counts when the row shows that occurrence. A row without an occurrence joined,
+	 * or a site without RSVP occurrences recorded, counts every RSVP as before.
 	 *
 	 * @since TBD
 	 *
@@ -873,7 +876,8 @@ final class Admin_List {
 		$shown = Occurrence_Index::SHOWN_ALIAS;
 		$join  = $clauses['join'];
 
-		// Needs the RSVPs joined for the sort, the shown date joined to each row, and the RSVP dates recorded.
+		// Needs the RSVPs joined for the sort, the shown occurrence joined to each row, and the RSVP occurrences
+		// recorded.
 		if (
 			! str_contains( $join, 'rsvp_sort_comments' )
 			|| ! str_contains( $join, $shown )
@@ -883,17 +887,18 @@ final class Admin_List {
 		}
 
 		$clauses['join'] = $join . $wpdb->prepare(
-			' LEFT JOIN %i AS rsvp_sort_dates ON rsvp_sort_dates.comment_id = rsvp_sort_comments.comment_ID',
+			' LEFT JOIN %i AS rsvp_sort_links ON rsvp_sort_links.comment_id = rsvp_sort_comments.comment_ID',
 			Occurrence_Link::table()
 		);
 
-		$on_date  = $wpdb->prepare( 'rsvp_sort_dates.recurrence_id = %i.recurrence_id', $shown );
-		$no_date  = $wpdb->prepare( '%i.recurrence_id IS NULL', $shown );
-		$is_first = $wpdb->prepare( '%i.datetime_start_gmt = %i.datetime_start_gmt', $shown, Event::table() );
+		$on_occurrence = $wpdb->prepare( 'rsvp_sort_links.recurrence_id = %i.recurrence_id', $shown );
+		$no_occurrence = $wpdb->prepare( '%i.recurrence_id IS NULL', $shown );
+		$is_first      = $wpdb->prepare( '%i.datetime_start_gmt = %i.datetime_start_gmt', $shown, Event::table() );
 
 		$clauses['orderby'] = str_replace(
 			'COUNT(rsvp_sort_comments.comment_ID)',
-			"COUNT(CASE WHEN {$on_date} OR ( rsvp_sort_dates.comment_id IS NULL AND ( {$no_date} OR {$is_first} ) )"
+			"COUNT(CASE WHEN {$on_occurrence}"
+			. " OR ( rsvp_sort_links.comment_id IS NULL AND ( {$no_occurrence} OR {$is_first} ) )"
 			. ' THEN rsvp_sort_comments.comment_ID END)',
 			$clauses['orderby']
 		);
@@ -907,7 +912,7 @@ final class Admin_List {
 	 * Displays additional information, like event datetime and RSVP count, for Event post types.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Counts a repeating event's RSVPs for the date its row shows.
+	 * @since TBD    Counts a repeating event's RSVPs for the occurrence its row shows.
 	 *
 	 * @param string $column  The name of the column to display.
 	 * @param int    $post_id The current post ID.
@@ -919,16 +924,16 @@ final class Admin_List {
 	public function custom_columns( string $column, int $post_id ): void {
 		if ( 'datetime' === $column ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped as it's built.
-			echo Row_Date::get_instance()->render( $post_id );
+			echo Occurrence_Row::get_instance()->render( $post_id );
 		}
 
 		if ( 'rsvps' === $column ) {
-			$rsvp_query = Rsvp_Query::get_instance();
-			$date       = $this->shown_rsvp_date( $post_id );
+			$rsvp_query    = Rsvp_Query::get_instance();
+			$recurrence_id = $this->shown_rsvp_occurrence( $post_id );
 
-			// A repeating event's RSVPs are the shown date's, in the counts and in the RSVPs screen they link to.
-			$query_date = null === $date ? array() : array( Occurrence_Link::QUERY_VAR => $date );
-			$link_date  = null === $date ? array() : array( 'recurrence_id' => $date );
+			// A repeating event's RSVPs are the shown occurrence's, in the counts and in the RSVPs screen they link to.
+			$query_date = null === $recurrence_id ? array() : array( Occurrence_Link::QUERY_VAR => $recurrence_id );
+			$link_date  = null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
 
 			// Get approved RSVPs (standard display).
 			$approved_rsvps = $rsvp_query->get_rsvps(
@@ -1011,18 +1016,18 @@ final class Admin_List {
 	}
 
 	/**
-	 * The date of a repeating event whose RSVPs its row shows.
+	 * The occurrence of a repeating event whose RSVPs its row shows.
 	 *
-	 * The date the row shows, or the event's first date when the row has
+	 * The occurrence the row shows, or the event's first occurrence when the row has
 	 * none joined.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per date.
+	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per occurrence.
 	 */
-	protected function shown_rsvp_date( int $post_id ): ?string {
+	protected function shown_rsvp_occurrence( int $post_id ): ?string {
 		$link = Occurrence_Link::get_instance();
 
 		return $link->applies_to( $post_id ) ? $link->resolve( $post_id ) : null;

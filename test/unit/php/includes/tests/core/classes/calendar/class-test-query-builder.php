@@ -8,10 +8,10 @@
 
 namespace GatherPress\Tests\Core\Calendar;
 
-use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -368,7 +368,7 @@ class Test_Query_Builder extends Base {
 			$entries,
 			'A post has no date of its own.'
 		);
-		$this->assertTrue( $vars[ Event\Query::OCCURRENCES_PARAM ], 'The query joins the date index.' );
+		$this->assertTrue( $vars[ Event\Query::OCCURRENCES_PARAM ], 'The query joins the occurrence index.' );
 		$this->assertTrue( $vars['no_found_rows'], 'Failed to assert the query counts no rows.' );
 		$this->assertFalse( $vars['cache_results'], 'Rows of an ID and a date are not cached as posts.' );
 		$this->assertSame( 'Zyxcalendarids', get_post( $post_id )->post_title, 'The whole post is loaded once.' );

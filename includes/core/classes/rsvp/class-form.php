@@ -160,7 +160,7 @@ final class Form {
 	 * filters and actions to process them correctly as specialized comment objects.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event. No longer replaces core's duplicate comment
+	 * @since TBD    Handles the occurrence of a repeating event. No longer replaces core's duplicate comment
 	 *               message: a repeat RSVP never reaches core's duplicate check now.
 	 * @return void
 	 */
@@ -369,7 +369,7 @@ final class Form {
 	 * after a successful RSVP comment creation.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event.
+	 * @since TBD    Handles the occurrence of a repeating event.
 	 *
 	 * @param int $comment_id The comment ID.
 	 *
@@ -403,8 +403,8 @@ final class Form {
 			}
 			// phpcs:enable WordPress.Security.NonceVerification.Missing
 
-			// An RSVP without its date would count toward the first date, so it isn't kept or confirmed.
-			if ( ! Occurrence_Link::get_instance()->link_to_shown_date( $comment_id ) ) {
+			// An RSVP without its occurrence would count toward the first occurrence, so it isn't kept or confirmed.
+			if ( ! Occurrence_Link::get_instance()->link_to_shown_occurrence( $comment_id ) ) {
 				wp_delete_comment( $comment_id, true );
 				wp_die(
 					esc_html__( 'Your RSVP could not be saved. Please try again.', 'gatherpress' ),
@@ -491,7 +491,7 @@ final class Form {
 	 * Answers a repeat comment-form submission the way a first one is answered.
 	 *
 	 * Hooked to `pre_comment_approved` when the submitted address already has
-	 * an RSVP for the event and date. Core runs that filter after its own
+	 * an RSVP for the event and occurrence. Core runs that filter after its own
 	 * checks, the 15-second limit among them, and before it saves the
 	 * comment. The address gets an email with a link to the RSVP it has, no
 	 * second RSVP is saved, and the submitter gets the cookies and redirect
@@ -997,7 +997,7 @@ final class Form {
 	 * Also finds the RSVP of an existing user whose email was submitted.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event. Reads the RSVP with get_existing_rsvp_id().
+	 * @since TBD    Handles the occurrence of a repeating event. Reads the RSVP with get_existing_rsvp_id().
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address to check.
@@ -1009,7 +1009,7 @@ final class Form {
 	}
 
 	/**
-	 * Gets the RSVP an email address, or the account that has it, already has for an event and date.
+	 * Gets the RSVP an email address, or the account that has it, already has for an event and occurrence.
 	 *
 	 * Uses direct SQL for the OR across the email and user ID, which
 	 * WP_Comment_Query does not support. An RSVP made without an account
@@ -1027,11 +1027,11 @@ final class Form {
 
 		$existing_user = get_user_by( 'email', $email );
 		$link          = Occurrence_Link::get_instance();
-		$date          = $link->resolve( $post_id );
-		$scope         = null === $date ? array(
+		$recurrence_id = $link->resolve( $post_id );
+		$scope         = null === $recurrence_id ? array(
 			'join'  => '',
 			'where' => '',
-		) : $link->scope_sql( $post_id, $date );
+		) : $link->scope_sql( $post_id, $recurrence_id );
 
 		if ( $existing_user instanceof WP_User ) {
 			$query          = "SELECT {$wpdb->comments}.comment_ID FROM {$wpdb->comments}{$scope['join']}
@@ -1272,7 +1272,7 @@ final class Form {
 	 * On failure, returns an error response.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event. Builds the success answer with get_success_result().
+	 * @since TBD    Handles the occurrence of a repeating event. Builds the success answer with get_success_result().
 	 *
 	 * @param int|false            $comment_id_result The result from wp_insert_comment (comment ID or false).
 	 * @param array<string, mixed> $data              RSVP submission data.
@@ -1281,9 +1281,9 @@ final class Form {
 	 */
 	private function handle_rsvp_creation( $comment_id_result, array $data ): array {
 		$comment_id = (int) $comment_id_result;
-		$linked     = $comment_id && Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
+		$linked     = $comment_id && Occurrence_Link::get_instance()->link_to_shown_occurrence( $comment_id );
 
-		// An insert that failed, or an RSVP without its date, which would count toward the first date.
+		// An insert that failed, or an RSVP without its occurrence, which would count toward the first occurrence.
 		if ( ! $linked ) {
 			if ( $comment_id ) {
 				wp_delete_comment( $comment_id, true );

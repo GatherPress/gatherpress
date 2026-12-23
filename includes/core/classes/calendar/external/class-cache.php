@@ -24,7 +24,7 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use WP;
@@ -212,7 +212,7 @@ final class Cache {
 	/**
 	 * Return a cached calendar payload, rendering it on a miss.
 	 *
-	 * A preview can show a date's unpublished changes, so it is neither
+	 * A preview can show an occurrence's unpublished changes, so it is neither
 	 * cached nor served from the cache other viewers share.
 	 *
 	 * @since 0.36.0
@@ -424,12 +424,12 @@ final class Cache {
 	 *
 	 * @param string $post_type The post type to test.
 	 *
-	 * @return bool True for event-bearing and venue post types, and date overrides.
+	 * @return bool True for event-bearing and venue post types, and occurrence overrides.
 	 */
 	private function is_calendar_post_type( string $post_type ): bool {
 		return post_type_supports( $post_type, Event::SUPPORT )
 			|| post_type_supports( $post_type, Venue::SUPPORT )
-			// A date's own title, content or venue changes what its event's feeds show.
-			|| Date_Overrides::POST_TYPE === $post_type;
+			// An occurrence's own title, content or venue changes what its event's feeds show.
+			|| Occurrence_Overrides::POST_TYPE === $post_type;
 	}
 }

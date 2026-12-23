@@ -80,16 +80,16 @@ class Test_Window extends Base {
 			$rsvp->window()->moment()?->format( 'Y-m-d H:i' ),
 			'The day 30 days before.'
 		);
-		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $rsvp->window()->message() );
-		$this->assertTrue( $rsvp->is_enabled(), 'RSVP is still enabled for the date.' );
+		$this->assertSame( 'RSVPs for this occurrence open on December 6, 2098.', $rsvp->window()->message() );
+		$this->assertTrue( $rsvp->is_enabled(), 'RSVP is still enabled for the occurrence.' );
 		$this->assertNotNull(
 			( new Rsvp( $post_id ) )->window()->moment(),
-			'As on the event\'s own page, which shows that date.'
+			'As on the event\'s own page, which shows that occurrence.'
 		);
 
 		$this->assertNull(
 			( new Rsvp( $post_id, '20990106T190000' ) )->window()->moment(),
-			'A date the schedule doesn\'t have never opens.'
+			'An occurrence the schedule doesn\'t have never opens.'
 		);
 	}
 
@@ -200,7 +200,7 @@ class Test_Window extends Base {
 		$this->assertSame( 'Jan 5 5:00 pm EST', $rsvp->window()->format( 'M j g:i a' ) );
 		$this->assertSame( '5:00 pm -05:00', $rsvp->window()->format( 'g:i a P' ), 'It names its own timezone.' );
 		$this->assertSame( 'Jan 5 at 5:00 pm EST', $rsvp->window()->format( 'M j \\a\\t g:i a' ) );
-		$this->assertSame( 'January 5', $rsvp->window()->format( 'F j' ), 'A date alone has no timezone.' );
+		$this->assertSame( 'January 5', $rsvp->window()->format( 'F j' ), 'An occurrence alone has no timezone.' );
 
 		update_post_meta( $post_id, 'gatherpress_show_timezone', 'never' );
 		$this->assertSame( 'RSVPs open on January 5, 2099 at 5:00 pm.', $rsvp->window()->message() );
@@ -412,7 +412,7 @@ class Test_Window extends Base {
 	}
 
 	/**
-	 * The message says when RSVPs closed, as a day or a time of day, and for one date of a repeating event.
+	 * The message says when RSVPs closed, as a day or a time of day, and for one occurrence of a repeating event.
 	 *
 	 * @since TBD
 	 *
@@ -453,7 +453,7 @@ class Test_Window extends Base {
 			static fn( callable $read ): mixed => $read()
 		);
 
-		$this->assertSame( sprintf( 'RSVPs for this date closed on %s.', $day ), $dated->message() );
+		$this->assertSame( sprintf( 'RSVPs for this occurrence closed on %s.', $day ), $dated->message() );
 	}
 
 	/**

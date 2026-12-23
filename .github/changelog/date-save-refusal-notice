@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-A date whose save is refused because of its status or password now shows the reason in the editor's save error notice, instead of the generic update failed notice with the reason behind Show details.

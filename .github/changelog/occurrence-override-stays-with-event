@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep an occurrence's changes with their event and occurrence, whichever screen saves them.

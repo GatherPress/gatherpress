@@ -27,7 +27,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:366](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L366)
+- [includes/core/classes/event/class-event.php:368](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L368)
 ```php
 apply_filters(
 			'gatherpress_datetime_separator',

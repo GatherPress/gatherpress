@@ -26,7 +26,7 @@ import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy } from '../hel
  * meta and manages the online-event taxonomy term.
  *
  * @since 0.27.0
- * @since TBD In one date's editor, uses its event's post type.
+ * @since TBD In one occurrence's editor, uses its event's post type.
  *
  * @return {JSX.Element} The rendered React component.
  */
@@ -41,7 +41,7 @@ const OnlineEvent = () => {
 	);
 
 	// Derive the venue taxonomy from the editor's event post type, which in one
-	// date's editor is its repeating event's.
+	// occurrence's editor is its repeating event's.
 	const { venueTaxonomy, editorPostType } = useSelect( ( select ) => {
 		const currentEditorPostType = getEventPostType( select );
 		return {

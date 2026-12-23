@@ -10,16 +10,16 @@ namespace GatherPress\Tests\Core\Blocks;
 
 use DateTime;
 use GatherPress\Core\Blocks\Map;
-use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map\Map as Venue_Map;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
-use WP_Error;
 use PMC\Unit_Test\Utility;
 use WP_Block;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -969,7 +969,7 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * A random loop listing each date of repeating events shows the map's exact rows, dates included.
+	 * A random loop listing each occurrence of repeating events shows the map's exact rows, occurrences included.
 	 *
 	 * @since TBD
 	 *
@@ -981,7 +981,7 @@ class Test_Map extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_random_loop_of_dates_shares_its_rows(): void {
+	public function test_random_loop_of_occurrences_shares_its_rows(): void {
 		$venue = $this->make_venue();
 
 		foreach ( array( 'MO', 'TH' ) as $day ) {
@@ -1013,7 +1013,7 @@ class Test_Map extends Base {
 			wp_set_object_terms( $event_id, $venue, Venue::TAXONOMY );
 		}
 
-		// Built, so the loop can list each date.
+		// Built, so the loop can list each occurrence.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		Occurrence_Index::get_instance()->maybe_install();
 
@@ -1051,12 +1051,16 @@ class Test_Map extends Base {
 		$map  = array_values( wp_list_filter( $rows, array( 'list' => false ) ) )[0]['rows'];
 		$list = array_values( wp_list_filter( $rows, array( 'list' => true ) ) )[0]['rows'];
 
-		$this->assertCount( 4, $map, 'A page of dates.' );
+		$this->assertCount( 4, $map, 'A page of occurrences.' );
 		$this->assertStringNotContainsString( '@,', implode( ',', $map ) . ',', 'Each row has its date.' );
-		$this->assertSame( $map, $list, 'The list shows the dates the map picked.' );
-		// Four rows from two events: at least one event shows more than one date.
+		$this->assertSame( $map, $list, 'The list shows the occurrences the map picked.' );
+		// Four rows from two events: at least one event shows more than one occurrence.
 		$this->assertLessThan( 4, count( array_unique( array_map( 'intval', $map ) ) ) );
-		$this->assertSame( 4, substr_count( $html, '<li class="wp-block-post ' ), 'The list shows the page of dates.' );
+		$this->assertSame(
+			4,
+			substr_count( $html, '<li class="wp-block-post ' ),
+			'The list shows the page of occurrences.'
+		);
 	}
 
 	/**
@@ -1179,7 +1183,7 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * The editor maps a page of dates, as the front end lists them, not a page of events.
+	 * The editor maps a page of occurrences, as the front end lists them, not a page of events.
 	 *
 	 * @since TBD
 	 *
@@ -1187,7 +1191,7 @@ class Test_Map extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_rest_markers_map_a_page_of_dates(): void {
+	public function test_rest_markers_map_a_page_of_occurrences(): void {
 		$venue  = $this->make_venue();
 		$series = $this->factory->post->create(
 			array(
@@ -1247,7 +1251,7 @@ class Test_Map extends Base {
 		set_current_screen( 'edit-page' );
 
 		try {
-			// The series' first two dates fill the page.
+			// The series' first two occurrences fill the page.
 			$this->assertSame(
 				array( 'Weekly' ),
 				wp_list_pluck( $this->request_markers( 'editor', $body )->get_data()[0]['events'], 'title' )
@@ -1317,27 +1321,27 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * Without a setting, a loop lists each date where it filters by date, as the page does.
+	 * Without a setting, a loop lists each occurrence where it filters by date, as the page does.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::lists_each_date
+	 * @covers ::lists_each_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_lists_each_date(): void {
-		$lists_each_date = static fn( array $query ): bool => Utility::invoke_hidden_method(
+	public function test_lists_each_occurrence(): void {
+		$lists_each_occurrence = static fn( array $query ): bool => Utility::invoke_hidden_method(
 			Map::get_instance(),
-			'lists_each_date',
+			'lists_each_occurrence',
 			array( $query )
 		);
 
-		$this->assertTrue( $lists_each_date( array() ), 'Upcoming, by default.' );
-		$this->assertTrue( $lists_each_date( array( 'gatherpress_event_query' => 'upcoming' ) ) );
-		$this->assertTrue( $lists_each_date( array( 'gatherpress_event_query' => 'past' ) ) );
-		$this->assertFalse( $lists_each_date( array( 'gatherpress_event_query' => 'all' ) ) );
+		$this->assertTrue( $lists_each_occurrence( array() ), 'Upcoming, by default.' );
+		$this->assertTrue( $lists_each_occurrence( array( 'gatherpress_event_query' => 'upcoming' ) ) );
+		$this->assertTrue( $lists_each_occurrence( array( 'gatherpress_event_query' => 'past' ) ) );
+		$this->assertFalse( $lists_each_occurrence( array( 'gatherpress_event_query' => 'all' ) ) );
 		$this->assertTrue(
-			$lists_each_date(
+			$lists_each_occurrence(
 				array(
 					'gatherpress_event_query' => 'all',
 					'gatherpress_date_range'  => 'this_month',
@@ -1345,7 +1349,7 @@ class Test_Map extends Base {
 			)
 		);
 		$this->assertTrue(
-			$lists_each_date(
+			$lists_each_occurrence(
 				array(
 					'gatherpress_event_query' => 'all',
 					'gatherpress_date_range'  => 'custom',
@@ -1354,13 +1358,13 @@ class Test_Map extends Base {
 			)
 		);
 		$this->assertFalse(
-			$lists_each_date(
+			$lists_each_occurrence(
 				array(
 					'gatherpress_event_query' => 'all',
 					'gatherpress_date_range'  => 'custom',
 				)
 			),
-			'A custom range without dates filters nothing.'
+			'A custom range without occurrences filters nothing.'
 		);
 	}
 

@@ -3,8 +3,8 @@
 
 Lets repeat rules pick a series' primary occurrence.
 
-The event page and lists show this date for a series, so a plugin that
-expands repeat rules returns the next date that has not ended.
+The event page and lists show this occurrence for a series, so a plugin that
+expands repeat rules returns the next occurrence that has not ended.
 
 ## Auto-generated Example
 
@@ -25,7 +25,7 @@ add_filter(
 
 ## Parameters
 
-- `Occurrence|null` $occurrence The occurrence. Without repeat rules, the event's one date. Other variable names: `$occurrence`
+- `Occurrence|null` $occurrence The occurrence. Without repeat rules, the event's one occurrence. Other variable names: `$occurrence`
 - *`int`* `$post_id` The event post ID.
 
 ## Returns
@@ -34,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrences.php:306](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L306)
+- [includes/core/classes/event/occurrence/class-occurrences.php:309](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrences.php#L309)
 ```php
 apply_filters( 'gatherpress_event_primary_occurrence', $occurrence, $this->post_id() )
 ```

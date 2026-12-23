@@ -15,9 +15,9 @@ import { registerPlugin } from '@wordpress/plugins';
  */
 import '@src/panels/rsvp-settings';
 import { getFromSettings } from '@src/helpers/editor-settings';
-import { setEditor } from '../../../fakes/date-editor-data';
+import { setEditor } from '../../../fakes/occurrence-editor-data';
 
-jest.mock( '@wordpress/data', () => require( '../../../fakes/date-editor-data' ) );
+jest.mock( '@wordpress/data', () => require( '../../../fakes/occurrence-editor-data' ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/plugins', () => ( { registerPlugin: jest.fn() } ) );
 jest.mock( '@wordpress/components', () => ( {
@@ -55,14 +55,14 @@ describe( 'RsvpSettings', () => {
 		getFromSettings.mockReturnValue( undefined );
 	} );
 
-	it( "shows in a date's editor, for its event", () => {
+	it( "shows in an occurrence's editor, for its event", () => {
 		render( <RsvpSettings /> );
 
 		expect( screen.getByRole( 'region', { name: 'RSVP settings' } ) ).toBeInTheDocument();
 		expect( screen.getByTestId( 'capacity' ) ).toBeInTheDocument();
 	} );
 
-	it( "shows nothing in a date's editor until its event loads", () => {
+	it( "shows nothing in an occurrence's editor until its event loads", () => {
 		setEditor( { series: null } );
 		const { container } = render( <RsvpSettings /> );
 

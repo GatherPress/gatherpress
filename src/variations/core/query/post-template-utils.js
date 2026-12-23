@@ -17,9 +17,9 @@ import { showsEachEventOnce } from './show-once';
  * @param {string|undefined} namespace   The namespace of the Query block around it.
  * @param {boolean}          isEventType Whether the queried post type has event dates.
  *
- * @return {boolean} True to list each date.
+ * @return {boolean} True to list each occurrence.
  */
-export function listsEventDates( query, namespace, isEventType = false ) {
+export function listsEventOccurrences( query, namespace, isEventType = false ) {
 	const isEventQuery =
 		Boolean( query?.gatherpress_event_query ) || ( 'gatherpress-event-query' === namespace && isEventType );
 
@@ -47,21 +47,21 @@ function isDate( value ) {
 }
 
 /**
- * Whether the site lists an Event Query's repeating events once per date.
+ * Whether the site lists an Event Query's repeating events once per occurrence.
  *
  * It does when the query filters by date: upcoming or past, which an Event
  * Query without the setting defaults to, or a date range. Any other type with
  * no range lists each event once, and so does a block set to show each
  * repeating event once. A block that saves `gatherpress_occurrences` as on
- * lists each date whatever it filters by, as the server does.
+ * lists each occurrence whatever it filters by, as the server does.
  *
  * @since TBD
  *
  * @param {Object} query The Post Template's `query` context.
  *
- * @return {boolean} True for a row per date.
+ * @return {boolean} True for a row per occurrence.
  */
-export function listsEachDate( query ) {
+export function listsEachOccurrence( query ) {
 	if ( showsEachEventOnce( query ) ) {
 		return false;
 	}
@@ -79,7 +79,7 @@ export function listsEachDate( query ) {
 }
 
 /**
- * The REST arguments that list an Event Query's events as the site does, once for each date where it does.
+ * The REST arguments that list an Event Query's events as the site does, once for each occurrence where it does.
  *
  * Mirrors the arguments core's Post Template sends, and passes the query's
  * other arguments, such as `gatherpress_event_query`, through as it does.
@@ -92,7 +92,7 @@ export function listsEachDate( query ) {
  *
  * @return {Object} The REST arguments.
  */
-export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
+export function buildEventOccurrencesArgs( query, postId, taxonomies = [] ) {
 	const {
 		perPage,
 		offset = 0,
@@ -131,13 +131,13 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 		...stickyArgs,
 		...restQueryArgs,
 		// Always sent, since REST requests otherwise list each event once.
-		gatherpress_occurrences: listsEachDate( query ) ? 1 : 0,
+		gatherpress_occurrences: listsEachOccurrence( query ) ? 1 : 0,
 		_fields: 'id,type,class_list,gatherpress_occurrence',
 	};
 }
 
 /**
- * The key of a row, which is a date of its event when the list has one per date.
+ * The key of a row, which is an occurrence of its event when the list has one per occurrence.
  *
  * @since TBD
  *
@@ -148,14 +148,14 @@ export function buildEventDatesArgs( query, postId, taxonomies = [] ) {
 export function rowKey( post ) {
 	const occurrence = post.gatherpress_occurrence;
 
-	// Two rules can give one key in different timezones, so the timezone tells those dates apart.
+	// Two rules can give one key in different timezones, so the timezone tells those occurrences apart.
 	return `${ post.id }:${ occurrence?.recurrence_id ?? '' }:${ occurrence?.timezone ?? '' }`;
 }
 
 /**
- * The rows of a list with a row for each date, each with the context its blocks get.
+ * The rows of a list with a row for each occurrence, each with the context its blocks get.
  *
- * Each row gives its blocks its date in `gatherpress/occurrence`, with the event it belongs to.
+ * Each row gives its blocks its occurrence in `gatherpress/occurrence`, with the event it belongs to.
  *
  * @since TBD
  *
@@ -176,9 +176,9 @@ export function buildRows( posts ) {
 }
 
 /**
- * The row whose blocks are edited: the one picked, or else the first whose date sets nothing of its own.
+ * The row whose blocks are edited: the one picked, or else the first whose occurrence sets nothing of its own.
  *
- * A row showing a date's own values shows them in place of the blocks that
+ * A row showing an occurrence's own values shows them in place of the blocks that
  * edit the event, so the first row that shows the event as it is comes first.
  *
  * @since TBD

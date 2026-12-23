@@ -16,13 +16,16 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
-use GatherPress\Core\Venue\Setup;
 use GatherPress\Core\Venue;
+use GatherPress\Core\Venue\Setup;
 use WP_Post;
 use WP_Query;
 
@@ -72,12 +75,12 @@ final class Query {
 	const EVENT_DATE_WINDOW_PARAM = 'gatherpress_event_date_window';
 
 	/**
-	 * Query var that turns the date index on or off for one query.
+	 * Query var that turns the occurrence index on or off for one query.
 	 *
-	 * True lists a repeating event once per date, false once per event, and
+	 * True lists a repeating event once per occurrence, false once per event, and
 	 * `1`, `'1'`, `0` or `'0'` do the same. Left unset, front-end lists use
 	 * the index, and the admin, REST, feeds and single pages don't. A query
-	 * for IDs never does, since duplicate IDs carry no dates.
+	 * for IDs never does, since duplicate IDs carry no occurrences.
 	 *
 	 * @since TBD
 	 * @var string
@@ -489,7 +492,7 @@ final class Query {
 	 * for events when viewing them in the WordPress admin panel. It specifically handles sorting by event datetime.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Joins each event's primary date to the list of every event.
+	 * @since TBD    Joins each event's primary occurrence to the list of every event.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param WP_Query              $wp_query     The WP_Query instance (passed by reference).
@@ -510,7 +513,8 @@ final class Query {
 		 * @see https://developer.wordpress.org/reference/functions/get_current_screen/#comment-5424
 		 *
 		 * This sanity check was added after it's been reported that some admin screens may not have $wp_query set.
-		 * @see https://wordpress.org/support/topic/gatherpress-has-critical-error-when-i-access-wpforms-payment-settings/
+		 * @see
+		 * https://wordpress.org/support/topic/gatherpress-has-critical-error-when-i-access-wpforms-payment-settings/
 		 */
 		$current_screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 		if (
@@ -555,7 +559,7 @@ final class Query {
 
 		$query_pieces = $this->adjust_event_month_sql( $query_pieces, $month, $wp_query );
 
-		return Date_Query::join_primary_date(
+		return Occurrence_Query::join_primary_occurrence(
 			$query_pieces,
 			$gatherpress_events_query,
 			$this->lists_once_by_index( $wp_query ),
@@ -581,13 +585,13 @@ final class Query {
 	 * table have no dates to overlap with and drop out of every month.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads a one-row-per-event list's dates from the date index, and joins the date a list of
-	 *               every event shows.
+	 * @since TBD    Reads a one-row-per-event list's occurrences from the occurrence index, and joins the occurrence a
+	 *               list of every event shows.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param string                $month        Month to filter by, as `YYYYMM`.
-	 * @param WP_Query|null         $query        The query, which decides whether dates are read from the
-	 *                                            date index. Since TBD.
+	 * @param WP_Query|null         $query        The query, which decides whether occurrences are read from the
+	 *                                            occurrence index. Since TBD.
 	 *
 	 * @return array<string, string> The query pieces, with the month condition appended when $month is valid.
 	 */
@@ -620,7 +624,7 @@ final class Query {
 	 * @see https://developer.wordpress.org/reference/hooks/posts_where/
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Filters a list of each event once by its dates in the date index.
+	 * @since TBD    Filters a list of each event once by its occurrences in the occurrence index.
 	 *
 	 * @param array<string, string> $pieces    An array of query pieces, including join, where, orderby,
 	 *                                         and more.
@@ -633,9 +637,9 @@ final class Query {
 	 * @param bool                  $inclusive Whether to include currently running events in the query
 	 *                                         (Default: true).
 	 * @param WP_Query|null         $query     The query, which decides whether a repeating event is read from
-	 *                                         the date index. Since TBD.
-	 * @param string                $within    A condition on the date index a one-row list's shown date also
-	 *                                         meets, such as a month filter's. Since TBD.
+	 *                                         the occurrence index. Since TBD.
+	 * @param string                $within    A condition on the occurrence index a one-row list's shown occurrence
+	 *                                         also meets, such as a month filter's. Since TBD.
 	 *
 	 * @return array<string, string> An array containing adjusted SQL clauses for the Event query.
 	 */
@@ -709,7 +713,7 @@ final class Query {
 		$by_index = $this->lists_once_by_index( $query );
 		$within  .= Date_Query::window_condition( $query?->get( self::EVENT_DATE_WINDOW_PARAM ) );
 
-		// Every event, with no month or window to pick a date from, shows each one by its first date.
+		// Every event, with no month or window to pick an occurrence from, shows each one by its first occurrence.
 		if ( 'all' === $type && ( ! $by_index || '' === $within ) ) {
 			return $pieces;
 		}
@@ -717,9 +721,9 @@ final class Query {
 		$current = gmdate( Event::DATETIME_FORMAT, time() );
 		$column  = $this->get_datetime_comparison_column( $type, $inclusive );
 
-		// Only upcoming and past have a date condition, and all a month or window; any other type adds none.
+		// Only upcoming and past have an occurrence condition, and all a month or window; any other type adds none.
 		if ( $by_index && in_array( $type, array( 'upcoming', 'past', 'all' ), true ) ) {
-			return Date_Query::join_shown_date( $pieces, $type, $column, $current, $order, $within );
+			return Occurrence_Query::join_shown_occurrence( $pieces, $type, $column, $current, $order, $within );
 		}
 
 		// Append a date-based condition to the WHERE clause, filtering as
@@ -736,14 +740,14 @@ final class Query {
 	}
 
 	/**
-	 * List a repeating event once per date by joining the date index instead of the events table.
+	 * List a repeating event once per occurrence by joining the occurrence index instead of the events table.
 	 *
 	 * The index is joined under the events table's name and has its
 	 * columns, so every condition and order on the events table, including
-	 * one a plugin adds later, applies to each date. Each row also selects
-	 * its date, which `Current_Occurrence` reads in the loop. A grouped
-	 * query, such as one filtering by several terms, is grouped by date too,
-	 * so the dates aren't folded back into one row.
+	 * one a plugin adds later, applies to each occurrence. Each row also selects
+	 * its occurrence, which `Current_Occurrence` reads in the loop. A grouped
+	 * query, such as one filtering by several terms, is grouped by occurrence too,
+	 * so the occurrences aren't folded back into one row.
 	 *
 	 * @since TBD
 	 *
@@ -756,7 +760,8 @@ final class Query {
 		$events = self::events_table();
 		$joined = str_contains( (string) ( $pieces['join'] ?? '' ), $events );
 
-		// Asking for each date lists them even without a date filter, which is what joins the events table.
+		// Asking for each occurrence lists them even without an occurrence filter, which is what joins the events
+		// table.
 		$asked = ! $joined
 			&& true === $this->requested_occurrences( $query )
 			&& $this->queries_event_post_types_only( $query );
@@ -792,7 +797,7 @@ final class Query {
 
 		$orderby = (string) ( $pieces['orderby'] ?? '' );
 
-		// Showtimes and series often share a start, and every date of a series shares its publish date, so the
+		// Showtimes and series often share a start, and every occurrence of a series shares its publish date, so the
 		// tiebreak is a row's whole key, which keeps pages from repeating or skipping rows. It follows the first
 		// order's direction, so the start key's order can serve the whole ORDER BY.
 		if ( '' !== trim( $orderby ) ) {
@@ -808,10 +813,10 @@ final class Query {
 	}
 
 	/**
-	 * Whether a query lists each event once while the date index can say which have upcoming or past dates.
+	 * Whether a query lists each event once while the occurrence index can say which have upcoming or past occurrences.
 	 *
 	 * Such a query keeps the events table's one row per event, but the
-	 * events table holds only a series' first date, so the index decides.
+	 * events table holds only a series' first occurrence, so the index decides.
 	 *
 	 * @since TBD
 	 *
@@ -826,13 +831,13 @@ final class Query {
 	}
 
 	/**
-	 * Whether a query lists repeating events once per date.
+	 * Whether a query lists repeating events once per occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Query $query The query.
 	 *
-	 * @return bool True to join the date index.
+	 * @return bool True to join the occurrence index.
 	 */
 	protected function uses_occurrence_index( WP_Query $query ): bool {
 		$requested = $this->requested_occurrences( $query );
@@ -843,7 +848,7 @@ final class Query {
 			return $possible && true === $requested;
 		}
 
-		// Every event at once, a row per date, could hold every date of every series in memory.
+		// Every event at once, a row per occurrence, could hold every occurrence of every series in memory.
 		$unpaged = $query->get( 'nopaging' ) || -1 === (int) $query->get( 'posts_per_page' );
 
 		// Lists people browse use the index; editing, the API, feeds and an event's own page don't.
@@ -851,13 +856,13 @@ final class Query {
 	}
 
 	/**
-	 * Whether a query asks for each date, each event, or leaves it to the request.
+	 * Whether a query asks for each occurrence, each event, or leaves it to the request.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Query $query The query.
 	 *
-	 * @return bool|null True for each date, false for each event, null when it doesn't say.
+	 * @return bool|null True for each occurrence, false for each event, null when it doesn't say.
 	 */
 	private function requested_occurrences( WP_Query $query ): ?bool {
 		$requested = $query->get( self::OCCURRENCES_PARAM );
@@ -1038,8 +1043,8 @@ final class Query {
 	 * local pair according to the column the window was resolved for.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads a one-row-per-event list's dates from the date index, and joins the date a list of
-	 *               every event shows.
+	 * @since TBD    Reads a one-row-per-event list's occurrences from the occurrence index, and joins the occurrence a
+	 *               list of every event shows.
 	 *
 	 * @param array<string, string> $query_pieces An array containing pieces of the SQL query.
 	 * @param WP_Query              $query        The WP_Query instance (passed by reference).
@@ -1062,13 +1067,14 @@ final class Query {
 			$by_index
 		);
 
-		// Upcoming and past lists, and the admin's, join the date they show; any other shows its first in the window.
+		// Upcoming and past lists, and the admin's, join the occurrence they show; any other shows its first in the
+		// window.
 		if (
 			$by_index
 			&& ! in_array( $query->get( self::EVENT_QUERY_PARAM ), array( 'upcoming', 'past' ), true )
 			&& ! str_contains( $query_pieces['join'], Occurrence_Index::SHOWN_ALIAS )
 		) {
-			$query_pieces = Date_Query::join_shown_date(
+			$query_pieces = Occurrence_Query::join_shown_occurrence(
 				$query_pieces,
 				'all',
 				'datetime_start_gmt',

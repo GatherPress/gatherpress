@@ -292,22 +292,22 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * Get_many returns nothing for a date the event doesn't have.
+	 * Get_many returns nothing for an occurrence the event doesn't have.
 	 *
 	 * @since TBD
 	 * @covers ::get_many
-	 * @covers ::has_date
+	 * @covers ::has_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_get_many_without_a_date(): void {
+	public function test_get_many_without_an_occurrence(): void {
 		list( $event_id, $storage ) = $this->make_storage();
 
 		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
 
 		$dateless = new Storage( $event_id, '20990112T190000' );
 
-		$this->assertFalse( $dateless->has_date() );
+		$this->assertFalse( $dateless->has_occurrence() );
 		$this->assertSame( array(), $dateless->get_many() );
 	}
 
@@ -333,14 +333,14 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * A date's storage reads only its date, whatever date the args ask for.
+	 * An occurrence's storage reads only its occurrence, whatever occurrence the args ask for.
 	 *
 	 * @since TBD
 	 * @covers ::get_many
 	 *
 	 * @return void
 	 */
-	public function test_get_many_date_cannot_be_overridden(): void {
+	public function test_get_many_occurrence_cannot_be_overridden(): void {
 		$event_id = $this->factory->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -375,7 +375,7 @@ class Test_Storage extends Base {
 
 		$states = $second->get_many( array( Occurrence_Link::QUERY_VAR => '20990105T190000' ) );
 
-		$this->assertCount( 1, $states, 'Only the second date is read.' );
+		$this->assertCount( 1, $states, 'Only the second occurrence is read.' );
 		$this->assertSame( $user, (int) $states[0]->comment->user_id );
 	}
 

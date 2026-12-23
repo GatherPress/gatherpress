@@ -217,7 +217,7 @@ describe( 'EventDateRangeControls', () => {
 		} );
 	} );
 
-	it( 'removes a cleared date', () => {
+	it( 'removes a cleared occurrence', () => {
 		const setAttributes = renderControl( {
 			gatherpress_date_range: 'custom',
 			gatherpress_date_after: '2026-03-01',

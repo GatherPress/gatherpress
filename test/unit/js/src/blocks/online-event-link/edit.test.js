@@ -40,11 +40,11 @@ jest.mock( '@src/helpers/event', () => ( {
 } ) );
 
 /**
- * The link the block shows in a list row of event 10's date.
+ * The link the block shows in a list row of event 10's occurrence.
  *
  * @since TBD
  *
- * @param {Object|null} override The date's own values.
+ * @param {Object|null} override The occurrence's own values.
  *
  * @return {string|null} The link's address, or null when the block shows no link.
  */
@@ -60,18 +60,18 @@ const linkIn = ( override ) => {
 	return container.querySelector( 'a' )?.getAttribute( 'href' ) ?? null;
 };
 
-describe( 'Online Event Link block in a list of each date', () => {
-	it( "shows a date's own link", () => {
+describe( 'Online Event Link block in a list of each occurrence', () => {
+	it( "shows an occurrence's own link", () => {
 		expect( linkIn( { meta: { gatherpress_online_event_link: 'https://example.org/date' } } ) ).toBe(
 			'https://example.org/date',
 		);
 	} );
 
-	it( 'shows no link for a date whose own link is empty, as for a viewer who may not see it', () => {
+	it( 'shows no link for an occurrence whose own link is empty, as for a viewer who may not see it', () => {
 		expect( linkIn( { meta: { gatherpress_online_event_link: '' } } ) ).toBeNull();
 	} );
 
-	it( "shows the event's link for a date without one of its own", () => {
+	it( "shows the event's link for an occurrence without one of its own", () => {
 		expect( linkIn( { title: 'Special night' } ) ).toBe( 'https://example.org/event' );
 		expect( linkIn( null ) ).toBe( 'https://example.org/event' );
 	} );

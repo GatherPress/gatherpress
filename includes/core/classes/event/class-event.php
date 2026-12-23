@@ -17,17 +17,19 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeZone;
 use Exception;
 use GatherPress\Core\Calendar\External;
-use GatherPress\Core\Event\Occurrences;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Setup as Rsvp_Setup;
-use GatherPress\Core\Setup as Core_Setup;
 use GatherPress\Core\Settings;
+use GatherPress\Core\Setup as Core_Setup;
 use GatherPress\Core\Traits\Has_Capabilities;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
+use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Core\Venue\Visibility as Venue_Visibility;
-use GatherPress\Core\Venue;
 use WP_Post;
 use WP_Term;
 
@@ -170,7 +172,7 @@ class Event {
 	}
 
 	/**
-	 * The event's dates.
+	 * The event's occurrences.
 	 *
 	 * @since TBD
 	 *
@@ -693,7 +695,7 @@ class Event {
 	 * Whether this event runs for whole days rather than at a time.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads the loop row's date for a repeating event.
+	 * @since TBD    Reads the loop row's occurrence for a repeating event.
 	 *
 	 * @return bool True when the event is all day.
 	 */
@@ -916,7 +918,7 @@ class Event {
 	 *
 	 * Unlike the timezone in `get_datetime()`, this is not passed through the
 	 * `gatherpress_timezone` filter, so a viewer's timezone preference never
-	 * changes it. Anything that identifies a date, such as an occurrence key,
+	 * changes it. Anything that identifies an occurrence, such as an occurrence key,
 	 * reads it from here.
 	 *
 	 * @since TBD
@@ -936,11 +938,11 @@ class Event {
 	 *
 	 * Fetches the event's start and end dates/times (local and GMT) along with
 	 * timezone information from post meta. Datetime values are validated before
-	 * being returned. In a loop over a query that joined the date index, a
-	 * repeating event returns the date of the current row instead.
+	 * being returned. In a loop over a query that joined the occurrence index, a
+	 * repeating event returns the occurrence of the current row instead.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Returns the loop row's date for a repeating event.
+	 * @since TBD    Returns the loop row's occurrence for a repeating event.
 	 *
 	 * @return EventDatetime An associative array detailing the event's schedule and timezone, potentially
 	 * adjusted for user-specific preferences:
@@ -955,9 +957,9 @@ class Event {
 	}
 
 	/**
-	 * The event's saved dates, ignoring any loop row's date.
+	 * The event's saved dates, ignoring any loop row's occurrence.
 	 *
-	 * The saved dates are the series' first date for a repeating event. Code
+	 * The saved dates are the series' first occurrence for a repeating event. Code
 	 * that writes dates, or builds from the first one, reads these.
 	 *
 	 * @since TBD
@@ -1309,7 +1311,7 @@ class Event {
 		$fields['datetime_start'] = $this->normalize_datetime( (string) $fields['datetime_start'], $timezone );
 		$fields['datetime_end']   = $this->normalize_datetime( (string) $fields['datetime_end'], $timezone );
 
-		// The saved flag, not the date a loop or the calendar shows, since this writes the saved dates.
+		// The saved flag, not the occurrence a loop or the calendar shows, since this writes the saved dates.
 		if ( get_post_meta( $this->post->ID, 'gatherpress_is_all_day', true ) ) {
 			$fields['datetime_start'] = self::to_day_boundary( $fields['datetime_start'], 'start' );
 			$fields['datetime_end']   = self::to_day_boundary( $fields['datetime_end'], 'end' );
@@ -1453,7 +1455,7 @@ class Event {
 	 * reports itself as online.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads a date's own venue, through `get_the_terms`.
+	 * @since TBD    Reads an occurrence's own venue, through `get_the_terms`.
 	 *
 	 * @return bool True if the event has the online-event term, false otherwise.
 	 */

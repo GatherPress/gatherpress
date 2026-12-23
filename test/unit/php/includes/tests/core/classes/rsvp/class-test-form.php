@@ -5100,7 +5100,7 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * The form refuses a date further ahead than the event takes RSVPs, and says when it opens.
+	 * The form refuses an occurrence further ahead than the event takes RSVPs, and says when it opens.
 	 *
 	 * @since TBD
 	 *
@@ -5108,7 +5108,7 @@ class Test_Form extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_preprocess_rsvp_comment_refuses_a_date_not_open_yet(): void {
+	public function test_preprocess_rsvp_comment_refuses_an_occurrence_not_open_yet(): void {
 		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 		$post_id = $this->factory->post->create(
 			array(
@@ -5139,7 +5139,7 @@ class Test_Form extends Base {
 		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
 
 		$this->expectException( 'WPDieException' );
-		$this->expectExceptionMessage( 'RSVPs for this date open on December 6, 2098.' );
+		$this->expectExceptionMessage( 'RSVPs for this occurrence open on December 6, 2098.' );
 
 		Form::get_instance()->preprocess_rsvp_comment(
 			array(

@@ -115,7 +115,7 @@ final class Online_Event {
 	 * Checks if an event has the online-event term.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Reads through `Setup::has_online_event_term()`, so a date's own venue counts.
+	 * @since TBD    Reads through `Setup::has_online_event_term()`, so an occurrence's own venue counts.
 	 *
 	 * @param int $post_id The post ID to check.
 	 *

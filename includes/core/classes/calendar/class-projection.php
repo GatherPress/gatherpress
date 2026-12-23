@@ -1,6 +1,6 @@
 <?php
 /**
- * A calendar's dates of repeating events past the date index's horizon.
+ * A calendar's dates of repeating events past the occurrence index's horizon.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -14,23 +14,23 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Occurrence_Index;
-use GatherPress\Core\Event\Occurrences;
+use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Query;
-use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Repeat\Rules;
 use WP_Query;
 
 /**
  * Class Projection.
  *
- * The date index holds repeating events' dates up to its horizon, 12 months
- * ahead by default, and a calendar reads its dates from the index. For a
- * calendar that shows days past the horizon, this works those dates out from
+ * The occurrence index holds repeating events' occurrences up to its horizon, 12 months
+ * ahead by default, and a calendar reads its occurrences from the index. For a
+ * calendar that shows days past the horizon, this works those occurrences out from
  * each event's repeat rules instead, so the calendar can show that an event
  * is due there. Nothing is written: the index still ends at the horizon, and
- * the daily run moves it forward. A calendar shows a date past the horizon
+ * the daily run moves it forward. A calendar shows an occurrence past the horizon
  * without links to the event.
  *
  * @since TBD
@@ -38,7 +38,7 @@ use WP_Query;
 final class Projection {
 
 	/**
-	 * How many months ahead a calendar shows repeating events' dates, by default.
+	 * How many months ahead a calendar shows repeating events' occurrences, by default.
 	 *
 	 * @since TBD
 	 * @var int
@@ -46,10 +46,10 @@ final class Projection {
 	const LIMIT_MONTHS = 60;
 
 	/**
-	 * How many days before the horizon dates are worked out from.
+	 * How many days before the horizon occurrences are worked out from.
 	 *
 	 * The index reaches the horizon as it stood at the last daily run, so
-	 * the newest dates before the horizon may not be in it yet. Dates worked
+	 * the newest occurrences before the horizon may not be in it yet. Occurrences worked
 	 * out from here on fill that gap, and any the index has are left out. A
 	 * month covers a site whose scheduled runs have been missed for weeks.
 	 *
@@ -77,22 +77,22 @@ final class Projection {
 	public function __construct( private readonly Date_Range $date_range ) {}
 
 	/**
-	 * Add the dates of repeating events past the horizon to a calendar's entries.
+	 * Add the occurrences of repeating events past the horizon to a calendar's entries.
 	 *
 	 * @since TBD
 	 *
 	 * @param list<array{post_id: int, occurrence: array<string, string>|null}> $entries    The entries read from
-	 *                                                                                      the date index.
+	 *                                                                                      the occurrence index.
 	 * @param array<string, mixed>                                              $query_args The calendar's
 	 *                                                                                      WP_Query arguments.
 	 *
 	 * @return list<array{post_id: int, occurrence: array<string, string>|null}> The entries, followed by one for
-	 *                                                                          each date worked out.
+	 *                                                                          each occurrence worked out.
 	 */
 	public function add_entries( array $entries, array $query_args ): array {
 		$range = $this->range();
 
-		// Only events repeat, and before the index is ready the calendar's query reads dates another way.
+		// Only events repeat, and before the index is ready the calendar's query reads occurrences another way.
 		if (
 			null === $range
 			|| ! Query_Builder::is_event_post_type( $query_args['post_type'] ?? 'post' )
@@ -107,10 +107,10 @@ final class Projection {
 			$known[ $entry['post_id'] . ':' . ( $entry['occurrence']['recurrence_id'] ?? '' ) ] = true;
 		}
 
-		$dates = array();
+		$occurrences = array();
 
 		foreach ( $this->series( $query_args ) as $post_id ) {
-			// Dates that overlap the range, as the index gives them: one that began earlier may still run.
+			// Occurrences that overlap the range, as the index gives them: one that began earlier may still run.
 			foreach ( ( new Event( $post_id ) )->occurrences()->in_range( $range[0], $range[1] ) as $occurrence ) {
 				$key = $post_id . ':' . $occurrence->recurrence_id;
 
@@ -119,30 +119,30 @@ final class Projection {
 				}
 
 				$known[ $key ] = true;
-				$dates[]       = array(
+				$occurrences[] = array(
 					'post_id'    => $post_id,
 					'occurrence' => Current_Occurrence::from_occurrence( $occurrence ),
 				);
 			}
 		}
 
-		return self::within_limit( array_merge( $entries, $dates ) );
+		return self::within_limit( array_merge( $entries, $occurrences ) );
 	}
 
 	/**
-	 * Whether a date's own days, in its own timezone, reach the calendar's.
+	 * Whether an occurrence's own days, in its own timezone, reach the calendar's.
 	 *
-	 * The range dates are worked out for allows for every timezone, so it
-	 * holds dates a day either side of the calendar.
+	 * The range occurrences are worked out for allows for every timezone, so it
+	 * holds occurrences a day either side of the calendar.
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence $occurrence The date.
+	 * @param Occurrence $occurrence The occurrence.
 	 *
 	 * @return bool True if it starts on or before the calendar's last day and ends on or after its first.
 	 */
 	private function shows( Occurrence $occurrence ): bool {
-		// A date that ends at midnight doesn't reach the day that starts then.
+		// An occurrence that ends at midnight doesn't reach the day that starts then.
 		$last = $occurrence->end > $occurrence->start ? $occurrence->end->modify( '-1 second' ) : $occurrence->start;
 
 		return $occurrence->start->format( 'Y-m-d' ) <= $this->date_range->end_date
@@ -182,10 +182,10 @@ final class Projection {
 	}
 
 	/**
-	 * The part of the calendar's date range to work dates out for.
+	 * The part of the calendar's date range to work occurrences out for.
 	 *
 	 * From a little before the horizon, or the calendar's first day if that
-	 * is later, to the calendar's last day or the limit. Each event's dates
+	 * is later, to the calendar's last day or the limit. Each event's occurrences
 	 * are compared in its own timezone, so both ends allow for the widest
 	 * offset.
 	 *
@@ -209,7 +209,7 @@ final class Projection {
 	}
 
 	/**
-	 * The repeating events a calendar's query finds, whatever their dates.
+	 * The repeating events a calendar's query finds, whatever their occurrences.
 	 *
 	 * The calendar's own query, without its date range, so its other
 	 * filters, such as a venue or a topic, and its post statuses still apply.
@@ -245,7 +245,7 @@ final class Projection {
 		$query_args['paged']          = 0;
 		$series                       = array();
 
-		// The calendar's limit counts dates, not events, so every repeating event is read, a batch at a time.
+		// The calendar's limit counts occurrences, not events, so every repeating event is read, a batch at a time.
 		do {
 			++$query_args['paged'];
 
@@ -261,7 +261,7 @@ final class Projection {
 	}
 
 	/**
-	 * How far ahead a calendar shows repeating events' dates.
+	 * How far ahead a calendar shows repeating events' occurrences.
 	 *
 	 * @since TBD
 	 *
@@ -269,12 +269,12 @@ final class Projection {
 	 */
 	public static function limit(): DateTimeImmutable {
 		/**
-		 * Filters how many months ahead a calendar shows a repeating event's dates.
+		 * Filters how many months ahead a calendar shows a repeating event's occurrences.
 		 *
-		 * Dates up to the date index's horizon are stored. A calendar that
-		 * shows days past the horizon works the dates out from each event's
+		 * Occurrences up to the occurrence index's horizon are stored. A calendar that
+		 * shows days past the horizon works the occurrences out from each event's
 		 * repeat rules when it is viewed, up to this far, and shows them as
-		 * projected dates, without links. Raise it to let people look further ahead,
+		 * projected occurrences, without links. Raise it to let people look further ahead,
 		 * or lower it so a crawler following a calendar's next link stops
 		 * sooner. A limit shorter than the horizon has no effect.
 		 *
@@ -293,7 +293,7 @@ final class Projection {
 	/**
 	 * Whether the date range after a calendar's can show anything, so its Next link has somewhere to lead.
 	 *
-	 * Up to the limit, a repeating event may have a date there. Past it,
+	 * Up to the limit, a repeating event may have an occurrence there. Past it,
 	 * only an event stored whole can, one that doesn't repeat, so the
 	 * calendar's own query is asked for one that starts later. A calendar of
 	 * another post type always continues, as it did before.
@@ -319,7 +319,7 @@ final class Projection {
 
 		unset( $clause['before'] );
 
-		// The calendar's own clause, so the date is compared as the calendar compares it.
+		// The calendar's own clause, so the occurrence is compared as the calendar compares it.
 		$clause['after']              = $next->format( Event::DATETIME_FORMAT );
 		$query_args['date_query']     = array( $clause );
 		$query_args['posts_per_page'] = 1;
@@ -330,18 +330,18 @@ final class Projection {
 	}
 
 	/**
-	 * Whether a date was worked out from repeat rules, so a calendar shows it without links to the event.
+	 * Whether an occurrence was worked out from repeat rules, so a calendar shows it without links to the event.
 	 *
 	 * An event that doesn't repeat is stored whole, however far ahead it is,
-	 * so its date is never one of these. Nor is a series' first date, which
+	 * so its occurrence is never one of these. Nor is a series' first occurrence, which
 	 * the index holds even past the horizon.
 	 *
 	 * @since TBD
 	 *
 	 * @param int   $post_id    The event post ID.
-	 * @param mixed $occurrence One date of the event, as the date index gives it.
+	 * @param mixed $occurrence One occurrence of the event, as the occurrence index gives it.
 	 *
-	 * @return bool True if the event repeats and the index doesn't hold the date.
+	 * @return bool True if the event repeats and the index doesn't hold the occurrence.
 	 */
 	public static function is_projected( int $post_id, mixed $occurrence ): bool {
 		$start = is_array( $occurrence ) ? ( $occurrence['datetime_start_gmt'] ?? '' ) : '';

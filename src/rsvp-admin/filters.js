@@ -22,13 +22,13 @@ import ResponseFilter from './response-filter';
  * so filtering does not run that action again.
  *
  * @since 0.36.0
- * @since TBD    Takes the date of a repeating event.
+ * @since TBD    Takes the occurrence of a repeating event.
  *
  * @param {string}      href         The current URL.
  * @param {number|null} postId       Selected event ID, if any.
  * @param {string[]}    responses    Selected response statuses.
  * @param {string}      checkIn      Selected check-in state, or an empty string for all.
- * @param {string}      recurrenceId Selected date of a repeating event, or an empty string for all.
+ * @param {string}      recurrenceId Selected occurrence of a repeating event, or an empty string for all.
  *
  * @return {string} The URL to navigate to.
  */
@@ -51,7 +51,7 @@ export function buildFilterUrl( href, postId, responses, checkIn = '', recurrenc
 		args.post_id = postId;
 	}
 
-	// A date belongs to its event, so it goes only with an event.
+	// An occurrence belongs to its event, so it goes only with an event.
 	if ( postId && recurrenceId ) {
 		args.recurrence_id = recurrenceId;
 	}
@@ -84,8 +84,9 @@ export function buildFilterUrl( href, postId, responses, checkIn = '', recurrenc
  * @param {string[]} props.initialResponses    Response statuses from the current request.
  * @param {Object[]} props.checkInStates       Selectable check-in states, each `{ value, label }`.
  * @param {string}   props.initialCheckIn      Check-in state from the current request.
- * @param {Object[]} props.dates               The filtered repeating event's dates with RSVPs, each `{ value, label }`.
- * @param {string}   props.initialRecurrenceId Date from the current request, if any.
+ * @param {Object[]} props.occurrences         The filtered repeating event's occurrences with RSVPs, each `{ value,
+ *                                             label }`.
+ * @param {string}   props.initialRecurrenceId Occurrence from the current request, if any.
  *
  * @return {JSX.Element} The filter controls.
  */
@@ -97,7 +98,7 @@ export default function Filters( {
 	initialResponses,
 	checkInStates,
 	initialCheckIn,
-	dates = [],
+	occurrences = [],
 	initialRecurrenceId = '',
 } ) {
 	const [ postId, setPostId ] = useState( initialPostId );
@@ -105,9 +106,9 @@ export default function Filters( {
 	const [ checkIn, setCheckIn ] = useState( initialCheckIn );
 	const [ recurrenceId, setRecurrenceId ] = useState( initialRecurrenceId );
 	const checkInId = useInstanceId( Filters, 'gatherpress-rsvp-check-in' );
-	const dateId = useInstanceId( Filters, 'gatherpress-rsvp-date' );
-	// The dates are the filtered event's, so they go once another event is picked.
-	const showDates = 0 < dates.length && postId === initialPostId;
+	const occurrenceFieldId = useInstanceId( Filters, 'gatherpress-rsvp-occurrence' );
+	// The occurrences are the filtered event's, so they go once another event is picked.
+	const showOccurrences = 0 < occurrences.length && postId === initialPostId;
 
 	/**
 	 * Reload the screen with both filters applied.
@@ -120,7 +121,7 @@ export default function Filters( {
 			postId,
 			responses,
 			checkIn,
-			showDates ? recurrenceId : '',
+			showOccurrences ? recurrenceId : '',
 		);
 	};
 
@@ -134,20 +135,20 @@ export default function Filters( {
 				onChange={ setPostId }
 			/>
 
-			{ showDates && (
-				<div className="gatherpress-rsvp-filters__date">
-					<label className="screen-reader-text" htmlFor={ dateId }>
-						{ __( 'Filter by event date', 'gatherpress' ) }
+			{ showOccurrences && (
+				<div className="gatherpress-rsvp-filters__occurrence">
+					<label className="screen-reader-text" htmlFor={ occurrenceFieldId }>
+						{ __( 'Filter by occurrence', 'gatherpress' ) }
 					</label>
 					<select
-						id={ dateId }
+						id={ occurrenceFieldId }
 						value={ recurrenceId }
 						onChange={ ( event ) => setRecurrenceId( event.target.value ) }
 					>
-						<option value="">{ __( 'All event dates', 'gatherpress' ) }</option>
-						{ dates.map( ( date ) => (
-							<option key={ date.value } value={ date.value }>
-								{ date.label }
+						<option value="">{ __( 'All occurrences', 'gatherpress' ) }</option>
+						{ occurrences.map( ( occurrence ) => (
+							<option key={ occurrence.value } value={ occurrence.value }>
+								{ occurrence.label }
 							</option>
 						) ) }
 					</select>
