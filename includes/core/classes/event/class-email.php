@@ -49,7 +49,12 @@ final class Email {
 	use Singleton;
 
 	/**
-	 * The Mailer type for event update emails.
+	 * The Mailer type for the message an organizer writes to an event's attendees.
+	 *
+	 * Sent from the event editor's email option, with the organizer's own
+	 * subject and message, to the attendees they pick. The part of a change
+	 * message for people not attending is sent as this type too, since it
+	 * follows the attendee's event updates opt-in.
 	 *
 	 * @since 0.37.0
 	 *
@@ -60,6 +65,10 @@ final class Email {
 	/**
 	 * The Mailer type for the message about a change to an event.
 	 *
+	 * Sent to attending and waiting list attendees when an organizer
+	 * chooses to tell them that a published event's date, venue or status
+	 * changed. It is about their own RSVP, so it skips the opt-in.
+	 *
 	 * @since TBD
 	 *
 	 * @var string
@@ -67,7 +76,11 @@ final class Email {
 	const CHANGE_TYPE = 'event_change';
 
 	/**
-	 * The Mailer type for waiting list promotion emails.
+	 * The Mailer type for the email telling an attendee they moved off the waiting list.
+	 *
+	 * Sent automatically when a spot opens and the attendee is now
+	 * attending, if the site sends waiting list emails. It is about their
+	 * own RSVP, so it skips the opt-in.
 	 *
 	 * @since 0.37.0
 	 *
@@ -76,7 +89,10 @@ final class Email {
 	const PROMOTION_TYPE = 'waiting_list_promotion';
 
 	/**
-	 * The Mailer type for event reminder emails.
+	 * The Mailer type for the reminder sent before an event starts.
+	 *
+	 * Sent automatically to attendees at the time the site's reminder
+	 * settings choose.
 	 *
 	 * @since 0.37.0
 	 *

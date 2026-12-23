@@ -138,7 +138,7 @@ class Test_Providers extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Response\Provider\Base::can_notify
+	 * @covers \GatherPress\Core\Rsvp\Response\Provider\Base::handles_notification
 	 * @covers \GatherPress\Core\Rsvp\Response\Provider\Base::notify
 	 *
 	 * @return void
@@ -173,10 +173,10 @@ class Test_Providers extends Base {
 			2
 		);
 
-		$this->assertTrue( $provider->can_notify( $notification( 'jane@example.test' ) ) );
-		$this->assertFalse( $provider->can_notify( $notification( '' ) ), 'No address, nothing to reach.' );
+		$this->assertTrue( $provider->handles_notification( $notification( 'jane@example.test' ) ) );
+		$this->assertFalse( $provider->handles_notification( $notification( '' ) ), 'No address, nothing to reach.' );
 		$this->assertFalse(
-			$provider->can_notify( $notification( 'jane@example' ) ),
+			$provider->handles_notification( $notification( 'jane@example' ) ),
 			'A malformed address is not reachable.'
 		);
 

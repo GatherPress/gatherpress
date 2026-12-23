@@ -205,7 +205,7 @@ final class Mailer {
 	 */
 	private function has_consent( Notification $notification, Provider $provider, string $context ): bool {
 		// Whether the recipient can be reached is not a consent question, so no filter can override it.
-		if ( ! $provider->can_notify( $notification ) ) {
+		if ( ! $provider->handles_notification( $notification ) ) {
 			return false;
 		}
 

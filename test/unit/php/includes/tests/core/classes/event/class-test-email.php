@@ -1339,7 +1339,7 @@ class Test_Email extends Base {
 			 *
 			 * @return bool
 			 */
-			public function can_notify( Notification $notification ): bool {
+			public function handles_notification( Notification $notification ): bool {
 				return Email::CHANGE_TYPE !== $notification->type;
 			}
 

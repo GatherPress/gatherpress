@@ -128,8 +128,8 @@ overridable methods, which both receive a `GatherPress\Core\Notification`:
 
 | Method | Default | Purpose |
 |---|---|---|
-| `can_notify( Notification $notification )` | True for a valid email address. | Whether the provider can deliver this notification. When it returns false, the notification is not sent, composed, or included in recipient counts, and the `gatherpress_email_recipient_consent` filter can't override that. Return false for a mail type you leave to another channel. |
-| `notify( Notification $notification )` | Emails it with `Mailer::get_instance()->email( $notification )`. | Delivers the notification, and returns whether it was delivered. |
+| `handles_notification( Notification $notification )` | True for a valid email address. | Whether the provider handles this notification. When it returns false, the notification is not sent, composed, or included in recipient counts, and the `gatherpress_email_recipient_consent` filter can't override that. Return false for a mail type you leave to another channel. |
+| `notify( Notification $notification )` | Emails it with `Mailer::get_instance()->email( $notification )`. | Delivers the notification. Returns true once it is delivered, or queued for delivery by a provider that sends later, and false when it can't be. Mailer doesn't retry a false return. |
 
 A `Notification` carries:
 
@@ -153,14 +153,14 @@ A `Notification` carries:
 - `email()`: the composed email (`subject`, `body`, optional `headers`). It
   is composed only when called, so a provider that builds its own message
   never renders the email template. Call it from `notify()`, which runs in
-  the recipient's locale, not from `can_notify()`: Mailer also asks
-  `can_notify()` when it counts recipients, and the email is kept once it
+  the recipient's locale, not from `handles_notification()`: Mailer also asks
+  `handles_notification()` when it counts recipients, and the email is kept once it
   is composed.
 
 Mailer calls `notify()` with the attendee's locale active. A notification
 the provider skips is not counted as delivered.
 
-**Consent is the provider's to record.** Before `can_notify()`, Mailer
+**Consent is the provider's to record.** Before `handles_notification()`, Mailer
 checks the attendee's opt-in for the kinds of mail that need one:
 `event` follows the event updates opt-in, and `event_reminder` follows it
 too for an attendee without an account. `event_change` and
@@ -171,7 +171,7 @@ opted in, the same as an open RSVP saved without the checkbox. The site's
 `gatherpress_event_updates_default_opt_in` filter applies to user accounts
 only. So a provider that asks its attendees for consent should store
 `1` or `0` in that comment meta when it saves the RSVP, and one that
-shouldn't send a kind of mail at all should decline it in `can_notify()`.
+shouldn't send a kind of mail at all should decline it in `handles_notification()`.
 
 **Site settings still apply.** Nothing is queued for a type the site has
 turned off: waiting list promotions follow the waiting list email setting,
@@ -192,7 +192,7 @@ final class Fediverse_Provider extends Base {
 
 	// ...get_slug(), get_identity_type(), get_label().
 
-	public function can_notify( Notification $notification ): bool {
+	public function handles_notification( Notification $notification ): bool {
 		// The remote application already announces changes to the event.
 		return Email::CHANGE_TYPE !== $notification->type;
 	}

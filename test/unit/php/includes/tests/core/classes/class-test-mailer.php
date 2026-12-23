@@ -1646,7 +1646,7 @@ class Test_Mailer extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @param bool $reachable What `can_notify()` answers.
+	 * @param bool $reachable What `handles_notification()` answers.
 	 *
 	 * @return Provider The provider. Its `$calls` property lists the notifications it delivered.
 	 */
@@ -1654,7 +1654,7 @@ class Test_Mailer extends Base {
 		$provider = new class( $reachable ) extends Provider {
 
 			/**
-			 * What `can_notify()` answers.
+			 * What `handles_notification()` answers.
 			 *
 			 * @var bool
 			 */
@@ -1677,7 +1677,7 @@ class Test_Mailer extends Base {
 			/**
 			 * Class constructor.
 			 *
-			 * @param bool $reachable What `can_notify()` answers.
+			 * @param bool $reachable What `handles_notification()` answers.
 			 */
 			public function __construct( bool $reachable ) {
 				$this->reachable = $reachable;
@@ -1717,7 +1717,7 @@ class Test_Mailer extends Base {
 			 *
 			 * @return bool
 			 */
-			public function can_notify( Notification $notification ): bool {
+			public function handles_notification( Notification $notification ): bool {
 				return $this->reachable && 'event_change' !== $notification->type;
 			}
 

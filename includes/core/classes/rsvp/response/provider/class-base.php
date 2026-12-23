@@ -137,13 +137,13 @@ abstract class Base {
 	}
 
 	/**
-	 * Check whether this provider can deliver a notification.
+	 * Check whether this provider handles a notification for its attendee.
 	 *
 	 * Mailer asks before anything else, so a notification this answers no
 	 * for is not sent, counted or composed, and no consent filter can change
-	 * that. The default reaches a valid email address. A provider that
-	 * reaches people another way overrides it, and can answer no for a mail
-	 * type it leaves to some other channel. Don't call
+	 * that. The default handles any notification for a valid email address.
+	 * A provider that reaches people another way overrides it, and can
+	 * answer no for a mail type it leaves to some other channel. Don't call
 	 * `$notification->email()` here: Mailer also asks when it counts
 	 * recipients, outside the recipient's locale, and the email is kept once
 	 * it is composed.
@@ -152,9 +152,9 @@ abstract class Base {
 	 *
 	 * @param Notification $notification The notification.
 	 *
-	 * @return bool True when the provider can deliver it.
+	 * @return bool True when the provider handles it.
 	 */
-	public function can_notify( Notification $notification ): bool {
+	public function handles_notification( Notification $notification ): bool {
 		return false !== is_email( $notification->recipient['email'] );
 	}
 
@@ -162,7 +162,9 @@ abstract class Base {
 	 * Deliver a notification.
 	 *
 	 * Runs in the recipient's context, after Mailer has checked consent and
-	 * `can_notify()`. The default emails it. A provider that delivers another
+	 * `handles_notification()`. The default emails it. A provider that delivers later,
+	 * such as by queuing a job, returns true once the delivery is queued.
+	 * Mailer doesn't retry a false return. A provider that delivers another
 	 * way overrides this, and can still call
 	 * `Mailer::get_instance()->email( $notification )` for a notification it
 	 * would rather email.
@@ -171,7 +173,7 @@ abstract class Base {
 	 *
 	 * @param Notification $notification The notification.
 	 *
-	 * @return bool True when it was delivered.
+	 * @return bool True when it was delivered or queued for delivery, false when it couldn't be.
 	 */
 	public function notify( Notification $notification ): bool {
 		return Mailer::get_instance()->email( $notification );
