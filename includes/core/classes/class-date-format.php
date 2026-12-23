@@ -206,7 +206,7 @@ final class Date_Format {
 	 * Unescaped text stays, so the Japanese day suffix '日' in 'Y年n月j日 H:i'
 	 * is still part of the date.
 	 *
-	 * @since 0.36.0
+	 * @since TBD
 	 *
 	 * @param array<int, FormatToken> $tokens The date's tokens.
 	 *
