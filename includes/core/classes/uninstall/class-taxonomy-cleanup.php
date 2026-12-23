@@ -14,10 +14,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 /**
  * Class Taxonomy_Cleanup.
  *
- * Three uninstall tasks remove taxonomies: venues own the hidden taxonomy
- * that shadows them, RSVPs own the three that classify them, and topics own
- * theirs. The statements are the same each time, so they live here and take
- * the taxonomy name.
+ * Four uninstall tasks remove taxonomies: events own the hidden taxonomy
+ * that holds their statuses, venues own the one that shadows them, RSVPs own
+ * the three that classify them, and topics own theirs. The statements are the
+ * same each time, so they live here and take the taxonomy name.
  *
  * One taxonomy per call, which keeps every statement's placeholders literal
  * and reviewable. A caller with several taxonomies calls this once each, and
@@ -112,6 +112,10 @@ final class Taxonomy_Cleanup {
 		// outlives the terms it describes. Harmless where the taxonomy was
 		// flat and the option was never written.
 		delete_option( sprintf( '%s_children', $taxonomy ) );
+
+		// The ID of the term core creates for a taxonomy registered with a
+		// `default_term`. It names a term that was just removed.
+		delete_option( sprintf( 'default_term_%s', $taxonomy ) );
 
 		// The taxonomy rows themselves, last: every statement above joins
 		// through this table to decide what it owns.
