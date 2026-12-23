@@ -679,6 +679,13 @@ class Test_Token extends Base {
 
 		$token = new Token( $comment_id );
 		$this->assertEquals( $email, $token->get_email() );
+
+		// The attendee, whom the token is for, can't read the address off their own anonymous RSVP.
+		update_comment_meta( $comment_id, Rsvp::ANONYMOUS_META_KEY, 1 );
+
+		$token = new Token( $comment_id );
+		$this->assertSame( '', $token->get_comment()->comment_author_email, 'The comment hides the address.' );
+		$this->assertSame( $email, $token->get_email(), 'The token still says whose RSVP it is.' );
 	}
 
 	/**

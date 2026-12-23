@@ -238,6 +238,28 @@ class Test_Comment_Access extends Base {
 	}
 
 	/**
+	 * Code that acts on an RSVP gets it as stored, where a reader gets it masked.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_stored_comment
+	 *
+	 * @return void
+	 */
+	public function test_get_stored_comment(): void {
+		wp_set_current_user( 0 );
+
+		$comment_id = (int) $this->make_rsvp_comment( true )->comment_ID;
+		$stored     = Comment_Access::get_stored_comment( $comment_id );
+
+		$this->assertSame( 'Real Name', $stored->comment_author );
+		$this->assertSame( 'real@example.test', $stored->comment_author_email );
+		$this->assertSame( '', get_comment( $comment_id )->comment_author_email, 'Everyone else gets the mask.' );
+		$this->assertNull( Comment_Access::get_stored_comment( 0 ), 'There is no comment 0.' );
+		$this->assertNull( Comment_Access::get_stored_comment( PHP_INT_MAX ), 'Nor one that was never made.' );
+	}
+
+	/**
 	 * An anonymous responder's identity is withheld from a viewer who cannot
 	 * edit posts, and the stored comment keeps its real values.
 	 *

@@ -62,6 +62,27 @@ final class Comment_Access {
 	}
 
 	/**
+	 * Get a comment as it is stored, without what `prepare_rsvp_comment()` changes for the viewer.
+	 *
+	 * For code that acts on an RSVP, such as saving it, finding whose it is or
+	 * emailing that person. Most of that runs for the responder or from
+	 * WP-Cron, who read an anonymous RSVP without its name and address. Never
+	 * show anyone what this returns: read `get_comment()` for that.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The comment ID.
+	 *
+	 * @return WP_Comment|null The stored comment, or null when there is none.
+	 */
+	public static function get_stored_comment( int $comment_id ): ?WP_Comment {
+		// Unlike get_comment(), this doesn't run the `get_comment` filter.
+		$comment = WP_Comment::get_instance( $comment_id );
+
+		return $comment instanceof WP_Comment ? $comment : null;
+	}
+
+	/**
 	 * Prepare an RSVP comment for whoever is reading it.
 	 *
 	 * Every reader of a comment goes through `get_comment()`, including the

@@ -748,8 +748,8 @@ final class Rsvp {
 	/**
 	 * Counts the people attending the event, guests included.
 	 *
-	 * Counted from the comments themselves: an anonymous RSVP's identity is
-	 * withheld from a viewer who cannot manage RSVPs, so storage drops it.
+	 * Counted from the comments themselves, so an RSVP that storage can't
+	 * hydrate still takes its spot.
 	 *
 	 * @since 0.37.0
 	 * @since TBD    Counts one date's attendees for a repeating event.
