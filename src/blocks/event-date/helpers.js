@@ -102,7 +102,7 @@ export function showsRepeatByDefault( select, clientId ) {
  * @param {Object|undefined} occurrence The `gatherpress/occurrence` context: the row's post and occurrence.
  * @param {number|null}      postId     The event the block shows, from its context or its own `postId`.
  *
- * @return {Object} The occurrence data, with the row's occurrence when the row is this event's.
+ * @return {Object} The date data, with the row's occurrence when the row is this event's.
  */
 export function withOccurrence( data, occurrence, postId ) {
 	if ( ! occurrence?.start || occurrence.post_id !== postId ) {

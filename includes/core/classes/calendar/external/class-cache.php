@@ -420,7 +420,7 @@ final class Cache {
 	 * Whether a post type contributes to calendar output.
 	 *
 	 * @since 0.36.0
-	 * @since TBD Includes a repeating event's date overrides.
+	 * @since TBD Includes a repeating event's occurrence overrides.
 	 *
 	 * @param string $post_type The post type to test.
 	 *

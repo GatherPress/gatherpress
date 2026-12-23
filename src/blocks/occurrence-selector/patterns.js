@@ -12,7 +12,7 @@ import { getAttributes, getTemplate } from '../occurrence-selector-control/templ
 import { TEMPLATE } from '../occurrence-template/template';
 
 const GAP = { style: { spacing: { blockGap: 'var:preset|spacing|20' } } };
-const DATES = [ 'gatherpress/occurrence-template', {}, TEMPLATE ];
+const OCCURRENCES = [ 'gatherpress/occurrence-template', {}, TEMPLATE ];
 const CARDS = [ 'gatherpress/occurrence-template', { className: 'is-style-card' }, TEMPLATE ];
 
 /**
@@ -58,13 +58,13 @@ export const PATTERNS = applyFilters( 'gatherpress.occurrenceSelectorPatterns', 
 		name: 'gatherpress/wrapping-occurrences',
 		title: __( 'Wrapping row', 'gatherpress' ),
 		description: __( 'Occurrences side by side, on as many lines as they need.', 'gatherpress' ),
-		template: [ [ 'core/group', { ...GAP, layout: { type: 'flex', flexWrap: 'wrap' } }, [ DATES ] ] ],
+		template: [ [ 'core/group', { ...GAP, layout: { type: 'flex', flexWrap: 'wrap' } }, [ OCCURRENCES ] ] ],
 	},
 	{
 		name: 'gatherpress/stacked-occurrences',
 		title: __( 'List', 'gatherpress' ),
 		description: __( 'One occurrence on each line.', 'gatherpress' ),
-		template: [ [ 'core/group', { ...GAP, layout: { type: 'flex', orientation: 'vertical' } }, [ DATES ] ] ],
+		template: [ [ 'core/group', { ...GAP, layout: { type: 'flex', orientation: 'vertical' } }, [ OCCURRENCES ] ] ],
 	},
 	{
 		name: 'gatherpress/occurrence-grid',
