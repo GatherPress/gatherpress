@@ -14,7 +14,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import EmailNotificationManager from '@src/components/EmailNotificationManager';
-import { getDateSeries, isRsvpPostType } from '@src/helpers/event';
+import { getOccurrenceSeries, isRsvpPostType } from '@src/helpers/event';
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
@@ -22,7 +22,7 @@ jest.mock( '@wordpress/data', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/event', () => ( {
-	getDateSeries: jest.fn(),
+	getOccurrenceSeries: jest.fn(),
 	isRsvpPostType: jest.fn(),
 } ) );
 
@@ -77,7 +77,7 @@ describe( 'EmailNotificationManager', () => {
 		};
 
 		isRsvpPostType.mockReturnValue( true );
-		getDateSeries.mockReturnValue( null );
+		getOccurrenceSeries.mockReturnValue( null );
 
 		useDispatch.mockImplementation( ( store ) =>
 			'core/notices' === store
@@ -128,7 +128,7 @@ describe( 'EmailNotificationManager', () => {
 
 	it( "offers to tell one occurrence's attendees in its editor", () => {
 		isRsvpPostType.mockReturnValue( false );
-		getDateSeries.mockReturnValue( { id: 4 } );
+		getOccurrenceSeries.mockReturnValue( { id: 4 } );
 		renderAndSave( { ...change, headline: 'The status of January 12 changed to Canceled.', attendees: 1 } );
 
 		expect( createNotice.mock.calls[ 0 ][ 1 ] ).toBe(

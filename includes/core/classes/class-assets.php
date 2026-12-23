@@ -12,7 +12,7 @@ namespace GatherPress\Core;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Error;
-use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -243,17 +243,17 @@ final class Assets {
 						'gatherpress'
 					),
 					'rsvpNotAttending'      => __( 'Your RSVP was updated. You are not attending.', 'gatherpress' ),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpAttendingOn'       => __(
 						'Your RSVP for %s was updated. You are attending.',
 						'gatherpress'
 					),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpWaitingListOn'     => __(
 						'Your RSVP for %s was updated. You are on the waiting list.',
 						'gatherpress'
 					),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpNotAttendingOn'    => __(
 						'Your RSVP for %s was updated. You are not attending.',
 						'gatherpress'
@@ -598,7 +598,7 @@ final class Assets {
 		$post_type = (string) get_post_type();
 
 		// One occurrence's editor offers to tell its attendees about a change to its status.
-		if ( post_type_supports( $post_type, Event::SUPPORT ) || Date_Overrides::POST_TYPE === $post_type ) {
+		if ( post_type_supports( $post_type, Event::SUPPORT ) || Occurrence_Overrides::POST_TYPE === $post_type ) {
 			echo '<div id="gatherpress-event-communication-modal"></div>';
 		}
 	}

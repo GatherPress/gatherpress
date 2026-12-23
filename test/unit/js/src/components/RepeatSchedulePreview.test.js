@@ -15,7 +15,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import Preview, { PREVIEW_DELAY, changeSummary, coverage, dateWithRsvps } from '@src/components/RepeatSchedule/Preview';
+import Preview, { PREVIEW_DELAY, changeSummary, coverage, occurrenceWithRsvps } from '@src/components/RepeatSchedule/Preview';
 
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
@@ -30,7 +30,7 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 const value = { pattern: { frequency: 'WEEKLY', interval: 2 } };
-const none = { total: 0, dates: [] };
+const none = { total: 0, occurrences: [] };
 
 /**
  * Points the mocked editor at an event's edited meta.
@@ -83,25 +83,25 @@ describe( 'RepeatSchedule Preview', () => {
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
-	it( 'asks once edits stop, with what a save would send, and lists the dates', async () => {
+	it( 'asks once edits stop, with what a save would send, and lists the occurrences', async () => {
 		apiFetch.mockResolvedValue( {
 			removed: {
 				total: 12,
-				dates: [
+				occurrences: [
 					{ id: '20990112T190000', label: 'January 12, 2099 7:00 pm', rsvps: 3 },
 					{ id: '20990126T190000', label: 'January 26, 2099 7:00 pm', rsvps: 0 },
 				],
 			},
 			moved: {
 				total: 1,
-				dates: [
+				occurrences: [
 					{
 						from: { id: '20990119T190000', label: 'January 19, 2099 7:00 pm', rsvps: 1 },
 						to: { id: '20990120T190000', label: 'January 20, 2099 7:00 pm', rsvps: 0 },
 					},
 				],
 			},
-			added: { total: 1, dates: [ { id: '20990202T190000', label: 'February 2, 2099 7:00 pm', rsvps: 0 } ] },
+			added: { total: 1, occurrences: [ { id: '20990202T190000', label: 'February 2, 2099 7:00 pm', rsvps: 0 } ] },
 		} );
 
 		const { container } = render( <Preview value={ value } /> );
@@ -124,26 +124,26 @@ describe( 'RepeatSchedule Preview', () => {
 			},
 		} );
 		expect( screen.getByText( 'Saving this change will:' ) ).toBeInTheDocument();
-		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'Some removed dates have RSVPs.' );
-		expect( screen.getByText( 'Remove these dates' ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'Some removed occurrences have RSVPs.' );
+		expect( screen.getByText( 'Remove these occurrences' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'January 12, 2099 7:00 pm (3 RSVPs)' ) ).toHaveAttribute( 'data-destructive', 'true' );
 		expect( screen.getByText( 'January 26, 2099 7:00 pm' ) ).not.toHaveAttribute( 'data-destructive' );
-		expect( screen.getByText( 'And 10 more dates.' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'And 10 more occurrences.' ) ).toBeInTheDocument();
 		expect(
 			screen.getByText( 'January 19, 2099 7:00 pm (1 RSVP) to January 20, 2099 7:00 pm' ),
 		).not.toHaveAttribute( 'data-destructive' );
-		expect( screen.getByText( 'Add these dates' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Add these occurrences' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'February 2, 2099 7:00 pm' ) ).not.toHaveAttribute( 'data-destructive' );
-		expect( screen.getByRole( 'list', { name: 'Remove these dates' } ) ).toBeInTheDocument();
-		expect( screen.getByRole( 'list', { name: 'Move these dates, with their RSVPs' } ) ).toBeInTheDocument();
-		expect( screen.getByRole( 'list', { name: 'Add these dates' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'list', { name: 'Remove these occurrences' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'list', { name: 'Move these occurrences, with their RSVPs' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'list', { name: 'Add these occurrences' } ) ).toBeInTheDocument();
 		expect( speak ).toHaveBeenCalledTimes( 1 );
-		expect( speak ).toHaveBeenCalledWith( 'Saving this change removes 12 dates, moves 1 date and adds 1 date.' );
+		expect( speak ).toHaveBeenCalledWith( 'Saving this change removes 12 occurrences, moves 1 occurrence and adds 1 occurrence.' );
 	} );
 
 	it( 'keeps the last result, and its warning, until the next one arrives', async () => {
 		const changes = {
-			removed: { total: 1, dates: [ { id: '20990112T190000', label: 'January 12, 2099 7:00 pm', rsvps: 3 } ] },
+			removed: { total: 1, occurrences: [ { id: '20990112T190000', label: 'January 12, 2099 7:00 pm', rsvps: 3 } ] },
 			moved: none,
 			added: none,
 		};
@@ -176,8 +176,8 @@ describe( 'RepeatSchedule Preview', () => {
 
 		expect( screen.queryByText( /^Updating the preview\./ ) ).not.toBeInTheDocument();
 		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
-		expect( screen.getByText( 'Saving this change keeps every upcoming date.' ) ).toBeInTheDocument();
-		expect( speak ).toHaveBeenLastCalledWith( 'Saving this change keeps every upcoming date.' );
+		expect( screen.getByText( 'Saving this change keeps every upcoming occurrence.' ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenLastCalledWith( 'Saving this change keeps every upcoming occurrence.' );
 	} );
 
 	it( 'marks a refusal as out of date while the next answer is on its way', async () => {
@@ -249,7 +249,7 @@ describe( 'RepeatSchedule Preview', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
-	it( 'asks again when the event\'s dates or all-day flag change', async () => {
+	it( 'asks again when the event\'s occurrences or all-day flag change', async () => {
 		apiFetch.mockResolvedValue( { removed: none, moved: none, added: none } );
 
 		const { rerender } = render( <Preview value={ value } /> );
@@ -272,13 +272,13 @@ describe( 'RepeatSchedule Preview', () => {
 		expect( apiFetch.mock.calls[ 2 ][ 0 ].data.meta.gatherpress_is_all_day ).toBe( false );
 	} );
 
-	it( 'says how far it compared when it couldn\'t compare every date', async () => {
+	it( 'says how far it compared when it couldn\'t compare every occurrence', async () => {
 		const through = 'December 17, 2031 7:00 pm';
 
 		apiFetch
 			.mockResolvedValueOnce( { removed: none, moved: none, added: none, through } )
 			.mockResolvedValueOnce( {
-				removed: { total: 1, dates: [ { id: '20990112T190000', label: 'January 12, 2099 7:00 pm', rsvps: 0 } ] },
+				removed: { total: 1, occurrences: [ { id: '20990112T190000', label: 'January 12, 2099 7:00 pm', rsvps: 0 } ] },
 				moved: none,
 				added: none,
 				through,
@@ -287,33 +287,33 @@ describe( 'RepeatSchedule Preview', () => {
 		const { rerender } = render( <Preview value={ value } /> );
 
 		await settle();
-		expect( screen.getByText( `Saving this change keeps every date through ${ through }.` ) ).toBeInTheDocument();
-		expect( speak ).toHaveBeenLastCalledWith( `Saving this change keeps every date through ${ through }.` );
+		expect( screen.getByText( `Saving this change keeps every occurrence through ${ through }.` ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenLastCalledWith( `Saving this change keeps every occurrence through ${ through }.` );
 
 		rerender( <Preview value={ { pattern: null } } /> );
 		await settle();
 		expect( screen.getByText( 'Saving this change will:' ) ).toBeInTheDocument();
-		expect( screen.getByText( `This preview covers dates through ${ through }.` ) ).toBeInTheDocument();
+		expect( screen.getByText( `This preview covers occurrences through ${ through }.` ) ).toBeInTheDocument();
 		expect( speak ).toHaveBeenLastCalledWith(
-			`Saving this change removes 1 date, moves 0 dates and adds 0 dates. This preview covers dates through ${ through }.`,
+			`Saving this change removes 1 occurrence, moves 0 occurrences and adds 0 occurrences. This preview covers occurrences through ${ through }.`,
 		);
 	} );
 
-	it( 'says when a change keeps every date, without a warning, and clears once the change is gone', async () => {
+	it( 'says when a change keeps every occurrence, without a warning, and clears once the change is gone', async () => {
 		apiFetch.mockResolvedValue( { removed: none, moved: none, added: none } );
 
 		const { container, rerender } = render( <Preview value={ value } /> );
 
 		await settle();
 
-		expect( screen.getByText( 'Saving this change keeps every upcoming date.' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Saving this change keeps every upcoming occurrence.' ) ).toBeInTheDocument();
 		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
 
 		rerender( <Preview value={ null } /> );
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
-	it( 'reads a response without groups as keeping every date', async () => {
+	it( 'reads a response without groups as keeping every occurrence', async () => {
 		apiFetch.mockResolvedValue( {} );
 		mockEditor( undefined );
 
@@ -324,7 +324,7 @@ describe( 'RepeatSchedule Preview', () => {
 			gatherpress_datetime: undefined,
 			gatherpress_is_all_day: false,
 		} );
-		expect( screen.getByText( 'Saving this change keeps every upcoming date.' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Saving this change keeps every upcoming occurrence.' ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows why a save would be refused, and nothing for an error without a message', async () => {
@@ -362,7 +362,7 @@ describe( 'RepeatSchedule Preview', () => {
 		await act( async () => {
 			resolveFirst( { removed: none, moved: none, added: none } );
 		} );
-		expect( screen.queryByText( /keeps every upcoming date/ ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( /keeps every upcoming occurrence/ ) ).not.toBeInTheDocument();
 
 		await settle();
 		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
@@ -390,27 +390,27 @@ describe( 'RepeatSchedule Preview', () => {
 } );
 
 describe( 'changeSummary', () => {
-	it( 'counts each kind of date, and says when every date stays', () => {
+	it( 'counts each kind of occurrence, and says when every occurrence stays', () => {
 		expect( changeSummary( { removed: { total: 1 }, moved: { total: 2 }, added: { total: 0 } } ) ).toBe(
-			'Saving this change removes 1 date, moves 2 dates and adds 0 dates.',
+			'Saving this change removes 1 occurrence, moves 2 occurrences and adds 0 occurrences.',
 		);
 		expect( changeSummary( { added: { total: 3 } } ) ).toBe(
-			'Saving this change removes 0 dates, moves 0 dates and adds 3 dates.',
+			'Saving this change removes 0 occurrences, moves 0 occurrences and adds 3 occurrences.',
 		);
-		expect( changeSummary( {} ) ).toBe( 'Saving this change keeps every upcoming date.' );
+		expect( changeSummary( {} ) ).toBe( 'Saving this change keeps every upcoming occurrence.' );
 	} );
 } );
 
 describe( 'coverage', () => {
-	it( 'says how far the preview compared, and nothing when it compared every date', () => {
-		expect( coverage( 'June 1, 2031' ) ).toBe( 'This preview covers dates through June 1, 2031.' );
+	it( 'says how far the preview compared, and nothing when it compared every occurrence', () => {
+		expect( coverage( 'June 1, 2031' ) ).toBe( 'This preview covers occurrences through June 1, 2031.' );
 		expect( coverage( null ) ).toBe( '' );
 	} );
 } );
 
-describe( 'dateWithRsvps', () => {
-	it( 'adds a date\'s RSVPs only when it has some', () => {
-		expect( dateWithRsvps( { label: 'June 1', rsvps: 0 } ) ).toBe( 'June 1' );
-		expect( dateWithRsvps( { label: 'June 1', rsvps: 2 } ) ).toBe( 'June 1 (2 RSVPs)' );
+describe( 'occurrenceWithRsvps', () => {
+	it( 'adds an occurrence\'s RSVPs only when it has some', () => {
+		expect( occurrenceWithRsvps( { label: 'June 1', rsvps: 0 } ) ).toBe( 'June 1' );
+		expect( occurrenceWithRsvps( { label: 'June 1', rsvps: 2 } ) ).toBe( 'June 1 (2 RSVPs)' );
 	} );
 } );

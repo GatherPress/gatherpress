@@ -1,0 +1,57 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "gatherpress/occurrence-template",
+	"version": "1.0.0",
+	"title": "Occurrence Template",
+	"category": "gatherpress",
+	"icon": "calendar-alt",
+	"description": "Contains the blocks shown for each occurrence in an Occurrence Selector. The Group around it arranges the occurrences.",
+	"parent": [ "core/group" ],
+	"ancestor": [ "gatherpress/occurrence-selector" ],
+	"usesContext": [
+		"postId",
+		"postType",
+		"gatherpress/occurrenceSelectorPostId",
+		"gatherpress/numberOfOccurrences",
+		"gatherpress/includePastOccurrences",
+		"gatherpress/nearbyOccurrences"
+	],
+	"supports": {
+		"html": false,
+		"reusable": false,
+		"color": {
+			"gradients": true,
+			"link": true
+		},
+		"shadow": true,
+		"spacing": {
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true,
+			"lineHeight": true
+		},
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"style": true,
+			"width": true
+		}
+	},
+	"styles": [
+		{
+			"name": "default",
+			"label": "Default",
+			"isDefault": true
+		},
+		{
+			"name": "card",
+			"label": "Card"
+		}
+	],
+	"textdomain": "gatherpress",
+	"editorScript": "file:./index.js",
+	"style": "file:./style-index.css",
+	"render": "file:./render.php"
+}

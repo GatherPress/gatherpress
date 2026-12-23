@@ -139,7 +139,7 @@ describe( 'RSVP counts store', () => {
 			expect( fetchesFor( 0 ) ).toBe( 0 );
 		} );
 
-		it( "getCounts fetches and keeps one date's counts apart from the event's", async () => {
+		it( "getCounts fetches and keeps one occurrence's counts apart from the event's", async () => {
 			apiFetch.mockResolvedValue( {
 				data: { attending: { count: 4 } },
 			} );
@@ -156,7 +156,7 @@ describe( 'RSVP counts store', () => {
 			).toBe( 4 );
 		} );
 
-		it( "getCount resolves one date's counts", async () => {
+		it( "getCount resolves one occurrence's counts", async () => {
 			apiFetch.mockResolvedValue( {
 				data: { not_attending: { count: 1 } },
 			} );

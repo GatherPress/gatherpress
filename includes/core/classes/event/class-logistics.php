@@ -11,6 +11,8 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 
 /**
@@ -55,7 +57,7 @@ final class Logistics {
 	/**
 	 * Read the logistics of an event as they are stored now.
 	 *
-	 * The dates are read from meta rather than through `Event::get_datetime()`,
+	 * The occurrences are read from meta rather than through `Event::get_datetime()`,
 	 * which caches and applies the viewer's time zone preference.
 	 *
 	 * For the override of one occurrence of a repeating event, only the status
@@ -68,7 +70,7 @@ final class Logistics {
 	 * @return self The logistics.
 	 */
 	public static function from_post( int $post_id ): self {
-		if ( Date_Overrides::POST_TYPE === get_post_type( $post_id ) ) {
+		if ( Occurrence_Overrides::POST_TYPE === get_post_type( $post_id ) ) {
 			$occurrence = Occurrences::of_override( get_post( $post_id ) );
 
 			return new self( '', '', '', array(), $occurrence ? array( $occurrence->status ) : array() );

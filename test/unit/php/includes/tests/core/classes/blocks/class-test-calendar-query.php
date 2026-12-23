@@ -11,8 +11,8 @@ namespace GatherPress\Tests\Core\Blocks;
 use GatherPress\Core\Blocks\Calendar_Query;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Date_Overrides;
-use GatherPress\Core\Event\Occurrence_Status;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -208,10 +208,10 @@ class Test_Calendar_Query extends Base {
 
 		$this->assertSame(
 			10,
-			has_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $instance, 'add_rest_dates' ) ),
-			'Failed to assert events list their dates.'
+			has_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $instance, 'add_rest_occurrences' ) ),
+			'Failed to assert events list their occurrences.'
 		);
-		$this->assertFalse( has_filter( 'rest_prepare_post', array( $instance, 'add_rest_dates' ) ) );
+		$this->assertFalse( has_filter( 'rest_prepare_post', array( $instance, 'add_rest_occurrences' ) ) );
 
 		$instance->maybe_register_rest_hooks( 'page' );
 
@@ -219,15 +219,15 @@ class Test_Calendar_Query extends Base {
 	}
 
 	/**
-	 * Coverage for add_rest_dates.
+	 * Coverage for add_rest_occurrences.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_rest_dates
+	 * @covers ::add_rest_occurrences
 	 *
 	 * @return void
 	 */
-	public function test_add_rest_dates(): void {
+	public function test_add_rest_occurrences(): void {
 		$instance = Calendar_Query::get_instance();
 		$post_id  = $this->factory()->post->create(
 			array(
@@ -253,28 +253,28 @@ class Test_Calendar_Query extends Base {
 		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
 		$dates   = static function () use ( $instance, $post, $request ): mixed {
 			$response = new WP_REST_Response( array( 'id' => 1 ) );
-			$data     = $instance->add_rest_dates( $response, $post, $request )->get_data();
+			$data     = $instance->add_rest_occurrences( $response, $post, $request )->get_data();
 
-			return $data['gatherpress_dates'] ?? null;
+			return $data['gatherpress_occurrences'] ?? null;
 		};
 
 		$request->set_param( 'start_date', '2026-12-01' );
 		$request->set_param( 'end_date', '2026-12-31' );
-		$request->set_param( '_fields', 'id,gatherpress_dates' );
+		$request->set_param( '_fields', 'id,gatherpress_occurrences' );
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
-		$this->assertNull( $dates(), 'Failed to assert no dates outside a calendar request.' );
+		$this->assertNull( $dates(), 'Failed to assert no occurrences outside a calendar request.' );
 
 		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
-		$request->set_param( 'end_date', 'not a date' );
-		$this->assertNull( $dates(), 'Failed to assert no dates for an unreadable range.' );
+		$request->set_param( 'end_date', 'not an occurrence' );
+		$this->assertNull( $dates(), 'Failed to assert no occurrences for an unreadable range.' );
 
 		$request->set_param( 'end_date', '2026-12-31' );
 		$request->set_param( '_fields', 'id' );
-		$this->assertNull( $dates(), 'Failed to assert no dates unless the request asks for them.' );
+		$this->assertNull( $dates(), 'Failed to assert no occurrences unless the request asks for them.' );
 
-		$request->set_param( '_fields', 'id,gatherpress_dates' );
+		$request->set_param( '_fields', 'id,gatherpress_occurrences' );
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
-		$this->assertNull( $dates(), 'Failed to assert no dates for a user who cannot edit posts.' );
+		$this->assertNull( $dates(), 'Failed to assert no occurrences for a user who cannot edit posts.' );
 
 		// Nov 30 at 19:00 UTC is within the furthest UTC offset of Dec 1, so an event in another timezone keeps it.
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
@@ -317,25 +317,25 @@ class Test_Calendar_Query extends Base {
 				),
 			),
 			$dates(),
-			'Failed to assert each date in the range.'
+			'Failed to assert each occurrence in the range.'
 		);
 
 		$request->set_param( 'start_date', '2026-01-01' );
 		$request->set_param( 'end_date', '2026-01-31' );
-		$this->assertSame( array(), $dates(), 'Failed to assert no dates before the series.' );
+		$this->assertSame( array(), $dates(), 'Failed to assert no occurrences before the series.' );
 	}
 
 	/**
-	 * A date with its own values carries them, so the calendar editor shows them.
+	 * An occurrence with its own values carries them, so the calendar editor shows them.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_rest_dates
-	 * @covers ::date_row
+	 * @covers ::add_rest_occurrences
+	 * @covers ::occurrence_row
 	 *
 	 * @return void
 	 */
-	public function test_add_rest_dates_with_a_date_override(): void {
+	public function test_add_rest_occurrences_with_an_occurrence_override(): void {
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
 
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
@@ -353,7 +353,7 @@ class Test_Calendar_Query extends Base {
 			)
 		);
 
-		$override_id = Date_Overrides::get_instance()->save( $post_id, '20261214T190000' );
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, '20261214T190000' );
 
 		wp_update_post(
 			array(
@@ -368,52 +368,52 @@ class Test_Calendar_Query extends Base {
 		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
 		$request->set_param( 'start_date', '2026-12-10' );
 		$request->set_param( 'end_date', '2026-12-21' );
-		$request->set_param( '_fields', 'id,gatherpress_dates' );
+		$request->set_param( '_fields', 'id,gatherpress_occurrences' );
 
-		$response = Calendar_Query::get_instance()->add_rest_dates(
+		$response = Calendar_Query::get_instance()->add_rest_occurrences(
 			new WP_REST_Response( array( 'id' => $post_id ) ),
 			get_post( $post_id ),
 			$request
 		);
-		$dates    = array_column( $response->get_data()['gatherpress_dates'], null, 'recurrence_id' );
+		$dates    = array_column( $response->get_data()['gatherpress_occurrences'], null, 'recurrence_id' );
 
 		$this->assertSame( array( '20261214T190000', '20261221T190000' ), array_keys( $dates ) );
 		$this->assertArrayNotHasKey(
 			'override',
 			$dates['20261221T190000'],
-			"Failed to assert the next date doesn't carry the one before's values."
+			"Failed to assert the next occurrence doesn't carry the one before's values."
 		);
 		$this->assertSame(
 			array( '20261214T190000' ),
 			array_keys( array_filter( $dates, static fn( array $date ): bool => isset( $date['override'] ) ) ),
-			'Failed to assert only the date with its own values carries an override.'
+			'Failed to assert only the occurrence with its own values carries an override.'
 		);
 		$this->assertSame(
 			'Holiday huddle',
 			$dates['20261214T190000']['override']['title'],
-			'Failed to assert the date carries its own title.'
+			'Failed to assert the occurrence carries its own title.'
 		);
 		$this->assertSame( 'canceled', $dates['20261214T190000']['status'] );
 		$this->assertArrayNotHasKey( 'status', $dates['20261221T190000'] );
 	}
 
 	/**
-	 * A date's own venue is left out while its password hides it, as the event's own venue is.
+	 * An occurrence's own venue is left out while its password hides it, as the event's own venue is.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_rest_dates
-	 * @covers ::date_row
-	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::rest_fields
-	 * @covers \GatherPress\Core\Event\Date_Rest_Fields::date_rest_fields
+	 * @covers ::add_rest_occurrences
+	 * @covers ::occurrence_row
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Fields::rest_fields
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Fields::occurrence_rest_fields
 	 *
 	 * @return void
 	 */
-	public function test_add_rest_dates_hides_a_dates_protected_venue(): void {
+	public function test_add_rest_occurrences_hides_an_occurrences_protected_venue(): void {
 		// Someone who can make posts, but can't edit this event, so a venue's password applies to them.
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
 		register_taxonomy_for_object_type( Venue::TAXONOMY, Event::POST_TYPE );
-		Date_Overrides::get_instance()->register_taxonomies();
+		Occurrence_Overrides::get_instance()->register_taxonomies();
 
 		$owner    = $this->factory()->user->create( array( 'role' => 'editor' ) );
 		$post_id  = $this->factory()->post->create(
@@ -446,7 +446,7 @@ class Test_Calendar_Query extends Base {
 			)
 		);
 
-		$override_id = Date_Overrides::get_instance()->save( $post_id, '20261214T190000' );
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, '20261214T190000' );
 		$topic       = wp_insert_term( 'Book club', Topic::TAXONOMY );
 
 		wp_set_post_terms( $override_id, ( new Venue( $venue_id ) )->get_term_slug(), Venue::TAXONOMY );
@@ -457,24 +457,24 @@ class Test_Calendar_Query extends Base {
 		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
 		$request->set_param( 'start_date', '2026-12-14' );
 		$request->set_param( 'end_date', '2026-12-14' );
-		$request->set_param( '_fields', 'id,gatherpress_dates' );
+		$request->set_param( '_fields', 'id,gatherpress_occurrences' );
 
 		// Through the calendar's REST route, as the calendar block asks for it.
 		$route = static function () use ( $post_id, $request ): array {
 			$response = rest_do_request( $request );
 			$event    = array_column( $response->get_data(), null, 'id' )[ $post_id ] ?? array();
 
-			return $event['gatherpress_dates'][0]['override']['terms'] ?? array();
+			return $event['gatherpress_occurrences'][0]['override']['terms'] ?? array();
 		};
 		// And called directly, without the context the route sets.
 		$direct = static function () use ( $post_id, $request ): array {
-			$response = Calendar_Query::get_instance()->add_rest_dates(
+			$response = Calendar_Query::get_instance()->add_rest_occurrences(
 				new WP_REST_Response( array( 'id' => $post_id ) ),
 				get_post( $post_id ),
 				$request
 			);
 
-			return $response->get_data()['gatherpress_dates'][0]['override']['terms'] ?? array();
+			return $response->get_data()['gatherpress_occurrences'][0]['override']['terms'] ?? array();
 		};
 
 		// Directly first, so nothing the route sets carries over.
@@ -490,7 +490,11 @@ class Test_Calendar_Query extends Base {
 		foreach ( array_reverse( array( $direct(), $route() ) ) as $i => $open ) {
 			$hidden = $locked[ $i ];
 
-			$this->assertArrayNotHasKey( Venue::TAXONOMY, $hidden, "Failed to assert the date's venue is hidden." );
+			$this->assertArrayNotHasKey(
+				Venue::TAXONOMY,
+				$hidden,
+				"Failed to assert the occurrence's venue is hidden."
+			);
 			$this->assertSame( array( $topic['term_id'] ), $hidden[ Topic::TAXONOMY ] ?? array(), 'Other terms stay.' );
 			$this->assertCount( 1, $open[ Venue::TAXONOMY ] ?? array(), 'Failed to assert an open venue is given.' );
 			$this->assertSame( array( $topic['term_id'] ), $open[ Topic::TAXONOMY ] ?? array() );
@@ -498,15 +502,15 @@ class Test_Calendar_Query extends Base {
 	}
 
 	/**
-	 * An event far behind the site's timezone keeps a late date on its own day.
+	 * An event far behind the site's timezone keeps a late occurrence on its own day.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_rest_dates
+	 * @covers ::add_rest_occurrences
 	 *
 	 * @return void
 	 */
-	public function test_add_rest_dates_in_another_timezone(): void {
+	public function test_add_rest_occurrences_in_another_timezone(): void {
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
 		// A site 22 hours ahead of the event, more than the furthest UTC offset.
 		update_option( 'timezone_string', 'Pacific/Kiritimati' );
@@ -535,13 +539,17 @@ class Test_Calendar_Query extends Base {
 		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
 		$request->set_param( 'start_date', '2026-12-16' );
 		$request->set_param( 'end_date', '2026-12-16' );
-		$request->set_param( '_fields', 'id,gatherpress_dates' );
+		$request->set_param( '_fields', 'id,gatherpress_occurrences' );
 
 		$response = new WP_REST_Response( array() );
-		$response = Calendar_Query::get_instance()->add_rest_dates( $response, get_post( $post_id ), $request );
-		$starts   = wp_list_pluck( $response->get_data()['gatherpress_dates'], 'start' );
+		$response = Calendar_Query::get_instance()->add_rest_occurrences( $response, get_post( $post_id ), $request );
+		$starts   = wp_list_pluck( $response->get_data()['gatherpress_occurrences'], 'start' );
 
-		$this->assertContains( '2026-12-16 23:00:00', $starts, 'Failed to assert a late date far behind the site.' );
+		$this->assertContains(
+			'2026-12-16 23:00:00',
+			$starts,
+			'Failed to assert a late occurrence far behind the site.'
+		);
 	}
 
 	/**

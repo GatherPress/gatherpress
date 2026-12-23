@@ -26,12 +26,12 @@ import OnlineEventPanel from './online-event';
 /**
  * The Venue settings panel of an event's editor.
  *
- * @since TBD Also in one date's editor, for its event's post type.
+ * @since TBD Also in one occurrence's editor, for its event's post type.
  *
  * @return {JSX.Element|false} The panel, or false where events have no venue or online link.
  */
 export default function VenuePluginFill() {
-	// One date of a repeating event can have its own venue and online link, so its editor shows them too.
+	// One occurrence of a repeating event can have its own venue and online link, so its editor shows them too.
 	// Its event's post type may load after the first render, so these subscribe.
 	const eventPostType = useSelect( ( select ) => getEventPostType( select ), [] );
 	const showVenueSection = usePostTypeSupports( 'gatherpress-venue', eventPostType );

@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Store per-occurrence overrides for repeating events, so one occurrence can have its own title, content, venue and meta while inheriting the rest from the series.

@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+In the editor, an Event Query that lists each occurrence of a repeating event, and the Event Calendar, show an occurrence's own title, content, excerpt, featured image, terms, venue and online link on that occurrence.

@@ -17,6 +17,20 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use Exception;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
+use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
+use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Embed as Occurrence_Embed;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
+use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
+use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
+use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
+use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
@@ -88,7 +102,7 @@ final class Setup {
 	 * Setup. Each subclass is a singleton, so repeat calls are safe.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Starts the classes that edit and save each date's own values.
+	 * @since TBD    Starts the classes that edit and save each occurrence's own values.
 	 *
 	 * @return void
 	 */
@@ -96,17 +110,17 @@ final class Setup {
 		Abilities::get_instance();
 		Admin_List::get_instance();
 		Change::get_instance();
-		Comment_Dates::get_instance();
-		Comment_Dates_Admin::get_instance();
+		Occurrence_Comments::get_instance();
+		Occurrence_Comments_Admin::get_instance();
 		Current_Occurrence::get_instance();
-		Date_Aliases::get_instance();
-		Date_Editor::get_instance();
-		Date_Embed::get_instance();
-		Date_Overrides::get_instance();
-		Date_Pages::get_instance();
-		Date_Settings::get_instance();
+		Occurrence_Aliases::get_instance();
+		Occurrence_Editor::get_instance();
+		Occurrence_Embed::get_instance();
+		Occurrence_Overrides::get_instance();
+		Occurrence_Pages::get_instance();
+		Occurrence_Settings::get_instance();
 		Repeat_Admin::get_instance();
-		Row_Date::get_instance();
+		Occurrence_Row::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();
@@ -251,9 +265,9 @@ final class Setup {
 
 		// The editor offers and labels the same statuses PHP publishes, so the
 		// list is stated once and a site that registers its own gets it in
-		// both places. One date of a repeating event has its event's statuses.
+		// both places. One occurrence of a repeating event has its event's statuses.
 		$settings['gatherpress']['config']['eventStatuses'] = Status::all(
-			(string) get_post_type( Date_Editor::series_of( get_post() ) )
+			(string) get_post_type( Occurrence_Editor::series_of( get_post() ) )
 		);
 
 		// Lets the email modal hide the "All Members" option from users the
@@ -916,7 +930,7 @@ final class Setup {
 	 * timezone information. It then saves the event's date and time details.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Keeps a started series' dates on its first date.
+	 * @since TBD    Keeps a started series' occurrences on its first occurrence.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -929,7 +943,7 @@ final class Setup {
 
 		$rules = ( new Event( $post_id ) )->rules();
 
-		// A started series' first date is fixed, so a request can't move it.
+		// A started series' first occurrence is fixed, so a request can't move it.
 		if ( $rules->has_started() ) {
 			$rules->keep_saved_dates();
 

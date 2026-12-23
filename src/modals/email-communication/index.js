@@ -34,10 +34,10 @@ import { CHANGE_NOTICE_ID } from '../../helpers/event-change';
  * who have not indicated attendance.
  *
  * Opened for a change the last save detected, it fills in the message and
- * sends it to attending and waiting list, of every date of a repeating event,
+ * sends it to attending and waiting list, of every occurrence of a repeating event,
  * with not attending as an option for a date change. A change to one
  * occurrence goes to its own RSVPs. The server checks that
- * the change exists and picks the recipients, so no date is chosen.
+ * the change exists and picks the recipients, so no occurrence is chosen.
  *
  * @since 0.27.0
  * @since TBD Opens for a change the last save detected.
@@ -56,11 +56,12 @@ const EventCommunicationModal = () => {
 	const { closeModal } = useDispatch( 'gatherpress/email-modal' );
 	const canEmailAllUsers = getFromConfig( 'canEmailAllUsers' );
 
-	// A repeating event's dates with RSVPs, read as the modal opens. Each has its own, so an email to them is about one date.
-	const [ dates, setDates ] = useState( [] );
-	const [ datesFailed, setDatesFailed ] = useState( false );
-	const [ datesLoading, setDatesLoading ] = useState( false );
-	const [ datesRequest, setDatesRequest ] = useState( 0 );
+	// A repeating event's occurrences with RSVPs, read as the modal opens. Each has its own, so an email to them is
+	// about one occurrence.
+	const [ occurrences, setOccurrences ] = useState( [] );
+	const [ occurrencesFailed, setOccurrencesFailed ] = useState( false );
+	const [ occurrencesLoading, setOccurrencesLoading ] = useState( false );
+	const [ occurrencesRequest, setOccurrencesRequest ] = useState( 0 );
 	const [ error, setError ] = useState( '' );
 	// While a send is in flight, so a second click can't queue the message twice.
 	const [ isSending, setSending ] = useState( false );
@@ -120,7 +121,7 @@ const EventCommunicationModal = () => {
 					post_id: change?.post_id ?? select( 'core/editor' ).getCurrentPostId(),
 					subject,
 					message,
-					// Only RSVPs are a date's, so All Members alone is sent without one, and so is a change to
+					// Only RSVPs are an occurrence's, so All Members alone is sent without one, and so is a change to
 					// the whole event.
 					recurrence_id: ( change ? change.recurrence_id : toRsvps && recurrenceId ) || undefined,
 					// For a change, the server picks attending and waiting list itself; only not attending is a choice.
@@ -159,17 +160,17 @@ const EventCommunicationModal = () => {
 
 	const toRsvps =
 		isAttendingChecked || isWaitingListChecked || isNotAttendingChecked;
-	// Without the dates, a repeating event's RSVPs can't be sent to. A change goes to every date's.
-	const needsDate =
+	// Without the occurrences, a repeating event's RSVPs can't be sent to. A change goes to every occurrence's.
+	const needsOccurrence =
 		! change &&
 		toRsvps &&
-		( datesLoading || datesFailed || ( 0 < dates.length && ! recurrenceId ) );
+		( occurrencesLoading || occurrencesFailed || ( 0 < occurrences.length && ! recurrenceId ) );
 
 	useEffect( () => {
 		setButtonDisabled(
-			! change && ( ( ! isAllChecked && ! toRsvps ) || needsDate ),
+			! change && ( ( ! isAllChecked && ! toRsvps ) || needsOccurrence ),
 		);
-	}, [ change, isAllChecked, toRsvps, needsDate ] );
+	}, [ change, isAllChecked, toRsvps, needsOccurrence ] );
 
 	let recipientsDescription = canEmailAllUsers
 		? __(
@@ -207,12 +208,12 @@ const EventCommunicationModal = () => {
 
 	let sendHint = __( 'Choose at least one group of recipients.', 'gatherpress' );
 
-	if ( needsDate && datesLoading ) {
-		sendHint = __( 'Loading the event\'s dates…', 'gatherpress' );
-	} else if ( needsDate ) {
-		sendHint = datesFailed
-			? __( 'Load the event\'s dates to send to these recipients.', 'gatherpress' )
-			: __( 'Choose a date for these recipients.', 'gatherpress' );
+	if ( needsOccurrence && occurrencesLoading ) {
+		sendHint = __( 'Loading the occurrences…', 'gatherpress' );
+	} else if ( needsOccurrence ) {
+		sendHint = occurrencesFailed
+			? __( 'Load the occurrences to send to these recipients.', 'gatherpress' )
+			: __( 'Choose an occurrence for these recipients.', 'gatherpress' );
 	}
 
 	useEffect( () => {
@@ -223,7 +224,7 @@ const EventCommunicationModal = () => {
 	}, [ isOpen ] );
 
 	useEffect( () => {
-		// A change goes to every date, so it needs no list of them.
+		// A change goes to every occurrence, so it needs no list of them.
 		if ( ! isOpen || change ) {
 			return;
 		}
@@ -232,10 +233,10 @@ const EventCommunicationModal = () => {
 		let current = true;
 
 		setError( '' );
-		setDatesFailed( false );
-		setDatesLoading( true );
+		setOccurrencesFailed( false );
+		setOccurrencesLoading( true );
 		apiFetch( {
-			path: `${ EVENT_REST_API }/email-dates?post_id=${ select( 'core/editor' ).getCurrentPostId() }`,
+			path: `${ EVENT_REST_API }/email-occurrences?post_id=${ select( 'core/editor' ).getCurrentPostId() }`,
 		} )
 			.then( ( options ) => {
 				if ( ! current ) {
@@ -244,9 +245,9 @@ const EventCommunicationModal = () => {
 
 				const list = Array.isArray( options ) ? options : [];
 
-				setDatesLoading( false );
-				setDates( list );
-				// A date chosen before that the event no longer offers isn't sent.
+				setOccurrencesLoading( false );
+				setOccurrences( list );
+				// An occurrence chosen before that the event no longer offers isn't sent.
 				setRecurrenceId( ( chosen ) =>
 					list.some( ( option ) => option.value === chosen ) ? chosen : '',
 				);
@@ -256,17 +257,17 @@ const EventCommunicationModal = () => {
 					return;
 				}
 
-				// No date is sent that the modal doesn't show.
-				setDatesLoading( false );
-				setDates( [] );
+				// No occurrence is sent that the modal doesn't show.
+				setOccurrencesLoading( false );
+				setOccurrences( [] );
 				setRecurrenceId( '' );
-				setDatesFailed( true );
+				setOccurrencesFailed( true );
 			} );
 
 		return () => {
 			current = false;
 		};
-	}, [ isOpen, change, datesRequest ] );
+	}, [ isOpen, change, occurrencesRequest ] );
 
 	return (
 		<>
@@ -300,32 +301,32 @@ const EventCommunicationModal = () => {
 							{ error }
 						</Notice>
 					) }
-					{ ! change && datesFailed && (
+					{ ! change && occurrencesFailed && (
 						<Notice
 							status="error"
 							isDismissible={ false }
 							actions={ [
 								{
 									label: __( 'Try again', 'gatherpress' ),
-									onClick: () => setDatesRequest( ( request ) => request + 1 ),
+									onClick: () => setOccurrencesRequest( ( request ) => request + 1 ),
 								},
 							] }
 						>
-							{ __( 'The event\'s dates couldn\'t be loaded.', 'gatherpress' ) }
+							{ __( 'The occurrences couldn\'t be loaded.', 'gatherpress' ) }
 						</Notice>
 					) }
-					{ ! change && 0 < dates.length && (
+					{ ! change && 0 < occurrences.length && (
 						<SelectControl
 							__next40pxDefaultSize
-							label={ __( 'Date', 'gatherpress' ) }
+							label={ __( 'Occurrence', 'gatherpress' ) }
 							help={ __(
-								'Each date has its own RSVPs. Attending, Waiting List and Not Attending are the RSVPs to this date.',
+								'Each occurrence has its own RSVPs. Attending, Waiting List and Not Attending are the RSVPs to this occurrence.',
 								'gatherpress',
 							) }
 							value={ recurrenceId }
 							options={ [
-								{ label: __( 'Choose a date', 'gatherpress' ), value: '' },
-								...dates,
+								{ label: __( 'Choose an occurrence', 'gatherpress' ), value: '' },
+								...occurrences,
 							] }
 							onChange={ setRecurrenceId }
 						/>

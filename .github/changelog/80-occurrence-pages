@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Each occurrence of a repeating event has its own page, which lists and the calendar link to, and a link to an occurrence the schedule no longer has goes to the next occurrence with a notice. Search engines index an occurrence's page until that occurrence ends.

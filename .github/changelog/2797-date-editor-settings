@@ -1,4 +1,0 @@
-Significance: minor
-Type: added
-
-A date's editor has the event's Venue and RSVP settings, so one date of a repeating event can have its own venue, online link and RSVP settings, and its event blocks, such as RSVP and Event Date, show the event at that date.

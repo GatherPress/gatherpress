@@ -22,7 +22,7 @@ jest.mock( '@wordpress/data', () => ( {
 
 // The date's event, as the helper reads it; the helper has its own tests.
 jest.mock( '@src/helpers/event', () => ( {
-	getDateSeries: ( selectFn ) => selectFn( 'core/editor' ).getCurrentPostAttribute?.( 'gatherpress_series' ) ?? null,
+	getOccurrenceSeries: ( selectFn ) => selectFn( 'core/editor' ).getCurrentPostAttribute?.( 'gatherpress_series' ) ?? null,
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {

@@ -58,7 +58,7 @@ class Test_Cache extends Base {
 	}
 
 	/**
-	 * However often an event's RSVPs change, each date keeps one entry in the options table.
+	 * However often an event's RSVPs change, each occurrence keeps one entry in the options table.
 	 *
 	 * @since TBD
 	 *
@@ -78,7 +78,7 @@ class Test_Cache extends Base {
 			Cache::set( $post_id, array( 'all' => $change ), '20990105T190000' );
 		}
 
-		$this->assertSame( 2, $this->count_entries( $post_id ), 'One entry for the event and one for the date.' );
+		$this->assertSame( 2, $this->count_entries( $post_id ), 'One entry for the event and one for the occurrence.' );
 		$this->assertSame( array( 'all' => 5 ), Cache::get( $post_id ), 'The last list is the one kept.' );
 		$this->assertSame( array( 'all' => 5 ), Cache::get( $post_id, '20990105T190000' ) );
 

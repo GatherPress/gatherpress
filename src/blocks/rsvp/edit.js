@@ -26,7 +26,7 @@ import { serialize } from '@wordpress/blocks';
 import RSVP_BUTTON_WITH_MODAL_TEMPLATES from './templates/rsvp-button-with-modal';
 import WindowDateHelp from '../../components/WindowDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
-import { getDateOverride } from '../../helpers/date-override';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
@@ -120,7 +120,7 @@ const DEFAULT_STATUS_TEMPLATES = applyFilters(
  * @param {Object}   props.context       Block context data containing postId and event info.
  *
  * @since 0.33.0
- * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
+ * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
  *
  * @return {JSX.Element} The rendered edit interface for the RSVP block.
  */
@@ -217,8 +217,8 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		[ clientId ],
 	);
 
-	// A row of a list of each date may have its own RSVP settings, in its date's override.
-	const ownMeta = getDateOverride( context, postId )?.meta;
+	// A row of a list of each occurrence may have its own RSVP settings, in its occurrence's override.
+	const ownMeta = getOccurrenceOverride( context, postId )?.meta;
 	const occurrence = context?.[ 'gatherpress/occurrence' ];
 
 	// Get event data - either from override postId or current post.

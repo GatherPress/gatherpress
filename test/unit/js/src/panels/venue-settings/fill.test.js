@@ -9,9 +9,9 @@ import '@testing-library/jest-dom';
  * Internal dependencies
  */
 import VenuePluginFill from '@src/panels/venue-settings/fill';
-import { setEditor } from '../../../fakes/date-editor-data';
+import { setEditor } from '../../../fakes/occurrence-editor-data';
 
-jest.mock( '@wordpress/data', () => require( '../../../fakes/date-editor-data' ) );
+jest.mock( '@wordpress/data', () => require( '../../../fakes/occurrence-editor-data' ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/components', () => ( {
 	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
@@ -31,7 +31,7 @@ describe( 'VenuePluginFill', () => {
 		setEditor();
 	} );
 
-	it( "shows the venue and online link in a date's editor", () => {
+	it( "shows the venue and online link in an occurrence's editor", () => {
 		render( <VenuePluginFill /> );
 
 		expect( screen.getByRole( 'region', { name: 'Venue settings' } ) ).toBeInTheDocument();
@@ -39,7 +39,7 @@ describe( 'VenuePluginFill', () => {
 		expect( screen.getByTestId( 'online-event' ) ).toBeInTheDocument();
 	} );
 
-	it( "shows nothing in a date's editor until its event loads", () => {
+	it( "shows nothing in an occurrence's editor until its event loads", () => {
 		setEditor( { series: null } );
 		const { container } = render( <VenuePluginFill /> );
 

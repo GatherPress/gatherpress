@@ -1,0 +1,4 @@
+Significance: minor
+Type: changed
+
+In the admin list of events, a repeating event's row describes one of its occurrences: its next that hasn't ended, or its latest once all have. The occurrence opens into a search of all the event's occurrences, past and to come, and picking one updates the row's title, RSVPs, venue and topics to that occurrence's, and an "Edit Occurrence" action opens it in the editor. Sorting by date and by RSVPs follows the occurrence each row shows by default.

@@ -10,24 +10,24 @@ namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Overrides;
-use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Abilities;
-use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Cleanup;
+use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Flag\Rest_Api as Flag_Rest_Api;
 use GatherPress\Core\Rsvp\Flag\Setup as Flag_Setup;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\List_Table;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
-use GatherPress\Core\Rsvp\Rest_Api;
-use GatherPress\Core\Rsvp;
-use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Rest_Api;
+use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
@@ -106,7 +106,7 @@ class Test_Setup extends Base {
 			Form::class            => array( 'init', 'initialize_rsvp_form_handling' ),
 			Occurrence_Link::class => array( 'deleted_comment', 'unlink' ),
 			Query::class           => array( 'pre_get_comments', 'exclude_rsvp_from_comment_query' ),
-			Rest_Api::class        => array( 'rest_request_after_callbacks', 'restore_shown_dates' ),
+			Rest_Api::class        => array( 'rest_request_after_callbacks', 'restore_shown_occurrences' ),
 			Waiting_List::class    => array( 'wp_after_insert_post', 'process' ),
 		);
 		$originals = array();
@@ -1141,7 +1141,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * The event link and title follow the RSVP's own date in a repeating event.
+	 * The event link and title follow the RSVP's own occurrence in a repeating event.
 	 *
 	 * @since TBD
 	 * @covers ::handle_rsvp_token
@@ -1149,7 +1149,7 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_show_confirm_page_follows_rsvp_date_of_repeating_event(): void {
+	public function test_show_confirm_page_follows_rsvp_occurrence_of_repeating_event(): void {
 		$post_id = $this->factory->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -1176,7 +1176,7 @@ class Test_Setup extends Base {
 			)
 		);
 
-		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, '20990112T190000' );
 		$this->assertIsInt( $override_id );
 		wp_update_post(
 			array(
@@ -1199,17 +1199,17 @@ class Test_Setup extends Base {
 		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
 		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
 
-		$expected_url = Date_Pages::url( (string) get_permalink( get_post( $post_id ) ), '20990112T190000' );
+		$expected_url = Occurrence_Pages::url( (string) get_permalink( get_post( $post_id ) ), '20990112T190000' );
 		$page         = $this->run_token_handler();
 
 		$this->assertStringContainsString(
 			sprintf( '<a href="%s">January 12 edition</a>', esc_url( $expected_url ) ),
 			$page,
-			'The link and title come from the RSVP date.'
+			'The link and title come from the RSVP occurrence.'
 		);
 		$this->assertStringContainsString( 'confirm your RSVP for January 12 edition.', $page );
 		$this->assertStringNotContainsString( 'Weekly meetup', $page, 'The series title is not used.' );
-		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date shown is put back.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The occurrence shown is put back.' );
 		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP is still waiting.' );
 	}
 
@@ -2678,7 +2678,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * For a repeating event, the redirect goes to the page of the RSVP's own date.
+	 * For a repeating event, the redirect goes to the page of the RSVP's own occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -2686,7 +2686,7 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_get_token_landing_url_goes_to_the_date_of_the_rsvp(): void {
+	public function test_get_token_landing_url_goes_to_the_occurrence_of_the_rsvp(): void {
 		Occurrence_Link::get_instance()->maybe_install();
 
 		$post_id = $this->factory->post->create(
@@ -2723,7 +2723,11 @@ class Test_Setup extends Base {
 			array( new Token( $comment_id ), get_post( $post_id ), true )
 		);
 
-		$this->assertStringContainsString( '20990112T190000', $landing, 'Failed to assert the page is the date\'s.' );
+		$this->assertStringContainsString(
+			'20990112T190000',
+			$landing,
+			'Failed to assert the page is the occurrence\'s.'
+		);
 		$this->assertStringContainsString( Rsvp_Block::CONFIRMED_QUERY_ARG . '=' . $comment_id, $landing );
 	}
 

@@ -1,0 +1,70 @@
+.wp-block-gatherpress-occurrence-selector-control {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	// Drops the browser's own button look. The block's settings give it its padding, border and colors.
+	padding: 0;
+	border: 0;
+	background-color: transparent;
+	color: inherit;
+	font: inherit;
+	line-height: 0;
+	cursor: pointer;
+
+	&[hidden] {
+		display: none;
+	}
+
+	&[aria-disabled="true"] {
+		opacity: 0.4;
+		cursor: default;
+	}
+
+	// Point the chevrons the other way in a right-to-left language.
+	&:dir(rtl) .wp-block-icon {
+		transform: scaleX(-1);
+	}
+
+	// Over the ends of the row, as on a carousel.
+	&.is-style-overlay {
+		position: absolute;
+		z-index: 1;
+		top: 50%;
+		// For a theme without the Base and Contrast colors the block starts with.
+		background-color: #fff;
+		color: #1e1e1e;
+		transform: translateY(-50%);
+
+		&.gatherpress--is-previous {
+			inset-inline-start: 0;
+		}
+
+		&.gatherpress--is-next {
+			inset-inline-end: 0;
+		}
+
+		// With nothing further that way, it would only cover the first or last occurrence. It stays for a
+		// keyboard that is on it.
+		&[aria-disabled="true"]:not(:focus-visible) {
+			opacity: 0;
+			pointer-events: none;
+		}
+	}
+}
+
+// What the overlaid buttons are placed against.
+.wp-block-group:has(> .wp-block-gatherpress-occurrence-selector-control.is-style-overlay) {
+	position: relative;
+}
+
+// The buttons scroll the row, so it doesn't need a scrollbar too. Other Scrollable groups keep theirs.
+.wp-block-gatherpress-occurrence-selector:has(.wp-block-gatherpress-occurrence-selector-control) .gatherpress--is-scrollable {
+	scrollbar-width: none;
+
+	// Safari before 18.2.
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}

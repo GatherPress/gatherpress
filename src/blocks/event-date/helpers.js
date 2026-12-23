@@ -54,7 +54,7 @@ export function selectRepeatPattern( select, contextPostType, contextQueryId, po
 
 	const postType = contextPostType ?? editor?.getCurrentPostType();
 	const supportsEventDate = !! select( 'core' ).getPostType( postType )?.supports?.[ 'gatherpress-event-date' ];
-	// An override on a host that isn't an event, such as a page, finds its event as the date does.
+	// An override on a host that isn't an event, such as a page, finds its event as the occurrence does.
 	const record = hasExplicitOverride && ! supportsEventDate
 		? findEventPostById( select, postId )
 		: select( 'core' ).getEntityRecord( 'postType', postType, postId );
@@ -95,15 +95,15 @@ export function showsRepeatByDefault( select, clientId ) {
 }
 
 /**
- * Gives an Event Date the date, and its status, of the row it is in, in a list with a row for each date.
+ * Gives an Event Date the occurrence, and its status, of the row it is in, in a list with a row for each occurrence.
  *
  * @since TBD
  *
  * @param {Object}           data       The event's date data, from `resolveEventDateData()`.
- * @param {Object|undefined} occurrence The `gatherpress/occurrence` context: the row's post and date.
+ * @param {Object|undefined} occurrence The `gatherpress/occurrence` context: the row's post and occurrence.
  * @param {number|null}      postId     The event the block shows, from its context or its own `postId`.
  *
- * @return {Object} The date data, with the row's date when the row is this event's.
+ * @return {Object} The occurrence data, with the row's occurrence when the row is this event's.
  */
 export function withOccurrence( data, occurrence, postId ) {
 	if ( ! occurrence?.start || occurrence.post_id !== postId ) {

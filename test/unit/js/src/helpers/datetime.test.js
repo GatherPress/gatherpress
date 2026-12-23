@@ -108,7 +108,7 @@ import {
 	validateDateTimeStart,
 	withTimeOfDay,
 } from '@src/helpers/datetime';
-import { TEMPLATE as DATE_TEMPLATE } from '@src/blocks/date-template/template';
+import { TEMPLATE as DATE_TEMPLATE } from '@src/blocks/occurrence-template/template';
 
 /**
  * Coverage for dateTimeLabelFormat.
@@ -1326,7 +1326,7 @@ describe( 'removeTimePHPFormatChars', () => {
 		expect( removeTimePHPFormatChars( 'F j, Y g:i a' ) ).toBe( 'F j, Y' );
 	} );
 
-	test( 'drops the escaped "@" in the Date Template\'s default format', () => {
+	test( 'drops the escaped "@" in the Occurrence Template\'s default format', () => {
 		expect( removeTimePHPFormatChars( DATE_TEMPLATE[ 0 ][ 1 ].startDateFormat ) ).toBe( 'M j' );
 	} );
 

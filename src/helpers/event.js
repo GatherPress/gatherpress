@@ -32,26 +32,26 @@ import { EVENT_REST_API } from './namespace';
 export const DISABLED_FIELD_OPACITY = 0.3;
 
 /**
- * The post type of one date's override, edited in place of its repeating event.
+ * The post type of one occurrence's override, edited in place of its repeating event.
  *
  * @since TBD
  * @type {string}
  */
-export const DATE_POST_TYPE = 'gatherpress_date';
+export const OVERRIDE_POST_TYPE = 'gatherpress_override';
 
 /**
- * The repeating event and date of the override being edited.
+ * The repeating event and occurrence of the override being edited.
  *
  * @since TBD
  *
  * @param {Function} selectFn The `select` to read with, such as a `useSelect` callback's.
  *
- * @return {Object|null} The override's `gatherpress_series` field, or null when the editor isn't on a date.
+ * @return {Object|null} The override's `gatherpress_series` field, or null when the editor isn't on an occurrence.
  */
-export function getDateSeries( selectFn = select ) {
+export function getOccurrenceSeries( selectFn = select ) {
 	const editor = selectFn( 'core/editor' );
 
-	if ( DATE_POST_TYPE !== editor?.getCurrentPostType?.() ) {
+	if ( OVERRIDE_POST_TYPE !== editor?.getCurrentPostType?.() ) {
 		return null;
 	}
 
@@ -61,7 +61,7 @@ export function getDateSeries( selectFn = select ) {
 /**
  * Whether a block shows the event being edited, so it reads the editor's live values.
  *
- * In one date's editor, that's the date's repeating event, except in a Query
+ * In one occurrence's editor, that's the occurrence's repeating event, except in a Query
  * Loop's rows, which show that event's saved values.
  *
  * @since TBD
@@ -79,34 +79,34 @@ export function isEditedEvent( eventId, inQueryLoop, selectFn = select ) {
 
 	return (
 		selectFn( 'core/editor' )?.getCurrentPostId?.() === eventId ||
-		( ! inQueryLoop && getDateSeries( selectFn )?.id === eventId )
+		( ! inQueryLoop && getOccurrenceSeries( selectFn )?.id === eventId )
 	);
 }
 
 /**
- * The date being edited, for a block showing the date's repeating event.
+ * The occurrence being edited, for a block showing the occurrence's repeating event.
  *
- * In one date's editor, a block in the date's content that shows the date's
- * event shows that date, as on its page.
+ * In one occurrence's editor, a block in the occurrence's content that shows the occurrence's
+ * event shows that occurrence, as on its page.
  *
  * @since TBD
  *
  * @param {number|null} eventId  The event the block shows.
  * @param {Function}    selectFn The `select` to read with, such as a `useSelect` callback's.
  *
- * @return {string|null} The date's recurrence ID, or null when the block shows the event's usual date.
+ * @return {string|null} The occurrence's recurrence ID, or null when the block shows the event's usual occurrence.
  */
-export function getEditedDate( eventId, selectFn = select ) {
-	const series = getDateSeries( selectFn );
+export function getEditedOccurrence( eventId, selectFn = select ) {
+	const series = getOccurrenceSeries( selectFn );
 
 	return ( eventId && series?.id === eventId && series.recurrence_id ) || null;
 }
 
 /**
- * The date of a repeating event a block shows: its Query Loop row's, or the one being edited.
+ * The occurrence of a repeating event a block shows: its Query Loop row's, or the one being edited.
  *
- * A row of an event that doesn't repeat has a date too, but that event's
- * RSVPs aren't kept per date, so it reads the event's.
+ * A row of an event that doesn't repeat has an occurrence too, but that event's
+ * RSVPs aren't kept per occurrence, so it reads the event's.
  *
  * @since TBD
  *
@@ -115,11 +115,11 @@ export function getEditedDate( eventId, selectFn = select ) {
  * @param {boolean}          inQueryLoop Whether the block is in a Query Loop's row.
  * @param {Function}         selectFn    The `select` to read with, such as a `useSelect` callback's.
  *
- * @return {string|null} The date's recurrence ID, or null when the block shows the event's usual date.
+ * @return {string|null} The occurrence's recurrence ID, or null when the block shows the event's usual occurrence.
  */
-export function getShownDate( context, eventId, inQueryLoop, selectFn = select ) {
+export function getShownOccurrence( context, eventId, inQueryLoop, selectFn = select ) {
 	if ( ! inQueryLoop ) {
-		return getEditedDate( eventId, selectFn );
+		return getEditedOccurrence( eventId, selectFn );
 	}
 
 	const occurrence = context?.[ 'gatherpress/occurrence' ];
@@ -134,23 +134,23 @@ export function getShownDate( context, eventId, inQueryLoop, selectFn = select )
 }
 
 /**
- * The REST path of an event's RSVPs, for one of its dates when given.
+ * The REST path of an event's RSVPs, for one of its occurrences when given.
  *
  * @since TBD
  *
- * @param {number}      postId The event post ID.
- * @param {string|null} date   The date's recurrence ID, or null for the event's usual date.
+ * @param {number}      postId       The event post ID.
+ * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
  *
  * @return {string} The path.
  */
-export function getRsvpResponsesPath( postId, date = null ) {
+export function getRsvpResponsesPath( postId, recurrenceId = null ) {
 	const path = `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`;
 
-	return date ? `${ path }&recurrence_id=${ encodeURIComponent( date ) }` : path;
+	return recurrenceId ? `${ path }&recurrence_id=${ encodeURIComponent( recurrenceId ) }` : path;
 }
 
 /**
- * The post type of the event being edited, which for one date is its repeating event's.
+ * The post type of the event being edited, which for one occurrence is its repeating event's.
  *
  * @since TBD
  *
@@ -161,7 +161,7 @@ export function getRsvpResponsesPath( postId, date = null ) {
 export function getEventPostType( selectFn = select ) {
 	const postType = selectFn( 'core/editor' )?.getCurrentPostType() ?? null;
 
-	return DATE_POST_TYPE === postType ? getDateSeries( selectFn )?.post_type ?? null : postType;
+	return OVERRIDE_POST_TYPE === postType ? getOccurrenceSeries( selectFn )?.post_type ?? null : postType;
 }
 
 /**
@@ -536,11 +536,11 @@ export function hasValidEventId( selectFuncOrPostId = null, maybePostId = null, 
  *
  * This function compares the current time with the end time of the event
  * to determine if the event has already taken place. A recurring event
- * keeps its first date's end once that date passes, so it has passed only
- * once its saved schedule's last date has ended, as the server works it out.
+ * keeps its first occurrence's end once that occurrence passes, so it has passed only
+ * once its saved schedule's last occurrence has ended, as the server works it out.
  *
  * @since 0.27.0
- * @since TBD A recurring event has passed only once its schedule's last date has ended.
+ * @since TBD A recurring event has passed only once its schedule's last occurrence has ended.
  *
  * @return {boolean} True if the event has passed; false otherwise.
  */
@@ -548,7 +548,7 @@ export function hasEventPast() {
 	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
 
 	if ( repeat?.pattern ) {
-		// By when its last date ends, a moment that stays right in an editor left
+		// By when its last occurrence ends, a moment that stays right in an editor left
 		// open, unlike `ended`, which was worked out when the schedule was read.
 		if ( repeat.last_end ? moment( repeat.last_end ).isAfter( moment() ) : ! repeat.ended ) {
 			return false;
@@ -742,17 +742,17 @@ export function isOpenRsvpEnabled( enableOpenRsvp ) {
  * 3. No postId - checks if current post is an event (uses live editor data)
  *
  * @since 0.27.0
- * @since TBD In one date's editor, reads that date's RSVP settings, and a block showing another
+ * @since TBD In one occurrence's editor, reads that occurrence's RSVP settings, and a block showing another
  *             event than the one edited reads that event's saved settings. Takes the meta a
- *             date sets for itself, for a row of a list of each date. In a date's editor, a row
- *             of another date of the same event reads the event's saved settings, not the date's.
- *             In the event's editor, a row of one of its dates has that date's own settings.
+ *             occurrence sets for itself, for a row of a list of each occurrence. In an occurrence's editor, a row
+ *             of another occurrence of the same event reads the event's saved settings, not the occurrence's.
+ *             In the event's editor, a row of one of its occurrences has that occurrence's own settings.
  *
  * @param {Object}      selectFunc WordPress data select function.
  * @param {number|null} postId     Post ID from context or null.
  * @param {Object}      attributes Block attributes (may contain explicit postId override).
- * @param {Object|null} ownMeta    The date's own meta, from its override. It replaces the event's saved values.
- * @param {Object|null} occurrence The row's date, from the `gatherpress/occurrence` context.
+ * @param {Object|null} ownMeta    The occurrence's own meta, from its override. It replaces the event's saved values.
+ * @param {Object|null} occurrence The row's occurrence, from the `gatherpress/occurrence` context.
  *
  * @return {Object} Object containing guestLimit, enableRsvp, and enableAnonymousRsvp.
  */
@@ -765,23 +765,23 @@ export function getEventMeta( selectFunc, postId, attributes, ownMeta = null, oc
 	// If attributes.postId exists, it's an override - use entity record.
 	// If postId only comes from context, use editor for live edits.
 	const editor = selectFunc( 'core/editor' );
-	const series = getDateSeries( selectFunc );
-	// A row of another date of the event whose date is being edited.
-	const isOtherDate =
+	const series = getOccurrenceSeries( selectFunc );
+	// A row of another occurrence of the event whose occurrence is being edited.
+	const isOtherOccurrence =
 		!! series &&
 		occurrence?.post_id === postId &&
 		occurrence.recurrence_id !== series.recurrence_id;
 	// A block showing another event than the one edited, such as a Query Loop row, reads its saved settings.
 	const hasExplicitOverride =
 		!! attributes?.postId ||
-		isOtherDate ||
+		isOtherOccurrence ||
 		( !! postId && postId !== editor?.getCurrentPostId?.() && postId !== series?.id );
 
 	if ( hasExplicitOverride && postId ) {
 		// Explicit override - resolve the post across every event-supporting
 		// post type rather than assuming the standard event slug.
 		const post = findEventPostById( selectFunc, postId );
-		// A date's own settings come first, as on the site.
+		// An occurrence's own settings come first, as on the site.
 		const meta = { ...post?.meta, ...ownMeta };
 		maxLimit = meta.gatherpress_guest_limit;
 		// Stored as integer (0/1); undefined means not yet set, default to enabled.
@@ -789,13 +789,14 @@ export function getEventMeta( selectFunc, postId, attributes, ownMeta = null, oc
 		enableAnonymous = Boolean( meta.gatherpress_enable_anonymous_rsvp );
 	} else {
 		// No override - check if current post is an event and use editor for live edits.
-		// One date's editor holds that date's RSVP settings, starting from its event's.
+		// One occurrence's editor holds that occurrence's RSVP settings, starting from its event's.
 		const currentPostType = editor?.getCurrentPostType();
 		const isCurrentPostEvent =
-			DATE_POST_TYPE === currentPostType || isEventSupportingType( selectFunc, currentPostType );
+			OVERRIDE_POST_TYPE === currentPostType || isEventSupportingType( selectFunc, currentPostType );
 
 		if ( isCurrentPostEvent ) {
-			// In the event's editor, a row of one of its dates has that date's own settings over the live ones.
+			// In the event's editor, a row of one of its occurrences has that occurrence's own settings over the live
+			// ones.
 			const meta = {
 				...editor.getEditedPostAttribute( 'meta' ),
 				...( series ? null : ownMeta ),

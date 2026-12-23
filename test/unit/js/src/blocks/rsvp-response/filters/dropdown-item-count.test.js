@@ -35,10 +35,10 @@ const selectWith = ( counts, currentPostId = null ) => ( storeName ) => {
 };
 
 /**
- * Builds a `select` stand-in for one date's editor.
+ * Builds a `select` stand-in for one occurrence's editor.
  *
  * @param {Object} counts Counts keyed by `postId:date`, then status.
- * @param {Object} series The date's `gatherpress_series` field.
+ * @param {Object} series The occurrence's `gatherpress_series` field.
  *
  * @return {Function} A select function.
  */
@@ -46,7 +46,7 @@ const selectInDate = ( counts, series ) => ( storeName ) => {
 	if ( 'core/editor' === storeName ) {
 		return {
 			getCurrentPostId: () => 99,
-			getCurrentPostType: () => 'gatherpress_date',
+			getCurrentPostType: () => 'gatherpress_override',
 			getCurrentPostAttribute: () => series,
 		};
 	}
@@ -171,7 +171,7 @@ describe( 'resolveRsvpFilterCount', () => {
 	describe( 'inside an RSVP Response block', () => {
 		const responses = { attending: { count: 6 }, waiting_list: { count: 0 } };
 
-		it( 'counts what the block read for its row or date, without a post', () => {
+		it( 'counts what the block read for its row or occurrence, without a post', () => {
 			expect(
 				resolveRsvpFilterCount( 'Attending (%d)', {
 					attributes,
@@ -192,10 +192,10 @@ describe( 'resolveRsvpFilterCount', () => {
 		} );
 	} );
 
-	describe( "in one date's editor", () => {
+	describe( "in one occurrence's editor", () => {
 		const series = { id: 7, recurrence_id: '20990112T190000' };
 
-		it( "counts the date's RSVPs of its event when context has no postId", () => {
+		it( "counts the occurrence's RSVPs of its event when context has no postId", () => {
 			expect(
 				resolveRsvpFilterCount( 'Attending (%d)', {
 					attributes,
@@ -205,7 +205,7 @@ describe( 'resolveRsvpFilterCount', () => {
 			).toBe( 'Attending (4)' );
 		} );
 
-		it( "counts another event's usual date", () => {
+		it( "counts another event's usual occurrence", () => {
 			expect(
 				resolveRsvpFilterCount( 'Attending (%d)', {
 					attributes,

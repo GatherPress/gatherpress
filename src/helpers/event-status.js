@@ -58,14 +58,14 @@ export function getDefaultStatus() {
 }
 
 /**
- * The status one date of a repeating event shows.
+ * The status one occurrence of a repeating event shows.
  *
- * Every date of a canceled event is canceled. Otherwise a date shows its own
- * status, or its event's when it sets none, as `Date_Overrides::terms()` does.
+ * Every occurrence of a canceled event is canceled. Otherwise an occurrence shows its own
+ * status, or its event's when it sets none, as `Occurrence\Overrides::terms()` does.
  *
  * @since TBD
  *
- * @param {string|undefined} ownStatus   The status the date sets, if any.
+ * @param {string|undefined} ownStatus   The status the occurrence sets, if any.
  * @param {string|undefined} eventStatus The event's status.
  *
  * @return {string|undefined} The status slug.

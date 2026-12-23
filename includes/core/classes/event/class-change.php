@@ -12,6 +12,9 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -25,7 +28,7 @@ use WP_Post;
  *
  * When the date, the time, the time zone, the venue, or the status changes
  * on a published event that has not started, or a repeating event whose last
- * date has not ended, the change is stored on the event as a `Stored_Change`.
+ * occurrence has not ended, the change is stored on the event as a `Stored_Change`.
  * The editor reads it from the save response and offers to tell the
  * attendees. Until the message is sent, the stored change keeps the values
  * from before the first change, so later saves add to it: two moves of the
@@ -318,7 +321,7 @@ final class Change {
 			 * @since TBD
 			 *
 			 * @param int      $post_id The event post ID, or for a change to one occurrence's status,
-			 *                          the ID of its `gatherpress_date` post, a child of the event.
+			 *                          the ID of its `gatherpress_override` post, a child of the event.
 			 * @param string[] $keys    What changed since the last message: `datetime_start`,
 			 *                          `datetime_end`, `timezone`, `venue`, `status`.
 			 */
@@ -343,7 +346,7 @@ final class Change {
 			get_post_types_by_support( Event::SUPPORT )
 		);
 
-		foreach ( array( ...$post_types, Date_Overrides::POST_TYPE ) as $post_type ) {
+		foreach ( array( ...$post_types, Occurrence_Overrides::POST_TYPE ) as $post_type ) {
 			register_rest_field(
 				$post_type,
 				self::REST_FIELD,
@@ -421,7 +424,7 @@ final class Change {
 		$event_id   = $occurrence->series_post_id ?? $post_id;
 		$date       = $occurrence?->recurrence_id;
 
-		// Who the message reaches, on every date of a repeating event, each person once. Counted
+		// Who the message reaches, on every occurrence of a repeating event, each person once. Counted
 		// by Mailer, so an attendee their RSVP provider can't reach, or one it leaves to another
 		// channel, isn't counted.
 		$attendees = Mailer::get_instance()->count(
@@ -435,8 +438,8 @@ final class Change {
 				),
 			) + Email::change_payload( $date )
 		);
-		$headline = $change->headline( $occurrence ? Date_Editor::label( $occurrence ) : '' );
-		$title    = Occurrence_Link::get_instance()->with_date(
+		$headline = $change->headline( $occurrence ? Occurrence_Editor::label( $occurrence ) : '' );
+		$title    = Occurrence_Link::get_instance()->with_occurrence(
 			$event_id,
 			$date,
 			static fn(): string => get_the_title( $event_id )
@@ -663,20 +666,20 @@ final class Change {
 	 * Whether a change to this post can matter to people who RSVP'd.
 	 *
 	 * An event with no start date yet is one being created, so filling in
-	 * its first date is not a change.
+	 * its first occurrence is not a change.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The post ID.
 	 *
-	 * @return bool True for a published event that takes RSVPs, has a start date, and has a date to come,
+	 * @return bool True for a published event that takes RSVPs, has a start date, and has an occurrence to come,
 	 *              and for the override of an occurrence of one that hasn't ended.
 	 */
 	private function is_eligible( int $post_id ): bool {
 		$post = get_post( $post_id );
 
 		// A draft counts too, since publishing it is what changes the occurrence.
-		if ( $post instanceof WP_Post && Date_Overrides::POST_TYPE === $post->post_type ) {
+		if ( $post instanceof WP_Post && Occurrence_Overrides::POST_TYPE === $post->post_type ) {
 			$occurrence = Occurrences::of_override( get_post( $post_id ) );
 
 			return null !== $occurrence
@@ -689,33 +692,33 @@ final class Change {
 			&& post_type_supports( $post->post_type, Rsvp::SUPPORT )
 			&& 'publish' === $post->post_status
 			&& '' !== (string) get_post_meta( $post_id, 'gatherpress_datetime_start', true )
-			&& $this->has_date_to_come( $post_id );
+			&& $this->has_occurrence_to_come( $post_id );
 	}
 
 	/**
-	 * Whether the event has a date that attendees can still go to.
+	 * Whether the event has an occurrence that attendees can still go to.
 	 *
 	 * A one-off event counts until it starts. A repeating event keeps its
-	 * first start date after that date passes, so it counts until its last
-	 * date ends, the same dates `Email::every_date_recipients()` sends to.
-	 * A date in progress counts, so a daily all-day series is never left out.
+	 * first start date after that occurrence passes, so it counts until its last
+	 * occurrence ends, the same occurrences `Email::every_occurrence_recipients()` sends to.
+	 * An occurrence in progress counts, so a daily all-day series is never left out.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return bool True when a date of the event is still to come.
+	 * @return bool True when an occurrence of the event is still to come.
 	 */
-	private function has_date_to_come( int $post_id ): bool {
+	private function has_occurrence_to_come( int $post_id ): bool {
 		$event = new Event( $post_id );
 
-		// By the valid rules, the ones that make dates: rows that aren't rules
+		// By the valid rules, the ones that make occurrences: rows that aren't rules
 		// leave the event a one-off.
 		if ( ! $event->rules()->all() ) {
 			return ! $event->has_event_started();
 		}
 
-		// The first date that hasn't ended, or the last date once all have.
+		// The first occurrence that hasn't ended, or the last occurrence once all have.
 		$next = $event->occurrences()->primary();
 
 		return null !== $next && $next->end->getTimestamp() > time();
@@ -744,7 +747,7 @@ final class Change {
 		// The post can stop being published later in the same request. A published override has its own status.
 		$post_status = get_post_field( 'post_status', $post_id );
 
-		if ( ! in_array( $post_status, array( 'publish', Date_Overrides::STATUS ), true ) ) {
+		if ( ! in_array( $post_status, array( 'publish', Occurrence_Overrides::STATUS ), true ) ) {
 			delete_post_meta( $post_id, self::META_KEY );
 
 			return array();

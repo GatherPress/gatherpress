@@ -108,7 +108,7 @@ final class Rsvps extends Base {
 	 * The taxonomies are scoped by taxonomy name, so they can go last.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Also removes the rows linking RSVPs to dates.
+	 * @since TBD    Also removes the rows linking RSVPs to occurrences.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -146,14 +146,14 @@ final class Rsvps extends Base {
 			Taxonomy_Cleanup::remove( $taxonomy );
 		}
 
-		$this->remove_date_links();
+		$this->remove_occurrence_links();
 	}
 
 	/**
-	 * Remove the rows linking RSVPs to dates, and the table once nothing else uses it.
+	 * Remove the rows linking RSVPs to occurrences, and the table once nothing else uses it.
 	 *
 	 * Runs after the RSVP comments are gone. The table can also hold rows for
-	 * other comments, such as the Recurring Events plugin's per-date
+	 * other comments, such as the Recurring Events plugin's per-occurrence
 	 * discussion, so only rows whose comment no longer exists are deleted, and
 	 * the table is dropped only when that leaves it empty.
 	 *
@@ -163,7 +163,7 @@ final class Rsvps extends Base {
 	 *
 	 * @return void
 	 */
-	protected function remove_date_links(): void {
+	protected function remove_occurrence_links(): void {
 		global $wpdb;
 
 		$table = Occurrence_Link::table();

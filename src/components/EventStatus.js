@@ -9,7 +9,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { getDateSeries } from '../helpers/event';
+import { getOccurrenceSeries } from '../helpers/event';
 import { getOccurrenceStatus, getDefaultStatus, getStatusDescription, getStatusOptions } from '../helpers/event-status';
 
 /**
@@ -31,11 +31,11 @@ export const EVENT_STATUS_ID = 'gatherpress-event-status';
  * `gatherpress_status` REST field, so this stays a SelectControl rather than a
  * term-id round trip.
  *
- * In one date's editor, it sets the status of that date. The default status
- * follows the repeating event's, and every date of a canceled event is canceled.
+ * In one occurrence's editor, it sets the status of that occurrence. The default status
+ * follows the repeating event's, and every occurrence of a canceled event is canceled.
  *
  * @since 0.37.0
- * @since TBD    Sets the status of one date of a repeating event.
+ * @since TBD    Sets the status of one occurrence of a repeating event.
  *
  * @return {JSX.Element} A select control for the event status.
  */
@@ -50,8 +50,8 @@ const EventStatus = () => {
 		[],
 	);
 
-	// The event's saved status, in one date's editor.
-	const eventStatus = useSelect( ( select ) => getDateSeries( select )?.status, [] );
+	// The event's saved status, in one occurrence's editor.
+	const eventStatus = useSelect( ( select ) => getOccurrenceSeries( select )?.status, [] );
 	const isDate = undefined !== eventStatus;
 	const isEventCanceled = 'canceled' === eventStatus;
 	const defaultStatus = getDefaultStatus();

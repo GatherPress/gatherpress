@@ -1,4 +1,4 @@
 Significance: minor
 Type: changed
 
-A repeating event's plain URL now redirects to its next date's page, or its last once all have ended, so each date has one URL. Its comments feed, embed and calendar downloads go to that date's too, and the sitemap lists that date.
+A repeating event's plain URL now redirects to its next occurrence's page, or its last once all have ended, so each occurrence has one URL. Its comments feed, embed and calendar downloads go to that occurrence's too, and the sitemap lists that occurrence.

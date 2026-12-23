@@ -46,12 +46,12 @@ import {
 	watchEventPast,
 	isPostTypeSupporting,
 	usePostTypeSupports,
-	DATE_POST_TYPE,
-	getDateSeries,
+	OVERRIDE_POST_TYPE,
+	getOccurrenceSeries,
 	getEventPostType,
 	isEditedEvent,
-	getEditedDate,
-	getShownDate,
+	getEditedOccurrence,
+	getShownOccurrence,
 	getRsvpResponsesPath,
 	useIsPostTypeLoaded,
 	isEventPostType,
@@ -89,7 +89,7 @@ function mockGetPostType( slug ) {
 /**
  * Coverage for isPostTypeSupporting.
  */
-describe( 'getDateSeries and getEventPostType', () => {
+describe( 'getOccurrenceSeries and getEventPostType', () => {
 	const series = { id: 4, post_type: 'gatherpress_event', recurrence_id: '20990112T190000' };
 
 	/**
@@ -105,27 +105,27 @@ describe( 'getDateSeries and getEventPostType', () => {
 			? { getCurrentPostType: () => postType, getCurrentPostAttribute: () => field }
 			: {};
 
-	it( "gives one date's event and date, and its event's post type", () => {
-		expect( getDateSeries( editorOn( DATE_POST_TYPE, series ) ) ).toBe( series );
-		expect( getEventPostType( editorOn( DATE_POST_TYPE, series ) ) ).toBe( 'gatherpress_event' );
+	it( "gives one occurrence's event and occurrence, and its event's post type", () => {
+		expect( getOccurrenceSeries( editorOn( OVERRIDE_POST_TYPE, series ) ) ).toBe( series );
+		expect( getEventPostType( editorOn( OVERRIDE_POST_TYPE, series ) ) ).toBe( 'gatherpress_event' );
 	} );
 
-	it( "gives no event for a date whose event isn't known", () => {
-		expect( getDateSeries( editorOn( DATE_POST_TYPE ) ) ).toBeNull();
-		expect( getEventPostType( editorOn( DATE_POST_TYPE ) ) ).toBeNull();
+	it( "gives no event for an occurrence whose event isn't known", () => {
+		expect( getOccurrenceSeries( editorOn( OVERRIDE_POST_TYPE ) ) ).toBeNull();
+		expect( getEventPostType( editorOn( OVERRIDE_POST_TYPE ) ) ).toBeNull();
 	} );
 
-	it( "gives an event's own post type, and no date, outside a date's editor", () => {
-		expect( getDateSeries( editorOn( 'gatherpress_event', series ) ) ).toBeNull();
+	it( "gives an event's own post type, and no occurrence, outside an occurrence's editor", () => {
+		expect( getOccurrenceSeries( editorOn( 'gatherpress_event', series ) ) ).toBeNull();
 		expect( getEventPostType( editorOn( 'gatherpress_event' ) ) ).toBe( 'gatherpress_event' );
 		expect( getEventPostType( editorOn( undefined ) ) ).toBeNull();
 		expect( getEventPostType( () => undefined ) ).toBeNull();
 	} );
 
 	it( "reads the editor's own state by default", () => {
-		require( '@wordpress/data' ).select.mockImplementation( editorOn( DATE_POST_TYPE, series ) );
+		require( '@wordpress/data' ).select.mockImplementation( editorOn( OVERRIDE_POST_TYPE, series ) );
 
-		expect( getDateSeries() ).toBe( series );
+		expect( getOccurrenceSeries() ).toBe( series );
 		expect( getEventPostType() ).toBe( 'gatherpress_event' );
 	} );
 } );
@@ -1395,7 +1395,7 @@ describe( 'hasEventPast for a recurring event', () => {
 	const pastEnd = moment().subtract( 1, 'days' ).format( dateTimeDatabaseFormat );
 
 	/**
-	 * Mock an event whose first date ended yesterday, with a saved repeat schedule.
+	 * Mock an event whose first occurrence ended yesterday, with a saved repeat schedule.
 	 *
 	 * @since TBD
 	 *
@@ -1423,7 +1423,7 @@ describe( 'hasEventPast for a recurring event', () => {
 		} );
 	};
 
-	it( 'has not passed while its schedule has dates to come', () => {
+	it( 'has not passed while its schedule has occurrences to come', () => {
 		mockSeries( { pattern: { frequency: 'weekly' }, ended: false } );
 
 		expect( hasEventPast() ).toBe( false );
@@ -1435,19 +1435,19 @@ describe( 'hasEventPast for a recurring event', () => {
 		expect( hasEventPast() ).toBe( true );
 	} );
 
-	it( 'goes by its date when it does not repeat', () => {
+	it( 'goes by its occurrence when it does not repeat', () => {
 		mockSeries( { pattern: null, ended: false } );
 
 		expect( hasEventPast() ).toBe( true );
 	} );
 
-	it( 'goes by its date when the schedule is hidden', () => {
+	it( 'goes by its occurrence when the schedule is hidden', () => {
 		mockSeries( null );
 
 		expect( hasEventPast() ).toBe( true );
 	} );
 
-	it( 'has not passed until its last date ends, even when the saved schedule says it ended', () => {
+	it( 'has not passed until its last occurrence ends, even when the saved schedule says it ended', () => {
 		mockSeries( {
 			pattern: { frequency: 'weekly' },
 			ended: true,
@@ -1457,7 +1457,7 @@ describe( 'hasEventPast for a recurring event', () => {
 		expect( hasEventPast() ).toBe( false );
 	} );
 
-	it( 'has passed once its last date ended, even while the saved schedule says it has not', () => {
+	it( 'has passed once its last occurrence ended, even while the saved schedule says it has not', () => {
 		mockSeries( {
 			pattern: { frequency: 'weekly' },
 			ended: false,
@@ -1467,7 +1467,7 @@ describe( 'hasEventPast for a recurring event', () => {
 		expect( hasEventPast() ).toBe( true );
 	} );
 
-	it( 'has passed once its last date ended', () => {
+	it( 'has passed once its last occurrence ended', () => {
 		mockSeries( {
 			pattern: { frequency: 'weekly' },
 			ended: true,
@@ -1477,7 +1477,7 @@ describe( 'hasEventPast for a recurring event', () => {
 		expect( hasEventPast() ).toBe( true );
 	} );
 
-	it( 'goes by its date without the editor store', () => {
+	it( 'goes by its occurrence without the editor store', () => {
 		require( '@wordpress/data' ).select.mockImplementation( ( store ) => {
 			if ( 'gatherpress/datetime' === store ) {
 				return {
@@ -1778,11 +1778,11 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
-	it( "should get the date's live RSVP settings in one date's editor", () => {
+	it( "should get the occurrence's live RSVP settings in one occurrence's editor", () => {
 		mockSelect.mockImplementation( ( store ) => {
 			if ( 'core/editor' === store ) {
 				return {
-					getCurrentPostType: jest.fn( () => 'gatherpress_date' ),
+					getCurrentPostType: jest.fn( () => 'gatherpress_override' ),
 					getCurrentPostId: jest.fn( () => 99 ),
 					getCurrentPostAttribute: jest.fn( () => ( { id: 7, post_type: 'gatherpress_event' } ) ),
 					getEditedPostAttribute: jest.fn( ( attr ) =>
@@ -1805,11 +1805,11 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
-	it( "in a date's editor, reads another date of the same event as saved, and its own row as edited", () => {
+	it( "in an occurrence's editor, reads another occurrence of the same event as saved, and its own row as edited", () => {
 		mockSelect.mockImplementation( ( store ) => {
 			if ( 'core/editor' === store ) {
 				return {
-					getCurrentPostType: jest.fn( () => 'gatherpress_date' ),
+					getCurrentPostType: jest.fn( () => 'gatherpress_override' ),
 					getCurrentPostId: jest.fn( () => 99 ),
 					getCurrentPostAttribute: jest.fn( () => ( {
 						id: 7,
@@ -1855,11 +1855,11 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
-	it( "in the event's editor, gives a row of one of its dates that date's own settings over the live ones", () => {
+	it( "in the event's editor, gives a row of one of its occurrences that occurrence's own settings over the live ones", () => {
 		const edited = { gatherpress_guest_limit: 8, gatherpress_enable_rsvp: 1 };
 		const editorOf = ( postType, attribute ) => ( {
 			getCurrentPostType: jest.fn( () => postType ),
-			getCurrentPostId: jest.fn( () => ( 'gatherpress_date' === postType ? 99 : 7 ) ),
+			getCurrentPostId: jest.fn( () => ( 'gatherpress_override' === postType ? 99 : 7 ) ),
 			getCurrentPostAttribute: jest.fn( () => attribute ),
 			getEditedPostAttribute: jest.fn( () => edited ),
 		} );
@@ -1879,8 +1879,8 @@ describe( 'getEventMeta', () => {
 		expect( getEventMeta( mockSelect, 7, {}, { gatherpress_guest_limit: 0 }, row ).guestLimit ).toBe( 0 );
 		expect( getEventMeta( mockSelect, 7, {}, null, row ).guestLimit ).toBe( 8 );
 
-		// The edited date's own row keeps the live settings.
-		editor = editorOf( 'gatherpress_date', { id: 7, post_type: 'gatherpress_event', recurrence_id: row.recurrence_id } );
+		// The edited occurrence's own row keeps the live settings.
+		editor = editorOf( 'gatherpress_override', { id: 7, post_type: 'gatherpress_event', recurrence_id: row.recurrence_id } );
 
 		expect( getEventMeta( mockSelect, 7, {}, { gatherpress_guest_limit: 0 }, row ).guestLimit ).toBe( 8 );
 	} );
@@ -1979,7 +1979,7 @@ describe( 'getEventMeta', () => {
 		} );
 	} );
 
-	it( "should put a date's own settings before its event's saved ones, in a row of a list of each date", () => {
+	it( "should put an occurrence's own settings before its event's saved ones, in a row of a list of each occurrence", () => {
 		mockSelect.mockImplementation( ( store ) => {
 			if ( 'core/editor' === store ) {
 				return {
@@ -2771,11 +2771,11 @@ describe( 'isRsvpEnabledForEvent', () => {
 
 describe( 'isEditedEvent', () => {
 	/**
-	 * A `select` for an editor on a post, with a date's event when it's a date.
+	 * A `select` for an editor on a post, with an occurrence's event when it's an occurrence.
 	 *
 	 * @param {number}      postId   The edited post's ID.
 	 * @param {string}      postType The edited post's type.
-	 * @param {Object|null} series   The date's event.
+	 * @param {Object|null} series   The occurrence's event.
 	 *
 	 * @return {Function} The `select`.
 	 */
@@ -2792,15 +2792,15 @@ describe( 'isEditedEvent', () => {
 		expect( isEditedEvent( null, false, editorOn( 5, 'gatherpress_event' ) ) ).toBe( false );
 	} );
 
-	it( "is a date's event for a block in the date's content, but not for a Query Loop row", () => {
-		const select = editorOn( 99, 'gatherpress_date', { id: 7, post_type: 'gatherpress_event' } );
+	it( "is an occurrence's event for a block in the occurrence's content, but not for a Query Loop row", () => {
+		const select = editorOn( 99, 'gatherpress_override', { id: 7, post_type: 'gatherpress_event' } );
 
 		expect( isEditedEvent( 7, false, select ) ).toBe( true );
 		expect( isEditedEvent( 7, true, select ) ).toBe( false );
 	} );
 } );
 
-describe( 'getEditedDate', () => {
+describe( 'getEditedOccurrence', () => {
 	const series = { id: 7, post_type: 'gatherpress_event', recurrence_id: '20990112T190000' };
 
 	/**
@@ -2816,32 +2816,32 @@ describe( 'getEditedDate', () => {
 		getCurrentPostAttribute: () => field,
 	} );
 
-	it( "is the date being edited for a block showing the date's event", () => {
-		expect( getEditedDate( 7, editorOn( DATE_POST_TYPE ) ) ).toBe( '20990112T190000' );
+	it( "is the occurrence being edited for a block showing the occurrence's event", () => {
+		expect( getEditedOccurrence( 7, editorOn( OVERRIDE_POST_TYPE ) ) ).toBe( '20990112T190000' );
 	} );
 
-	it( 'is no date for another event, or without an event', () => {
-		expect( getEditedDate( 8, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
-		expect( getEditedDate( null, editorOn( DATE_POST_TYPE ) ) ).toBeNull();
+	it( 'is no occurrence for another event, or without an event', () => {
+		expect( getEditedOccurrence( 8, editorOn( OVERRIDE_POST_TYPE ) ) ).toBeNull();
+		expect( getEditedOccurrence( null, editorOn( OVERRIDE_POST_TYPE ) ) ).toBeNull();
 	} );
 
-	it( "is no date outside a date's editor, or before the date is known", () => {
-		expect( getEditedDate( 7, editorOn( 'gatherpress_event' ) ) ).toBeNull();
-		expect( getEditedDate( 7, editorOn( DATE_POST_TYPE, { id: 7 } ) ) ).toBeNull();
+	it( "is no occurrence outside an occurrence's editor, or before the occurrence is known", () => {
+		expect( getEditedOccurrence( 7, editorOn( 'gatherpress_event' ) ) ).toBeNull();
+		expect( getEditedOccurrence( 7, editorOn( OVERRIDE_POST_TYPE, { id: 7 } ) ) ).toBeNull();
 	} );
 
 	it( "reads the editor's own state by default", () => {
-		require( '@wordpress/data' ).select.mockImplementation( editorOn( DATE_POST_TYPE ) );
+		require( '@wordpress/data' ).select.mockImplementation( editorOn( OVERRIDE_POST_TYPE ) );
 
-		expect( getEditedDate( 7 ) ).toBe( '20990112T190000' );
+		expect( getEditedOccurrence( 7 ) ).toBe( '20990112T190000' );
 	} );
 } );
 
-describe( 'getShownDate', () => {
+describe( 'getShownOccurrence', () => {
 	const row = { postId: 7, postType: 'gatherpress_event', 'gatherpress/occurrence': { post_id: 7, recurrence_id: '20990119T190000' } };
 
 	/**
-	 * A `select` for an editor on a date, with the event records `core` has.
+	 * A `select` for an editor on an occurrence, with the event records `core` has.
 	 *
 	 * @param {Object} records Event records keyed by ID.
 	 *
@@ -2851,46 +2851,46 @@ describe( 'getShownDate', () => {
 		'core' === store
 			? { getEntityRecord: ( kind, name, id ) => ( 'gatherpress_event' === name ? records[ id ] : undefined ) }
 			: {
-				getCurrentPostType: () => DATE_POST_TYPE,
+				getCurrentPostType: () => OVERRIDE_POST_TYPE,
 				getCurrentPostAttribute: () => ( { id: 7, recurrence_id: '20990112T190000' } ),
 			};
 
-	it( "is a repeating event's row's date in a Query Loop", () => {
-		expect( getShownDate( row, 7, true, selectWith() ) ).toBe( '20990119T190000' );
+	it( "is a repeating event's row's occurrence in a Query Loop", () => {
+		expect( getShownOccurrence( row, 7, true, selectWith() ) ).toBe( '20990119T190000' );
 	} );
 
-	it( "is no date for a row of an event that doesn't repeat, or before its event loads", () => {
-		expect( getShownDate( row, 7, true, selectWith( { 7: { gatherpress_repeat: null } } ) ) ).toBeNull();
-		expect( getShownDate( row, 7, true, selectWith( {} ) ) ).toBeNull();
-		expect( getShownDate( row, 7, true, () => undefined ) ).toBeNull();
+	it( "is no occurrence for a row of an event that doesn't repeat, or before its event loads", () => {
+		expect( getShownOccurrence( row, 7, true, selectWith( { 7: { gatherpress_repeat: null } } ) ) ).toBeNull();
+		expect( getShownOccurrence( row, 7, true, selectWith( {} ) ) ).toBeNull();
+		expect( getShownOccurrence( row, 7, true, () => undefined ) ).toBeNull();
 	} );
 
-	it( 'is no date for a row without a date, or for a block showing another post', () => {
-		expect( getShownDate( { postId: 7, postType: 'gatherpress_event' }, 7, true, selectWith() ) ).toBeNull();
-		expect( getShownDate( { ...row, 'gatherpress/occurrence': { post_id: 7 } }, 7, true, selectWith() ) ).toBeNull();
-		expect( getShownDate( row, 8, true, selectWith() ) ).toBeNull();
-		expect( getShownDate( row, null, true, selectWith() ) ).toBeNull();
-		expect( getShownDate( undefined, 7, true, selectWith() ) ).toBeNull();
+	it( 'is no occurrence for a row without an occurrence, or for a block showing another post', () => {
+		expect( getShownOccurrence( { postId: 7, postType: 'gatherpress_event' }, 7, true, selectWith() ) ).toBeNull();
+		expect( getShownOccurrence( { ...row, 'gatherpress/occurrence': { post_id: 7 } }, 7, true, selectWith() ) ).toBeNull();
+		expect( getShownOccurrence( row, 8, true, selectWith() ) ).toBeNull();
+		expect( getShownOccurrence( row, null, true, selectWith() ) ).toBeNull();
+		expect( getShownOccurrence( undefined, 7, true, selectWith() ) ).toBeNull();
 	} );
 
-	it( 'is the date being edited outside a Query Loop', () => {
-		expect( getShownDate( row, 7, false, selectWith() ) ).toBe( '20990112T190000' );
+	it( 'is the occurrence being edited outside a Query Loop', () => {
+		expect( getShownOccurrence( row, 7, false, selectWith() ) ).toBe( '20990112T190000' );
 	} );
 
 	it( "reads the editor's own state by default", () => {
 		require( '@wordpress/data' ).select.mockImplementation( selectWith() );
 
-		expect( getShownDate( row, 7, true ) ).toBe( '20990119T190000' );
+		expect( getShownOccurrence( row, 7, true ) ).toBe( '20990119T190000' );
 	} );
 } );
 
 describe( 'getRsvpResponsesPath', () => {
-	it( "is the event's RSVPs without a date", () => {
+	it( "is the event's RSVPs without an occurrence", () => {
 		expect( getRsvpResponsesPath( 7 ) ).toBe( '/gatherpress/v1/event/rsvp-responses?post_id=7' );
 		expect( getRsvpResponsesPath( 7, null ) ).toBe( '/gatherpress/v1/event/rsvp-responses?post_id=7' );
 	} );
 
-	it( "is one date's RSVPs with a date", () => {
+	it( "is one occurrence's RSVPs with an occurrence", () => {
 		expect( getRsvpResponsesPath( 7, '20990112T190000' ) ).toBe(
 			'/gatherpress/v1/event/rsvp-responses?post_id=7&recurrence_id=20990112T190000',
 		);

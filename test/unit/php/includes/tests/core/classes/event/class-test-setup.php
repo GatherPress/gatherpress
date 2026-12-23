@@ -10,16 +10,16 @@ namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Admin_List;
-use GatherPress\Core\Event\Comment_Dates;
-use GatherPress\Core\Event\Comment_Dates_Admin;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
+use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
-use GatherPress\Core\Event\Repeat_Field;
-use GatherPress\Core\Event\Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
+use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -45,7 +45,8 @@ use WP_REST_Request;
 class Test_Setup extends Base {
 
 	/**
-	 * Resolve dates a test queued for shutdown, so the shared instance is left clean even when an assertion fails.
+	 * Resolve occurrences a test queued for shutdown, so the shared instance is left clean even when an assertion
+	 * fails.
 	 *
 	 * @since TBD
 	 *
@@ -87,19 +88,19 @@ class Test_Setup extends Base {
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
 		$siblings  = array(
-			Admin_List::class          => array( 'query_vars', 'query_vars' ),
-			Comment_Dates::class       => array( 'the_comments', 'remember_dates' ),
-			Comment_Dates_Admin::class => array( 'restrict_manage_comments', 'render_filter' ),
-			Current_Occurrence::class  => array( 'the_post', 'track_row' ),
-			Date_Overrides::class      => array( 'clean_post_cache', 'flush' ),
-			Meta::class                => array( 'registered_post_type', 'register' ),
-			Occurrence_Index::class    => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
-			Query::class               => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
-			Reminder::class            => array( Reminder::SWEEP_ACTION, 'sweep' ),
-			Repeat_Field::class        => array( 'rest_api_init', 'register' ),
-			Repeat_Preview::class      => array( 'rest_api_init', 'register' ),
-			Rest_Api::class            => array( 'rest_api_init', 'register_endpoints' ),
-			Scheduler::class           => array( 'transition_post_status', 'handle_transition_post_status' ),
+			Admin_List::class                => array( 'query_vars', 'query_vars' ),
+			Occurrence_Comments::class       => array( 'the_comments', 'remember_occurrences' ),
+			Occurrence_Comments_Admin::class => array( 'restrict_manage_comments', 'render_filter' ),
+			Current_Occurrence::class        => array( 'the_post', 'track_row' ),
+			Occurrence_Overrides::class      => array( 'clean_post_cache', 'flush' ),
+			Meta::class                      => array( 'registered_post_type', 'register' ),
+			Occurrence_Index::class          => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Query::class                     => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
+			Reminder::class                  => array( Reminder::SWEEP_ACTION, 'sweep' ),
+			Repeat_Field::class              => array( 'rest_api_init', 'register' ),
+			Repeat_Preview::class            => array( 'rest_api_init', 'register' ),
+			Rest_Api::class                  => array( 'rest_api_init', 'register_endpoints' ),
+			Scheduler::class                 => array( 'transition_post_status', 'handle_transition_post_status' ),
 		);
 		$originals = array();
 
@@ -726,12 +727,12 @@ class Test_Setup extends Base {
 
 
 	/**
-	 * A started series keeps its saved dates on its first date, whatever a request sends.
+	 * A started series keeps its saved dates on its first occurrence, whatever a request sends.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::set_datetimes
-	 * @covers \GatherPress\Core\Event\Rules::has_started
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::has_started
 	 *
 	 * @return void
 	 */
@@ -2650,7 +2651,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * One date's editor offers its event's statuses.
+	 * One occurrence's editor offers its event's statuses.
 	 *
 	 * @since TBD
 	 *
@@ -2662,7 +2663,7 @@ class Test_Setup extends Base {
 		$series   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$override = $this->factory()->post->create(
 			array(
-				'post_type'   => Date_Overrides::POST_TYPE,
+				'post_type'   => Occurrence_Overrides::POST_TYPE,
 				'post_parent' => $series,
 			)
 		);
