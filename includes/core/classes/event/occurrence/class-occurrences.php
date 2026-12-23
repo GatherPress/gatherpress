@@ -390,9 +390,9 @@ final class Occurrences {
 	}
 
 	/**
-	 * A rule's first occurrence that hasn't ended and isn't canceled on its own.
+	 * A rule's first occurrence that hasn't ended and isn't canceled.
 	 *
-	 * Once the whole series is canceled, one canceled on its own is no different from the others.
+	 * In a canceled series, that's one that sets another status.
 	 *
 	 * @since TBD
 	 *
@@ -405,11 +405,24 @@ final class Occurrences {
 	 */
 	protected function next_active( Rule $rule, DateTimeImmutable $now ): ?Occurrence {
 		$status   = $this->status();
-		$canceled = Event_Status::STATUS_CANCELED === $status ? array() : array_filter(
-			Status::of_occurrences( $this->post_id() ),
-			static fn( string $own ): bool => Event_Status::STATUS_CANCELED === $own
-		);
-		$next     = $rule->next_occurrence( $now, $this->post_id(), $status );
+		$statuses = Status::of_occurrences( $this->post_id() );
+		$canceled = array_filter( $statuses, static fn( string $own ): bool => Event_Status::STATUS_CANCELED === $own );
+
+		if ( Event_Status::STATUS_CANCELED === $status ) {
+			$kept = array();
+
+			foreach ( array_keys( array_diff_key( $statuses, $canceled ) ) as $key ) {
+				$occurrence = $rule->find( strtoupper( (string) $key ), $this->post_id(), $status );
+
+				if ( $occurrence && $occurrence->end >= $now ) {
+					$kept[] = $occurrence;
+				}
+			}
+
+			return self::merge( $kept )[0] ?? null;
+		}
+
+		$next = $rule->next_occurrence( $now, $this->post_id(), $status );
 
 		// Each step passes a canceled occurrence, and a series has few.
 		while ( $next && isset( $canceled[ strtolower( $next->recurrence_id ) ] ) ) {
@@ -421,8 +434,6 @@ final class Occurrences {
 
 	/**
 	 * Occurrences with the status each one sets for itself, such as canceled.
-	 *
-	 * Every occurrence of a canceled series stays canceled, whatever it sets.
 	 *
 	 * @since TBD
 	 *
@@ -438,11 +449,9 @@ final class Occurrences {
 		}
 
 		return array_map(
-			static fn( Occurrence $occurrence ): Occurrence => $occurrence->is_canceled()
-				? $occurrence
-				: $occurrence->with_status(
-					$statuses[ strtolower( $occurrence->recurrence_id ) ] ?? $occurrence->status
-				),
+			static fn( Occurrence $occurrence ): Occurrence => $occurrence->with_status(
+				$statuses[ strtolower( $occurrence->recurrence_id ) ] ?? $occurrence->status
+			),
 			$occurrences
 		);
 	}

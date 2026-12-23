@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup;
@@ -5302,5 +5303,24 @@ class Test_Query extends Base {
 		);
 		// phpcs:enable WordPress.DB
 		$this->assertStringNotContainsString( 'NOT IN', $past['join'] );
+
+		// The whole series canceled, but for one.
+		$later = $wpdb->get_var( // phpcs:ignore WordPress.DB
+			$wpdb->prepare(
+				'SELECT MAX( recurrence_id ) FROM %i WHERE post_id = %d',
+				Occurrence_Index::table(),
+				$series
+			)
+		);
+
+		( new Event_Status( $series ) )->set( 'canceled' );
+		Occurrence_Status::set( get_post( $overrides->save( $series, $later ) ), 'scheduled' );
+
+		$this->assertSame( $later, ( new Event( $series ) )->occurrences()->primary()->recurrence_id );
+		$this->assertSame(
+			array( $later ),
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			'The one that goes ahead.'
+		);
 	}
 }

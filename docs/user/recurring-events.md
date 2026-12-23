@@ -58,7 +58,7 @@ An occurrence's own venue and topics show on its page, in lists and in the calen
 
 ## Change the status of one occurrence
 
-An occurrence has the event's status until you give it its own, such as **Canceled** for a holiday week. The schedule and the other occurrences don't change.
+An occurrence has the event's status until you give it its own, such as **Canceled** for a holiday week. Its own status always wins, so you can also cancel the whole event and keep one occurrence **Scheduled**. The schedule and the other occurrences don't change.
 
 1. Open the occurrence in the editor, as in [Edit one occurrence](#edit-one-occurrence).
 2. In the **Occurrence** panel, set **Occurrence status**.
@@ -72,7 +72,7 @@ Use **Postponed** when you don't have a new date yet. Once you do, add it as an 
 
 After a change that affects who can attend, the editor offers to tell the occurrence's attendees, for example "The status of January 12, 2027 7:00 pm changed to Canceled. Tell 12 attendees?". **Compose Message** opens the email, and nothing is sent until you send it. See [Emails](./emails.md).
 
-To follow the event again, set **Occurrence status** back to its first option and save. If the whole event is canceled, every occurrence is, and one occurrence's status can't be changed.
+To follow the event again, set **Occurrence status** to **Same as the event** and save.
 
 ## RSVPs for each occurrence
 

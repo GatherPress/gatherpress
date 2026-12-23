@@ -2777,6 +2777,29 @@ class Test_Email extends Base {
 			),
 			'The first occurrence is canceled on its own.'
 		);
+
+		// The other way around: the event canceled, and this occurrence kept.
+		( new Event_Status( $post_id ) )->set( 'canceled' );
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
+			'scheduled'
+		);
+
+		$this->assertCount(
+			1,
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				'get_reminder_attendees',
+				array(
+					array(
+						'post_id'       => $post_id,
+						'start'         => '2099-01-05 19:00:00',
+						'recurrence_id' => '20990105T190000',
+					),
+				)
+			),
+			'An occurrence that goes ahead is reminded.'
+		);
 	}
 
 	/**

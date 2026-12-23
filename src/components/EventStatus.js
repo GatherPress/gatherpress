@@ -10,7 +10,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { getOccurrenceSeries } from '../helpers/event';
-import { getOccurrenceStatus, getDefaultStatus, getStatusDescription, getStatusOptions } from '../helpers/event-status';
+import { getOccurrenceStatus, getStatusDescription, getStatusOptions } from '../helpers/event-status';
 
 /**
  * The ID of the event status select, so other controls can move focus to it.
@@ -31,8 +31,8 @@ export const EVENT_STATUS_ID = 'gatherpress-event-status';
  * `gatherpress_status` REST field, so this stays a SelectControl rather than a
  * term-id round trip.
  *
- * In one occurrence's editor, it sets the status of that occurrence. The default status
- * follows the repeating event's, and every occurrence of a canceled event is canceled.
+ * In one occurrence's editor, it sets the status of that occurrence, which wins over its
+ * event's. The first option, an empty value, follows the event.
  *
  * @since 0.37.0
  * @since TBD    Sets the status of one occurrence of a repeating event.
@@ -43,24 +43,31 @@ const EventStatus = () => {
 	const { editPost, unlockPostSaving } = useDispatch( 'core/editor' );
 
 	const status = useSelect(
-		( select ) =>
-			select( 'core/editor' ).getEditedPostAttribute(
-				'gatherpress_status',
-			) || 'scheduled',
+		( select ) => select( 'core/editor' ).getEditedPostAttribute( 'gatherpress_status' ),
 		[],
 	);
 
 	// The event's saved status, in one occurrence's editor.
 	const eventStatus = useSelect( ( select ) => getOccurrenceSeries( select )?.status, [] );
-	const isDate = undefined !== eventStatus;
-	const isEventCanceled = 'canceled' === eventStatus;
-	const defaultStatus = getDefaultStatus();
+	const isOccurrence = undefined !== eventStatus;
+	const value = status || ( isOccurrence ? '' : 'scheduled' );
 	const options = getStatusOptions();
-	const followed = options.find( ( { value } ) => value === eventStatus );
+	const followed = options.find( ( option ) => option.value === eventStatus );
+
+	if ( isOccurrence ) {
+		options.unshift( {
+			value: '',
+			label: sprintf(
+				/* translators: %s: The event's status, such as "Postponed". */
+				__( 'Same as the event (%s)', 'gatherpress' ),
+				followed?.label ?? eventStatus,
+			),
+		} );
+	}
 
 	const updateStatus = useCallback(
-		( value ) => {
-			editPost( { gatherpress_status: value } );
+		( newStatus ) => {
+			editPost( { gatherpress_status: newStatus } );
 			unlockPostSaving();
 		},
 		[ editPost, unlockPostSaving ],
@@ -70,31 +77,11 @@ const EventStatus = () => {
 		<SelectControl
 			__next40pxDefaultSize
 			id={ EVENT_STATUS_ID }
-			label={ isDate ? __( 'Occurrence status', 'gatherpress' ) : __( 'Event status', 'gatherpress' ) }
-			value={ isEventCanceled ? defaultStatus : status }
-			disabled={ isEventCanceled }
+			label={ isOccurrence ? __( 'Occurrence status', 'gatherpress' ) : __( 'Event status', 'gatherpress' ) }
+			value={ value }
 			onChange={ updateStatus }
-			options={
-				followed && defaultStatus !== eventStatus
-					? options.map( ( option ) =>
-						defaultStatus === option.value
-							? {
-								...option,
-								label: sprintf(
-									/* translators: %s: The event's status, such as "Postponed". */
-									__( 'Same as the event (%s)', 'gatherpress' ),
-									followed.label,
-								),
-							}
-							: option,
-					)
-					: options
-			}
-			help={
-				isEventCanceled
-					? __( 'The event is canceled, and so are all of its occurrences.', 'gatherpress' )
-					: getStatusDescription( isDate ? getOccurrenceStatus( status, eventStatus ) : status )
-			}
+			options={ options }
+			help={ getStatusDescription( getOccurrenceStatus( value, eventStatus ) ) }
 		/>
 	);
 };

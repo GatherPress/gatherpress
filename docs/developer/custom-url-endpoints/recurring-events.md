@@ -79,17 +79,18 @@ series' first occurrence.
 The rules are the whole schedule, and a single occurrence can't be moved on its
 own. What an occurrence changes, such as its title, venue or status, is stored
 in a `gatherpress_override` post, a child of the event. Its status is a term of
-the event status taxonomy on that post, and the default term means it follows
-the event. Any status the event's post type has works, including ones added with
+the event status taxonomy on that post, and wins over the event's. Without one,
+it follows the event. WordPress gives every override the default term, so
+`Event\Occurrence\Status::own()` tells a chosen default from one that follows.
+Any status the event's post type has works, including ones added with
 the `gatherpress_event_statuses` filter. `Event\Status` reads the status of the
 occurrence being shown, so a status does what it does for a one-off event. The
 occurrence keeps its place in the schedule, its page, and its entries in lists
 and the calendar.
 
-Canceled has two rules of its own. Canceling the event cancels every occurrence,
-and `Occurrences::primary()`, and lists that show each event once, pass a
-canceled occurrence when a later one goes ahead. `Occurrence::is_canceled()` is
-true for one canceled on its own.
+`Occurrences::primary()`, and lists that show each event once, pass a canceled
+occurrence when a later one goes ahead. `Occurrence::is_canceled()` is true for
+one canceled on its own, or with its event.
 
 ### Per-occurrence pages
 

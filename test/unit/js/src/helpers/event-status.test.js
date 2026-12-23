@@ -79,8 +79,8 @@ describe( 'event status helpers', () => {
 
 		expect( getOccurrenceStatus( 'canceled', 'scheduled' ) ).toBe( 'canceled' );
 		expect( getOccurrenceStatus( undefined, 'postponed' ) ).toBe( 'postponed' );
-		expect( getOccurrenceStatus( 'scheduled', 'postponed' ) ).toBe( 'postponed' );
-		expect( getOccurrenceStatus( 'postponed', 'canceled' ) ).toBe( 'canceled' );
+		expect( getOccurrenceStatus( '', 'postponed' ) ).toBe( 'postponed' );
+		expect( getOccurrenceStatus( 'scheduled', 'canceled' ) ).toBe( 'scheduled' );
 	} );
 
 	it( 'crosses out the date only for a status that asks for it', () => {

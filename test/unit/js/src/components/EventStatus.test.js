@@ -153,26 +153,34 @@ describe( 'EventStatus component', () => {
 
 		expect( select.value ).toBe( 'canceled' );
 		expect( select ).toBeEnabled();
-		expect( screen.getByRole( 'option', { name: 'Scheduled' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'option', { name: 'Same as the event (Scheduled)' } ).value ).toBe( '' );
 		expect( screen.getByText( 'Event will not take place.' ) ).toBeInTheDocument();
 	} );
 
-	it( 'offers to follow an event with a status of its own', () => {
-		editingOccurrence( 'scheduled', 'postponed' );
+	it( 'follows the event until the occurrence has a status of its own', () => {
+		editingOccurrence( '', 'postponed' );
 		render( <EventStatus /> );
 
-		expect( screen.getByRole( 'option', { name: 'Same as the event (Postponed)' } ).value ).toBe( 'scheduled' );
+		expect( screen.getByLabelText( 'Occurrence status' ).value ).toBe( '' );
+		expect( screen.getByRole( 'option', { name: 'Same as the event (Postponed)' } ) ).toBeInTheDocument();
 		expect( screen.getByText( 'Event is delayed.' ) ).toBeInTheDocument();
 	} );
 
-	it( 'cannot change an occurrence of a canceled event', () => {
-		editingOccurrence( 'postponed', 'canceled' );
+	it( 'keeps an occurrence of a canceled event scheduled', () => {
+		editingOccurrence( 'scheduled', 'canceled' );
 		render( <EventStatus /> );
 
 		const select = screen.getByLabelText( 'Occurrence status' );
 
-		expect( select ).toBeDisabled();
+		expect( select ).toBeEnabled();
 		expect( select.value ).toBe( 'scheduled' );
-		expect( screen.getByText( 'The event is canceled, and so are all of its occurrences.' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Event is planned and confirmed to take place.' ) ).toBeInTheDocument();
+	} );
+
+	it( "names an event's status by its slug when the site no longer has it", () => {
+		editingOccurrence( '', 'retired' );
+		render( <EventStatus /> );
+
+		expect( screen.getByRole( 'option', { name: 'Same as the event (retired)' } ) ).toBeInTheDocument();
 	} );
 } );

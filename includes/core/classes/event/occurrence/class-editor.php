@@ -476,7 +476,7 @@ final class Editor {
 				'update_callback' => array( $this, 'update_status' ),
 				'schema'          => array(
 					'description' => __(
-						'The operational status of the occurrence. The default one follows the event.',
+						'The operational status of the occurrence, or an empty string to follow the event.',
 						'gatherpress'
 					),
 					// No `enum`: which statuses there are depends on the event's post type, so saving checks it.
@@ -494,15 +494,10 @@ final class Editor {
 	 *
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
-	 * @return string The status slug, or the default one when the occurrence follows its event.
+	 * @return string The status slug, or an empty string when the occurrence follows its event.
 	 */
 	public function get_status( array $data ): string {
-		$override = get_post( (int) $data['id'] );
-		$status   = Status::own( $override );
-
-		return '' === $status
-			? Event_Status::default_slug( (string) get_post_type( self::series_of( $override ) ) )
-			: $status;
+		return Status::own( get_post( (int) $data['id'] ) );
 	}
 
 	/**
@@ -512,7 +507,7 @@ final class Editor {
 	 *
 	 * @since TBD
 	 *
-	 * @param mixed   $value    The status slug.
+	 * @param mixed   $value    The status slug, or an empty string to follow the event.
 	 * @param WP_Post $override The override.
 	 *
 	 * @return bool|WP_Error True, or why the status wasn't saved.

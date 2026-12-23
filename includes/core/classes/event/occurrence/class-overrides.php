@@ -14,7 +14,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Repeat\Rules;
-use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -278,7 +277,7 @@ final class Overrides {
 	 * status.
 	 *
 	 * An override gets the event status taxonomy's default term when it's
-	 * created, which `Status::own()` reads as following the event.
+	 * created, which `Status::own()` reads as following the event unless it was chosen.
 	 *
 	 * @since TBD
 	 *
@@ -1151,7 +1150,7 @@ final class Overrides {
 	 * An occurrence's own terms, such as its venue.
 	 *
 	 * Hooked to `get_the_terms`. An occurrence with no terms in a taxonomy has the series' terms in it.
-	 * So does one that sets no status of its own, and every occurrence of a canceled series is canceled.
+	 * So does one that sets no status of its own.
 	 *
 	 * @since TBD
 	 *
@@ -1164,15 +1163,8 @@ final class Overrides {
 	public function terms( array|WP_Error|false $terms, int $post_id, string $taxonomy ): array|WP_Error|false {
 		$override = $this->current( $post_id );
 		$own      = $override ? get_the_terms( $override, $taxonomy ) : false;
-		$shared   = is_array( $terms ) ? array_column( $terms, 'slug' ) : array();
 
-		if (
-			Event::TAXONOMY_STATUS === $taxonomy
-			&& (
-				'' === Status::own( $override )
-				|| in_array( Event_Status::STATUS_CANCELED, $shared, true )
-			)
-		) {
+		if ( Event::TAXONOMY_STATUS === $taxonomy && '' === Status::own( $override ) ) {
 			return $terms;
 		}
 

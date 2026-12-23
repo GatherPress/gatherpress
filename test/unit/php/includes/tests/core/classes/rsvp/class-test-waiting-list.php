@@ -608,6 +608,7 @@ class Test_Waiting_List extends Base {
 	 *
 	 * @covers ::process_on_restore
 	 * @covers ::occurrences_to_process
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::set
 	 *
 	 * @return void
 	 */
@@ -640,6 +641,11 @@ class Test_Waiting_List extends Base {
 		Occurrence_Status::set( $override, 'scheduled' );
 
 		$this->assertSame( 'attending', $status(), 'Restoring it fills the spot.' );
+
+		( new Event_Status( $series ) )->set( 'canceled' );
+
+		$this->assertTrue( $instance->can_fill( $series, '20990112T190000' ), 'Kept, though the event is canceled.' );
+		$this->assertFalse( $instance->can_fill( $series, '20990119T190000' ), 'It follows the event.' );
 
 		$single = $this->single( '+1 day' );
 

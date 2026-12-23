@@ -3287,52 +3287,85 @@ class Test_Overrides extends Base {
 	}
 
 	/**
-	 * The default status puts an occurrence back, and a status or post that doesn't fit is refused.
+	 * An occurrence takes any status, including the default one, and follows its series again without one.
 	 *
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Occurrence\Status::set
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::own
 	 *
 	 * @return void
 	 */
 	public function test_set_status(): void {
-		$instance = Occurrence_Overrides::get_instance();
 		$series   = $this->series();
 		$override = get_post( $this->override( $series, self::SECOND ) );
+		$status   = static fn(): string => ( new Event( $series ) )->occurrences()->find( self::SECOND )->status;
 
 		$this->assertFalse( Occurrence_Status::set( $override, 'unknown' ) );
 		$this->assertFalse( Occurrence_Status::set( get_post( $series ), 'canceled' ), 'Not an override.' );
-		$this->assertTrue( Occurrence_Status::set( $override, 'canceled' ) );
+
+		( new Status( $series ) )->set( 'postponed' );
+
+		$this->assertSame( 'postponed', $status(), 'It follows its event.' );
+
+		foreach ( array( 'canceled', 'scheduled', 'tentative' ) as $slug ) {
+			$this->assertTrue( Occurrence_Status::set( $override, $slug ) );
+			$this->assertSame( $slug, Occurrence_Status::own( $override ) );
+			$this->assertSame( $slug, $status() );
+		}
+
 		$this->assertTrue( Occurrence_Status::set( $override, 'scheduled' ) );
+		$this->assertTrue( Occurrence_Status::set( $override, '' ) );
 		$this->assertSame( '', Occurrence_Status::own( $override ) );
-		$this->assertFalse( ( new Event( $series ) )->occurrences()->find( self::SECOND )->is_canceled() );
+		$this->assertSame( 'postponed', $status(), 'It follows its event again.' );
 	}
 
 	/**
-	 * Every occurrence of a canceled series is canceled, whatever status it sets.
+	 * One occurrence of a canceled series can go ahead, and is then the series' primary one.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::terms
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::with_own_statuses
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::kept
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::earliest
 	 *
 	 * @return void
 	 */
-	public function test_canceled_series_cancels_every_occurrence(): void {
-		$series   = $this->series();
-		$override = get_post( $this->override( $series, self::SECOND ) );
+	public function test_canceled_series_keeps_one_occurrence(): void {
+		$series = $this->series();
+		$second = get_post( $this->override( $series, self::SECOND ) );
+		$key    = $series . ':' . self::SECOND;
+		$term   = get_term_by( 'slug', 'canceled', Event::TAXONOMY_STATUS );
 
-		Occurrence_Status::set( $override, 'postponed' );
-		$this->show( $series, self::SECOND );
+		if ( $term ) {
+			wp_delete_term( $term->term_id, Event::TAXONOMY_STATUS );
+		}
 
-		$this->assertSame( 'postponed', ( new Status( $series ) )->get() );
+		$this->assertSame( array(), Occurrence_Status::kept(), 'Nothing was ever canceled.' );
 
-		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 		( new Status( $series ) )->set( 'canceled' );
-		$this->show( $series, self::SECOND );
+		Occurrence_Status::set( get_post( $this->override( $series, self::FIRST ) ), 'canceled' );
 
-		$this->assertSame( array( 'canceled' ), ( new Status( $series ) )->get_all() );
-		$this->assertTrue( ( new Event( $series ) )->occurrences()->find( self::SECOND )->is_canceled() );
+		$occurrences = ( new Event( $series ) )->occurrences();
+
+		$this->assertTrue( $occurrences->find( self::SECOND )->is_canceled(), 'It follows its event.' );
+		$this->assertSame( self::FIRST, $occurrences->primary()->recurrence_id );
+		$this->assertSame( array(), Occurrence_Status::kept() );
+
+		Occurrence_Status::set( $second, 'scheduled' );
+
+		$this->assertSame( array( $series => array( $key ) ), Occurrence_Status::kept() );
+		$this->assertSame( self::SECOND, $occurrences->primary()->recurrence_id, 'The one going ahead.' );
+		$this->assertFalse( $occurrences->primary()->is_canceled() );
+		$this->assertTrue( $occurrences->find( self::THIRD )->is_canceled() );
+
+		$this->show( $series, self::SECOND );
+		$this->assertSame( array( 'scheduled' ), ( new Status( $series ) )->get_all() );
+
+		$this->show( $series, self::THIRD );
+		$this->assertTrue( ( new Status( $series ) )->is_canceled() );
 	}
 
 	/**

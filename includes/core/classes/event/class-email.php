@@ -587,7 +587,8 @@ final class Email {
 
 		if (
 			'publish' !== get_post_status( $post_id )
-			|| ( new Status( $post_id ) )->is_canceled()
+			// An occurrence's own status counts, not its event's, which `occurrence_start()` has checked.
+			|| ( null === $recurrence_id && ( new Status( $post_id ) )->is_canceled() )
 			|| (int) strtotime( $start ) <= time()
 			|| $current !== $start
 		) {

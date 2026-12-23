@@ -60,8 +60,7 @@ export function getDefaultStatus() {
 /**
  * The status one occurrence of a repeating event shows.
  *
- * Every occurrence of a canceled event is canceled. Otherwise an occurrence shows its own
- * status, or its event's when it sets none, as `Occurrence\Overrides::terms()` does.
+ * Its own status, or its event's when it sets none, as `Occurrence\Overrides::terms()` does.
  *
  * @since TBD
  *
@@ -71,9 +70,7 @@ export function getDefaultStatus() {
  * @return {string|undefined} The status slug.
  */
 export function getOccurrenceStatus( ownStatus, eventStatus ) {
-	const isFollowing = ! ownStatus || getDefaultStatus() === ownStatus;
-
-	return isFollowing || 'canceled' === eventStatus ? eventStatus : ownStatus;
+	return ownStatus || eventStatus;
 }
 
 /**

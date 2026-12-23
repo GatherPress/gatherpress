@@ -3199,7 +3199,7 @@ class Test_Editor extends Base {
 		$override = $this->override( $series );
 		$request  = new WP_REST_Request( 'POST', '/wp/v2/' . Occurrence_Overrides::POST_TYPE . '/' . $override );
 
-		$this->assertSame( 'scheduled', $instance->get_status( array( 'id' => $override ) ) );
+		$this->assertSame( '', $instance->get_status( array( 'id' => $override ) ), 'It follows its event.' );
 
 		$request->set_body_params( array( 'gatherpress_status' => 'canceled' ) );
 
@@ -3239,7 +3239,7 @@ class Test_Editor extends Base {
 	}
 
 	/**
-	 * An occurrence that follows its event reports the default status of the event's post type.
+	 * An occurrence can be set to a status only its event's post type has, or back to following the event.
 	 *
 	 * @since TBD
 	 *
@@ -3261,10 +3261,9 @@ class Test_Editor extends Base {
 		$instance = Occurrence_Editor::get_instance();
 		$override = $this->override( $this->series() );
 
-		$this->assertSame( 'tentative', $instance->get_status( array( 'id' => $override ) ) );
-		$this->assertTrue( $instance->update_status( 'canceled', get_post( $override ) ) );
-		$this->assertSame( 'canceled', $instance->get_status( array( 'id' => $override ) ) );
-		$this->assertTrue( $instance->update_status( 'tentative', get_post( $override ) ) );
-		$this->assertSame( 'tentative', $instance->get_status( array( 'id' => $override ) ) );
+		foreach ( array( '', 'tentative', 'scheduled', '' ) as $status ) {
+			$this->assertTrue( $instance->update_status( $status, get_post( $override ) ) );
+			$this->assertSame( $status, $instance->get_status( array( 'id' => $override ) ) );
+		}
 	}
 }

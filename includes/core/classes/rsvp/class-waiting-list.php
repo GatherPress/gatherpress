@@ -207,16 +207,17 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Fill the free spots of an event or an occurrence from its waiting list once it's no longer canceled.
+	 * Fill the free spots of an event from its waiting list once it's no longer canceled.
 	 *
 	 * Hooked to `set_object_terms`. Nothing fills while it's canceled, so
-	 * spots freed in the meantime are filled here.
+	 * spots freed in the meantime are filled here. `Occurrence\Status::set()`
+	 * does the same for one occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
-	 * @param int               $object_id  The event's or the override's post ID.
+	 * @param int               $object_id  The event's post ID.
 	 * @param array<int|string> $terms      The terms as they were passed.
 	 * @param array<int|string> $tt_ids     The term taxonomy IDs now set.
 	 * @param string            $taxonomy   The taxonomy.
@@ -238,18 +239,8 @@ final class Waiting_List {
 			? get_term_by( 'slug', Event_Status::STATUS_CANCELED, $taxonomy )
 			: false;
 
-		if ( ! $canceled instanceof WP_Term || ! in_array( $canceled->term_taxonomy_id, $removed, true ) ) {
-			return;
-		}
-
-		$post   = get_post( $object_id );
-		$series = Occurrence_Editor::series_of( $post );
-
-		if ( ! $post || ! $series ) {
+		if ( $canceled instanceof WP_Term && in_array( $canceled->term_taxonomy_id, $removed, true ) ) {
 			$this->process( $object_id );
-		} elseif ( Occurrence_Overrides::STATUS === $post->post_status ) {
-			// The slug is the recurrence ID in lowercase.
-			$this->process( $series->ID, strtoupper( $post->post_name ) );
 		}
 	}
 

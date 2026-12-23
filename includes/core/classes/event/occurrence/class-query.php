@@ -149,7 +149,10 @@ final class Query {
 	}
 
 	/**
-	 * The condition that leaves out the occurrences canceled on their own.
+	 * The condition that leaves out canceled occurrences.
+	 *
+	 * Those canceled on their own, and those of a canceled series that has one going
+	 * ahead. The occurrences of any other canceled series are all alike.
 	 *
 	 * @since TBD
 	 *
@@ -160,16 +163,22 @@ final class Query {
 	private static function active_condition( string $alias ): string {
 		global $wpdb;
 
-		$canceled = Status::canceled();
+		$canceled  = Status::canceled();
+		$kept      = Status::kept();
+		$key       = $wpdb->prepare( "CONCAT( %i.post_id, ':', %i.recurrence_id )", $alias, $alias );
+		$quote     = static fn( array $keys ): string => implode(
+			', ',
+			array_map( static fn( string $value ): string => $wpdb->prepare( '%s', $value ), $keys )
+		);
+		$condition = $canceled ? " AND {$key} NOT IN ( " . $quote( $canceled ) . ' )' : '';
 
-		if ( ! $canceled ) {
-			return '';
+		if ( $kept ) {
+			$condition .= $wpdb->prepare( ' AND ( %i.post_id NOT IN ( ', $alias )
+				. implode( ', ', array_map( 'intval', array_keys( $kept ) ) )
+				. " ) OR {$key} IN ( " . $quote( array_merge( ...array_values( $kept ) ) ) . ' ) )';
 		}
 
-		$keys = array_map( static fn( string $key ): string => $wpdb->prepare( '%s', $key ), $canceled );
-
-		return $wpdb->prepare( " AND CONCAT( %i.post_id, ':', %i.recurrence_id ) NOT IN ( ", $alias, $alias )
-			. implode( ', ', $keys ) . ' )';
+		return $condition;
 	}
 
 	/**
