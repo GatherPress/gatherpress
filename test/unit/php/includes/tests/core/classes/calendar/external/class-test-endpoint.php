@@ -448,14 +448,22 @@ class Test_Endpoint extends Base {
 	 */
 	public function test_feed_requested_with_a_query_string(): void {
 		$cases = array(
-			'a feed endpoint'            => array( 'reg_ex/feed/', array( 'feed' => 'ical' ), true ),
-			'another feed'               => array( 'reg_ex/feed/', array( 'feed' => 'rss2' ), false ),
-			'a single endpoint'          => array( 'reg_ex', array( 'feed' => 'ical' ), false ),
-			'a feed endpoint, junk slug' => array(
+			'a feed endpoint'             => array( 'reg_ex/feed/', array( 'feed' => 'ical' ), true ),
+			'another feed'                => array( 'reg_ex/feed/', array( 'feed' => 'rss2' ), false ),
+			'a single endpoint'           => array( 'reg_ex', array( 'feed' => 'ical' ), false ),
+			'a feed endpoint, junk slug'  => array(
 				'reg_ex/feed/',
 				array(
 					'feed'                 => 'ical',
 					'gatherpress_calendar' => 'junk',
+				),
+				false,
+			),
+			'a feed endpoint, array slug' => array(
+				'reg_ex/feed/',
+				array(
+					'feed'                 => 'ical',
+					'gatherpress_calendar' => array( 'x' ),
 				),
 				false,
 			),
@@ -469,7 +477,13 @@ class Test_Endpoint extends Base {
 			$template->slug = 'ical';
 			$template->expects( $activates ? $this->once() : $this->never() )->method( 'activate' );
 
-			$instance = new Endpoint( 'gatherpress_calendar', 'gatherpress_event', '__return_true', array( $template ), $reg_ex );
+			$instance = new Endpoint(
+				'gatherpress_calendar',
+				'gatherpress_event',
+				'__return_true',
+				array( $template ),
+				$reg_ex
+			);
 
 			$this->mock->wp( array( 'query_vars' => $query_vars ) );
 

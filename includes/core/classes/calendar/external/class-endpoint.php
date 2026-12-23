@@ -539,7 +539,12 @@ class Endpoint {
 	 * @return string The slug, or an empty string if the request is not for this endpoint.
 	 */
 	private function get_requested_slug(): string {
-		$slug = (string) get_query_var( $this->query_var );
+		$slug = get_query_var( $this->query_var );
+
+		if ( ! is_string( $slug ) ) {
+			// An array or other junk is not a request for this endpoint.
+			return '';
+		}
 
 		if ( '' !== $slug ) {
 			return $slug;

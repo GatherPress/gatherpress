@@ -137,30 +137,26 @@ class Test_Cache extends Base {
 
 		$wp->query_vars = array( 'feed' => Setup::ICAL_SLUG );
 
-		$this->assertSame( $stamp, $instance->filter_last_post_modified( false, 'gmt' ), '?feed=ical alone gets the stamp.' );
+		$this->assertSame(
+			$stamp,
+			$instance->filter_last_post_modified( false, 'gmt' ),
+			'?feed=ical alone gets the stamp.'
+		);
 
 		$wp->query_vars = array( 'feed' => 'rss2' );
 
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'Another feed is left alone.' );
 
-		$calendars = array(
-			'another calendar' => 'rss2',
+		$wp->query_vars = array(
+			'feed'           => Setup::ICAL_SLUG,
+			Setup::QUERY_VAR => 'rss2',
 		);
 
-		foreach ( $calendars as $label => $calendar ) {
-			$wp->query_vars = array_filter(
-				array(
-					'feed'           => Setup::ICAL_SLUG,
-					Setup::QUERY_VAR => $calendar,
-				)
-			);
-
-			$this->assertSame(
-				'x',
-				$instance->filter_last_post_modified( 'x', 'gmt' ),
-				sprintf( 'An iCal feed with %s is left alone.', $label )
-			);
-		}
+		$this->assertSame(
+			'x',
+			$instance->filter_last_post_modified( 'x', 'gmt' ),
+			'An iCal feed with another calendar is left alone.'
+		);
 
 		$this->assertSame( 'x', $instance->filter_last_post_modified( 'x', 'gmt' ), 'A value from elsewhere stays.' );
 

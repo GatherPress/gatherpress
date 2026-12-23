@@ -3330,7 +3330,11 @@ class Test_Setup extends Base {
 				get_post_type_archive_feed_link( Event::POST_TYPE, Setup::ICAL_SLUG ),
 			),
 			'venue'         => array(
-				new External\Post_Type_Single_Feed( array( $this->ical_template() ), Setup::QUERY_VAR, Venue::POST_TYPE ),
+				new External\Post_Type_Single_Feed(
+					array( $this->ical_template() ),
+					Setup::QUERY_VAR,
+					Venue::POST_TYPE
+				),
 				get_post_comments_feed_link( $venue_id, Setup::ICAL_SLUG ),
 			),
 			'topic'         => array(
@@ -3386,11 +3390,19 @@ class Test_Setup extends Base {
 			);
 			$cases    = array(
 				'event archive' => array(
-					new External\Post_Type_Feed( array( $this->ical_template() ), Setup::QUERY_VAR, 'gp_test_calendar' ),
+					new External\Post_Type_Feed(
+						array( $this->ical_template() ),
+						Setup::QUERY_VAR,
+						'gp_test_calendar'
+					),
 					get_post_type_archive_feed_link( 'gp_test_calendar', Setup::ICAL_SLUG ),
 				),
 				'venue'         => array(
-					new External\Post_Type_Single_Feed( array( $this->ical_template() ), Setup::QUERY_VAR, 'gp_test_venue' ),
+					new External\Post_Type_Single_Feed(
+						array( $this->ical_template() ),
+						Setup::QUERY_VAR,
+						'gp_test_venue'
+					),
 					get_post_comments_feed_link( $venue_id, Setup::ICAL_SLUG ),
 				),
 			);
