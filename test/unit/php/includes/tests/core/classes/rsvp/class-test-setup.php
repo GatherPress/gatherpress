@@ -73,8 +73,6 @@ class Test_Setup extends Base {
 	public function tear_down(): void {
 		$_SERVER = $this->saved_server;
 
-		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
-
 		parent::tear_down();
 	}
 
