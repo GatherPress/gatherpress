@@ -245,6 +245,51 @@ final class Rsvp extends Base {
 							'rsvp_opens_before' => array( 'not' => '' ),
 						),
 					),
+					'rsvp_closes_before'    => array(
+						'labels'      => array(
+							'name' => '',
+						),
+						'description' => sprintf(
+							/* translators: %s: Singular post type label, e.g. "event". */
+							__(
+								'How long before the %s starts. Leave empty to accept RSVPs until it ends.',
+								'gatherpress'
+							),
+							strtolower( Utility::post_type_label( 'singular_name', Event::POST_TYPE ) )
+						) . ' ' . __( 'Set to 0 to close RSVPs when it starts.', 'gatherpress' ),
+						'field'       => array(
+							'label'       => __( 'Closes', 'gatherpress' ),
+							'type'        => 'number',
+							'size'        => 'small',
+							'allow_empty' => true,
+							'options'     => array(
+								'default' => '',
+								'min'     => '0',
+								'max'     => (string) Window_Offset::MAX_AMOUNT,
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode' => array( 'not' => 'disabled' ),
+						),
+					),
+					'rsvp_closes_unit'      => array(
+						'labels'      => array(
+							'name' => '',
+						),
+						'description' => '',
+						'field'       => array(
+							'label'   => __( 'Unit', 'gatherpress' ),
+							'type'    => 'select',
+							'options' => array(
+								'default' => (string) Window_Offset::default_unit(),
+								'items'   => Window_Offset::units(),
+							),
+						),
+						'show_if'     => array(
+							'rsvp_mode'          => array( 'not' => 'disabled' ),
+							'rsvp_closes_before' => array( 'not' => '' ),
+						),
+					),
 					'enable_anonymous_rsvp' => array(
 						'labels'      => array(
 							'name' => __( 'Anonymous RSVP', 'gatherpress' ),

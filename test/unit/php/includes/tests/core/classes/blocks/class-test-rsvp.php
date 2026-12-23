@@ -1838,26 +1838,6 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * The status for someone who gives up their place warns that they can't take it back yet.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::get_not_open_status
-	 *
-	 * @return void
-	 */
-	public function test_get_not_open_status(): void {
-		$output = Utility::invoke_hidden_method(
-			Rsvp::get_instance(),
-			'get_not_open_status',
-			array( 'RSVPs open on May 1.', array() )
-		);
-
-		$this->assertStringContainsString( 'May 1. If you cancel now, you can&#039;t RSVP again', $output );
-		$this->assertStringContainsString( 'rsvp--opens">RSVPs open on May 1.</p></div>', $output );
-	}
-
-	/**
 	 * Before RSVPs open, the block keeps its buttons for someone with a place, and a canceled event says so.
 	 *
 	 * @since TBD
@@ -1894,7 +1874,7 @@ class Test_Rsvp extends Base {
 		wp_set_current_user( $user_id );
 		$this->assertStringContainsString( 'data-user-details', $render() );
 		$this->assertStringContainsString(
-			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open" data-cancel-warning="RSVPs open on',
+			'<div class="gatherpress--is-hidden" data-rsvp-status="not_open_yet" data-cancel-warning="RSVPs open on',
 			$render(),
 			'For when they give up their place.'
 		);
@@ -1914,5 +1894,217 @@ class Test_Rsvp extends Base {
 		( new Event_Status( $post_id ) )->set( Event_Status::STATUS_CANCELED );
 		$this->assertStringNotContainsString( 'RSVPs open on', $render() );
 		$this->assertStringContainsString( 'Canceled', $render() );
+	}
+
+	/**
+	 * The Not Open Yet status shows its own blocks, with the date of the event the block is set to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 * @covers ::get_statuses
+	 * @covers ::get_window_status
+	 * @covers ::render_window_state
+	 *
+	 * @return void
+	 */
+	public function test_not_open_yet_status(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page_id = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$user_id = $this->factory()->user->create();
+		$html    = '<div class="wp-block-gatherpress-rsvp"></div>';
+		$content = '<!-- wp:paragraph --><p>Hold on!</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>See you [F j, Y g:i a]</p><!-- /wp:paragraph -->'
+			. '<!-- wp:html --><button class="gatherpress--is-disabled">Soon</button><!-- /wp:html -->';
+		$block   = array(
+			'blockName'   => Rsvp::BLOCK_NAME,
+			'attrs'       => array(
+				'postId'                => $post_id,
+				'serializedInnerBlocks' => wp_json_encode(
+					array(
+						'attending'    => '<p>Going</p>',
+						'not_open_yet' => $content,
+					)
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$render  = static fn( array $parsed ): string => Rsvp::get_instance()
+			->transform_block_content( $html, $parsed );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		( new Core_Rsvp( $post_id ) )->save( $user_id, 'attending' );
+		$this->go_to( get_permalink( $page_id ) );
+		the_post();
+
+		$this->assertStringNotContainsString( 'Hold on!', $render( $block ), 'RSVPs are open.' );
+
+		update_post_meta( $post_id, Core_Rsvp::OPENS_BEFORE_META, '30*24' );
+		$output = $render( $block );
+
+		$this->assertStringContainsString( 'Hold on!', $output );
+		$this->assertStringContainsString( '>See you December 6, 2098</p>', $output, 'The event\'s date.' );
+		$this->assertStringContainsString( 'aria-disabled="true"', $output );
+		$this->assertStringNotContainsString( 'RSVPs open on', $output, 'The default message is replaced.' );
+		$this->assertStringNotContainsString( 'data-rsvp-status', $output );
+
+		// The status selected in the editor keeps its blocks as the block's own.
+		$selected = array(
+			'attrs'       => array(
+				'postId'         => $post_id,
+				'selectedStatus' => 'not_open_yet',
+			),
+			'innerBlocks' => parse_blocks( $content ),
+		) + $block;
+
+		$this->assertStringContainsString( 'Hold on!', $render( $selected ) );
+
+		wp_set_current_user( $user_id );
+		$output = $render( $block );
+
+		$this->assertStringContainsString(
+			'<div class="" data-rsvp-status="attending">',
+			$output,
+			'Attendees still see their own status.'
+		);
+		$this->assertSame( 1, substr_count( $output, 'data-rsvp-status="not_open_yet"' ) );
+		$this->assertStringContainsString( 'Hold on!', $output, 'It is there for when they cancel.' );
+	}
+
+	/**
+	 * The saved statuses are read from both places the editor keeps them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_statuses
+	 * @covers ::render_window_state
+	 *
+	 * @return void
+	 */
+	public function test_get_statuses(): void {
+		$instance = Rsvp::get_instance();
+
+		$this->assertSame(
+			array( 'no_status' => '' ),
+			Utility::invoke_hidden_method( $instance, 'get_statuses', array( array() ) )
+		);
+		$this->assertSame(
+			array(
+				'past'         => 'Over',
+				'not_open_yet' => '',
+			),
+			Utility::invoke_hidden_method(
+				$instance,
+				'get_statuses',
+				array(
+					array(
+						'attrs' => array(
+							'selectedStatus'        => 'not_open_yet',
+							'serializedInnerBlocks' => '{"past":"Over"}',
+						),
+					),
+				)
+			)
+		);
+		$this->assertSame(
+			'<p class="gatherpress-rsvp--opens"></p>',
+			Utility::invoke_hidden_method(
+				$instance,
+				'render_window_state',
+				array( null, ( new Core_Rsvp( 0 ) )->window() )
+			)
+		);
+		$this->assertSame(
+			'<b>Soon</b>',
+			Utility::invoke_hidden_method(
+				$instance,
+				'render_window_state',
+				array( '<b>Soon</b>', ( new Core_Rsvp( 0 ) )->window() )
+			)
+		);
+	}
+
+	/**
+	 * After RSVPs close, the block shows its Closed status, and attendees keep theirs with no more guests to add.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 * @covers ::get_window_status
+	 * @covers ::handle_rsvp_form_fields
+	 *
+	 * @return void
+	 */
+	public function test_closed_status(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$html    = '<div class="wp-block-gatherpress-rsvp"></div>';
+		$saved   = array(
+			'attending'    => '<p>Going</p>',
+			'not_open_yet' => '<p>Soon</p>',
+			'closed'       => '<!-- wp:paragraph --><p>Full house since [Y]</p><!-- /wp:paragraph -->',
+		);
+		$block   = array(
+			'blockName'   => Rsvp::BLOCK_NAME,
+			'attrs'       => array(
+				'postId'                => $post_id,
+				'serializedInnerBlocks' => wp_json_encode( $saved ),
+			),
+			'innerBlocks' => array(),
+		);
+		$field   = array(
+			'attrs' => array(
+				'fieldName' => 'gatherpress_rsvp_guests',
+				'postId'    => $post_id,
+			),
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 5 );
+		( new Core_Rsvp( $post_id ) )->save( $user_id, 'attending', 0, 2 );
+		update_post_meta( $post_id, Core_Rsvp::CLOSES_BEFORE_META, '2*1' );
+		$this->go_to( get_permalink( $post_id ) );
+		wp_set_current_user( 0 );
+
+		$output = Rsvp::get_instance()->transform_block_content( $html, $block );
+
+		$this->assertMatchesRegularExpression( '/Full house since \d{4}</', $output );
+		$this->assertStringNotContainsString( 'Soon', $output );
+		$this->assertStringNotContainsString( 'Going', $output );
+
+		wp_set_current_user( $user_id );
+		$output = Rsvp::get_instance()->transform_block_content( $html, $block );
+
+		$this->assertStringContainsString( '<div class="" data-rsvp-status="attending">', $output );
+		$this->assertStringContainsString(
+			'<div class="gatherpress--is-hidden" data-rsvp-status="closed" data-cancel-warning="RSVPs closed on',
+			$output
+		);
+		$this->assertStringContainsString( 'If you cancel now, you can&#039;t RSVP again."', $output );
+
+		$output = Rsvp::get_instance()->handle_rsvp_form_fields( '<input name="gatherpress_rsvp_guests" />', $field );
+
+		$this->assertStringContainsString( 'max="2"', $output );
+		$this->assertStringContainsString( 'data-closed-guest-limit="2"', $output );
+
+		delete_post_meta( $post_id, Core_Rsvp::CLOSES_BEFORE_META );
+		$output = Rsvp::get_instance()->handle_rsvp_form_fields( '<input name="gatherpress_rsvp_guests" />', $field );
+
+		$this->assertStringContainsString( 'max="5"', $output );
+		$this->assertStringNotContainsString( 'data-closed-guest-limit', $output );
 	}
 }

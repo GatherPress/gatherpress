@@ -312,19 +312,30 @@ final class Meta {
 			register_post_meta( Event::POST_TYPE, $meta_key, $args );
 		}
 
-		// A repeating event's setting for all its dates, so one date's editor doesn't offer it as an override.
-		register_post_meta(
-			Event::POST_TYPE,
-			Rsvp::OPENS_BEFORE_META,
+		// A repeating event's settings for all its dates, so one date's editor doesn't offer them as overrides.
+		foreach (
 			array(
-				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
-				'sanitize_callback' => array( Window_Offset::class, 'sanitize' ),
-				'show_in_rest'      => true,
-				'single'            => true,
-				'type'              => 'string',
-				'default'           => '',
-			)
-		);
+				Rsvp::OPENS_BEFORE_META  => 1,
+				Rsvp::CLOSES_BEFORE_META => 0,
+			) as $meta_key => $minimum
+		) {
+			register_post_meta(
+				Event::POST_TYPE,
+				$meta_key,
+				array(
+					'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
+					// WordPress passes the meta key and more after the value.
+					'sanitize_callback' => static fn( mixed $value ): string => Window_Offset::sanitize(
+						$value,
+						$minimum
+					),
+					'show_in_rest'      => true,
+					'single'            => true,
+					'type'              => 'string',
+					'default'           => '',
+				)
+			);
+		}
 	}
 
 	/**

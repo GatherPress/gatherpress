@@ -405,10 +405,14 @@ final class Date_Query {
 	 * date rather than a series' first. Events that share a date are ordered
 	 * by ID, so pages don't repeat or skip one.
 	 *
+	 * A `primary` list keeps every event, and joins the date the event shows
+	 * by default: its next date that hasn't ended, or its latest once all
+	 * have. An event without a date keeps its row, without one joined.
+	 *
 	 * @since TBD
 	 *
 	 * @param array<string, string> $pieces  The query's SQL clauses.
-	 * @param string                $type    `upcoming`, `past` or `all`.
+	 * @param string                $type    `upcoming`, `past`, `all` or `primary`.
 	 * @param string                $column  The index column to compare.
 	 * @param string                $current Now, in GMT.
 	 * @param string                $order   `ASC` or `DESC`.
@@ -430,38 +434,50 @@ final class Date_Query {
 		$alias = Occurrence_Index::ALIAS;
 		$shown = Occurrence_Index::SHOWN_ALIAS;
 
-		// Each list's date condition, and which matching date comes first: the next upcoming, the latest past,
-		// and for every event the earliest, which `$within` limits to its month or window.
+		// A date's start, always 19 characters, then its key: sorts as the dates do, and names one row even when
+		// imported rules in two timezones give two dates one key.
+		$date = $wpdb->prepare( 'CONCAT( %i.datetime_start_gmt, %i.recurrence_id )', $alias, $alias );
+
+		// Each list's date condition, and the matching date it shows: the next upcoming, the latest past, for
+		// every event the earliest, which `$within` limits to its month or window, and for the primary date the
+		// next that hasn't ended, or else the latest.
 		$lists = array(
-			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), 'ASC' ),
-			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), 'DESC' ),
-			'all'      => array( '', 'ASC' ),
+			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), "MIN( {$date} )" ),
+			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), "MAX( {$date} )" ),
+			'all'      => array( '', "MIN( {$date} )" ),
+			'primary'  => array(
+				'',
+				$wpdb->prepare( 'COALESCE( MIN( CASE WHEN %i.%i >= %s THEN ', $alias, $column, $current )
+					. "{$date} END ), MAX( {$date} ) )",
+			),
 		);
 
-		list( $condition, $first ) = $lists[ $type ];
+		list( $condition, $pick ) = $lists[ $type ];
 
-		// The event's date in the list, within any window the list has. An event with none has no row to join.
-		$key = $wpdb->prepare(
-			'SELECT %i.recurrence_id, %i.datetime_start_gmt FROM %i AS %i WHERE %i.post_id = %i.ID',
-			$alias,
-			$alias,
-			Occurrence_Index::table(),
-			$alias,
-			$alias,
-			$wpdb->posts
-		) . $condition . $within
-			. sprintf( ' ORDER BY %1$s.datetime_start_gmt %2$s, %1$s.recurrence_id %2$s LIMIT 1', $alias, $first );
+		// Every event's date, picked in one pass over the index. A subquery per event instead runs again for each
+		// of the event's dates, which takes minutes on a site with long series.
+		$picked = $wpdb->prepare( 'SELECT %i.post_id, ', $alias ) . $pick
+			. $wpdb->prepare( ' AS picked_date FROM %i AS %i WHERE 1 = 1', Occurrence_Index::table(), $alias )
+			. $condition . $within
+			. $wpdb->prepare( ' GROUP BY %i.post_id', $alias );
 
-		// The whole row's identity: imported rules in two timezones can give two dates one key.
-		$pieces['join']  .= $wpdb->prepare(
-			' JOIN %i AS %i ON %i.post_id = %i.ID AND ( %i.recurrence_id, %i.datetime_start_gmt ) = ',
-			Occurrence_Index::table(),
-			$shown,
-			$shown,
-			$wpdb->posts,
-			$shown,
-			$shown
-		) . '( ' . $key . ' )';
+		// An event without a date in the list has no row to join, which a primary list keeps.
+		$join = 'primary' === $type ? ' LEFT JOIN' : ' JOIN';
+
+		// The picked date's row, by the index's whole primary key.
+		$pieces['join']  .= "{$join} ( {$picked} ) AS gatherpress_picked"
+			. $wpdb->prepare( ' ON gatherpress_picked.post_id = %i.ID', $wpdb->posts )
+			. $join
+			. $wpdb->prepare(
+				' %i AS %i ON %i.post_id = gatherpress_picked.post_id'
+				. ' AND %i.recurrence_id = SUBSTR( gatherpress_picked.picked_date, 20 )'
+				. ' AND %i.datetime_start_gmt = SUBSTR( gatherpress_picked.picked_date, 1, 19 )',
+				Occurrence_Index::table(),
+				$shown,
+				$shown,
+				$shown,
+				$shown
+			);
 		$pieces['fields'] = implode(
 			', ',
 			array_filter( array( $pieces['fields'], Current_Occurrence::select_columns( $shown ) ) )
@@ -484,6 +500,37 @@ final class Date_Query {
 		}
 
 		return $pieces;
+	}
+
+	/**
+	 * Join each event's primary date to a list of every event that has no date joined yet.
+	 *
+	 * With no month or window to pick a date from, the admin list of every
+	 * event would otherwise describe a series' first date. Each row shows
+	 * the date the series shows by default instead, its next that hasn't
+	 * ended, as the front end does, and sorting by date follows it.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $pieces   The query's SQL clauses.
+	 * @param string                $type     The list: `upcoming`, `past` or `all`.
+	 * @param bool                  $by_index Whether the list reads each event's dates from the date index.
+	 * @param mixed                 $order    The query's `order`, `ASC` or `DESC`.
+	 *
+	 * @return array<string, string> The clauses.
+	 */
+	public static function join_primary_date( array $pieces, string $type, bool $by_index, mixed $order ): array {
+		if ( 'all' !== $type || ! $by_index || str_contains( $pieces['join'], Occurrence_Index::SHOWN_ALIAS ) ) {
+			return $pieces;
+		}
+
+		return self::join_shown_date(
+			$pieces,
+			'primary',
+			'datetime_end_gmt',
+			gmdate( Event::DATETIME_FORMAT, time() ),
+			strtoupper( is_string( $order ) ? $order : '' )
+		);
 	}
 
 	/**

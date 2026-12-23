@@ -508,3 +508,116 @@
 	margin-right: 0.25em;
 	vertical-align: text-bottom;
 }
+
+// The date a repeating event's row shows in the admin event list. It reads as
+// text, with a dotted line to say it can be changed, and opens into a search of
+// the event's dates that looks like a core field: 32px high, with core's border.
+.wp-list-table .gatherpress-row-date {
+	max-width: 22rem;
+
+	// The repeat summary follows on its own line, after a block rather than text.
+	+ br {
+		display: none;
+	}
+
+	.gatherpress-row-date__button {
+		color: inherit;
+		text-align: start;
+		text-decoration: underline dotted 1px;
+		text-underline-offset: 0.25em;
+
+		&:hover,
+		&:focus {
+			color: var(--wp-admin-theme-color, #3858e9);
+		}
+	}
+
+	// Opens over the text, so the row keeps its height and the date its place:
+	// out by the field's border and inset, in px as they are.
+	.gatherpress-row-date__field {
+		margin: -7px -9px -6px;
+	}
+
+	.components-base-control,
+	.components-base-control__field {
+		margin-bottom: 0;
+	}
+
+	.components-combobox-control__suggestions-container {
+		background: #fff;
+		border: 1px solid #949494;
+		border-radius: 2px;
+		box-shadow: none;
+		display: flex;
+		height: 32px;
+		min-height: 32px;
+		position: relative;
+		width: 100%;
+	}
+
+	.components-combobox-control__suggestions-container:focus-within {
+		border-color: var(--wp-admin-theme-color, #3858e9);
+		box-shadow: 0 0 0 var(--wp-admin-border-width-focus, 1.5px)
+			var(--wp-admin-theme-color, #3858e9);
+	}
+
+	// The container sets the height and the focus ring.
+	.components-combobox-control__suggestions-container
+		> *:not(.components-form-token-field__suggestions-list),
+	.components-flex-block,
+	.components-combobox-control__input.components-form-token-field__input {
+		background: transparent;
+		border: 0;
+		box-shadow: none;
+		height: 100%;
+		margin: 0;
+		min-height: 0;
+	}
+
+	.components-combobox-control__input.components-form-token-field__input {
+		font-size: 0.8125rem;
+		padding: 0;
+		text-overflow: ellipsis;
+	}
+
+	// Drops over the rows beneath rather than making its own taller.
+	.components-form-token-field__suggestions-list {
+		background: #fff;
+		border: 1px solid #949494;
+		box-shadow: 0 2px 6px rgb(0 0 0 / 8%);
+		left: -1px;
+		max-height: 15rem;
+		position: absolute;
+		right: -1px;
+		top: 100%;
+		z-index: 10;
+	}
+
+	.components-form-token-field__suggestion {
+		padding: 0.5rem;
+	}
+}
+
+// Room for a date's start and end on one line, where the table has it. Below
+// 783px core stacks the columns.
+@media screen and (width > 782px) {
+	.wp-list-table:has(.gatherpress-row-date) .column-datetime {
+		width: 26%;
+	}
+}
+
+@media screen and (width >= 1200px) {
+	.wp-list-table:has(.gatherpress-row-date) .column-datetime {
+		width: 21rem;
+	}
+}
+
+.gatherpress-row-date__error {
+	color: #b32d2e;
+	margin: 0.25rem 0 0;
+}
+
+// The row's other cells are being read for the date picked.
+.wp-list-table tr[aria-busy="true"] > td:not(.column-datetime) {
+	opacity: 0.5;
+}

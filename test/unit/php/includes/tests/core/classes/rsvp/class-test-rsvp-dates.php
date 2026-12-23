@@ -1521,6 +1521,8 @@ class Test_Rsvp_Dates extends Base {
 	 * @return void
 	 */
 	public function test_rsvp_stays_on_a_date_past_the_compared_dates(): void {
+		$this->extend_index_horizon( 2101 );
+
 		$daily  = array(
 			'starts_on' => '2099-01-01',
 			'rrule'     => 'FREQ=DAILY',

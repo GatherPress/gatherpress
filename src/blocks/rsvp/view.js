@@ -152,10 +152,10 @@ function whenStatusShown( container, callback, framesLeft = 60 ) {
 }
 
 /**
- * Gets the block's message saying when RSVPs open, when they aren't open yet.
+ * Gets the block's message saying when RSVPs open or closed, when they aren't open.
  *
  * The server adds it for someone who already has a place. Without the place
- * they can't RSVP until then, so it takes over from the statuses that offer to.
+ * they can't RSVP, so it takes over from the statuses that offer to.
  *
  * @since TBD
  *
@@ -164,9 +164,9 @@ function whenStatusShown( container, callback, framesLeft = 60 ) {
  *
  * @return {HTMLElement|null} The message's container, or null when the block shows the status itself.
  */
-function getNotOpenContainer( block, status ) {
+function getHeldBackContainer( block, status ) {
 	return [ 'not_attending', 'no_status' ].includes( status )
-		? block?.querySelector( '[data-rsvp-status="not_open"]' ) ?? null
+		? block?.querySelector( '[data-cancel-warning]' ) ?? null
 		: null;
 }
 
@@ -285,14 +285,14 @@ const { state, actions } = store( 'gatherpress', {
 				status = currentUserStatus;
 			}
 
-			// Someone who gives up their place before RSVPs open can't take it back until then.
-			const notOpen = getNotOpenContainer(
+			// Someone who gives up their place while RSVPs aren't open can't take it back.
+			const heldBack = getHeldBackContainer(
 				element.ref.closest( '.wp-block-gatherpress-rsvp' ),
 				status,
 			);
 
 			// eslint-disable-next-line no-alert
-			if ( notOpen && ! window.confirm( notOpen.dataset.cancelWarning ) ) {
+			if ( heldBack && ! window.confirm( heldBack.dataset.cancelWarning ) ) {
 				return;
 			}
 
@@ -343,12 +343,12 @@ const { state, actions } = store( 'gatherpress', {
 					const newStatus =
 						response?.status ??
 						state.posts[ stateKey ].currentUser.status;
-					const notOpenContainer = getNotOpenContainer(
+					const heldBackContainer = getHeldBackContainer(
 						rsvpContainer,
 						newStatus,
 					);
 					const newStatusContainer =
-						notOpenContainer ??
+						heldBackContainer ??
 						rsvpContainer.querySelector(
 							`[data-rsvp-status="${ newStatus }"]`,
 						);
@@ -398,9 +398,9 @@ const { state, actions } = store( 'gatherpress', {
 							);
 
 							// The message has no control to focus, so it takes focus itself.
-							if ( notOpenContainer ) {
-								notOpenContainer.tabIndex = -1;
-								notOpenContainer.focus();
+							if ( heldBackContainer ) {
+								heldBackContainer.tabIndex = -1;
+								heldBackContainer.focus();
 							}
 						}, 10 );
 					} );
@@ -471,6 +471,11 @@ const { state, actions } = store( 'gatherpress', {
 				! guestCountsInFlight.has( String( stateKey ) )
 			) {
 				element.ref.value = guests;
+
+				// Once RSVPs close, guests given up can't be added back.
+				if ( element.ref.dataset.closedGuestLimit ) {
+					element.ref.max = Math.min( element.ref.dataset.closedGuestLimit, guests );
+				}
 			}
 			// Saved as it changes, so Enter must not submit the no-JavaScript form (#2039).
 			element.ref.removeAttribute( 'form' );
@@ -502,9 +507,8 @@ const { state, actions } = store( 'gatherpress', {
 			const innerBlocks =
 				element.ref.querySelectorAll( '[data-rsvp-status]' );
 			const userStatus = state.posts[ stateKey ].currentUser.status;
-			const currentStatus = getNotOpenContainer( element.ref, userStatus )
-				? 'not_open'
-				: userStatus;
+			const currentStatus =
+				getHeldBackContainer( element.ref, userStatus )?.dataset.rsvpStatus ?? userStatus;
 
 			let matched = false;
 

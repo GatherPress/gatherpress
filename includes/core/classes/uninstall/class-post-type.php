@@ -81,9 +81,9 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE cm FROM %i AS cm'
-				. ' INNER JOIN %i AS c ON c.comment_ID = cm.comment_id'
-				. ' INNER JOIN %i AS p ON p.ID = c.comment_post_ID'
+				'DELETE cm FROM %i cm'
+				. ' INNER JOIN %i c ON c.comment_ID = cm.comment_id'
+				. ' INNER JOIN %i p ON p.ID = c.comment_post_ID'
 				. ' WHERE p.post_type = %s',
 				$wpdb->commentmeta,
 				$wpdb->comments,
@@ -96,8 +96,8 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE c FROM %i AS c'
-				. ' INNER JOIN %i AS p ON p.ID = c.comment_post_ID'
+				'DELETE c FROM %i c'
+				. ' INNER JOIN %i p ON p.ID = c.comment_post_ID'
 				. ' WHERE p.post_type = %s',
 				$wpdb->comments,
 				$wpdb->posts,
@@ -109,9 +109,9 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE pm FROM %i AS pm'
-				. ' INNER JOIN %i AS p ON p.ID = pm.post_id'
-				. ' LEFT JOIN %i AS parent ON parent.ID = p.post_parent'
+				'DELETE pm FROM %i pm'
+				. ' INNER JOIN %i p ON p.ID = pm.post_id'
+				. ' LEFT JOIN %i parent ON parent.ID = p.post_parent'
 				. ' WHERE p.post_type = %s'
 				. ' OR ( p.post_type = %s AND parent.post_type = %s )',
 				$wpdb->postmeta,
@@ -129,8 +129,8 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE r FROM %i AS r'
-				. ' INNER JOIN %i AS parent ON parent.ID = r.post_parent'
+				'DELETE r FROM %i r'
+				. ' INNER JOIN %i parent ON parent.ID = r.post_parent'
 				. ' WHERE r.post_type = %s AND parent.post_type = %s',
 				$wpdb->posts,
 				$wpdb->posts,
@@ -227,9 +227,9 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE tr FROM %i AS tr'
-				. ' INNER JOIN %i AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
-				. ' INNER JOIN %i AS p ON p.ID = tr.object_id'
+				'DELETE tr FROM %i tr'
+				. ' INNER JOIN %i tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
+				. ' INNER JOIN %i p ON p.ID = tr.object_id'
 				. ' WHERE p.post_type = %s'
 				. ' AND tt.taxonomy NOT IN ( %s, %s, %s )',
 				$wpdb->term_relationships,

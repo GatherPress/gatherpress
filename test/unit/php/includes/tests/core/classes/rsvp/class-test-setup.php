@@ -180,6 +180,12 @@ class Test_Setup extends Base {
 			),
 			array(
 				'type'     => 'action',
+				'name'     => 'deleted_comment',
+				'priority' => 10,
+				'callback' => array( $instance, 'delete_terms' ),
+			),
+			array(
+				'type'     => 'action',
 				'name'     => 'init',
 				'priority' => 10,
 				'callback' => array( $instance, 'handle_rsvp_token' ),
@@ -286,6 +292,119 @@ class Test_Setup extends Base {
 			404,
 			rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/' . Status::TAXONOMY ) )->get_status(),
 			'The RSVP status terms have no route.'
+		);
+	}
+
+	/**
+	 * Deleting an RSVP for good removes its terms and corrects their counts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_terms
+	 *
+	 * @return void
+	 */
+	public function test_deleted_rsvp_leaves_no_terms(): void {
+		list( $kept, $deleted ) = $this->create_attending_rsvps( 2 );
+
+		$this->assertSame( 2, get_term_by( 'slug', 'attending', Status::TAXONOMY )->count, 'Both RSVPs count.' );
+
+		wp_delete_comment( $deleted, true );
+
+		$this->assertSame( 0, $this->count_term_rows( $deleted ), 'No rows are left for the deleted RSVP.' );
+		$this->assertSame( 1, get_term_by( 'slug', 'attending', Status::TAXONOMY )->count );
+		$this->assertSame( 1, get_term_by( 'slug', 'user', Provider::TAXONOMY )->count );
+		$this->assertSame( 2, $this->count_term_rows( $kept ), 'Another RSVP keeps its status and provider.' );
+	}
+
+	/**
+	 * Deleting an event for good removes the terms of its RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_terms
+	 *
+	 * @return void
+	 */
+	public function test_deleted_event_leaves_no_rsvp_terms(): void {
+		$rsvps = $this->create_attending_rsvps( 2 );
+
+		wp_delete_post( (int) get_comment( $rsvps[0] )->comment_post_ID, true );
+
+		$this->assertSame( 0, $this->count_term_rows( $rsvps[0] ) + $this->count_term_rows( $rsvps[1] ) );
+	}
+
+	/**
+	 * A trashed RSVP keeps its terms, so restoring it brings its status back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_terms
+	 *
+	 * @return void
+	 */
+	public function test_trashed_rsvp_keeps_its_terms(): void {
+		list( $rsvp ) = $this->create_attending_rsvps( 1 );
+
+		wp_trash_comment( $rsvp );
+		wp_untrash_comment( $rsvp );
+
+		$this->assertTrue( is_object_in_term( $rsvp, Status::TAXONOMY, 'attending' ) );
+		$this->assertTrue( is_object_in_term( $rsvp, Provider::TAXONOMY, 'user' ) );
+	}
+
+	/**
+	 * An ordinary comment is left alone, whatever terms something else gave it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete_terms
+	 *
+	 * @return void
+	 */
+	public function test_deleted_comment_that_is_no_rsvp_is_left_alone(): void {
+		$comment_id = $this->factory->comment->create( array( 'comment_post_ID' => $this->factory->post->create() ) );
+
+		wp_set_object_terms( $comment_id, 'attending', Status::TAXONOMY );
+		wp_delete_comment( $comment_id, true );
+
+		$this->assertSame( 1, $this->count_term_rows( $comment_id ) );
+	}
+
+	/**
+	 * Creates an event with attending RSVPs from new users.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $count The number of RSVPs.
+	 *
+	 * @return int[] The RSVP comment IDs.
+	 */
+	private function create_attending_rsvps( int $count ): array {
+		$rsvp = new Rsvp( $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+
+		return array_map(
+			static fn( int $user_id ): int => $rsvp->save( $user_id, 'attending' )['comment_id'],
+			$this->factory->user->create_many( $count )
+		);
+	}
+
+	/**
+	 * Counts the term rows stored for a comment, whether or not the comment still exists.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The comment ID.
+	 *
+	 * @return int The number of rows in the RSVP status and provider taxonomies.
+	 */
+	private function count_term_rows( int $comment_id ): int {
+		return count(
+			(array) wp_get_object_terms(
+				$comment_id,
+				array( Status::TAXONOMY, Provider::TAXONOMY ),
+				array( 'fields' => 'ids' )
+			)
 		);
 	}
 
@@ -642,6 +761,54 @@ class Test_Setup extends Base {
 
 		$this->assertSame( '', $this->run_token_handler(), 'No page, the handler goes on to the session.' );
 		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * Once RSVPs close, neither the link nor the button confirms a waiting RSVP, and a confirmed one keeps its session.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rsvp_token
+	 * @covers ::refuse_after_closing
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_refuses_after_rsvps_close(): void {
+		$close = static function ( int $comment_id ): void {
+			$post_id = (int) get_comment( $comment_id )->comment_post_ID;
+
+			( new Event( $post_id ) )->save_datetimes(
+				array(
+					'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+					'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+					'timezone'       => 'UTC',
+				)
+			);
+			update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+		};
+
+		$comment_id = $this->prepare_magic_link();
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$this->assertStringContainsString( '<form', $this->run_token_handler(), 'It can be confirmed until then.' );
+
+		$close( $comment_id );
+
+		$page = $this->run_token_handler();
+
+		$this->assertStringStartsWith( 'RSVPs closed on ', $page );
+		$this->assertStringContainsString( 'confirmed in time.', $page );
+		$this->assertStringNotContainsString( '<form', $page );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertStringStartsWith( 'RSVPs closed on ', $this->run_token_handler() );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
+
+		$close( $this->prepare_magic_link( 1 ) );
+		$this->assertSame( '', $this->run_token_handler(), 'A confirmed RSVP can still be managed.' );
 	}
 
 	/**

@@ -219,6 +219,12 @@ class Test_Events extends Base {
 			array( 'post_type' => Event::POST_TYPE )
 		);
 
+		$default_option = 'default_term_' . Event::TAXONOMY_STATUS;
+		$term_id        = (int) self::factory()->term->create( array( 'taxonomy' => Event::TAXONOMY_STATUS ) );
+
+		wp_set_object_terms( $event_id, array( $term_id ), Event::TAXONOMY_STATUS );
+		update_option( $default_option, $term_id );
+
 		$this->assertSame(
 			array(),
 			$this->drop_statements( $this->capture_run() ),
@@ -228,6 +234,19 @@ class Test_Events extends Base {
 			1,
 			$this->count_posts( $event_id ),
 			'A task that was never opted in to must remove nothing.'
+		);
+
+		clean_object_term_cache( $event_id, Event::POST_TYPE );
+
+		$this->assertSame(
+			array( $term_id ),
+			wp_get_object_terms( $event_id, Event::TAXONOMY_STATUS, array( 'fields' => 'ids' ) ),
+			'The event keeps its status.'
+		);
+		$this->assertSame(
+			$term_id,
+			(int) get_option( $default_option ),
+			'The option naming the default status stays.'
 		);
 	}
 
@@ -341,6 +360,53 @@ class Test_Events extends Base {
 		);
 
 		$this->assertSame( 0, $meta_rows, 'And so does its meta.' );
+	}
+
+	/**
+	 * The status terms go with the events, and so does core's record of the default one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers \GatherPress\Core\Uninstall\Taxonomy_Cleanup::remove
+	 *
+	 * @return void
+	 */
+	public function test_removes_event_status_terms(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_EVENTS );
+
+		$default_option = 'default_term_' . Event::TAXONOMY_STATUS;
+		$event_id       = (int) self::factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$term_id        = (int) self::factory()->term->create( array( 'taxonomy' => Event::TAXONOMY_STATUS ) );
+		$category_id    = (int) self::factory()->term->create( array( 'taxonomy' => 'category' ) );
+
+		wp_set_object_terms( $event_id, array( $term_id ), Event::TAXONOMY_STATUS );
+		update_option( $default_option, $term_id );
+
+		( new Events() )->run();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows were deleted.
+		$taxonomy_rows = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->term_taxonomy} WHERE taxonomy = %s",
+				Event::TAXONOMY_STATUS
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying which rows were deleted.
+		$term_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT term_id FROM {$wpdb->terms} WHERE term_id IN ( %d, %d )",
+				$term_id,
+				$category_id
+			)
+		);
+
+		$this->assertSame( 0, $taxonomy_rows, 'No status outlives the events it described.' );
+		$this->assertSame( array( (string) $category_id ), $term_ids, 'The status term goes and the category stays.' );
+		$this->assertFalse( get_option( $default_option ), 'The option naming the default status goes too.' );
 	}
 
 	/**

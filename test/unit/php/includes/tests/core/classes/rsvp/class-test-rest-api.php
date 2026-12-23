@@ -2197,6 +2197,42 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * An attendee who RSVP'd by email can go on changing the RSVP after choosing to be anonymous.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_with_token_of_an_anonymous_rsvp(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$comment_id = ( new Rsvp( $post_id ) )->save( 'test@example.com', 'attending' )['comment_id'];
+		$token      = ( new Token( $comment_id ) )->generate_token();
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+
+		$change = static function ( string $status, int $anonymous ) use ( $post_id ): array {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'post_id', $post_id );
+			$request->set_param( 'status', $status );
+			$request->set_param( 'anonymous', $anonymous );
+
+			$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+			return array( $data['success'], $data['status'], $data['anonymous'] );
+		};
+
+		$this->assertSame( array( true, 'attending', 1 ), $change( 'attending', 1 ) );
+		$this->assertSame( array( true, 'not_attending', 1 ), $change( 'not_attending', 1 ), 'It can be canceled.' );
+		$this->assertSame( array( true, 'attending', 0 ), $change( 'attending', 0 ), 'And shown again.' );
+	}
+
+	/**
 	 * Coverage for update_rsvp with past event.
 	 *
 	 * @covers ::update_rsvp
@@ -4999,5 +5035,69 @@ class Test_Rest_Api extends Base {
 		restore_current_blog();
 
 		$this->assertFalse( $is_member );
+	}
+
+	/**
+	 * After RSVPs close, an organizer can still add someone, themselves included, and nobody else gets in.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_an_organizer_adds_someone_after_rsvps_close(): void {
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$user_id  = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$post_id  = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$save     = static function ( array $params ) use ( $post_id ): bool {
+			$request = new WP_REST_Request( 'POST' );
+
+			$request->set_query_params(
+				$params + array(
+					'post_id' => $post_id,
+					'status'  => 'attending',
+				)
+			);
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->data['success'];
+		};
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+
+		wp_set_current_user( $user_id );
+		$this->assertFalse( $save( array() ) );
+		$this->assertFalse( $save( array( 'user_id' => $user_id ) ), 'Naming themselves changes nothing.' );
+
+		wp_set_current_user( $admin_id );
+		$this->assertFalse( $save( array() ), 'The RSVP block holds an organizer to the window.' );
+		$this->assertTrue( $save( array( 'user_id' => $user_id ) ) );
+		$this->assertTrue( $save( array( 'user_id' => $admin_id ) ) );
+
+		// An RSVP link's session in the same browser doesn't take the place of the account named.
+		$email = 'guest@example.com';
+		$guest = ( new Rsvp( $post_id ) )->as_organizer()->save( $email, 'attending' );
+		$token = new Token( $guest['comment_id'] );
+
+		$token->generate_token();
+		$this->set_rsvp_session_cookie( $post_id, sprintf( '%d_%s', $guest['comment_id'], $token->get_token() ) );
+
+		$this->assertTrue(
+			$save(
+				array(
+					'user_id' => $admin_id,
+					'status'  => 'not_attending',
+				)
+			)
+		);
+		$this->assertSame( 'not_attending', ( new Rsvp( $post_id ) )->get( $admin_id )['status'] );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( $email )['status'] );
 	}
 }

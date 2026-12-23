@@ -184,6 +184,7 @@ class Test_Rsvp extends Base {
 			'capacity',
 			'guest_limit',
 			'rsvp_opens_before',
+			'rsvp_closes_before',
 			'enable_anonymous_rsvp',
 		);
 		foreach ( $mode_dependent as $option ) {
@@ -201,6 +202,14 @@ class Test_Rsvp extends Base {
 			),
 			$sections['rsvp_defaults']['options']['rsvp_opens_unit']['show_if'],
 			'The unit should also hide while there is no number.'
+		);
+
+		$this->assertSame(
+			array(
+				'rsvp_mode'          => array( 'not' => 'disabled' ),
+				'rsvp_closes_before' => array( 'not' => '' ),
+			),
+			$sections['rsvp_defaults']['options']['rsvp_closes_unit']['show_if']
 		);
 
 		foreach ( array( 'rsvp_cleanup_frequency', 'rsvp_cleanup_multiplier' ) as $option ) {

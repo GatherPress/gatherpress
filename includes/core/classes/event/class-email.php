@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeZone;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Comment_Access;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Rsvp\Response\State;
@@ -953,18 +954,22 @@ final class Email {
 	 *
 	 * Uses the account's email and display name when the RSVP belongs to a
 	 * user, and returns null when no valid email is on file so the caller can
-	 * skip the row.
+	 * skip the row. An RSVP without an account is read as stored: queued
+	 * emails are sent without a user, who would get an anonymous one without
+	 * its address.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Includes anonymous RSVPs made without an account.
 	 *
 	 * @param WP_Comment $comment RSVP comment row from `Rsvp_Query::get_rsvps()`.
 	 *
 	 * @return Recipient|null Recipient row, or null when no valid email is on file.
 	 */
 	private function build_comment_recipient( WP_Comment $comment ): ?array {
+		$stored  = Comment_Access::get_stored_comment( (int) $comment->comment_ID ) ?? $comment;
 		$user_id = intval( $comment->user_id );
-		$email   = $comment->comment_author_email;
-		$name    = $comment->comment_author;
+		$email   = $stored->comment_author_email;
+		$name    = $stored->comment_author;
 
 		if ( $user_id ) {
 			$user = get_userdata( $user_id );

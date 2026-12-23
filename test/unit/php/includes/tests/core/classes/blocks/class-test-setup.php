@@ -9,6 +9,8 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Blocks\Setup;
+use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block_Pattern_Categories_Registry;
@@ -829,31 +831,54 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A message replaces a block's content and keeps its wrapper.
+	 * A message replaces a block's content, keeps its wrapper, and can add the viewer's time.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::replace_with_message
-	 * @covers ::get_opens_markup
+	 * @covers ::replace_content
+	 * @covers ::get_window_markup
+	 * @covers ::add_viewer_time
 	 *
 	 * @return void
 	 */
-	public function test_replace_with_message(): void {
+	public function test_replace_content(): void {
 		$instance = Setup::get_instance();
 
 		$this->assertSame(
-			'<div class="a"><p class="gatherpress-rsvp--opens">1 &lt; 2</p></div>',
-			$instance->replace_with_message( '<div class="a"><b>Old</b></div>', '1 < 2' )
+			'<div class="a"><p>New</p></div>',
+			$instance->replace_content( '<div class="a"><b>Old</b></div>', '<p>New</p>' )
 		);
 		$this->assertSame(
-			'<div><p class="gatherpress-rsvp--opens">Soon</p></div>',
-			$instance->replace_with_message( '', 'Soon' ),
+			'<div><p>New</p></div>',
+			$instance->replace_content( '', '<p>New</p>' ),
 			'A block without a wrapper gets one.'
 		);
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		$output = $instance->replace_with_message( '<div>', 'Soon', array( 'startGmt' => '2099-01-05 22:00:00' ) );
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		add_filter( 'gatherpress_date_format', static fn(): string => '\<\1 Y' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+		$this->assertSame(
+			'<p class="gatherpress-rsvp--opens">RSVPs open on &lt;1 2098.</p>',
+			$instance->get_window_markup( ( new Rsvp( $post_id ) )->window() )
+		);
 
-		$this->assertStringContainsString( 'rsvp--opens" data-wp-interactive="gatherpress"', $output );
+		// Closed long ago.
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '999*8760' );
+		$this->assertStringStartsWith(
+			'<p class="gatherpress-rsvp--closed">RSVPs closed on',
+			$instance->get_window_markup( ( new Rsvp( $post_id ) )->window() )
+		);
+
+		$output = $instance->add_viewer_time( 'Soon', array( 'startGmt' => '2099-01-05 22:00:00' ) );
+
+		$this->assertStringStartsWith( '<span data-wp-interactive="gatherpress"', $output );
 		$this->assertStringContainsString( '2099-01-05 22:00:00', $output );
 		$this->assertStringContainsString( 'data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"', $output );
 		$this->assertStringContainsString( '>Soon<span class="screen-reader-text', $output );

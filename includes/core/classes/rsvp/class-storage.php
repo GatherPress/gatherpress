@@ -130,6 +130,7 @@ final class Storage {
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Links the RSVP to this date of a repeating event.
+	 * @since TBD    Keeps the stored name of an anonymous RSVP.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.
 	 * @param int|null $comment_id ID of an existing RSVP comment to update.
@@ -148,18 +149,22 @@ final class Storage {
 
 		$success = true;
 
+		// A copy, so the names set below don't end up on the caller's identity.
+		$identity = clone $intent->data->identity;
+
 		if ( $comment_id ) {
-			$existing = get_comment( $comment_id );
+			// As stored, since the save writes it back: get_comment() can hand over a name that hides the responder.
+			$existing = Comment_Access::get_stored_comment( $comment_id );
 
 			// The row can be deleted between the lookup and this save.
-			if ( ! $existing instanceof WP_Comment ) {
+			if ( null === $existing ) {
 				return false;
 			}
 
 			$args = $existing->to_array();
 
 			if ( $args['comment_author'] ) {
-				$intent->data->identity->display_name = $args['comment_author'];
+				$identity->display_name = $args['comment_author'];
 			}
 		} else {
 			$args = array(
@@ -170,10 +175,9 @@ final class Storage {
 		}
 
 		// Add the identity of the RSVP response.
-		$args = $this->add_identity_comment_data( $args, $intent->data->identity );
+		$args = $this->add_identity_comment_data( $args, $identity );
 
-		$args['comment_author'] = $intent->data->identity->display_name ??
-			$intent->provider->get_display_name( $intent->data->identity );
+		$args['comment_author'] = $identity->display_name ?? $intent->provider->get_display_name( $identity );
 		$args['comment_type']   = Rsvp::COMMENT_TYPE;
 
 		$args = apply_filters( 'gatherpress_save_rsvp', $args );
@@ -228,7 +232,13 @@ final class Storage {
 			return false;
 		}
 
-		return $this->hydrate( $comment, $intent->data->identity, $intent->provider ) ?? false;
+		// The state carries the name the viewer may see, rather than the stored one. An RSVP saved
+		// without a name gets none, so saving the state again doesn't store "Anonymous".
+		if ( ! empty( $args['comment_author'] ) && $comment->comment_author ) {
+			$identity->display_name = $comment->comment_author;
+		}
+
+		return $this->hydrate( $comment, $identity, $intent->provider ) ?? false;
 	}
 
 	/**
@@ -389,7 +399,13 @@ final class Storage {
 	/**
 	 * Read the identity from a comment based on the declared identity type.
 	 *
+	 * The address or URL that says whose RSVP it is comes from the stored
+	 * comment. Read as the current viewer sees it, an anonymous RSVP has
+	 * neither, and the RSVP would drop out of the list, the counts and the
+	 * waiting list. The name stays the one this viewer may see.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Reads who an anonymous RSVP belongs to as stored.
 	 *
 	 * @param WP_Comment    $comment       The RSVP comment.
 	 * @param Identity_Type $identity_type The identity type to read.
@@ -400,10 +416,11 @@ final class Storage {
 		WP_Comment $comment,
 		Identity_Type $identity_type
 	): ?Identity {
+		$stored     = Comment_Access::get_stored_comment( (int) $comment->comment_ID ) ?? $comment;
 		$identifier = match ( $identity_type ) {
 			Identity_Type::WP_USER_ID  => (int) $comment->user_id,
-			Identity_Type::EMAIL       => $comment->comment_author_email,
-			Identity_Type::URL         => $comment->comment_author_url,
+			Identity_Type::EMAIL       => $stored->comment_author_email,
+			Identity_Type::URL         => $stored->comment_author_url,
 			Identity_Type::EXTERNAL_ID => get_comment_meta(
 				(int) $comment->comment_ID,
 				self::COMMENT_META_EXTERNAL_ID,
@@ -419,8 +436,9 @@ final class Storage {
 
 		// Carry the name the response was saved with. Without it a reader falls
 		// back to the provider's display name, which for an email response is
-		// the address itself.
-		if ( ! empty( $comment->comment_author ) ) {
+		// the address itself. An RSVP saved without a name gets none here, so
+		// a save doesn't store the word an anonymous one is shown with.
+		if ( ! empty( $stored->comment_author ) ) {
 			$identity->display_name = (string) $comment->comment_author;
 		}
 
@@ -452,7 +470,9 @@ final class Storage {
 			return Provider_Registry::get_instance()->get( User::get_slug() );
 		}
 
-		if ( is_email( $comment->comment_author_email ) ) {
+		$stored = Comment_Access::get_stored_comment( $comment_id ) ?? $comment;
+
+		if ( is_email( $stored->comment_author_email ) ) {
 			return Provider_Registry::get_instance()->get( Email::get_slug() );
 		}
 

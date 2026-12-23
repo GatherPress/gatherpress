@@ -71,7 +71,6 @@ class Test_Date_Overrides extends Base {
 	 */
 	public function set_up(): void {
 		parent::set_up();
-		$this->extend_index_horizon();
 
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 	}
@@ -1392,7 +1391,7 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
-	 * A repeating event's plain URL counts the pages of the date it shows, and its page links lead to them.
+	 * A repeating event's plain URL counts the pages of its next date, and a page of it goes to that date's page.
 	 *
 	 * @since TBD
 	 *
@@ -1403,21 +1402,26 @@ class Test_Date_Overrides extends Base {
 	public function test_check_page_on_the_plain_url(): void {
 		$series = $this->series();
 
-		// The next date, which the plain URL shows.
+		// The next date, which the plain URL goes to.
 		$this->override( $series, self::FIRST, array( 'post_content' => self::two_pages() ) );
 
 		$this->with_pretty_permalinks(
 			function () use ( $series ): void {
-				$this->go_to( get_permalink( $series ) );
-				Date_Pages::get_instance()->resolve();
-				$GLOBALS['post'] = get_queried_object(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$redirected = null;
+				$capture    = static function ( $to ) use ( &$redirected ) {
+					$redirected = $to;
 
-				$this->assertMatchesRegularExpression( '#href="([^"]+)"#', _wp_link_page( 2 ) );
-				preg_match( '#href="([^"]+)"#', _wp_link_page( 2 ), $link );
+					return false;
+				};
 
-				$this->go_to( $link[1] );
+				$this->go_to( get_permalink( $series ) . '2/' );
 				$this->assertFalse( is_404(), "Failed to assert the plain URL's second page is found." );
-				$this->assertSame( 2, (int) get_query_var( 'page' ) );
+
+				add_filter( 'wp_redirect', $capture );
+				Date_Pages::get_instance()->resolve();
+				remove_filter( 'wp_redirect', $capture );
+
+				$this->assertSame( Date_Pages::url( get_permalink( $series ), self::FIRST ) . '2/', $redirected );
 
 				$this->go_to( get_permalink( $series ) . '3/' );
 				$this->assertTrue( is_404(), 'A page the date does not have.' );
@@ -1948,6 +1952,8 @@ class Test_Date_Overrides extends Base {
 	 * @return void
 	 */
 	public function test_rest_fields_gives_the_link_of_the_date_attended(): void {
+		$this->extend_index_horizon();
+
 		$instance = Date_Rest_Fields::get_instance();
 		$series   = $this->series();
 		$second   = $this->override( $series, self::SECOND );

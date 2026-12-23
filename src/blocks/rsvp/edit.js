@@ -24,23 +24,25 @@ import { serialize } from '@wordpress/blocks';
  * Internal dependencies
  */
 import RSVP_BUTTON_WITH_MODAL_TEMPLATES from './templates/rsvp-button-with-modal';
+import WindowDateHelp from '../../components/WindowDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { getDateOverride } from '../../helpers/date-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
+import { WindowDateProvider, useUnsetStates, useUnsetStateReset } from '../../supports/window-date';
 import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } from './helpers';
 
 /**
  * Starter patterns offered by the RSVP block's pattern picker.
  *
- * Unlike single-template blocks, RSVP carries six inner-block templates
+ * Unlike single-template blocks, RSVP carries several inner-block templates
  * (one per status) that get serialized into the `serializedInnerBlocks`
  * attribute. A pattern entry therefore exposes both `template` (the
  * `no_status` tree, used by the modal's `<BlockPreview>` thumbnail and as
  * the initially-active inner blocks on insert) and `statusTemplates` (a map
- * of status → template tuple tree, used by `handlePatternPick` to seed all
- * six statuses at once).
+ * of status → template tuple tree, used by `handlePatternPick` to seed
+ * every status at once).
  *
  * Filterable via `gatherpress.rsvpPatterns` so other plugins or themes can
  * register their own RSVP layouts. Each entry is shaped
@@ -68,6 +70,8 @@ import { getStatusInnerBlocks, parseSerializedInnerBlocks, templateToBlocks } fr
  *         not_attending: [],
  *         past: [],
  *         canceled: [],
+ *         not_open_yet: [],
+ *         closed: [],
  *       },
  *     } ]
  *   );
@@ -77,7 +81,7 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpPatterns', [
 		name: 'gatherpress/rsvp-button-with-modal',
 		title: __( 'RSVP Button with Modal', 'gatherpress' ),
 		description: __(
-			'An RSVP button that opens a modal — six inner-block layouts, one per RSVP status (no response, attending, waiting list, not attending, past, canceled).',
+			'An RSVP button that opens a modal, with a layout for each RSVP status: no response, attending, waiting list, not attending, past, canceled and not open yet.',
 			'gatherpress',
 		),
 		template: RSVP_BUTTON_WITH_MODAL_TEMPLATES.no_status,
@@ -126,7 +130,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		selectedStatus,
 		patternPicked,
 	} = attributes;
-	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
+	const {
+		replaceInnerBlocks,
+		__unstableMarkNextChangeAsNotPersistent: markNextChangeAsNotPersistent,
+	} = useDispatch( blockEditorStore );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 
 	// Show the pattern picker on a brand-new block — no statuses populated yet
@@ -140,7 +147,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const handlePatternPick = ( pattern ) => {
 		// RSVP patterns carry a per-status `statusTemplates` map (alongside
 		// the `template` used by the modal preview). Serialize every status
-		// up front so all six inspector tabs are pre-populated, then
+		// up front so every status is pre-populated, then
 		// replaceInnerBlocks for the active status so the canvas shows
 		// content immediately.
 		const bundle = pattern.statusTemplates || {
@@ -319,13 +326,24 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	);
 
 	// Handle status change: save current inner blocks and load new ones
-	const handleStatusChange = ( newStatus ) => {
+	const handleStatusChange = ( newStatus, beforeEachChange = () => {} ) => {
+		beforeEachChange();
 		loadInnerBlocksForState( newStatus ); // Load blocks for the new state
+		beforeEachChange();
 		setAttributes( {
 			selectedStatus: newStatus,
 		} ); // Update the state
+		beforeEachChange();
 		saveInnerBlocks( selectedStatus, newStatus, innerBlocks ); // Save current inner blocks before switching state
 	};
+
+	// Without an opening or a closing, its status has no use. What it holds is kept.
+	const unsetStates = useUnsetStates( attributes, context );
+
+	// Part of the same undo step as the change to the setting. On its own, undoing it would bring it right back.
+	useUnsetStateReset( unsetStates, selectedStatus, () =>
+		handleStatusChange( 'no_status', markNextChangeAsNotPersistent ),
+	);
 
 	// Hydrate inner blocks for all statuses if not set. Skipped while the
 	// pattern picker is showing — auto-seeding before the user picks would
@@ -371,9 +389,12 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		// ensuring WordPress has properly initialized the post state before we attempt to
 		// hydrate inner blocks. This prevents false "new post" detection that could interfere
 		// with block initialization.
-		setTimeout( () => {
+		const timeout = setTimeout( () => {
 			hydrateInnerBlocks();
 		}, 0 );
+
+		// Statuses that change first, as when Not Open Yet is switched off, would be overwritten.
+		return () => clearTimeout( timeout );
 	}, [ serializedInnerBlocks, setAttributes, selectedStatus, showPatternPicker ] );
 
 	// Apply form field visibility via CSS when event settings change.
@@ -436,6 +457,11 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 							<SelectControl
 								__next40pxDefaultSize
 								label={ __( 'Edit Block Status', 'gatherpress' ) }
+								help={
+									[ 'not_open_yet', 'closed' ].includes( selectedStatus ) && (
+										<WindowDateHelp state={ selectedStatus } />
+									)
+								}
 								value={ selectedStatus }
 								options={ [
 									{
@@ -465,8 +491,16 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 										label: __( 'Canceled Event', 'gatherpress' ),
 										value: 'canceled',
 									},
-								] }
-								onChange={ handleStatusChange }
+									{
+										label: __( 'Not Open Yet', 'gatherpress' ),
+										value: 'not_open_yet',
+									},
+									{
+										label: __( 'Closed', 'gatherpress' ),
+										value: 'closed',
+									},
+								].filter( ( { value } ) => ! unsetStates[ value ] ) }
+								onChange={ ( status ) => handleStatusChange( status ) }
 							/>
 						</PanelBody>
 					</InspectorControls>
@@ -494,9 +528,15 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					/>
 				) }
 				{ ! showPatternPicker && (
-					<InnerBlocks
-						template={ DEFAULT_STATUS_TEMPLATES[ selectedStatus ] }
-					/>
+					<WindowDateProvider
+						attributes={ attributes }
+						context={ context }
+						state={ selectedStatus }
+					>
+						<InnerBlocks
+							template={ DEFAULT_STATUS_TEMPLATES[ selectedStatus ] }
+						/>
+					</WindowDateProvider>
 				) }
 			</div>
 		</>

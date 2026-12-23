@@ -66,7 +66,6 @@ class Test_Date_Editor extends Base {
 	 */
 	public function set_up(): void {
 		parent::set_up();
-		$this->extend_index_horizon();
 
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 		Utility::set_and_get_hidden_property( Date_Editor::get_instance(), 'shown', array() );

@@ -291,13 +291,16 @@ final class Form {
 			);
 		}
 
-		$opens_message = ( new Rsvp( $post_id ) )->opens_message();
+		$window  = ( new Rsvp( $post_id ) )->window();
+		$message = $window->message();
 
-		// An event further ahead than it takes RSVPs says when they open.
-		if ( '' !== $opens_message ) {
+		// An event outside its RSVP window says when RSVPs open or closed.
+		if ( '' !== $message ) {
 			wp_die(
-				esc_html( $opens_message ),
-				esc_html__( 'RSVPs Not Open Yet', 'gatherpress' ),
+				esc_html( $message ),
+				Window::CLOSED === $window->state()
+					? esc_html__( 'RSVPs Closed', 'gatherpress' )
+					: esc_html__( 'RSVPs Not Open Yet', 'gatherpress' ),
 				403
 			);
 		}

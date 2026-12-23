@@ -33,11 +33,12 @@ import { formatWindowOffset, MAX_AMOUNT, parseWindowOffset } from '../helpers/wi
  * @param {string}   props.unitLabel The unit's label, for assistive technology.
  * @param {string}   props.help      The help text.
  * @param {string}   props.value     The stored value, such as `2*168` for 2 weeks, or empty for none.
+ * @param {number}   props.min       The smallest amount.
  * @param {Function} props.onChange  Called with the new value.
  *
  * @return {JSX.Element} The amount and unit fields.
  */
-const WindowOffsetControl = ( { label, unitLabel, help, value, onChange } ) => {
+const WindowOffsetControl = ( { label, unitLabel, help, value, min = 1, onChange } ) => {
 	const id = useInstanceId( WindowOffsetControl, 'gatherpress-window-offset' );
 	const units = getFromConfig( 'rsvpWindowUnits' );
 	const offset = parseWindowOffset( value, units.map( ( { hours } ) => hours ) );
@@ -55,12 +56,12 @@ const WindowOffsetControl = ( { label, unitLabel, help, value, onChange } ) => {
 						aria-describedby={ `${ id }__help` }
 						label={ label }
 						value={ amount }
-						min={ 1 }
+						min={ min }
 						max={ MAX_AMOUNT }
 						onChange={ ( next ) => {
 							// Kept for when the amount is cleared, which clears the stored unit too.
 							setChosenUnit( unit );
-							onChange( formatWindowOffset( next, unit ) );
+							onChange( formatWindowOffset( next, unit, min ) );
 						} }
 					/>
 				</FlexBlock>
@@ -73,7 +74,7 @@ const WindowOffsetControl = ( { label, unitLabel, help, value, onChange } ) => {
 						options={ units.map( ( { hours, name } ) => ( { value: hours, label: name } ) ) }
 						onChange={ ( next ) => {
 							setChosenUnit( Number( next ) );
-							onChange( formatWindowOffset( amount, next ) );
+							onChange( formatWindowOffset( amount, next, min ) );
 						} }
 					/>
 				</FlexItem>

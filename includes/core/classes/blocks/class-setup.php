@@ -14,6 +14,7 @@ namespace GatherPress\Core\Blocks;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Window;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block_Template;
 use WP_Post;
@@ -354,60 +355,67 @@ final class Setup {
 	}
 
 	/**
-	 * Keep a block's wrapper, and show a message in place of what's inside.
+	 * Replaces what a block holds, keeping its wrapper.
 	 *
 	 * @since TBD
 	 *
-	 * @param string                $block_content The block's HTML.
-	 * @param string                $message       The message, as plain text.
-	 * @param array<string, string> $viewer_time   Optional. What `Rsvp::opens_viewer_time()` gives, for a tooltip
-	 *                                             with the time in the viewer's timezone.
+	 * @param string $block_content The block's HTML.
+	 * @param string $markup        The HTML to put in its wrapper.
 	 *
-	 * @return string The wrapper holding the message.
+	 * @return string The block with the new content.
 	 */
-	public function replace_with_message(
-		string $block_content,
-		string $message,
-		array $viewer_time = array()
-	): string {
+	public function replace_content( string $block_content, string $markup ): string {
 		preg_match( '/<div\b[^>]*>/i', $block_content, $matches );
 
+		return ( $matches[0] ?? '<div>' ) . $markup . '</div>';
+	}
+
+	/**
+	 * The markup of the message saying when RSVPs open or closed.
+	 *
+	 * Shown by an RSVP or RSVP Form block saved before it could have its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param Window $window The event's RSVP window.
+	 *
+	 * @return string The paragraph.
+	 */
+	public function get_window_markup( Window $window ): string {
 		return sprintf(
-			'%s%s</div>',
-			$matches[0] ?? '<div>',
-			$this->get_opens_markup( $message, $viewer_time )
+			'<p class="gatherpress-rsvp--%s">%s</p>',
+			Window::CLOSED === $window->state() ? 'closed' : 'opens',
+			$this->add_viewer_time( esc_html( $window->message() ), $window->viewer_time() )
 		);
 	}
 
 	/**
-	 * The markup of the message saying when RSVPs open.
+	 * Adds a tooltip with the viewer's own time to text that names one.
 	 *
 	 * @since TBD
 	 *
-	 * @param string                $message     The message, as plain text.
-	 * @param array<string, string> $viewer_time Optional. What `Rsvp::opens_viewer_time()` gives.
+	 * @param string                $text        The text, escaped.
+	 * @param array<string, string> $viewer_time What `Window::viewer_time()` gives.
 	 *
-	 * @return string The paragraph.
+	 * @return string The text, unchanged when there is no time to add.
 	 */
-	public function get_opens_markup( string $message, array $viewer_time = array() ): string {
-		$context = '';
-		$message = esc_html( $message );
-
-		if ( array() !== $viewer_time ) {
-			// The Event Date block's view script works out the label, as in its template.
-			wp_enqueue_script_module( generate_block_asset_handle( 'gatherpress/event-date', 'viewScriptModule' ) );
-
-			$context = ' data-wp-interactive="gatherpress" ' . wp_interactivity_data_wp_context( $viewer_time );
-			$message = sprintf(
-				'<span data-wp-class--gatherpress-tooltip="state.hasViewerTime"'
-				. ' data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"'
-				. ' data-wp-bind--tabindex="state.viewerTimeTabIndex">%s'
-				. '<span class="screen-reader-text gatherpress--screen-reader-text gatherpress-tooltip-notice"'
-				. ' data-wp-text="state.viewerTimeSrLabel"></span></span>',
-				$message
-			);
+	public function add_viewer_time( string $text, array $viewer_time ): string {
+		if ( array() === $viewer_time ) {
+			return $text;
 		}
 
-		return sprintf( '<p class="gatherpress-rsvp--opens"%s>%s</p>', $context, $message );
+		// The Event Date block's view script works out the label, as in its template.
+		wp_enqueue_script_module( generate_block_asset_handle( 'gatherpress/event-date', 'viewScriptModule' ) );
+
+		return sprintf(
+			'<span data-wp-interactive="gatherpress" %s>'
+			. '<span data-wp-class--gatherpress-tooltip="state.hasViewerTime"'
+			. ' data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"'
+			. ' data-wp-bind--tabindex="state.viewerTimeTabIndex">%s'
+			. '<span class="screen-reader-text gatherpress--screen-reader-text gatherpress-tooltip-notice"'
+			. ' data-wp-text="state.viewerTimeSrLabel"></span></span></span>',
+			wp_interactivity_data_wp_context( $viewer_time ),
+			$text
+		);
 	}
 }

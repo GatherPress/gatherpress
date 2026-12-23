@@ -282,7 +282,7 @@ final class Uninstall extends Base {
 					/* translators: %s: Plural post type label (e.g. "Events"). */
 					__(
 						// phpcs:disable Generic.Files.LineLength.TooLong -- One translator string, kept whole.
-						'Removes all %s with their meta and revisions, the RSVPs recorded against them, and the table that holds their dates.',
+						'Removes all %s with their meta, revisions, and statuses, the RSVPs recorded against them, and the table that holds their dates.',
 						// phpcs:enable Generic.Files.LineLength.TooLong
 						'gatherpress'
 					),

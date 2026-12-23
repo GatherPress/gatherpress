@@ -96,13 +96,17 @@ final class Setup {
 		Abilities::get_instance();
 		Admin_List::get_instance();
 		Change::get_instance();
+		Comment_Dates::get_instance();
+		Comment_Dates_Admin::get_instance();
 		Current_Occurrence::get_instance();
 		Date_Aliases::get_instance();
 		Date_Editor::get_instance();
+		Date_Embed::get_instance();
 		Date_Overrides::get_instance();
 		Date_Pages::get_instance();
 		Date_Settings::get_instance();
 		Repeat_Admin::get_instance();
+		Row_Date::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();

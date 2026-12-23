@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Exception;
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Topic;
@@ -731,6 +732,7 @@ final class Admin_List {
 				'posts_join_paged' => array( $this, 'rsvp_sorting_join_paged' ),
 				'posts_groupby'    => array( $this, 'sorting_groupby_post_id' ),
 				'posts_orderby'    => array( $this, 'rsvp_sorting_orderby' ),
+				'posts_clauses'    => array( $this, 'scope_rsvp_sorting' ),
 			),
 			'rsvp_sort_order'
 		);
@@ -850,11 +852,62 @@ final class Admin_List {
 	}
 
 	/**
+	 * Count only the RSVPs of the date each row shows when sorting by RSVPs.
+	 *
+	 * Hooked to `posts_clauses`, which runs after the date each row shows is
+	 * joined. An RSVP without a recorded date is for the event's first date,
+	 * so it counts when the row shows that date. A row without a date joined,
+	 * or a site without RSVP dates recorded, counts every RSVP as before.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $clauses The query's SQL clauses.
+	 *
+	 * @return array<string, string> The clauses.
+	 */
+	public function scope_rsvp_sorting( array $clauses ): array {
+		global $wpdb;
+
+		remove_filter( 'posts_clauses', array( $this, 'scope_rsvp_sorting' ) );
+
+		$shown = Occurrence_Index::SHOWN_ALIAS;
+		$join  = $clauses['join'];
+
+		// Needs the RSVPs joined for the sort, the shown date joined to each row, and the RSVP dates recorded.
+		if (
+			! str_contains( $join, 'rsvp_sort_comments' )
+			|| ! str_contains( $join, $shown )
+			|| ! Occurrence_Link::get_instance()->is_ready()
+		) {
+			return $clauses;
+		}
+
+		$clauses['join'] = $join . $wpdb->prepare(
+			' LEFT JOIN %i AS rsvp_sort_dates ON rsvp_sort_dates.comment_id = rsvp_sort_comments.comment_ID',
+			Occurrence_Link::table()
+		);
+
+		$on_date  = $wpdb->prepare( 'rsvp_sort_dates.recurrence_id = %i.recurrence_id', $shown );
+		$no_date  = $wpdb->prepare( '%i.recurrence_id IS NULL', $shown );
+		$is_first = $wpdb->prepare( '%i.datetime_start_gmt = %i.datetime_start_gmt', $shown, Event::table() );
+
+		$clauses['orderby'] = str_replace(
+			'COUNT(rsvp_sort_comments.comment_ID)',
+			"COUNT(CASE WHEN {$on_date} OR ( rsvp_sort_dates.comment_id IS NULL AND ( {$no_date} OR {$is_first} ) )"
+			. ' THEN rsvp_sort_comments.comment_ID END)',
+			$clauses['orderby']
+		);
+
+		return $clauses;
+	}
+
+	/**
 	 * Populate custom columns for Event post type in the admin dashboard.
 	 *
 	 * Displays additional information, like event datetime and RSVP count, for Event post types.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Counts a repeating event's RSVPs for the date its row shows.
 	 *
 	 * @param string $column  The name of the column to display.
 	 * @param int    $post_id The current post ID.
@@ -865,12 +918,17 @@ final class Admin_List {
 	 */
 	public function custom_columns( string $column, int $post_id ): void {
 		if ( 'datetime' === $column ) {
-			$event = new Event( $post_id );
-			echo esc_html( $event->get_display_datetime() );
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped as it's built.
+			echo Row_Date::get_instance()->render( $post_id );
 		}
 
 		if ( 'rsvps' === $column ) {
 			$rsvp_query = Rsvp_Query::get_instance();
+			$date       = $this->shown_rsvp_date( $post_id );
+
+			// A repeating event's RSVPs are the shown date's, in the counts and in the RSVPs screen they link to.
+			$query_date = null === $date ? array() : array( Occurrence_Link::QUERY_VAR => $date );
+			$link_date  = null === $date ? array() : array( 'recurrence_id' => $date );
 
 			// Get approved RSVPs (standard display).
 			$approved_rsvps = $rsvp_query->get_rsvps(
@@ -878,7 +936,7 @@ final class Admin_List {
 					'post_id' => $post_id,
 					'status'  => 'approve',
 					'count'   => true,
-				)
+				) + $query_date
 			);
 
 			// Get unapproved RSVPs (pending approval).
@@ -887,7 +945,7 @@ final class Admin_List {
 					'post_id' => $post_id,
 					'status'  => 'hold',
 					'count'   => true,
-				)
+				) + $query_date
 			);
 
 			// If no RSVPs at all, show dash.
@@ -906,7 +964,7 @@ final class Admin_List {
 					'page'      => Rsvp::COMMENT_TYPE,
 					'post_id'   => $post_id,
 					'status'    => 'approved',
-				),
+				) + $link_date,
 				admin_url( 'edit.php' )
 			);
 
@@ -931,7 +989,7 @@ final class Admin_List {
 						'page'      => Rsvp::COMMENT_TYPE,
 						'post_id'   => $post_id,
 						'status'    => 'pending',
-					),
+					) + $link_date,
 					admin_url( 'edit.php' )
 				);
 
@@ -950,6 +1008,24 @@ final class Admin_List {
 
 			echo '</span>';
 		}
+	}
+
+	/**
+	 * The date of a repeating event whose RSVPs its row shows.
+	 *
+	 * The date the row shows, or the event's first date when the row has
+	 * none joined.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per date.
+	 */
+	protected function shown_rsvp_date( int $post_id ): ?string {
+		$link = Occurrence_Link::get_instance();
+
+		return $link->applies_to( $post_id ) ? $link->resolve( $post_id ) : null;
 	}
 
 	/**

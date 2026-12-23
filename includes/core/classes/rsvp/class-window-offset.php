@@ -13,11 +13,12 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateInterval;
 use DateTimeImmutable;
+use GatherPress\Core\Utility;
 
 /**
  * Class Window_Offset.
  *
- * How long before an event starts its RSVPs open: an amount of some unit, such
+ * How long before an event starts its RSVPs open, or close: an amount of some unit, such
  * as days. A unit is its length in hours, so both parts are numbers and a unit
  * needs no name to be understood. They are stored together, such as `2*168`
  * for 2 weeks, so the unit someone chose is kept: 2 weeks doesn't come back as
@@ -92,8 +93,8 @@ final class Window_Offset {
 		 *
 		 * A unit is a number and a name: its length in hours, and its plural.
 		 * One made of whole days, such as 336, opens RSVPs at the beginning of
-		 * a day, and any other opens them at a time of day. Taking a unit out
-		 * doesn't change when an event using it opens.
+		 * a day and closes them at the end of one. Any other does so at a time
+		 * of day. Taking a unit out doesn't change the window of an event using it.
 		 *
 		 * Hours are always there, since any length can be shown in them.
 		 *
@@ -156,16 +157,17 @@ final class Window_Offset {
 	 *
 	 * @since TBD
 	 *
-	 * @param mixed $value The stored value, such as `2*168`.
+	 * @param mixed $value   The stored value, such as `2*168`.
+	 * @param int   $minimum Optional. The smallest amount. Default 1.
 	 *
 	 * @return self|null The offset, or null when there is none.
 	 */
-	public static function parse( mixed $value ): ?self {
+	public static function parse( mixed $value, int $minimum = 1 ): ?self {
 		if ( ! is_string( $value ) || ! preg_match( '/^(\d+)\*(\d+)$/', $value, $matches ) ) {
 			return null;
 		}
 
-		return self::create( $matches[1], $matches[2] );
+		return self::create( $matches[1], $matches[2], $minimum );
 	}
 
 	/**
@@ -176,14 +178,15 @@ final class Window_Offset {
 	 *
 	 * @since TBD
 	 *
-	 * @param mixed $value A stored value, or its `amount` and `unit`.
+	 * @param mixed $value   A stored value, or its `amount` and `unit`.
+	 * @param int   $minimum Optional. The smallest amount. Default 1.
 	 *
 	 * @return string The value to store, or empty for none.
 	 */
-	public static function sanitize( mixed $value ): string {
+	public static function sanitize( mixed $value, int $minimum = 1 ): string {
 		$offset = is_array( $value )
-			? self::create( $value['amount'] ?? '', $value['unit'] ?? '' )
-			: self::parse( $value );
+			? self::create( $value['amount'] ?? '', $value['unit'] ?? '', $minimum )
+			: self::parse( $value, $minimum );
 
 		return null === $offset ? '' : sprintf( '%d*%d', $offset->amount, $offset->unit );
 	}
@@ -193,14 +196,14 @@ final class Window_Offset {
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True when the unit isn't made of whole days.
+	 * @return bool True when the unit isn't made of whole days, or the amount is 0, which is the start itself.
 	 */
 	public function is_exact(): bool {
-		return 0 !== $this->unit % self::DAY;
+		return 0 === $this->amount || 0 !== $this->unit % self::DAY;
 	}
 
 	/**
-	 * The moment this long before a start.
+	 * The moment RSVPs open, this long before a start.
 	 *
 	 * Hours count back to the minute. Units made of whole days count those
 	 * days, so they give the beginning of the day, in the start's timezone.
@@ -211,7 +214,7 @@ final class Window_Offset {
 	 *
 	 * @return DateTimeImmutable The moment, in the start's timezone.
 	 */
-	public function before( DateTimeImmutable $start ): DateTimeImmutable {
+	public function opening( DateTimeImmutable $start ): DateTimeImmutable {
 		$hours = $this->amount * $this->unit;
 
 		return $this->is_exact()
@@ -220,17 +223,72 @@ final class Window_Offset {
 	}
 
 	/**
+	 * The moment RSVPs close, this long before a start.
+	 *
+	 * Counts back as `opening()` does, to the end of the day.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $start The start.
+	 *
+	 * @return DateTimeImmutable The moment, in the start's timezone.
+	 */
+	public function closing( DateTimeImmutable $start ): DateTimeImmutable {
+		$opening = $this->opening( $start );
+
+		return $this->is_exact() ? $opening : $opening->setTime( 23, 59, 59 );
+	}
+
+	/**
+	 * The format to show the moment in.
+	 *
+	 * A time of day names its timezone, unless the format already does. A
+	 * moment that is only a day loses its time, unless the format is only a
+	 * time.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $format         A PHP date format.
+	 * @param bool   $shows_timezone Whether the event names the timezone of its times.
+	 *
+	 * @return string The format.
+	 */
+	public function display_format( string $format, bool $shows_timezone ): string {
+		if ( '' === Utility::remove_non_time_format_chars( $format ) ) {
+			return $format;
+		}
+
+		if ( ! $this->is_exact() ) {
+			$date = Utility::remove_time_format_chars( $format );
+
+			return '' === $date ? $format : $date;
+		}
+
+		// A backslash escapes the letter after it.
+		$names_timezone = 1 === preg_match( '/[eTPpOcr]/', (string) preg_replace( '/\\\\./s', '', $format ) );
+
+		return $format . ( $shows_timezone && ! $names_timezone ? ' T' : '' );
+	}
+
+	/**
 	 * Build an offset from its parts.
 	 *
 	 * @since TBD
 	 *
-	 * @param mixed $amount How many of the unit.
-	 * @param mixed $unit   The unit's length in hours.
+	 * @param mixed $amount  How many of the unit.
+	 * @param mixed $unit    The unit's length in hours.
+	 * @param int   $minimum The smallest amount.
 	 *
 	 * @return self|null The offset, or null when the parts don't make one.
 	 */
-	private static function create( mixed $amount, mixed $unit ): ?self {
-		if ( ! is_numeric( $amount ) || ! is_numeric( $unit ) || 1 > $amount || 1 > $unit || self::MAX_UNIT < $unit ) {
+	private static function create( mixed $amount, mixed $unit, int $minimum ): ?self {
+		if (
+			! is_numeric( $amount )
+			|| ! is_numeric( $unit )
+			|| $minimum > $amount
+			|| 1 > $unit
+			|| self::MAX_UNIT < $unit
+		) {
 			return null;
 		}
 

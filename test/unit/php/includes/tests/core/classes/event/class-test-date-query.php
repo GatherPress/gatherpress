@@ -409,4 +409,37 @@ class Test_Date_Query extends Base {
 		);
 		$this->assertSame( '', Date_Query::overlap_condition( 'events', 'datetime_start', '', '' ), 'No bounds.' );
 	}
+
+	/**
+	 * The date each row shows is picked in one pass over the index, not by a subquery run again for each date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_shown_date
+	 *
+	 * @return void
+	 */
+	public function test_join_shown_date_has_no_dependent_subquery(): void {
+		global $wpdb;
+
+		foreach ( array( 'upcoming', 'past', 'all', 'primary' ) as $type ) {
+			$pieces = Date_Query::join_shown_date(
+				array(
+					'join'    => '',
+					'fields'  => $wpdb->posts . '.ID',
+					'orderby' => '',
+				),
+				$type,
+				'datetime_end_gmt',
+				'2026-06-01 00:00:00',
+				'ASC'
+			);
+
+			// phpcs:ignore WordPress.DB -- Explaining the clauses under test.
+			$plan = $wpdb->get_results( "EXPLAIN SELECT {$pieces['fields']} FROM {$wpdb->posts}{$pieces['join']}" );
+
+			$this->assertNotEmpty( $plan, $type );
+			$this->assertNotContains( 'DEPENDENT SUBQUERY', array_column( $plan, 'select_type' ), $type );
+		}
+	}
 }

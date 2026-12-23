@@ -19,10 +19,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
 use GatherPress\Core\Blocks\Rsvp_Form\Schema_Source;
+use GatherPress\Core\Blocks\Rsvp\Window_Date;
 use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Capability;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -269,8 +269,7 @@ final class Rsvp_Form {
 		// password entered, and that RSVP is both enabled, which takes a post
 		// type that supports it, and open. A single Rsvp() so we don't
 		// construct it twice on the happy path.
-		$rsvp  = new Rsvp( $post_id );
-		$event = new Event( $post_id );
+		$rsvp = new Rsvp( $post_id );
 
 		if (
 			! Event::is_viewable( $post_id )
@@ -281,18 +280,18 @@ final class Rsvp_Form {
 			return '';
 		}
 
-		$opens_message = $rsvp->opens_message();
+		$event_state = Visibility::get_event_state( $post_id );
+		$has_notice  = isset( Visibility::NO_RSVP_RULES[ $event_state ] )
+			&& Visibility::has_notice( (array) ( $block['innerBlocks'] ?? array() ), $event_state );
 
-		if ( '' !== $opens_message ) {
-			return $block_instance->replace_with_message(
-				$block_content,
-				$opens_message,
-				$rsvp->opens_viewer_time()
-			);
+		$window = $rsvp->window();
+
+		// A form without its own content for this says when RSVPs open or closed.
+		if ( '' !== $window->message() && ! $has_notice ) {
+			return $block_instance->replace_content( $block_content, $block_instance->get_window_markup( $window ) );
 		}
 
-		$is_canceled = ( new Event_Status( $post_id ) )->is_canceled();
-
+		$block_content  = Window_Date::fill_notices( $block_content, $window );
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );
 		$unique_form_id = $this->generate_form_id( $post_id, $schema_form_id );
 
@@ -316,7 +315,7 @@ final class Rsvp_Form {
 		);
 
 		// A form saved before canceled events had their own notice gets a default one.
-		if ( $is_canceled && ! Visibility::has_canceled_notice( (array) ( $block['innerBlocks'] ?? array() ) ) ) {
+		if ( 'canceled' === $event_state && ! $has_notice ) {
 			$notice        = $this->get_canceled_notice( $post_id );
 			$block_content = (string) preg_replace_callback(
 				'/^<form\b[^>]*>/',
@@ -353,11 +352,9 @@ final class Rsvp_Form {
 			__( 'Sorry, there was an issue processing your RSVP. Please try again.', 'gatherpress' )
 		);
 
-		// Add the event state when the event is canceled or has passed.
-		if ( $is_canceled ) {
-			$tag->set_attribute( 'data-gatherpress-event-state', 'canceled' );
-		} elseif ( $event->has_event_past() ) {
-			$tag->set_attribute( 'data-gatherpress-event-state', 'past' );
+		// Add the event state when the event takes no RSVPs.
+		if ( '' !== $event_state ) {
+			$tag->set_attribute( 'data-gatherpress-event-state', $event_state );
 		}
 
 		$updated_html = $tag->get_updated_html();
@@ -512,15 +509,7 @@ final class Rsvp_Form {
 			return $block_content;
 		}
 
-		// Check if event is canceled or has passed.
-		$is_past     = false;
-		$is_canceled = false;
-		$post_id     = $this->get_post_id_from_context( $block );
-		if ( $post_id ) {
-			$event       = new Event( $post_id );
-			$is_past     = $event->has_event_past();
-			$is_canceled = ( new Event_Status( $post_id ) )->is_canceled();
-		}
+		$event_state = Visibility::get_event_state( (int) $this->get_post_id_from_context( $block ) );
 
 		// Check if this is a success redirect (form was just submitted).
 		$is_success = 'true' === Utility::get_http_input( INPUT_GET, 'gatherpress_rsvp_success' );
@@ -528,7 +517,7 @@ final class Rsvp_Form {
 		$visibility_json = (string) wp_json_encode( $visibility );
 
 		// Determine if block should be visible using centralized logic.
-		$should_show = ( new Visibility( $is_success, $is_past, $is_canceled ) )->should_show( $visibility_json );
+		$should_show = ( new Visibility( $is_success, $event_state ) )->should_show( $visibility_json );
 
 		// Add the visibility data attribute(s) to the rendered block.
 		$tag = new WP_HTML_Tag_Processor( $block_content );
@@ -538,10 +527,8 @@ final class Rsvp_Form {
 			$tag->set_attribute( 'data-gatherpress-rsvp-form-visibility', $visibility_json );
 
 			// Add event state for frontend JavaScript.
-			if ( $is_canceled ) {
-				$tag->set_attribute( 'data-gatherpress-event-state', 'canceled' );
-			} elseif ( $is_past ) {
-				$tag->set_attribute( 'data-gatherpress-event-state', 'past' );
+			if ( '' !== $event_state ) {
+				$tag->set_attribute( 'data-gatherpress-event-state', $event_state );
 			}
 
 			// Apply server-side visibility to prevent FOUC (Flash of Unstyled Content).
@@ -609,12 +596,10 @@ final class Rsvp_Form {
 		$tag = new WP_HTML_Tag_Processor( $html );
 
 		// Read the event state from the data attribute on the form element.
-		$event_state = null;
+		$event_state = '';
 		if ( $tag->next_tag( array( 'tag_name' => 'form' ) ) ) {
-			$event_state = $tag->get_attribute( 'data-gatherpress-event-state' );
+			$event_state = (string) $tag->get_attribute( 'data-gatherpress-event-state' );
 		}
-		$is_past     = 'past' === $event_state;
-		$is_canceled = 'canceled' === $event_state;
 
 		// Reset to beginning and loop through all elements.
 		$tag = new WP_HTML_Tag_Processor( $html );
@@ -623,7 +608,7 @@ final class Rsvp_Form {
 
 			// A valueless attribute reads back as true.
 			if ( is_string( $visibility_attr ) && '' !== $visibility_attr ) {
-				$this->apply_visibility_rule( $tag, $visibility_attr, $is_success, $is_past, $is_canceled );
+				$this->apply_visibility_rule( $tag, $visibility_attr, $is_success, $event_state );
 			}
 		}
 
@@ -639,8 +624,7 @@ final class Rsvp_Form {
 	 * @param WP_HTML_Tag_Processor $tag             The HTML tag processor.
 	 * @param string                $visibility_rule The visibility rule as a JSON object.
 	 * @param bool                  $is_success      Whether the form was successfully submitted.
-	 * @param bool                  $is_past         Whether the event has passed.
-	 * @param bool                  $is_canceled     Whether the event is canceled.
+	 * @param string                $event_state     Optional. The event's state, from Visibility::get_event_state().
 	 *
 	 * @return void
 	 */
@@ -648,14 +632,15 @@ final class Rsvp_Form {
 		WP_HTML_Tag_Processor $tag,
 		?string $visibility_rule,
 		bool $is_success,
-		bool $is_past,
-		bool $is_canceled = false
+		string $event_state = ''
 	): void {
 		if ( ! $visibility_rule ) {
 			return;
 		}
 
-		$should_show = ( new Visibility( $is_success, $is_past, $is_canceled ) )->should_show( $visibility_rule );
+		$should_show = ( new Visibility( $is_success, $event_state ) )->should_show( $visibility_rule );
+
+		Visibility::reset( $tag );
 
 		// Apply visibility if determined.
 		if ( false === $should_show ) {
@@ -665,7 +650,7 @@ final class Rsvp_Form {
 			$tag->set_attribute( 'style', $updated_styles );
 			$tag->set_attribute( 'aria-hidden', 'true' );
 		} elseif ( true === $should_show ) {
-			// Show the element (remove any inline display: none).
+			// Show the element explicitly.
 			$tag->set_attribute( 'aria-hidden', 'false' );
 
 			// Add accessibility attributes for success messages.

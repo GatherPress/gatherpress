@@ -1,0 +1,533 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Row_Date.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Row_Date;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Topic;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP_REST_Request;
+use WP_REST_Response;
+
+/**
+ * Class Test_Row_Date.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Row_Date
+ */
+class Test_Row_Date extends Base {
+
+	/**
+	 * Sign in as an administrator, who sees every event in the list.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		Occurrence_Link::get_instance()->maybe_install();
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	/**
+	 * Restore the front end, the current user and the assets.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		wp_dequeue_script( 'gatherpress-event-list' );
+		wp_deregister_script( 'gatherpress-event-list' );
+		wp_dequeue_style( 'wp-components' );
+		set_current_screen( 'front' );
+		wp_set_current_user( 0 );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * A published event repeating weekly at 19:00 UTC, from Monday, January 5, 2099 unless told otherwise.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $count How many dates it has.
+	 * @param string $start The first day. The date index holds only a series' first date past its horizon.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series( int $count = 30, string $start = '2099-01-05' ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Huddle',
+			)
+		);
+
+		$last  = strtotime( sprintf( '%s +%d weeks', $start, $count - 1 ) );
+		$saved = ( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start,
+					'ends_on'   => gmdate( 'Y-m-d', $last ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=' . strtoupper( substr( gmdate( 'D', $last ), 0, 2 ) ),
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertTrue( $saved, 'The rules are saved.' );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * The timestamps of 30 weekly dates at 19:00 UTC, half of them past.
+	 *
+	 * @since TBD
+	 *
+	 * @return int[] The timestamps.
+	 */
+	protected function weeks(): array {
+		$first = strtotime( gmdate( 'Y-m-d 19:00:00', time() - 15 * WEEK_IN_SECONDS ) );
+
+		return array_map( static fn( int $week ): int => $first + $week * WEEK_IN_SECONDS, range( 0, 29 ) );
+	}
+
+	/**
+	 * Request one of the class's routes.
+	 *
+	 * @since TBD
+	 *
+	 * @param string                    $route  The route's name.
+	 * @param array<string, int|string> $params The parameters.
+	 *
+	 * @return WP_REST_Response The response.
+	 */
+	protected function request( string $route, array $params ): WP_REST_Response {
+		$request = new WP_REST_Request( 'GET', sprintf( '/%s/event/%s', GATHERPRESS_REST_NAMESPACE, $route ) );
+
+		$request->set_query_params( $params );
+
+		return rest_do_request( $request );
+	}
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Row_Date::get_instance();
+
+		$this->assert_hooks(
+			array(
+				array(
+					'type'     => 'action',
+					'name'     => 'load-edit.php',
+					'priority' => 10,
+					'callback' => array( $instance, 'enqueue_assets' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'post_row_actions',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_edit_action' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'page_row_actions',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_edit_action' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'wp_ajax_inline-save',
+					'priority' => PHP_INT_MIN,
+					'callback' => array( $instance, 'prepare_quick_edit' ),
+				),
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * The script loads on the list of events, and on no other list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::enqueue_assets
+	 *
+	 * @return void
+	 */
+	public function test_enqueue_assets(): void {
+		$instance = Row_Date::get_instance();
+
+		set_current_screen( 'edit-post' );
+		$instance->enqueue_assets();
+		$this->assertFalse( wp_script_is( 'gatherpress-event-list' ), 'Not on the list of posts.' );
+
+		set_current_screen( 'edit-' . Event::POST_TYPE );
+		$instance->enqueue_assets();
+		$this->assertTrue( wp_script_is( 'gatherpress-event-list' ), 'On the list of events.' );
+		$this->assertTrue( wp_style_is( 'wp-components' ), 'With the styles its field needs.' );
+	}
+
+	/**
+	 * A repeating event's row can edit the date it shows, next to editing the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_edit_action
+	 *
+	 * @return void
+	 */
+	public function test_add_edit_action(): void {
+		$instance = Row_Date::get_instance();
+		$post     = get_post( $this->series() );
+		$one_off  = get_post( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+		$date     = ( new Event( $post->ID ) )->occurrences()->find( '20990112T190000' );
+		$actions  = array(
+			'edit'  => 'Edit',
+			'trash' => 'Trash',
+		);
+		$with     = static fn( array $given ): array => Current_Occurrence::get_instance()->with(
+			$post->ID,
+			$date,
+			static fn(): array => $instance->add_edit_action( $given, $post )
+		);
+
+		$this->assertSame( $actions, $instance->add_edit_action( $actions, $one_off ), 'It has one date.' );
+		$this->assertSame( $actions, $instance->add_edit_action( $actions, $post ), 'No date is shown.' );
+		$this->assertSame( array( 'untrash' => 'Restore' ), $with( array( 'untrash' => 'Restore' ) ), 'No Edit.' );
+
+		$added = $with( $actions );
+
+		$this->assertSame( array( 'edit', 'gatherpress_edit_date', 'trash' ), array_keys( $added ) );
+		$this->assertStringContainsString( 'date=20990112T190000', $added['gatherpress_edit_date'] );
+		$this->assertStringContainsString( 'post=' . $post->ID, $added['gatherpress_edit_date'] );
+		$this->assertStringContainsString( 'Huddle&#8221;: January 12, 2099', $added['gatherpress_edit_date'] );
+		$this->assertStringContainsString( '>Edit Date</a>', $added['gatherpress_edit_date'] );
+	}
+
+	/**
+	 * The row Quick Edit answers with shows the event's primary date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare_quick_edit
+	 * @covers ::add_primary_date
+	 *
+	 * @return void
+	 */
+	public function test_quick_edit_row_has_a_date(): void {
+		$instance = Row_Date::get_instance();
+		$post     = get_post( $this->series() );
+		$one_off  = get_post( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+
+		$instance->prepare_quick_edit();
+		$this->assertSame( 9, has_action( 'the_post', array( $instance, 'add_primary_date' ) ) );
+
+		$instance->add_primary_date( $post );
+		$instance->add_primary_date( $one_off );
+
+		$this->assertSame( '20990105T190000', Current_Occurrence::from_post( $post )['recurrence_id'] ?? null );
+		$this->assertNull( Current_Occurrence::from_post( $one_off ), 'An event that does not repeat has one date.' );
+
+		// A row that already carries a date keeps it.
+		$post->gatherpress_occurrence_recurrence_id = '20990112T190000';
+		$instance->add_primary_date( $post );
+		$this->assertSame( '20990112T190000', Current_Occurrence::from_post( $post )['recurrence_id'] ?? null );
+	}
+
+	/**
+	 * A repeating event's date is wrapped for the script, and another event's is text.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render
+	 * @covers ::has_dates
+	 *
+	 * @return void
+	 */
+	public function test_render(): void {
+		$instance = Row_Date::get_instance();
+		$post_id  = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$date     = ( new Event( $post_id ) )->occurrences()->find( '20990112T190000' );
+
+		$this->assertSame( Event::DATETIME_PLACEHOLDER, html_entity_decode( $instance->render( $one_off ) ) );
+		$this->assertStringNotContainsString( '<div', $instance->render( $post_id ), 'No date shown.' );
+
+		$html = Current_Occurrence::get_instance()->with(
+			$post_id,
+			$date,
+			static fn(): string => $instance->render( $post_id )
+		);
+
+		$this->assertStringContainsString( 'data-recurrence-id="20990112T190000" data-title="Huddle"', $html );
+		$this->assertStringContainsString( sprintf( 'data-post-id="%d"', $post_id ), $html );
+		$this->assertStringContainsString( '>January 12, 2099 7:00 pm to 8:00 pm', $html );
+	}
+
+	/**
+	 * Only a user who sees the event in the list can use the routes.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::can_list
+	 * @covers ::dates_route
+	 * @covers ::row_route
+	 *
+	 * @return void
+	 */
+	public function test_can_list(): void {
+		$params = array(
+			'post_id'       => $this->series(),
+			'recurrence_id' => '20990105T190000',
+		);
+
+		foreach ( array( 'row', 'row-dates' ) as $route ) {
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+			$this->assertSame( 200, $this->request( $route, $params )->get_status(), $route );
+
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+			$this->assertSame( 403, $this->request( $route, $params )->get_status(), $route );
+
+			wp_set_current_user( 0 );
+			$this->assertSame( 401, $this->request( $route, $params )->get_status(), $route );
+		}
+
+		// Another author's private event isn't in a contributor's list.
+		wp_update_post(
+			array(
+				'ID'          => $params['post_id'],
+				'post_status' => 'private',
+			)
+		);
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'contributor' ) ) );
+		$this->assertSame( 403, $this->request( 'row', $params )->get_status() );
+
+		$this->assertSame( 'row-dates', Row_Date::get_instance()->dates_route()['route'] );
+		$this->assertSame( 'row', Row_Date::get_instance()->row_route()['route'] );
+
+		$missing = new WP_REST_Request();
+		$missing->set_query_params( array( 'post_id' => 0 ) );
+		$this->assertFalse( Row_Date::can_list( $missing ) );
+	}
+
+	/**
+	 * Without a search, the dates around the one shown are offered, before and after it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates
+	 * @covers ::indexed_dates
+	 * @covers ::label
+	 *
+	 * @return void
+	 */
+	public function test_dates_around_the_shown_one(): void {
+		$weeks   = $this->weeks();
+		$post_id = $this->series( 30, gmdate( 'Y-m-d', $weeks[0] ) );
+		$dates   = fn( string $shown ): array => $this->request(
+			'row-dates',
+			array(
+				'post_id'       => $post_id,
+				'recurrence_id' => $shown,
+			)
+		)->get_data()['dates'];
+		$all     = array_map( static fn( int $week ): string => gmdate( 'Ymd\T190000', $week ), $weeks );
+
+		$this->assertSame( array_slice( $all, 5, 20 ), array_column( $dates( $all[15] ), 'value' ), 'Middle.' );
+		$this->assertSame( array_slice( $all, 0, 20 ), array_column( $dates( $all[0] ), 'value' ), 'First.' );
+		$this->assertSame( array_slice( $all, 10, 20 ), array_column( $dates( $all[29] ), 'value' ), 'Last.' );
+		$this->assertStringStartsWith(
+			gmdate( 'F j, Y', $weeks[0] ) . ' 7:00 pm to 8:00 pm',
+			$dates( $all[0] )[0]['label']
+		);
+		$this->assertSame(
+			array(),
+			Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
+			'Labeling the dates leaves none of them shown.'
+		);
+	}
+
+	/**
+	 * A search finds the dates whose text contains it, ignoring case.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::dates
+	 *
+	 * @return void
+	 */
+	public function test_dates_search(): void {
+		$weeks  = $this->weeks();
+		$month  = gmdate( 'Ym', $weeks[8] );
+		$params = array(
+			'post_id'       => $this->series( 30, gmdate( 'Y-m-d', $weeks[0] ) ),
+			'recurrence_id' => gmdate( 'Ymd\T190000', $weeks[20] ),
+			'search'        => strtoupper( gmdate( 'F', $weeks[8] ) ),
+		);
+
+		$this->assertSame(
+			array_values(
+				array_filter(
+					array_map( static fn( int $week ): string => gmdate( 'Ymd\T190000', $week ), $weeks ),
+					static fn( string $date ): bool => str_starts_with( $date, $month )
+				)
+			),
+			array_column( $this->request( 'row-dates', $params )->get_data()['dates'], 'value' )
+		);
+
+		$params['search'] = 'nothing like it';
+		$this->assertSame( array(), $this->request( 'row-dates', $params )->get_data()['dates'] );
+	}
+
+	/**
+	 * A row describes the date asked for: its title, RSVPs and topics.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::row
+	 * @covers ::render_row
+	 *
+	 * @return void
+	 */
+	public function test_row(): void {
+		$post_id = $this->series();
+		$date    = '20990112T190000';
+		$topics  = $this->factory()->term->create_many( 2, array( 'taxonomy' => Topic::TAXONOMY ) );
+		$rsvp_id = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		Occurrence_Link::get_instance()->link( $rsvp_id, $post_id, $date );
+		wp_set_object_terms( $post_id, array( $topics[0] ), Topic::TAXONOMY );
+
+		$override = Date_Overrides::get_instance()->save( $post_id, $date );
+
+		wp_update_post(
+			array(
+				'ID'         => $override,
+				'post_title' => 'Picnic',
+			)
+		);
+		wp_set_object_terms( $override, array( $topics[1] ), Topic::TAXONOMY );
+		set_current_screen( 'front' );
+
+		$screen = get_current_screen();
+		$row    = fn( string $recurrence_id ): string => $this->request(
+			'row',
+			array(
+				'post_id'       => $post_id,
+				'recurrence_id' => $recurrence_id,
+			)
+		)->get_data()['row'];
+		$first  = $row( '20990105T190000' );
+		$second = $row( $date );
+
+		$this->assertStringStartsWith( sprintf( '<tr id="post-%d"', $post_id ), $first );
+		$this->assertStringContainsString( '>Huddle</a>', $first );
+		$this->assertStringContainsString( get_term( $topics[0] )->name . '</a>', $first );
+		$this->assertStringNotContainsString( 'gatherpress-rsvp-approved', $first );
+
+		$this->assertStringContainsString( '>Picnic</a>', $second );
+		$this->assertStringContainsString( get_term( $topics[1] )->name . '</a>', $second );
+		$this->assertStringContainsString( 'gatherpress-rsvp-approved', $second );
+		$this->assertStringContainsString( 'recurrence_id=' . $date, $second );
+		$this->assertStringContainsString(
+			'<div class="post_title">Huddle</div>',
+			$second,
+			'Quick Edit edits the event.'
+		);
+		$this->assertSame( $screen, get_current_screen(), 'The screen is put back.' );
+	}
+
+	/**
+	 * A date the event doesn't have is refused.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::row
+	 *
+	 * @return void
+	 */
+	public function test_row_without_the_date(): void {
+		$response = $this->request(
+			'row',
+			array(
+				'post_id'       => $this->series(),
+				'recurrence_id' => '20990106T190000',
+			)
+		);
+
+		$this->assertSame( 404, $response->get_status() );
+		$this->assertSame( 'gatherpress_date_not_found', $response->get_data()['code'] );
+	}
+
+	/**
+	 * The helpers the routes call, called directly so their lines are traced.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_row
+	 * @covers ::has_dates
+	 * @covers ::indexed_dates
+	 * @covers ::label
+	 *
+	 * @return void
+	 */
+	public function test_helpers(): void {
+		$instance = Row_Date::get_instance();
+		$weeks    = $this->weeks();
+		$post_id  = $this->series( 2, gmdate( 'Y-m-d', $weeks[0] ) );
+		$page_id  = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$dates    = Utility::invoke_hidden_method( $instance, 'indexed_dates', array( $post_id ) );
+
+		$this->assertSame(
+			array( gmdate( 'Ymd\T190000', $weeks[0] ), gmdate( 'Ymd\T190000', $weeks[1] ) ),
+			array_column( $dates, 'recurrence_id' )
+		);
+		$this->assertStringStartsWith(
+			gmdate( 'F j, Y', $weeks[1] ),
+			Utility::invoke_hidden_method( $instance, 'label', array( $post_id, $dates[1] ) )
+		);
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'has_dates', array( $post_id ) ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'has_dates', array( $page_id ) ) );
+		$this->assertStringContainsString(
+			'>Huddle</a>',
+			Utility::invoke_hidden_method( $instance, 'render_row', array( get_post( $post_id ) ) )
+		);
+	}
+}
