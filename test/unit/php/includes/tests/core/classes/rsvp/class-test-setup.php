@@ -1244,6 +1244,11 @@ class Test_Setup extends Base {
 			$page,
 			'The fallback link text is used when the event has no title, and it is translatable.'
 		);
+		$this->assertStringContainsString(
+			'<p>Press the button to confirm your RSVP.</p>',
+			$page,
+			'The sentence is complete without a title.'
+		);
 	}
 
 	/**

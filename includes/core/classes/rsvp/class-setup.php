@@ -984,39 +984,37 @@ final class Setup {
 	 * @return void
 	 */
 	private function show_confirm_page( WP_Post $post, int $comment_id ): void {
-		// The RSVP's own date gives the event's link and, when a date sets one, its title.
-		$occurrence_link = Occurrence_Link::get_instance();
-		$event_title     = (string) $occurrence_link->with_date_of(
+		// Read for the RSVP's own date, which can have its own title and URL.
+		[ $event_title, $event_url ] = Occurrence_Link::get_instance()->with_date_of(
 			$comment_id,
-			static fn(): string => wp_strip_all_tags( get_the_title( $post ) )
+			static fn(): array => array(
+				wp_strip_all_tags( get_the_title( $post ) ),
+				(string) get_permalink( $post ),
+			)
 		);
-		$event_url       = (string) $occurrence_link->with_date_of(
-			$comment_id,
-			static fn(): string => (string) get_permalink( $post )
-		);
-		$link_text       = '' !== $event_title ? $event_title : __( 'View event', 'gatherpress' );
 
-		// The heading and the link label are translated through the project's i18n functions.
-		// The event title is localizable post content, escaped before it goes into the link.
-		$event_link = sprintf(
-			'<p>%1$s <a href="%2$s">%3$s</a></p>',
-			esc_html__( 'See the event before you confirm:', 'gatherpress' ),
-			esc_url( $event_url ),
-			esc_html( $link_text )
-		);
+		// An event without a title still needs a complete sentence, and a link with a name.
+		$link_text = __( 'View event', 'gatherpress' );
+		$sentence  = __( 'Press the button to confirm your RSVP.', 'gatherpress' );
+
+		if ( '' !== $event_title ) {
+			$link_text = $event_title;
+			$sentence  = sprintf(
+				/* translators: %s: Event title. */
+				__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
+				$event_title
+			);
+		}
 
 		$message = sprintf(
-			'<h1>%1$s</h1><p>%2$s</p>%3$s<form method="post"><input type="hidden" name="%4$s" value="1" />'
-				. '<p><button type="submit" class="button button-large">%5$s</button></p></form>',
+			'<h1>%1$s</h1><p>%2$s</p><p>%3$s <a href="%4$s">%5$s</a></p>'
+				. '<form method="post"><input type="hidden" name="%6$s" value="1" />'
+				. '<p><button type="submit" class="button button-large">%7$s</button></p></form>',
 			esc_html__( 'Confirm your RSVP', 'gatherpress' ),
-			esc_html(
-				sprintf(
-					/* translators: %s: Event title. */
-					__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
-					$event_title
-				)
-			),
-			$event_link,
+			esc_html( $sentence ),
+			esc_html__( 'See the event before you confirm:', 'gatherpress' ),
+			esc_url( $event_url ),
+			esc_html( $link_text ),
 			esc_attr( self::CONFIRM_FIELD ),
 			esc_html__( 'Confirm RSVP', 'gatherpress' )
 		);
