@@ -31,7 +31,7 @@ apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
 
-- [includes/core/classes/rsvp/class-rsvp.php:1301](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L1301)
+- [includes/core/classes/rsvp/class-rsvp.php:1292](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L1292)
 ```php
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```

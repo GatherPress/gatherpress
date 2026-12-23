@@ -530,6 +530,7 @@ final class Rsvp {
 	 * @since TBD    Reads the capacity again once the lock is held.
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
+	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -561,15 +562,17 @@ final class Rsvp {
 		// The next request to take the lock counts from the saved responses.
 		Cache::delete( $post_id );
 
-		if ( is_bool( $state ) ) {
-			return null;
-		}
-
-		if ( ! $this->attending_limit_reached ) {
+		// False when the save failed. A removal answers true, and frees its place like any other change.
+		// A draft or an ended event keeps its waiting list, so no one is told they are attending it.
+		if (
+			false !== $state
+			&& ! $this->attending_limit_reached
+			&& Waiting_List::get_instance()->can_fill( $post_id, $this->recurrence_id )
+		) {
 			$this->check_waiting_list();
 		}
 
-		return $state;
+		return is_bool( $state ) ? null : $state;
 	}
 
 	/**
@@ -609,37 +612,8 @@ final class Rsvp {
 
 		$waiting_list = $responses->waiting_list();
 
-		// If there is no attendance limit, promote all from waiting list to attending.
-		if ( 0 === $this->capacity ) {
-			$promoted_count = 0;
-
-			foreach ( $waiting_list as $state ) {
-				$state = $this->storage->save( Intent::attend( $state ), (int) $state->comment->comment_ID );
-
-				if ( $state instanceof State ) {
-					++$promoted_count;
-
-					/**
-					 * Fires after an RSVP moves off the waiting list to attending.
-					 *
-					 * Lets a site act on the freed spot, for example to tell the
-					 * attendee. GatherPress queues a confirmation email here.
-					 *
-					 * @since 0.37.0
-					 *
-					 * @param int   $post_id Event post ID.
-					 * @param State $state   The promoted RSVP.
-					 */
-					do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state );
-				}
-			}
-
-			Cache::delete( $post_id );
-
-			return $promoted_count;
-		}
-
-		$remaining_spots = $this->capacity - $this->count_attendees();
+		// Without an attendance limit, everyone waiting fits.
+		$remaining_spots = 0 === $this->capacity ? PHP_INT_MAX : $this->capacity - $this->count_attendees();
 
 		// No free spots left.
 		if ( $remaining_spots <= 0 ) {
@@ -672,7 +646,17 @@ final class Rsvp {
 				++$promoted_count;
 				$remaining_spots -= $state->get_attendee_count();
 
-				/** This action is documented in includes/core/classes/rsvp/class-rsvp.php */
+				/**
+				 * Fires after an RSVP moves off the waiting list to attending.
+				 *
+				 * Lets a site act on the freed spot, for example to tell the
+				 * attendee. GatherPress queues a confirmation email here.
+				 *
+				 * @since 0.37.0
+				 *
+				 * @param int   $post_id Event post ID.
+				 * @param State $state   The promoted RSVP.
+				 */
 				do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state );
 			}
 		}
@@ -712,7 +696,12 @@ final class Rsvp {
 	/**
 	 * Moves an attending RSVP to the waiting list when its capacity check cannot run, then fills any free spot.
 	 *
+	 * A draft fills its spots once it is published instead. An ended event still
+	 * fills them here, since nothing does later. The first in line moves up,
+	 * who may not be the RSVP moved here.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Leaves the spots of a draft for when it is published.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
@@ -722,7 +711,9 @@ final class Rsvp {
 		$moved = $this->move_to_waiting_list( $comment_id );
 
 		// Another request may have left a spot open at the same time.
-		$this->check_waiting_list();
+		if ( Waiting_List::get_instance()->has_open_status( $this->post->ID ?? 0 ) ) {
+			$this->check_waiting_list();
+		}
 
 		return $moved;
 	}

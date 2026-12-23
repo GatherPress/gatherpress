@@ -31,7 +31,7 @@ apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```
 
-- [includes/core/classes/rsvp/class-rsvp.php:1315](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L1315)
+- [includes/core/classes/rsvp/class-rsvp.php:1306](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L1306)
 ```php
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```
