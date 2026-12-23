@@ -14,10 +14,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 /**
  * Class Taxonomy_Cleanup.
  *
- * Three uninstall tasks remove taxonomies: venues own the hidden taxonomy
- * that shadows them, RSVPs own the three that classify them, and topics own
- * theirs. The statements are the same each time, so they live here and take
- * the taxonomy name.
+ * Four uninstall tasks remove taxonomies: events own the hidden taxonomy
+ * that holds their statuses, venues own the one that shadows them, RSVPs own
+ * the three that classify them, and topics own theirs. The statements are the
+ * same each time, so they live here and take the taxonomy name.
  *
  * One taxonomy per call, which keeps every statement's placeholders literal
  * and reviewable. A caller with several taxonomies calls this once each, and

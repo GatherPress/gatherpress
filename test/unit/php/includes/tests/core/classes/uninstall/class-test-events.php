@@ -219,6 +219,12 @@ class Test_Events extends Base {
 			array( 'post_type' => Event::POST_TYPE )
 		);
 
+		$default_option = 'default_term_' . Event::TAXONOMY_STATUS;
+		$term_id        = (int) self::factory()->term->create( array( 'taxonomy' => Event::TAXONOMY_STATUS ) );
+
+		wp_set_object_terms( $event_id, array( $term_id ), Event::TAXONOMY_STATUS );
+		update_option( $default_option, $term_id );
+
 		$this->assertSame(
 			array(),
 			$this->drop_statements( $this->capture_run() ),
@@ -228,6 +234,19 @@ class Test_Events extends Base {
 			1,
 			$this->count_posts( $event_id ),
 			'A task that was never opted in to must remove nothing.'
+		);
+
+		clean_object_term_cache( $event_id, Event::POST_TYPE );
+
+		$this->assertSame(
+			array( $term_id ),
+			wp_get_object_terms( $event_id, Event::TAXONOMY_STATUS, array( 'fields' => 'ids' ) ),
+			'The event keeps its status.'
+		);
+		$this->assertSame(
+			$term_id,
+			(int) get_option( $default_option ),
+			'The option naming the default status stays.'
 		);
 	}
 
