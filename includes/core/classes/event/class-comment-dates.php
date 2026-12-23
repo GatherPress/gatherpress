@@ -709,7 +709,6 @@ final class Comment_Dates {
 		return '';
 	}
 
-
 	/**
 	 * The date an event shows, for an event that repeats.
 	 *

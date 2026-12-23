@@ -249,6 +249,7 @@ final class Date_Pages {
 	 * The date key in an event's URL, in its path or its query.
 	 *
 	 * Right after the event's own slug, which can itself look like a date.
+	 * WordPress finds an event whatever the letter case of its slug in the URL.
 	 *
 	 * @since TBD
 	 *
@@ -264,7 +265,7 @@ final class Date_Pages {
 		$path  = rawurldecode( (string) wp_parse_url( $url, PHP_URL_PATH ) );
 
 		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
-		preg_match( '#/' . $slug . '/(' . self::KEY_PATTERN . ')(?:/|$)#', $path, $match );
+		preg_match( '#/' . $slug . '/(' . self::KEY_PATTERN . ')(?:/|$)#iu', $path, $match );
 
 		$key = $args[ self::QUERY_VAR ] ?? $match[1] ?? '';
 
@@ -279,7 +280,7 @@ final class Date_Pages {
 	 * @param Event  $event The event.
 	 * @param string $key   The date's key.
 	 *
-	 * @return Occurrence|null The date, or null for a key whose page isn't found.
+	 * @return Occurrence|null The date, or null for a key whose page isn't found or an event without dates.
 	 */
 	public function leads_to( Event $event, string $key ): ?Occurrence {
 		$day = $this->day_of( $key );

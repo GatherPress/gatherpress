@@ -205,6 +205,11 @@ class Test_Date_Embed extends Base {
 		$this->assertNull( Current_Occurrence::get_instance()->get( $series ), 'Put back.' );
 		$this->assertSame( array( $plain, $plain . 'embed/' ), $this->embedded( $plain ), 'The plain URL stays.' );
 		$this->assertSame( $of( '20990119T190000' ), $this->embedded( $plain . '20990119/' ), 'Just its day.' );
+		$this->assertSame(
+			$of( '20990119T190000' ),
+			$this->embedded( str_replace( 'embed-dates', 'Embed-Dates', $plain ) . '20990119T190000/' ),
+			'Another letter case.'
+		);
 		$this->assertSame( $of( '20990126T190000' ), $this->embedded( $plain . '20990120T190000/' ), 'Removed.' );
 		$this->assertSame( 404, $this->embedded( $plain . '20980101T190000/' ), 'Never one of its dates.' );
 		$this->assertSame( 404, $this->embedded( $plain . '20991399T190000/' ), 'Not a date.' );
@@ -340,10 +345,13 @@ class Test_Date_Embed extends Base {
 	public function test_key_in(): void {
 		$dated = get_post( $this->series( '20990101' ) );
 		$kana  = get_post( $this->series( 'イベント' ) );
+		$case  = get_post( $this->series( rawurlencode( 'été' ) ) );
 		$cases = array(
 			array( '', 'https://example.org/event/20990101/', $dated ),
 			array( '20990119', 'https://example.org/event/20990101/20990119/embed/', $dated ),
 			array( '20990119', 'https://example.org/event/イベント/20990119', $kana ),
+			array( '20990119', 'https://example.org/event/Été/20990119/', $case ),
+			array( '20990119', 'https://example.org/event/' . rawurlencode( 'ÉTÉ' ) . '/20990119/', $case ),
 			array( '20990119', 'https://example.org/event/' . rawurlencode( 'イベント' ) . '/20990119/', $kana ),
 			array( '20990119', 'https://example.org/?p=1&gatherpress_occurrence=20990119', $kana ),
 			array( '', 'https://example.org/?p=1&gatherpress_occurrence[]=20990119', $kana ),
