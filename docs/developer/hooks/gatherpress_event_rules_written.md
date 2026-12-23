@@ -1,7 +1,7 @@
 # gatherpress_event_rules_written
 
 
-Filters whether what's bound to an event's dates followed a write of its repeat rules.
+Filters whether what's bound to an event's occurrences followed a write of its repeat rules.
 
 Runs inside the write's transaction, so false or a WP_Error undoes
 the write, the rules and whatever followed them together.
@@ -41,7 +41,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-rules.php:554](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-rules.php#L554)
+- [includes/core/classes/event/repeat/class-rules.php:561](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L561)
 ```php
 apply_filters(
 			'gatherpress_event_rules_written',

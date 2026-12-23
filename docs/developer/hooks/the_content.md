@@ -18,7 +18,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-date-rest-fields.php:258](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-date-rest-fields.php#L258)
+- [includes/core/classes/event/occurrence/class-rest-fields.php:260](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-rest-fields.php#L260)
 ```php
 apply_filters( 'the_content', $content )
 ```

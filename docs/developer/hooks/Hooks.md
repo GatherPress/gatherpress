@@ -3,6 +3,10 @@
 
 - [`gatherpress_event_datetime_label`](gatherpress_event_datetime_label.md) Filters the label used for the event-date admin list column.
 
+## class-aliases.php
+
+- [`gatherpress_event_occurrences_carried`](gatherpress_event_occurrences_carried.md) Filters whether what's bound to a repeating event's occurrences followed them over a schedule change.
+
 ## class-assets.php
 
 - [`gatherpress_asset_critical`](gatherpress_asset_critical.md) Filters whether an asset file is considered critical.
@@ -41,14 +45,6 @@
 
 - [`gatherpress_venue_map_cleanup_in_use_files`](gatherpress_venue_map_cleanup_in_use_files.md) Filters the list of in-use static-map image filenames before garbage collection.
 - [`gatherpress_venue_map_cleanup_scan_batch_size`](gatherpress_venue_map_cleanup_scan_batch_size.md) Filters how many venues have their map data read per batch when finding the static maps in use.
-
-## class-date-aliases.php
-
-- [`gatherpress_event_dates_carried`](gatherpress_event_dates_carried.md) Filters whether what's bound to a repeating event's dates followed them over a schedule change.
-
-## class-date-rest-fields.php
-
-- [`the_content`](the_content.md)
 
 ## class-email.php
 
@@ -99,6 +95,10 @@
 
 - [`gatherpress_import`](gatherpress_import.md) Fires for every GatherPress data to be imported.
 
+## class-index.php
+
+- [`gatherpress_event_occurrence_index_horizon`](gatherpress_event_occurrence_index_horizon.md) Filters how many months ahead repeating events are indexed for queries.
+
 ## class-mailer.php
 
 - [`gatherpress_email_batch_sent`](gatherpress_email_batch_sent.md) Lets a site track how many people a GatherPress email reached, one batch at a time.
@@ -127,14 +127,10 @@
 
 - [`gatherpress_pseudo_post_metas`](gatherpress_pseudo_post_metas.md) Filters the list of data-names and their respective export- and import-callbacks.
 
-## class-occurrence-index.php
-
-- [`gatherpress_event_occurrence_index_horizon`](gatherpress_event_occurrence_index_horizon.md) Filters how many months ahead repeating events are indexed for queries.
-
 ## class-occurrences.php
 
 - [`gatherpress_event_occurrence_by_key`](gatherpress_event_occurrence_by_key.md) Lets repeat rules supply the occurrence for a key.
-- [`gatherpress_event_occurrences`](gatherpress_event_occurrences.md) Lets repeat rules supply an event's dates within a range.
+- [`gatherpress_event_occurrences`](gatherpress_event_occurrences.md) Lets repeat rules supply an event's occurrences within a range.
 - [`gatherpress_event_primary_occurrence`](gatherpress_event_primary_occurrence.md) Lets repeat rules pick a series' primary occurrence.
 
 ## class-osm.php
@@ -151,11 +147,11 @@
 
 ## class-projected-entry.php
 
-- [`gatherpress_calendar_projection_action_blocks`](gatherpress_calendar_projection_action_blocks.md) Filters the blocks a calendar leaves out of a repeating event's date past the date index's horizon.
+- [`gatherpress_calendar_projection_action_blocks`](gatherpress_calendar_projection_action_blocks.md) Filters the blocks a calendar leaves out of a repeating event's date past the occurrence index's horizon.
 
 ## class-projection.php
 
-- [`gatherpress_calendar_projection_months`](gatherpress_calendar_projection_months.md) Filters how many months ahead a calendar shows a repeating event's dates.
+- [`gatherpress_calendar_projection_months`](gatherpress_calendar_projection_months.md) Filters how many months ahead a calendar shows a repeating event's occurrences.
 
 ## class-provider-registry.php
 
@@ -174,6 +170,10 @@
 ## class-reminder.php
 
 - [`gatherpress_event_reminder_timings`](gatherpress_event_reminder_timings.md) Filters the timings an event reminder can go out at.
+
+## class-rest-fields.php
+
+- [`the_content`](the_content.md)
 
 ## class-roles.php
 
@@ -196,8 +196,8 @@
 
 - [`gatherpress_event_rule_max_count`](gatherpress_event_rule_max_count.md) Filters the most repeat rules one event can have.
 - [`gatherpress_event_rule_meta_write_allowed`](gatherpress_event_rule_meta_write_allowed.md) Filters whether rule meta may be written directly, outside the `Rules` write methods.
-- [`gatherpress_event_rules_refusal`](gatherpress_event_rules_refusal.md) Filters why an event's repeat rules can't be saved, so what's bound to its dates can refuse to lose them.
-- [`gatherpress_event_rules_written`](gatherpress_event_rules_written.md) Filters whether what's bound to an event's dates followed a write of its repeat rules.
+- [`gatherpress_event_rules_refusal`](gatherpress_event_rules_refusal.md) Filters why an event's repeat rules can't be saved, so what's bound to its occurrences can refuse to lose
+- [`gatherpress_event_rules_written`](gatherpress_event_rules_written.md) Filters whether what's bound to an event's occurrences followed a write of its repeat rules.
 
 ## class-saved-image.php
 

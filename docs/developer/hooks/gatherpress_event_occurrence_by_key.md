@@ -3,7 +3,7 @@
 
 Lets repeat rules supply the occurrence for a key.
 
-Per-date pages and RSVPs look a date up by its key, so a plugin that
+Per-occurrence pages and RSVPs look an occurrence up by its key, so a plugin that
 expands repeat rules returns the occurrence that key names.
 
 
@@ -29,7 +29,7 @@ add_filter(
 
 ## Parameters
 
-- `Occurrence|null` $occurrence    The occurrence. Without repeat rules, the event's one date Other variable names: `$occurrence`
+- `Occurrence|null` $occurrence    The occurrence. Without repeat rules, the event's one occurrence Other variable names: `$occurrence`
 - *`int`* `$post_id` The event post ID.
 - `string` $recurrence_id The occurrence's key. Other variable names: `$recurrence_id`
 
@@ -39,7 +39,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrences.php:269](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L269)
+- [includes/core/classes/event/occurrence/class-occurrences.php:272](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrences.php#L272)
 ```php
 apply_filters(
 			'gatherpress_event_occurrence_by_key',
