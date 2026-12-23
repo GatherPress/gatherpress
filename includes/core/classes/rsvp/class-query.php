@@ -36,6 +36,15 @@ final class Query {
 	use Singleton;
 
 	/**
+	 * Comment query var that finds the RSVP with an external ID: the provider's slug and the ID, as in `slug/42`.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	public const EXTERNAL_KEY_VAR = 'gatherpress_external_key';
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -60,6 +69,54 @@ final class Query {
 		add_action( 'pre_get_comments', array( $this, 'exclude_rsvp_from_comment_query' ) );
 		add_filter( 'comments_clauses', array( $this, 'taxonomy_query' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key_by_tax_query' ) );
+		add_filter( 'comments_clauses', array( $this, 'external_key_clauses' ), 10, 2 );
+		add_action( 'pre_get_comments', array( $this, 'vary_cache_key_by_external_key' ) );
+	}
+
+	/**
+	 * Narrow a comment query to the RSVP with an external ID.
+	 *
+	 * `WP_Comment_Query` can't match `comment_agent`, where `Storage` keeps the
+	 * key. A meta query could find the ID, but joins the meta of every RSVP to
+	 * the event, and it runs on each save, while the event's RSVPs are locked.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $clauses The clauses for the query.
+	 * @param WP_Comment_Query      $query   Current instance of WP_Comment_Query (passed by reference).
+	 *
+	 * @return array<string, string> The clauses, narrowed to the key.
+	 */
+	public function external_key_clauses( array $clauses, WP_Comment_Query $query ): array {
+		global $wpdb;
+
+		$key = $query->query_vars[ self::EXTERNAL_KEY_VAR ] ?? '';
+
+		if ( '' !== $key ) {
+			$clauses['where'] .= $wpdb->prepare( ' AND %i.comment_agent = %s', $wpdb->comments, $key );
+		}
+
+		return $clauses;
+	}
+
+	/**
+	 * Give each external ID its own query cache key.
+	 *
+	 * Core builds the key from its own query vars only, so without this the
+	 * lookups of two external IDs on one event share a cached result.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment_Query $query Current instance of WP_Comment_Query (passed by reference).
+	 *
+	 * @return void
+	 */
+	public function vary_cache_key_by_external_key( WP_Comment_Query $query ): void {
+		$key = $query->query_vars[ self::EXTERNAL_KEY_VAR ] ?? '';
+
+		if ( '' !== $key ) {
+			$query->query_vars['cache_domain'] .= ':gatherpress_external_' . $key;
+		}
 	}
 
 	/**

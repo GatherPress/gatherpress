@@ -96,7 +96,8 @@ final class Storage {
 	 * @since TBD    Reads the RSVP for this occurrence of a repeating event.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
-	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
+	 * @param Provider|null $provider Optional. The provider that issued the RSVP response. Needed to find an
+	 *                                external ID, which another provider can have too.
 	 *
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
@@ -108,7 +109,7 @@ final class Storage {
 		$args = $this->query_args();
 
 		// Add the identity of the RSVP response.
-		$args = wp_parse_args( $this->get_identity_query_args( $identity ), $args );
+		$args = wp_parse_args( $this->get_identity_query_args( $identity, $provider ), $args );
 
 		$rsvp = $this->rsvp_query->get_rsvp( $args );
 
@@ -174,7 +175,7 @@ final class Storage {
 		}
 
 		// Add the identity of the RSVP response.
-		$args = $this->add_identity_comment_data( $args, $identity );
+		$args = $this->add_identity_comment_data( $args, $identity, $intent->provider );
 
 		$args['comment_author'] = $identity->display_name ?? $intent->provider->get_display_name( $identity );
 		$args['comment_type']   = Rsvp::COMMENT_TYPE;
@@ -489,11 +490,12 @@ final class Storage {
 	 *
 	 * @since 0.35.0
 	 *
-	 * @param Identity $identity The identity.
+	 * @param Identity      $identity The identity.
+	 * @param Provider|null $provider The provider that issued it, if known.
 	 *
 	 * @return array<string, mixed> The comment query args.
 	 */
-	private function get_identity_query_args( Identity $identity ): array {
+	private function get_identity_query_args( Identity $identity, ?Provider $provider ): array {
 		$args = array();
 
 		switch ( $identity->type ) {
@@ -510,14 +512,7 @@ final class Storage {
 				break;
 
 			default:
-				// External identifiers are matched via comment meta.
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One key, on one event's RSVPs.
-				$args['meta_query'] = array(
-					array(
-						'key'   => self::COMMENT_META_EXTERNAL_ID,
-						'value' => $identity->value,
-					),
-				);
+				$args[ Query::EXTERNAL_KEY_VAR ] = self::external_key( $identity, $provider );
 				break;
 		}
 
@@ -531,10 +526,11 @@ final class Storage {
 	 *
 	 * @param array<string, mixed> $args     The current comment data args.
 	 * @param Identity             $identity The identity.
+	 * @param Provider             $provider The provider that issued it.
 	 *
 	 * @return array<string, mixed> The comment data args including the identity.
 	 */
-	private function add_identity_comment_data( array $args, Identity $identity ): array {
+	private function add_identity_comment_data( array $args, Identity $identity, Provider $provider ): array {
 		switch ( $identity->type ) {
 			case Identity_Type::EMAIL:
 				$args['comment_author_email'] = $identity->value;
@@ -549,11 +545,30 @@ final class Storage {
 				break;
 
 			default:
-				// External identifiers are stored as comment meta.
+				// The ID itself is comment meta. The agent column, which RSVPs don't otherwise use, holds what
+				// it's looked up by, since a lookup by meta is slow on an event with many RSVPs.
 				$args['comment_meta'][ self::COMMENT_META_EXTERNAL_ID ] = $identity->value;
+				$args['comment_agent']                                  = self::external_key( $identity, $provider );
 				break;
 		}
 
 		return $args;
+	}
+
+	/**
+	 * What an RSVP with an external ID is looked up by: the provider's slug and the ID, as in `slug/42`.
+	 *
+	 * Two providers can use the same ID for different people, so the ID alone isn't enough.
+	 * Without a provider the key matches no RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @param Identity      $identity The external identity.
+	 * @param Provider|null $provider The provider that issued it, if known.
+	 *
+	 * @return string The key.
+	 */
+	private static function external_key( Identity $identity, ?Provider $provider ): string {
+		return sprintf( '%s/%s', $provider?->get_slug(), $identity->value );
 	}
 }

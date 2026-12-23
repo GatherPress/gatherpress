@@ -474,35 +474,51 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * An RSVP is looked up by its own external ID, not taken from someone else on the event.
+	 * An RSVP is looked up by its provider and external ID, not taken from someone else on the event.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::get
-	 * @covers ::get_identity_query_args
+	 * @covers ::save
+	 * @covers ::external_key
 	 *
 	 * @return void
 	 */
 	public function test_get_finds_an_rsvp_by_its_external_id(): void {
 		list( , $storage ) = $this->make_storage();
 
-		// Which provider saves it doesn't matter here, only the kind of identity.
-		$first  = new Identity( Identity_Type::EXTERNAL_ID, 42 );
-		$second = new Identity( Identity_Type::EXTERNAL_ID, 43 );
-		$ids    = array();
+		// The providers only tell the RSVPs apart here. The last two are different people with the same ID.
+		$attendees = array(
+			array( new Identity( Identity_Type::EXTERNAL_ID, 42 ), new Email() ),
+			array( new Identity( Identity_Type::EXTERNAL_ID, 43 ), new Email() ),
+			array( new Identity( Identity_Type::EXTERNAL_ID, 43 ), new User() ),
+		);
+		$ids       = array();
 
-		foreach ( array( $first, $second ) as $identity ) {
-			$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), new Email() ), null );
-
+		foreach ( $attendees as list( $identity, $provider ) ) {
+			$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), $provider ), null );
 			$ids[] = (int) $state->comment->comment_ID;
 		}
 
-		$this->assertSame( $ids[0], (int) $storage->get( $first, new Email() )?->comment->comment_ID );
-		$this->assertSame( $ids[1], (int) $storage->get( $second, new Email() )?->comment->comment_ID );
+		foreach ( $attendees as $index => list( $identity, $provider ) ) {
+			$this->assertSame( $ids[ $index ], (int) $storage->get( $identity, $provider )?->comment->comment_ID );
+		}
+
+		// Changing an RSVP keeps it findable.
+		list( $identity, $provider ) = $attendees[0];
+
+		$storage->save( new Intent( new Data( $identity, Status::NOT_ATTENDING ), $provider ), $ids[0] );
+
+		$state = $storage->get( $identity, $provider );
+
+		$this->assertSame( $ids[0], (int) $state?->comment->comment_ID );
+		$this->assertSame( Status::NOT_ATTENDING, $state->data->status );
+
 		$this->assertNull(
 			$storage->get( new Identity( Identity_Type::EXTERNAL_ID, 44 ), new Email() ),
 			'An ID without an RSVP finds none.'
 		);
+		$this->assertNull( $storage->get( $identity ), 'Nor does an ID without its provider.' );
 	}
 
 	/**
@@ -522,27 +538,41 @@ class Test_Storage extends Base {
 
 		$this->assertSame(
 			array( 'author_url' => 'https://example.test/responder' ),
-			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $url_identity ) )
+			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $url_identity, null ) )
 		);
 		$this->assertSame(
-			array(
-				'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					array(
-						'key'   => 'gatherpress_rsvp_external_id',
-						'value' => 42,
-					),
-				),
-			),
-			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $external_identity ) )
+			array( 'gatherpress_external_key' => 'email/42' ),
+			Utility::invoke_hidden_method(
+				$storage,
+				'get_identity_query_args',
+				array( $external_identity, new Email() )
+			)
 		);
 
 		$this->assertSame(
 			array( 'comment_author_url' => 'https://example.test/responder' ),
-			Utility::invoke_hidden_method( $storage, 'add_identity_comment_data', array( array(), $url_identity ) )
+			Utility::invoke_hidden_method(
+				$storage,
+				'add_identity_comment_data',
+				array( array(), $url_identity, new Email() )
+			)
 		);
 		$this->assertSame(
-			array( 'comment_meta' => array( 'gatherpress_rsvp_external_id' => 42 ) ),
-			Utility::invoke_hidden_method( $storage, 'add_identity_comment_data', array( array(), $external_identity ) )
+			array(
+				'comment_meta'  => array( 'gatherpress_rsvp_external_id' => 42 ),
+				'comment_agent' => 'email/42',
+			),
+			Utility::invoke_hidden_method(
+				$storage,
+				'add_identity_comment_data',
+				array( array(), $external_identity, new Email() )
+			)
+		);
+
+		$this->assertSame(
+			'/42',
+			Utility::invoke_hidden_method( $storage, 'external_key', array( $external_identity, null ) ),
+			'Without a provider the key matches no RSVP.'
 		);
 	}
 

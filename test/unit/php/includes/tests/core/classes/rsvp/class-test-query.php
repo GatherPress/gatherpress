@@ -53,6 +53,18 @@ class Test_Query extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'vary_cache_key_by_tax_query' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'comments_clauses',
+				'priority' => 10,
+				'callback' => array( $instance, 'external_key_clauses' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'pre_get_comments',
+				'priority' => 10,
+				'callback' => array( $instance, 'vary_cache_key_by_external_key' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -259,6 +271,38 @@ class Test_Query extends Base {
 		$instance->vary_cache_key_by_tax_query( $query );
 
 		$this->assertStringStartsWith( 'mine:gatherpress_', $query->query_vars['cache_domain'] );
+	}
+
+	/**
+	 * Only a query for an external key is narrowed to it, and each key is cached apart.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::external_key_clauses
+	 * @covers ::vary_cache_key_by_external_key
+	 *
+	 * @return void
+	 */
+	public function test_external_key_narrows_and_varies_the_query(): void {
+		$instance = Query::get_instance();
+		$query    = new WP_Comment_Query();
+		$clauses  = array( 'where' => 'x' );
+
+		$query->query_vars = array( 'cache_domain' => 'mine' );
+		$instance->vary_cache_key_by_external_key( $query );
+
+		$this->assertSame( $clauses, $instance->external_key_clauses( $clauses, $query ) );
+		$this->assertSame( 'mine', $query->query_vars['cache_domain'] );
+
+		$query->query_vars[ Query::EXTERNAL_KEY_VAR ] = "o'tickets/42";
+		$instance->vary_cache_key_by_external_key( $query );
+
+		$this->assertStringEndsWith(
+			".comment_agent = 'o\\'tickets/42'",
+			$instance->external_key_clauses( $clauses, $query )['where'],
+			'The key is escaped.'
+		);
+		$this->assertSame( "mine:gatherpress_external_o'tickets/42", $query->query_vars['cache_domain'] );
 	}
 
 	/**

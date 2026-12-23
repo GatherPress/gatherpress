@@ -74,10 +74,12 @@ RSVPs are comments of type `gatherpress_rsvp`. Their extras live in comment meta
 | `gatherpress_rsvp_guests` | Guest count. Deleted rather than set to `0` |
 | `gatherpress_custom_<field>` | One row per answered custom field, named from the form schema |
 | `gatherpress_rsvp_anonymous` | `1` when the person is hidden from the public list |
-| `gatherpress_rsvp_external_id` | The identity value for non-user providers, e.g. an email address |
+| `gatherpress_rsvp_external_id` | The ID of a person from a provider with `EXTERNAL_ID` identities. See below for how such an RSVP is looked up |
 | `gatherpress_event_updates_opt_in` | Whether this response wants event email |
 
 Custom field answers are covered in [the RSVP docs](../rsvp/README.md#custom-fields-and-the-form-schema), including the schema they are validated against and how a companion plugin supplies one.
+
+An RSVP with an external ID also has its provider's slug and that ID, as in `my-tickets/42`, in the comment's `comment_agent` column. GatherPress looks the RSVP up by that column, because a lookup by meta is slow on an event with many RSVPs. Save RSVPs through GatherPress so both are written.
 
 The status is **not** in comment meta. It is a term. Reading it with `get_comment_meta()` returns nothing.
 
