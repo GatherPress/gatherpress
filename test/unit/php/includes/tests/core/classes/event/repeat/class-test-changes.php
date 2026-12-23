@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Event\Repeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Repeat\Changes as Repeat_Changes;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;

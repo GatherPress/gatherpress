@@ -13,7 +13,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;

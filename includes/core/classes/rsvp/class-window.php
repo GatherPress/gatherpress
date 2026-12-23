@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use Closure;
 use DateTimeImmutable;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;

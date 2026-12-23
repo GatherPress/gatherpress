@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use WP_Block;
 use WP_Post;
 

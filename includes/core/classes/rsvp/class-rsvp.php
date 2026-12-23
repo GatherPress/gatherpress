@@ -13,7 +13,7 @@ namespace GatherPress\Core\Rsvp;
 
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;

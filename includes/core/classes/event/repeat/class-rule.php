@@ -16,7 +16,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Exception;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;

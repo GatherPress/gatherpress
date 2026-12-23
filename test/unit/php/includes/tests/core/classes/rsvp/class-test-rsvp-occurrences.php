@@ -17,7 +17,7 @@ use GatherPress\Core\Event\Email as Event_Email;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Rsvp;

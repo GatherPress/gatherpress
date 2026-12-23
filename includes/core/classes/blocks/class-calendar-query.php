@@ -19,7 +19,7 @@ use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Query;

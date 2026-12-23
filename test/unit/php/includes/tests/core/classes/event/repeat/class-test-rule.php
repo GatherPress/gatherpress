@@ -10,7 +10,7 @@ namespace GatherPress\Tests\Core\Event\Repeat;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;

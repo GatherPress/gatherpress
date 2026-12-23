@@ -14,7 +14,7 @@ use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;

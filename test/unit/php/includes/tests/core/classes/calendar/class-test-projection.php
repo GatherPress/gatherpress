@@ -14,7 +14,7 @@ use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 

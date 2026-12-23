@@ -106,3 +106,7 @@ final class Occurrence {
 			: $zone;
 	}
 }
+
+// Load the short name, `GatherPress\Core\Event\Occurrence`, with the class. PHP doesn't autoload a name it only
+// meets in a type declaration, so one using the short name would otherwise refuse an occurrence.
+class_exists( 'GatherPress\\Core\\Event\\Occurrence' );

@@ -12,7 +12,7 @@ use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Email;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;

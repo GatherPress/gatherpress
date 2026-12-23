@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Event\Occurrence;
 use DateTimeImmutable;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;

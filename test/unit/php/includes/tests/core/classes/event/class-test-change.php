@@ -12,7 +12,7 @@ use DateTimeImmutable;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Email;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;

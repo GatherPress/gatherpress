@@ -188,7 +188,7 @@ Until a site's index is built, queries keep using `gatherpress_events`.
 
 An event post is a series, and an occurrence is one date it takes place. Without repeat rules, an event is a series of one. `Event::occurrences()` returns the event's `Event\Occurrence\Occurrences`, which is where code asks for its occurrences:
 
-- `in_range( $from, $to )` returns the `Event\Occurrence\Occurrence` objects that overlap a range, in start order.
+- `in_range( $from, $to )` returns the `Event\Occurrence` objects that overlap a range, in start order.
 - `find( $recurrence_id )` returns one occurrence by its key, or `null`.
 - `on_day( $day )` returns the first occurrence that starts on a date in the event's timezone, or `null`.
 - `primary()` returns the series' primary occurrence, the one it shows by default: the first that has not ended, preferring one that is not canceled, or the last when all have ended.

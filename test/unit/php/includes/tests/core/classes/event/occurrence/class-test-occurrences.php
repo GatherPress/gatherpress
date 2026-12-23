@@ -11,12 +11,13 @@ namespace GatherPress\Tests\Core\Event\Occurrence;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Status;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use ReflectionClass;
 
 /**
  * Class Test_Occurrences.
@@ -988,5 +989,24 @@ class Test_Occurrences extends Base {
 		$viewer = 'Nowhere/Special';
 
 		$this->assertSame( 'America/New_York', Occurrence::viewer_timezone( $zone )->getName() );
+	}
+
+	/**
+	 * The short name `GatherPress\Core\Event\Occurrence` is the class, and is loaded along with it.
+	 *
+	 * Without autoloading, as a type declaration reads it.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_short_name_loads_with_the_class(): void {
+		$current = 'GatherPress\\Core\\Event\\Occurrence\\Occurrence';
+
+		$this->assertTrue( class_exists( $current ) );
+		$this->assertTrue( class_exists( 'GatherPress\\Core\\Event\\Occurrence', false ) );
+		$this->assertSame( $current, ( new ReflectionClass( Occurrence::class ) )->getName() );
 	}
 }
