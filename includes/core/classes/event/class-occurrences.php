@@ -17,6 +17,7 @@ use DateTimeZone;
 use Exception;
 use GatherPress\Core\Event;
 use GatherPress\Core\Utility;
+use WP_Post;
 
 /**
  * Class Occurrences.
@@ -492,6 +493,24 @@ final class Occurrences {
 		$this->rules ??= $this->event->rules()->all();
 
 		return $this->rules;
+	}
+
+	/**
+	 * The occurrence an override is for.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|null $post The override, if any.
+	 *
+	 * @return Occurrence|null The occurrence, or null for another post or when the schedule no longer has it.
+	 */
+	public static function of_override( ?WP_Post $post ): ?Occurrence {
+		$series = Date_Editor::series_of( $post );
+
+		// The slug is the recurrence ID in lowercase.
+		return $post && $series
+			? ( new Event( $series->ID ) )->occurrences()->find( strtoupper( $post->post_name ) )
+			: null;
 	}
 
 	/**

@@ -113,6 +113,7 @@ final class Date_Overrides {
 		'gatherpress_is_all_day',
 		Rules::META_KEY,
 		Date_Aliases::META_KEY,
+		Change::META_KEY,
 	);
 
 	/**

@@ -66,9 +66,9 @@ Cancel one date, such as a holiday week, without changing the schedule.
 
 The date stays in event lists, the Date Selector and the calendar, marked as canceled. Its page says it was canceled and links to the next one. It takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next date that goes ahead.
 
-Canceling a date doesn't email anyone. To tell its attendees, email them and choose the date under **Date**. See [Emails](./emails.md).
+After you publish, the editor offers to tell the date's attendees, for example "The status of January 12, 2027 7:00 pm changed to Canceled. Tell 12 attendees?". **Compose Message** opens the email, and nothing is sent until you send it. See [Emails](./emails.md).
 
-To put the date back, set **Occurrence status** to **Scheduled** and save. The other statuses, such as **Postponed**, work for one date too. If the whole event is canceled, every date is, and one date's status can't be changed.
+To put the date back, set **Occurrence status** to **Scheduled** and save. The other statuses work for one date too. For example, set a date to **Postponed**, and once you know when it will happen, add it as an event of its own. If the whole event is canceled, every date is, and one date's status can't be changed.
 
 ## RSVPs for each date
 

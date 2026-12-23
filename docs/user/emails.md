@@ -16,6 +16,7 @@ It covers different needs:
     * For a recurring event, choose the date the message is about under **Date**. Only that date's attendees, non-attendees or waiting list get it. All Members needs no date.
 * Changes to an event
     * When you save a change to the date, the time, the time zone, the venue, or the status (Canceled, Postponed, Rescheduled, Moved online) of a published event that has not started, or a recurring event with a date still to come, the editor shows a notice, for example "The venue changed. Tell 12 attendees?".
+    * When you change the status of one occurrence of a recurring event, such as canceling a holiday week, the notice shows in that occurrence's editor, and the message goes only to the people attending it or on its waiting list.
     * **Compose Message** opens the email with the old and the new value already written in. You can change the text before you send it.
     * The message goes to people who are attending or on the waiting list, even if they turned event updates off, because it is about their own RSVP.
     * On a recurring event, it goes to the people with an RSVP to any of its dates still to come, and each person gets it once.

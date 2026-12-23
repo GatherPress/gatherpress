@@ -58,13 +58,22 @@ final class Logistics {
 	 * The dates are read from meta rather than through `Event::get_datetime()`,
 	 * which caches and applies the viewer's time zone preference.
 	 *
+	 * For the override of one occurrence of a repeating event, only the status
+	 * is read: the one viewers see, so a draft's own status isn't in it.
+	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int $post_id The event post ID, or the ID of an occurrence's override.
 	 *
 	 * @return self The logistics.
 	 */
 	public static function from_post( int $post_id ): self {
+		if ( Date_Overrides::POST_TYPE === get_post_type( $post_id ) ) {
+			$occurrence = Occurrences::of_override( get_post( $post_id ) );
+
+			return new self( '', '', '', array(), $occurrence ? array( $occurrence->status ) : array() );
+		}
+
 		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( (string) get_post_type( $post_id ) );
 		$terms    = get_the_terms( $post_id, $taxonomy );
 		$venue    = array();

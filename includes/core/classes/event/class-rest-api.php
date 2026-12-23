@@ -480,10 +480,13 @@ final class Rest_Api {
 	public function email( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$params = $request->get_params();
 
-		// The server picks a change message's recipients, every date's included, so it needs no date.
+		// The server picks a change message's recipients. A date says the change is to that occurrence,
+		// whose override holds it. Without an override there is no change, which `send()` refuses.
 		if ( ! empty( $params['change'] ) ) {
-			$result = Change::get_instance()->send(
-				intval( $params['post_id'] ),
+			$post_id = intval( $params['post_id'] );
+			$date    = (string) ( $params['recurrence_id'] ?? '' );
+			$result  = Change::get_instance()->send(
+				'' === $date ? $post_id : (int) Date_Overrides::get_instance()->find( $post_id, $date )?->ID,
 				! empty( $params['send']['not_attending'] ),
 				$params['message'] ?? '',
 				$params['subject'] ?? '',

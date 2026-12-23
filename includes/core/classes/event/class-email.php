@@ -217,24 +217,29 @@ final class Email {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id Event post ID.
-	 * @param array  $send    The groups to send to.
-	 * @param string $message The message.
-	 * @param string $subject The subject line. Defaults to the `📅 {title}` template when empty.
+	 * @param int         $post_id Event post ID.
+	 * @param array       $send    The groups to send to.
+	 * @param string      $message The message.
+	 * @param string      $subject The subject line. Defaults to the `📅 {title}` template when empty.
+	 * @param string|null $recurrence_id The occurrence that changed, or null when the whole event did.
 	 * @phpstan-param array{attending: bool, waiting_list: bool, not_attending: bool} $send
 	 *
 	 * @return bool True when every part is queued, false otherwise.
 	 */
-	public function send_change_emails( int $post_id, array $send, string $message, string $subject ): bool {
-		$mailer = Mailer::get_instance();
-		$queued = true;
-		// A change to the event is a change to each of its dates, so every date's RSVPs hear of it.
+	public function send_change_emails(
+		int $post_id,
+		array $send,
+		string $message,
+		string $subject,
+		?string $recurrence_id = null
+	): bool {
+		$mailer  = Mailer::get_instance();
+		$queued  = true;
 		$payload = array(
-			'post_id'    => $post_id,
-			'message'    => $message,
-			'subject'    => $subject,
-			'every_date' => true,
-		);
+			'post_id' => $post_id,
+			'message' => $message,
+			'subject' => $subject,
+		) + self::change_payload( $recurrence_id );
 
 		if ( $send['attending'] || $send['waiting_list'] ) {
 			$queued = $mailer->queue(
@@ -259,6 +264,22 @@ final class Email {
 		}
 
 		return $queued;
+	}
+
+	/**
+	 * The part of a change message's payload that says whose RSVPs it goes to.
+	 *
+	 * A change to the event is a change to each of its dates, so every date's
+	 * RSVPs hear of it. A change to one occurrence is only for its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $recurrence_id The occurrence that changed, or null when the whole event did.
+	 *
+	 * @return array<string, mixed> The payload's `every_date` or `recurrence_id`.
+	 */
+	public static function change_payload( ?string $recurrence_id ): array {
+		return null === $recurrence_id ? array( 'every_date' => true ) : self::date_payload( $recurrence_id );
 	}
 
 	/**
@@ -379,7 +400,8 @@ final class Email {
 				'attending'    => ! empty( $send['attending'] ),
 				'waiting_list' => ! empty( $send['waiting_list'] ),
 			),
-			(int) ( $payload['post_id'] ?? 0 )
+			(int) ( $payload['post_id'] ?? 0 ),
+			self::date_of( $payload )
 		);
 	}
 
@@ -395,14 +417,15 @@ final class Email {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $send    Which RSVP statuses to send to.
-	 * @param int                  $post_id The event post ID.
+	 * @param array<string, mixed> $send          Which RSVP statuses to send to.
+	 * @param int                  $post_id       The event post ID.
+	 * @param string|null          $recurrence_id Optional. The only date to read, for a change to one occurrence.
 	 *
 	 * @return array<int, Recipient> Recipient rows, in comment ID order.
 	 */
-	public function every_date_recipients( array $send, int $post_id ): array {
+	public function every_date_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
 		$link        = Occurrence_Link::get_instance();
-		$dates       = $link->dates_with_rsvps( $post_id );
+		$dates       = null === $recurrence_id ? $link->dates_with_rsvps( $post_id ) : array( $recurrence_id );
 		$occurrences = ( new Event( $post_id ) )->occurrences();
 		$rows        = array();
 

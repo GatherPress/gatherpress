@@ -579,8 +579,7 @@ final class Date_Editor {
 			return null;
 		}
 
-		// The slug is the recurrence ID in lowercase.
-		$date = ( new Event( $series->ID ) )->occurrences()->find( strtoupper( $override->post_name ) );
+		$date = Occurrences::of_override( $override );
 
 		if ( ! $date ) {
 			return null;
@@ -1050,7 +1049,7 @@ final class Date_Editor {
 	 *
 	 * @return string The date, with its time unless it lasts all day.
 	 */
-	protected static function label( Occurrence $date ): string {
+	public static function label( Occurrence $date ): string {
 		$format = $date->is_all_day
 			? get_option( 'date_format' )
 			: sprintf(
