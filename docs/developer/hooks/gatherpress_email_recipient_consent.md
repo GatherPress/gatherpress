@@ -5,9 +5,9 @@ Filters whether a recipient consents to a GatherPress email.
 
 Lets a site set its own consent rule per kind of email, for example
 requiring an explicit opt-in before a site-wide message goes out.
-
-
-true for the `rsvp` context.
+`$consent` defaults to the recipient's opt-in, or to true for the
+`rsvp` context. A recipient row's `email` can be empty or invalid
+when its RSVP provider reaches people another way.
 
 ## Auto-generated Example
 
@@ -29,7 +29,7 @@ add_filter(
 
 ## Parameters
 
-- *`bool`* `$consent` Whether the recipient consents. Defaults to the opt-in, or to
+- *`bool`* `$consent` Whether the recipient consents.
 - *`array`* `$recipient` Recipient row from a mail path.
 - *`string`* `$context` Mail path asking for consent.
 
@@ -39,7 +39,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:213](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L213)
+- [includes/core/classes/class-mailer.php:233](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L233)
 ```php
 apply_filters(
 			'gatherpress_email_recipient_consent',

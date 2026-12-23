@@ -33,7 +33,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:512](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L512)
+- [includes/core/classes/event/class-change.php:518](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L518)
 ```php
 apply_filters(
 			'gatherpress_event_logistics_change_recipients',
