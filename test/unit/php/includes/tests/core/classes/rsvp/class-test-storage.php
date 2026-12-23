@@ -1156,6 +1156,15 @@ class Test_Storage extends Base {
 		$many = $this->count_hydrate_many_queries( array_slice( $comments, 0, 5 ) );
 
 		$this->assertSame( $few, $many, 'More comments cost no more queries.' );
+
+		// The caches are warm now, for the same RSVPs.
+		global $wpdb;
+
+		$before = $wpdb->num_queries;
+
+		Storage::hydrate_many( array_slice( $comments, 0, 5 ) );
+
+		$this->assertSame( $before, $wpdb->num_queries, 'With warm caches there are no queries.' );
 	}
 
 	/**
