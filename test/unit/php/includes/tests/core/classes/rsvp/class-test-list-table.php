@@ -16,6 +16,7 @@ use GatherPress\Core\Rsvp\Flag\No_Show;
 use GatherPress\Core\Rsvp\List_Table;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
@@ -3949,6 +3950,84 @@ class Test_List_Table extends Base {
 			'mailto:',
 			$this->list_table->column_attendee( $this->with_state( $orphan ) )
 		);
+	}
+
+	/**
+	 * An RSVP from an external provider that knows no name or profile shows the submitted
+	 * name, linked to the account's edit screen.
+	 *
+	 * @since TBD
+	 * @covers ::column_default
+	 * @covers ::column_attendee
+	 * @covers ::get_attendee_name
+	 *
+	 * @return void
+	 */
+	public function test_external_provider_without_a_name_or_profile(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		if ( is_multisite() ) {
+			grant_super_admin( get_current_user_id() );
+		}
+
+		$provider = new class() extends Provider {
+
+			/**
+			 * The provider slug.
+			 *
+			 * @return string
+			 */
+			public static function get_slug(): string {
+				return 'list-table-external';
+			}
+
+			/**
+			 * The identity type.
+			 *
+			 * @return Identity_Type
+			 */
+			public static function get_identity_type(): Identity_Type {
+				return Identity_Type::EXTERNAL_ID;
+			}
+
+			/**
+			 * The label.
+			 *
+			 * @return string
+			 */
+			public static function get_label(): string {
+				return 'External';
+			}
+		};
+
+		$user_id    = $this->factory->user->create();
+		$comment_id = $this->make_user_rsvp(
+			Status::ATTENDING,
+			array(
+				'user_id'        => $user_id,
+				'comment_author' => 'Submitted Name',
+			)
+		);
+		update_comment_meta( $comment_id, 'gatherpress_rsvp_external_id', 42 );
+		wp_set_object_terms( $comment_id, 'list-table-external', Provider::TAXONOMY );
+
+		$registry  = Provider_Registry::get_instance();
+		$providers = $registry->get_all();
+		$registry->register( $provider );
+
+		try {
+			$row  = $this->with_state( $comment_id );
+			$cell = $this->list_table->column_attendee( $row );
+			$type = $this->list_table->column_default( $row, 'type' );
+		} finally {
+			Utility::set_and_get_hidden_property( $registry, 'providers', $providers );
+		}
+
+		$this->assertInstanceOf( State::class, $row['state'] );
+		$this->assertSame( 42, $row['state']->data->identity->value );
+		$this->assertSame( 'External', $type );
+		$this->assertSame( 'Attending', $this->list_table->column_default( $row, 'response' ) );
+		$this->assertStringContainsString( 'Submitted Name', $cell );
+		$this->assertStringContainsString( esc_url( get_edit_user_link( $user_id ) ), $cell );
 	}
 
 	/**

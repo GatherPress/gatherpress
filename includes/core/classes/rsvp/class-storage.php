@@ -441,7 +441,7 @@ final class Storage {
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Public and static, so the email recipient lists can tell one attendee from another.
-	 *               Reads who an anonymous RSVP belongs to as stored.
+	 *               Reads who an anonymous RSVP belongs to as stored, and external IDs as integers.
 	 *
 	 * @param WP_Comment    $comment       The RSVP comment.
 	 * @param Identity_Type $identity_type The identity type to read.
@@ -457,10 +457,11 @@ final class Storage {
 			Identity_Type::WP_USER_ID  => (int) $comment->user_id,
 			Identity_Type::EMAIL       => $stored->comment_author_email,
 			Identity_Type::URL         => $stored->comment_author_url,
-			Identity_Type::EXTERNAL_ID => get_comment_meta(
-				(int) $comment->comment_ID,
-				self::COMMENT_META_EXTERNAL_ID,
-				true
+			// Meta reads back as a string. Anything but a whole number becomes '', which isn't a valid ID.
+			Identity_Type::EXTERNAL_ID => filter_var(
+				get_comment_meta( (int) $comment->comment_ID, self::COMMENT_META_EXTERNAL_ID, true ),
+				FILTER_VALIDATE_INT,
+				array( 'options' => array( 'default' => '' ) )
 			),
 		};
 

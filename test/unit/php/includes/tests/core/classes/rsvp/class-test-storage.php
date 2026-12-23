@@ -498,18 +498,27 @@ class Test_Storage extends Base {
 		);
 		$this->assertSame( 'https://example.test/responder', $url_identity->value );
 
-		// Comment meta always returns strings, so the int-typed external
-		// identity cannot currently hydrate — document the behavior.
+		// Comment meta always returns strings, and the identity takes an integer.
 		$external_comment_id = $this->factory->comment->create( array( 'comment_post_ID' => $event_id ) );
 		update_comment_meta( $external_comment_id, 'gatherpress_rsvp_external_id', 42 );
 
+		$external_comment = get_comment( $external_comment_id );
+
+		$this->assertSame(
+			42,
+			Storage::get_identity_from_comment( $external_comment, Identity_Type::EXTERNAL_ID )->value
+		);
+
+		update_comment_meta( $external_comment_id, 'gatherpress_rsvp_external_id', 'abc-123' );
 		$this->assertNull(
-			Utility::invoke_hidden_method(
-				$storage,
-				'get_identity_from_comment',
-				array( get_comment( $external_comment_id ), Identity_Type::EXTERNAL_ID )
-			),
-			'External IDs read back as strings and fail the int-typed identity.'
+			Storage::get_identity_from_comment( $external_comment, Identity_Type::EXTERNAL_ID ),
+			'A malformed ID is refused.'
+		);
+
+		delete_comment_meta( $external_comment_id, 'gatherpress_rsvp_external_id' );
+		$this->assertNull(
+			Storage::get_identity_from_comment( $external_comment, Identity_Type::EXTERNAL_ID ),
+			'So is a missing one.'
 		);
 	}
 
