@@ -3,7 +3,7 @@
 
 Filters how many entries one calendar view can show, to fit a site with more in one view.
 
-Defaults to 500. An entry is a post, or one date of a repeating event, so a series that
+Defaults to 500. An entry is a post, or one occurrence of a repeating event, so a series that
 repeats daily takes about 30 entries in a month view. A calendar queries all entries of
 its date range in one query, so entries past this number do not show: an event calendar
 that reads the occurrence index lists them earliest first and loses its last occurrences, and any
