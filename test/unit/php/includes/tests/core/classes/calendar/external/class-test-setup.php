@@ -15,10 +15,10 @@ use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Overrides;
-use GatherPress\Core\Event\Date_Pages;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -1627,7 +1627,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * One date's page links to the feed of that date's own venue, and other dates to the event's.
+	 * One occurrence's page links to the feed of that occurrence's own venue, and other occurrences to the event's.
 	 *
 	 * @since TBD
 	 *
@@ -1635,7 +1635,7 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_collect_event_term_alternate_links_uses_a_dates_venue(): void {
+	public function test_collect_event_term_alternate_links_uses_an_occurrences_venue(): void {
 		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
 		$park     = $this->mock->post(
 			array(
@@ -1647,7 +1647,7 @@ class Test_Setup extends Base {
 		$hall     = $this->mock->post(
 			array(
 				'post_type'  => Venue::POST_TYPE,
-				'post_title' => 'Date Hall',
+				'post_title' => 'Occurrence Hall',
 				'post_name'  => 'date-hall',
 			)
 		)->get()->ID;
@@ -1663,10 +1663,10 @@ class Test_Setup extends Base {
 				),
 			)
 		);
-		Date_Overrides::get_instance()->register_taxonomies();
+		Occurrence_Overrides::get_instance()->register_taxonomies();
 		wp_set_post_terms( $event_id, '_series-park', Venue::TAXONOMY );
 
-		$override_id = Date_Overrides::get_instance()->save( $event_id, '20990112T190000' );
+		$override_id = Occurrence_Overrides::get_instance()->save( $event_id, '20990112T190000' );
 
 		$this->assertIsInt( $override_id );
 		wp_set_post_terms( $override_id, '_date-hall', Venue::TAXONOMY );
@@ -1676,7 +1676,7 @@ class Test_Setup extends Base {
 		$urls     = function ( string $recurrence_id ) use ( $instance, $args, $event_id ): array {
 			$occurrence = ( new Event( $event_id ) )->occurrences()->find( $recurrence_id );
 
-			$this->assertNotNull( $occurrence, 'The event has the date.' );
+			$this->assertNotNull( $occurrence, 'The event has the occurrence.' );
 			Current_Occurrence::get_instance()->set( $event_id, Current_Occurrence::from_occurrence( $occurrence ) );
 
 			return wp_list_pluck(
@@ -1697,7 +1697,7 @@ class Test_Setup extends Base {
 			$this->assertSame(
 				array( get_post_comments_feed_link( $park, Setup::ICAL_SLUG ) ),
 				$urls( '20990105T190000' ),
-				'A date without its own venue has the event\'s.'
+				'An occurrence without its own venue has the event\'s.'
 			);
 
 			wp_update_post(
@@ -1711,7 +1711,7 @@ class Test_Setup extends Base {
 			$this->assertSame(
 				array(),
 				$urls( '20990112T190000' ),
-				"A date's own password-protected venue isn't linked, nor the event's in its place."
+				"An occurrence's own password-protected venue isn't linked, nor the event's in its place."
 			);
 		} finally {
 			Current_Occurrence::get_instance()->clear( $event_id );
@@ -2864,7 +2864,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A published weekly series that started two weeks ago, with the date index ready.
+	 * A published weekly series that started two weeks ago, with the occurrence index ready.
 	 *
 	 * @since TBD
 	 *
@@ -2905,7 +2905,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A series that started already is in the feed with its next date.
+	 * A series that started already is in the feed with its next occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -2913,7 +2913,7 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_get_ical_list_gives_a_series_its_next_date(): void {
+	public function test_get_ical_list_gives_a_series_its_next_occurrence(): void {
 		$post_id = $this->running_series();
 		$utc     = new DateTimeZone( 'UTC' );
 		$next    = ( new Event( $post_id ) )->occurrences()->primary()->start->setTimezone( $utc );
@@ -2927,12 +2927,12 @@ class Test_Setup extends Base {
 		$this->assertStringNotContainsString(
 			'DTSTART:' . $first->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
 			$list,
-			'Not its first date.'
+			'Not its first occurrence.'
 		);
 	}
 
 	/**
-	 * The key of the first date of `running_series()`, which has passed, so it isn't the series' next.
+	 * The key of the first occurrence of `running_series()`, which has passed, so it isn't the series' next.
 	 *
 	 * @since TBD
 	 *
@@ -2944,7 +2944,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A date page negotiates to its own iCal download, before `Date_Pages` sets its date.
+	 * An occurrence page negotiates to its own iCal download, before `Occurrence_Pages` sets its occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -2952,20 +2952,20 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_get_calendar_url_for_request_on_a_date_page(): void {
+	public function test_get_calendar_url_for_request_on_an_occurrence_page(): void {
 		$post_id   = $this->running_series();
 		$key       = $this->first_key();
 		$permalink = get_permalink( $post_id );
 
-		$this->go_to( Date_Pages::url( $permalink, $key ) );
+		$this->go_to( Occurrence_Pages::url( $permalink, $key ) );
 
 		$this->assertSame(
-			add_query_arg( Setup::QUERY_VAR, 'ical', Date_Pages::url( $permalink, $key ) ),
+			add_query_arg( Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $permalink, $key ) ),
 			Setup::get_instance()->get_calendar_url_for_request(),
-			'A date page negotiates to its date\'s download.'
+			'An occurrence page negotiates to its occurrence\'s download.'
 		);
 
-		$this->go_to( Date_Pages::url( $permalink, '20200106T190000' ) );
+		$this->go_to( Occurrence_Pages::url( $permalink, '20200106T190000' ) );
 
 		$this->assertSame(
 			add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ),
@@ -2985,19 +2985,20 @@ class Test_Setup extends Base {
 			function ( int $post_id ): void {
 				$permalink = get_permalink( $post_id );
 
-				$this->go_to( Date_Pages::url( $permalink, $this->first_key() ) );
+				$this->go_to( Occurrence_Pages::url( $permalink, $this->first_key() ) );
 
 				$this->assertSame(
 					$permalink . $this->first_key() . '/ical/',
 					Setup::get_instance()->get_calendar_url_for_request(),
-					'With pretty permalinks, the download is under the date page.'
+					'With pretty permalinks, the download is under the occurrence page.'
 				);
 			}
 		);
 	}
 
 	/**
-	 * A date page negotiates only for a date its event has; `Date_Pages` redirects or refuses the others first.
+	 * An occurrence page negotiates only for an occurrence its event has; `Occurrence_Pages` redirects or refuses the
+	 * others first.
 	 *
 	 * @since TBD
 	 *
@@ -3005,10 +3006,10 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_get_negotiated_redirect_url_on_a_date_page(): void {
+	public function test_get_negotiated_redirect_url_on_an_occurrence_page(): void {
 		$permalink = get_permalink( $this->running_series() );
-		$known     = Date_Pages::url( $permalink, $this->first_key() );
-		$day_only  = Date_Pages::url( $permalink, substr( $this->first_key(), 0, 8 ) );
+		$known     = Occurrence_Pages::url( $permalink, $this->first_key() );
+		$day_only  = Occurrence_Pages::url( $permalink, substr( $this->first_key(), 0, 8 ) );
 		$accept    = $_SERVER['HTTP_ACCEPT'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 		$targets   = array();
 
@@ -3027,7 +3028,10 @@ class Test_Setup extends Base {
 		}
 
 		$this->assertSame( add_query_arg( Setup::QUERY_VAR, 'ical', $known ), $targets[0] );
-		$this->assertFalse( $targets[1], 'A date-only URL is redirected to its date\'s page before it negotiates.' );
+		$this->assertFalse(
+			$targets[1],
+			'A date-only URL is redirected to its occurrence\'s page before it negotiates.'
+		);
 	}
 
 	/**
@@ -3044,24 +3048,24 @@ class Test_Setup extends Base {
 		$url = add_query_arg(
 			Setup::QUERY_VAR,
 			'ical',
-			Date_Pages::url( get_permalink( $this->running_series() ), $this->first_key() )
+			Occurrence_Pages::url( get_permalink( $this->running_series() ), $this->first_key() )
 		);
 
 		$this->go_to( add_query_arg( 'preview', 'true', $url ) );
-		Date_Pages::get_instance()->resolve();
+		Occurrence_Pages::get_instance()->resolve();
 
 		$preview = Setup::get_instance()->get_ics_body();
 
 		// Renders only if the preview left nothing in the cache.
 		$this->go_to( $url );
-		Date_Pages::get_instance()->resolve();
+		Occurrence_Pages::get_instance()->resolve();
 		Cache::get_instance()->remember( Setup::get_instance()->get_ics_cache_key(), static fn(): string => 'cached' );
 
 		$this->assertStringContainsString( 'BEGIN:VEVENT', $preview );
 		$this->assertSame( 'cached', Setup::get_instance()->get_ics_body(), 'The preview should not be cached.' );
 
 		$this->go_to( add_query_arg( 'preview', 'true', $url ) );
-		Date_Pages::get_instance()->resolve();
+		Occurrence_Pages::get_instance()->resolve();
 
 		$this->assertStringContainsString(
 			'BEGIN:VEVENT',
@@ -3071,7 +3075,8 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Each date page of a repeating event caches its own download, so one date's file isn't served for another.
+	 * Each occurrence page of a repeating event caches its own download, so one occurrence's file isn't served for
+	 * another.
 	 *
 	 * @since TBD
 	 *
@@ -3079,7 +3084,7 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_get_ics_cache_key_follows_the_date(): void {
+	public function test_get_ics_cache_key_follows_the_occurrence(): void {
 		$post_id   = $this->running_series();
 		$permalink = get_permalink( $post_id );
 		$new_york  = new DateTimeZone( 'America/New_York' );
@@ -3087,35 +3092,35 @@ class Test_Setup extends Base {
 		$keys      = array();
 
 		foreach ( array( $this->first_key(), $second, $this->first_key() ) as $index => $key ) {
-			$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Date_Pages::url( $permalink, $key ) ) );
-			Date_Pages::get_instance()->resolve();
+			$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $permalink, $key ) ) );
+			Occurrence_Pages::get_instance()->resolve();
 
 			$keys[ $index ] = Setup::get_instance()->get_ics_cache_key();
 		}
 
 		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ) );
-		Date_Pages::get_instance()->resolve();
+		Occurrence_Pages::get_instance()->resolve();
 
 		$plain = Setup::get_instance()->get_ics_cache_key();
 
-		$this->assertNotSame( $keys[0], $keys[1], 'Two dates should not share a download.' );
-		$this->assertSame( $keys[0], $keys[2], 'The same date should keep its key.' );
-		$this->assertNotContains( $plain, $keys, 'The plain URL, showing the next date, has a key of its own.' );
+		$this->assertNotSame( $keys[0], $keys[1], 'Two occurrences should not share a download.' );
+		$this->assertSame( $keys[0], $keys[2], 'The same occurrence should keep its key.' );
+		$this->assertNotContains( $plain, $keys, 'The plain URL, showing the next occurrence, has a key of its own.' );
 
 		$next = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
 
-		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Date_Pages::url( $permalink, $next ) ) );
-		Date_Pages::get_instance()->resolve();
+		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $permalink, $next ) ) );
+		Occurrence_Pages::get_instance()->resolve();
 
 		$this->assertNotSame(
 			$plain,
 			Setup::get_instance()->get_ics_cache_key(),
-			'The next date\'s page links to itself, so it does not share the plain URL\'s download.'
+			'The next occurrence\'s page links to itself, so it does not share the plain URL\'s download.'
 		);
 	}
 
 	/**
-	 * A date page's iCal download routes to the event and carries that date, with pretty permalinks.
+	 * An occurrence page's iCal download routes to the event and carries that occurrence, with pretty permalinks.
 	 *
 	 * @since TBD
 	 *
@@ -3123,14 +3128,14 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_date_page_download_carries_its_date(): void {
+	public function test_occurrence_page_download_carries_its_occurrence(): void {
 		$this->with_pretty_series(
 			function ( int $post_id ): void {
 				$first = ( new Event( $post_id ) )->occurrences()->find( $this->first_key() );
 				$utc   = new DateTimeZone( 'UTC' );
 
-				$this->go_to( Date_Pages::url( get_permalink( $post_id ), $first->recurrence_id ) . 'ical/' );
-				Date_Pages::get_instance()->resolve();
+				$this->go_to( Occurrence_Pages::url( get_permalink( $post_id ), $first->recurrence_id ) . 'ical/' );
+				Occurrence_Pages::get_instance()->resolve();
 
 				$this->assertTrue( is_singular( 'gp_series' ), 'The download is for the event, not a 404.' );
 				$this->assertSame( $post_id, get_queried_object_id() );
@@ -3141,12 +3146,12 @@ class Test_Setup extends Base {
 				$this->assertStringContainsString(
 					'DTSTART:' . $first->start->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
 					$ics,
-					'The download carries the date page\'s date.'
+					'The download carries the occurrence page\'s occurrence.'
 				);
 				$this->assertStringContainsString(
 					'/' . $first->recurrence_id . '/',
 					$ics,
-					'Its URL is the date page.'
+					'Its URL is the occurrence page.'
 				);
 			}
 		);
@@ -3180,7 +3185,7 @@ class Test_Setup extends Base {
 				)
 			);
 			Setup::get_instance()->init_events( 'gp_series' );
-			Date_Pages::get_instance()->add_rewrite_rules();
+			Occurrence_Pages::get_instance()->add_rewrite_rules();
 			$wp_rewrite->flush_rules( false );
 
 			$callback( $this->running_series( 'gp_series' ) );

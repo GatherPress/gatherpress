@@ -55,7 +55,7 @@ final class Logistics {
 	/**
 	 * Read the logistics of an event as they are stored now.
 	 *
-	 * The dates are read from meta rather than through `Event::get_datetime()`,
+	 * The occurrences are read from meta rather than through `Event::get_datetime()`,
 	 * which caches and applies the viewer's time zone preference.
 	 *
 	 * @since TBD

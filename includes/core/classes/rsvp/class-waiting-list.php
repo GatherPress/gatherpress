@@ -1,6 +1,6 @@
 <?php
 /**
- * Fills free spots from the waiting list when an event or one of its dates is saved.
+ * Fills free spots from the waiting list when an event or one of its occurrences is saved.
  *
  * @package GatherPress\Core\Rsvp
  * @since TBD
@@ -14,8 +14,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Date_Editor;
-use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
@@ -23,7 +23,7 @@ use WP_Post;
 /**
  * Class Waiting_List.
  *
- * Decides when free spots are filled and for which dates, and tries again
+ * Decides when free spots are filled and for which occurrences, and tries again
  * when the event's RSVP lock is busy. `Rsvp::check_waiting_list()` moves the
  * RSVPs themselves.
  *
@@ -37,7 +37,7 @@ final class Waiting_List {
 	use Singleton;
 
 	/**
-	 * The scheduled action that processes an event's or a date's waiting list, when a save couldn't.
+	 * The scheduled action that processes an event's or an occurrence's waiting list, when a save couldn't.
 	 *
 	 * @since TBD
 	 * @var string
@@ -83,18 +83,18 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Fill the free spots of an event, or of one of its dates, from the waiting list.
+	 * Fill the free spots of an event, or of one of its occurrences, from the waiting list.
 	 *
 	 * Only a published or private event that hasn't ended fills its waiting list.
 	 * Hooked to `wp_after_insert_post`, so an event's save processes every
-	 * date with RSVPs, with the capacity the save leaves. When another
+	 * occurrence with RSVPs, with the capacity the save leaves. When another
 	 * request holds the event's RSVP lock, this runs again a minute later,
 	 * through `RETRY_ACTION`, up to `MAX_RETRIES` times.
 	 *
 	 * @since TBD
 	 *
 	 * @param int         $post_id       The event's post ID.
-	 * @param string|null $recurrence_id Optional. The recurrence ID of the only date to process.
+	 * @param string|null $recurrence_id Optional. The recurrence ID of the only occurrence to process.
 	 * @param int         $retries       Optional. How many times this has been tried again.
 	 *
 	 * @return void
@@ -111,10 +111,10 @@ final class Waiting_List {
 			return 0;
 		};
 
-		foreach ( $this->dates_to_process( $post_id, $recurrence_id ) as $date ) {
-			( new Rsvp( $post_id, $date ) )->check_waiting_list( $when_busy );
+		foreach ( $this->occurrences_to_process( $post_id, $recurrence_id ) as $occurrence ) {
+			( new Rsvp( $post_id, $occurrence ) )->check_waiting_list( $when_busy );
 
-			// The dates share the event's lock, so the rest would wait for it too. The next try processes them.
+			// The occurrences share the event's lock, so the rest would wait for it too. The next try processes them.
 			if ( $is_busy ) {
 				break;
 			}
@@ -130,25 +130,28 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Whether an event, or one of its dates, fills its free spots from the waiting list.
+	 * Whether an event, or one of its occurrences, fills its free spots from the waiting list.
 	 *
 	 * The rule `process()` follows, for an RSVP that frees a spot.
 	 *
 	 * @since TBD
 	 *
 	 * @param int         $post_id       The event's post ID.
-	 * @param string|null $recurrence_id Optional. The recurrence ID of the date to check.
+	 * @param string|null $recurrence_id Optional. The recurrence ID of the occurrence to check.
 	 *
-	 * @return bool True for a published or private event, on a date that hasn't ended.
+	 * @return bool True for a published or private event, on an occurrence that hasn't ended.
 	 */
 	public function can_fill( int $post_id, ?string $recurrence_id = null ): bool {
-		return $this->has_open_status( $post_id ) && array() !== $this->dates_to_process( $post_id, $recurrence_id );
+		return $this->has_open_status( $post_id ) && array() !== $this->occurrences_to_process(
+			$post_id,
+			$recurrence_id
+		);
 	}
 
 	/**
 	 * Whether an event's post type and status let it take RSVPs.
 	 *
-	 * Not whether its date has ended, or whether its RSVPs have opened.
+	 * Not whether its occurrence has ended, or whether its RSVPs have opened.
 	 * A draft, scheduled or trashed event takes none, so publishing it fills
 	 * its waiting list instead.
 	 *
@@ -164,15 +167,15 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Fill a date's free spots from its waiting list once its override is published.
+	 * Fill an occurrence's free spots from its waiting list once its override is published.
 	 *
 	 * Hooked to `wp_after_insert_post`, which a REST save fires after it
 	 * writes the meta, so the fill reads the capacity the save leaves. A
 	 * draft's capacity isn't shown, so the write that saved it filled
 	 * nothing, and the editor's Publish sends no capacity it left unchanged.
 	 * Only an existing override that changes to the published status,
-	 * `inherit`, fills. A new override, or one moved with its date by
-	 * `Date_Overrides::carry()`, changes no capacity the date shows, and
+	 * `inherit`, fills. A new override, or one moved with its occurrence by
+	 * `Occurrence_Overrides::carry()`, changes no capacity the occurrence shows, and
 	 * switching to a draft moves no one down.
 	 *
 	 * @since TBD
@@ -188,9 +191,9 @@ final class Waiting_List {
 	 */
 	public function process_on_publish( int $post_id, WP_Post $post, bool $update, ?WP_Post $post_before ): void {
 		$is_published = $post_before
-			&& Date_Overrides::STATUS !== $post_before->post_status
-			&& Date_Overrides::STATUS === $post->post_status;
-		$series       = $is_published ? Date_Editor::series_of( $post ) : null;
+			&& Occurrence_Overrides::STATUS !== $post_before->post_status
+			&& Occurrence_Overrides::STATUS === $post->post_status;
+		$series       = $is_published ? Occurrence_Editor::series_of( $post ) : null;
 
 		if ( ! $series ) {
 			return;
@@ -201,39 +204,40 @@ final class Waiting_List {
 	}
 
 	/**
-	 * The dates whose waiting lists may fill their free spots.
+	 * The occurrences whose waiting lists may fill their free spots.
 	 *
-	 * A date that has ended, or that the schedule no longer has, keeps its
+	 * An occurrence that has ended, or that the schedule no longer has, keeps its
 	 * waiting list, as does an event that doesn't repeat once it has ended.
 	 *
 	 * @since TBD
 	 *
 	 * @param int         $post_id       The event's post ID.
-	 * @param string|null $recurrence_id The recurrence ID of the only date to check, or null for every date with RSVPs.
+	 * @param string|null $recurrence_id The recurrence ID of the only occurrence to check, or null for every occurrence
+	 *                                   with RSVPs.
 	 *
-	 * @return array<string|null> The recurrence IDs, or null for an event whose RSVPs aren't kept per date.
+	 * @return array<string|null> The recurrence IDs, or null for an event whose RSVPs aren't kept per occurrence.
 	 */
-	private function dates_to_process( int $post_id, ?string $recurrence_id ): array {
-		$dates = null === $recurrence_id
-			? Occurrence_Link::get_instance()->dates_with_rsvps( $post_id )
+	private function occurrences_to_process( int $post_id, ?string $recurrence_id ): array {
+		$recurrence_ids = null === $recurrence_id
+			? Occurrence_Link::get_instance()->occurrences_with_rsvps( $post_id )
 			: array( $recurrence_id );
 
 		$occurrences = ( new Event( $post_id ) )->occurrences();
 		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
 
-		if ( ! $dates ) {
+		if ( ! $recurrence_ids ) {
 			$occurrence = $occurrences->primary();
 
-			// An event without a date can't have ended.
+			// An event without an occurrence can't have ended.
 			return null === $occurrence || $occurrence->end > $now ? array( null ) : array();
 		}
 
-		$is_open = static function ( string $date ) use ( $occurrences, $now ): bool {
-			$occurrence = $occurrences->find( $date );
+		$is_open = static function ( string $id ) use ( $occurrences, $now ): bool {
+			$occurrence = $occurrences->find( $id );
 
 			return $occurrence && $occurrence->end > $now;
 		};
 
-		return array_values( array_filter( $dates, $is_open ) );
+		return array_values( array_filter( $recurrence_ids, $is_open ) );
 	}
 }

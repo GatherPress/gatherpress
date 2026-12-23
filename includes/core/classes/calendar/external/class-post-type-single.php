@@ -16,8 +16,8 @@ namespace GatherPress\Core\Calendar\External;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use WP_Post_Type;
 
 /**
@@ -28,12 +28,12 @@ use WP_Post_Type;
  * behavior to specific post types like events, venues, or any custom post type that
  * needs custom URLs for singular items.
  *
- * On an event post type, each date page of a repeating event gets the same
+ * On an event post type, each occurrence page of a repeating event gets the same
  * endpoints, such as `event/my-sample-event/20261218T190000/ical`, since the
- * calendar links on a date page are built from that page's URL.
+ * calendar links on an occurrence page are built from that page's URL.
  *
  * @since 0.34.0
- * @since TBD    Routes the endpoints of a repeating event's date pages.
+ * @since TBD    Routes the endpoints of a repeating event's occurrence pages.
  */
 final class Post_Type_Single extends Endpoint {
 
@@ -71,7 +71,7 @@ final class Post_Type_Single extends Endpoint {
 	}
 
 	/**
-	 * Registers the endpoint, and on an event post type the same endpoints under each date page.
+	 * Registers the endpoint, and on an event post type the same endpoints under each occurrence page.
 	 *
 	 * @since TBD
 	 *
@@ -95,19 +95,19 @@ final class Post_Type_Single extends Endpoint {
 		$type_object = $this->type_object;
 
 		if ( post_type_supports( $type_object->name, Event::SUPPORT ) ) {
-			$this->add_date_rule( $type_object );
+			$this->add_occurrence_rule( $type_object );
 		}
 
 		return $this;
 	}
 
 	/**
-	 * Route `<slug>/<post>/<key>/<endpoint>/` to the event, with the date's key and the endpoint.
+	 * Route `<slug>/<post>/<key>/<endpoint>/` to the event, with the occurrence's key and the endpoint.
 	 *
-	 * A date page's calendar links are its own URL plus the endpoint, so
-	 * without this rule they are a 404 with pretty permalinks. `Date_Pages`
-	 * sets the page's date from the key before the endpoint runs, so the
-	 * download or redirect carries that date.
+	 * An occurrence page's calendar links are its own URL plus the endpoint, so
+	 * without this rule they are a 404 with pretty permalinks. `Occurrence_Pages`
+	 * sets the page's occurrence from the key before the endpoint runs, so the
+	 * download or redirect carries that occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -115,20 +115,20 @@ final class Post_Type_Single extends Endpoint {
 	 *
 	 * @return void
 	 */
-	protected function add_date_rule( WP_Post_Type $type ): void {
-		list( $path, $named ) = Date_Pages::post_route( $type );
+	protected function add_occurrence_rule( WP_Post_Type $type ): void {
+		list( $path, $named ) = Occurrence_Pages::post_route( $type );
 
 		$regex = sprintf(
 			'%s/%s/(%s)/(%s)/?$',
 			$this->get_rewrite_base(),
 			$path,
-			Date_Pages::KEY_PATTERN,
+			Occurrence_Pages::KEY_PATTERN,
 			join( '|', $this->get_slugs() )
 		);
 		$query = sprintf(
 			'index.php?%s=$matches[1]&%s=$matches[2]&%s=$matches[3]',
 			$named,
-			Date_Pages::QUERY_VAR,
+			Occurrence_Pages::QUERY_VAR,
 			$this->query_var
 		);
 

@@ -9,9 +9,9 @@ import '@testing-library/jest-dom';
  * Internal dependencies
  */
 import { VenueTermsCombobox } from '@src/components/VenueTermsCombobox';
-import { editPost, ONLINE_TERM_ID, setEditor } from '../../fakes/date-editor-data';
+import { editPost, ONLINE_TERM_ID, setEditor } from '../../fakes/occurrence-editor-data';
 
-jest.mock( '@wordpress/data', () => require( '../../fakes/date-editor-data' ) );
+jest.mock( '@wordpress/data', () => require( '../../fakes/occurrence-editor-data' ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/components', () => ( {
 	ComboboxControl: ( { value, onChange } ) => (
@@ -25,13 +25,13 @@ describe( 'VenueTermsCombobox', () => {
 		setEditor();
 	} );
 
-	it( "shows a date's venue, from its event's venue taxonomy", () => {
+	it( "shows an occurrence's venue, from its event's venue taxonomy", () => {
 		render( <VenueTermsCombobox search="" setSearch={ jest.fn() } /> );
 
 		expect( screen.getByTestId( 'combobox' ) ).toHaveAttribute( 'data-value', '7' );
 	} );
 
-	it( 'saves the picked venue to the date, keeping its online term', () => {
+	it( 'saves the picked venue to the occurrence, keeping its online term', () => {
 		setEditor( { venueTerms: [ 7, ONLINE_TERM_ID ] } );
 		render( <VenueTermsCombobox search="" setSearch={ jest.fn() } /> );
 

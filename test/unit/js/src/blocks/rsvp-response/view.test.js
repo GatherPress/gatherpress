@@ -145,7 +145,7 @@ describe( 'rsvp-response processRsvpDropdown trigger disabled state', () => {
 	} );
 } );
 
-describe( 'rsvp-response state for one date of a repeating event', () => {
+describe( 'rsvp-response state for one occurrence of a repeating event', () => {
 	const key = '55:20990112T190000';
 	let state;
 	let actions;
@@ -158,7 +158,7 @@ describe( 'rsvp-response state for one date of a repeating event', () => {
 		getContext.mockReturnValue( { postId: 55, recurrenceId: '20990112T190000' } );
 	} );
 
-	it( 'keeps the selection under the date', () => {
+	it( 'keeps the selection under the occurrence', () => {
 		const link = document.createElement( 'a' );
 
 		link.dataset.status = 'waiting_list';
@@ -170,7 +170,7 @@ describe( 'rsvp-response state for one date of a repeating event', () => {
 		expect( state.posts[ 55 ] ).toBeUndefined();
 	} );
 
-	it( 'shows the toggle from the date\'s count', () => {
+	it( 'shows the toggle from the occurrence\'s count', () => {
 		document.body.innerHTML = `
 			<div class="wp-block-gatherpress-rsvp-response" data-limit-enabled="1" data-limit="2">
 				<div class="toggle gatherpress--is-hidden"><a role="button" data-show-all="Show all">Show fewer</a></div>

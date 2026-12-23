@@ -138,18 +138,18 @@ export function buildTaxQueryArgs( taxQuery, taxonomies = [] ) {
 }
 
 /**
- * Gives a repeating event one entry per date the REST API listed for the calendar's range.
+ * Gives a repeating event one entry per occurrence the REST API listed for the calendar's range.
  *
- * An entry keeps what its date sets for itself, in `gatherpress_date_override`.
+ * An entry keeps what its occurrence sets for itself, in `gatherpress_occurrence_override`.
  *
  * @since TBD
  *
  * @param {Array<Object>} posts Post records.
- * @param {Object|null}   dates Each event's dates in the range, by post ID, or null until they load.
+ * @param {Object|null}   dates Each event's occurrences in the range, by post ID, or null until they load.
  *
- * @return {Array<Object>} The posts, with each listed event repeated for its dates.
+ * @return {Array<Object>} The posts, with each listed event repeated for its occurrences.
  */
-export function expandEventDates( posts, dates ) {
+export function expandEventOccurrences( posts, dates ) {
 	if ( ! dates ) {
 		return posts;
 	}
@@ -164,7 +164,7 @@ export function expandEventDates( posts, dates ) {
 		return listed.map( ( date ) => ( {
 			...post,
 			gatherpress_recurrence_id: date.recurrence_id,
-			...( date.override ? { gatherpress_date_override: date.override } : {} ),
+			...( date.override ? { gatherpress_occurrence_override: date.override } : {} ),
 			meta: {
 				...post.meta,
 				gatherpress_datetime_start: date.start,
@@ -177,22 +177,22 @@ export function expandEventDates( posts, dates ) {
 }
 
 /**
- * Each event's dates from the REST records that list them, by post ID.
+ * Each event's occurrences from the REST records that list them, by post ID.
  *
  * @since TBD
  *
- * @param {Array<Object>} records REST records with `id` and `gatherpress_dates`.
+ * @param {Array<Object>} records REST records with `id` and `gatherpress_occurrences`.
  *
- * @return {Object} The dates, by post ID.
+ * @return {Object} The occurrences, by post ID.
  */
-export function datesById( records ) {
-	return Object.fromEntries( records.map( ( record ) => [ record.id, record.gatherpress_dates ] ) );
+export function occurrencesById( records ) {
+	return Object.fromEntries( records.map( ( record ) => [ record.id, record.gatherpress_occurrences ] ) );
 }
 
 /**
- * The date a calendar entry gives its blocks in `gatherpress/occurrence`.
+ * The occurrence a calendar entry gives its blocks in `gatherpress/occurrence`.
  *
- * It carries what the date sets for itself in `override`, so the blocks show it, as in the Event Query.
+ * It carries what the occurrence sets for itself in `override`, so the blocks show it, as in the Event Query.
  *
  * @since TBD
  *
@@ -200,7 +200,7 @@ export function datesById( records ) {
  * @param {number}        postId   The entry's post ID.
  * @param {boolean}       isAllDay Whether the entry is all day.
  *
- * @return {Object|undefined} The date, or undefined for an entry that isn't one date of a series.
+ * @return {Object|undefined} The occurrence, or undefined for an entry that isn't one occurrence of a series.
  */
 export function entryOccurrence( post, postId, isAllDay ) {
 	if ( ! post?.gatherpress_recurrence_id ) {
@@ -214,14 +214,14 @@ export function entryOccurrence( post, postId, isAllDay ) {
 		end: post.meta?.gatherpress_datetime_end,
 		is_all_day: isAllDay,
 		timezone: post.meta?.gatherpress_timezone,
-		...( post.gatherpress_date_override ? { override: post.gatherpress_date_override } : {} ),
+		...( post.gatherpress_occurrence_override ? { override: post.gatherpress_occurrence_override } : {} ),
 	};
 }
 
 /**
  * The key of a calendar entry among a day's entries.
  *
- * One date of a series is keyed by its event, date and timezone, since two rules can give one date key in
+ * One occurrence of a series is keyed by its event, recurrence ID and timezone, since two rules can give one ID in
  * different timezones.
  *
  * @since TBD

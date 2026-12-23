@@ -9,15 +9,15 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
-import RowDate from './row-date';
+import RowOccurrence from './row-occurrence';
 
 /**
- * The date each repeating event's row shows, by post ID, to keep it when Quick Edit renders the row again.
+ * The occurrence each repeating event's row shows, by post ID, to keep it when Quick Edit renders the row again.
  *
  * @since TBD
  * @type {Map<number, {value: string, label: string}>}
  */
-const shownDates = new Map();
+const shownOccurrences = new Map();
 
 /**
  * The React root of each row's field, by post ID.
@@ -42,9 +42,9 @@ const columnOf = ( cell ) =>
 	);
 
 /**
- * Replace a row's cells with those of the same row rendered for another date.
+ * Replace a row's cells with those of the same row rendered for another occurrence.
  *
- * The checkbox stays, so a bulk selection does, and so does the date's cell,
+ * The checkbox stays, so a bulk selection does, and so does the occurrence's cell,
  * which holds the field being used. A column hidden or shown in Screen
  * Options since the page loaded stays that way.
  *
@@ -76,17 +76,17 @@ export function replaceCells( row, html ) {
 }
 
 /**
- * Show one of an event's dates in its row.
+ * Show one of an event's occurrences in its row.
  *
  * @since TBD
  *
- * @param {number}   postId    The event's post ID.
- * @param {Object}   date      The date, as `{ value, label }`.
- * @param {Function} isCurrent Whether the date is still the one last picked.
+ * @param {number}   postId     The event's post ID.
+ * @param {Object}   occurrence The occurrence, as `{ value, label }`.
+ * @param {Function} isCurrent  Whether the occurrence is still the one last picked.
  *
  * @return {Promise<void>} Resolves once shown, and rejects if the row can't be read.
  */
-async function showDate( postId, date, isCurrent ) {
+async function showOccurrence( postId, occurrence, isCurrent ) {
 	const findRow = () => document.getElementById( `post-${ postId }` );
 
 	findRow()?.setAttribute( 'aria-busy', 'true' );
@@ -95,7 +95,7 @@ async function showDate( postId, date, isCurrent ) {
 		const response = await apiFetch( {
 			path: addQueryArgs( '/gatherpress/v1/event/row', {
 				post_id: postId,
-				recurrence_id: date.value,
+				recurrence_id: occurrence.value,
 			} ),
 		} );
 		// Found again, since Quick Edit may have replaced it meanwhile.
@@ -103,7 +103,7 @@ async function showDate( postId, date, isCurrent ) {
 
 		if ( row && isCurrent() ) {
 			replaceCells( row, response.row );
-			shownDates.set( postId, date );
+			shownOccurrences.set( postId, occurrence );
 		}
 	} finally {
 		if ( isCurrent() ) {
@@ -119,33 +119,33 @@ async function showDate( postId, date, isCurrent ) {
  *
  * @return {void}
  */
-function mountDates() {
+function mountOccurrences() {
 	document
-		.querySelectorAll( '.gatherpress-row-date:not([data-mounted])' )
+		.querySelectorAll( '.gatherpress-row-occurrence:not([data-mounted])' )
 		.forEach( ( node ) => {
 			const postId = parseInt( node.dataset.postId, 10 );
 			const initial = {
 				value: node.dataset.recurrenceId,
 				label: node.textContent,
 			};
-			const picked = shownDates.get( postId );
+			const picked = shownOccurrences.get( postId );
 			const root = createRoot( node );
 
 			node.dataset.mounted = 'true';
 			roots.get( postId )?.unmount();
 			roots.set( postId, root );
 			root.render(
-				<RowDate
+				<RowOccurrence
 					postId={ postId }
 					title={ node.dataset.title }
 					initial={ initial }
 					restore={ picked && picked.value !== initial.value ? picked : null }
-					onShow={ ( date, isCurrent ) => showDate( postId, date, isCurrent ) }
+					onShow={ ( occurrence, isCurrent ) => showOccurrence( postId, occurrence, isCurrent ) }
 				/>,
 			);
 
 			if ( ! picked ) {
-				shownDates.set( postId, initial );
+				shownOccurrences.set( postId, initial );
 			}
 		} );
 }
@@ -157,8 +157,8 @@ domReady( () => {
 		return;
 	}
 
-	mountDates();
+	mountOccurrences();
 
 	// Quick Edit replaces a saved event's row.
-	new window.MutationObserver( mountDates ).observe( list, { childList: true } );
+	new window.MutationObserver( mountOccurrences ).observe( list, { childList: true } );
 } );

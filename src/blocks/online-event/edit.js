@@ -23,7 +23,7 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import TEMPLATE from './template';
 import { hasValidBlockContext, isInFSETemplate, usePostTypeLabel } from '../../helpers/editor';
-import { getDateOverride } from '../../helpers/date-override';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
 import { getEventPostType, isEditedEvent, isPostTypeSupporting, usePostTypeSupports, DISABLED_FIELD_OPACITY } from '../../helpers/event';
 import { getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../helpers/venue';
 
@@ -35,9 +35,9 @@ import { getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../h
  * Dims when the event doesn't have the online-event term.
  *
  * @since 0.27.0
- * @since TBD In one date's editor, uses its event's post type and the date's online state.
- *            In a list of each date, reads the online state a date sets for itself.
- *            An event chosen by `postId` is read as saved, even in its date's editor.
+ * @since TBD In one occurrence's editor, uses its event's post type and the occurrence's online state.
+ *            In a list of each occurrence, reads the online state an occurrence sets for itself.
+ *            An event chosen by `postId` is read as saved, even in its occurrence's editor.
  *
  * @param {Object} props            Block props.
  * @param {Object} props.attributes Block attributes.
@@ -57,7 +57,7 @@ const Edit = ( { attributes, context } ) => {
 	// Get the current post info and venue taxonomy.
 	const { currentPostId, currentPostType, venueTaxonomy, onlineEventTermId } = useSelect(
 		( select ) => {
-			// In one date's editor, its repeating event's post type.
+			// In one occurrence's editor, its repeating event's post type.
 			const editorPostType = getEventPostType( select );
 			const venuePostType = getVenuePostType( editorPostType );
 			return {
@@ -148,8 +148,8 @@ const Edit = ( { attributes, context } ) => {
 		updateVenueTaxonomyIds( newTerms );
 	};
 
-	// A row of a list of each date may have its own venue terms, in its date's override.
-	const ownTermIds = getDateOverride( context, eventId )?.terms?.[ venueTaxonomy ];
+	// A row of a list of each occurrence may have its own venue terms, in its occurrence's override.
+	const ownTermIds = getOccurrenceOverride( context, eventId )?.terms?.[ venueTaxonomy ];
 
 	// Check if the event has the online-event term (reactive to changes).
 	const isOnlineEvent = useSelect(
@@ -163,7 +163,8 @@ const Edit = ( { attributes, context } ) => {
 
 			// Check if eventId matches the current post being edited.
 			const editorPostType = select( 'core/editor' )?.getCurrentPostType();
-			// A chosen event is read as saved unless it is the post being edited; only inherited context is the date's.
+			// A chosen event is read as saved unless it is the post being edited; only inherited context is the
+			// occurrence's.
 			const isCurrentPost = postId
 				? select( 'core/editor' )?.getCurrentPostId() === postId
 				: isEditedEvent( eventId, isDescendentOfQueryLoop, select );

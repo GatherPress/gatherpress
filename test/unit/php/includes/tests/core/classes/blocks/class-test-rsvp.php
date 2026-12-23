@@ -1810,7 +1810,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * The block says when a date further ahead than the event takes RSVPs opens, in place of its buttons.
+	 * The block says when an occurrence further ahead than the event takes RSVPs opens, in place of its buttons.
 	 *
 	 * @since TBD
 	 *
@@ -1818,7 +1818,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_transform_block_content_date_not_open_yet(): void {
+	public function test_transform_block_content_occurrence_not_open_yet(): void {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -1854,7 +1854,8 @@ class Test_Rsvp extends Base {
 		);
 		$open  = sprintf( '<div class="wp-block-gatherpress-rsvp" data-post-id="%d">', $post_id );
 
-		$message = $open . '<p class="gatherpress-rsvp--opens">RSVPs for this date open on December 6, 2098.</p></div>';
+		$message = $open
+			. '<p class="gatherpress-rsvp--opens">RSVPs for this occurrence open on December 6, 2098.</p></div>';
 
 		$this->assertSame(
 			$message,
@@ -1863,7 +1864,7 @@ class Test_Rsvp extends Base {
 
 		// The block's later filters, such as the guests and anonymous fields', keep the message.
 		$this->assertStringContainsString(
-			'<p class="gatherpress-rsvp--opens">RSVPs for this date open on December 6, 2098.</p>',
+			'<p class="gatherpress-rsvp--opens">RSVPs for this occurrence open on December 6, 2098.</p>',
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
 			apply_filters( 'render_block_' . Rsvp::BLOCK_NAME, $open . '<p>Buttons</p></div>', $block )
 		);
@@ -1929,7 +1930,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * The Not Open Yet status shows its own blocks, with the date of the event the block is set to.
+	 * The Not Open Yet status shows its own blocks, with the occurrence of the event the block is set to.
 	 *
 	 * @since TBD
 	 *
@@ -1983,7 +1984,7 @@ class Test_Rsvp extends Base {
 		$output = $render( $block );
 
 		$this->assertStringContainsString( 'Hold on!', $output );
-		$this->assertStringContainsString( '>See you December 6, 2098</p>', $output, 'The event\'s date.' );
+		$this->assertStringContainsString( '>See you December 6, 2098</p>', $output, 'The event\'s occurrence.' );
 		$this->assertStringContainsString( 'aria-disabled="true"', $output );
 		$this->assertStringNotContainsString( 'RSVPs open on', $output, 'The default message is replaced.' );
 		$this->assertStringNotContainsString( 'data-rsvp-status', $output );

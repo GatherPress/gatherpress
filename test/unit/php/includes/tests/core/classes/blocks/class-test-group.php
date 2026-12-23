@@ -55,7 +55,7 @@ class Test_Group extends Base {
 				'type'     => 'filter',
 				'name'     => 'render_block_core/group',
 				'priority' => 10,
-				'callback' => array( $instance, 'render_date_list' ),
+				'callback' => array( $instance, 'render_occurrence_list' ),
 			),
 		);
 
@@ -94,34 +94,35 @@ class Test_Group extends Base {
 	}
 
 	/**
-	 * A Group that only holds a Date Template is a list, and any other isn't.
+	 * A Group that only holds an Occurrence Template is a list, and any other isn't.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::render_date_list
+	 * @covers ::render_occurrence_list
 	 *
 	 * @return void
 	 */
-	public function test_render_date_list(): void {
+	public function test_render_occurrence_list(): void {
 		$group    = Group::get_instance();
-		$template = array( 'blockName' => 'gatherpress/date-template' );
+		$template = array( 'blockName' => 'gatherpress/occurrence-template' );
 		$other    = array( 'blockName' => 'core/paragraph' );
-		$html     = '<div><div class="wp-block-gatherpress-date-template"><p>A</p></div></div>';
+		$html     = '<div><div class="wp-block-gatherpress-occurrence-template"><p>A</p></div></div>';
 
 		$this->assertSame(
-			'<div role="list"><div role="listitem" class="wp-block-gatherpress-date-template"><p>A</p></div></div>',
-			$group->render_date_list( $html, array( 'innerBlocks' => array( $template ) ) )
+			'<div role="list"><div role="listitem" class="wp-block-gatherpress-occurrence-template">'
+				. '<p>A</p></div></div>',
+			$group->render_occurrence_list( $html, array( 'innerBlocks' => array( $template ) ) )
 		);
 		$this->assertSame(
 			$html,
-			$group->render_date_list( $html, array( 'innerBlocks' => array( $template, $other ) ) )
+			$group->render_occurrence_list( $html, array( 'innerBlocks' => array( $template, $other ) ) )
 		);
-		$this->assertSame( $html, $group->render_date_list( $html, array() ) );
-		$this->assertSame( '', $group->render_date_list( '', array( 'innerBlocks' => array( $template ) ) ) );
+		$this->assertSame( $html, $group->render_occurrence_list( $html, array() ) );
+		$this->assertSame( '', $group->render_occurrence_list( '', array( 'innerBlocks' => array( $template ) ) ) );
 		$this->assertSame(
 			'<div></div>',
-			$group->render_date_list( '<div></div>', array( 'innerBlocks' => array( $template ) ) ),
-			'Without dates, there is no list.'
+			$group->render_occurrence_list( '<div></div>', array( 'innerBlocks' => array( $template ) ) ),
+			'Without occurrences, there is no list.'
 		);
 	}
 

@@ -4,7 +4,7 @@
 Filters whether rule meta may be written directly, outside the `Rules` write methods.
 
 Rules should change through `Rules::replace()`, `change_from()` and
-`stop()`, which keep past dates. Importers that copy meta as it was
+`stop()`, which keep past occurrences. Importers that copy meta as it was
 exported, such as the WordPress Importer, are let through by default.
 
 ## Auto-generated Example
@@ -35,7 +35,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-rules.php:652](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-rules.php#L652)
+- [includes/core/classes/event/repeat/class-rules.php:659](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L659)
 ```php
 apply_filters(
 			'gatherpress_event_rule_meta_write_allowed',

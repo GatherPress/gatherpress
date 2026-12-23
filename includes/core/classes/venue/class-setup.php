@@ -959,7 +959,7 @@ final class Setup {
 	/**
 	 * Whether an event has the online-event term in its venue taxonomy.
 	 *
-	 * Read through `get_the_terms`, so a date of a repeating event with its
+	 * Read through `get_the_terms`, so an occurrence of a repeating event with its
 	 * own venue is online or in person on its own.
 	 *
 	 * @since TBD

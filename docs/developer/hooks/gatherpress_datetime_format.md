@@ -29,17 +29,17 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:640](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L640)
+- [includes/core/classes/event/class-event.php:642](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L642)
 ```php
 apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 ```
 
-- [includes/core/classes/event/class-event.php:864](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L864)
+- [includes/core/classes/event/class-event.php:866](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L866)
 ```php
 apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 ```
 
-- [includes/core/classes/event/class-occurrence.php:84](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L84)
+- [includes/core/classes/event/occurrence/class-occurrence.php:85](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L85)
 ```php
 apply_filters( 'gatherpress_datetime_format', $format, 'start', true )
 ```

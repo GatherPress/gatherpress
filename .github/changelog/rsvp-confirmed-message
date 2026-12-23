@@ -1,4 +1,4 @@
 Significance: patch
 Type: added
 
-After a person confirms an RSVP from the emailed link, the event page says that they are attending or, when the event is full, on the waiting list, and moves focus to the message. For a repeating event, they arrive at the page of their own date.
+After a person confirms an RSVP from the emailed link, the event page says that they are attending or, when the event is full, on the waiting list, and moves focus to the message. For a repeating event, they arrive at the page of their own occurrence.

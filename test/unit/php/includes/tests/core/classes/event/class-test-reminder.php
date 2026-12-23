@@ -9,9 +9,9 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Date_Aliases;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status;
@@ -650,7 +650,7 @@ class Test_Reminder extends Base {
 	}
 
 	/**
-	 * A repeating event every day at one time, from yesterday, with RSVPs kept per date.
+	 * A repeating event every day at one time, from yesterday, with RSVPs kept per occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -691,17 +691,17 @@ class Test_Reminder extends Base {
 	}
 
 	/**
-	 * The sweep reminds each date of a repeating event, to that date's attendees, once.
+	 * The sweep reminds each occurrence of a repeating event, to that occurrence's attendees, once.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::sweep
 	 * @covers ::sweep_repeating
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 *
 	 * @return void
 	 */
-	public function test_sweep_reminds_each_date_of_a_repeating_event(): void {
+	public function test_sweep_reminds_each_occurrence_of_a_repeating_event(): void {
 		$this->enable_reminders();
 
 		$post_id = $this->create_daily_event( 5 );
@@ -722,27 +722,27 @@ class Test_Reminder extends Base {
 
 		$body = $this->sent[0][2];
 
-		$this->assertSame( array( 'soon@example.test' ), array_column( $this->sent, 0 ), 'Only that date.' );
-		$this->assertStringContainsString( $soon->start->format( 'F j, Y' ), $body, 'Showing that date.' );
-		$this->assertStringContainsString( $soon->recurrence_id, $body, "Linking to that date's page." );
+		$this->assertSame( array( 'soon@example.test' ), array_column( $this->sent, 0 ), 'Only that occurrence.' );
+		$this->assertStringContainsString( $soon->start->format( 'F j, Y' ), $body, 'Showing that occurrence.' );
+		$this->assertStringContainsString( $soon->recurrence_id, $body, "Linking to that occurrence's page." );
 
 		Reminder::get_instance()->sweep();
 		$this->run_mail_jobs();
 
-		$this->assertCount( 1, $this->sent, 'The next sweep sends nothing more for that date.' );
+		$this->assertCount( 1, $this->sent, 'The next sweep sends nothing more for that occurrence.' );
 		$this->assertSame( array(), get_post_meta( $post_id, Reminder::SENT_META_KEY, false ), 'Not as a one-off.' );
 	}
 
 	/**
-	 * A date's reminder skips what isn't due, and the record keeps only dates still to come.
+	 * An occurrence's reminder skips what isn't due, and the record keeps only occurrences still to come.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 *
 	 * @return void
 	 */
-	public function test_queue_date_reminder(): void {
+	public function test_queue_occurrence_reminder(): void {
 		$this->enable_reminders();
 
 		$post_id = $this->create_daily_event( 5 );
@@ -753,36 +753,36 @@ class Test_Reminder extends Base {
 
 		update_post_meta(
 			$post_id,
-			Reminder::SENT_DATES_META_KEY,
+			Reminder::SENT_OCCURRENCES_META_KEY,
 			array( '20000101T090000' => array( 'day_before' => '2000-01-01 09:00:00' ) )
 		);
 
 		$this->disable_reminders();
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
-		$sent = get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
+		$sent = get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true );
 
 		$this->assertArrayNotHasKey( $date->recurrence_id, $sent, 'Off.' );
 
 		$this->enable_reminders();
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 
 		$this->assertSame(
 			array( $date->recurrence_id ),
-			array_keys( get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ) ),
-			'Recorded, with the date already past dropped.'
+			array_keys( get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true ) ),
+			'Recorded, with the occurrence already past dropped.'
 		);
 	}
 
 	/**
-	 * A date's reminder that couldn't be queued isn't recorded, so the next sweep tries again.
+	 * An occurrence's reminder that couldn't be queued isn't recorded, so the next sweep tries again.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 *
 	 * @return void
 	 */
-	public function test_queue_date_reminder_does_not_mark_a_failed_enqueue(): void {
+	public function test_queue_occurrence_reminder_does_not_mark_a_failed_enqueue(): void {
 		$this->enable_reminders();
 
 		$post_id = $this->create_daily_event( 5 );
@@ -790,29 +790,29 @@ class Test_Reminder extends Base {
 			new \DateTimeImmutable( '@' . time() ),
 			new \DateTimeImmutable( '@' . ( time() + DAY_IN_SECONDS ) )
 		)[0];
-		$sent    = static fn(): array => (array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true );
+		$sent    = static fn(): array => (array) get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true );
 
 		add_filter( 'schedule_event', '__return_false' );
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 		remove_filter( 'schedule_event', '__return_false' );
 
 		$this->assertArrayNotHasKey( $date->recurrence_id, $sent(), 'Not queued, not recorded.' );
 
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 
 		$this->assertArrayHasKey( $date->recurrence_id, $sent(), 'Queued on the next try.' );
 	}
 
 	/**
-	 * A date isn't reminded while RSVPs are off, the event is canceled, or the date is.
+	 * An occurrence isn't reminded while RSVPs are off, the event is canceled, or the occurrence is.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 *
 	 * @return void
 	 */
-	public function test_queue_date_reminder_skips_blocked_dates(): void {
+	public function test_queue_occurrence_reminder_skips_blocked_occurrences(): void {
 		$this->enable_reminders();
 
 		$post_id  = $this->create_daily_event( 5 );
@@ -822,7 +822,7 @@ class Test_Reminder extends Base {
 		)[0];
 		$recorded = static fn(): bool => array_key_exists(
 			$date->recurrence_id,
-			(array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true )
+			(array) get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true )
 		);
 		$queued   = static fn(): bool => array() !== array_filter(
 			(array) _get_cron_array(),
@@ -832,7 +832,7 @@ class Test_Reminder extends Base {
 		( new Rsvp( $post_id, $date->recurrence_id ) )->save( 'guest@example.test', 'attending', 0, 0 );
 
 		Settings::get_instance()->set( 'rsvp_mode', 'disabled' );
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
 
 		$this->assertFalse( $queued(), 'RSVPs off: no job.' );
@@ -850,15 +850,15 @@ class Test_Reminder extends Base {
 			Status::STATUS_CANCELED
 		);
 
-		Reminder::get_instance()->queue_date_reminder( $post_id, $canceled );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $canceled );
 
-		$this->assertFalse( $queued(), 'The date canceled: no job.' );
+		$this->assertFalse( $queued(), 'The occurrence canceled: no job.' );
 		$this->run_mail_jobs();
 
-		$this->assertFalse( $recorded(), 'The date canceled.' );
+		$this->assertFalse( $recorded(), 'The occurrence canceled.' );
 
 		( new Status( $post_id ) )->set( 'canceled' );
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 
 		$this->assertFalse( $queued(), 'The event canceled: no job.' );
 		$this->run_mail_jobs();
@@ -868,15 +868,15 @@ class Test_Reminder extends Base {
 	}
 
 	/**
-	 * In a per-event RSVP mode, a date is reminded on its own RSVP setting, not the event's.
+	 * In a per-event RSVP mode, an occurrence is reminded on its own RSVP setting, not the event's.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 *
 	 * @return void
 	 */
-	public function test_queue_date_reminder_reads_the_dates_rsvp_setting(): void {
+	public function test_queue_occurrence_reminder_reads_the_occurrences_rsvp_setting(): void {
 		$this->enable_reminders();
 
 		$post_id  = $this->create_daily_event( 5 );
@@ -886,24 +886,24 @@ class Test_Reminder extends Base {
 		)[0];
 		$recorded = static fn(): bool => array_key_exists(
 			$date->recurrence_id,
-			(array) get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true )
+			(array) get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true )
 		);
 
 		( new Rsvp( $post_id, $date->recurrence_id ) )->save( 'guest@example.test', 'attending', 0, 0 );
 
-		$override_id = Date_Overrides::get_instance()->save( $post_id, $date->recurrence_id );
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, $date->recurrence_id );
 
 		$this->assertIsInt( $override_id );
 		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
 		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 0 );
 		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
 
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 
-		$this->assertFalse( $recorded(), "Failed to assert a date with its own RSVPs off isn't reminded." );
+		$this->assertFalse( $recorded(), "Failed to assert an occurrence with its own RSVPs off isn't reminded." );
 
 		delete_post_meta( $override_id, 'gatherpress_enable_rsvp' );
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
 
 		$this->assertTrue( $recorded(), "Following the event's RSVPs again, it is." );
@@ -915,7 +915,7 @@ class Test_Reminder extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::queue_reminder
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 * @covers ::sent_for
 	 *
 	 * @return void
@@ -932,15 +932,19 @@ class Test_Reminder extends Base {
 
 		// Reminded as a one-off for this start, before the event started repeating.
 		update_post_meta( $post_id, Reminder::SENT_META_KEY, array( 'day_before' => $start ) );
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 
-		$this->assertSame( '', get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ), 'Not again per date.' );
+		$this->assertSame(
+			'',
+			get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true ),
+			'Not again per date.'
+		);
 
-		// Reminded per date, before the event stopped repeating.
+		// Reminded per occurrence, before the event stopped repeating.
 		delete_post_meta( $post_id, Reminder::SENT_META_KEY );
 		update_post_meta(
 			$post_id,
-			Reminder::SENT_DATES_META_KEY,
+			Reminder::SENT_OCCURRENCES_META_KEY,
 			array( $date->recurrence_id => array( 'day_before' => $start ) )
 		);
 		update_post_meta( $post_id, Scheduler::START_META_KEY, $start );
@@ -950,15 +954,15 @@ class Test_Reminder extends Base {
 	}
 
 	/**
-	 * A date's record drops each expired timing on its own, keeping one just queued for a later start.
+	 * An occurrence's record drops each expired timing on its own, keeping one just queued for a later start.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 *
 	 * @return void
 	 */
-	public function test_date_record_keeps_a_later_start(): void {
+	public function test_occurrence_record_keeps_a_later_start(): void {
 		$this->enable_reminders();
 
 		$post_id = $this->create_daily_event( 5 );
@@ -968,31 +972,31 @@ class Test_Reminder extends Base {
 		)[0];
 		$start   = $date->start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
 
-		// An hour-before reminder sent for the date's earlier start, which has since passed.
+		// An hour-before reminder sent for the occurrence's earlier start, which has since passed.
 		update_post_meta(
 			$post_id,
-			Reminder::SENT_DATES_META_KEY,
+			Reminder::SENT_OCCURRENCES_META_KEY,
 			array( $date->recurrence_id => array( 'hour_before' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ) )
 		);
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 
 		$this->assertSame(
 			array( $date->recurrence_id => array( 'day_before' => $start ) ),
-			get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true )
+			get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true )
 		);
 	}
 
 	/**
-	 * Two dates with one start, such as an all-day date and a midnight one, are each reminded.
+	 * Two occurrences with one start, such as an all-day occurrence and a midnight one, are each reminded.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 * @covers ::sent_for
 	 *
 	 * @return void
 	 */
-	public function test_dates_sharing_a_start_are_each_reminded(): void {
+	public function test_occurrences_sharing_a_start_are_each_reminded(): void {
 		$this->enable_reminders();
 
 		$post_id = $this->create_daily_event( 5 );
@@ -1002,12 +1006,12 @@ class Test_Reminder extends Base {
 		)[0];
 		$other   = new Occurrence( $post_id, '20990101', $timed->start, $timed->end, true );
 
-		Reminder::get_instance()->queue_date_reminder( $post_id, $timed );
-		Reminder::get_instance()->queue_date_reminder( $post_id, $other );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $timed );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $other );
 
 		$this->assertEqualsCanonicalizing(
 			array( $timed->recurrence_id, '20990101' ),
-			array_map( 'strval', array_keys( get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ) ) )
+			array_map( 'strval', array_keys( get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true ) ) )
 		);
 	}
 
@@ -1048,18 +1052,20 @@ class Test_Reminder extends Base {
 
 		$reminded = array_filter(
 			$post_ids,
-			static fn( int $post_id ): bool => ! empty( get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ) )
+			static fn( int $post_id ): bool => ! empty(
+				get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true )
+			)
 		);
 
 		$this->assertCount( Reminder::BATCH_SIZE + 1, $reminded );
 	}
 
 	/**
-	 * A reminder recorded under a date's old ID, before a schedule change moved it, counts for the date.
+	 * A reminder recorded under an occurrence's old ID, before a schedule change moved it, counts for the occurrence.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::queue_date_reminder
+	 * @covers ::queue_occurrence_reminder
 	 * @covers ::sent_for
 	 *
 	 * @return void
@@ -1075,10 +1081,14 @@ class Test_Reminder extends Base {
 		$start   = $date->start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
 		$record  = array( '20000101T090000' => array( 'day_before' => $start ) );
 
-		update_post_meta( $post_id, Date_Aliases::META_KEY, array( '20000101T090000' => $date->recurrence_id ) );
-		update_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, $record );
-		Reminder::get_instance()->queue_date_reminder( $post_id, $date );
+		update_post_meta( $post_id, Occurrence_Aliases::META_KEY, array( '20000101T090000' => $date->recurrence_id ) );
+		update_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, $record );
+		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
 
-		$this->assertSame( $record, get_post_meta( $post_id, Reminder::SENT_DATES_META_KEY, true ), 'Not again.' );
+		$this->assertSame(
+			$record,
+			get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true ),
+			'Not again.'
+		);
 	}
 }

@@ -23,7 +23,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Exception;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Status;
 
 /**
@@ -356,7 +356,7 @@ final class External {
 	}
 
 	/**
-	 * Title of this event, or of the date it shows when that date has its own.
+	 * Title of this event, or of the occurrence it shows when that occurrence has its own.
 	 *
 	 * @since TBD
 	 *
@@ -365,13 +365,13 @@ final class External {
 	private function get_title(): string {
 		$post = $this->event->post;
 
-		return $post ? Date_Overrides::get_instance()->single_title( $post->post_title, $post ) : '';
+		return $post ? Occurrence_Overrides::get_instance()->single_title( $post->post_title, $post ) : '';
 	}
 
 	/**
 	 * When this event's VEVENT last changed, in GMT.
 	 *
-	 * The event's own modification time, or that of a date's changes when
+	 * The event's own modification time, or that of an occurrence's changes when
 	 * those are later.
 	 *
 	 * @since TBD
@@ -385,7 +385,7 @@ final class External {
 			return '';
 		}
 
-		$changed = Date_Overrides::get_instance()->latest_change( $post );
+		$changed = Occurrence_Overrides::get_instance()->latest_change( $post );
 
 		// Both are `Y-m-d H:i:s`, which sorts as text.
 		return $changed > $post->post_modified_gmt ? $changed : $post->post_modified_gmt;
@@ -418,7 +418,7 @@ final class External {
 	 * out-of-range INTEGER instead risks clients rejecting the whole VEVENT.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Counts a change to a date's own values.
+	 * @since TBD    Counts a change to an occurrence's own values.
 	 *
 	 * @return int Non-negative revision number for this event.
 	 */

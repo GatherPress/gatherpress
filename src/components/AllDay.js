@@ -39,7 +39,7 @@ import { FROZEN_NOTE_ID, useIsStartedSeries } from '../helpers/repeat';
  * @return {JSX.Element} A toggle for all-day events.
  */
 const AllDay = () => {
-	// A started series keeps its first date's all-day flag, so it can't change here.
+	// A started series keeps its first occurrence's all-day flag, so it can't change here.
 	const frozen = useIsStartedSeries();
 	const { editPost, unlockPostSaving } = useDispatch( 'core/editor' );
 	const { setDateTimeStart, setDateTimeEnd } = useDispatch(

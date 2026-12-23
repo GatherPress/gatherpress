@@ -68,22 +68,23 @@ final class Storage {
 	protected readonly Query $rsvp_query;
 
 	/**
-	 * Whether the date names one moment, once checked.
+	 * Whether the occurrence names one moment, once checked.
 	 *
 	 * @since TBD
 	 *
 	 * @var bool|null
 	 */
-	protected ?bool $has_date = null;
+	protected ?bool $has_occurrence = null;
 
 	/**
 	 * RSVP Storage constructor.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Takes the date of a repeating event its RSVPs are for.
+	 * @since TBD    Takes the occurrence of a repeating event its RSVPs are for.
 	 *
 	 * @param int         $post_id       The event post ID this storage operates on.
-	 * @param string|null $recurrence_id The date's recurrence ID, for an event whose RSVPs are kept per date.
+	 * @param string|null $recurrence_id The occurrence's recurrence ID, for an event whose RSVPs are kept per
+	 *                                   occurrence.
 	 */
 	public function __construct( protected readonly int $post_id, protected readonly ?string $recurrence_id = null ) {
 		$this->rsvp_query = Query::get_instance();
@@ -93,7 +94,7 @@ final class Storage {
 	 * Get a single RSVP response.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Reads the RSVP for this date of a repeating event.
+	 * @since TBD    Reads the RSVP for this occurrence of a repeating event.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
 	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
@@ -101,7 +102,7 @@ final class Storage {
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
 	public function get( Identity $identity, ?Provider $provider = null ): ?State {
-		if ( ! $this->has_date() ) {
+		if ( ! $this->has_occurrence() ) {
 			return null;
 		}
 
@@ -128,7 +129,7 @@ final class Storage {
 	 * A `no_status` intent deletes the stored comment instead of saving it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Links the RSVP to this date of a repeating event.
+	 * @since TBD    Links the RSVP to this occurrence of a repeating event.
 	 * @since TBD    Keeps the stored name of an anonymous RSVP.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.
@@ -137,7 +138,7 @@ final class Storage {
 	 * @return State|bool The saved state, true after a deletion, or false on failure.
 	 */
 	public function save( Intent $intent, ?int $comment_id ): State|bool {
-		if ( ! $this->has_date() ) {
+		if ( ! $this->has_occurrence() ) {
 			return false;
 		}
 
@@ -185,11 +186,11 @@ final class Storage {
 			$args       = wp_filter_comment( $args );
 			$comment_id = wp_insert_comment( $args );
 
-			// Before the status term, so a `set_object_terms` callback can read the date.
+			// Before the status term, so a `set_object_terms` callback can read the occurrence.
 			$linked = ! $comment_id || null === $this->recurrence_id
 				|| Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
 
-			// An RSVP without its date would count toward the first date, so it isn't kept.
+			// An RSVP without its occurrence would count toward the first occurrence, so it isn't kept.
 			if ( ! $linked ) {
 				wp_delete_comment( $comment_id, true );
 				$comment_id = 0;
@@ -244,7 +245,7 @@ final class Storage {
 	 * Get many RSVP responses, optionally narrowed by comment query args.
 	 *
 	 * Accepts the same arguments as Query::get_rsvps(), but always returns
-	 * states, never a count or ids. The event, its date and the approved status
+	 * states, never a count or ids. The event, its occurrence and the approved status
 	 * always apply and can't be overridden, so a caller can't read RSVPs outside
 	 * this storage's scope. A `number` limits the comments read, so RSVPs that
 	 * can't be hydrated may leave fewer states.
@@ -256,7 +257,7 @@ final class Storage {
 	 * @return State[] The hydrated RSVP states.
 	 */
 	public function get_many( array $args = array() ): array {
-		if ( ! $this->has_date() ) {
+		if ( ! $this->has_occurrence() ) {
 			return array();
 		}
 
@@ -283,10 +284,10 @@ final class Storage {
 	}
 
 	/**
-	 * Get all RSVP responses for the post, or for its date.
+	 * Get all RSVP responses for the post, or for its occurrence.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Reads only this date's RSVPs of a repeating event.
+	 * @since TBD    Reads only this occurrence's RSVPs of a repeating event.
 	 *
 	 * @return State[] The hydrated RSVP states.
 	 */
@@ -295,21 +296,21 @@ final class Storage {
 	}
 
 	/**
-	 * Whether these RSVPs have a date they can be kept for.
+	 * Whether these RSVPs have an occurrence they can be kept for.
 	 *
-	 * True for an event not kept per date, or a date only one moment has.
+	 * True for an event not kept per occurrence, or an occurrence only one moment has.
 	 * Imported rules can give two moments one ID, and RSVPs to it would
 	 * share a roster, so every read and write here refuses it.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True when the date names one moment.
+	 * @return bool True when the occurrence names one moment.
 	 */
-	public function has_date(): bool {
-		$this->has_date ??= null === $this->recurrence_id
-			|| Occurrence_Link::get_instance()->has_date( $this->post_id, $this->recurrence_id );
+	public function has_occurrence(): bool {
+		$this->has_occurrence ??= null === $this->recurrence_id
+			|| Occurrence_Link::get_instance()->has_occurrence( $this->post_id, $this->recurrence_id );
 
-		return $this->has_date;
+		return $this->has_occurrence;
 	}
 
 	/**
@@ -349,7 +350,7 @@ final class Storage {
 	}
 
 	/**
-	 * The query args for this storage's RSVPs: the event's, and the date's when kept per date.
+	 * The query args for this storage's RSVPs: the event's, and the occurrence's when kept per occurrence.
 	 *
 	 * @since TBD
 	 *

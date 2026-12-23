@@ -249,7 +249,7 @@ final class Rsvp_Form {
 	 * @since 0.33.0
 	 * @since 0.37.0 Names the form.
 	 * @since 0.37.3 Carries the form's signature for its event.
-	 * @since TBD    Carries the date of a repeating event.
+	 * @since TBD    Carries the occurrence of a repeating event.
 	 *
 	 * @param string               $block_content The original block content.
 	 * @param array<string, mixed> $block         The block instance array, used to determine the event.
@@ -304,7 +304,7 @@ final class Rsvp_Form {
 			'value="' . esc_attr( $schema_form_id ) . '">' .
 			'<input type="hidden" name="' . esc_attr( self::SIGNATURE_FIELD ) . '" value="'
 				. esc_attr( self::sign_form( $post_id ) ) . '">' .
-			$this->date_field( $post_id ) .
+			$this->occurrence_field( $post_id ) .
 			// Names the form's page for wp_get_referer(), which a Referer
 			// header cut to the origin by the Referrer-Policy cannot.
 			wp_referer_field( false );
@@ -927,7 +927,7 @@ final class Rsvp_Form {
 	 * by parsing the content shown and finding its index.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Parses the shown date's own content, for a date of a repeating event that has its own.
+	 * @since TBD    Parses the shown occurrence's own content, for an occurrence of a repeating event that has its own.
 	 *
 	 * @param int                  $post_id The post ID.
 	 * @param array<string, mixed> $block   The current block being rendered.
@@ -1083,7 +1083,7 @@ final class Rsvp_Form {
 	 * Get the custom field definitions for a stored form schema.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
+	 * @since TBD    Reads the schemas of the content shown for an occurrence of a repeating event.
 	 *
 	 * @param int    $post_id        The event post ID the schema belongs to.
 	 * @param string $form_schema_id The submitted form-schema id.
@@ -1130,7 +1130,7 @@ final class Rsvp_Form {
 	 * here is rejected outright rather than stored with answers missing.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Reads the schemas of the content shown for a date of a repeating event.
+	 * @since TBD    Reads the schemas of the content shown for an occurrence of a repeating event.
 	 *
 	 * @param int                  $post_id        The event post ID the schema belongs to.
 	 * @param string               $form_schema_id The submitted form-schema id.
@@ -1428,23 +1428,23 @@ final class Rsvp_Form {
 	}
 
 	/**
-	 * The hidden input naming the date of a repeating event the form RSVPs for.
+	 * The hidden input naming the occurrence of a repeating event the form RSVPs for.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
-	 * @return string The input, or an empty string for an event whose RSVPs aren't kept per date.
+	 * @return string The input, or an empty string for an event whose RSVPs aren't kept per occurrence.
 	 */
-	private function date_field( int $post_id ): string {
-		$date = Occurrence_Link::get_instance()->resolve( $post_id );
+	private function occurrence_field( int $post_id ): string {
+		$recurrence_id = Occurrence_Link::get_instance()->resolve( $post_id );
 
-		return null === $date
+		return null === $recurrence_id
 			? ''
 			: sprintf(
 				'<input type="hidden" name="%s" value="%s">',
 				esc_attr( Occurrence_Link::FORM_FIELD ),
-				esc_attr( $date )
+				esc_attr( $recurrence_id )
 			);
 	}
 }

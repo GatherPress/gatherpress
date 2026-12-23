@@ -11,13 +11,13 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import { getDateOverride } from '../../helpers/date-override';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
 import {
 	hasValidEventId,
 	DISABLED_FIELD_OPACITY,
 	getEventMeta,
 	getRsvpResponsesPath,
-	getShownDate,
+	getShownOccurrence,
 	usePostTypeSupports,
 	isRsvpEnabledForEvent,
 } from '../../helpers/event';
@@ -27,16 +27,16 @@ import { getFromSettings } from '../../helpers/editor-settings';
 /**
  * Fetch RSVP responses from the API.
  *
- * @since TBD Takes the date.
+ * @since TBD Takes the occurrence.
  *
- * @param {number}      postId The post ID for which to fetch RSVP responses.
- * @param {string|null} date   The date's recurrence ID, or null for the event's usual date.
+ * @param {number}      postId       The post ID for which to fetch RSVP responses.
+ * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
  *
  * @return {Promise<Object>} The RSVP responses data.
  */
-async function fetchRsvpResponses( postId, date ) {
+async function fetchRsvpResponses( postId, recurrenceId ) {
 	return apiFetch( {
-		path: getRsvpResponsesPath( postId, date ),
+		path: getRsvpResponsesPath( postId, recurrenceId ),
 	} );
 }
 
@@ -50,8 +50,8 @@ async function fetchRsvpResponses( postId, date ) {
  * @param {Function} root0.setAttributes - Function to update block attributes.
  * @param {Object}   root0.context       - Block context data.
  * @since 0.34.0
- * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
- * @since TBD Shows the RSVPs of a Query Loop row's date, and in one date's editor, that date's.
+ * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
+ * @since TBD Shows the RSVPs of a Query Loop row's occurrence, and in one occurrence's editor, that occurrence's.
  *
  * @return {JSX.Element} The rendered edit interface.
  */
@@ -81,8 +81,8 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 	// This ensures hasValidEventId works correctly after async data fetch.
 	// Only subscribe if we have a valid postId from event context or an
 	// explicit override.
-	// A row of a list of each date may have its own RSVP settings, in its date's override.
-	const ownMeta = getDateOverride( context, postId )?.meta;
+	// A row of a list of each occurrence may have its own RSVP settings, in its occurrence's override.
+	const ownMeta = getOccurrenceOverride( context, postId )?.meta;
 	const occurrence = context?.[ 'gatherpress/occurrence' ];
 
 	const { enableRsvp } = useSelect(
@@ -125,9 +125,9 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		},
 	} );
 
-	// The RSVPs of the date a Query Loop row shows, or of the date being edited.
-	const date = useSelect(
-		( select ) => getShownDate( context, postId, isDescendentOfQueryLoop, select ),
+	// The RSVPs of the occurrence a Query Loop row shows, or of the occurrence being edited.
+	const recurrenceId = useSelect(
+		( select ) => getShownOccurrence( context, postId, isDescendentOfQueryLoop, select ),
 		[ context, postId, isDescendentOfQueryLoop ],
 	);
 
@@ -142,10 +142,10 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 
 		setLoading( true );
 
-		// A response that arrives after the post or date changed is dropped.
+		// A response that arrives after the post or occurrence changed is dropped.
 		let current = true;
 
-		fetchRsvpResponses( postId, date )
+		fetchRsvpResponses( postId, recurrenceId )
 			.then( ( response ) => {
 				if ( current ) {
 					setResponses( response.data );
@@ -161,7 +161,7 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		return () => {
 			current = false;
 		};
-	}, [ postId, date, isDescendentOfQueryLoop, isEventContext ] );
+	}, [ postId, recurrenceId, isDescendentOfQueryLoop, isEventContext ] );
 
 	// Map status to response key.
 	const statusMap = {

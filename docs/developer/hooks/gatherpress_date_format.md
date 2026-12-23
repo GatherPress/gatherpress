@@ -21,12 +21,12 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:311](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L311)
+- [includes/core/classes/event/class-event.php:313](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L313)
 ```php
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
 
-- [includes/core/classes/event/class-occurrence.php:75](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L75)
+- [includes/core/classes/event/occurrence/class-occurrence.php:76](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L76)
 ```php
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```

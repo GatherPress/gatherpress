@@ -10,7 +10,7 @@ namespace GatherPress\Tests\Core\Calendar;
 
 use GatherPress\Core\Calendar\Post_Dates;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Tests\Base;
 
 /**

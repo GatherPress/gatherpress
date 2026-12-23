@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
@@ -990,7 +990,7 @@ class Test_Meta extends Base {
 			array( 'change_id', 'starts_on', 'ends_on', 'rrule', 'is_all_day', 'times', 'timezone', 'duration' ),
 			array_keys( $meta[ Rules::META_KEY ]['show_in_rest']['schema']['properties'] )
 		);
-		$this->assertContains( Rules::META_KEY, Meta::PASSWORD_PROTECTED_META, 'Rules reveal dates.' );
+		$this->assertContains( Rules::META_KEY, Meta::PASSWORD_PROTECTED_META, 'Rules reveal occurrences.' );
 	}
 
 	/**
