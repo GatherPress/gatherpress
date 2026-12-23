@@ -16,7 +16,6 @@ use GatherPress\Tests\Base;
 use WP_Block;
 use WP_Comment;
 use WP_Comment_Query;
-use WP_Error;
 
 /**
  * Class Test_Query.
@@ -53,24 +52,6 @@ class Test_Query extends Base {
 				'name'     => 'pre_get_comments',
 				'priority' => 10,
 				'callback' => array( $instance, 'vary_cache_key_by_tax_query' ),
-			),
-			array(
-				'type'     => 'filter',
-				'name'     => 'comments_clauses',
-				'priority' => 10,
-				'callback' => array( $instance, 'external_key_clauses' ),
-			),
-			array(
-				'type'     => 'action',
-				'name'     => 'pre_get_comments',
-				'priority' => 10,
-				'callback' => array( $instance, 'vary_cache_key_by_external_key' ),
-			),
-			array(
-				'type'     => 'filter',
-				'name'     => 'wp_update_comment_data',
-				'priority' => 10,
-				'callback' => array( $instance, 'keep_external_key' ),
 			),
 		);
 
@@ -278,84 +259,6 @@ class Test_Query extends Base {
 		$instance->vary_cache_key_by_tax_query( $query );
 
 		$this->assertStringStartsWith( 'mine:gatherpress_', $query->query_vars['cache_domain'] );
-	}
-
-	/**
-	 * Only a query for an external key is narrowed to it, and each key is cached apart.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::external_key_clauses
-	 * @covers ::vary_cache_key_by_external_key
-	 *
-	 * @return void
-	 */
-	public function test_external_key_narrows_and_varies_the_query(): void {
-		$instance = Query::get_instance();
-		$query    = new WP_Comment_Query();
-		$clauses  = array( 'where' => 'x' );
-
-		$query->query_vars = array( 'cache_domain' => 'mine' );
-		$instance->vary_cache_key_by_external_key( $query );
-
-		$this->assertSame( $clauses, $instance->external_key_clauses( $clauses, $query ) );
-		$this->assertSame( 'mine', $query->query_vars['cache_domain'] );
-
-		$query->query_vars[ Query::EXTERNAL_KEY_VAR ] = "o'tickets/42";
-		$instance->vary_cache_key_by_external_key( $query );
-
-		$this->assertStringEndsWith(
-			".comment_agent = 'o\\'tickets/42'",
-			$instance->external_key_clauses( $clauses, $query )['where'],
-			'The key is escaped.'
-		);
-		$this->assertSame( "mine:gatherpress_external_o'tickets/42", $query->query_vars['cache_domain'] );
-	}
-
-	/**
-	 * An update keeps the user agent column only for an RSVP that has a key in it.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::keep_external_key
-	 *
-	 * @return void
-	 */
-	public function test_keep_external_key(): void {
-		$instance = Query::get_instance();
-		$id       = $this->factory->comment->create( array( 'comment_type' => Rsvp::COMMENT_TYPE ) );
-		$redacted = array( 'comment_agent' => '' );
-		$comment  = array(
-			'comment_ID'    => $id,
-			'comment_type'  => Rsvp::COMMENT_TYPE,
-			'comment_agent' => 'tickets/42',
-		);
-
-		$this->assertSame( $redacted, $instance->keep_external_key( $redacted, $comment ), 'No external ID.' );
-
-		add_comment_meta( $id, 'gatherpress_rsvp_external_id', 42 );
-
-		$this->assertSame(
-			array( 'comment_agent' => 'tickets/42' ),
-			$instance->keep_external_key( $redacted, $comment )
-		);
-		$this->assertSame(
-			$redacted,
-			$instance->keep_external_key( $redacted, array_merge( $comment, array( 'comment_type' => 'comment' ) ) ),
-			'Not an RSVP.'
-		);
-
-		$added = array( 'comment_agent' => 'tickets/43' );
-
-		$this->assertSame(
-			$added,
-			$instance->keep_external_key( $added, array_merge( $comment, $redacted ) ),
-			'An RSVP without a key can get one.'
-		);
-
-		$error = new WP_Error( 'stopped' );
-
-		$this->assertSame( $error, $instance->keep_external_key( $error, $comment ) );
 	}
 
 	/**

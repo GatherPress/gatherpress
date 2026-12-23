@@ -277,7 +277,7 @@ add_action( 'gatherpress_register_rsvp_types', function ( $registry ) {
 
 ### How an external ID is looked up
 
-An RSVP with an `EXTERNAL_ID` identity is found by its provider's slug and the ID together, as in `my-tickets/42`, which GatherPress stores in the comment's `comment_agent` column. Two providers can therefore use the same ID for different people. Don't write to that column yourself, and pass the provider to `Storage::get()`: without it, an external ID finds no RSVP.
+An RSVP with an `EXTERNAL_ID` identity is found by its provider and ID together, through [a table of its own](../data-model/README.md#rsvp-external-ids), so two providers can use the same ID for different people. Pass the provider to `Storage::get()`: without it, an external ID finds no RSVP.
 
 ### What the provider term is (and isn't) for
 

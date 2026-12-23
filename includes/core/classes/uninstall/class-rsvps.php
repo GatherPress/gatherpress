@@ -12,6 +12,7 @@ namespace GatherPress\Core\Uninstall;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Flag\Base as Flag;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
@@ -108,7 +109,7 @@ final class Rsvps extends Base {
 	 * The taxonomies are scoped by taxonomy name, so they can go last.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Also removes the rows linking RSVPs to occurrences.
+	 * @since TBD    Also removes the rows linking RSVPs to occurrences, and the external ID table.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -147,6 +148,26 @@ final class Rsvps extends Base {
 		}
 
 		$this->remove_occurrence_links();
+		$this->remove_external_ids();
+	}
+
+	/**
+	 * Drop the table of external IDs, which holds rows for RSVPs only.
+	 *
+	 * @since TBD
+	 *
+	 * @global \wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @return void
+	 */
+	protected function remove_external_ids(): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Dropping a plugin-owned table on uninstall.
+		if ( false !== $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', External_Id::table() ) ) ) {
+			delete_option( External_Id::SCHEMA_OPTION );
+			delete_transient( External_Id::INSTALL_FAILED_TRANSIENT );
+		}
 	}
 
 	/**

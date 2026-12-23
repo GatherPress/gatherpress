@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Base as Flag;
+use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -462,6 +463,55 @@ class Test_Rsvps extends Base {
 	}
 
 	/**
+	 * The external ID table goes with the RSVPs, and its schema option stays when dropping fails.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_external_ids
+	 *
+	 * @return void
+	 */
+	public function test_drops_the_external_id_table(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_RSVPS );
+
+		$external = External_Id::get_instance();
+		$drop     = 'DROP TABLE IF EXISTS `' . External_Id::table();
+		$dropped  = 0;
+		// Before the test harness turns DROP TABLE into DROP TEMPORARY TABLE.
+		$count = static function ( string $query ) use ( &$dropped, $drop ): string {
+			$dropped += (int) str_starts_with( $query, $drop );
+
+			return $query;
+		};
+		$fail  = static fn( string $query ): string => str_starts_with( $query, $drop )
+			? 'SELECT * FROM gatherpress_missing_table'
+			: $query;
+
+		$external->maybe_install();
+
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $fail, 1 );
+		( new Rsvps() )->run();
+		remove_filter( 'query', $fail, 1 );
+		$wpdb->suppress_errors( $suppressed );
+
+		$this->assertTrue( $external->is_ready(), 'The schema option stays with the table.' );
+
+		add_filter( 'query', $count, 1 );
+		( new Rsvps() )->run();
+		remove_filter( 'query', $count, 1 );
+
+		$this->assertSame( 1, $dropped );
+		$this->assertFalse( $external->is_ready() );
+
+		$external->maybe_install();
+	}
+
+	/**
 	 * The occurrence table stays when counting what's left fails, and its schema option stays when dropping fails.
 	 *
 	 * @since TBD
@@ -492,6 +542,8 @@ class Test_Rsvps extends Base {
 			return $query;
 		};
 
+		$dropped = '/^DROP TABLE IF EXISTS `' . $table . '/';
+
 		$link->maybe_install();
 		$link->link( $other, $post_id, '20990105T190000' );
 
@@ -509,7 +561,7 @@ class Test_Rsvps extends Base {
 		$left = $wpdb->get_col( $wpdb->prepare( 'SELECT comment_id FROM %i', $table ) );
 
 		$this->assertSame( array( (string) $other ), $left, "The other plugin's link survives." );
-		$this->assertSame( array(), preg_grep( '/^DROP TABLE/', $captured ), 'The table survives.' );
+		$this->assertSame( array(), preg_grep( $dropped, $captured ), 'The table survives.' );
 
 		// Emptied, a failed drop keeps the schema option, so the table isn't thought gone.
 		wp_delete_comment( $other, true );
@@ -523,7 +575,7 @@ class Test_Rsvps extends Base {
 		remove_filter( 'query', $drop, 1 );
 		remove_filter( 'query', $capture, 0 );
 
-		$this->assertCount( 1, preg_grep( '/^DROP TABLE IF EXISTS/', $captured ), 'The drop was tried.' );
+		$this->assertCount( 1, preg_grep( $dropped, $captured ), 'The drop was tried.' );
 		$this->assertTrue( $link->is_ready() );
 	}
 }

@@ -18,7 +18,6 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
 use WP_Comment;
 use WP_Comment_Query;
-use WP_Error;
 use WP_Tax_Query;
 
 /**
@@ -35,15 +34,6 @@ final class Query {
 	 * Enforces a single instance of this class.
 	 */
 	use Singleton;
-
-	/**
-	 * Comment query var that finds the RSVP with an external ID: the provider's slug and the ID, as in `slug/42`.
-	 *
-	 * @since TBD
-	 *
-	 * @var string
-	 */
-	public const EXTERNAL_KEY_VAR = 'gatherpress_external_key';
 
 	/**
 	 * Class constructor.
@@ -70,82 +60,6 @@ final class Query {
 		add_action( 'pre_get_comments', array( $this, 'exclude_rsvp_from_comment_query' ) );
 		add_filter( 'comments_clauses', array( $this, 'taxonomy_query' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key_by_tax_query' ) );
-		add_filter( 'comments_clauses', array( $this, 'external_key_clauses' ), 10, 2 );
-		add_action( 'pre_get_comments', array( $this, 'vary_cache_key_by_external_key' ) );
-		add_filter( 'wp_update_comment_data', array( $this, 'keep_external_key' ), 10, 2 );
-	}
-
-	/**
-	 * Keep what an RSVP with an external ID is looked up by when its comment is updated.
-	 *
-	 * Core filters the user agent on each update, so a site that redacts user
-	 * agents would empty the column, and the person's next RSVP would be added
-	 * beside this one.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, mixed>|WP_Error $data    The new comment data, or an error that stops the update.
-	 * @param array<string, mixed>          $comment The comment data before the update.
-	 *
-	 * @return array<string, mixed>|WP_Error The comment data, with the key it had.
-	 */
-	public function keep_external_key( array|WP_Error $data, array $comment ): array|WP_Error {
-		if (
-			is_array( $data )
-			&& Rsvp::COMMENT_TYPE === $comment['comment_type']
-			&& '' !== $comment['comment_agent']
-			&& '' !== get_comment_meta( (int) $comment['comment_ID'], Storage::COMMENT_META_EXTERNAL_ID, true )
-		) {
-			$data['comment_agent'] = $comment['comment_agent'];
-		}
-
-		return $data;
-	}
-
-	/**
-	 * Narrow a comment query to the RSVP with an external ID.
-	 *
-	 * `WP_Comment_Query` can't match `comment_agent`, where `Storage` keeps the
-	 * key. A meta query could find the ID, but joins the meta of every RSVP to
-	 * the event, and it runs on each save, while the event's RSVPs are locked.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, string> $clauses The clauses for the query.
-	 * @param WP_Comment_Query      $query   Current instance of WP_Comment_Query (passed by reference).
-	 *
-	 * @return array<string, string> The clauses, narrowed to the key.
-	 */
-	public function external_key_clauses( array $clauses, WP_Comment_Query $query ): array {
-		global $wpdb;
-
-		$key = $query->query_vars[ self::EXTERNAL_KEY_VAR ] ?? '';
-
-		if ( '' !== $key ) {
-			$clauses['where'] .= $wpdb->prepare( ' AND %i.comment_agent = %s', $wpdb->comments, $key );
-		}
-
-		return $clauses;
-	}
-
-	/**
-	 * Give each external ID its own query cache key.
-	 *
-	 * Core builds the key from its own query vars only, so without this the
-	 * lookups of two external IDs on one event share a cached result.
-	 *
-	 * @since TBD
-	 *
-	 * @param WP_Comment_Query $query Current instance of WP_Comment_Query (passed by reference).
-	 *
-	 * @return void
-	 */
-	public function vary_cache_key_by_external_key( WP_Comment_Query $query ): void {
-		$key = $query->query_vars[ self::EXTERNAL_KEY_VAR ] ?? '';
-
-		if ( '' !== $key ) {
-			$query->query_vars['cache_domain'] .= ':gatherpress_external_' . $key;
-		}
 	}
 
 	/**

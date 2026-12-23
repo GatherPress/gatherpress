@@ -21,6 +21,8 @@ use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\External_Id;
+use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -529,7 +531,6 @@ class Test_Storage extends Base {
 	 *
 	 * @covers ::get
 	 * @covers ::save
-	 * @covers ::external_key
 	 *
 	 * @return void
 	 */
@@ -545,6 +546,8 @@ class Test_Storage extends Base {
 		$ids       = array();
 
 		foreach ( $attendees as list( $identity, $provider ) ) {
+			$this->assertNull( $storage->get( $identity, $provider ), 'None before the RSVP, and that is cached.' );
+
 			$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), $provider ), null );
 			$ids[] = (int) $state->comment->comment_ID;
 		}
@@ -562,83 +565,55 @@ class Test_Storage extends Base {
 
 		$this->assertSame( $ids[0], (int) $state?->comment->comment_ID );
 		$this->assertSame( Status::NOT_ATTENDING, $state->data->status );
+		$this->assertNull( $storage->get( $identity ), 'An ID without its provider finds none.' );
 
-		$this->assertNull(
-			$storage->get( new Identity( Identity_Type::EXTERNAL_ID, 44 ), new Email() ),
-			'An ID without an RSVP finds none.'
-		);
-		$this->assertNull( $storage->get( $identity ), 'Nor does an ID without its provider.' );
+		list( , $other_event ) = $this->make_storage();
+
+		$this->assertNull( $other_event->get( $identity, $provider ), 'Nor does another event.' );
 	}
 
 	/**
-	 * Redacting user agents doesn't remove what an RSVP with an external ID is looked up by.
+	 * An RSVP whose external ID can't be stored fails, and a new one isn't kept.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::save
-	 * @covers \GatherPress\Core\Rsvp\Query::keep_external_key
+	 * @covers ::link_new
+	 * @covers ::link_external_id
 	 *
 	 * @return void
 	 */
-	public function test_redacting_user_agents_keeps_the_external_key(): void {
-		list( , $storage ) = $this->make_storage();
+	public function test_save_fails_without_its_external_id(): void {
+		list( $event_id, $storage ) = $this->make_storage();
 
-		$identity = new Identity( Identity_Type::EXTERNAL_ID, 42 );
-		$provider = new Email();
-		$find     = static fn(): int => (int) $storage->get( $identity, $provider )?->comment->comment_ID;
-
-		// As docs/user/privacy.md suggests.
-		add_filter( 'pre_comment_user_agent', '__return_empty_string' );
-
-		$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), $provider ), null );
-		$id    = (int) $state->comment->comment_ID;
-
-		$this->assertSame( $id, $find(), 'After the insert.' );
-
-		$storage->save( new Intent( new Data( $identity, Status::NOT_ATTENDING ), $provider ), $id );
-
-		$this->assertSame( $id, $find(), 'After a change.' );
-
-		wp_update_comment(
-			array(
-				'comment_ID'      => $id,
-				'comment_content' => 'Edited.',
-			)
-		);
-
-		$this->assertSame( $id, $find(), 'After an edit.' );
-	}
-
-	/**
-	 * Core's filters apply to a new RSVP, except to an external ID's lookup key.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::filter_new_comment
-	 *
-	 * @return void
-	 */
-	public function test_filter_new_comment(): void {
-		list( , $storage ) = $this->make_storage();
-
-		add_filter( 'pre_comment_user_agent', '__return_empty_string' );
-
-		$args   = array(
-			'comment_author'       => 'Ann',
-			'comment_author_email' => '',
-			'comment_author_url'   => '',
-			'comment_author_IP'    => '',
-			'comment_content'      => '',
-			'comment_agent'        => 'Browser',
-		);
-		$filter = static fn( Identity $identity ): string => Utility::invoke_hidden_method(
+		$email  = new Identity( Identity_Type::EMAIL, 'attendee@example.test' );
+		$person = new Identity( Identity_Type::EXTERNAL_ID, 42 );
+		$intent = new Intent( new Data( $person, Status::ATTENDING ), new Email() );
+		$id     = (int) $storage->save( $intent, null )->comment->comment_ID;
+		$link   = static fn( string $method, Identity $identity ): bool => Utility::invoke_hidden_method(
 			$storage,
-			'filter_new_comment',
-			array( $args, $identity, new Email() )
-		)['comment_agent'];
+			$method,
+			array( $id, $identity, new Email() )
+		);
 
-		$this->assertSame( 'email/42', $filter( new Identity( Identity_Type::EXTERNAL_ID, 42 ) ) );
-		$this->assertSame( '', $filter( new Identity( Identity_Type::EMAIL, 'a@example.test' ) ) );
+		$this->assertTrue( $link( 'link_new', $person ) );
+
+		$schema = get_option( External_Id::SCHEMA_OPTION );
+		delete_option( External_Id::SCHEMA_OPTION );
+
+		$this->assertFalse( $storage->save( $intent, $id ), 'A change.' );
+		$this->assertFalse( $storage->save( $intent, null ), 'A new RSVP.' );
+		$this->assertFalse( $link( 'link_new', $person ) );
+		$this->assertFalse( $link( 'link_external_id', $person ) );
+		$this->assertTrue( $link( 'link_external_id', $email ), 'Other identities need nothing stored.' );
+
+		update_option( External_Id::SCHEMA_OPTION, $schema );
+
+		$this->assertCount(
+			1,
+			Query::get_instance()->get_rsvps( array( 'post_id' => $event_id ) ),
+			'The new RSVP is not kept.'
+		);
 	}
 
 	/**
@@ -661,38 +636,35 @@ class Test_Storage extends Base {
 			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $url_identity, null ) )
 		);
 		$this->assertSame(
-			array( 'gatherpress_external_key' => 'email/42' ),
+			array(
+				'gatherpress_external_id' => array(
+					'provider' => 'email',
+					'id'       => 42,
+				),
+			),
 			Utility::invoke_hidden_method(
 				$storage,
 				'get_identity_query_args',
 				array( $external_identity, new Email() )
 			)
 		);
+		$this->assertSame(
+			array(
+				'gatherpress_external_id' => array(
+					'provider' => '',
+					'id'       => 42,
+				),
+			),
+			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $external_identity, null ) )
+		);
 
 		$this->assertSame(
 			array( 'comment_author_url' => 'https://example.test/responder' ),
-			Utility::invoke_hidden_method(
-				$storage,
-				'add_identity_comment_data',
-				array( array(), $url_identity, new Email() )
-			)
+			Utility::invoke_hidden_method( $storage, 'add_identity_comment_data', array( array(), $url_identity ) )
 		);
 		$this->assertSame(
-			array(
-				'comment_meta'  => array( 'gatherpress_rsvp_external_id' => 42 ),
-				'comment_agent' => 'email/42',
-			),
-			Utility::invoke_hidden_method(
-				$storage,
-				'add_identity_comment_data',
-				array( array(), $external_identity, new Email() )
-			)
-		);
-
-		$this->assertSame(
-			'/42',
-			Utility::invoke_hidden_method( $storage, 'external_key', array( $external_identity, null ) ),
-			'Without a provider the key matches no RSVP.'
+			array( 'comment_meta' => array( 'gatherpress_rsvp_external_id' => 42 ) ),
+			Utility::invoke_hidden_method( $storage, 'add_identity_comment_data', array( array(), $external_identity ) )
 		);
 	}
 

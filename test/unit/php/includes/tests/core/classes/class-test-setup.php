@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core;
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
@@ -516,6 +517,11 @@ class Test_Setup extends Base {
 			'The RSVP occurrence table is dropped with the site.'
 		);
 		$this->assertContains(
+			External_Id::table(),
+			$result,
+			'The RSVP external ID table is dropped with the site.'
+		);
+		$this->assertContains(
 			$wpdb->prefix . 'posts',
 			$result,
 			'Failed to assert that original tables are preserved.'
@@ -834,6 +840,15 @@ class Test_Setup extends Base {
 			'recurrence_id',
 			$rsvp_column_names,
 			'RSVP occurrence table should have recurrence_id column.'
+		);
+
+		// The RSVP external ID table is created along with them.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Required for testing table structure.
+		$external_columns = $wpdb->get_results( $wpdb->prepare( 'DESCRIBE %i', External_Id::table() ) );
+
+		$this->assertSame(
+			array( 'comment_id', 'provider', 'external_id' ),
+			array_column( $external_columns, 'Field' )
 		);
 	}
 
