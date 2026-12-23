@@ -26,11 +26,13 @@
 	},
 	"supports": {
 		"gatherpress": {
+			"blockGuard": true,
 			"postIdOverride": true
 		},
 		"html": false,
 		"align": [ "wide", "full" ],
 		"interactivity": true,
+		"listView": true,
 		"color": {
 			"gradients": true,
 			"link": true

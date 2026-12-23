@@ -55,7 +55,7 @@ final class Date_Template {
 	 * @var string
 	 */
 	const TEMPLATE = '<!-- wp:gatherpress/event-date {"displayType":"start","isLink":true,'
-		. '"startDateFormat":"M j, g:i a","showRepeat":false} /-->';
+		. '"startDateFormat":"M j \\\\@ g:i A","showRepeat":false} /-->';
 
 	/**
 	 * The attributes of each date's element.

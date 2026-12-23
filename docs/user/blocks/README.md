@@ -49,6 +49,7 @@ Moving a guarded block re-protects it. If you had opened a block and then dragge
 Blocks using Block Guard:
 
 - Add to Calendar
+- Date Selector
 - Online Event
 - RSVP
 - RSVP Response

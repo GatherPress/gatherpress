@@ -143,6 +143,10 @@ class Test_Date_Template extends Base {
 
 		$this->assertSame( $expected, $this->links( $markup ), 'The default template links each date.' );
 		$this->assertStringContainsString( 'aria-label="Event dates"', $markup );
+		$this->assertStringContainsString(
+			'>' . gmdate( 'M j', time() + WEEK_IN_SECONDS ) . ' @ 7:00 PM</time>',
+			$markup
+		);
 		$this->assertSame( 1, substr_count( $markup, 'gatherpress--is-active' ) );
 
 		$viewed = Current_Occurrence::get_instance()->with(
@@ -231,7 +235,7 @@ class Test_Date_Template extends Base {
 	}
 
 	/**
-	 * An all-day date in the default template shows no time, nor the comma before it.
+	 * An all-day date in the default template shows no time, nor the "@" before it.
 	 *
 	 * @since TBD
 	 *

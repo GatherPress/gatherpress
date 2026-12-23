@@ -23,9 +23,13 @@ To start again from another pattern, click **Choose pattern** in the block's too
 
 Dates more than a year ahead aren't listed, as in event lists.
 
+## Edit the blocks inside
+
+To edit what is in the block, double-click it to step inside, or expand it in the List view and select an inner block directly. See [Block Guard](README.md#block-guard).
+
 ## Change how each date looks
 
-The **Date Template** block works like the template in a Query Loop: the blocks inside it are shown once for each date. It starts with an [Event Date](./event-date.md) block that shows the start in a short format, such as "Dec 26, 7:00 pm", and links to the date's page. Select that block to change its date format.
+The **Date Template** block works like the template in a Query Loop: the blocks inside it are shown once for each date. It starts with an [Event Date](./event-date.md) block that shows the start in a short format, such as "Dec 26 @ 7:00 PM", and links to the date's page. Select that block to change its date format.
 
 Style the Date Template itself to change every date's background, border and padding, or give it the **Card** style.
 
