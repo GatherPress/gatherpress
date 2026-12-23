@@ -162,7 +162,10 @@ final class Group {
 				in_array( $tags->get_tag(), self::FOCUSABLE_TAGS, true )
 				&& null === $tags->get_attribute( 'disabled' )
 				&& ( 'A' !== $tags->get_tag() || null !== $tags->get_attribute( 'href' ) )
-				&& ( 'INPUT' !== $tags->get_tag() || 'hidden' !== $tags->get_attribute( 'type' ) )
+				&& (
+					'INPUT' !== $tags->get_tag()
+					|| 'hidden' !== strtolower( (string) $tags->get_attribute( 'type' ) )
+				)
 			) {
 				return true;
 			}

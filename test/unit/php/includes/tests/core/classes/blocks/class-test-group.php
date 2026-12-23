@@ -147,7 +147,9 @@ class Test_Group extends Base {
 		$this->assertFalse( $check( '<div><p>A</p></div>' ) );
 		$this->assertFalse( $check( '<button disabled>A</button>' ) );
 		$this->assertFalse( $check( '<a>A</a>' ) );
+		$this->assertTrue( $check( '<input>' ) );
 		$this->assertFalse( $check( '<input type="hidden">' ) );
+		$this->assertFalse( $check( '<input type="HIDDEN">' ) );
 	}
 
 	/**

@@ -267,6 +267,45 @@ class Test_Nearby_Dates extends Base {
 	}
 
 	/**
+	 * The nearest dates are found even when a week has more than one read returns.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::before
+	 * @covers ::between
+	 *
+	 * @return void
+	 */
+	public function test_around_many_dates(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rules   = array();
+
+		// Seven times an hour, all day: 1176 a week.
+		foreach ( range( 0, 48, 8 ) as $minute ) {
+			$rules[] = array(
+				'starts_on' => gmdate( 'Y-m-d', time() - 20 * DAY_IN_SECONDS ),
+				'ends_on'   => null,
+				'rrule'     => 'FREQ=DAILY',
+				'times'     => array_map(
+					static fn( int $hour ): string => sprintf( '%02d:%02d', $hour, $minute ),
+					range( 0, 23 )
+				),
+				'timezone'  => 'UTC',
+				'duration'  => 5,
+			);
+		}
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( $rules ), 'The rules are saved.' );
+
+		$day = gmdate( 'Ymd', time() + DAY_IN_SECONDS );
+
+		$this->assertSame(
+			array( $day . 'T184800', $this->key( 1 ), $day . 'T190800' ),
+			$this->around( $post_id, 1, 3, true )
+		);
+	}
+
+	/**
 	 * Holds the dates that start in a range, without those over by the cutoff.
 	 *
 	 * @since TBD
