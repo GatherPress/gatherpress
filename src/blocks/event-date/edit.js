@@ -234,7 +234,7 @@ const calculateDisplayType = ( toggleType, showStartTime, showEndTime ) => {
  * DateTimeRange component within InspectorControls.
  *
  * @since 0.27.0
- * @since TBD    Shows the date of the calendar entry or Event Query row it is in.
+ * @since TBD    Shows the occurrence of the calendar entry or Event Query row it is in.
  *
  * @param {Object}   root0               The props passed to the Edit component.
  * @param {Object}   root0.attributes    The block attributes.
@@ -279,7 +279,8 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		} ),
 		[ postId, contextPostType, contextQueryId, hasExplicitOverride, clientId ],
 	);
-	// In a row for one date of this event, as a calendar entry or an Event Query row, that date, as the server shows it.
+	// In a row for one occurrence of this event, as a calendar entry or an Event Query row, that occurrence, as the
+	// server shows it.
 	const {
 		dateTimeStart,
 		dateTimeEnd,

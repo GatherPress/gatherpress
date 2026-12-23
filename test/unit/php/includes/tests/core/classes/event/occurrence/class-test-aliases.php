@@ -1,0 +1,885 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Occurrence\Aliases.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event\Occurrence;
+
+use DateTimeImmutable;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
+use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use ReflectionMethod;
+
+/**
+ * Class Test_Aliases.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Occurrence\Aliases
+ */
+class Test_Aliases extends Base {
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Occurrence_Aliases::get_instance();
+
+		$this->assert_hooks(
+			array(
+				array(
+					'type'     => 'filter',
+					'name'     => 'gatherpress_event_rules_written',
+					'priority' => 10,
+					'callback' => array( $instance, 'carry' ),
+				),
+			),
+			$instance
+		);
+	}
+
+	/**
+	 * A time change carries each occurrence to the same day's new time, and remembers the old IDs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::remember
+	 * @covers ::follow
+	 * @covers ::upcoming
+	 * @covers ::first_id
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::written
+	 *
+	 * @return void
+	 */
+	public function test_time_change(): void {
+		$post_id = $this->series();
+		$carried = array();
+		$listen  = static function ( mixed $done, int $id, array $map, ?string $first ) use ( &$carried ): mixed {
+			$carried = array( $id, $map, $first );
+
+			return $done;
+		};
+
+		add_filter( 'gatherpress_event_occurrences_carried', $listen, 10, 4 );
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '18:00' ) ) );
+		remove_filter( 'gatherpress_event_occurrences_carried', $listen );
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990119T180000', $aliases->follow( $post_id, '20990119T190000' ) );
+		$this->assertSame( '20990126T180000', $aliases->follow( $post_id, '20990126T190000' ) );
+		$this->assertNull( $aliases->follow( $post_id, '20990112T190000' ), 'Before the change, nothing moved.' );
+		$this->assertNull( $aliases->follow( $post_id, 'soon' ) );
+		$this->assertSame( $post_id, $carried[0] );
+		$this->assertSame( '20990119T180000', $carried[1]['20990119T190000'] );
+		$this->assertSame( '20990105T190000', $carried[2], 'The first occurrence before the change.' );
+	}
+
+	/**
+	 * Schedules compared from an occurrence list their occurrences from that occurrence on, and pair an occurrence with
+	 * its new time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 *
+	 * @return void
+	 */
+	public function test_compare_from_a_date(): void {
+		$post_id  = $this->series();
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$next     = array( Rule::from_meta( $this->row( array( 'times' => array( '18:00' ) ) ) ) );
+		$compared = Occurrence_Aliases::get_instance()->compare(
+			$post_id,
+			$previous,
+			$next,
+			'2099-01-19',
+			static fn(): bool => true
+		);
+
+		$this->assertSame(
+			'20990119T190000',
+			$compared['before'][0]->recurrence_id,
+			'No occurrence before the change.'
+		);
+		$this->assertSame( '20990119T180000', $compared['after'][0]->recurrence_id );
+		$this->assertSame( '20990119T180000', $compared['map']['20990119T190000'] );
+		$this->assertArrayNotHasKey( '20990112T190000', $compared['map'] );
+	}
+
+	/**
+	 * Compared schedules say the last occurrence both lists hold, when either goes on past its list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::through
+	 *
+	 * @return void
+	 */
+	public function test_compare_through(): void {
+		$aliases  = Occurrence_Aliases::get_instance();
+		$gone     = static fn(): bool => true;
+		$post_id  = $this->series();
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$earlier  = array( Rule::from_meta( $this->row( array( 'times' => array( '18:00' ) ) ) ) );
+		$short    = array( Rule::from_meta( $this->row( array( 'ends_on' => '2099-03-02' ) ) ) );
+		$both     = $aliases->compare( $post_id, $previous, $earlier, null, $gone );
+		$one      = $aliases->compare( $post_id, $previous, $short, null, $gone );
+		$finite   = $this->series_of( $this->row( array( 'ends_on' => '2099-06-01' ) ) );
+		$neither  = $aliases->compare(
+			$finite,
+			( new Event( $finite ) )->rules()->all(),
+			array(
+				Rule::from_meta(
+					$this->row(
+						array(
+							'ends_on' => '2099-06-01',
+							'times'   => array( '18:00' ),
+						)
+					)
+				),
+			),
+			null,
+			$gone
+		);
+
+		// Both go on past their lists, which end on the same day: the earlier time is the last both hold.
+		$this->assertSame( end( $both['after'] )->recurrence_id, $both['through']->recurrence_id );
+		$this->assertSame( end( $one['before'] )->recurrence_id, $one['through']->recurrence_id );
+		$this->assertNull( $neither['through'] );
+	}
+
+	/**
+	 * The last occurrence both lists hold, called directly, since xdebug misses it when `compare()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::through
+	 *
+	 * @return void
+	 */
+	public function test_through(): void {
+		$post_id = $this->series();
+		$rules   = ( new Event( $post_id ) )->rules()->all();
+		$dates   = $rules[0]->starting(
+			new DateTimeImmutable( '2099-01-01' ),
+			new DateTimeImmutable( '2099-02-01' ),
+			$post_id,
+			'scheduled',
+			10
+		);
+		$through = static fn( array $listed, array $ends ): ?Occurrence => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'through',
+			array( $listed, $ends, $post_id )
+		);
+
+		$this->assertCount( 4, $dates );
+		$this->assertNull( $through( $dates, array() ), 'Both lists hold every occurrence.' );
+		// The earliest end wins, and the last listed occurrence by then is named.
+		$this->assertSame( $dates[1], $through( $dates, array( $dates[3]->start, $dates[1]->start ) ) );
+		$this->assertSame( $dates[2], $through( $dates, array( $dates[3]->start->modify( '-1 day' ) ) ) );
+
+		// No listed occurrence by then: the day before, which the lists hold in full, as an all-day occurrence.
+		$day = $through( $dates, array( new DateTimeImmutable( '2099-01-04 09:59:59' ) ) );
+
+		$this->assertSame( '2099-01-03 23:59:59', $day->start->format( 'Y-m-d H:i:s' ) );
+		$this->assertSame( '20990103', $day->recurrence_id );
+		$this->assertTrue( $day->is_all_day );
+	}
+
+	/**
+	 * A list is complete only to the end of the earliest window a rule goes on past.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::covered
+	 *
+	 * @return void
+	 */
+	public function test_covered(): void {
+		$post_id = $this->series();
+		$start   = new DateTimeImmutable( '2099-01-01' );
+		$covered = static fn( array $dates, array $rows ): ?string => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'covered',
+			array( $dates, array_map( array( Rule::class, 'from_meta' ), $rows ), $post_id, $start )
+		)?->format( 'Y-m-d H:i:s' );
+		$sparse  = $this->row(
+			array(
+				'rrule'   => 'FREQ=YEARLY;INTERVAL=6',
+				'ends_on' => '2112-12-31',
+			)
+		);
+		$later   = $this->row( array( 'starts_on' => '2113-01-05' ) );
+		$ended   = $this->row( array( 'ends_on' => '2099-01-26' ) );
+		$dates   = Rule::from_meta( $later )->starting(
+			new DateTimeImmutable( '2113-01-01' ),
+			new DateTimeImmutable( '2113-02-01' ),
+			$post_id,
+			'scheduled',
+			10
+		);
+
+		$this->assertNull( $covered( array(), array( $ended ) ), 'Nothing past the window.' );
+		$this->assertNull( $covered( array(), array() ), 'No rules.' );
+		$this->assertSame(
+			end( $dates )->start->format( 'Y-m-d H:i:s' ),
+			$covered( $dates, array( $later ) ),
+			'The list\'s last occurrence comes before the end of the rule\'s window.'
+		);
+		$this->assertSame(
+			'2104-01-04 09:59:59',
+			$covered( $dates, array( $sparse, $later ) ),
+			'The first rule\'s window ends before the second\'s occurrences, and misses its 2105 and 2111 ones.'
+		);
+
+		// A rule read up to the limit stops there, though the list goes on with a later rule's occurrences.
+		$read = static fn( array $rows, array $cut ): ?string => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'covered',
+			array( $dates, array_map( array( Rule::class, 'from_meta' ), $rows ), $post_id, $start, $cut )
+		)?->format( 'Y-m-d H:i:s' );
+		$stop = new DateTimeImmutable( '2099-01-12 19:00:00' );
+
+		$more = array( $this->row( array( 'ends_on' => '2112-12-31' ) ) );
+		$done = array( $this->row( array( 'ends_on' => '2099-01-12' ) ) );
+
+		$this->assertSame( '2099-01-12 19:00:00', $read( $more, array( $stop ) ) );
+		$this->assertNull( $read( $done, array( $stop ) ), 'It had no more.' );
+	}
+
+	/**
+	 * A rule cut at the limit is compared only to its last occurrence read, though a later rule's occurrence ends the
+	 * list.
+	 *
+	 * A change from an occurrence leaves out the occurrence read from the day before, which makes room for the later
+	 * rule's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::upcoming
+	 * @covers ::covered
+	 *
+	 * @return void
+	 */
+	public function test_compare_through_a_cut_rule(): void {
+		$daily    = array(
+			'rrule'   => 'FREQ=DAILY',
+			'ends_on' => '2102-12-31',
+		);
+		$post_id  = $this->series_of( $this->row( $daily ), $this->row( array( 'starts_on' => '2103-01-05' ) ) );
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$next     = array( Rule::from_meta( $this->row( array( 'ends_on' => '2099-01-19' ) + $daily ) ) );
+		$gone     = static fn(): bool => true;
+		$compared = Occurrence_Aliases::get_instance()->compare( $post_id, $previous, $next, '2099-01-20', $gone );
+
+		$this->assertSame( '21030105T190000', end( $compared['before'] )->recurrence_id, 'The later rule\'s.' );
+		$this->assertSame( '21011015T190000', $compared['through']?->recurrence_id, 'The last daily occurrence read.' );
+	}
+
+	/**
+	 * A schedule's occurrences, called directly, since xdebug misses it when `compare()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::upcoming
+	 *
+	 * @return void
+	 */
+	public function test_upcoming(): void {
+		$post_id = $this->series();
+		$start   = new DateTimeImmutable( '2099-01-01' );
+		$cut     = array();
+		$rules   = array(
+			Rule::from_meta( $this->row() ),
+			Rule::from_meta( $this->row( array( 'rrule' => 'FREQ=DAILY' ) ) ),
+		);
+		$method  = new ReflectionMethod( Occurrence_Aliases::class, 'upcoming' );
+		$dates   = $method->invokeArgs( null, array( $rules, $post_id, $start, static fn(): bool => true, &$cut ) );
+
+		$this->assertCount( Occurrence_Aliases::LIMIT, $dates );
+		$this->assertSame( array( 1 ), array_keys( $cut ), 'Only the daily rule reached the limit.' );
+		$this->assertSame( '2101-10-01 19:00:00', $cut[1]->format( 'Y-m-d H:i:s' ) );
+	}
+
+	/**
+	 * A schedule whose next occurrence is past the comparison's window still goes on past its list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::through
+	 * @covers ::goes_on
+	 *
+	 * @return void
+	 */
+	public function test_compare_through_sparse_occurrences(): void {
+		$sparse   = array( 'rrule' => 'FREQ=YEARLY;INTERVAL=6' );
+		$post_id  = $this->series_of( $this->row( $sparse ) );
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$ended    = array( Rule::from_meta( $this->row( $sparse + array( 'ends_on' => '2101-01-01' ) ) ) );
+		$gone     = static fn(): bool => true;
+		$compared = Occurrence_Aliases::get_instance()->compare( $post_id, $previous, $ended, null, $gone );
+
+		$this->assertCount( 1, $compared['before'], 'The next occurrence, in 2105, is past the window.' );
+		$this->assertSame( '20990105T190000', $compared['through']?->recurrence_id );
+	}
+
+	/**
+	 * Whether a schedule goes on, called directly, since xdebug misses it when `through()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::goes_on
+	 *
+	 * @return void
+	 */
+	public function test_goes_on(): void {
+		$post_id = $this->series();
+		$goes_on = static fn( array $rows, string $after ): bool => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'goes_on',
+			array(
+				array_map( array( Rule::class, 'from_meta' ), $rows ),
+				$post_id,
+				new DateTimeImmutable( $after ),
+			)
+		);
+		$sparse  = $this->row( array( 'rrule' => 'FREQ=YEARLY;INTERVAL=6' ) );
+		$ended   = $this->row( array( 'ends_on' => '2099-01-26' ) );
+
+		$this->assertTrue(
+			$goes_on( array( $this->row() ), '2099-01-05 19:00:00' ),
+			'An occurrence within the window.'
+		);
+		$this->assertTrue(
+			$goes_on( array( $ended, $sparse ), '2099-01-26 19:00:00' ),
+			'An occurrence past the window.'
+		);
+		$this->assertFalse( $goes_on( array( $ended ), '2099-01-26 19:00:00' ), 'Past the schedule\'s end.' );
+		$this->assertFalse( $goes_on( array(), '2099-01-05 19:00:00' ), 'No rules.' );
+	}
+
+	/**
+	 * A change of day carries each occurrence, in order, to the new day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_day_change(): void {
+		$post_id = $this->series();
+
+		// A rule's start always counts as an occurrence, so the Thursday rule starts on a Thursday.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+			)
+		);
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990122T190000', $aliases->follow( $post_id, '20990119T190000' ), 'Monday to Thursday.' );
+		$this->assertSame( '20990129T190000', $aliases->follow( $post_id, '20990126T190000' ) );
+	}
+
+	/**
+	 * Schedules are compared only as far as both lists of occurrences go, so a cut-off list doesn't read as removed
+	 * occurrences.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_cut_off_occurrences_are_not_removed(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+				)
+			)
+		);
+
+		// Each day at 09:00 too: twice the occurrences, so its list ends sooner.
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => array( '09:00', '19:00' ),
+					)
+				),
+			)
+		);
+
+		$this->assertEmpty(
+			get_post_meta( $post_id, Occurrence_Aliases::META_KEY, true ),
+			'Each 19:00 occurrence stays.'
+		);
+	}
+
+	/**
+	 * The last occurrence compared carries over too, to its new time just past the end of the list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::pair
+	 * @covers ::first_after
+	 *
+	 * @return void
+	 */
+	public function test_last_occurrence_compared_carries(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+				)
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => array( '20:00' ),
+					)
+				),
+			)
+		);
+
+		$last = ( new DateTimeImmutable( '2099-01-01' ) )->modify(
+			sprintf( '+%d days', Occurrence_Aliases::LIMIT - 1 )
+		);
+
+		$this->assertSame(
+			$last->format( 'Ymd' ) . 'T200000',
+			Occurrence_Aliases::get_instance()->follow( $post_id, $last->format( 'Ymd' ) . 'T190000' )
+		);
+	}
+
+	/**
+	 * An all-day occurrence, whose ID is a number, keeps its alias when it moves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_all_day_aliases(): void {
+		$all_day = array(
+			'is_all_day' => true,
+			'times'      => array(),
+			'duration'   => 1440,
+		);
+		$post_id = $this->series_of( $this->row( $all_day ) );
+
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-20',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+			) + $all_day
+		);
+
+		$this->assertSame( '20990120', Occurrence_Aliases::get_instance()->follow( $post_id, '20990119' ) );
+	}
+
+	/**
+	 * A schedule with more occurrences carries a removed occurrence only to an added one after the removed occurrence
+	 * before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_more_occurrences_are_not_carried_earlier(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-01',
+						'rrule'     => 'FREQ=MONTHLY;BYMONTHDAY=1',
+					)
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		// Weekly from December 15, before the first monthly occurrence.
+		$rules->replace( array( $this->row( array( 'starts_on' => '2098-12-15' ) ) ) );
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		// Each monthly occurrence to the weekly one nearest it, not the next by position.
+		$this->assertSame( '20990202T190000', $aliases->follow( $post_id, '20990201T190000' ), 'Not to December 22.' );
+		$this->assertNotSame( '20990202T190000', $aliases->follow( $post_id, '20990901T190000' ) );
+	}
+
+	/**
+	 * A schedule with fewer occurrences carries a removed occurrence only to an added one before the next removed
+	 * occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_fewer_occurrences_are_not_carried_further(): void {
+		$post_id = $this->series();
+
+		// Weekly Mondays to every two weeks on Thursday from January 22.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
+			)
+		);
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		// Each Monday to a Thursday of its own week when it has one, never weeks away.
+		$this->assertSame( '20990122T190000', $aliases->follow( $post_id, '20990119T190000' ), 'Next Thursday.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990126T190000' ), 'No Thursday that week.' );
+		$this->assertSame( '20990205T190000', $aliases->follow( $post_id, '20990202T190000' ) );
+		$this->assertSame( '20990219T190000', $aliases->follow( $post_id, '20990216T190000' ), 'Not March 19.' );
+	}
+
+	/**
+	 * Schedules with a different number of occurrences a week carry each occurrence to its own new one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::nearest
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_carry_within_their_week(): void {
+		$aliases = Occurrence_Aliases::get_instance();
+
+		// Mondays to Mondays and Wednesdays at 20:00: each Monday to its own 20:00.
+		$both = $this->series();
+
+		$this->change(
+			$both,
+			'2099-01-19',
+			array(
+				'rrule' => 'FREQ=WEEKLY;BYDAY=MO,WE',
+				'times' => array( '20:00' ),
+			)
+		);
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $both, '20990119T190000' ) );
+		$this->assertSame( '20990126T200000', $aliases->follow( $both, '20990126T190000' ), 'Not Wednesday.' );
+		$this->assertSame( '20990202T200000', $aliases->follow( $both, '20990202T190000' ) );
+
+		// Every other Monday at 20:00: the Mondays left keep carrying.
+		$every_other = $this->series();
+
+		$this->change(
+			$every_other,
+			'2099-01-19',
+			array(
+				'rrule' => 'FREQ=WEEKLY;INTERVAL=2',
+				'times' => array( '20:00' ),
+			)
+		);
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $every_other, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $every_other, '20990126T190000' ), 'Dropped.' );
+		$this->assertSame( '20990202T200000', $aliases->follow( $every_other, '20990202T190000' ) );
+
+		// Two rules, Mondays and Wednesdays, to Mondays at 20:00: the Wednesdays are dropped.
+		$two = $this->series_of(
+			$this->row(),
+			$this->row(
+				array(
+					'starts_on' => '2099-01-07',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+				)
+			)
+		);
+
+		( new Event( $two ) )->rules()->replace( array( $this->row( array( 'times' => array( '20:00' ) ) ) ) );
+
+		$this->assertSame( '20990119T200000', $aliases->follow( $two, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $two, '20990121T190000' ), 'A Wednesday dropped.' );
+		$this->assertSame( '20990126T200000', $aliases->follow( $two, '20990126T190000' ) );
+	}
+
+	/**
+	 * Occurrences both schedules have keep their IDs, and dropped ones carry over only to added ones.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_shared_occurrences_stay(): void {
+		$post_id = $this->series();
+
+		// Every two weeks from January 19: each of its occurrences was already an occurrence, so none is added,
+		// and the weeks in between are dropped, not carried.
+		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=2' ) );
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ) );
+		$this->assertNull( $aliases->follow( $post_id, '20990126T190000' ), 'Dropped.' );
+
+		// Mondays and Thursdays from January 19: Mondays stay, nothing is dropped.
+		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,TH' ) );
+
+		$this->assertNull( $aliases->follow( $post_id, '20990202T190000' ) );
+
+		// Thursdays only: each Thursday was already an occurrence, so the Mondays are dropped rather
+		// than merged into another occurrence's roster.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+			)
+		);
+
+		$this->assertNull( $aliases->follow( $post_id, '20990122T190000' ), 'A Thursday that stays.' );
+		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ), 'A Monday dropped.' );
+	}
+
+	/**
+	 * A second change keeps every old ID one step from the current one, and drops one that's current again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_aliases_follow_later_changes(): void {
+		$post_id = $this->series();
+
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '18:00' ) ) );
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '17:00' ) ) );
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990119T170000', $aliases->follow( $post_id, '20990119T190000' ), 'Straight to now.' );
+		$this->assertSame( '20990119T170000', $aliases->follow( $post_id, '20990119T180000' ) );
+
+		$this->change( $post_id, '2099-01-19', array() );
+
+		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ), 'Back to its own ID.' );
+		$this->assertSame( '20990119T190000', $aliases->follow( $post_id, '20990119T170000' ) );
+	}
+
+	/**
+	 * A draft's occurrences were never public, so nothing is carried; nor is a change that moves nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_nothing_to_carry(): void {
+		$draft = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $draft ) )->rules()->replace( array( $this->row() ) );
+		( new Event( $draft ) )->rules()->replace( array( $this->row( array( 'times' => array( '18:00' ) ) ) ) );
+
+		$this->assertSame( '', get_post_meta( $draft, Occurrence_Aliases::META_KEY, true ) );
+
+		$post_id = $this->series();
+
+		$this->change( $post_id, '2099-01-19', array() );
+
+		$this->assertSame( '', get_post_meta( $post_id, Occurrence_Aliases::META_KEY, true ), 'The same schedule.' );
+	}
+
+	/**
+	 * When the new schedule has fewer occurrences, the old ones past its end carry nowhere.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_fewer_occurrences(): void {
+		$post_id = $this->series();
+
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'times'   => array( '18:00' ),
+				'ends_on' => '2099-01-26',
+			)
+		);
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990126T180000', $aliases->follow( $post_id, '20990126T190000' ) );
+		$this->assertNull( $aliases->follow( $post_id, '20990202T190000' ), 'Past the new end.' );
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( Occurrence_Aliases::get_instance(), 'pair', array( array(), array() ) )
+		);
+	}
+
+	/**
+	 * A published weekly series on Mondays at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series(): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A published series of the given rules.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> ...$rows The rules.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series_of( array ...$rows ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace( $rows );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Change a series' schedule from an occurrence, starting on that occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event post ID.
+	 * @param string               $from    The change date.
+	 * @param array<string, mixed> $changes Fields of the new rule.
+	 *
+	 * @return void
+	 */
+	protected function change( int $post_id, string $from, array $changes ): void {
+		$result = ( new Event( $post_id ) )->rules()->change_from(
+			$from,
+			array( $this->row( array_merge( array( 'starts_on' => $from ), $changes ) ) )
+		);
+
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * A weekly rule row on Mondays at 19:00 UTC from January 5, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $changes Fields to change.
+	 *
+	 * @return array<string, mixed> The row.
+	 */
+	protected function row( array $changes = array() ): array {
+		return array_merge(
+			array(
+				'starts_on' => '2099-01-05',
+				'rrule'     => 'FREQ=WEEKLY',
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			),
+			$changes
+		);
+	}
+}

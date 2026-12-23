@@ -51,13 +51,13 @@ describe( 'NotifyMembersPanel', () => {
 
 		expect( screen.queryByText( 'Send an event update via email' ) ).not.toBeInTheDocument();
 
-		// A save makes it repeat with dates to come.
+		// A save makes it repeat with occurrences to come.
 		hasEventPast.mockReturnValue( false );
 		rerender( <NotifyMembersPanel /> );
 
 		expect( screen.getByText( 'Send an event update via email' ) ).toBeInTheDocument();
 
-		// A save stops it repeating, so it goes by its past date again.
+		// A save stops it repeating, so it goes by its past occurrence again.
 		hasEventPast.mockReturnValue( true );
 		rerender( <NotifyMembersPanel /> );
 

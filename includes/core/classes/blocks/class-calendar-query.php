@@ -18,10 +18,10 @@ use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Rest_Fields;
-use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Occurrences;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -151,18 +151,18 @@ final class Calendar_Query {
 		add_filter( sprintf( 'rest_%s_query', $post_type ), array( $this, 'rest_post_type_query' ), 11, 2 );
 
 		if ( post_type_supports( $post_type, Event::SUPPORT ) ) {
-			add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'add_rest_dates' ), 10, 3 );
+			add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'add_rest_occurrences' ), 10, 3 );
 		}
 	}
 
 	/**
-	 * Lists an event's dates in the calendar editor's range, so a repeating event shows on each of them.
+	 * Lists an event's occurrences in the calendar editor's range, so a repeating event shows on each of them.
 	 *
 	 * The range's days are read in UTC and padded by the furthest UTC offset, so it holds every event-local
-	 * date on those days, whatever the event's timezone. The editor keeps the days it shows. Only editors
-	 * get the dates, and only when `_fields` names them, so they stay out of the editor's stored event.
+	 * occurrence on those days, whatever the event's timezone. The editor keeps the days it shows. Only editors
+	 * get the occurrences, and only when `_fields` names them, so they stay out of the editor's stored event.
 	 *
-	 * A date with its own title, content, excerpt, featured image, terms or meta
+	 * An occurrence with its own title, content, excerpt, featured image, terms or meta
 	 * carries them in `override`, as a row of the Event Query does, so the
 	 * calendar's blocks show them in place of the event's.
 	 *
@@ -173,16 +173,16 @@ final class Calendar_Query {
 	 * @param WP_REST_Request  $request  The request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response The response, with `gatherpress_dates` on a calendar request that asks for it.
+	 * @return WP_REST_Response The response, with `gatherpress_occurrences` on a calendar request that asks for it.
 	 */
-	public function add_rest_dates(
+	public function add_rest_occurrences(
 		WP_REST_Response $response,
 		WP_Post $post,
 		WP_REST_Request $request
 	): WP_REST_Response {
 		$parameters = $request->get_params();
 		$clause     = $this->build_rest_date_clause( $parameters, true );
-		$asked      = in_array( 'gatherpress_dates', wp_parse_list( $parameters['_fields'] ?? '' ), true );
+		$asked      = in_array( 'gatherpress_occurrences', wp_parse_list( $parameters['_fields'] ?? '' ), true );
 
 		if (
 			! $asked
@@ -205,10 +205,10 @@ final class Calendar_Query {
 		$from        = $first->modify( sprintf( '-%d seconds', $offset ) );
 		$to          = $last->modify( sprintf( '+%d seconds', $offset + 1 ) );
 		$occurrences = ( new Event( $post->ID ) )->occurrences()->in_range( $from, $to );
-		$dates       = array();
+		$rows        = array();
 
 		foreach ( $occurrences as $occurrence ) {
-			$date = array(
+			$row = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'start'         => $occurrence->start->format( 'Y-m-d H:i:s' ),
 				'end'           => $occurrence->end->format( 'Y-m-d H:i:s' ),
@@ -216,33 +216,36 @@ final class Calendar_Query {
 				'timezone'      => $occurrence->start->getTimezone()->getName(),
 			);
 
-			$override = Date_Rest_Fields::get_instance()->rest_fields( self::date_row( $post, $occurrence ), $request );
+			$override = Occurrence_Rest_Fields::get_instance()->rest_fields(
+				self::occurrence_row( $post, $occurrence ),
+				$request
+			);
 
 			if ( $override ) {
-				$date['override'] = $override;
+				$row['override'] = $override;
 			}
 
-			$dates[] = $date;
+			$rows[] = $row;
 		}
 
-		$data                      = (array) $response->get_data();
-		$data['gatherpress_dates'] = $dates;
+		$data                            = (array) $response->get_data();
+		$data['gatherpress_occurrences'] = $rows;
 		$response->set_data( $data );
 
 		return $response;
 	}
 
 	/**
-	 * A copy of the event that carries one of its dates, as a row of a list of each date does.
+	 * A copy of the event that carries one of its occurrences, as a row of a list of each occurrence does.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Post    $post       The event.
-	 * @param Occurrence $occurrence The date.
+	 * @param Occurrence $occurrence The occurrence.
 	 *
 	 * @return WP_Post The copy.
 	 */
-	protected static function date_row( WP_Post $post, Occurrence $occurrence ): WP_Post {
+	protected static function occurrence_row( WP_Post $post, Occurrence $occurrence ): WP_Post {
 		$row = clone $post;
 
 		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {

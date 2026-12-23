@@ -304,7 +304,7 @@ class Test_Setup extends Test_Base {
 	 * @covers \GatherPress\Core\Uninstall\Post_Type::remove_posts
 	 * @covers \GatherPress\Core\Uninstall\Post_Type::delete_term_relationships
 	 * @covers \GatherPress\Core\Uninstall\Rsvps::uninstall_site
-	 * @covers \GatherPress\Core\Uninstall\Rsvps::remove_date_links
+	 * @covers \GatherPress\Core\Uninstall\Rsvps::remove_occurrence_links
 	 * @covers \GatherPress\Core\Uninstall\Taxonomy_Cleanup::remove
 	 *
 	 * @return void

@@ -17,10 +17,10 @@ import { getSettings, setSettings } from '@wordpress/date';
  */
 import {
 	buildTaxQueryArgs,
-	datesById,
+	occurrencesById,
 	entryKey,
 	entryOccurrence,
-	expandEventDates,
+	expandEventOccurrences,
 	generateMonthOptions,
 	getColumnsCount,
 	getDayNames,
@@ -124,9 +124,9 @@ describe( 'buildTaxQueryArgs', () => {
 	} );
 } );
 
-describe( 'datesById', () => {
-	it( 'keys each event\'s dates by its ID', () => {
-		expect( datesById( [ { id: 5, gatherpress_dates: [ { recurrence_id: 'a' } ] }, { id: 6 } ] ) ).toEqual( {
+describe( 'occurrencesById', () => {
+	it( 'keys each event\'s occurrences by its ID', () => {
+		expect( occurrencesById( [ { id: 5, gatherpress_occurrences: [ { recurrence_id: 'a' } ] }, { id: 6 } ] ) ).toEqual( {
 			5: [ { recurrence_id: 'a' } ],
 			6: undefined,
 		} );
@@ -134,7 +134,7 @@ describe( 'datesById', () => {
 } );
 
 describe( 'entryKey', () => {
-	it( 'keys one date of a series by its event, date and timezone', () => {
+	it( 'keys one occurrence of a series by its event, recurrence ID and timezone', () => {
 		const date = ( timezone ) => ( {
 			id: 5,
 			gatherpress_recurrence_id: '20261216T180000',
@@ -153,7 +153,7 @@ describe( 'entryKey', () => {
 } );
 
 describe( 'entryOccurrence', () => {
-	it( 'gives an entry for one date of a series that date', () => {
+	it( 'gives an entry for one occurrence of a series that occurrence', () => {
 		const post = {
 			id: 5,
 			gatherpress_recurrence_id: '20261216T180000',
@@ -178,36 +178,36 @@ describe( 'entryOccurrence', () => {
 		} );
 	} );
 
-	it( 'gives an entry what its date sets for itself', () => {
+	it( 'gives an entry what its occurrence sets for itself', () => {
 		const override = { title: 'Holiday special' };
 
-		expect( entryOccurrence( { gatherpress_recurrence_id: '20261216', gatherpress_date_override: override }, 5, false ) ).toMatchObject( {
+		expect( entryOccurrence( { gatherpress_recurrence_id: '20261216', gatherpress_occurrence_override: override }, 5, false ) ).toMatchObject( {
 			post_id: 5,
 			override,
 		} );
 	} );
 
-	it( 'gives other entries no date', () => {
+	it( 'gives other entries no occurrence', () => {
 		expect( entryOccurrence( { id: 5 }, 5, false ) ).toBeUndefined();
 		expect( entryOccurrence( 5, 5, false ) ).toBeUndefined();
 	} );
 } );
 
-describe( 'expandEventDates', () => {
-	it( 'returns the posts until the dates load', () => {
+describe( 'expandEventOccurrences', () => {
+	it( 'returns the posts until the occurrences load', () => {
 		const posts = [ { id: 1 } ];
 
-		expect( expandEventDates( posts, null ) ).toBe( posts );
+		expect( expandEventOccurrences( posts, null ) ).toBe( posts );
 	} );
 
-	it( 'gives an event one entry per listed date', () => {
+	it( 'gives an event one entry per listed occurrence', () => {
 		const post = {
 			id: 5,
 			meta: { gatherpress_datetime_start: '2026-12-02 18:00:00', gatherpress_is_all_day: false },
 		};
 		const other = { id: 6 };
 		const empty = { id: 7 };
-		const expanded = expandEventDates( [ post, other, empty ], {
+		const expanded = expandEventOccurrences( [ post, other, empty ], {
 			5: [
 				{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', end: '2026-12-16 19:00:00', is_all_day: false },
 				{ recurrence_id: '20261223', start: '2026-12-23 00:00:00', end: '2026-12-23 23:59:59', is_all_day: true, timezone: 'Europe/Paris' },
@@ -226,23 +226,23 @@ describe( 'expandEventDates', () => {
 				gatherpress_timezone: 'Europe/Paris',
 			},
 		} );
-		expect( expanded[ 0 ] ).not.toHaveProperty( 'gatherpress_date_override' );
+		expect( expanded[ 0 ] ).not.toHaveProperty( 'gatherpress_occurrence_override' );
 		expect( expanded[ 2 ] ).toBe( other );
 		expect( expanded[ 3 ] ).toBe( empty );
 		expect( post.meta.gatherpress_datetime_start ).toBe( '2026-12-02 18:00:00' );
 	} );
 
-	it( 'keeps what a date sets for itself on its entry', () => {
+	it( 'keeps what an occurrence sets for itself on its entry', () => {
 		const override = { title: 'Holiday special', terms: { gatherpress_topic: [ 3 ] } };
-		const expanded = expandEventDates( [ { id: 5, meta: {} } ], {
+		const expanded = expandEventOccurrences( [ { id: 5, meta: {} } ], {
 			5: [
 				{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', override },
 				{ recurrence_id: '20261223T180000', start: '2026-12-23 18:00:00' },
 			],
 		} );
 
-		expect( expanded[ 0 ].gatherpress_date_override ).toBe( override );
-		expect( expanded[ 1 ] ).not.toHaveProperty( 'gatherpress_date_override' );
+		expect( expanded[ 0 ].gatherpress_occurrence_override ).toBe( override );
+		expect( expanded[ 1 ] ).not.toHaveProperty( 'gatherpress_occurrence_override' );
 	} );
 } );
 

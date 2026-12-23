@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import './date-override';
-import './date-override/event-image';
+import './occurrence-override';
+import './occurrence-override/event-image';
 import './event-settings';
 import './repeat-schedule';
 import './rsvp-settings';

@@ -84,7 +84,7 @@ final class Rsvp_Response {
 	 * It uses the `WP_HTML_Tag_Processor` to locate and update the block's attributes.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Carries the date of a repeating event.
+	 * @since TBD    Carries the occurrence of a repeating event.
 	 *
 	 * @param string               $block_content The original HTML content of the block.
 	 * @param array<string, mixed> $block         An associative array containing block data, including

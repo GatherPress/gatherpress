@@ -55,7 +55,7 @@ describe( 'RSVP Button with Modal templates', () => {
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.canceled ).toBe( CANCELED );
 	} );
 
-	it( 'maps not_open_yet key to a paragraph with the date to fill in', () => {
+	it( 'maps not_open_yet key to a paragraph with the occurrence to fill in', () => {
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.not_open_yet ).toBe( NOT_OPEN_YET );
 		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
 
@@ -71,7 +71,7 @@ describe( 'RSVP Button with Modal templates', () => {
 		expect( CLOSED[ 0 ][ 1 ].content ).toBe( 'RSVPs closed on [F j, Y g:i a].' );
 	} );
 
-	it( 'maps closed key to a paragraph with the date to fill in', () => {
+	it( 'maps closed key to a paragraph with the occurrence to fill in', () => {
 		getFromSettings.mockReturnValue( undefined );
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.closed ).toBe( CLOSED );
 		expect( CLOSED[ 0 ][ 1 ].content ).toBe( 'RSVPs closed on [F j, Y g:i a].' );

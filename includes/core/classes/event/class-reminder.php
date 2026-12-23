@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
@@ -46,13 +48,13 @@ final class Reminder {
 	const SENT_META_KEY = 'gatherpress_event_reminder_sent';
 
 	/**
-	 * Post meta key holding, for each date of a repeating event, the start each reminder timing was queued for.
+	 * Post meta key holding, for each occurrence of a repeating event, the start each reminder timing was queued for.
 	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
-	const SENT_DATES_META_KEY = 'gatherpress_event_reminder_sent_dates';
+	const SENT_OCCURRENCES_META_KEY = 'gatherpress_event_reminder_sent_occurrences';
 
 	/**
 	 * WP-Cron hook name for the hourly reminder sweep.
@@ -210,10 +212,10 @@ final class Reminder {
 	 * an event published inside the window still gets one. The events come
 	 * from the events table a page at a time, and queue_reminder() sends only
 	 * what is due and not yet sent. Repeating events, whose events table row
-	 * is only their first date, get a reminder for each date instead.
+	 * is only their first occurrence, get a reminder for each occurrence instead.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Reminds attendees of each date of a repeating event.
+	 * @since TBD    Reminds attendees of each occurrence of a repeating event.
 	 *
 	 * @return void
 	 */
@@ -255,7 +257,7 @@ final class Reminder {
 			$is_full = self::BATCH_SIZE === count( $post_ids );
 
 			foreach ( $post_ids as $post_id ) {
-				// A repeating event's dates are reminded below.
+				// A repeating event's occurrences are reminded below.
 				if ( ! Occurrence_Link::get_instance()->applies_to( $post_id ) ) {
 					$this->queue_reminder( $post_id );
 				}
@@ -268,7 +270,7 @@ final class Reminder {
 	}
 
 	/**
-	 * Queue the reminders of repeating events' dates starting within a window.
+	 * Queue the reminders of repeating events' occurrences starting within a window.
 	 *
 	 * @since TBD
 	 *
@@ -309,7 +311,7 @@ final class Reminder {
 
 			foreach ( array_filter( $post_ids, array( Occurrence_Link::get_instance(), 'applies_to' ) ) as $post_id ) {
 				foreach ( ( new Event( $post_id ) )->occurrences()->starting_in( $from, $to ) as $occurrence ) {
-					$this->queue_date_reminder( $post_id, $occurrence );
+					$this->queue_occurrence_reminder( $post_id, $occurrence );
 				}
 			}
 
@@ -318,46 +320,46 @@ final class Reminder {
 	}
 
 	/**
-	 * Queue the reminder for one date of a repeating event, to that date's attendees.
+	 * Queue the reminder for one occurrence of a repeating event, to that occurrence's attendees.
 	 *
-	 * Works like queue_reminder(), with what was sent recorded per date, so
-	 * one date's reminder doesn't stop another's.
+	 * Works like queue_reminder(), with what was sent recorded per occurrence, so
+	 * one occurrence's reminder doesn't stop another's.
 	 *
 	 * @since TBD
 	 *
 	 * @param int        $post_id    Event post ID.
-	 * @param Occurrence $occurrence The date.
+	 * @param Occurrence $occurrence The occurrence.
 	 *
 	 * @return void
 	 */
-	public function queue_date_reminder( int $post_id, Occurrence $occurrence ): void {
-		$date  = $occurrence->recurrence_id;
-		$start = $occurrence->start->setTimezone( new DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
-		$dates = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
-		$dates = is_array( $dates ) ? $dates : array();
-		$due   = $this->get_due_timings( $start, $this->sent_for( $post_id, $start, $date ) );
+	public function queue_occurrence_reminder( int $post_id, Occurrence $occurrence ): void {
+		$recurrence_id = $occurrence->recurrence_id;
+		$start         = $occurrence->start->setTimezone( new DateTimeZone( 'UTC' ) )->format( Event::DATETIME_FORMAT );
+		$records       = get_post_meta( $post_id, self::SENT_OCCURRENCES_META_KEY, true );
+		$records       = is_array( $records ) ? $records : array();
+		$due           = $this->get_due_timings( $start, $this->sent_for( $post_id, $start, $recurrence_id ) );
 
 		if (
 			empty( $due )
 			|| ! $this->is_enabled()
-			|| ! ( new Rsvp( $post_id, $date ) )->is_enabled()
+			|| ! ( new Rsvp( $post_id, $recurrence_id ) )->is_enabled()
 			|| $occurrence->is_canceled()
 			|| ( new Status( $post_id ) )->is_canceled()
-			|| ! Email::get_instance()->queue_reminder_email( $post_id, $start, $date )
+			|| ! Email::get_instance()->queue_reminder_email( $post_id, $start, $recurrence_id )
 		) {
 			return;
 		}
 
 		foreach ( $due as $timing ) {
-			$dates[ $date ][ $timing ] = $start;
+			$records[ $recurrence_id ][ $timing ] = $start;
 		}
 
-		// Each timing's entry can go once the start it was sent for has passed, and a date's record with them.
+		// Each timing's entry can go once the start it was sent for has passed, and an occurrence's record with them.
 		$upcoming = static fn( mixed $sent ): array => is_array( $sent )
 			? array_filter( $sent, static fn( mixed $at ): bool => strtotime( (string) $at ) > time() )
 			: array();
 
-		update_post_meta( $post_id, self::SENT_DATES_META_KEY, array_filter( array_map( $upcoming, $dates ) ) );
+		update_post_meta( $post_id, self::SENT_OCCURRENCES_META_KEY, array_filter( array_map( $upcoming, $records ) ) );
 	}
 
 	/**
@@ -406,39 +408,40 @@ final class Reminder {
 	/**
 	 * The reminders already sent for a start, whichever record holds them.
 	 *
-	 * A one-off event's reminders and a repeating event's dates' are kept
+	 * A one-off event's reminders and a repeating event's occurrences' are kept
 	 * apart, so an event that starts or stops repeating would otherwise be
-	 * reminded again for a start it was already reminded of. For a date,
+	 * reminded again for a start it was already reminded of. For an occurrence,
 	 * only its own record counts, under its ID or one a schedule change
-	 * moved to it, since another date can share its start.
+	 * moved to it, since another occurrence can share its start.
 	 *
 	 * @since TBD
 	 *
 	 * @param int         $post_id Event post ID.
 	 * @param string      $start   The start, in UTC.
-	 * @param string|null $date    The date of a repeating event, or null for a one-off event.
+	 * @param string|null $recurrence_id    The occurrence of a repeating event, or null for a one-off event.
 	 *
 	 * @return array<string, string> The timings sent, each with the start it was sent for.
 	 */
-	private function sent_for( int $post_id, string $start, ?string $date = null ): array {
-		$link   = Occurrence_Link::get_instance();
-		$single = get_post_meta( $post_id, self::SENT_META_KEY, true );
-		$dates  = get_post_meta( $post_id, self::SENT_DATES_META_KEY, true );
-		$dates  = is_array( $dates ) ? $dates : array();
-		$sent   = array();
+	private function sent_for( int $post_id, string $start, ?string $recurrence_id = null ): array {
+		$link    = Occurrence_Link::get_instance();
+		$single  = get_post_meta( $post_id, self::SENT_META_KEY, true );
+		$records = get_post_meta( $post_id, self::SENT_OCCURRENCES_META_KEY, true );
+		$records = is_array( $records ) ? $records : array();
+		$sent    = array();
 
-		// The one-off record under 0, which no date's ID is. An all-day date's ID is read back as an integer key.
-		foreach ( array( 0 => $single ) + $dates as $key => $record ) {
+		// The one-off record under 0, which no occurrence's ID is. An all-day occurrence's ID is read back as an
+		// integer key.
+		foreach ( array( 0 => $single ) + $records as $key => $record ) {
 			$record = is_array( $record )
 				? array_filter( $record, static fn( mixed $at ): bool => $at === $start )
 				: array();
 
-			// A date's record counts under its ID or one moved to it. The ID is only followed for a record that
+			// An occurrence's record counts under its ID or one moved to it. The ID is only followed for a record that
 			// holds this start, since following it builds the event.
 			if (
 				$record
-				&& ( null === $date || 0 === $key || (string) $key === $date
-					|| $link->current_id( $post_id, (string) $key ) === $date )
+				&& ( null === $recurrence_id || 0 === $key || (string) $key === $recurrence_id
+					|| $link->current_id( $post_id, (string) $key ) === $recurrence_id )
 			) {
 				$sent += $record;
 			}

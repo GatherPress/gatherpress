@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Setup;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Repeat_Summary;
+use GatherPress\Core\Event\Repeat\Summary as Repeat_Summary;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Settings;
 use GatherPress\Core\User;

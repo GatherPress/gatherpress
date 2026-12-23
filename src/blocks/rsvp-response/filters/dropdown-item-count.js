@@ -7,7 +7,7 @@ import { addFilter } from '@wordpress/hooks';
  * Internal dependencies
  */
 import { RSVP_COUNTS_STORE } from '../../../helpers/namespace';
-import { getDateSeries, getEditedDate } from '../../../helpers/event';
+import { getOccurrenceSeries, getEditedOccurrence } from '../../../helpers/event';
 
 /**
  * Maps the classes this block seeds onto its filter items to the response
@@ -54,7 +54,7 @@ export function getRsvpFilterStatus( className ) {
  * attribute actually stores.
  *
  * @since 0.36.0
- * @since TBD    Counts what its RSVP Response block shows, and in one date's editor, the date's RSVPs.
+ * @since TBD    Counts what its RSVP Response block shows, and in one occurrence's editor, the occurrence's RSVPs.
  *
  * @param {string}   text               The item's stored text.
  * @param {Object}   details            Filter payload from the dropdown item.
@@ -73,15 +73,15 @@ export function resolveRsvpFilterCount( text, { attributes, context, select } ) 
 
 	// Block context carries `postId` only inside a Query Loop; the plain post
 	// editor provides none, so fall back to the event being edited, which for
-	// one date is its repeating event. Knowing which post to count is this
+	// one occurrence is its repeating event. Knowing which post to count is this
 	// handler's problem, not the dropdown item's.
 	const postId =
 		context?.postId ??
-		getDateSeries( select )?.id ??
+		getOccurrenceSeries( select )?.id ??
 		select( 'core/editor' )?.getCurrentPostId() ??
 		null;
 
-	// Inside an RSVP Response block, the counts it read for its row or date.
+	// Inside an RSVP Response block, the counts it read for its row or occurrence.
 	const responses = context?.[ 'gatherpress/rsvpResponses' ];
 
 	if ( ! status || ( ! responses && ! postId ) ) {
@@ -90,7 +90,7 @@ export function resolveRsvpFilterCount( text, { attributes, context, select } ) 
 
 	const count = responses
 		? responses[ status ]?.count ?? null
-		: select( RSVP_COUNTS_STORE )?.getCount( postId, status, getEditedDate( postId, select ) ) ?? null;
+		: select( RSVP_COUNTS_STORE )?.getCount( postId, status, getEditedOccurrence( postId, select ) ) ?? null;
 
 	return null === count ? text : text.replace( '%d', String( count ) );
 }

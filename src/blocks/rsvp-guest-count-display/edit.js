@@ -10,7 +10,7 @@ import { useEffect } from '@wordpress/element';
  * Internal dependencies
  */
 import { getEditorDocument } from '../../helpers/editor';
-import { getDateOverride } from '../../helpers/date-override';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
 import { DISABLED_FIELD_OPACITY, usePostTypeSupports } from '../../helpers/event';
 
 /**
@@ -20,7 +20,7 @@ import { DISABLED_FIELD_OPACITY, usePostTypeSupports } from '../../helpers/event
  * rendering the block's UI within the editor. It utilizes block context for dynamic data.
  *
  * @since 0.33.0
- * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
+ * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
  *
  * @param {Object} root0          - The root properties object.
  * @param {Object} root0.context  - The block's context, providing dynamic data.
@@ -79,8 +79,8 @@ const Edit = ( { context, clientId } ) => {
 			// If we have a Post ID override, fetch from that post.
 			// Use context post type if available; it corresponds to the same post type as the override.
 			if ( postIdOverride ) {
-				// A row of a list of each date may have its own guest limit, in its date's override.
-				const ownLimit = getDateOverride( context, postIdOverride )?.meta?.gatherpress_guest_limit;
+				// A row of a list of each occurrence may have its own guest limit, in its occurrence's override.
+				const ownLimit = getOccurrenceOverride( context, postIdOverride )?.meta?.gatherpress_guest_limit;
 
 				if ( undefined !== ownLimit ) {
 					return ownLimit;

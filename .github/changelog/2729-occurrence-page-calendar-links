@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Add to Calendar links on a repeating event's occurrence page work with pretty permalinks, where they were a 404, and each occurrence's download gives that occurrence rather than the first one downloaded. A calendar app that asks an occurrence page for `text/calendar` gets that occurrence's download too.

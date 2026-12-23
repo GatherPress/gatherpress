@@ -10,10 +10,10 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTime;
 use DateTimeZone;
+use GatherPress\Core\Event\Repeat\Rules;
 // Deep import on purpose: test_prior_fqn_resolves_to_current_class asserts
 // Event::class equals the real FQN, which the BC alias intentionally is not.
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Rules;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Rsvp;

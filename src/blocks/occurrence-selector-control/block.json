@@ -1,0 +1,51 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "gatherpress/occurrence-selector-control",
+	"version": "1.0.0",
+	"title": "Occurrence Selector Button",
+	"category": "gatherpress",
+	"icon": "arrow-right-alt2",
+	"description": "Scrolls the occurrences of an Occurrence Selector. It shows only when they are in a Scrollable group and don't all fit.",
+	"ancestor": [ "gatherpress/occurrence-selector" ],
+	"attributes": {
+		"direction": {
+			"type": "string",
+			"enum": [ "previous", "next" ],
+			"default": "previous"
+		}
+	},
+	"supports": {
+		"html": false,
+		"reusable": false,
+		"interactivity": true,
+		"color": {
+			"gradients": true
+		},
+		"shadow": true,
+		"typography": {
+			"fontSize": true
+		},
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"style": true,
+			"width": true
+		}
+	},
+	"styles": [
+		{
+			"name": "default",
+			"label": "Default",
+			"isDefault": true
+		},
+		{
+			"name": "overlay",
+			"label": "Overlay"
+		}
+	],
+	"textdomain": "gatherpress",
+	"editorScript": "file:./index.js",
+	"style": "file:./style-index.css",
+	"render": "file:./render.php"
+}

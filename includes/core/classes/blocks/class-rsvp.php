@@ -128,7 +128,7 @@ final class Rsvp {
 	 * - Marks the disabled buttons of the past, canceled, not open yet and closed templates as unavailable.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Carries the date of a repeating event.
+	 * @since TBD    Carries the occurrence of a repeating event.
 	 *
 	 * @param string               $block_content The original HTML content of the block.
 	 * @param array<string, mixed> $block         An associative array containing block data, including `blockName`
@@ -261,7 +261,7 @@ final class Rsvp {
 	 *
 	 * The magic link redirects with the RSVP's comment ID (see
 	 * `Rsvp\Setup::get_token_landing_url()`), so RSVP blocks of other events,
-	 * or of other dates of a repeating event, show nothing, and neither does
+	 * or of other occurrences of a repeating event, show nothing, and neither does
 	 * the block of another person's session. The message follows the RSVP's
 	 * current status, which a full event can change to the waiting list on
 	 * approval, and shows only for attending or the waiting list, so a
@@ -677,7 +677,7 @@ final class Rsvp {
 	 * authorized by its cookie, as it is with JavaScript.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Carries the date of a repeating event.
+	 * @since TBD    Carries the occurrence of a repeating event.
 	 *
 	 * @param string $form_id The form's id.
 	 * @param int    $post_id The event's post ID.
@@ -698,10 +698,10 @@ final class Rsvp {
 			$fields['_wpnonce'] = wp_create_nonce( 'wp_rest' );
 		}
 
-		$date = Occurrence_Link::get_instance()->resolve( $post_id );
+		$recurrence_id = Occurrence_Link::get_instance()->resolve( $post_id );
 
-		if ( null !== $date ) {
-			$fields['recurrence_id'] = $date;
+		if ( null !== $recurrence_id ) {
+			$fields['recurrence_id'] = $recurrence_id;
 		}
 
 		$html = '';

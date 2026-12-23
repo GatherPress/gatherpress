@@ -18,7 +18,7 @@ use WP_HTML_Tag_Processor;
  * Class Group.
  *
  * Makes a Group with the Scrollable variation scroll sideways, and announces
- * one that lays out a Date Template as a list.
+ * one that lays out an Occurrence Template as a list.
  *
  * @since TBD
  */
@@ -73,7 +73,7 @@ final class Group {
 	 */
 	protected function setup_hooks(): void {
 		add_filter( 'render_block_core/group', array( $this, 'render_scrollable' ), 10, 2 );
-		add_filter( 'render_block_core/group', array( $this, 'render_date_list' ), 10, 2 );
+		add_filter( 'render_block_core/group', array( $this, 'render_occurrence_list' ), 10, 2 );
 	}
 
 	/**
@@ -106,7 +106,7 @@ final class Group {
 	}
 
 	/**
-	 * Announce a Group that only lays out a Date Template as a list of dates.
+	 * Announce a Group that only lays out an Occurrence Template as a list of occurrences.
 	 *
 	 * With other blocks in it, the Group isn't a list, as those wouldn't be items of it.
 	 *
@@ -117,11 +117,11 @@ final class Group {
 	 *
 	 * @return string The markup.
 	 */
-	public function render_date_list( string $block_content, array $block ): string {
+	public function render_occurrence_list( string $block_content, array $block ): string {
 		$tags = new WP_HTML_Tag_Processor( $block_content );
 
 		if (
-			array( Date_Template::BLOCK_NAME ) !== array_column( $block['innerBlocks'] ?? array(), 'blockName' )
+			array( Occurrence_Template::BLOCK_NAME ) !== array_column( $block['innerBlocks'] ?? array(), 'blockName' )
 			|| ! $tags->next_tag()
 		) {
 			return $block_content;
@@ -129,15 +129,15 @@ final class Group {
 
 		$tags->set_bookmark( 'group' );
 
-		$has_dates = false;
+		$has_occurrences = false;
 
-		while ( $tags->next_tag( array( 'class_name' => Date_Template::ITEM_CLASS ) ) ) {
+		while ( $tags->next_tag( array( 'class_name' => Occurrence_Template::ITEM_CLASS ) ) ) {
 			$tags->set_attribute( 'role', 'listitem' );
 
-			$has_dates = true;
+			$has_occurrences = true;
 		}
 
-		if ( $has_dates ) {
+		if ( $has_occurrences ) {
 			$tags->seek( 'group' );
 			$tags->set_attribute( 'role', 'list' );
 		}

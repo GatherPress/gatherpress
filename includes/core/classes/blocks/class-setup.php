@@ -56,7 +56,7 @@ final class Setup {
 	protected function setup_hooks(): void {
 		// Called from here because Init:10 from inside Blocks/Event_Query would be too late for that filter to work.
 		add_filter( 'register_block_type_args', array( $this, 'enable_context_for_core_query_block' ), 10, 2 );
-		add_filter( 'register_block_type_args', array( $this, 'skip_date_template_inner_blocks' ), 10, 2 );
+		add_filter( 'register_block_type_args', array( $this, 'skip_occurrence_template_inner_blocks' ), 10, 2 );
 		add_action( 'init', array( $this, 'register_block_classes' ) );
 		add_action( 'init', array( $this, 'register_block_patterns' ) );
 		// Priority 11 needed for block.json translations of title and description.
@@ -357,7 +357,7 @@ final class Setup {
 	}
 
 	/**
-	 * Stops WordPress rendering the Date Template's inner blocks, which it renders itself for each date.
+	 * Stops WordPress rendering the Occurrence Template's inner blocks, which it renders itself for each occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -366,8 +366,8 @@ final class Setup {
 	 *
 	 * @return array<string, mixed> The arguments.
 	 */
-	public function skip_date_template_inner_blocks( array $args, string $block_type ): array {
-		if ( Date_Template::BLOCK_NAME === $block_type ) {
+	public function skip_occurrence_template_inner_blocks( array $args, string $block_type ): array {
+		if ( Occurrence_Template::BLOCK_NAME === $block_type ) {
 			$args['skip_inner_blocks'] = true;
 		}
 

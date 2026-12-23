@@ -166,11 +166,11 @@ test( 'Save button re-enables after the create request settles', async () => {
 	expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 } );
 
-test( "From a date's Venue settings, a new venue is assigned to the date as a term", async () => {
+test( "From an occurrence's Venue settings, a new venue is assigned to the occurrence as a term", async () => {
 	const editPost = jest.fn();
 
 	useDispatch.mockReturnValue( { editPost } );
-	// A date's editor: its event's post type takes venues as terms.
+	// An occurrence's editor: its event's post type takes venues as terms.
 	isPostTypeSupporting.mockImplementation(
 		( support, postType ) => 'gatherpress-venue' === support && 'gatherpress_event' === postType,
 	);
@@ -216,7 +216,7 @@ test( "In a page's Query Loop, a new venue goes to the Venue block's attributes"
 	expect( editPost ).not.toHaveBeenCalled();
 } );
 
-describe( "Assigning a new venue to a date's event as a term", () => {
+describe( "Assigning a new venue to an occurrence's event as a term", () => {
 	let editPost;
 	let goTo;
 
@@ -245,7 +245,7 @@ describe( "Assigning a new venue to a date's event as a term", () => {
 		} );
 	};
 
-	test( 'keeps the online-event term of an online date', async () => {
+	test( 'keeps the online-event term of an online occurrence', async () => {
 		useVenueTaxonomyIds.mockReturnValue( [ 99 ] );
 		apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } ).mockResolvedValueOnce( [ { id: 31 } ] );
 

@@ -11,10 +11,10 @@
 
 namespace GatherPress\Core\Rsvp;
 
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -97,7 +97,7 @@ final class Rsvp {
 	public const SUPPORT = 'gatherpress-rsvp';
 
 	/**
-	 * The event meta key for how long before it starts an event, or each of its dates, opens for RSVPs.
+	 * The event meta key for how long before it starts an event, or each of its occurrences, opens for RSVPs.
 	 *
 	 * A value `Window_Offset` reads, such as `2*168` for 2 weeks. Empty or unset is open once published.
 	 *
@@ -107,7 +107,7 @@ final class Rsvp {
 	public const OPENS_BEFORE_META = 'gatherpress_rsvp_opens_before';
 
 	/**
-	 * The event meta key for how long before it starts an event, or each of its dates, closes for RSVPs.
+	 * The event meta key for how long before it starts an event, or each of its occurrences, closes for RSVPs.
 	 *
 	 * A value `Window_Offset` reads, such as `2*24` for 2 days. 0 of any unit is when the event starts. Empty or
 	 * unset is when it ends.
@@ -186,7 +186,7 @@ final class Rsvp {
 	protected readonly array $providers;
 
 	/**
-	 * The date of a repeating event these RSVPs are for, or null for an event not kept per date.
+	 * The occurrence of a repeating event these RSVPs are for, or null for an event not kept per occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -204,7 +204,7 @@ final class Rsvp {
 	private bool $is_organizer = false;
 
 	/**
-	 * The date's occurrence, looked up on first use. False until then.
+	 * The occurrence itself, looked up on first use. False until then.
 	 *
 	 * @since TBD
 	 *
@@ -225,49 +225,49 @@ final class Rsvp {
 	 *
 	 * Initializes an RSVP instance for a specific event.
 	 *
-	 * For a repeating event, the RSVPs are one date's: the one asked for, or
-	 * else the date being shown, which is a date page's or a list row's, or
-	 * the event's first date.
+	 * For a repeating event, the RSVPs are one occurrence's: the one asked for, or
+	 * else the occurrence being shown, which is an occurrence page's or a list row's, or
+	 * the event's first occurrence.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Takes the date of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event.
 	 *
 	 * @param int         $post_id       The event post ID.
-	 * @param string|null $recurrence_id The date's recurrence ID, for a repeating event.
+	 * @param string|null $recurrence_id The occurrence's recurrence ID, for a repeating event.
 	 */
 	public function __construct( int $post_id, ?string $recurrence_id = null ) {
 		$this->recurrence_id = Occurrence_Link::get_instance()->resolve( $post_id, $recurrence_id );
 		$this->post          = get_post( $post_id );
 		$this->storage       = new Storage( $post_id, $this->recurrence_id );
 		$this->lock          = new Lock( $post_id );
-		$this->capacity      = (int) $this->date_meta( 'gatherpress_capacity' );
+		$this->capacity      = (int) $this->occurrence_meta( 'gatherpress_capacity' );
 		$this->providers     = Provider_Registry::get_instance()->get_all();
 	}
 
 	/**
-	 * The date of a repeating event these RSVPs are for.
+	 * The occurrence of a repeating event these RSVPs are for.
 	 *
 	 * @since TBD
 	 *
-	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per date.
+	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per occurrence.
 	 */
 	public function recurrence_id(): ?string {
 		return $this->recurrence_id;
 	}
 
 	/**
-	 * Whether these RSVPs have a date they can be kept for.
+	 * Whether these RSVPs have an occurrence they can be kept for.
 	 *
-	 * True for an event not kept per date, or a date only one moment has.
+	 * True for an event not kept per occurrence, or an occurrence only one moment has.
 	 * Imported rules can give two moments one ID, and RSVPs to it would
 	 * share a roster, so none are read or written for it.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True when the date names one moment.
+	 * @return bool True when the occurrence names one moment.
 	 */
-	public function has_date(): bool {
-		return $this->storage->has_date();
+	public function has_occurrence(): bool {
+		return $this->storage->has_occurrence();
 	}
 
 	/**
@@ -449,13 +449,13 @@ final class Rsvp {
 	 * the `gatherpress_enable_anonymous_rsvp` meta and reject the request
 	 * before calling this.
 	 *
-	 * An RSVP to a date of a repeating event first waits out any schedule
+	 * An RSVP to an occurrence of a repeating event first waits out any schedule
 	 * change, taking the schedule's lock before the RSVP lock, the order of
-	 * every path that takes both, and then takes its date as the change left
-	 * it. So a change can't move the date between the RSVP's check and its save.
+	 * every path that takes both, and then takes its occurrence as the change left
+	 * it. So a change can't move the occurrence between the RSVP's check and its save.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Waits out a schedule change for a date of a repeating event, and follows its date.
+	 * @since TBD    Waits out a schedule change for an occurrence of a repeating event, and follows its occurrence.
 	 * @since TBD    Asks whether RSVP is enabled once the lock is held.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
@@ -470,8 +470,8 @@ final class Rsvp {
 			return null;
 		}
 
-		// RSVP disabled for the event or date gives no response, asked of the date as a schedule change left it.
-		// The count the business rules read must not change before the save.
+		// RSVP disabled for the event or occurrence gives no response, asked of the occurrence as a schedule change
+		// left it. The count the business rules read must not change before the save.
 		$state = $this->locked(
 			static fn( self $rsvp ): ?State => $rsvp->is_enabled() ? $rsvp->process_locked( $intent ) : null
 		);
@@ -482,15 +482,15 @@ final class Rsvp {
 	/**
 	 * Run a callback while holding the locks a save to these RSVPs takes.
 	 *
-	 * For a date of a repeating event that is the schedule's lock and then
+	 * For an occurrence of a repeating event that is the schedule's lock and then
 	 * the RSVP lock, the order every path that takes both uses; otherwise the
 	 * RSVP lock. A save inside the callback takes them again without waiting,
 	 * since a lock is re-entrant. So work that has to go together with a
 	 * save, such as deciding whether to make it, can't interleave with
 	 * another save to the event.
 	 *
-	 * The callback is handed the RSVPs to work with. For a date that is a
-	 * fresh object for the date as a schedule change left it, since the
+	 * The callback is handed the RSVPs to work with. For an occurrence that is a
+	 * fresh object for the occurrence as a schedule change left it, since the
 	 * change can move it while this waits for the lock.
 	 *
 	 * @since TBD
@@ -513,8 +513,8 @@ final class Rsvp {
 				// Read from the database, not this request's meta cache, which can predate a change.
 				wp_cache_delete( $post_id, 'post_meta' );
 
-				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
-				$rsvp = new self( $post_id, $date );
+				$recurrence_id = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
+				$rsvp          = new self( $post_id, $recurrence_id );
 
 				$rsvp->is_organizer = $this->is_organizer;
 
@@ -774,7 +774,7 @@ final class Rsvp {
 	 * hydrate still takes its spot.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Counts one date's attendees for a repeating event.
+	 * @since TBD    Counts one occurrence's attendees for a repeating event.
 	 *
 	 * @return int The number of people attending.
 	 */
@@ -819,13 +819,14 @@ final class Rsvp {
 	 * `per_event_enabled` defaults to enabled, `per_event_disabled` defaults
 	 * to disabled.
 	 *
-	 * A date of a repeating event at or past the date index's horizon never
+	 * An occurrence of a repeating event at or past the occurrence index's horizon never
 	 * has RSVP enabled, unless it is the series' first. The index holds no
 	 * occurrence for it yet, so it opens for RSVPs once the horizon reaches it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default, and reads a date's own. False for a date of a
-	 *               repeating event at or past the date index's horizon, other than the series' first.
+	 * @since TBD    Tells unset meta from its registered default, and reads an occurrence's own. False for an
+	 *               occurrence of a repeating event at or past the occurrence index's horizon, other than the series'
+	 *               first.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -833,7 +834,7 @@ final class Rsvp {
 		$post_id   = $this->post->ID ?? 0;
 		$rsvp_mode = Settings::get_instance()->get( 'rsvp_mode' );
 
-		// A date past the date index's horizon has no occurrence yet, so there is nothing to respond to.
+		// An occurrence past the occurrence index's horizon has no occurrence yet, so there is nothing to respond to.
 		if (
 			'disabled' === $rsvp_mode
 			|| ! post_type_supports( (string) get_post_type( $post_id ), self::SUPPORT )
@@ -847,11 +848,11 @@ final class Rsvp {
 		}
 
 		// Unset meta falls back to the mode default. Its registered default would otherwise read as enabled.
-		if ( ! $this->date_meta_exists( 'gatherpress_enable_rsvp' ) ) {
+		if ( ! $this->occurrence_meta_exists( 'gatherpress_enable_rsvp' ) ) {
 			return 'per_event_enabled' === $rsvp_mode;
 		}
 
-		return '0' !== (string) $this->date_meta( 'gatherpress_enable_rsvp' );
+		return '0' !== (string) $this->occurrence_meta( 'gatherpress_enable_rsvp' );
 	}
 
 	/**
@@ -862,7 +863,7 @@ final class Rsvp {
 	 * An unset meta is treated as enabled (the default).
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default, and reads a date's own.
+	 * @since TBD    Tells unset meta from its registered default, and reads an occurrence's own.
 	 *
 	 * @return bool True if Open RSVP is enabled for this event, false otherwise.
 	 */
@@ -873,12 +874,12 @@ final class Rsvp {
 		}
 
 		// Not explicitly set defaults to enabled. Its registered default hides that from get_post_meta().
-		if ( ! $this->date_meta_exists( 'gatherpress_enable_open_rsvp' ) ) {
+		if ( ! $this->occurrence_meta_exists( 'gatherpress_enable_open_rsvp' ) ) {
 			return true;
 		}
 
 		// Per-event override; stored as integer (1 = enabled, 0 = disabled).
-		return '0' !== (string) $this->date_meta( 'gatherpress_enable_open_rsvp' );
+		return '0' !== (string) $this->occurrence_meta( 'gatherpress_enable_open_rsvp' );
 	}
 
 	/**
@@ -928,7 +929,7 @@ final class Rsvp {
 	 * along with counts and additional response data.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Returns one date's responses for a repeating event.
+	 * @since TBD    Returns one occurrence's responses for a repeating event.
 	 *
 	 * @return array<string, RsvpResponseGroup> Response records and counts keyed by 'all' and each RSVP status.
 	 */
@@ -938,7 +939,7 @@ final class Rsvp {
 		// Serialized records vary by capability but the cache key does not, so
 		// only the public variant is cached; privileged viewers compute fresh.
 		// An unresolved event has no cache key of its own, so it computes fresh too.
-		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_date();
+		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_occurrence();
 
 		// Read before the RSVPs, so a value built while they change isn't kept.
 		$generation = $can_use_cache ? Cache::generation( $post_id ) : '';
@@ -1089,7 +1090,7 @@ final class Rsvp {
 		}
 
 		// Check if anonymous RSVP is enabled for this event.
-		$enable_anonymous_rsvp = $this->date_meta( 'gatherpress_enable_anonymous_rsvp' );
+		$enable_anonymous_rsvp = $this->occurrence_meta( 'gatherpress_enable_anonymous_rsvp' );
 		if ( ! $enable_anonymous_rsvp ) {
 			$anonymous = false;
 		}
@@ -1177,7 +1178,7 @@ final class Rsvp {
 	}
 
 	/**
-	 * The capacity as saved now, the date's own or the event's, read past any cached meta.
+	 * The capacity as saved now, the occurrence's own or the event's, read past any cached meta.
 	 *
 	 * @since TBD
 	 *
@@ -1189,53 +1190,53 @@ final class Rsvp {
 		wp_cache_delete( $post_id, 'post_meta' );
 
 		if ( null !== $this->recurrence_id ) {
-			wp_cache_delete( $post_id, Date_Overrides::CACHE_GROUP );
+			wp_cache_delete( $post_id, Occurrence_Overrides::CACHE_GROUP );
 
-			$override = Date_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
+			$override = Occurrence_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
 
 			if ( $override ) {
 				wp_cache_delete( $override->ID, 'post_meta' );
 			}
 		}
 
-		return (int) $this->date_meta( 'gatherpress_capacity' );
+		return (int) $this->occurrence_meta( 'gatherpress_capacity' );
 	}
 
 	/**
-	 * A meta value of the event as its date has it, such as one date's own capacity.
+	 * A meta value of the event as its occurrence has it, such as one occurrence's own capacity.
 	 *
-	 * A date's own values are read through the event's current date, which a
+	 * An occurrence's own values are read through the event's current occurrence, which a
 	 * request for these RSVPs may not have set, such as an RSVP's approval.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $meta_key The meta key.
 	 *
-	 * @return mixed The value for these RSVPs' date, or the event's.
+	 * @return mixed The value for these RSVPs' occurrence, or the event's.
 	 */
-	private function date_meta( string $meta_key ): mixed {
+	private function occurrence_meta( string $meta_key ): mixed {
 		$post_id = $this->post->ID ?? 0;
 
-		return $this->on_date( static fn(): mixed => get_post_meta( $post_id, $meta_key, true ) );
+		return $this->on_occurrence( static fn(): mixed => get_post_meta( $post_id, $meta_key, true ) );
 	}
 
 	/**
-	 * Whether the event as its date has it sets a meta key, the date's own value or the event's.
+	 * Whether the event as its occurrence has it sets a meta key, the occurrence's own value or the event's.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $meta_key The meta key.
 	 *
-	 * @return bool Whether the key is set for these RSVPs' date.
+	 * @return bool Whether the key is set for these RSVPs' occurrence.
 	 */
-	private function date_meta_exists( string $meta_key ): bool {
+	private function occurrence_meta_exists( string $meta_key ): bool {
 		$post_id = $this->post->ID ?? 0;
 
-		return (bool) $this->on_date( static fn(): bool => metadata_exists( 'post', $post_id, $meta_key ) );
+		return (bool) $this->on_occurrence( static fn(): bool => metadata_exists( 'post', $post_id, $meta_key ) );
 	}
 
 	/**
-	 * Read the event while it shows these RSVPs' date.
+	 * Read the event while it shows these RSVPs' occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -1243,19 +1244,19 @@ final class Rsvp {
 	 *
 	 * @return mixed What the read gives.
 	 */
-	private function on_date( callable $read ): mixed {
+	private function on_occurrence( callable $read ): mixed {
 		$post_id = $this->post->ID ?? 0;
 
 		return Current_Occurrence::get_instance()->with( $post_id, $this->occurrence(), $read );
 	}
 
 	/**
-	 * These RSVPs' date, looked up once.
+	 * These RSVPs' occurrence, looked up once.
 	 *
 	 * @since TBD
 	 *
-	 * @return Occurrence|null The date's occurrence, or null for an event whose RSVPs aren't kept per date, or a
-	 *                         date its schedule doesn't have.
+	 * @return Occurrence|null The occurrence itself, or null for an event whose RSVPs aren't kept per occurrence, or a
+	 *                         occurrence its schedule doesn't have.
 	 */
 	private function occurrence(): ?Occurrence {
 		if ( false === $this->occurrence ) {
@@ -1268,7 +1269,7 @@ final class Rsvp {
 	}
 
 	/**
-	 * When the event, or its date, takes RSVPs, as of now.
+	 * When the event, or its occurrence, takes RSVPs, as of now.
 	 *
 	 * @since TBD
 	 *
@@ -1292,7 +1293,7 @@ final class Rsvp {
 			null !== $this->recurrence_id,
 			$opens,
 			$closes,
-			fn( callable $read ): mixed => $this->on_date( $read )
+			fn( callable $read ): mixed => $this->on_occurrence( $read )
 		);
 	}
 
@@ -1360,7 +1361,7 @@ final class Rsvp {
 	 * @return int The number of guests.
 	 */
 	private function guest_limit( ?State $current_response, string $window_state ): int {
-		$limit = intval( $this->date_meta( 'gatherpress_guest_limit' ) );
+		$limit = intval( $this->occurrence_meta( 'gatherpress_guest_limit' ) );
 
 		return Window::CLOSED === $window_state
 			? min( $limit, $current_response->data->guests ?? 0 )
@@ -1392,11 +1393,11 @@ final class Rsvp {
 	}
 
 	/**
-	 * Whether these RSVPs' date is one the date index doesn't reach yet.
+	 * Whether these RSVPs' occurrence is one the occurrence index doesn't reach yet.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True for a date of a repeating event past the horizon, other than the series' first.
+	 * @return bool True for an occurrence of a repeating event past the horizon, other than the series' first.
 	 */
 	private function is_past_horizon(): bool {
 		$occurrence = $this->occurrence();

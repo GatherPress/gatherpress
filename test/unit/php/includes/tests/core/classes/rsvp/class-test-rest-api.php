@@ -109,7 +109,7 @@ class Test_Rest_Api extends Base {
 				'type'     => 'filter',
 				'name'     => 'rest_request_after_callbacks',
 				'priority' => 10,
-				'callback' => array( $instance, 'restore_shown_dates' ),
+				'callback' => array( $instance, 'restore_shown_occurrences' ),
 			),
 		);
 
@@ -332,7 +332,7 @@ class Test_Rest_Api extends Base {
 		$response = $instance->update_rsvp( $request );
 
 		$this->assertEquals( 0, $response->data['guests'] );
-		$this->assertArrayNotHasKey( 'date_label', $response->data, 'A one-off event names no date.' );
+		$this->assertArrayNotHasKey( 'occurrence_label', $response->data, 'A one-off event names no occurrence.' );
 		$this->assertSame(
 			$user_id,
 			$response->data['responses']['attending']['records'][0]['user_id'],
@@ -3666,7 +3666,7 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * A published weekly series whose first date is January 5, 2099, far past the date index's horizon.
+	 * A published weekly series whose first occurrence is January 5, 2099, far past the occurrence index's horizon.
 	 *
 	 * @since TBD
 	 *
@@ -3703,7 +3703,8 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * A save refused for a date past the horizon stores no order, so the same save goes through once the date opens.
+	 * A save refused for an occurrence past the horizon stores no order, so the same save goes through once the
+	 * occurrence opens.
 	 *
 	 * @since TBD
 	 *
@@ -3712,7 +3713,7 @@ class Test_Rest_Api extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_update_rsvp_stores_no_order_for_a_date_past_the_horizon(): void {
+	public function test_update_rsvp_stores_no_order_for_an_occurrence_past_the_horizon(): void {
 		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
 
 		wp_set_current_user( $user_id );
@@ -3739,7 +3740,7 @@ class Test_Rest_Api extends Base {
 
 		update_post_meta( $event_id, 'gatherpress_guest_limit', 5 );
 
-		// The date took RSVPs while the horizon reached it.
+		// The occurrence took RSVPs while the horizon reached it.
 		add_filter( 'gatherpress_event_occurrence_index_horizon', $extend );
 		( new Rsvp( $event_id, $date ) )->save( $user_id, 'attending' );
 
@@ -3747,7 +3748,7 @@ class Test_Rest_Api extends Base {
 
 		remove_filter( 'gatherpress_event_occurrence_index_horizon', $extend );
 
-		$this->assertFalse( $send()['success'], 'A date past the horizon refuses the save.' );
+		$this->assertFalse( $send()['success'], 'An occurrence past the horizon refuses the save.' );
 		$this->assertSame(
 			'',
 			get_comment_meta( $comment_id, Rest_Api::SAVE_ORDER_META_KEY, true ),
@@ -3759,7 +3760,7 @@ class Test_Rest_Api extends Base {
 
 		$sent = $send();
 
-		$this->assertTrue( $sent['success'], 'The same save goes through once the horizon reaches the date.' );
+		$this->assertTrue( $sent['success'], 'The same save goes through once the horizon reaches the occurrence.' );
 		$this->assertSame( 2, $sent['guests'] );
 		$this->assertSame(
 			array( 'page-a' => 1 ),
@@ -3822,7 +3823,7 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * Tests update_rsvp leaves site membership alone for a date past the horizon in multisite.
+	 * Tests update_rsvp leaves site membership alone for an occurrence past the horizon in multisite.
 	 *
 	 * @since TBD
 	 *
@@ -3831,7 +3832,7 @@ class Test_Rest_Api extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_update_rsvp_date_past_the_horizon_adds_no_membership_multisite(): void {
+	public function test_update_rsvp_occurrence_past_the_horizon_adds_no_membership_multisite(): void {
 		$user_id   = $this->factory->user->create( array( 'role' => 'subscriber' ) );
 		$site_2_id = $this->factory->blog->create();
 
@@ -3860,7 +3861,7 @@ class Test_Rest_Api extends Base {
 
 		$this->assertFalse(
 			is_user_member_of_blog( $user_id, $site_2_id ),
-			'A date that takes no RSVPs yet does not add the user to the site.'
+			'An occurrence that takes no RSVPs yet does not add the user to the site.'
 		);
 
 		restore_current_blog();
@@ -4519,10 +4520,13 @@ class Test_Rest_Api extends Base {
 
 		$without_date = new Rsvp( $post_id, '20990101T100000Z' );
 
-		$this->assertFalse( $without_date->has_date(), 'An event that does not repeat has no dates to RSVP to.' );
+		$this->assertFalse(
+			$without_date->has_occurrence(),
+			'An event that does not repeat has no occurrences to RSVP to.'
+		);
 		$this->assertFalse(
 			$was_saved( $without_date, 'gone@example.com' ),
-			'Nothing was removed from a date the event does not have.'
+			'Nothing was removed from an occurrence the event does not have.'
 		);
 	}
 
@@ -4956,7 +4960,7 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * A date further ahead than the event takes RSVPs refuses a save, and the form route says when it opens.
+	 * An occurrence further ahead than the event takes RSVPs refuses a save, and the form route says when it opens.
 	 *
 	 * @since TBD
 	 *
@@ -4965,7 +4969,7 @@ class Test_Rest_Api extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_refuses_a_date_not_open_yet(): void {
+	public function test_refuses_an_occurrence_not_open_yet(): void {
 		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
 
@@ -5001,7 +5005,7 @@ class Test_Rest_Api extends Base {
 
 		$this->assertSame( 403, $response->get_status() );
 		$this->assertFalse( $response->get_data()['success'] );
-		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $response->get_data()['message'] );
+		$this->assertSame( 'RSVPs for this occurrence open on December 6, 2098.', $response->get_data()['message'] );
 	}
 
 	/**

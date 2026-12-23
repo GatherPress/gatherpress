@@ -58,8 +58,9 @@ final class Event_Cli extends WP_CLI {
 	 * default: 0
 	 * ---
 	 *
-	 * [--date=<recurrence_id>]
-	 * : The date of a repeating event, as its recurrence ID, such as 20261207T190000. Defaults to its first date.
+	 * [--occurrence=<recurrence_id>]
+	 * : The occurrence of a repeating event, as its recurrence ID, such as 20261207T190000. Defaults to its first
+	 * occurrence.
 	 *
 	 * [--anonymous=<anonymous>]
 	 * : Whether to hide the attendee's identity from the public response list.
@@ -76,8 +77,8 @@ final class Event_Cli extends WP_CLI {
 	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --status="not_attending"
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "not_attending" for User ID "1".
 	 *
-	 *    # RSVP to one date of a repeating event.
-	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --date=20261207T190000
+	 *    # RSVP to one occurrence of a repeating event.
+	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --occurrence=20261207T190000
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "attending" for User ID "1".
 	 *
 	 *    # RSVP with two guests, anonymously.
@@ -85,7 +86,7 @@ final class Event_Cli extends WP_CLI {
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "attending" for User ID "1".
 	 *
 	 * @since 0.29.0
-	 * @since TBD    Takes the date of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event.
 	 *
 	 * @param string[]                   $args       Positional arguments for the script.
 	 * @param array<string, string|bool> $assoc_args Associative arguments for the script.
@@ -102,7 +103,7 @@ final class Event_Cli extends WP_CLI {
 		$status    = ! empty( $assoc_args['status'] ) ? (string) $assoc_args['status'] : 'attending';
 
 		// Any value given is checked, even one PHP reads as empty, such as "0".
-		$date = isset( $assoc_args['date'] ) ? (string) $assoc_args['date'] : null;
+		$recurrence_id = isset( $assoc_args['occurrence'] ) ? (string) $assoc_args['occurrence'] : null;
 
 		// The error message names this support, so gate on it rather than on event dates.
 		if ( ! post_type_supports( (string) get_post_type( $event_id ), Rsvp::SUPPORT ) ) {
@@ -119,22 +120,30 @@ final class Event_Cli extends WP_CLI {
 
 		$link = Occurrence_Link::get_instance();
 
-		if ( null !== $date && ! ( $link->applies_to( $event_id ) && $link->has_date( $event_id, $date ) ) ) {
+		if (
+			null !== $recurrence_id
+			&& ! ( $link->applies_to( $event_id ) && $link->has_occurrence( $event_id, $recurrence_id ) )
+		) {
 			self::error(
 				sprintf(
 					/* translators: %1$d: event ID, %2$s: recurrence ID. */
-					__( 'Event ID "%1$d" has no date "%2$s".', 'gatherpress' ),
+					__( 'Event ID "%1$d" has no occurrence "%2$s".', 'gatherpress' ),
 					$event_id,
-					$date
+					$recurrence_id
 				)
 			);
 
 			return; // @phpstan-ignore deadCode.unreachable
 		}
 
-		$response = ( new Rsvp( $event_id, $date ) )->as_organizer()->save( $user_id, $status, $anonymous, $guests );
+		$response = ( new Rsvp( $event_id, $recurrence_id ) )->as_organizer()->save(
+			$user_id,
+			$status,
+			$anonymous,
+			$guests
+		);
 
-		// A save that didn't happen, such as a date link that couldn't be written, comes back without its event.
+		// A save that didn't happen, such as an occurrence link that couldn't be written, comes back without its event.
 		if ( empty( $response['post_id'] ) ) {
 			self::error(
 				sprintf(

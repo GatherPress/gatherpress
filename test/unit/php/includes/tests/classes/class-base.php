@@ -252,14 +252,14 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
-	 * Put the fixed dates tests use, in 2099, within the date index's horizon.
+	 * Put the fixed occurrences tests use, in 2099, within the occurrence index's horizon.
 	 *
-	 * A date of a repeating event past the horizon takes no RSVPs, so a
+	 * An occurrence of a repeating event past the horizon takes no RSVPs, so a
 	 * test that responds to one first extends the horizon. WordPress removes
 	 * the filter after the test.
 	 *
 	 * Only as far as a test needs, and only in tests that need it: each save
-	 * of a repeating event without an end stores every date up to the horizon.
+	 * of a repeating event without an end stores every occurrence up to the horizon.
 	 *
 	 * @since TBD
 	 *

@@ -89,7 +89,7 @@ class Test_Event_Cli extends Base {
 	}
 
 	/**
-	 * An RSVP from the command line goes to the date asked for, and a date the event lacks is refused.
+	 * An RSVP from the command line goes to the occurrence asked for, and an occurrence the event lacks is refused.
 	 *
 	 * @since TBD
 	 *
@@ -97,7 +97,7 @@ class Test_Event_Cli extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_rsvp_to_a_date(): void {
+	public function test_rsvp_to_an_occurrence(): void {
 		$this->extend_index_horizon();
 
 		Occurrence_Link::get_instance()->maybe_install();
@@ -127,9 +127,9 @@ class Test_Event_Cli extends Base {
 		$rsvp = static fn( string $date ): array => array(
 			array(),
 			array(
-				'event_id' => $post_id,
-				'user_id'  => $user->ID,
-				'date'     => $date,
+				'event_id'   => $post_id,
+				'user_id'    => $user->ID,
+				'occurrence' => $date,
 			),
 		);
 
@@ -138,41 +138,41 @@ class Test_Event_Cli extends Base {
 		$this->assertSame(
 			'attending',
 			( new Rsvp( $post_id, '20990112T190000' ) )->get( $user->ID )['status'],
-			'Saved to the date asked for.'
+			'Saved to the occurrence asked for.'
 		);
-		$this->assertNull( ( new Rsvp( $post_id, '20990105T190000' ) )->get( $user->ID ), 'Not the first date.' );
+		$this->assertNull( ( new Rsvp( $post_id, '20990105T190000' ) )->get( $user->ID ), 'Not the first occurrence.' );
 
 		$output = Utility::buffer_and_return( array( $cli_event, 'rsvp' ), $rsvp( '20990113T190000' ) );
 
 		$this->assertSame(
-			sprintf( 'Error: Event ID "%d" has no date "20990113T190000".', $post_id ),
+			sprintf( 'Error: Event ID "%d" has no occurrence "20990113T190000".', $post_id ),
 			trim( $output )
 		);
 		$output = Utility::buffer_and_return( array( $cli_event, 'rsvp' ), $rsvp( '0' ) );
 
-		$this->assertSame( sprintf( 'Error: Event ID "%d" has no date "0".', $post_id ), trim( $output ) );
+		$this->assertSame( sprintf( 'Error: Event ID "%d" has no occurrence "0".', $post_id ), trim( $output ) );
 
-		// A date on an event that doesn't repeat is refused, and nothing is saved.
+		// An occurrence on an event that doesn't repeat is refused, and nothing is saved.
 		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$output  = Utility::buffer_and_return(
 			array( $cli_event, 'rsvp' ),
 			array(
 				array(),
 				array(
-					'event_id' => $one_off,
-					'user_id'  => $user->ID,
-					'date'     => '20990112T190000',
+					'event_id'   => $one_off,
+					'user_id'    => $user->ID,
+					'occurrence' => '20990112T190000',
 				),
 			)
 		);
 
 		$this->assertSame(
-			sprintf( 'Error: Event ID "%d" has no date "20990112T190000".', $one_off ),
+			sprintf( 'Error: Event ID "%d" has no occurrence "20990112T190000".', $one_off ),
 			trim( $output )
 		);
 		$this->assertNull( ( new Rsvp( $one_off ) )->get( $user->ID ) );
 
-		// A save that fails, here as the date link can't be written, is reported.
+		// A save that fails, here as the occurrence link can't be written, is reported.
 		$break  = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO' ) ? 'NOT SQL' : $query;
 		$output = Utility::buffer_and_return(
 			static function () use ( $cli_event, $rsvp, $break ): void {
@@ -197,7 +197,7 @@ class Test_Event_Cli extends Base {
 	}
 
 	/**
-	 * The command line adds someone before RSVPs open and after they close, for one date too.
+	 * The command line adds someone before RSVPs open and after they close, for one occurrence too.
 	 *
 	 * @since TBD
 	 *
@@ -253,7 +253,11 @@ class Test_Event_Cli extends Base {
 
 		$date = '20990112T190000';
 
-		$this->assertStringStartsWith( 'Success:', $add( $users[2], array( 'date' => $date ) ), 'For one date.' );
+		$this->assertStringStartsWith(
+			'Success:',
+			$add( $users[2], array( 'occurrence' => $date ) ),
+			'For one occurrence.'
+		);
 		$this->assertSame( 'attending', ( new Rsvp( $post_id, $date ) )->get( $users[2] )['status'] );
 	}
 }

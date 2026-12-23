@@ -37,7 +37,7 @@ tests_add_filter(
 // files by their `class-test-` prefix and the autoloader's two layouts do not
 // reach into the tests directory, so a helper that is neither gets required.
 require_once __DIR__ . '/includes/tests/core/classes/uninstall/class-preferences-fixture.php';
-require_once __DIR__ . '/includes/tests/core/classes/event/class-repeat-preview-fixture.php';
+require_once __DIR__ . '/includes/tests/core/classes/event/repeat/class-preview-fixture.php';
 require_once __DIR__ . '/includes/tests/core/classes/venue/class-venue-status-fixture.php';
 
 $gatherpress_bootstrap_instance->start();

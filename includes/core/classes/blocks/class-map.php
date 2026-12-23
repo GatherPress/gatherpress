@@ -68,7 +68,7 @@ final class Map {
 	/**
 	 * What a randomly ordered loop picked, by loop and page: the rows and how many pages there are.
 	 *
-	 * The rows are the query's own, so an event listed once for each date keeps
+	 * The rows are the query's own, so an event listed once for each occurrence keeps
 	 * the dates that were picked.
 	 *
 	 * @since TBD
@@ -261,9 +261,9 @@ final class Map {
 		// There's no main query to inherit here, so the loop's own query is mapped.
 		$attrs['query']['inherit'] = false;
 
-		// Unless the loop says, a page lists a repeating event once or for each date
+		// Unless the loop says, a page lists a repeating event once or for each occurrence
 		// on its own, which a REST request doesn't, so the editor's map says which.
-		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= self::lists_each_date( $attrs['query'] );
+		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= self::lists_each_occurrence( $attrs['query'] );
 
 		// The Event Query Loop sets up its query vars as the loop starts to render.
 		Event_Query::get_instance()->pre_render_block(
@@ -533,7 +533,7 @@ final class Map {
 	 *
 	 * @param WP_Block $block A block with the Query Loop context.
 	 *
-	 * @return int[] Post IDs, each once, however many dates a repeating event has.
+	 * @return int[] Post IDs, each once, however many occurrences a repeating event has.
 	 */
 	private function get_post_ids( WP_Block $block ): array {
 		global $wp_query;
@@ -710,18 +710,18 @@ final class Map {
 	}
 
 	/**
-	 * Whether a page lists each date of a repeating event for a loop that doesn't say.
+	 * Whether a page lists each occurrence of a repeating event for a loop that doesn't say.
 	 *
 	 * It does where it filters by date: upcoming and past loops, and loops with
-	 * a date range. Matches `listsEachDate()` in the editor.
+	 * a date range. Matches `listsEachOccurrence()` in the editor.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $query The Query Loop's query attribute.
 	 *
-	 * @return bool True for a row per date.
+	 * @return bool True for a row per occurrence.
 	 */
-	private static function lists_each_date( array $query ): bool {
+	private static function lists_each_occurrence( array $query ): bool {
 		$type = $query['gatherpress_event_query'] ?? 'upcoming';
 
 		return in_array( $type, array( 'upcoming', 'past' ), true )

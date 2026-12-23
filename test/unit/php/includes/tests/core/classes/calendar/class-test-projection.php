@@ -13,8 +13,8 @@ use DateTimeZone;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Occurrence;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -26,7 +26,7 @@ use PMC\Unit_Test\Utility;
 class Test_Projection extends Base {
 
 	/**
-	 * Start each test with an empty, ready date index.
+	 * Start each test with an empty, ready occurrence index.
 	 *
 	 * @since TBD
 	 *
@@ -113,7 +113,7 @@ class Test_Projection extends Base {
 	}
 
 	/**
-	 * The number of rows in the date index.
+	 * The number of rows in the occurrence index.
 	 *
 	 * @since TBD
 	 *
@@ -127,7 +127,7 @@ class Test_Projection extends Base {
 	}
 
 	/**
-	 * A calendar past the horizon gets each date of a repeating event in its range, and nothing is stored.
+	 * A calendar past the horizon gets each occurrence of a repeating event in its range, and nothing is stored.
 	 *
 	 * @since TBD
 	 *
@@ -184,7 +184,7 @@ class Test_Projection extends Base {
 		$this->assertSame( 'America/New_York', $added[0]['occurrence']['timezone'] );
 		$this->assertSame( $rows + 1, $this->rows(), 'Only the saved event was stored.' );
 
-		// A date the index already gave isn't added again.
+		// An occurrence the index already gave isn't added again.
 		$again = ( new Projection( $range ) )->add_entries( array( $added[0] ), $this->args() );
 
 		$this->assertCount( count( $added ), $again );
@@ -215,7 +215,7 @@ class Test_Projection extends Base {
 			( new Projection( $range ) )->add_entries( array(), $this->args( array( $meta => $missing ) ) )
 		);
 
-		// The calendar's entry limit counts these dates too.
+		// The calendar's entry limit counts these occurrences too.
 		add_filter( 'gatherpress_calendar_posts_per_page', static fn(): int => 3 );
 
 		$this->assertCount( 3, ( new Projection( $range ) )->add_entries( $known, $this->args() ) );
@@ -346,8 +346,11 @@ class Test_Projection extends Base {
 		);
 
 		$this->assertTrue( Projection::is_projected( $series, $date( '+1 month' ) ) );
-		$this->assertFalse( Projection::is_projected( $series, $date( '-1 month' ) ), 'A date the index holds.' );
-		$this->assertFalse( Projection::is_projected( $single, $date( '+1 month' ) ), 'An event with one date.' );
+		$this->assertFalse(
+			Projection::is_projected( $series, $date( '-1 month' ) ),
+			'An occurrence the index holds.'
+		);
+		$this->assertFalse( Projection::is_projected( $single, $date( '+1 month' ) ), 'An event with one occurrence.' );
 		$far   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$start = $horizon->modify( '+2 months' )->setTime( 19, 0 );
 
@@ -369,10 +372,10 @@ class Test_Projection extends Base {
 
 		$this->assertFalse(
 			Projection::is_projected( $far, $at( $start ) ),
-			'The first date of a series is in the index, however far ahead.'
+			'The first occurrence of a series is in the index, however far ahead.'
 		);
 		$this->assertTrue( Projection::is_projected( $far, $at( $start->modify( '+7 days' ) ) ), 'Its next isn\'t.' );
-		$this->assertFalse( Projection::is_projected( $series, null ), 'An entry without a date.' );
+		$this->assertFalse( Projection::is_projected( $series, null ), 'An entry without an occurrence.' );
 		$this->assertFalse( Projection::is_projected( $series, array() ) );
 		$this->assertFalse( Projection::is_projected( $series, array( 'datetime_start_gmt' => '' ) ) );
 		$this->assertFalse( Projection::is_projected( $series, array( 'datetime_start_gmt' => 5 ) ) );
@@ -429,11 +432,11 @@ class Test_Projection extends Base {
 
 		$this->assertTrue(
 			Projection::continues_after( $far, $events ),
-			'An event with one date past the limit is still there to reach.'
+			'An event with one occurrence past the limit is still there to reach.'
 		);
 		$this->assertTrue(
 			Projection::continues_after( $far, array( 'post_type' => Event::POST_TYPE ) ),
-			'Without a date clause to start from.'
+			'Without an occurrence clause to start from.'
 		);
 		$this->assertFalse(
 			Projection::continues_after( $far, array_merge( $events, array( 'post_status' => 'future' ) ) ),
@@ -448,7 +451,7 @@ class Test_Projection extends Base {
 	}
 
 	/**
-	 * A date shows if its own days reach the calendar's, whenever it began.
+	 * An occurrence shows if its own days reach the calendar's, whenever it began.
 	 *
 	 * @since TBD
 	 *
@@ -473,7 +476,7 @@ class Test_Projection extends Base {
 
 		$this->assertTrue( $shows( $date( '+1 day', '+1 day +1 hour' ) ) );
 		$this->assertTrue( $shows( $date( '-1 day', '+1 day' ) ), 'It began before the calendar and still runs.' );
-		$this->assertTrue( $shows( $date( '+0 days', '+0 days' ) ), 'A date without a length.' );
+		$this->assertTrue( $shows( $date( '+0 days', '+0 days' ) ), 'An occurrence without a length.' );
 		$this->assertFalse( $shows( $date( '-1 day', '+0 days' ) ), 'It ended as the first day began.' );
 		$this->assertFalse( $shows( $date( '-2 days', '-1 day' ) ) );
 		$this->assertFalse( $shows( $date( '+2 months', '+2 months +1 hour' ) ), 'It begins after the last day.' );
@@ -522,10 +525,10 @@ class Test_Projection extends Base {
 				'within_limit',
 				array( array_merge( $entries, array( $entry( 9, null ) ) ) )
 			),
-			'An entry without a date sorts first.'
+			'An entry without an occurrence sorts first.'
 		);
 
-		// A date in the calendar's last week, from the index, gives way to the dates worked out before it.
+		// An occurrence in the calendar's last week, from the index, gives way to the occurrences worked out before it.
 		$post_id = $this->series( 'FREQ=DAILY' );
 		$range   = $this->month( 2 );
 		$late    = $entry( $post_id + 100, $range->end->modify( '-2 days' )->format( Event::DATETIME_FORMAT ) );

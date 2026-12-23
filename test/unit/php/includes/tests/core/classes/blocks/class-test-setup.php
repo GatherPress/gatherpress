@@ -46,7 +46,7 @@ class Test_Setup extends Base {
 				'type'     => 'filter',
 				'name'     => 'register_block_type_args',
 				'priority' => 10,
-				'callback' => array( $instance, 'skip_date_template_inner_blocks' ),
+				'callback' => array( $instance, 'skip_occurrence_template_inner_blocks' ),
 			),
 			array(
 				'type'     => 'action',
@@ -98,9 +98,6 @@ class Test_Setup extends Base {
 			'gatherpress/calendar-day',
 			'gatherpress/calendar-entries',
 			'gatherpress/calendar-week',
-			'gatherpress/date-selector',
-			'gatherpress/date-selector-control',
-			'gatherpress/date-template',
 			'gatherpress/dropdown',
 			'gatherpress/dropdown-item',
 			'gatherpress/event-date',
@@ -109,6 +106,9 @@ class Test_Setup extends Base {
 			'gatherpress/modal',
 			'gatherpress/modal-content',
 			'gatherpress/modal-manager',
+			'gatherpress/occurrence-selector',
+			'gatherpress/occurrence-selector-control',
+			'gatherpress/occurrence-template',
 			'gatherpress/online-event',
 			'gatherpress/online-event-link',
 			'gatherpress/rsvp',
@@ -773,24 +773,24 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Only the Date Template renders its inner blocks itself.
+	 * Only the Occurrence Template renders its inner blocks itself.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::skip_date_template_inner_blocks
+	 * @covers ::skip_occurrence_template_inner_blocks
 	 *
 	 * @return void
 	 */
-	public function test_skip_date_template_inner_blocks(): void {
+	public function test_skip_occurrence_template_inner_blocks(): void {
 		$instance = Setup::get_instance();
 
 		$this->assertSame(
 			array( 'skip_inner_blocks' => true ),
-			$instance->skip_date_template_inner_blocks( array(), 'gatherpress/date-template' )
+			$instance->skip_occurrence_template_inner_blocks( array(), 'gatherpress/occurrence-template' )
 		);
 		$this->assertSame(
 			array(),
-			$instance->skip_date_template_inner_blocks( array(), 'gatherpress/date-selector' )
+			$instance->skip_occurrence_template_inner_blocks( array(), 'gatherpress/occurrence-selector' )
 		);
 	}
 

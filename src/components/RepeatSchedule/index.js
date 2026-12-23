@@ -121,9 +121,10 @@ const intervalSuffix = ( frequency, count ) => {
  * @param {Object}      state             The panel's state.
  * @param {boolean}     state.isEdited    Whether the field is edited.
  * @param {Object|null} state.edited      The edited field.
- * @param {boolean}     state.datesEdited Whether only the dates or the all-day flag are edited, on a series that follows them.
+ * @param {boolean}     state.datesEdited Whether only the dates or the all-day flag are edited, on a series that
+ *                                        follows them.
  * @param {Object}      state.followed    The saved pattern, as the field's value.
- * @param {boolean}     state.endTooEarly Whether the end comes before the first date, which can't be saved.
+ * @param {boolean}     state.endTooEarly Whether the end comes before the first occurrence, which can't be saved.
  *
  * @return {Object|null} The value, or null for no preview.
  */
@@ -143,14 +144,14 @@ const previewValue = ( { isEdited, edited, datesEdited, followed, endTooEarly } 
  * RepeatSchedule component.
  *
  * The Repeat schedule panel's controls: how an event repeats, from its
- * date fields in Event settings, which give the first date, its time,
+ * date fields in Event settings, which give the first occurrence, its time,
  * length and timezone. The schedule saves with the post through the
  * `gatherpress_repeat` REST field, so the Save button, undo and the
  * unsaved-changes warning all cover it.
  *
- * Once a published event's first date has passed, a change applies from a
+ * Once a published event's first occurrence has passed, a change applies from a
  * later date, tomorrow by default, and can set a new time and length. The
- * dates before it stay as they were, as the server guarantees. A schedule
+ * occurrences before it stay as they were, as the server guarantees. A schedule
  * the editor can't show as one pattern is left alone, with a note.
  *
  * @since TBD
@@ -181,7 +182,7 @@ const RepeatSchedule = () => {
 	const { saved, edited, status, savedJson, editedJson, savedAllDay, dateTimeStart, timezone, isAllDay } = state;
 	const started = hasStarted( status, savedJson );
 	const isEdited = edited !== saved;
-	// A save that moves an unstarted series' dates, or turns all day on or off, replans it from its saved
+	// A save that moves an unstarted series' occurrences, or turns all day on or off, replans it from its saved
 	// pattern, as the server does, so that's what the preview asks about. Kept as one object between renders.
 	const followed = useMemo( () => ( { pattern: saved?.pattern } ), [ saved ] );
 	const datesEdited = ! started && Boolean( saved?.pattern ) && ! saved?.ended &&
@@ -196,11 +197,11 @@ const RepeatSchedule = () => {
 	// A change to a started series begins on its change date, so its end comes after that.
 	const baseDate = started ? from : dateTimeStart;
 	const firstDate = baseDate.slice( 0, 10 );
-	// A started series whose current rule is all day while its first date isn't, or the other way
-	// round, would be saved with the first date's flag, which the server refuses for that rule.
+	// A started series whose current rule is all day while its first occurrence isn't, or the other way
+	// round, would be saved with the first occurrence's flag, which the server refuses for that rule.
 	const mixedAllDay = Boolean( started && saved?.pattern && Boolean( saved.pattern.is_all_day ) !== isAllDay );
 	const readOnly = mixedAllDay || false === saved?.showable;
-	// An end before the first date would be refused, so it can't be saved while the controls show.
+	// An end before the first occurrence would be refused, so it can't be saved while the controls show.
 	const endTooEarly = ! readOnly && Boolean( pattern?.ends_on && pattern.ends_on < firstDate );
 	const endError = started
 		? sprintf(
@@ -258,7 +259,7 @@ const RepeatSchedule = () => {
 		return (
 			<Notice status="info" isDismissible={ false }>
 				{ __(
-					'This series\' current dates and its first date differ on all day, so its schedule can\'t be changed here.',
+					'This series\' current occurrences and its first one differ on all day, so its schedule can\'t be changed here.',
 					'gatherpress',
 				) }
 			</Notice>
@@ -300,7 +301,7 @@ const RepeatSchedule = () => {
 			{ started && (
 				<Text variant="muted">
 					{ __(
-						'Changes apply from a later date, and earlier dates stay as they were.',
+						'Changes apply from a later date, and earlier occurrences stay as they were.',
 						'gatherpress',
 					) }
 				</Text>
@@ -422,7 +423,7 @@ const RepeatSchedule = () => {
 					) }
 					<ToggleGroupControl
 						label={ __( 'Ends', 'gatherpress' ) }
-						help={ pattern.ends_on ? undefined : __( 'Keeps repeating. New dates are added as time goes on.', 'gatherpress' ) }
+						help={ pattern.ends_on ? undefined : __( 'Keeps repeating. New occurrences are added as time goes on.', 'gatherpress' ) }
 						value={ pattern.ends_on ? 'on' : 'never' }
 						onChange={ ( value ) =>
 							change( { ends_on: 'on' === value ? defaultEndDate( baseDate ) : null } )

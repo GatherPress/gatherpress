@@ -593,8 +593,8 @@ final class Token {
 			return '';
 		}
 
-		// The RSVP's own date's page, for a repeating event.
-		$event_url = Occurrence_Link::get_instance()->with_date_of(
+		// The RSVP's own occurrence's page, for a repeating event.
+		$event_url = Occurrence_Link::get_instance()->with_occurrence_of(
 			(int) $comment->comment_ID,
 			static fn(): string => (string) get_permalink( $post )
 		);
