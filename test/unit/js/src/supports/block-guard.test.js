@@ -271,6 +271,27 @@ describe( 'withBlockGuard', () => {
 		expect( sealedNow() ).toBe( true );
 	} );
 
+	it( 'leaves Enter on a control inside the block to that control', () => {
+		const onKeyDown = jest.fn();
+		const preventDefault = jest.fn();
+		setSelection( { isSelf: true } );
+		render( element( { wrapperProps: { onKeyDown } } ) );
+
+		act( () => {
+			lastProps().wrapperProps.onKeyDown( {
+				key: 'Enter',
+				target: document.createElement( 'button' ),
+				currentTarget: document.createElement( 'div' ),
+				preventDefault,
+				stopPropagation() {},
+			} );
+		} );
+
+		expect( preventDefault ).not.toHaveBeenCalled();
+		expect( onKeyDown ).toHaveBeenCalled();
+		expect( sealedNow() ).toBe( true );
+	} );
+
 	it( 'chains an existing onDoubleClick handler', () => {
 		const onDoubleClick = jest.fn();
 		setSelection( { isSelf: true } );

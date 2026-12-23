@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Pressing Enter or Space on the Choose button of the RSVP, RSVP Response and Venue blocks now opens their patterns, and picks one.
