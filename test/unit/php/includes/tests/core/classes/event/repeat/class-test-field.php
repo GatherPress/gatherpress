@@ -3142,4 +3142,38 @@ class Test_Field extends Base {
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertStringContainsString( "changed schedule's first date", $response->get_data()['message'] );
 	}
+
+	/**
+	 * The editor shows a rule with at most one time of day, in the event's timezone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::shows_rule
+	 *
+	 * @return void
+	 */
+	public function test_shows_rule(): void {
+		$event    = new Event( $this->event() );
+		$timezone = ( new Repeat_Planner() )->event_timezone( $event )->getName();
+		$shows    = static fn( array $times, string $timezone ): bool => Utility::invoke_hidden_method(
+			new Repeat_Planner(),
+			'shows_rule',
+			array(
+				Rule::from_meta(
+					array(
+						'starts_on' => '2099-01-05',
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+						'times'     => $times,
+						'timezone'  => $timezone,
+						'duration'  => 60,
+					)
+				),
+				$event,
+			)
+		);
+
+		$this->assertTrue( $shows( array( '19:00' ), $timezone ), "One time, in the event's timezone." );
+		$this->assertFalse( $shows( array( '14:00', '19:00' ), $timezone ), 'Two times.' );
+		$this->assertFalse( $shows( array( '19:00' ), 'Asia/Tokyo' ), 'Another timezone.' );
+	}
 }
