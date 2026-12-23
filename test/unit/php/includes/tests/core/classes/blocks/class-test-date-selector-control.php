@@ -21,7 +21,7 @@ use WP_HTML_Tag_Processor;
 class Test_Date_Selector_Control extends Base {
 
 	/**
-	 * A button starts hidden and disabled, until the script finds it's needed, and scrolls its own way.
+	 * A button starts hidden and off, until the script finds it's needed, and scrolls its own way.
 	 *
 	 * @since TBD
 	 *
@@ -50,12 +50,13 @@ class Test_Date_Selector_Control extends Base {
 			$tags = new WP_HTML_Tag_Processor( $button );
 
 			$this->assertTrue( $tags->next_tag( 'button' ) );
-			$this->assertTrue( $tags->get_attribute( 'disabled' ) );
+			$this->assertNull( $tags->get_attribute( 'disabled' ), 'It keeps focus at an end.' );
+			$this->assertSame( 'true', $tags->get_attribute( 'aria-disabled' ) );
 			$this->assertTrue( $tags->get_attribute( 'hidden' ) );
 			$this->assertTrue( $tags->has_class( 'gatherpress--is-' . $slug ) );
 			$this->assertSame( $name . ' event dates', $tags->get_attribute( 'aria-label' ) );
 			$this->assertSame( 'actions.scrollDates' . $name, $tags->get_attribute( 'data-wp-on--click' ) );
-			$this->assertSame( '!context.canScroll' . $name, $tags->get_attribute( 'data-wp-bind--disabled' ) );
+			$this->assertSame( '!context.canScroll' . $name, $tags->get_attribute( 'data-wp-bind--aria-disabled' ) );
 		}
 	}
 }

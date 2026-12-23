@@ -13,7 +13,7 @@ import { createBlocksFromInnerBlocksTemplate } from '@wordpress/blocks';
 import { Notice, PanelBody, RangeControl, ToggleControl, ToolbarButton, ToolbarGroup } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useMemo, useState } from '@wordpress/element';
+import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 
@@ -83,7 +83,17 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 			include_past: includePast,
 		} )
 		: null;
-	const { records, failed, refetch } = useRestRecords( path );
+	const { records: loaded, failed, refetch } = useRestRecords( path );
+	const [ previous, setPrevious ] = useState( null );
+
+	useEffect( () => {
+		if ( loaded ) {
+			setPrevious( { postId, records: loaded } );
+		}
+	}, [ loaded, postId ] );
+
+	// While a changed setting loads, the event's dates so far stay, rather than flash sample rows.
+	const records = loaded ?? ( isEvent && previous?.postId === postId ? previous.records : null );
 
 	// A save can change the repeat schedule.
 	useOnReplace( modified, refetch );

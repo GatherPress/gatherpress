@@ -138,12 +138,12 @@ final class Date_Template {
 			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
 		}
 
-		$original = $GLOBALS['post'] ?? null;
+		// What `setup_postdata()` sets, but without its `the_post` action, since no loop moved. Put back
+		// afterward as it was: `wp_reset_postdata()` would leave a Query Loop's row with the page's content.
+		$postdata = array( 'post' => $row ) + (array) generate_postdata( $row );
+		$original = array_intersect_key( $GLOBALS, $postdata );
 
-		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- Put back below.
-		$GLOBALS['post'] = $row;
-
-		setup_postdata( $row );
+		self::set_globals( $postdata );
 
 		try {
 			return Current_Occurrence::get_instance()->with(
@@ -156,11 +156,24 @@ final class Date_Template {
 				)
 			);
 		} finally {
-			wp_reset_postdata();
-
-			$GLOBALS['post'] = $original;
+			self::set_globals( $original + array_fill_keys( array_keys( $postdata ), null ) );
 		}
-		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+	}
+
+	/**
+	 * Set global variables.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $values The values, by name.
+	 *
+	 * @return void
+	 */
+	protected static function set_globals( array $values ): void {
+		foreach ( $values as $name => $value ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Core's own.
+			$GLOBALS[ $name ] = $value;
+		}
 	}
 
 	/**

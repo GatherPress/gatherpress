@@ -127,10 +127,19 @@ final class Group {
 			return $block_content;
 		}
 
-		$tags->set_attribute( 'role', 'list' );
+		$tags->set_bookmark( 'group' );
+
+		$has_dates = false;
 
 		while ( $tags->next_tag( array( 'class_name' => Date_Template::ITEM_CLASS ) ) ) {
 			$tags->set_attribute( 'role', 'listitem' );
+
+			$has_dates = true;
+		}
+
+		if ( $has_dates ) {
+			$tags->seek( 'group' );
+			$tags->set_attribute( 'role', 'list' );
 		}
 
 		return $tags->get_updated_html();

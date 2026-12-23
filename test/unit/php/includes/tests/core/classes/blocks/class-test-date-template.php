@@ -17,6 +17,7 @@ use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_Block_Supports;
 use WP_HTML_Tag_Processor;
+use WP_Query;
 
 /**
  * Class Test_Date_Template.
@@ -196,6 +197,49 @@ class Test_Date_Template extends Base {
 		);
 		$this->assertSame( $page_id, get_the_ID() );
 		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ) );
+	}
+
+	/**
+	 * Leaves a Query Loop's row as it was, so the blocks after it show the row's content and not the page's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_date
+	 * @covers ::set_globals
+	 *
+	 * @return void
+	 */
+	public function test_render_in_a_loop(): void {
+		$post_id = $this->series( array( 'post_content' => 'The event.' ) );
+		$page_id = $this->factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_content' => 'The page.',
+			)
+		);
+
+		$this->go_to( get_permalink( $page_id ) );
+		the_post();
+
+		$query = new WP_Query(
+			array(
+				'post_type' => Event::POST_TYPE,
+				'post__in'  => array( $post_id ),
+			)
+		);
+
+		$query->the_post();
+
+		$row = get_post();
+
+		$this->assertSame( 'The event.', get_the_content(), 'The loop is on the event.' );
+		$this->assertNotSame( '', $this->render( $post_id ) );
+		$this->assertSame( 'The event.', get_the_content() );
+		$this->assertSame( $row, get_post() );
+
+		wp_reset_postdata();
+
+		$this->assertSame( 'The page.', get_the_content() );
 	}
 
 	/**

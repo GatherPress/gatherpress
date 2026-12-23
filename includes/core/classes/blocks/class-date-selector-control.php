@@ -24,6 +24,7 @@ final class Date_Selector_Control {
 	 * Render the button.
 	 *
 	 * Hidden until the view script finds a Scrollable Group whose blocks don't fit, since it does nothing otherwise.
+	 * At an end, it is off through `aria-disabled`, as `disabled` would drop the focus of someone pressing it.
 	 *
 	 * @since TBD
 	 *
@@ -40,8 +41,8 @@ final class Date_Selector_Control {
 
 		return sprintf(
 			'<button type="button" %1$s aria-label="%2$s" data-wp-on--click="actions.scrollDates%3$s"'
-			. ' data-wp-bind--disabled="!context.canScroll%3$s" data-wp-bind--hidden="!context.isScrollable"'
-			. ' disabled hidden><span aria-hidden="true">%4$s</span></button>',
+			. ' data-wp-bind--aria-disabled="!context.canScroll%3$s" data-wp-bind--hidden="!context.isScrollable"'
+			. ' aria-disabled="true" hidden><span aria-hidden="true">%4$s</span></button>',
 			get_block_wrapper_attributes(
 				array( 'class' => $is_next ? 'gatherpress--is-next' : 'gatherpress--is-previous' )
 			),

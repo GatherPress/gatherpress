@@ -23,7 +23,7 @@ use WP_REST_Server;
  * Class Nearby_Dates.
  *
  * Picks the dates the Date Selector block lists: the one being viewed, and
- * the nearest before and after it. Dates ahead stop at the date index's
+ * the nearest before and after it. The ones after it stop at the date index's
  * horizon, as event lists do, since nothing can act on a later one yet.
  *
  * @since TBD

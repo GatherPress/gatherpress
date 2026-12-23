@@ -20,7 +20,7 @@
 		display: none;
 	}
 
-	&:disabled {
+	&[aria-disabled="true"] {
 		opacity: 0.4;
 		cursor: default;
 	}
@@ -44,8 +44,9 @@
 			inset-inline-end: 0;
 		}
 
-		// With nothing further that way, it would only cover the first or last date.
-		&:disabled {
+		// With nothing further that way, it would only cover the first or last date. It stays for a
+		// keyboard that is on it.
+		&[aria-disabled="true"]:not(:focus-visible) {
 			opacity: 0;
 			pointer-events: none;
 		}

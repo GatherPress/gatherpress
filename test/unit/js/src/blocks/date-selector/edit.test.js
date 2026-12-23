@@ -105,6 +105,25 @@ describe( 'Date Selector Edit', () => {
 		expect( useOnReplace ).toHaveBeenCalledWith( 'now', refetch );
 	} );
 
+	it( 'keeps the dates while a changed setting loads, but not for another event', () => {
+		const records = { active: date( 12 ).recurrence_id, dates: [ date( 12 ) ] };
+		const shown = () => JSON.parse( screen.getByTestId( 'date' ).dataset.context )[ 'gatherpress/eventDates' ];
+		const props = { attributes, clientId: 'a', setAttributes: jest.fn() };
+
+		respond( { records } );
+		const { rerender } = render( <Edit { ...props } context={ eventContext } /> );
+
+		respond( {} );
+		rerender( <Edit { ...props } context={ eventContext } attributes={ { ...attributes, numberOfDates: 4 } } /> );
+		expect( shown().dates ).toEqual( records.dates );
+
+		rerender( <Edit { ...props } context={ { ...eventContext, postId: 6 } } /> );
+		expect( shown() ).toBeUndefined();
+
+		rerender( <Edit { ...props } context={ { postId: 5, postType: 'page' } } /> );
+		expect( shown() ).toBeUndefined();
+	} );
+
 	it( 'offers patterns while it is empty', () => {
 		blockCount = 0;
 		renderEdit();

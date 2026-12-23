@@ -118,6 +118,11 @@ class Test_Group extends Base {
 		);
 		$this->assertSame( $html, $group->render_date_list( $html, array() ) );
 		$this->assertSame( '', $group->render_date_list( '', array( 'innerBlocks' => array( $template ) ) ) );
+		$this->assertSame(
+			'<div></div>',
+			$group->render_date_list( '<div></div>', array( 'innerBlocks' => array( $template ) ) ),
+			'Without dates, there is no list.'
+		);
 	}
 
 	/**
