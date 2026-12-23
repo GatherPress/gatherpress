@@ -341,10 +341,11 @@ class Test_Setup extends Test_Base {
 			);
 		}
 
+		// A derived table, such as `( SELECT ... ) AS other`, may keep its AS.
 		$this->assertSame(
 			array(),
-			preg_grep( '/^DELETE \w+ FROM \S+ AS /', $deletes ),
-			'The SQLite integration rejects a joined DELETE that names its table with AS.'
+			preg_grep( '/\b(?:FROM|JOIN) [^\s(]+ AS /', $deletes ),
+			'The SQLite integration rejects a joined DELETE that names a table with AS.'
 		);
 	}
 }
