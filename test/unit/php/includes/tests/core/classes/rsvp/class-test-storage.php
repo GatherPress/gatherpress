@@ -433,61 +433,6 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * Provider resolution prefers the stored term and falls back to the
-	 * comment's user ID, then its author email, then gives up.
-	 *
-	 * @covers ::get_identity_provider
-	 *
-	 * @return void
-	 */
-	public function test_get_identity_provider_fallbacks(): void {
-		list( $event_id, $storage ) = $this->make_storage();
-
-		$user_comment = get_comment(
-			$this->factory->comment->create(
-				array(
-					'comment_post_ID' => $event_id,
-					'user_id'         => $this->factory->user->create(),
-				)
-			)
-		);
-		$this->assertInstanceOf(
-			User::class,
-			Utility::invoke_hidden_method( $storage, 'get_identity_provider', array( $user_comment ) ),
-			'A user ID falls back to the user provider.'
-		);
-
-		$email_comment = get_comment(
-			$this->factory->comment->create(
-				array(
-					'comment_post_ID'      => $event_id,
-					'user_id'              => 0,
-					'comment_author_email' => 'fallback@example.test',
-				)
-			)
-		);
-		$this->assertInstanceOf(
-			Email::class,
-			Utility::invoke_hidden_method( $storage, 'get_identity_provider', array( $email_comment ) ),
-			'An author email falls back to the email provider.'
-		);
-
-		$orphan_comment = get_comment(
-			$this->factory->comment->create(
-				array(
-					'comment_post_ID'      => $event_id,
-					'user_id'              => 0,
-					'comment_author_email' => '',
-				)
-			)
-		);
-		$this->assertNull(
-			Utility::invoke_hidden_method( $storage, 'get_identity_provider', array( $orphan_comment ) ),
-			'No term, user, or email resolves no provider.'
-		);
-	}
-
-	/**
 	 * Identity extraction covers the URL and external-ID arms directly.
 	 *
 	 * @covers ::get_identity_from_comment
@@ -581,31 +526,15 @@ class Test_Storage extends Base {
 	}
 
 	/**
-	 * A stored provider term wins over the user/email fallbacks, and the
-	 * term-value reader returns null for termless objects — both invoked
+	 * The term-value reader returns null for a termless object, invoked
 	 * directly per the same-class-delegation coverage rule.
 	 *
-	 * @covers ::get_identity_provider
 	 * @covers ::get_value_from_object_terms
 	 *
 	 * @return void
 	 */
-	public function test_get_identity_provider_prefers_stored_term(): void {
+	public function test_get_value_from_object_terms_without_terms(): void {
 		list( $event_id, $storage ) = $this->make_storage();
-
-		$comment_id = $this->factory->comment->create(
-			array(
-				'comment_post_ID' => $event_id,
-				'user_id'         => 0,
-			)
-		);
-		wp_set_object_terms( $comment_id, User::get_slug(), User::TAXONOMY );
-
-		$this->assertInstanceOf(
-			User::class,
-			Utility::invoke_hidden_method( $storage, 'get_identity_provider', array( get_comment( $comment_id ) ) ),
-			'The stored provider term resolves without touching the fallbacks.'
-		);
 
 		$termless_id = $this->factory->comment->create( array( 'comment_post_ID' => $event_id ) );
 
@@ -894,7 +823,7 @@ class Test_Storage extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::get_identity_provider
+	 * @covers \GatherPress\Core\Rsvp\Response\Provider_Registry::for_comment
 	 *
 	 * @return void
 	 */

@@ -56,14 +56,15 @@
 - [`gatherpress_site_message_active_days`](gatherpress_site_message_active_days.md) Filters the choices for how far back an active user's last RSVP can be.
 - [`gatherpress_site_message_subject`](gatherpress_site_message_subject.md) Filters the subject line of a site-wide message.
 
+## class-event-query.php
+
+- [`gatherpress_query_loop_vars`](gatherpress_query_loop_vars.md) This filter is documented in includes/core/classes/blocks/class-event-query.php
+
 ## class-event.php
 
-- [`gatherpress_date_format`](gatherpress_date_format.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_datetime_format`](gatherpress_datetime_format.md) This filter is documented in includes/core/classes/event/class-event.php
-- [`gatherpress_datetime_separator`](gatherpress_datetime_separator.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_event_datetimes_saved`](gatherpress_event_datetimes_saved.md) Fires after an event's datetimes are saved.
 - [`gatherpress_force_online_event_link`](gatherpress_force_online_event_link.md) Filters whether to force the display of the online event link.
-- [`gatherpress_time_format`](gatherpress_time_format.md) This filter is documented in includes/core/classes/event/class-event.php
 - [`gatherpress_timezone`](gatherpress_timezone.md) This filter is documented in includes/core/classes/event/class-event.php
 
 ## class-external.php
@@ -95,15 +96,20 @@
 - [`gatherpress_log_geocoding_errors`](gatherpress_log_geocoding_errors.md) Filters whether to write a PHP error-log line when Photon returns a body
 - [`gatherpress_photon_api_url`](gatherpress_photon_api_url.md) Filters the Photon API base URL used for geocoding and address search.
 
+## class-html-renderer.php
+
+- [`gatherpress_datetime_separator`](gatherpress_datetime_separator.md) Filter the separator between start and end dates/times.
+
 ## class-import.php
 
 - [`gatherpress_import`](gatherpress_import.md) Fires for every GatherPress data to be imported.
 
 ## class-mailer.php
 
-- [`gatherpress_email_batch_sent`](gatherpress_email_batch_sent.md) Fires after one batch of a GatherPress email is sent.
+- [`gatherpress_email_batch_sent`](gatherpress_email_batch_sent.md) Lets a site track how many people a GatherPress email reached, one batch at a time.
 - [`gatherpress_email_batch_size`](gatherpress_email_batch_size.md) Filters how many recipients one GatherPress mail job sends to.
 - [`gatherpress_email_completed`](gatherpress_email_completed.md) Fires after the last batch of a GatherPress email is sent.
+- [`gatherpress_email_delivery_failed`](gatherpress_email_delivery_failed.md) Lets a site record a notification that failed to reach one recipient, for example in a log.
 - [`gatherpress_email_pre_enqueue_job`](gatherpress_email_pre_enqueue_job.md) Filters the mail enqueue call to take over scheduling.
 - [`gatherpress_email_queued`](gatherpress_email_queued.md) Fires after a GatherPress email is queued.
 - [`gatherpress_email_recipient_consent`](gatherpress_email_recipient_consent.md) Filters whether a recipient consents to a GatherPress email.
@@ -227,7 +233,6 @@
 
 ## class-shadow-source.php
 
-- [`gatherpress_query_loop_vars`](gatherpress_query_loop_vars.md) This filter is documented in includes/core/classes/blocks/class-event-query.php
 - [`gatherpress_shadow_taxonomy_args`](gatherpress_shadow_taxonomy_args.md) Filters the taxonomy registration args for a shadow-source post type.
 - [`gatherpress_shadow_taxonomy_object_types`](gatherpress_shadow_taxonomy_object_types.md) Filters which event post types the shadow taxonomy should be
 - [`the_title`](the_title.md)
@@ -268,6 +273,11 @@
 ## class-window-offset.php
 
 - [`gatherpress_rsvp_window_units`](gatherpress_rsvp_window_units.md) Filters the units of the RSVP window, for sites that plan in others, such as fortnights.
+
+## class-window.php
+
+- [`gatherpress_date_format`](gatherpress_date_format.md) This filter is documented in includes/core/classes/event/class-event.php
+- [`gatherpress_time_format`](gatherpress_time_format.md) This filter is documented in includes/core/classes/event/class-event.php
 
 ## gatherpress.php
 
