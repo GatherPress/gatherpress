@@ -360,6 +360,40 @@ add_filter( 'gatherpress_shadow_taxonomy_args', function( $args, $post_type ) {
 }, 10, 2 );
 ```
 
+#### Cleaning up on uninstall
+
+GatherPress leaves the terms of your shadow taxonomy in place when it's uninstalled, because they belong to your posts. It creates a term when a post is first published, so a term deleted while its post stays isn't created again until someone changes the post's title or slug.
+
+If your plugin deletes its posts on uninstall, delete their terms too. Your post type isn't registered while `uninstall.php` runs, so the `delete_post_<post_type>` hook above doesn't remove them, and the taxonomy has to be registered before its terms can be read:
+
+```php
+// In uninstall.php, after the WP_UNINSTALL_PLUGIN check.
+$post_ids = get_posts( array(
+    'post_type'   => 'production',
+    'post_status' => array_keys( get_post_stati() ),
+    'numberposts' => -1,
+    'fields'      => 'ids',
+) );
+
+foreach ( $post_ids as $post_id ) {
+    wp_delete_post( $post_id, true );
+}
+
+register_taxonomy( '_production', 'gatherpress_event' );
+
+$term_ids = get_terms( array(
+    'taxonomy'   => '_production',
+    'hide_empty' => false,
+    'fields'     => 'ids',
+) );
+
+foreach ( $term_ids as $term_id ) {
+    wp_delete_term( $term_id, '_production' );
+}
+```
+
+`wp_delete_term()` also removes the term from the events tagged with it. If your plugin keeps its posts on uninstall, keep the terms as well. On multisite, run this for each site.
+
 ---
 
 ## How It Works
