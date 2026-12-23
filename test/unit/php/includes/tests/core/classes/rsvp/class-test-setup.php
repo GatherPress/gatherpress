@@ -788,10 +788,13 @@ class Test_Setup extends Base {
 
 		$comment_id = $this->prepare_magic_link();
 
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$this->assertStringContainsString( '<form', $this->run_token_handler(), 'It can be confirmed until then.' );
+
 		$close( $comment_id );
 
-		$_SERVER['REQUEST_METHOD'] = 'GET';
-		$page                      = $this->run_token_handler();
+		$page = $this->run_token_handler();
 
 		$this->assertStringStartsWith( 'RSVPs closed on ', $page );
 		$this->assertStringContainsString( 'confirmed in time.', $page );
