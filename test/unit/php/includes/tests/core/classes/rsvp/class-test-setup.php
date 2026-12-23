@@ -763,6 +763,51 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * Once RSVPs close, neither the link nor the button confirms a waiting RSVP, and a confirmed one keeps its session.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rsvp_token
+	 * @covers ::refuse_after_closing
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_refuses_after_rsvps_close(): void {
+		$close = static function ( int $comment_id ): void {
+			$post_id = (int) get_comment( $comment_id )->comment_post_ID;
+
+			( new Event( $post_id ) )->save_datetimes(
+				array(
+					'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+					'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+					'timezone'       => 'UTC',
+				)
+			);
+			update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+		};
+
+		$comment_id = $this->prepare_magic_link();
+
+		$close( $comment_id );
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$page                      = $this->run_token_handler();
+
+		$this->assertStringStartsWith( 'RSVPs closed on ', $page );
+		$this->assertStringContainsString( 'confirmed in time.', $page );
+		$this->assertStringNotContainsString( '<form', $page );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertStringStartsWith( 'RSVPs closed on ', $this->run_token_handler() );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
+
+		$close( $this->prepare_magic_link( 1 ) );
+		$this->assertSame( '', $this->run_token_handler(), 'A confirmed RSVP can still be managed.' );
+	}
+
+	/**
 	 * The link of a confirmed RSVP opens the session without asking again.
 	 *
 	 * @since 0.37.2

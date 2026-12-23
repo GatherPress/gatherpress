@@ -457,8 +457,9 @@ both at a time of day. An empty closing takes RSVPs until the event ends, and
 
 The window only holds back new RSVPs. When it is set or moved after
 people have responded, what they started goes on: someone attending or on the
-waiting list can change or cancel, an RSVP waiting for email confirmation can
-be confirmed, and people still move up from the waiting list. Someone who
+waiting list can change or cancel, and people still move up from the waiting
+list. An RSVP waiting for email confirmation can be confirmed until RSVPs
+close, since it counts from when it is confirmed. Someone who
 cancels gives up their place, and can't RSVP again until RSVPs open. After they
 close, an attendee can bring fewer guests but not more.
 

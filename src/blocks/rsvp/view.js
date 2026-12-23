@@ -440,8 +440,8 @@ const { state, actions } = store( 'gatherpress', {
 				element.ref.value = guests;
 
 				// Once RSVPs close, guests given up can't be added back.
-				if ( undefined !== element.ref.dataset.maxIsSavedCount ) {
-					element.ref.max = guests;
+				if ( element.ref.dataset.closedGuestLimit ) {
+					element.ref.max = Math.min( element.ref.dataset.closedGuestLimit, guests );
 				}
 			}
 			// Saved as it changes, so Enter must not submit the no-JavaScript form (#2039).

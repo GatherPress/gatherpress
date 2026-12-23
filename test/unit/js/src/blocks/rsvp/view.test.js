@@ -1071,9 +1071,14 @@ describe( 'rsvp guest count saves once after the last change', () => {
 		callbacks.setGuestCount();
 		expect( input.max ).toBe( '5' );
 
-		input.dataset.maxIsSavedCount = '';
+		input.dataset.closedGuestLimit = '2';
 		callbacks.setGuestCount();
 		expect( input.max ).toBe( '1' );
+
+		// The organizer lowered the limit below what this attendee brings.
+		state.posts[ POST_ID ].currentUser.guests = 4;
+		callbacks.setGuestCount();
+		expect( input.max ).toBe( '2' );
 	} );
 
 	it( 'keeps the newer count in the field while it is on its way', async () => {

@@ -1977,12 +1977,12 @@ class Test_Rsvp extends Base {
 		$output = Rsvp::get_instance()->handle_rsvp_form_fields( '<input name="gatherpress_rsvp_guests" />', $field );
 
 		$this->assertStringContainsString( 'max="2"', $output );
-		$this->assertStringContainsString( 'data-max-is-saved-count', $output );
+		$this->assertStringContainsString( 'data-closed-guest-limit="2"', $output );
 
 		delete_post_meta( $post_id, Core_Rsvp::CLOSES_BEFORE_META );
 		$output = Rsvp::get_instance()->handle_rsvp_form_fields( '<input name="gatherpress_rsvp_guests" />', $field );
 
 		$this->assertStringContainsString( 'max="5"', $output );
-		$this->assertStringNotContainsString( 'data-max-is-saved-count', $output );
+		$this->assertStringNotContainsString( 'data-closed-guest-limit', $output );
 	}
 }

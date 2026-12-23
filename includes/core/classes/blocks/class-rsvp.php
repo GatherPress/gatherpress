@@ -767,9 +767,9 @@ final class Rsvp {
 					$tag->set_attribute( 'data-wp-on--blur', 'actions.saveGuestCount' );
 					$tag->set_attribute( 'max', (string) $guest_limit );
 
-					// Once RSVPs close, a saved count becomes the most guests there can be.
+					// Once RSVPs close, the most guests there can be goes down with the saved count.
 					if ( $is_closed ) {
-						$tag->set_attribute( 'data-max-is-saved-count', true );
+						$tag->set_attribute( 'data-closed-guest-limit', (string) $guest_limit );
 					}
 				}
 			}
