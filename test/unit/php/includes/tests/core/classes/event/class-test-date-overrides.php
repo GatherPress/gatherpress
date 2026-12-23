@@ -71,7 +71,6 @@ class Test_Date_Overrides extends Base {
 	 */
 	public function set_up(): void {
 		parent::set_up();
-		$this->extend_index_horizon();
 
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 	}
@@ -1953,6 +1952,8 @@ class Test_Date_Overrides extends Base {
 	 * @return void
 	 */
 	public function test_rest_fields_gives_the_link_of_the_date_attended(): void {
+		$this->extend_index_horizon();
+
 		$instance = Date_Rest_Fields::get_instance();
 		$series   = $this->series();
 		$second   = $this->override( $series, self::SECOND );

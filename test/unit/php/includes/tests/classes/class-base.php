@@ -252,18 +252,25 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
-	 * Put the fixed far-future dates tests use, such as 2099, within the date index's horizon.
+	 * Put the fixed dates tests use, in 2099, within the date index's horizon.
 	 *
 	 * A date of a repeating event past the horizon takes no RSVPs, so a
 	 * test that responds to one first extends the horizon. WordPress removes
 	 * the filter after the test.
 	 *
+	 * Only as far as a test needs, and only in tests that need it: each save
+	 * of a repeating event without an end stores every date up to the horizon.
+	 *
 	 * @since TBD
+	 *
+	 * @param int $year The last year to include.
 	 *
 	 * @return void
 	 */
-	public function extend_index_horizon(): void {
-		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 1200 );
+	public function extend_index_horizon( int $year = 2099 ): void {
+		$months = ( $year + 1 - (int) gmdate( 'Y' ) ) * 12;
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => $months );
 	}
 
 	/**

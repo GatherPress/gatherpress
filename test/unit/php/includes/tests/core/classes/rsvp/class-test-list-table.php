@@ -59,7 +59,6 @@ class Test_List_Table extends Base {
 	 */
 	public function set_up(): void {
 		parent::set_up();
-		$this->extend_index_horizon();
 
 		$this->list_table = new List_Table();
 
@@ -3637,6 +3636,8 @@ class Test_List_Table extends Base {
 	 * @return void
 	 */
 	public function test_dates_of_a_repeating_event(): void {
+		$this->extend_index_horizon();
+
 		Occurrence_Link::get_instance()->maybe_install();
 		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
 		add_filter( 'gatherpress_time_format', static fn(): string => 'g:i a' );
