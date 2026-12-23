@@ -15,11 +15,14 @@ namespace GatherPress\Core\Rsvp\Response;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp\Comment_Access;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Traits\Singleton;
 use InvalidArgumentException;
+use WP_Comment;
+use WP_Term;
 
 /**
  * Class RSVP Provider Registry - Singleton registry for managing RSVP providers.
@@ -159,6 +162,50 @@ final class Provider_Registry {
 	 */
 	public function get_slugs(): array {
 		return array_keys( $this->providers );
+	}
+
+	/**
+	 * Get the provider that issued an RSVP response.
+	 *
+	 * Reads the provider term on the RSVP comment. Falls back to the user
+	 * provider for a comment with a user ID, then the email provider for one
+	 * with a valid author email as stored, since an anonymous RSVP's address
+	 * is withheld from most readers, so RSVPs saved before provider terms existed,
+	 * or by a path that doesn't add the term, still resolve. Reads the term
+	 * cache first, and primes it on a miss, so a list whose terms were primed
+	 * together, or repeated lookups of one RSVP, don't query per RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $comment The comment that stores the RSVP response.
+	 *
+	 * @return Provider|null The provider, or null when none can be resolved.
+	 */
+	public function for_comment( WP_Comment $comment ): ?Provider {
+		$comment_id = (int) $comment->comment_ID;
+		$terms      = get_object_term_cache( $comment_id, Provider::TAXONOMY );
+
+		if ( false === $terms ) {
+			$terms = wp_get_object_terms( $comment_id, Provider::TAXONOMY, array( 'update_term_meta_cache' => false ) );
+
+			if ( is_array( $terms ) ) {
+				wp_cache_set( $comment_id, wp_list_pluck( $terms, 'term_id' ), Provider::TAXONOMY . '_relationships' );
+			}
+		}
+
+		$term     = is_array( $terms ) ? ( $terms[0] ?? null ) : null;
+		$provider = $term instanceof WP_Term ? $this->get( $term->slug ) : null;
+
+		if ( null === $provider && (int) $comment->user_id > 0 ) {
+			$provider = $this->get( User::get_slug() );
+		} elseif (
+			null === $provider
+			&& is_email( ( Comment_Access::get_stored_comment( $comment_id ) ?? $comment )->comment_author_email )
+		) {
+			$provider = $this->get( Email::get_slug() );
+		}
+
+		return $provider;
 	}
 
 	/**

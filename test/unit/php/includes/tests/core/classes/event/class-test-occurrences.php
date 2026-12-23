@@ -363,6 +363,41 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
+	 * The index holds a date before the horizon, and an event's saved date however far ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_indexed
+	 *
+	 * @return void
+	 */
+	public function test_is_indexed(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$empty   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$utc     = new DateTimeZone( 'UTC' );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$dates = $this->occurrences( $post_id );
+		$first = $this->utc( '2099-01-05 19:00:00' );
+
+		$this->assertTrue( $dates->is_indexed( new DateTimeImmutable( '+1 month', $utc ) ) );
+		$this->assertTrue( $dates->is_indexed( $first ), 'The saved date is indexed past the horizon.' );
+		$this->assertFalse( $dates->is_indexed( $first->modify( '+1 day' ) ), 'No later date is.' );
+		$this->assertFalse(
+			$this->occurrences( $empty )->is_indexed( new DateTimeImmutable( '+2 years', $utc ) ),
+			'An event without a saved date has none to hold.'
+		);
+		$this->assertTrue( $this->occurrences( $empty )->is_indexed( new DateTimeImmutable( '+1 day', $utc ) ) );
+	}
+
+	/**
 	 * The one date is found by its key, and any other key finds nothing.
 	 *
 	 * @since TBD
@@ -920,5 +955,34 @@ class Test_Occurrences extends Base {
 		remove_filter( 'gatherpress_event_occurrences', $early );
 
 		$this->assertSame( array( '20270108T200000' ), $read );
+	}
+
+	/**
+	 * An event's time shows in the viewer's timezone when they set a valid one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence::viewer_timezone
+	 *
+	 * @return void
+	 */
+	public function test_viewer_timezone(): void {
+		$zone = new DateTimeZone( 'America/New_York' );
+
+		$this->assertSame( 'America/New_York', Occurrence::viewer_timezone( $zone )->getName() );
+
+		$viewer = 'Europe/London';
+		add_filter(
+			'gatherpress_timezone',
+			static function () use ( &$viewer ): string {
+				return $viewer;
+			}
+		);
+
+		$this->assertSame( 'Europe/London', Occurrence::viewer_timezone( $zone )->getName() );
+
+		$viewer = 'Nowhere/Special';
+
+		$this->assertSame( 'America/New_York', Occurrence::viewer_timezone( $zone )->getName() );
 	}
 }

@@ -11,10 +11,8 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use DateTimeImmutable;
-use DateTimeZone;
 use GatherPress\Core\Rsvp\Lock;
-use GatherPress\Core\Rsvp\Rsvp;
+use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
@@ -27,7 +25,8 @@ use WP_REST_Request;
  *
  * Saves a date's RSVP settings and online link, and resets a date, while
  * holding its event's RSVP lock, so they can't change the capacity while
- * its waiting list is filled, and fills the spots a change frees.
+ * its waiting list is filled, and has `Rsvp\Waiting_List` fill the spots a
+ * change frees.
  *
  * @since TBD
  */
@@ -37,14 +36,6 @@ final class Date_Settings {
 	 * Enforces a single instance of this class.
 	 */
 	use Singleton;
-
-	/**
-	 * The scheduled action that fills a date's freed spots from its waiting list, when a save couldn't.
-	 *
-	 * @since TBD
-	 * @var string
-	 */
-	const FILL_ACTION = 'gatherpress_fill_date_waiting_list';
 
 	/**
 	 * Whether a date's setting is being written under the RSVP lock, so the write isn't wrapped again.
@@ -80,7 +71,7 @@ final class Date_Settings {
 	}
 
 	/**
-	 * Register the saves of a date's settings, its reset and the retried fill.
+	 * Register the saves of a date's settings and its reset.
 	 *
 	 * @since TBD
 	 *
@@ -95,7 +86,6 @@ final class Date_Settings {
 		add_filter( 'update_post_metadata', array( $this, 'lock_meta_update' ), 10, 5 );
 		add_filter( 'delete_post_metadata', array( $this, 'lock_meta_delete' ), 10, 5 );
 		add_filter( 'pre_delete_post', array( $this, 'lock_reset' ), 10, 3 );
-		add_action( self::FILL_ACTION, array( $this, 'fill_freed_spots' ), 10, 2 );
 	}
 
 	/**
@@ -286,47 +276,13 @@ final class Date_Settings {
 			}
 
 			if ( $deleted ) {
-				$this->fill_freed_spots( $series->ID, strtoupper( $post->post_name ) );
+				Waiting_List::get_instance()->process( $series->ID, strtoupper( $post->post_name ) );
 			}
 
 			return $deleted;
 		};
 
 		return ( new Lock( $series->ID ) )->run( $reset, static fn(): bool => false );
-	}
-
-	/**
-	 * Fill a date's free spots from its waiting list, as an event's save does for its dates.
-	 *
-	 * A date that has ended, or that the schedule no longer has, keeps its
-	 * waiting list. When another request holds the event's RSVP lock, the
-	 * fill is scheduled to run again a minute later, through `FILL_ACTION`.
-	 *
-	 * @since TBD
-	 *
-	 * @param int    $series_id     The event's post ID.
-	 * @param string $recurrence_id The date's recurrence ID.
-	 *
-	 * @return void
-	 */
-	public function fill_freed_spots( int $series_id, string $recurrence_id ): void {
-		if ( ! post_type_supports( (string) get_post_type( $series_id ), Rsvp::SUPPORT ) ) {
-			return;
-		}
-
-		$date = ( new Event( $series_id ) )->occurrences()->find( $recurrence_id );
-
-		if ( ! $date || $date->end <= new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) ) {
-			return;
-		}
-
-		( new Rsvp( $series_id, $recurrence_id ) )->check_waiting_list(
-			static fn(): bool => (bool) wp_schedule_single_event(
-				time() + MINUTE_IN_SECONDS,
-				self::FILL_ACTION,
-				array( $series_id, $recurrence_id )
-			)
-		);
 	}
 
 	/**
@@ -416,7 +372,10 @@ final class Date_Settings {
 			if ( $result && 'gatherpress_capacity' === $meta_key ) {
 				$post = get_post( $object_id );
 
-				$this->fill_freed_spots( $series->ID, strtoupper( (string) ( $post->post_name ?? '' ) ) );
+				Waiting_List::get_instance()->process(
+					$series->ID,
+					strtoupper( (string) ( $post->post_name ?? '' ) )
+				);
 			}
 
 			return $result;

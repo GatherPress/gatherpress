@@ -1,7 +1,9 @@
 /**
  * External dependencies
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
+
+jest.mock( '@src/helpers/editor-settings', () => ( { getFromConfig: jest.fn(), getFromSettings: jest.fn() } ) );
 
 /**
  * Internal dependencies
@@ -13,6 +15,9 @@ import NOT_ATTENDING from '@src/blocks/rsvp/templates/not-attending';
 import WAITING_LIST from '@src/blocks/rsvp/templates/waiting-list';
 import PAST from '@src/blocks/rsvp/templates/past';
 import CANCELED from '@src/blocks/rsvp/templates/canceled';
+import { getFromSettings } from '@src/helpers/editor-settings';
+import CLOSED from '@src/blocks/rsvp/templates/closed';
+import NOT_OPEN_YET from '@src/blocks/rsvp/templates/not-open-yet';
 
 describe( 'RSVP Button with Modal templates', () => {
 	it( 'exports an object with all template keys', () => {
@@ -50,10 +55,32 @@ describe( 'RSVP Button with Modal templates', () => {
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.canceled ).toBe( CANCELED );
 	} );
 
-	it( 'has exactly 6 template keys', () => {
+	it( 'maps not_open_yet key to a paragraph with the date to fill in', () => {
+		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.not_open_yet ).toBe( NOT_OPEN_YET );
+		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
+
+		getFromSettings.mockImplementation( ( key ) => ( { dateFormat: 'j F Y', timeFormat: 'H:i' } )[ key ] );
+		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [j F Y H:i].' );
+
+		getFromSettings.mockReturnValue( 'Ymd' );
+		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
+	} );
+
+	it( 'does not put a format with brackets inside brackets', () => {
+		getFromSettings.mockImplementation( ( key ) => ( { dateFormat: '[Y-m-d]', timeFormat: 'H:i' } )[ key ] );
+		expect( CLOSED[ 0 ][ 1 ].content ).toBe( 'RSVPs closed on [F j, Y g:i a].' );
+	} );
+
+	it( 'maps closed key to a paragraph with the date to fill in', () => {
+		getFromSettings.mockReturnValue( undefined );
+		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.closed ).toBe( CLOSED );
+		expect( CLOSED[ 0 ][ 1 ].content ).toBe( 'RSVPs closed on [F j, Y g:i a].' );
+	} );
+
+	it( 'has exactly 8 template keys', () => {
 		const keys = Object.keys( RSVP_BUTTON_WITH_MODAL_TEMPLATES );
 
-		expect( keys.length ).toBe( 6 );
+		expect( keys.length ).toBe( 8 );
 	} );
 
 	it( 'all template values are arrays', () => {

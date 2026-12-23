@@ -8,8 +8,10 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use GatherPress\Core\Event;
 use GatherPress\Core\Event\Logistics;
 use GatherPress\Core\Event\Stored_Change;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -104,6 +106,14 @@ class Test_Stored_Change extends Base {
 	 * @return void
 	 */
 	public function test_headline_and_message_per_change(): void {
+		$this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_name'   => 'library',
+			)
+		);
+
 		$cases = array(
 			'datetime_start' => array( 'The start date or time changed.', 'Start: was ' ),
 			'datetime_end'   => array( 'The end date or time changed.', 'End: was ' ),
@@ -141,6 +151,84 @@ class Test_Stored_Change extends Base {
 	}
 
 	/**
+	 * The message leaves out a venue that is not published, as the other event
+	 * emails do, and keeps a published venue's name, password or not.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::message
+	 * @covers ::format_venue
+	 *
+	 * @return void
+	 */
+	public function test_message_leaves_out_an_unpublished_venue(): void {
+		$venue = function ( string $title, string $status, string $password = '' ): string {
+			$venue_id = $this->factory()->post->create(
+				array(
+					'post_type'     => Venue::POST_TYPE,
+					'post_status'   => 'publish',
+					'post_title'    => $title,
+					'post_password' => $password,
+				)
+			);
+
+			if ( 'publish' !== $status ) {
+				wp_update_post(
+					array(
+						'ID'          => $venue_id,
+						'post_status' => $status,
+					)
+				);
+			}
+
+			return ( new Venue( $venue_id ) )->get_term_slug();
+		};
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$open    = $venue( 'Open Hall', 'publish' );
+		$locked  = $venue( 'Locked Hall', 'publish', 'secret' );
+		$private = $venue( 'Private Hall', 'private' );
+		$draft   = $venue( 'Draft Hall', 'draft' );
+		$message = function ( array $before, array $after ): string {
+			return ( new Stored_Change(
+				array( 'venue' ),
+				$this->before()->with_venue( $before ),
+				$this->before()->with_venue( $after )
+			) )->message( Event::POST_TYPE );
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame(
+			'Venue: was Open Hall, now Locked Hall.',
+			$message( array( $open => 'Open Hall' ), array( $locked => 'Locked Hall' ) ),
+			'Published venues are named, with a password or not.'
+		);
+		$this->assertSame(
+			'Venue: was Open Hall, now a venue that is not public.',
+			$message( array( $open => 'Open Hall' ), array( $private => 'Private Hall' ) ),
+			'A private venue is not named.'
+		);
+		$this->assertSame(
+			'Venue: was a venue that is not public, now Online event.',
+			$message(
+				array( $draft => 'Draft Hall' ),
+				array(
+					$draft         => 'Draft Hall',
+					'online-event' => 'Online event',
+				)
+			),
+			'A draft venue is not named, and the online-event term still is.'
+		);
+		$this->assertSame(
+			'Venue: was a venue that is not public, now Open Hall.',
+			$message( array( '_hall__trashed' => 'Old Hall' ), array( $open => 'Open Hall' ) ),
+			'A term that matches no venue is not named.'
+		);
+	}
+
+	/**
 	 * Venue names are plain text, without HTML entities.
 	 *
 	 * @covers ::format_venue
@@ -148,6 +236,14 @@ class Test_Stored_Change extends Base {
 	 * @return void
 	 */
 	public function test_format_venue_decodes_entities(): void {
+		$this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_name'   => 'bar',
+			)
+		);
+
 		$change = new Stored_Change( array( 'venue' ), $this->before(), $this->after() );
 
 		$this->assertSame(

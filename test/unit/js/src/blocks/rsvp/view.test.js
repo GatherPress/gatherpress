@@ -476,6 +476,124 @@ describe( 'rsvp updateRsvp focus after the status changes (#2428)', () => {
 } );
 
 /**
+ * Someone who gives up their place before RSVPs open can't take it back until
+ * then, so the block warns them, and then says when RSVPs open.
+ */
+describe( 'rsvp canceling before RSVPs open', () => {
+	let state;
+	let actions;
+	let callbacks;
+
+	beforeEach( () => {
+		( { state, actions, callbacks } = store( 'gatherpress' ) );
+		state.eventApiUrl = 'https://example.test/wp-json/gatherpress/v1';
+		state.posts = { 77: { currentUser: { status: 'attending', guests: 0, anonymous: 0 } } };
+		actions.closeModal = jest.fn();
+		getNonce.clearCache();
+		getContext.mockReturnValue( { postId: 77 } );
+
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp">
+				<div data-rsvp-status="no_status" class="gatherpress--is-hidden"></div>
+				<div data-rsvp-status="attending"><button type="button" data-set-status="not_attending"></button></div>
+				<div data-rsvp-status="not_attending" class="gatherpress--is-hidden"></div>
+				<div data-rsvp-status="not_open_yet" class="gatherpress--is-hidden" data-cancel-warning="Not until May 1.">
+					<p>RSVPs open on May 1.</p>
+				</div>
+			</div>
+		`;
+
+		global.fetch = jest.fn( ( url ) =>
+			Promise.resolve( {
+				status: 200,
+				json: () =>
+					Promise.resolve(
+						url.endsWith( '/nonce' )
+							? { nonce: 'test-nonce' }
+							: { success: true, status: 'not_attending', guests: 0, anonymous: 0 },
+					),
+			} ),
+		);
+	} );
+
+	afterEach( () => {
+		jest.restoreAllMocks();
+		delete global.fetch;
+	} );
+
+	const container = ( status ) => document.querySelector( `[data-rsvp-status="${ status }"]` );
+	const render = () => {
+		getElement.mockReturnValue( { ref: document.querySelector( '.wp-block-gatherpress-rsvp' ) } );
+		callbacks.renderRsvpBlock();
+	};
+	const cancel = () => {
+		getElement.mockReturnValue( { ref: document.querySelector( 'button' ) } );
+		actions.updateRsvp( { preventDefault: jest.fn() } );
+	};
+
+	it( 'keeps the place when the person changes their mind', () => {
+		window.confirm = jest.fn( () => false );
+		cancel();
+
+		expect( window.confirm ).toHaveBeenCalledWith( 'Not until May 1.' );
+		expect( global.fetch ).not.toHaveBeenCalled();
+		expect( state.posts[ 77 ].currentUser.status ).toBe( 'attending' );
+	} );
+
+	it( 'says when RSVPs open once the place is given up, and focuses it', async () => {
+		window.confirm = jest.fn( () => true );
+		cancel();
+
+		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
+		render();
+
+		expect( container( 'not_open_yet' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_attending' ).classList ).toContain( 'gatherpress--is-hidden' );
+
+		await waitFor( () => expect( document.activeElement ).toBe( container( 'not_open_yet' ) ) );
+		expect( actions.closeModal ).toHaveBeenCalled();
+	} );
+
+	it( 'keeps the message away while the person has a place', () => {
+		render();
+
+		expect( container( 'attending' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_open_yet' ).classList ).toContain( 'gatherpress--is-hidden' );
+	} );
+
+	it( 'cancels without a warning when the button is outside its block', async () => {
+		window.confirm = jest.fn();
+		document.querySelector( '.wp-block-gatherpress-rsvp' ).className = '';
+		cancel();
+
+		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
+		expect( window.confirm ).not.toHaveBeenCalled();
+	} );
+
+	it( 'works the same once RSVPs close', () => {
+		container( 'not_open_yet' ).dataset.rsvpStatus = 'closed';
+		state.posts[ 77 ].currentUser.status = 'not_attending';
+		render();
+
+		expect( container( 'closed' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( container( 'not_attending' ).classList ).toContain( 'gatherpress--is-hidden' );
+	} );
+
+	it( 'cancels without a warning when RSVPs are open', async () => {
+		window.confirm = jest.fn();
+		container( 'not_open_yet' ).remove();
+		cancel();
+
+		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
+		render();
+
+		await waitFor( () => expect( actions.closeModal ).toHaveBeenCalled() );
+		expect( window.confirm ).not.toHaveBeenCalled();
+		expect( container( 'not_attending' ).classList ).not.toContain( 'gatherpress--is-hidden' );
+	} );
+} );
+
+/**
  * Where focus lands after an RSVP change, with the real modal actions (#2428).
  * Each status container holds a modal manager, as on the front end. jsdom has
  * no layout, so it cannot show focus dropping to the page body; these tests
@@ -944,6 +1062,25 @@ describe( 'rsvp guest count saves once after the last change', () => {
 		expect( input.value ).toBe( '2' );
 	} );
 
+	it( 'lowers the most guests to the saved count only once RSVPs close', () => {
+		const { callbacks } = store( 'gatherpress' );
+
+		state.posts[ POST_ID ].currentUser.guests = 1;
+		input.max = '5';
+		getElement.mockReturnValue( { ref: input } );
+		callbacks.setGuestCount();
+		expect( input.max ).toBe( '5' );
+
+		input.dataset.closedGuestLimit = '2';
+		callbacks.setGuestCount();
+		expect( input.max ).toBe( '1' );
+
+		// The organizer lowered the limit below what this attendee brings.
+		state.posts[ POST_ID ].currentUser.guests = 4;
+		callbacks.setGuestCount();
+		expect( input.max ).toBe( '2' );
+	} );
+
 	it( 'keeps the newer count in the field while it is on its way', async () => {
 		const releaseFirst = holdNextSave();
 		const { callbacks } = store( 'gatherpress' );
@@ -1121,5 +1258,85 @@ describe( 'rsvp state for one date of a repeating event', () => {
 		callbacks.updateGuestCountDisplay();
 
 		expect( display.textContent ).toBe( '+3 guests' );
+	} );
+} );
+
+describe( 'rsvp confirmation after a magic link', () => {
+	afterEach( () => {
+		window.history.replaceState( null, '', '/' );
+		document.body.innerHTML = '';
+	} );
+
+	it( 'moves focus to the confirmation and takes only its query argument off the URL', async () => {
+		window.history.replaceState(
+			null,
+			'',
+			'/event/qa/?gatherpress_rsvp_confirmed=123&other=1#rsvp',
+		);
+		document.body.innerHTML =
+			'<p class="gatherpress-rsvp__confirmation" tabindex="-1">Your RSVP is confirmed. You are attending.</p>';
+
+		const confirmation = document.querySelector( 'p' );
+
+		getElement.mockReturnValue( { ref: confirmation } );
+		store( 'gatherpress' ).callbacks.focusRsvpConfirmation();
+
+		// Focus waits a frame, so moving the status container first does not drop it.
+		expect( document.activeElement ).not.toBe( confirmation );
+
+		await new Promise( ( resolve ) => window.requestAnimationFrame( resolve ) );
+
+		expect( document.activeElement ).toBe( confirmation );
+		expect( window.location.pathname ).toBe( '/event/qa/' );
+		expect( window.location.search ).toBe( '?other=1' );
+		expect( window.location.hash ).toBe( '#rsvp' );
+	} );
+
+	it( 'focuses the first confirmation when the event has two RSVP blocks', async () => {
+		document.body.innerHTML = `
+			<p class="gatherpress-rsvp__confirmation" tabindex="-1">First</p>
+			<p class="gatherpress-rsvp__confirmation" tabindex="-1">Second</p>
+		`;
+
+		const [ first, second ] = document.querySelectorAll( 'p' );
+		const { callbacks } = store( 'gatherpress' );
+
+		getElement.mockReturnValue( { ref: first } );
+		callbacks.focusRsvpConfirmation();
+		getElement.mockReturnValue( { ref: second } );
+		callbacks.focusRsvpConfirmation();
+
+		await new Promise( ( resolve ) => window.requestAnimationFrame( resolve ) );
+
+		expect( document.activeElement ).toBe( first );
+	} );
+
+	it( 'does not show the confirmation again when the person changes the RSVP back', () => {
+		const { state, callbacks } = store( 'gatherpress' );
+
+		state.posts = {};
+		getContext.mockReturnValue( { postId: 77 } );
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp" data-user-details='{"status":"attending","guests":0,"anonymous":0}'>
+				<div data-rsvp-status="attending"><p class="gatherpress-rsvp__confirmation">Confirmed</p>Attending</div>
+				<div data-rsvp-status="not_attending" class="gatherpress--is-hidden">Not attending</div>
+			</div>
+		`;
+
+		const block = document.querySelector( '.wp-block-gatherpress-rsvp' );
+		const attending = block.querySelector( '[data-rsvp-status="attending"]' );
+
+		getElement.mockReturnValue( { ref: block } );
+		callbacks.renderRsvpBlock();
+
+		expect( attending.textContent ).toBe( 'ConfirmedAttending' );
+
+		for ( const status of [ 'not_attending', 'attending' ] ) {
+			state.posts[ 77 ].currentUser.status = status;
+			callbacks.renderRsvpBlock();
+		}
+
+		expect( attending.classList ).not.toContain( 'gatherpress--is-hidden' );
+		expect( attending.textContent ).toBe( 'Attending' );
 	} );
 } );

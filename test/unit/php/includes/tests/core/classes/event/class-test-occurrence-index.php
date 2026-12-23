@@ -1016,7 +1016,7 @@ class Test_Occurrence_Index extends Base {
 	}
 
 	/**
-	 * The horizon defaults to 12 months and can be changed, but not below one.
+	 * The horizon defaults to 12 months from now or a given moment, and can be changed, but not below one.
 	 *
 	 * @since TBD
 	 *
@@ -1037,6 +1037,10 @@ class Test_Occurrence_Index extends Base {
 		$this->assertSame( $now->modify( '+1 months' )->format( 'Y-m-d' ), $index->horizon()->format( 'Y-m-d' ) );
 
 		remove_filter( 'gatherpress_event_occurrence_index_horizon', $months );
+
+		$from = new DateTimeImmutable( '2099-01-04 10:00:00', new DateTimeZone( 'UTC' ) );
+
+		$this->assertSame( '2100-01-04 10:00:00', $index->horizon( $from )->format( 'Y-m-d H:i:s' ), 'From a moment.' );
 	}
 
 	/**
@@ -1233,6 +1237,9 @@ class Test_Occurrence_Index extends Base {
 		add_filter( 'gatherpress_event_rule_max_times', static fn(): int => 48 );
 		add_filter( 'gatherpress_event_occurrence_index_horizon', $one_month );
 
+		// The horizon moves with the clock, so it is read on both sides of the rebuild that used it.
+		$before = $index->horizon();
+
 		// 30-day occurrences, 48 a day, so about 1,440 overlap any moment.
 		( new Event( $post_id ) )->rules()->replace(
 			array(
@@ -1248,7 +1255,7 @@ class Test_Occurrence_Index extends Base {
 			)
 		);
 
-		$horizon = $index->horizon();
+		$after = $index->horizon();
 
 		remove_filter( 'gatherpress_event_occurrence_index_horizon', $one_month );
 
@@ -1263,8 +1270,11 @@ class Test_Occurrence_Index extends Base {
 
 		$this->assertSame( $first->getTimestamp(), $starts[0], 'From the first date, midnight UTC.' );
 		$this->assertSame( array( 1800 ), array_values( $gaps ), 'Every half hour, with none skipped.' );
-		$this->assertGreaterThanOrEqual( $horizon->getTimestamp() - 1800, end( $starts ), 'Up to the horizon.' );
-		$this->assertLessThan( $horizon->getTimestamp(), end( $starts ), 'Not past it.' );
+		$last = new DateTimeImmutable( '@' . end( $starts ) );
+
+		$this->assertGreaterThanOrEqual( $before->modify( '-30 minutes' ), $last, 'Up to the horizon.' );
+		// Compared with its microseconds: a date starting in the horizon's own second is before it.
+		$this->assertLessThan( $after, $last, 'Not past it.' );
 	}
 
 	/**

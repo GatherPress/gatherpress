@@ -144,6 +144,14 @@ final class Date_Overrides {
 	protected array $moved = array();
 
 	/**
+	 * Whether a schedule change is renaming overrides, so `keep_with_date()` lets their slugs change.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	protected bool $carrying = false;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -164,10 +172,14 @@ final class Date_Overrides {
 		// After Shadow_Source attaches the venue taxonomy to event post types at 12.
 		add_action( 'init', array( $this, 'register_taxonomies' ), 13 );
 		add_filter( 'wp_insert_post_empty_content', array( $this, 'allow_empty' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'drop_password' ) );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_with_date' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_status' ) );
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
+		add_action( 'after_delete_post', array( $this, 'touch_series' ), 10, 2 );
 		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
 		// Last, since it runs the date's title through every title filter itself.
 		add_filter( 'the_title', array( $this, 'title' ), PHP_INT_MAX, 2 );
@@ -309,6 +321,21 @@ final class Date_Overrides {
 	 * @return WP_Post|null The override, or null when the date has none.
 	 */
 	public function find( int $series_id, string $recurrence_id ): ?WP_Post {
+		$id = $this->overrides_of( $series_id )[ strtolower( $recurrence_id ) ] ?? 0;
+
+		return $id ? get_post( $id ) : null;
+	}
+
+	/**
+	 * A series' override IDs by slug, cached.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return array<string, int> Each override's post ID, by its slug.
+	 */
+	private function overrides_of( int $series_id ): array {
 		$lookup = wp_cache_get( $series_id, self::CACHE_GROUP );
 
 		// All of a series' overrides at once, since a list or calendar asks about many of its dates.
@@ -318,9 +345,7 @@ final class Date_Overrides {
 			wp_cache_set( $series_id, $lookup, self::CACHE_GROUP );
 		}
 
-		$id = $lookup[ strtolower( $recurrence_id ) ] ?? 0;
-
-		return $id ? get_post( $id ) : null;
+		return $lookup;
 	}
 
 	/**
@@ -350,6 +375,41 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * When the changes of the date a series is showing, or of an earlier one, were last modified, in GMT.
+	 *
+	 * For a calendar entry's sequence. A series' dates share one UID, so the
+	 * earlier dates count too: without them the sequence would drop as the
+	 * entry moves on from a changed date, and a client ignores an entry whose
+	 * sequence dropped. A draft counts, so that unpublishing a date's changes
+	 * raises the sequence too.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event post. One carrying a date, as a list row does, shows that date.
+	 *
+	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no date up to the shown one has changes.
+	 */
+	public function latest_change( WP_Post $post ): string {
+		$date = Current_Occurrence::from_post( $post ) ?? Current_Occurrence::get_instance()->get( $post->ID );
+
+		if ( null === $date ) {
+			return '';
+		}
+
+		$shown  = strtolower( $date['recurrence_id'] );
+		$latest = '';
+
+		foreach ( $this->overrides_of( $post->ID ) as $slug => $override_id ) {
+			// Local times, so dates in different timezones within a day of each other can sort out of order.
+			if ( strcmp( (string) $slug, $shown ) <= 0 ) {
+				$latest = max( $latest, (string) ( get_post( $override_id )->post_modified_gmt ?? '' ) );
+			}
+		}
+
+		return $latest;
+	}
+
+	/**
 	 * The override of one date of a series, created if the date doesn't have one yet.
 	 *
 	 * Only for a date the series has, so a date a schedule change removed,
@@ -357,7 +417,9 @@ final class Date_Overrides {
 	 *
 	 * Set what the date overrides on the returned post: its title, content and
 	 * excerpt with `wp_update_post()`, its terms with `wp_set_object_terms()`,
-	 * and its meta with `update_post_meta()`.
+	 * and its meta with `update_post_meta()`. Terms and meta don't change when
+	 * the override was modified, so call `wp_update_post()` after them, or
+	 * subscribed calendars keep the date's old details.
 	 *
 	 * Created while holding the schedule's lock, which a schedule change takes
 	 * to carry overrides with their dates, so the date is checked and its
@@ -388,7 +450,7 @@ final class Date_Overrides {
 				wp_cache_delete( $series_id, self::CACHE_GROUP );
 
 				if ( ! $this->has_date( $series_id, $recurrence_id ) ) {
-					return $this->no_such_date( $series_id );
+					return self::no_such_date( $series_id );
 				}
 
 				$existing = $this->find( $series_id, $recurrence_id );
@@ -458,7 +520,7 @@ final class Date_Overrides {
 	 *
 	 * @return WP_Error The error, with a 404 status.
 	 */
-	private function no_such_date( int $series_id ): WP_Error {
+	public static function no_such_date( int $series_id ): WP_Error {
 		$singular = Utility::post_type_label( 'singular_name', (string) get_post_type( $series_id ) );
 
 		return new WP_Error(
@@ -542,6 +604,97 @@ final class Date_Overrides {
 	 */
 	public function allow_empty( bool $maybe_empty, array $postarr ): bool {
 		return self::POST_TYPE !== ( $postarr['post_type'] ?? '' ) && $maybe_empty;
+	}
+
+	/**
+	 * Keep an override from storing a password, which would protect nothing.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as an
+	 * import or XML-RPC, and clears a password already stored. A date's page
+	 * uses its event's password. The date editor's REST saves are refused
+	 * with a reason before this, by `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The post's columns about to be saved, slashed.
+	 *
+	 * @return array<string, mixed> The columns, without a password for an override.
+	 */
+	public function drop_password( array $data ): array {
+		if ( self::POST_TYPE === ( $data['post_type'] ?? '' ) ) {
+			$data['post_password'] = '';
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Keep an override with its event and date, whatever a save sends.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as the
+	 * classic edit screen, Quick Edit or XML-RPC. Whoever can edit an event
+	 * can edit its overrides, so a save that gave an override another parent
+	 * would hand it to an event its editor may not be able to edit, and one
+	 * that gave it another slug would move it to another date. Only a
+	 * schedule change, through `carry()`, renames an override. The date
+	 * editor's REST saves drop both before this, in `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data    The post's columns about to be saved, slashed.
+	 * @param array<string, mixed> $postarr The post as the save was given it.
+	 *
+	 * @return array<string, mixed> The columns, with the stored parent and slug for an existing override.
+	 */
+	public function keep_with_date( array $data, array $postarr ): array {
+		$post_id = (int) ( $postarr['ID'] ?? 0 );
+		// A new post has no ID, and get_post( 0 ) would return the global post.
+		$existing = $post_id ? get_post( $post_id ) : null;
+
+		if (
+			self::POST_TYPE !== ( $data['post_type'] ?? '' )
+			|| ! $existing instanceof WP_Post
+			|| self::POST_TYPE !== $existing->post_type
+		) {
+			return $data;
+		}
+
+		$data['post_parent'] = $existing->post_parent;
+
+		if ( ! $this->carrying ) {
+			// A save that sends the trash status has core store the slug suffixed before this runs.
+			$data['post_name'] = wp_slash( (string) preg_replace( '/__trashed$/', '', $existing->post_name ) );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Keep an override in a status its date is looked up by.
+	 *
+	 * Hooked to `wp_insert_post_data`, so it covers every save, such as the
+	 * classic edit screen, Bulk Edit or XML-RPC. `lookup()` finds only
+	 * published and draft overrides, so one saved under another status would
+	 * leave its date free for `save()` to give it a second. Publishing stores
+	 * the `inherit` status, and any other status sent, such as private or
+	 * trash, stores a draft, which no viewer sees. The date editor's REST
+	 * saves do the same, or are refused with a reason, before this, in
+	 * `Date_Editor::keep_changes()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The post's columns about to be saved, slashed.
+	 *
+	 * @return array<string, mixed> The columns, with a published or draft status for an override.
+	 */
+	public function keep_status( array $data ): array {
+		if ( self::POST_TYPE === ( $data['post_type'] ?? '' ) ) {
+			$data['post_status'] = in_array( $data['post_status'] ?? '', array( 'publish', self::STATUS ), true )
+				? self::STATUS
+				: self::DRAFT;
+		}
+
+		return $data;
 	}
 
 	/**
@@ -640,6 +793,33 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * Mark a series modified once one of its overrides is deleted.
+	 *
+	 * Hooked to `after_delete_post`, so it covers `delete()` and the date
+	 * editor's reset, and runs once the override's caches are gone. A calendar
+	 * entry's sequence counts when an override was modified, so without this it
+	 * would drop with the override, and a client ignores an entry whose
+	 * sequence dropped. A series being deleted is left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's after_delete_post signature.
+	 *
+	 * @param int     $post_id The deleted post ID.
+	 * @param WP_Post $post    The deleted post.
+	 *
+	 * @return void
+	 */
+	public function touch_series( int $post_id, WP_Post $post ): void {
+		$series = Date_Editor::series_of( $post );
+
+		// Still running while `delete_for_series()` deletes a series' overrides.
+		if ( $series && ! doing_action( 'before_delete_post' ) ) {
+			wp_update_post( array( 'ID' => $series->ID ) );
+		}
+	}
+
+	/**
 	 * Move overrides with the dates a schedule change carried over.
 	 *
 	 * Hooked to `gatherpress_event_dates_carried`. An override belongs to its
@@ -683,18 +863,26 @@ final class Date_Overrides {
 
 		$this->moved[ $post_id ] = array_merge( $this->moved[ $post_id ] ?? array(), array_keys( $moves ) );
 
-		foreach ( $moves as $override_id => $to ) {
-			$renamed = wp_update_post(
-				array(
-					'ID'        => $override_id,
-					'post_name' => $to,
-				),
-				true
-			);
+		// Put back as found, so a schedule change a save's listener starts doesn't end this one's renames.
+		$was_carrying   = $this->carrying;
+		$this->carrying = true;
 
-			if ( is_wp_error( $renamed ) ) {
-				return false;
+		try {
+			foreach ( $moves as $override_id => $to ) {
+				$renamed = wp_update_post(
+					array(
+						'ID'        => $override_id,
+						'post_name' => $to,
+					),
+					true
+				);
+
+				if ( is_wp_error( $renamed ) ) {
+					return false;
+				}
 			}
+		} finally {
+			$this->carrying = $was_carrying;
 		}
 
 		return true;
@@ -705,20 +893,27 @@ final class Date_Overrides {
 	 *
 	 * Hooked to `the_title`. The date's title goes through `get_the_title()`,
 	 * so it gets the event's Protected or Private label and the same title
-	 * filters as the event's title.
+	 * filters as the event's title. An event still behind its password keeps
+	 * its own title: a date is shown outside its own page too, such as in the
+	 * event feed, where nothing else checks the password first.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $title   The title.
 	 * @param mixed  $post_id The post ID. Some callers leave it out or pass null.
 	 *
-	 * @return string The override's title when it sets one, or the title.
+	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
 	 */
 	public function title( string $title, mixed $post_id = 0 ): string {
 		$override = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->current( (int) $post_id ) : null;
 		$post     = $override ? get_post( (int) $post_id ) : null;
 
-		if ( ! $override || '' === $override->post_title || ! $post instanceof WP_Post ) {
+		if (
+			! $override
+			|| '' === $override->post_title
+			|| ! $post instanceof WP_Post
+			|| post_password_required( $post )
+		) {
 			return $title;
 		}
 
@@ -736,19 +931,22 @@ final class Date_Overrides {
 	/**
 	 * A date's own title, on the date's page.
 	 *
-	 * Hooked to `single_post_title`, which the document title reads.
+	 * Hooked to `single_post_title`, which the document title reads. An event
+	 * still behind its password keeps its own title, as in `title()`.
 	 *
 	 * @since TBD
 	 *
 	 * @param string  $title The title.
 	 * @param WP_Post $post  The post.
 	 *
-	 * @return string The override's title when it sets one, or the title.
+	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
 	 */
 	public function single_title( string $title, WP_Post $post ): string {
 		$override = $this->current( $post );
 
-		return $override && '' !== $override->post_title ? $override->post_title : $title;
+		return $override && '' !== $override->post_title && ! post_password_required( $post )
+			? $override->post_title
+			: $title;
 	}
 
 	/**
@@ -778,7 +976,7 @@ final class Date_Overrides {
 	 * Hooked to `pre_handle_404`. Core counts the event's pages, so a date
 	 * with more pages than its event would 404 past the event's last page,
 	 * and one with fewer would show a page it doesn't have. A repeating
-	 * event's plain URL shows its next date, so its pages are that date's.
+	 * event's plain URL goes to its next date, so its pages are that date's.
 	 * An event still behind its password is left to core, so its dates' page
 	 * counts aren't revealed.
 	 *
@@ -961,6 +1159,11 @@ final class Date_Overrides {
 			static fn( string $key ): bool => self::overridable( $key ),
 			ARRAY_FILTER_USE_KEY
 		);
+
+		// Read as empty, so the date shows no image instead of the event's.
+		if ( Date_Editor::NO_THUMBNAIL === (int) ( $own[ Date_Editor::THUMBNAIL_KEY ][0] ?? 0 ) ) {
+			$own[ Date_Editor::THUMBNAIL_KEY ] = array( '' );
+		}
 
 		if ( '' === $meta_key ) {
 			return array_merge( self::raw_meta( $object_id ), $own );

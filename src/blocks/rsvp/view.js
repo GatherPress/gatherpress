@@ -151,6 +151,25 @@ function whenStatusShown( container, callback, framesLeft = 60 ) {
 	);
 }
 
+/**
+ * Gets the block's message saying when RSVPs open or closed, when they aren't open.
+ *
+ * The server adds it for someone who already has a place. Without the place
+ * they can't RSVP, so it takes over from the statuses that offer to.
+ *
+ * @since TBD
+ *
+ * @param {HTMLElement|null|undefined} block  The RSVP block.
+ * @param {string}                     status The person's status.
+ *
+ * @return {HTMLElement|null} The message's container, or null when the block shows the status itself.
+ */
+function getHeldBackContainer( block, status ) {
+	return [ 'not_attending', 'no_status' ].includes( status )
+		? block?.querySelector( '[data-cancel-warning]' ) ?? null
+		: null;
+}
+
 const { state, actions } = store( 'gatherpress', {
 	actions: {
 		updateGuestCount() {
@@ -245,15 +264,6 @@ const { state, actions } = store( 'gatherpress', {
 
 			initPostContext( state, stateKey );
 
-			// This request sends the latest guest count too, so a waiting save is
-			// not needed. A response to an older save may have put an older count
-			// in state, so the count the person entered last goes back first.
-			const pendingGuestCount = cancelGuestCount( stateKey );
-
-			if ( pendingGuestCount ) {
-				state.posts[ stateKey ].currentUser.guests = pendingGuestCount.guests;
-			}
-
 			const setStatus = element.ref.dataset.setStatus ?? '';
 			const currentUserStatus = state.posts[ stateKey ].currentUser.status;
 
@@ -273,6 +283,26 @@ const { state, actions } = store( 'gatherpress', {
 				}
 			} else {
 				status = currentUserStatus;
+			}
+
+			// Someone who gives up their place while RSVPs aren't open can't take it back.
+			const heldBack = getHeldBackContainer(
+				element.ref.closest( '.wp-block-gatherpress-rsvp' ),
+				status,
+			);
+
+			// eslint-disable-next-line no-alert
+			if ( heldBack && ! window.confirm( heldBack.dataset.cancelWarning ) ) {
+				return;
+			}
+
+			// This request sends the latest guest count too, so a waiting save is
+			// not needed. A response to an older save may have put an older count
+			// in state, so the count the person entered last goes back first.
+			const pendingGuestCount = cancelGuestCount( stateKey );
+
+			if ( pendingGuestCount ) {
+				state.posts[ stateKey ].currentUser.guests = pendingGuestCount.guests;
 			}
 
 			const guests = state.posts[ stateKey ].currentUser.guests;
@@ -313,9 +343,15 @@ const { state, actions } = store( 'gatherpress', {
 					const newStatus =
 						response?.status ??
 						state.posts[ stateKey ].currentUser.status;
-					const newStatusContainer = rsvpContainer.querySelector(
-						`[data-rsvp-status="${ newStatus }"]`,
+					const heldBackContainer = getHeldBackContainer(
+						rsvpContainer,
+						newStatus,
 					);
+					const newStatusContainer =
+						heldBackContainer ??
+						rsvpContainer.querySelector(
+							`[data-rsvp-status="${ newStatus }"]`,
+						);
 
 					// Move focus only once the new state is on screen. Focus
 					// aimed at a hidden state is dropped to the page body.
@@ -360,6 +396,12 @@ const { state, actions } = store( 'gatherpress', {
 								element.ref,
 								! nextModalButton,
 							);
+
+							// The message has no control to focus, so it takes focus itself.
+							if ( heldBackContainer ) {
+								heldBackContainer.tabIndex = -1;
+								heldBackContainer.focus();
+							}
 						}, 10 );
 					} );
 				},
@@ -368,6 +410,39 @@ const { state, actions } = store( 'gatherpress', {
 		} ),
 	},
 	callbacks: {
+		/**
+		 * Moves focus to the confirmation shown after a magic link.
+		 *
+		 * The server renders the confirmation only in blocks showing the RSVP
+		 * the page URL names, and only when that RSVP is attending or on the
+		 * waiting list. Focus makes screen readers read it,
+		 * as the RSVP Form does with its success message (#2392). When the
+		 * event has several RSVP blocks on the page, only the first one that
+		 * is visible gets focus, so the page does not scroll past it. The
+		 * query argument then comes off the URL, so a reload or a shared
+		 * link does not confirm again.
+		 *
+		 * @since TBD
+		 *
+		 * @return {void}
+		 */
+		focusRsvpConfirmation() {
+			const { ref } = getElement();
+
+			// While the page hydrates, renderRsvpBlock moves the status
+			// container to the top of the block, and moving an element drops
+			// its focus. Focus once that is done.
+			window.requestAnimationFrame( () => {
+				if ( ! ref.ownerDocument.activeElement?.matches( '.gatherpress-rsvp__confirmation' ) ) {
+					ref.focus();
+				}
+			} );
+
+			const url = new URL( window.location.href );
+
+			url.searchParams.delete( 'gatherpress_rsvp_confirmed' );
+			window.history.replaceState( window.history.state, '', url.toString() );
+		},
 		monitorAnonymousStatus() {
 			const element = getElement();
 			const context = getContext();
@@ -396,6 +471,11 @@ const { state, actions } = store( 'gatherpress', {
 				! guestCountsInFlight.has( String( stateKey ) )
 			) {
 				element.ref.value = guests;
+
+				// Once RSVPs close, guests given up can't be added back.
+				if ( element.ref.dataset.closedGuestLimit ) {
+					element.ref.max = Math.min( element.ref.dataset.closedGuestLimit, guests );
+				}
 			}
 			// Saved as it changes, so Enter must not submit the no-JavaScript form (#2039).
 			element.ref.removeAttribute( 'form' );
@@ -426,7 +506,9 @@ const { state, actions } = store( 'gatherpress', {
 
 			const innerBlocks =
 				element.ref.querySelectorAll( '[data-rsvp-status]' );
-			const currentStatus = state.posts[ stateKey ].currentUser.status;
+			const userStatus = state.posts[ stateKey ].currentUser.status;
+			const currentStatus =
+				getHeldBackContainer( element.ref, userStatus )?.dataset.rsvpStatus ?? userStatus;
 
 			let matched = false;
 
@@ -444,6 +526,12 @@ const { state, actions } = store( 'gatherpress', {
 					matched = true;
 				} else {
 					innerBlock.classList.add( 'gatherpress--is-hidden' );
+					// A magic link's confirmation is about the status it was
+					// shown with, so it must not come back if the person
+					// changes the RSVP back to that status later.
+					innerBlock
+						.querySelector( '.gatherpress-rsvp__confirmation' )
+						?.remove();
 				}
 			} );
 

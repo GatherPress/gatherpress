@@ -259,13 +259,16 @@ function OverriddenExcerpt( { attributes, setAttributes, isSelected, value } ) {
  * @param {Object}   props               Component props.
  * @param {Object}   props.attributes    The block's attributes.
  * @param {Function} props.setAttributes Sets the block's attributes.
- * @param {number}   props.value         The image's attachment ID.
+ * @param {number}   props.value         The image's attachment ID, or -1 when the date removed the image.
  *
  * @return {JSX.Element} The image, with the block's settings.
  */
 function OverriddenFeaturedImage( { attributes, setAttributes, value } ) {
 	const { aspectRatio, height, width, scale = 'cover', sizeSlug } = attributes;
-	const media = useSelect( ( select ) => select( coreStore ).getMedia( value, { context: 'view' } ), [ value ] );
+	const media = useSelect(
+		( select ) => ( 0 < value ? select( coreStore ).getMedia( value, { context: 'view' } ) : undefined ),
+		[ value ],
+	);
 	const blockProps = useBlockProps( { style: { width, height, aspectRatio } } );
 	const url = media?.media_details?.sizes?.[ sizeSlug ]?.source_url ?? media?.source_url;
 

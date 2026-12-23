@@ -192,13 +192,14 @@ into auto-loaded Venue blocks. Receives the context-resolved template
 
 ## RSVP: `gatherpress.rsvpPatterns`
 
-The RSVP block carries **five** inner-block templates (one per RSVP status
-(`no_status`, `attending`, `waiting_list`, `not_attending`, `past`)), that get
-serialized into the `serializedInnerBlocks` attribute. A pattern entry therefore has
+The RSVP block carries an inner-block template for each RSVP status
+(`no_status`, `attending`, `waiting_list`, `not_attending`, `past`, `canceled`,
+`not_open_yet`, `closed`), that get serialized into the `serializedInnerBlocks` attribute. A pattern entry therefore has
 a richer shape than the other blocks: alongside `template` (used for the modal's
 `<BlockPreview>` thumbnail and as the initial active inner blocks), it exposes
 `statusTemplates` (a map of status → template tuple tree), that the RSVP-specific
-pick handler uses to seed all five statuses at once.
+pick handler uses to seed every status at once. A status an entry leaves out
+gets its default template.
 
 The bundled default (_RSVP Button with Modal_) is the only entry registered
 out of the box. Add your own:
@@ -221,13 +222,16 @@ addFilter(
             ),
             // Used by the modal preview + active inner blocks on insert.
             template: [ /* no_status tree */ ],
-            // Seeded into serializedInnerBlocks for all five statuses.
+            // Seeded into serializedInnerBlocks for every status.
             statusTemplates: {
                 no_status: [ /* ... */ ],
                 attending: [ /* ... */ ],
                 waiting_list: [ /* ... */ ],
                 not_attending: [ /* ... */ ],
                 past: [ /* ... */ ],
+                canceled: [ /* ... */ ],
+                not_open_yet: [ /* ... */ ],
+                closed: [ /* ... */ ],
             },
         },
     ]
@@ -247,6 +251,43 @@ directly.
 Parallel to the other auto-load filters, but receives the **per-status template map**
 rather than a single template, the RSVP block's hydration logic loops over its keys
 to populate `serializedInnerBlocks`.
+
+## Date Selector: `gatherpress.dateSelectorPatterns`
+
+Same shape as RSVP Response. Filters the array of starter patterns shown in the Date
+Selector block's picker. Each entry is `{ name, title, description, template }`.
+
+Four patterns ship by default: _Scrolling cards_, _Wrapping row_, _List_ and _Grid_.
+A pattern needs a `core/group` that holds a `gatherpress/date-template`. The template
+renders one element per date without a wrapper, so the Group's layout arranges the dates:
+
+```js
+import { addFilter } from '@wordpress/hooks';
+import { __ } from '@wordpress/i18n';
+
+addFilter(
+    'gatherpress.dateSelectorPatterns',
+    'my-plugin/two-columns',
+    ( patterns ) => [
+        ...patterns,
+        {
+            name: 'my-plugin/two-columns',
+            title: __( 'Two columns', 'my-plugin' ),
+            description: __( 'Dates in two columns.', 'my-plugin' ),
+            template: [
+                [
+                    'core/group',
+                    { layout: { type: 'grid', columnCount: 2 } },
+                    [ [ 'gatherpress/date-template', {} ] ],
+                ],
+            ],
+        },
+    ]
+);
+```
+
+The picker shows whenever the block has no inner blocks, so it has no `patternPicked`
+attribute.
 
 ## Adding a picker to a new block
 

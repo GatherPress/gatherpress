@@ -37,7 +37,11 @@ import { applyFilters } from '@wordpress/hooks';
  * Internal dependencies
  */
 import {
+	getColor,
+	getDropdownId,
+	getDropdownStyles,
 	getSelectedItemReset,
+	needsNewDropdownId,
 	useIsBlockOrDescendantSelected,
 } from './helpers';
 
@@ -110,9 +114,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		}
 	}, [ isDropdownOrChildSelected, selectedBlockId, clientId, isExpanded ] );
 
-	// Generate a persistent unique ID for the dropdown if not already set.
+	// Generate a persistent unique ID for the dropdown if it has none, or none
+	// that can be used in a CSS selector.
 	useEffect( () => {
-		if ( ! dropdownId ) {
+		if ( needsNewDropdownId( dropdownId ) ) {
 			const newDropdownId = `dropdown-${ uuidv4() }`;
 			setAttributes( { dropdownId: newDropdownId } );
 		}
@@ -207,25 +212,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		}
 	}, [ innerBlocks, actAsSelect, selectedIndex, label, setAttributes ] );
 
-	const dropdownStyles = `
-		#${ dropdownId } .wp-block-gatherpress-dropdown-item {
-			padding: ${ parseInt( itemPadding?.top || 0, 10 ) }px
-				${ parseInt( itemPadding?.right || 0, 10 ) }px
-				${ parseInt( itemPadding?.bottom || 0, 10 ) }px
-				${ parseInt( itemPadding?.left || 0, 10 ) }px;
-			color: ${ itemTextColor || 'inherit' };
-			background-color: ${ itemBgColor || 'transparent' };
-		}
-
-		#${ dropdownId } .wp-block-gatherpress-dropdown-item:hover {
-			color: ${ itemHoverTextColor || 'inherit' };
-			background-color: ${ itemHoverBgColor || 'transparent' };
-		}
-
-		#${ dropdownId } .wp-block-gatherpress-dropdown-item:not(:first-child) {
-			border-top: ${ itemDividerThickness || 1 }px solid ${ itemDividerColor || 'transparent' };
-		}
-	`;
+	// Only checked values go into the canvas styles, as on the page, so a
+	// saved setting cannot add CSS rules to the editor.
+	const safeDropdownId = getDropdownId( dropdownId );
+	const dropdownStyles = getDropdownStyles( attributes );
 
 	// Toggle dropdown visibility.
 	const handleToggle = () => {
@@ -316,7 +306,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<RangeControl
 						__next40pxDefaultSize
 						label={ __( 'Item Divider Thickness', 'gatherpress' ) }
-						value={ itemDividerThickness || 1 }
+						value={ itemDividerThickness ?? 1 }
 						onChange={ ( value ) =>
 							setAttributes( { itemDividerThickness: value } )
 						}
@@ -480,11 +470,11 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					href="#"
 					role="button"
 					aria-expanded={ isExpanded }
-					aria-controls={ dropdownId }
+					aria-controls={ safeDropdownId }
 					tabIndex={ 0 }
 					className="wp-block-gatherpress-dropdown__trigger"
 					style={ {
-						color: labelTextColor,
+						color: getColor( labelTextColor, undefined ),
 					} }
 				>
 					{ triggerLabel }
@@ -496,7 +486,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					href="#"
 					role="button"
 					aria-expanded={ isExpanded }
-					aria-controls={ dropdownId }
+					aria-controls={ safeDropdownId }
 					tabIndex={ 0 }
 					className="wp-block-gatherpress-dropdown__trigger"
 					value={ label }
@@ -506,19 +496,19 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					allowedFormats={ [] }
 					placeholder={ __( 'Dropdown Label…', 'gatherpress' ) }
 					style={ {
-						color: labelTextColor,
+						color: getColor( labelTextColor, undefined ),
 					} }
 				/>
 			) }
 
 			<style>{ dropdownStyles }</style>
 			<div
-				id={ dropdownId }
+				id={ safeDropdownId }
 				className="wp-block-gatherpress-dropdown__menu"
 				style={ {
 					display: isExpanded ? 'block' : 'none',
-					backgroundColor: itemBgColor,
-					border: `${ dropdownBorderThickness || 1 }px solid ${ dropdownBorderColor || '#000000' }`,
+					backgroundColor: getColor( itemBgColor, undefined ),
+					border: `${ dropdownBorderThickness || 1 }px solid ${ getColor( dropdownBorderColor, '#000000' ) }`,
 					borderRadius: `${ dropdownBorderRadius || 0 }px`,
 					width: dropdownWidth,
 				} }

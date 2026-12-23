@@ -148,6 +148,10 @@ export const DateOverridePanel = () => {
 						isDestructive
 						isBusy={ isResetting }
 						disabled={ isResetting }
+						// The dialog returns focus here as the reset starts, and a
+						// natively disabled button can't take it, so it would drop
+						// to the page when the reset fails.
+						accessibleWhenDisabled
 						onClick={ () => setIsConfirming( true ) }
 					>
 						{ sprintf(

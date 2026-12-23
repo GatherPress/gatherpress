@@ -14,6 +14,7 @@ use GatherPress\Core\Uninstall\Events;
 use GatherPress\Core\Uninstall\Files;
 use GatherPress\Core\Uninstall\Notices;
 use GatherPress\Core\Uninstall\Options;
+use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Uninstall\Rsvps;
 use GatherPress\Core\Uninstall\Setup;
 use GatherPress\Core\Uninstall\Topics;
@@ -28,6 +29,24 @@ use GatherPress\Tests\Base as Test_Base;
  * @coversDefaultClass \GatherPress\Core\Uninstall\Setup
  */
 class Test_Setup extends Test_Base {
+
+	/**
+	 * Provides the opt-in helpers.
+	 */
+	use Preferences_Fixture;
+
+	/**
+	 * Drops the opt-ins a test resolved, which outlive the options rolled back with it.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Preferences::flush_cache();
+
+		parent::tear_down();
+	}
 
 	/**
 	 * The registry ships with every task, in the order they have to run.
@@ -274,6 +293,59 @@ class Test_Setup extends Test_Base {
 		$this->assertFalse(
 			wp_cache_get( 'probe', 'gatherpress_test' ),
 			'Work done in the network pass leaves the same stale objects behind as work done per site.'
+		);
+	}
+
+	/**
+	 * No joined DELETE names its tables with AS, which SQLite sites can't run.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Uninstall\Post_Type::remove_posts
+	 * @covers \GatherPress\Core\Uninstall\Post_Type::delete_term_relationships
+	 * @covers \GatherPress\Core\Uninstall\Rsvps::uninstall_site
+	 * @covers \GatherPress\Core\Uninstall\Rsvps::remove_date_links
+	 * @covers \GatherPress\Core\Uninstall\Taxonomy_Cleanup::remove
+	 *
+	 * @return void
+	 */
+	public function test_joined_deletes_run_on_sqlite(): void {
+		$deletes = array();
+		$capture = static function ( string $query ) use ( &$deletes ): string {
+			if ( preg_match( '/^DELETE \w+ FROM/', $query ) ) {
+				$deletes[] = $query;
+			}
+
+			return $query;
+		};
+
+		$this->arm_uninstall(
+			Preferences::TASK_EVENTS,
+			Preferences::TASK_VENUES,
+			Preferences::TASK_RSVPS,
+			Preferences::TASK_TOPICS
+		);
+
+		add_filter( 'query', $capture );
+
+		foreach ( array( new Events(), new Venues(), new Rsvps(), new Topics() ) as $task ) {
+			$task->run();
+		}
+
+		remove_filter( 'query', $capture );
+
+		foreach ( array( 'cm', 'c', 'pm', 'r', 'l', 'tr', 'tm', 't' ) as $alias ) {
+			$this->assertNotEmpty(
+				preg_grep( "/^DELETE {$alias} FROM/", $deletes ),
+				"The uninstall should delete through the {$alias} alias."
+			);
+		}
+
+		// A derived table, such as `( SELECT ... ) AS other`, may keep its AS.
+		$this->assertSame(
+			array(),
+			preg_grep( '/\b(?:FROM|JOIN) [^\s(]+ AS /', $deletes ),
+			'The SQLite integration rejects a joined DELETE that names a table with AS.'
 		);
 	}
 }

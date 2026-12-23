@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Blocks;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
-use GatherPress\Core\Event\Rest_Api;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Settings;
@@ -344,6 +344,89 @@ class Test_Rsvp_Form extends Base {
 	}
 
 	/**
+	 * Tests transform_block_content signs the form for the event it is shown for.
+	 *
+	 * A form placed on another page names its event with the `postId`
+	 * attribute, and carries that event's signature.
+	 *
+	 * @since 0.37.3
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_adds_the_signature(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$html    = Rsvp_Form::get_instance()->transform_block_content(
+			'<div class="wp-block-gatherpress-rsvp-form">RSVP Form Content</div>',
+			array(
+				'blockName' => 'gatherpress/rsvp-form',
+				'attrs'     => array( 'postId' => $post_id ),
+			)
+		);
+
+		$this->assertStringContainsString(
+			sprintf(
+				'<input type="hidden" name="%s" value="%s">',
+				Rsvp_Form::SIGNATURE_FIELD,
+				Rsvp_Form::sign_form( $post_id )
+			),
+			$html,
+			'Failed to assert the form carries its event\'s signature.'
+		);
+	}
+
+	/**
+	 * A form's signature belongs to one event.
+	 *
+	 * @since 0.37.3
+	 * @covers ::sign_form
+	 *
+	 * @return void
+	 */
+	public function test_sign_form(): void {
+		$signature = Rsvp_Form::sign_form( 12 );
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{64}$/', $signature );
+		$this->assertSame( $signature, Rsvp_Form::sign_form( 12 ), 'Failed to assert the signature is stable.' );
+		$this->assertNotSame( $signature, Rsvp_Form::sign_form( 13 ), 'Failed to assert each event has its own.' );
+	}
+
+	/**
+	 * Only the event's own signature lets a submission go on, unless the filter says so.
+	 *
+	 * @since 0.37.3
+	 * @covers ::accepts_submission
+	 *
+	 * @return void
+	 */
+	public function test_accepts_submission(): void {
+		$this->assertTrue( Rsvp_Form::accepts_submission( 12, Rsvp_Form::sign_form( 12 ) ), 'Own signature.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, Rsvp_Form::sign_form( 13 ) ), 'Another event\'s.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, '' ), 'No signature.' );
+		$this->assertFalse( Rsvp_Form::accepts_submission( 12, 'not-a-signature' ), 'A bad signature.' );
+
+		$seen   = array();
+		$filter = static function ( bool $signed, int $post_id ) use ( &$seen ): bool {
+			$seen[] = array( $signed, $post_id );
+
+			return true;
+		};
+
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', $filter, 10, 2 );
+
+		$filtered = Rsvp_Form::accepts_submission( 12, '' );
+
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', $filter );
+
+		$this->assertTrue( $filtered, 'Failed to assert the filter can take a submission with no form.' );
+		$this->assertSame(
+			array( array( false, 12 ) ),
+			$seen,
+			'Failed to assert the filter gets the result and the event ID.'
+		);
+	}
+
+	/**
 	 * Tests that transform_block_content preserves original div attributes.
 	 *
 	 * Verifies that when transforming the div to a form, existing attributes
@@ -527,6 +610,40 @@ class Test_Rsvp_Form extends Base {
 
 		$this->assertStringContainsString( 'name="gatherpress_rsvp_form_schema_id"', $transformed_content );
 		$this->assertStringContainsString( 'value="form_0"', $transformed_content );
+	}
+
+	/**
+	 * Tests a form with no content to find it in gets the first schema ID.
+	 *
+	 * @since TBD
+	 * @covers ::get_form_schema_id
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Form\Schema_Source::content
+	 *
+	 * @return void
+	 */
+	public function test_get_form_schema_id_without_content(): void {
+		$instance = Rsvp_Form::get_instance();
+		$block    = array( 'blockName' => Rsvp_Form::BLOCK_NAME );
+		$empty    = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_content' => '',
+			)
+		);
+		$deleted  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_delete_post( $deleted, true );
+
+		$this->assertSame(
+			'form_0',
+			Utility::invoke_hidden_method( $instance, 'get_form_schema_id', array( $empty, $block ) ),
+			'Failed to assert an event without content gets the first schema ID.'
+		);
+		$this->assertSame(
+			'form_0',
+			Utility::invoke_hidden_method( $instance, 'get_form_schema_id', array( $deleted, $block ) ),
+			'Failed to assert a post that does not exist gets the first schema ID.'
+		);
 	}
 
 	/**
@@ -3855,7 +3972,7 @@ class Test_Rsvp_Form extends Base {
 
 		// Test with show visibility.
 		$html = '<div class="test-block">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
@@ -3865,7 +3982,6 @@ class Test_Rsvp_Form extends Base {
 				$tag,
 				'{"onSuccess":"show"}',
 				true, // is_success.
-				false, // is_past.
 			)
 		);
 
@@ -3877,7 +3993,7 @@ class Test_Rsvp_Form extends Base {
 
 		// Test with hide visibility.
 		$html = '<div class="test-block">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		Utility::invoke_hidden_method(
@@ -3887,7 +4003,6 @@ class Test_Rsvp_Form extends Base {
 				$tag,
 				'{"onSuccess":"hide"}',
 				true, // is_success.
-				false, // is_past.
 			)
 		);
 
@@ -4321,14 +4436,14 @@ class Test_Rsvp_Form extends Base {
 		$instance = Rsvp_Form::get_instance();
 
 		$html = '<div class="test">Content</div>';
-		$tag  = new \WP_HTML_Tag_Processor( $html );
+		$tag  = new WP_HTML_Tag_Processor( $html );
 		$tag->next_tag();
 
 		// Call apply_visibility_rule with null visibility_rule.
 		Utility::invoke_hidden_method(
 			$instance,
 			'apply_visibility_rule',
-			array( $tag, null, false, false )
+			array( $tag, null, false )
 		);
 
 		// Tag should remain unchanged.
@@ -4911,5 +5026,209 @@ class Test_Rsvp_Form extends Base {
 			'The valid field should keep its value.'
 		);
 		$this->assertStringNotContainsString( 'gatherpress-form-error', $html, 'Every error had a field to show it.' );
+	}
+
+	/**
+	 * The form says when RSVPs open, in place of its fields, until they do.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_transform_block_content_before_rsvps_open(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$this->assertSame(
+			'<div class="form"><p class="gatherpress-rsvp--opens">RSVPs open on December 6, 2098.</p></div>',
+			Rsvp_Form::get_instance()->transform_block_content(
+				'<div class="form">Fields</div>',
+				array(
+					'blockName' => 'gatherpress/rsvp-form',
+					'attrs'     => array( 'postId' => $post_id ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * A form with its own content for before RSVPs open shows that, and hides its fields.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 * @covers ::apply_visibility_attribute
+	 * @covers ::apply_visibility_rule
+	 * @covers ::handle_form_visibility
+	 *
+	 * @return void
+	 */
+	public function test_form_with_its_own_content_before_rsvps_open(): void {
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page_id = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$content = sprintf(
+			'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
+				. '<!-- wp:paragraph {"className":"soon","metadata":{'
+				. '"gatherpressRsvpFormVisibility":{"whenNotOpenYet":"show"}}} -->'
+				. '<p class="soon">RSVPs open on [F j, Y].</p><!-- /wp:paragraph -->'
+				. '<!-- wp:paragraph {"className":"field","metadata":{'
+				. '"gatherpressRsvpFormVisibility":{"onSuccess":"hide","whenPast":"hide"}}} -->'
+				. '<p class="field">Name</p><!-- /wp:paragraph -->'
+				. '</div><!-- /wp:gatherpress/rsvp-form -->',
+			$post_id
+		);
+		$hidden  = static function ( string $html, string $class_name ): bool {
+			$tag = new WP_HTML_Tag_Processor( $html );
+			$tag->next_tag( array( 'class_name' => $class_name ) );
+
+			return str_contains( (string) $tag->get_attribute( 'style' ), 'display: none' );
+		};
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 21:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		// On the event's page, and on another page with the form set to the event.
+		foreach ( array( $post_id, $page_id ) as $viewed_id ) {
+			$this->go_to( get_permalink( $viewed_id ) );
+			the_post();
+
+			$output = do_blocks( $content );
+
+			$this->assertStringContainsString( 'RSVPs open on December 6, 2098.', $output );
+			$this->assertStringContainsString( 'data-gatherpress-event-state="not_open_yet"', $output );
+			$this->assertFalse( $hidden( $output, 'soon' ), 'The notice shows.' );
+			$this->assertTrue( $hidden( $output, 'field' ), 'The fields hide.' );
+		}
+
+		delete_post_meta( $post_id, Rsvp::OPENS_BEFORE_META );
+		$output = do_blocks( $content );
+
+		$this->assertTrue( $hidden( $output, 'soon' ), 'The notice hides once RSVPs are open.' );
+		$this->assertFalse( $hidden( $output, 'field' ) );
+	}
+
+	/**
+	 * Showing a block takes away the style that hid it, and keeps the rest.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply_visibility_rule
+	 *
+	 * @return void
+	 */
+	public function test_apply_visibility_rule_shows_a_hidden_block(): void {
+		$tag = new WP_HTML_Tag_Processor( '<p style="color: red; display: none;" aria-hidden="true">Soon</p>' );
+		$tag->next_tag();
+
+		Utility::invoke_hidden_method(
+			Rsvp_Form::get_instance(),
+			'apply_visibility_rule',
+			array( $tag, '{"whenNotOpenYet":"show"}', false, 'not_open_yet' )
+		);
+
+		$this->assertSame( 'color: red;', $tag->get_attribute( 'style' ) );
+		$this->assertSame( 'false', $tag->get_attribute( 'aria-hidden' ) );
+	}
+
+	/**
+	 * A block hidden for the current post's event shows in a form set to another event its rule doesn't apply to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply_visibility_rule
+	 * @covers ::handle_form_visibility
+	 *
+	 * @return void
+	 */
+	public function test_form_for_an_open_event_on_one_not_open_yet(): void {
+		$ids = $this->factory()->post->create_many( 2, array( 'post_type' => Event::POST_TYPE ) );
+
+		foreach ( $ids as $id ) {
+			( new Event( $id ) )->save_datetimes(
+				array(
+					'datetime_start' => '2099-01-05 19:00:00',
+					'datetime_end'   => '2099-01-05 21:00:00',
+					'timezone'       => 'America/New_York',
+				)
+			);
+		}
+
+		update_post_meta( $ids[0], Rsvp::OPENS_BEFORE_META, '30*24' );
+		$this->go_to( get_permalink( $ids[0] ) );
+		the_post();
+
+		$output = do_blocks(
+			sprintf(
+				'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
+					. '<!-- wp:paragraph {"metadata":{"gatherpressRsvpFormVisibility":{"whenNotOpenYet":"hide"}}} -->'
+					. '<p>Name</p><!-- /wp:paragraph --></div><!-- /wp:gatherpress/rsvp-form -->',
+				$ids[1]
+			)
+		);
+
+		$this->assertStringContainsString( '>Name</p>', $output );
+		$this->assertStringNotContainsString( 'display: none', $output );
+		$this->assertStringNotContainsString( 'aria-hidden="true"', $output );
+	}
+
+	/**
+	 * After RSVPs close, a form shows its own content for that, or a message in its place.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::transform_block_content
+	 *
+	 * @return void
+	 */
+	public function test_form_after_rsvps_close(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$form    = static fn( string $rule ): string => sprintf(
+			'<!-- wp:gatherpress/rsvp-form {"postId":%d} --><div class="wp-block-gatherpress-rsvp-form">'
+				. '<!-- wp:paragraph {"metadata":{"gatherpressRsvpFormVisibility":{"%s":"show"}}} -->'
+				. '<p>Too late since [Y]</p><!-- /wp:paragraph --></div><!-- /wp:gatherpress/rsvp-form -->',
+			$post_id,
+			$rule
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+		$this->go_to( get_permalink( $post_id ) );
+		the_post();
+
+		$output = do_blocks( $form( 'whenClosed' ) );
+
+		$this->assertMatchesRegularExpression( '/>Too late since \d{4}</', $output );
+		$this->assertStringContainsString( 'data-gatherpress-event-state="closed"', $output );
+
+		$output = do_blocks( $form( 'whenNotOpenYet' ) );
+
+		$this->assertStringContainsString( '<p class="gatherpress-rsvp--closed">RSVPs closed on', $output );
+		$this->assertStringNotContainsString( 'Too late', $output );
 	}
 }

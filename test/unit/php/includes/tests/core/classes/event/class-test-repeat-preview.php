@@ -1,0 +1,155 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Repeat_Preview.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use GatherPress\Core\Event\Repeat_Preview;
+use GatherPress\Core\Event\Rule;
+use GatherPress\Tests\Base;
+
+/**
+ * Class Test_Repeat_Preview.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Repeat_Preview
+ */
+class Test_Repeat_Preview extends Base {
+
+	/**
+	 * The series, RSVPs and requests the tests need.
+	 */
+	use Repeat_Preview_Fixture;
+
+	/**
+	 * Log in as an administrator, who can edit events, and add the route again.
+	 *
+	 * The REST server is built once and kept, while hooks are restored after
+	 * each test, so `rest_api_init` wouldn't add the route again on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Repeat_Preview::get_instance()->register();
+	}
+
+	/**
+	 * The class's hooks, and its route.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 * @covers ::register
+	 *
+	 * @return void
+	 */
+	public function test_register(): void {
+		$instance = Repeat_Preview::get_instance();
+
+		$this->assert_hooks(
+			array(
+				array(
+					'type'     => 'action',
+					'name'     => 'rest_api_init',
+					'priority' => 10,
+					'callback' => array( $instance, 'register' ),
+				),
+			),
+			$instance
+		);
+
+		$this->assertArrayHasKey( '/gatherpress/v1/event/repeat-preview', rest_get_server()->get_routes() );
+	}
+
+	/**
+	 * Only someone who can edit the event may ask, and only about an event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register
+	 *
+	 * @return void
+	 */
+	public function test_permission_and_args(): void {
+		$post_id = $this->series();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->preview( $post_id, array( 'pattern' => $this->weekly() ) )->get_status() );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame(
+			400,
+			$this->preview( $this->factory()->post->create(), array( 'pattern' => null ) )->get_status(),
+			'Not an event.'
+		);
+	}
+
+	/**
+	 * A value a save would refuse gives the save's error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preview
+	 *
+	 * @return void
+	 */
+	public function test_refused_change(): void {
+		$response = $this->preview( $this->series(), array( 'from' => '2099-01-01' ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
+	}
+
+	/**
+	 * A value the field's schema refuses, as a save would, isn't previewed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register
+	 *
+	 * @return void
+	 */
+	public function test_value_checked_against_the_schema(): void {
+		$post_id = $this->series();
+
+		foreach ( array( 0, Rule::MAX_INTERVAL + 1 ) as $interval ) {
+			$response = $this->preview(
+				$post_id,
+				array( 'pattern' => array_merge( $this->weekly(), array( 'interval' => $interval ) ) ),
+				$this->meta()
+			);
+
+			$this->assertSame( 400, $response->get_status(), "Interval {$interval}." );
+			$this->assertSame( 'rest_invalid_param', $response->get_data()['code'] );
+		}
+	}
+
+	/**
+	 * A change that can be saved is answered with its dates.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preview
+	 *
+	 * @return void
+	 */
+	public function test_preview(): void {
+		$data = $this->preview_data(
+			$this->series(),
+			array( 'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'MO', 'TH' ) ) ) ),
+			$this->meta()
+		);
+
+		$this->assertSame( array( 'removed', 'moved', 'added', 'through' ), array_keys( $data ) );
+		$this->assertSame( '20990108T190000', $data['added']['dates'][0]['id'] );
+	}
+}

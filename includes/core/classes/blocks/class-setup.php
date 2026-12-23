@@ -14,6 +14,7 @@ namespace GatherPress\Core\Blocks;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Window;
 use GatherPress\Core\Traits\Singleton;
 use WP_Block_Template;
 use WP_Post;
@@ -55,6 +56,7 @@ final class Setup {
 	protected function setup_hooks(): void {
 		// Called from here because Init:10 from inside Blocks/Event_Query would be too late for that filter to work.
 		add_filter( 'register_block_type_args', array( $this, 'enable_context_for_core_query_block' ), 10, 2 );
+		add_filter( 'register_block_type_args', array( $this, 'skip_date_template_inner_blocks' ), 10, 2 );
 		add_action( 'init', array( $this, 'register_block_classes' ) );
 		add_action( 'init', array( $this, 'register_block_patterns' ) );
 		// Priority 11 needed for block.json translations of title and description.
@@ -109,6 +111,7 @@ final class Setup {
 		Event_Date::get_instance();
 		Event_Query::get_instance();
 		General_Block::get_instance();
+		Group::get_instance();
 		Modal::get_instance();
 		Modal_Manager::get_instance();
 		Online_Event::get_instance();
@@ -351,5 +354,88 @@ final class Setup {
 			);
 		}
 		return $args;
+	}
+
+	/**
+	 * Stops WordPress rendering the Date Template's inner blocks, which it renders itself for each date.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args       The arguments for registering the block type.
+	 * @param string               $block_type The name of the block type being registered.
+	 *
+	 * @return array<string, mixed> The arguments.
+	 */
+	public function skip_date_template_inner_blocks( array $args, string $block_type ): array {
+		if ( Date_Template::BLOCK_NAME === $block_type ) {
+			$args['skip_inner_blocks'] = true;
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Replaces what a block holds, keeping its wrapper.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $block_content The block's HTML.
+	 * @param string $markup        The HTML to put in its wrapper.
+	 *
+	 * @return string The block with the new content.
+	 */
+	public function replace_content( string $block_content, string $markup ): string {
+		preg_match( '/<div\b[^>]*>/i', $block_content, $matches );
+
+		return ( $matches[0] ?? '<div>' ) . $markup . '</div>';
+	}
+
+	/**
+	 * The markup of the message saying when RSVPs open or closed.
+	 *
+	 * Shown by an RSVP or RSVP Form block saved before it could have its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param Window $window The event's RSVP window.
+	 *
+	 * @return string The paragraph.
+	 */
+	public function get_window_markup( Window $window ): string {
+		return sprintf(
+			'<p class="gatherpress-rsvp--%s">%s</p>',
+			Window::CLOSED === $window->state() ? 'closed' : 'opens',
+			$this->add_viewer_time( esc_html( $window->message() ), $window->viewer_time() )
+		);
+	}
+
+	/**
+	 * Adds a tooltip with the viewer's own time to text that names one.
+	 *
+	 * @since TBD
+	 *
+	 * @param string                $text        The text, escaped.
+	 * @param array<string, string> $viewer_time What `Window::viewer_time()` gives.
+	 *
+	 * @return string The text, unchanged when there is no time to add.
+	 */
+	public function add_viewer_time( string $text, array $viewer_time ): string {
+		if ( array() === $viewer_time ) {
+			return $text;
+		}
+
+		// The Event Date block's view script works out the label, as in its template.
+		wp_enqueue_script_module( generate_block_asset_handle( 'gatherpress/event-date', 'viewScriptModule' ) );
+
+		return sprintf(
+			'<span data-wp-interactive="gatherpress" %s>'
+			. '<span data-wp-class--gatherpress-tooltip="state.hasViewerTime"'
+			. ' data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel"'
+			. ' data-wp-bind--tabindex="state.viewerTimeTabIndex">%s'
+			. '<span class="screen-reader-text gatherpress--screen-reader-text gatherpress-tooltip-notice"'
+			. ' data-wp-text="state.viewerTimeSrLabel"></span></span></span>',
+			wp_interactivity_data_wp_context( $viewer_time ),
+			$text
+		);
 	}
 }

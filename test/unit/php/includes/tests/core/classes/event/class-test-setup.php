@@ -11,6 +11,8 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Event\Admin_List;
+use GatherPress\Core\Event\Comment_Dates;
+use GatherPress\Core\Event\Comment_Dates_Admin;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Meta;
@@ -18,6 +20,7 @@ use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat_Field;
+use GatherPress\Core\Event\Repeat_Preview;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -84,16 +87,19 @@ class Test_Setup extends Base {
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
 		$siblings  = array(
-			Admin_List::class         => array( 'query_vars', 'query_vars' ),
-			Current_Occurrence::class => array( 'the_post', 'track_row' ),
-			Date_Overrides::class     => array( 'clean_post_cache', 'flush' ),
-			Meta::class               => array( 'registered_post_type', 'register' ),
-			Occurrence_Index::class   => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
-			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
-			Reminder::class           => array( Reminder::SWEEP_ACTION, 'sweep' ),
-			Repeat_Field::class       => array( 'rest_api_init', 'register' ),
-			Rest_Api::class           => array( 'rest_api_init', 'register_endpoints' ),
-			Scheduler::class          => array( 'transition_post_status', 'handle_transition_post_status' ),
+			Admin_List::class          => array( 'query_vars', 'query_vars' ),
+			Comment_Dates::class       => array( 'the_comments', 'remember_dates' ),
+			Comment_Dates_Admin::class => array( 'restrict_manage_comments', 'render_filter' ),
+			Current_Occurrence::class  => array( 'the_post', 'track_row' ),
+			Date_Overrides::class      => array( 'clean_post_cache', 'flush' ),
+			Meta::class                => array( 'registered_post_type', 'register' ),
+			Occurrence_Index::class    => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Query::class               => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
+			Reminder::class            => array( Reminder::SWEEP_ACTION, 'sweep' ),
+			Repeat_Field::class        => array( 'rest_api_init', 'register' ),
+			Repeat_Preview::class      => array( 'rest_api_init', 'register' ),
+			Rest_Api::class            => array( 'rest_api_init', 'register_endpoints' ),
+			Scheduler::class           => array( 'transition_post_status', 'handle_transition_post_status' ),
 		);
 		$originals = array();
 
@@ -130,29 +136,6 @@ class Test_Setup extends Base {
 				}
 
 				( new ReflectionProperty( $class_name, 'instance' ) )->setValue( null, $original );
-			}
-		}
-	}
-
-	/**
-	 * Remove every hook an object registered.
-	 *
-	 * @since TBD
-	 *
-	 * @param object $instance The object.
-	 *
-	 * @return void
-	 */
-	protected function remove_hooks_of( object $instance ): void {
-		global $wp_filter;
-
-		foreach ( $wp_filter as $hook => $filters ) {
-			foreach ( $filters->callbacks as $priority => $callbacks ) {
-				foreach ( $callbacks as $callback ) {
-					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
-						remove_filter( $hook, $callback['function'], $priority );
-					}
-				}
 			}
 		}
 	}
@@ -203,12 +186,6 @@ class Test_Setup extends Base {
 				'name'     => 'wp_after_insert_post',
 				'priority' => 10,
 				'callback' => array( $instance, 'set_datetimes' ),
-			),
-			array(
-				'type'     => 'action',
-				'name'     => 'save_post',
-				'priority' => 10,
-				'callback' => array( $instance, 'check_waiting_list' ),
 			),
 			array(
 				'type'     => 'filter',
@@ -869,40 +846,6 @@ class Test_Setup extends Base {
 			get_post_meta( $post_id, 'gatherpress_timezone', true ),
 			'Failed to assert that timezone is expected value.'
 		);
-	}
-
-	/**
-	 * Coverage for check_waiting_list method.
-	 *
-	 * @covers ::check_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_check_waiting_list(): void {
-		$instance = Setup::get_instance();
-		$post_id  = $this->mock->post(
-			array( 'post_type' => Event::POST_TYPE )
-		)->get()->ID;
-
-		// Method should execute without error.
-		$instance->check_waiting_list( $post_id );
-		$this->assertTrue( true, 'check_waiting_list executed without error.' );
-	}
-
-	/**
-	 * Coverage for check_waiting_list method with non-rsvp post type.
-	 *
-	 * @covers ::check_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_check_waiting_list_skips_non_rsvp_post_type(): void {
-		$instance = Setup::get_instance();
-		$post_id  = $this->mock->post()->get()->ID;
-
-		// A plain post does not support gatherpress-rsvp so the method returns early.
-		$instance->check_waiting_list( $post_id );
-		$this->assertTrue( true, 'check_waiting_list returned early for non-rsvp post type without error.' );
 	}
 
 	/**

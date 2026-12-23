@@ -34,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:761](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L761)
+- [includes/core/classes/class-mailer.php:895](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L895)
 ```php
 apply_filters( 'gatherpress_email_batch_size', 50, $type )
 ```

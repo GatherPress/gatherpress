@@ -228,6 +228,52 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Run a callback as if the browser sent the request with a method and origin.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param string   $method   The real HTTP method.
+	 * @param callable $callback The callback to run.
+	 * @param string   $origin   Optional. The `Origin` header. Default none.
+	 *
+	 * @return mixed The callback's result.
+	 */
+	public function with_request_method( string $method, callable $callback, string $origin = '' ): mixed {
+		$server = $_SERVER;
+
+		$_SERVER['REQUEST_METHOD'] = $method;
+		$_SERVER['HTTP_ORIGIN']    = $origin;
+
+		try {
+			return $callback();
+		} finally {
+			$_SERVER = $server;
+		}
+	}
+
+	/**
+	 * Put the fixed dates tests use, in 2099, within the date index's horizon.
+	 *
+	 * A date of a repeating event past the horizon takes no RSVPs, so a
+	 * test that responds to one first extends the horizon. WordPress removes
+	 * the filter after the test.
+	 *
+	 * Only as far as a test needs, and only in tests that need it: each save
+	 * of a repeating event without an end stores every date up to the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $year The last year to include.
+	 *
+	 * @return void
+	 */
+	public function extend_index_horizon( int $year = 2099 ): void {
+		$months = ( $year + 1 - (int) gmdate( 'Y' ) ) * 12;
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => $months );
+	}
+
+	/**
 	 * Give the request URL parameters, as `Utility::get_http_input()` reads them.
 	 *
 	 * @since 0.37.0
@@ -291,5 +337,28 @@ abstract class Base extends PMC_Base {
 	 */
 	public function unset_fn_return( string $function_name ): void {
 		unset( $GLOBALS[ 'gatherpress_test_' . $function_name . '_mock' ] );
+	}
+
+	/**
+	 * Remove every hook an object registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param object $instance The object.
+	 *
+	 * @return void
+	 */
+	protected function remove_hooks_of( object $instance ): void {
+		global $wp_filter;
+
+		foreach ( $wp_filter as $hook => $filters ) {
+			foreach ( $filters->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
+						remove_filter( $hook, $callback['function'], $priority );
+					}
+				}
+			}
+		}
 	}
 }

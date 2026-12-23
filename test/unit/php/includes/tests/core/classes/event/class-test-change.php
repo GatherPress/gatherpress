@@ -18,7 +18,9 @@ use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -918,7 +920,14 @@ class Test_Change extends Base {
 	public function test_describe_decodes_entities(): void {
 		$post_id  = $this->create_event();
 		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( Event::POST_TYPE );
-		$grill    = $this->create_venue_term( 'Bar & Grill' );
+		$venue_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Bar & Grill',
+			)
+		);
+		$grill    = get_term_by( 'slug', ( new Venue( $venue_id ) )->get_term_slug(), $taxonomy )->term_id;
 
 		wp_update_post(
 			array(
@@ -1575,5 +1584,35 @@ class Test_Change extends Base {
 		$this->new_request();
 
 		return $post_id;
+	}
+
+	/**
+	 * The notice counts only the attendees the change message can reach.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_describe_counts_reachable_attendees(): void {
+		$post_id = $this->create_event();
+		$rsvp    = new Rsvp( $post_id );
+
+		$rsvp->save( 'one@example.test', 'attending' );
+		$unreachable = $rsvp->save( 'two@example.test', 'attending' );
+
+		// An RSVP whose address was cleared still names the email provider, which can't reach it.
+		wp_update_comment(
+			array(
+				'comment_ID'           => $unreachable['comment_id'],
+				'comment_author_email' => '',
+			)
+		);
+		wp_set_object_terms( $unreachable['comment_id'], 'email', Provider::TAXONOMY );
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+
+		$this->assertSame( 1, Change::get_instance()->describe( $post_id )['attendees'] );
 	}
 }

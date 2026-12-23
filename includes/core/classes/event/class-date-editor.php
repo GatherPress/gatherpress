@@ -83,6 +83,14 @@ final class Date_Editor {
 	const THUMBNAIL_KEY = '_thumbnail_id';
 
 	/**
+	 * Featured image ID a date stores to show no image, where an empty one follows the event's.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const NO_THUMBNAIL = -1;
+
+	/**
 	 * How many dates the event editor's date search offers at once.
 	 *
 	 * @since TBD
@@ -143,7 +151,7 @@ final class Date_Editor {
 		add_filter( 'post_type_link', array( $this, 'date_link' ), 10, 2 );
 		add_action( 'pre_get_posts', array( $this, 'keep_series_saved' ) );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
-		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ) );
+		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ), 10, 2 );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_term_changes' ) );
 		add_action( 'init', array( $this, 'register_meta' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'hide_add_new' ) );
@@ -271,7 +279,7 @@ final class Date_Editor {
 	 * Add **Edit this date** to the admin bar on a date's page.
 	 *
 	 * Hooked to `admin_bar_menu`. Only on the page of one date, not on the
-	 * event's plain URL, which shows whichever date is next.
+	 * event's plain URL, which stands for the series.
 	 *
 	 * @since TBD
 	 *
@@ -504,8 +512,9 @@ final class Date_Editor {
 	 *
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
-	 * @return array<string, mixed>|null The event's ID, title, post type name and edit link, and the date's
-	 *                                   recurrence ID, label and URL, or null when the event no longer has the date.
+	 * @return array<string, mixed>|null The event's ID, title, post type name, featured image ID and edit link,
+	 *                                   and the date's recurrence ID, label and URL, or null when the event no
+	 *                                   longer has the date.
 	 */
 	public function describe( array $data ): ?array {
 		$override = get_post( (int) ( $data['id'] ?? 0 ) );
@@ -525,17 +534,18 @@ final class Date_Editor {
 		$occurrence = Current_Occurrence::from_occurrence( $date );
 
 		return array(
-			'id'            => $series->ID,
-			'post_type'     => $series->post_type,
+			'id'             => $series->ID,
+			'post_type'      => $series->post_type,
 			// As saved, without the title filters' entities or "Protected:", since the panel shows it as text.
-			'title'         => $series->post_title,
-			'singular_name' => Utility::post_type_label( 'singular_name', $series->post_type ),
-			'edit_link'     => (string) get_edit_post_link( $series->ID, 'raw' ),
-			'recurrence_id' => $date->recurrence_id,
-			'date'          => self::label( $date ),
-			'url'           => Date_Pages::url( (string) get_permalink( $series ), $date->recurrence_id ),
+			'title'          => $series->post_title,
+			'singular_name'  => Utility::post_type_label( 'singular_name', $series->post_type ),
+			'featured_media' => (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true ),
+			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
+			'recurrence_id'  => $date->recurrence_id,
+			'date'           => self::label( $date ),
+			'url'            => Date_Pages::url( (string) get_permalink( $series ), $date->recurrence_id ),
 			// The date as event blocks read it from a list row, so they show this date.
-			'occurrence'    => array(
+			'occurrence'     => array(
 				'recurrence_id' => $date->recurrence_id,
 				'start'         => $occurrence['datetime_start'],
 				'end'           => $occurrence['datetime_end'],
@@ -594,6 +604,8 @@ final class Date_Editor {
 	 * the event's, and so are the RSVP and online-link meta and the terms of
 	 * a taxonomy it has none in. A published override, stored as `inherit`,
 	 * reads as `publish`, so the editor offers to update it or switch it to a draft.
+	 * A removed featured image reads as 0 in every context, since `NO_THUMBNAIL`
+	 * is only how it is stored, and core would save it back as attachment 1.
 	 *
 	 * @since TBD
 	 *
@@ -606,13 +618,19 @@ final class Date_Editor {
 	 * @return WP_REST_Response The response, with the event's values filled in.
 	 */
 	public function prefill( WP_REST_Response $response, WP_Post $post, WP_REST_Request $request ): WP_REST_Response {
-		$series = self::series_of( $post );
+		$series  = self::series_of( $post );
+		$data    = $response->get_data();
+		$removed = self::NO_THUMBNAIL === ( $data['featured_media'] ?? null );
+
+		if ( $removed ) {
+			$data['featured_media'] = 0;
+			$response->set_data( $data );
+		}
 
 		if ( 'edit' !== $request['context'] || ! $series ) {
 			return $response;
 		}
 
-		$data           = $response->get_data();
 		$data['status'] = self::status_of( $post );
 
 		foreach ( self::FIELDS as $field => $column ) {
@@ -621,7 +639,7 @@ final class Date_Editor {
 			}
 		}
 
-		if ( isset( $data['featured_media'] ) && ! $data['featured_media'] ) {
+		if ( ! $removed && isset( $data['featured_media'] ) && ! $data['featured_media'] ) {
 			$data['featured_media'] = (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true );
 		}
 
@@ -651,9 +669,10 @@ final class Date_Editor {
 	 * the editor, not to code such as `Date_Overrides::carry()` that moves an
 	 * override with its date. A title, content or excerpt the same as the
 	 * event's is saved empty, so the date keeps following the event. Publishing
-	 * stores the `inherit` status, a schedule or private visibility is refused,
-	 * and any other status sent, such as pending review, stores a draft. The
-	 * parent and slug sent are dropped, so the override stays with its date.
+	 * stores the `inherit` status, a schedule, private visibility or a password
+	 * is refused, and any other status sent, such as pending review, stores a
+	 * draft. The parent and slug sent are dropped, so the override stays with
+	 * its date.
 	 *
 	 * @since TBD
 	 *
@@ -662,7 +681,9 @@ final class Date_Editor {
 	 * @return stdClass|WP_Error The override to save, or why it can't be saved.
 	 */
 	public function keep_changes( stdClass|WP_Error $prepared_post ): stdClass|WP_Error {
-		$refused = is_wp_error( $prepared_post ) ? $prepared_post : self::refused_status( $prepared_post );
+		$refused = is_wp_error( $prepared_post )
+			? $prepared_post
+			: self::refused_status( $prepared_post ) ?? self::refused_password( $prepared_post );
 
 		if ( $refused ) {
 			return $refused;
@@ -720,21 +741,60 @@ final class Date_Editor {
 	}
 
 	/**
+	 * Why a date's changes can't be saved with the password sent, if one is.
+	 *
+	 * A date's page shows its event's password form when the event has a
+	 * password, and doesn't read a password of the date's own, so one would
+	 * protect nothing. `Date_Overrides::drop_password()` keeps one from being
+	 * stored by any save; this tells the organizer why. An empty password,
+	 * which the editor sends when the date is set back to public, saves.
+	 *
+	 * @since TBD
+	 *
+	 * @param stdClass $prepared_post The override as the request would save it.
+	 *
+	 * @return WP_Error|null The error, or null when no password is sent.
+	 */
+	protected static function refused_password( stdClass $prepared_post ): ?WP_Error {
+		if ( '' === (string) ( $prepared_post->post_password ?? '' ) ) {
+			return null;
+		}
+
+		return new WP_Error(
+			'gatherpress_date_password',
+			__(
+				"A date can't have its own password. Set one on the event instead, which protects all of its dates.",
+				'gatherpress'
+			),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
 	 * Keep a featured image only when it differs from the event's.
 	 *
 	 * Hooked to `rest_after_insert_gatherpress_date`, after the REST API sets
 	 * the image the editor sent, which is the event's when the organizer left it.
+	 * A removed image is stored as `NO_THUMBNAIL`, since an empty one would show
+	 * the event's again.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The override.
+	 * @param WP_Post         $post    The override.
+	 * @param WP_REST_Request $request The request.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return void
 	 */
-	public function keep_thumbnail_change( WP_Post $post ): void {
-		$own = (int) get_post_meta( $post->ID, self::THUMBNAIL_KEY, true );
+	public function keep_thumbnail_change( WP_Post $post, WP_REST_Request $request ): void {
+		$own    = (int) get_post_meta( $post->ID, self::THUMBNAIL_KEY, true );
+		$series = (int) get_post_meta( $post->post_parent, self::THUMBNAIL_KEY, true );
 
-		if ( $own && (int) get_post_meta( $post->post_parent, self::THUMBNAIL_KEY, true ) === $own ) {
+		// The editor sends the image only when the organizer changes it, and 0 when they remove it.
+		if ( $series && isset( $request['featured_media'] ) && ! (int) $request['featured_media'] ) {
+			update_post_meta( $post->ID, self::THUMBNAIL_KEY, self::NO_THUMBNAIL );
+		} elseif ( $own && $series === $own ) {
 			delete_post_meta( $post->ID, self::THUMBNAIL_KEY );
 		}
 	}
@@ -952,7 +1012,7 @@ final class Date_Editor {
 	 *
 	 * @return string The text, normalized.
 	 */
-	protected static function normalize( string $text ): string {
+	public static function normalize( string $text ): string {
 		return mb_strtolower( remove_accents( self::ascii_dashes( trim( $text ) ) ) );
 	}
 
