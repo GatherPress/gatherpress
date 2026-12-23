@@ -12,8 +12,10 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Nearby_Dates;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence_Status;
 use GatherPress\Core\Event\Occurrences;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -472,5 +474,36 @@ class Test_Nearby_Dates extends Base {
 			),
 			$request( $single )->get_data()
 		);
+	}
+
+	/**
+	 * A date with a status of its own brings it to the editor, and the others follow the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::respond
+	 *
+	 * @return void
+	 */
+	public function test_respond_gives_a_dates_own_status(): void {
+		$post_id   = $this->series( 1, 5 );
+		$overrides = Date_Overrides::get_instance();
+
+		Occurrence_Status::set( get_post( $overrides->save( $post_id, $this->key( 2 ) ) ), 'canceled' );
+
+		$request = new WP_REST_Request( 'GET', '/' );
+		$request->set_query_params(
+			array(
+				'post_id'       => $post_id,
+				'recurrence_id' => $this->key( 3 ),
+				'count'         => 3,
+				'include_past'  => false,
+			)
+		);
+
+		$dates = array_column( Nearby_Dates::respond( $request )->get_data()['dates'], null, 'recurrence_id' );
+
+		$this->assertSame( 'canceled', $dates[ $this->key( 2 ) ]['status'] );
+		$this->assertArrayNotHasKey( 'status', $dates[ $this->key( 3 ) ] );
 	}
 }

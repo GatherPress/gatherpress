@@ -699,6 +699,13 @@ describe( 'withOccurrence', () => {
 		expect( withOccurrence( data, occurrence, 9 ) ).toBe( data );
 	} );
 
+	it( "shows the row's status, or the event's without one", () => {
+		const event = { ...data, status: 'postponed' };
+
+		expect( withOccurrence( event, { ...occurrence, status: 'canceled' }, 5 ).status ).toBe( 'canceled' );
+		expect( withOccurrence( event, occurrence, 5 ).status ).toBe( 'postponed' );
+	} );
+
 	it( 'shows the row\'s date', () => {
 		expect( withOccurrence( data, occurrence, 5 ) ).toEqual( {
 			dateTimeStart: '2026-12-16 00:00:00',

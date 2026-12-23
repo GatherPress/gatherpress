@@ -12,6 +12,7 @@ use GatherPress\Core\Blocks\Calendar_Query;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence_Status;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -360,6 +361,7 @@ class Test_Calendar_Query extends Base {
 				'post_title' => 'Holiday huddle',
 			)
 		);
+		Occurrence_Status::set( get_post( $override_id ), 'canceled' );
 
 		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
 
@@ -391,6 +393,8 @@ class Test_Calendar_Query extends Base {
 			$dates['20261214T190000']['override']['title'],
 			'Failed to assert the date carries its own title.'
 		);
+		$this->assertSame( 'canceled', $dates['20261214T190000']['status'] );
+		$this->assertArrayNotHasKey( 'status', $dates['20261221T190000'] );
 	}
 
 	/**

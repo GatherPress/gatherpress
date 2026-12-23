@@ -164,6 +164,7 @@ final class Occurrences {
 			}
 
 			$occurrences = array_slice( self::merge( $occurrences ), 0, self::MAX_OCCURRENCES );
+			$occurrences = $this->with_own_statuses( $occurrences );
 		} else {
 			$single      = $this->single();
 			$reaches     = $single && ( $overlapping ? $single->end >= $from : $single->start >= $from );
@@ -244,7 +245,7 @@ final class Occurrences {
 
 		// Imported rows in different timezones can give two occurrences one
 		// key. The earliest wins, so a key names one date.
-		$occurrence = self::merge( array_filter( $matches ) )[0] ?? null;
+		$occurrence = $this->with_own_statuses( self::merge( array_filter( $matches ) ) )[0] ?? null;
 
 		if ( ! $rules ) {
 			$single     = $this->single();
@@ -351,8 +352,9 @@ final class Occurrences {
 	/**
 	 * The primary occurrence of a series with rules.
 	 *
-	 * The earliest date that hasn't ended across the rules, or the latest one
-	 * that has when every date has ended.
+	 * The earliest date across the rules that hasn't ended and isn't canceled,
+	 * or the earliest that hasn't ended when every one is canceled, or the
+	 * latest when every date has ended.
 	 *
 	 * @since TBD
 	 *
@@ -365,23 +367,77 @@ final class Occurrences {
 	 */
 	protected function primary_from_rules( array $rules, ?DateTimeImmutable $now = null ): ?Occurrence {
 		$now      = $now ?? new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		$active   = array();
 		$upcoming = array();
 		$ended    = array();
 
 		foreach ( $rules as $rule ) {
+			$active[]   = $this->next_active( $rule, $now );
 			$upcoming[] = $rule->next_occurrence( $now, $this->post_id(), $this->status() );
 			$ended[]    = $rule->previous_occurrence( $now, $this->post_id(), $this->status() );
 		}
 
+		$active   = self::merge( array_filter( $active ) );
 		$upcoming = self::merge( array_filter( $upcoming ) );
+		$ended    = self::merge( array_filter( $ended ) );
+		$primary  = $active[0] ?? $upcoming[0] ?? end( $ended );
 
-		if ( $upcoming ) {
-			return $upcoming[0];
+		return $primary ? $this->with_own_statuses( array( $primary ) )[0] : null;
+	}
+
+	/**
+	 * A rule's first occurrence that hasn't ended and that its date doesn't cancel.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule              $rule The rule.
+	 * @param DateTimeImmutable $now  The moment to look from.
+	 *
+	 * @return Occurrence|null The occurrence, or null if every one left is canceled.
+	 *
+	 * @throws Exception If a date cannot be built.
+	 */
+	protected function next_active( Rule $rule, DateTimeImmutable $now ): ?Occurrence {
+		$canceled = array_filter(
+			Occurrence_Status::of_dates( $this->post_id() ),
+			static fn( string $status ): bool => Status::STATUS_CANCELED === $status
+		);
+		$next     = $rule->next_occurrence( $now, $this->post_id(), $this->status() );
+
+		// Each step passes a canceled date, and a series has few.
+		while ( $next && isset( $canceled[ strtolower( $next->recurrence_id ) ] ) ) {
+			$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id(), $this->status() );
 		}
 
-		$ended = self::merge( array_filter( $ended ) );
+		return $next;
+	}
 
-		return $ended ? end( $ended ) : null;
+	/**
+	 * Occurrences with the status each date sets for itself, such as canceled.
+	 *
+	 * Every date of a canceled series stays canceled, whatever it sets.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[] $occurrences The occurrences, with the event's status.
+	 *
+	 * @return Occurrence[] The occurrences.
+	 */
+	protected function with_own_statuses( array $occurrences ): array {
+		$statuses = $occurrences ? Occurrence_Status::of_dates( $this->post_id() ) : array();
+
+		if ( ! $statuses ) {
+			return $occurrences;
+		}
+
+		return array_map(
+			static fn( Occurrence $occurrence ): Occurrence => $occurrence->is_canceled()
+				? $occurrence
+				: $occurrence->with_status(
+					$statuses[ strtolower( $occurrence->recurrence_id ) ] ?? $occurrence->status
+				),
+			$occurrences
+		);
 	}
 
 	/**
@@ -439,14 +495,14 @@ final class Occurrences {
 	}
 
 	/**
-	 * The status every occurrence takes for now: the event's status.
+	 * The event's own status, which every occurrence takes unless its date sets another.
 	 *
 	 * @since TBD
 	 *
 	 * @return string The event status slug.
 	 */
 	protected function status(): string {
-		return ( new Status( $this->post_id() ) )->get();
+		return Occurrence_Status::of_series( $this->post_id() );
 	}
 
 	/**

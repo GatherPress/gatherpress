@@ -76,8 +76,15 @@ the index only to tell upcoming from past.
 The event's own saved dates, and its row in `gatherpress_events`, stay on the
 series' first date.
 
-The rules are the whole schedule. A single date can't be canceled, moved or
-edited on its own, and an occurrence is canceled when its event is.
+The rules are the whole schedule, and a single date can't be moved on its own.
+What a date changes, such as its title, venue or status, is stored in a
+`gatherpress_date` post, a child of the event. A canceled date has the
+`canceled` term of the event status taxonomy on that post. It keeps its place
+in the schedule, its page, and its entries in lists and the calendar, marked as
+canceled. `Event\Status` reads the status of the date being shown, and
+`Occurrence::is_canceled()` is true for a date canceled on its own. Canceling
+the event cancels every date. `Occurrences::primary()`, and lists that show each
+event once, pass a canceled date when a later one goes ahead.
 
 ### Per-date pages
 
@@ -123,9 +130,12 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past dates in subscribed calendars do not change. |
 | One date on its own | `RECURRENCE-ID` | The date's key, with the series' `UID`, as in a per-date download. |
 
-A single date can't be changed apart from its series. If that is added, a
-canceled date maps to `EXDATE`, and a moved or edited date to a second `VEVENT`
-with the series' `UID` and its original key as `RECURRENCE-ID`.
+A canceled date's own `VEVENT`, as in a per-date download, has its key as
+`RECURRENCE-ID` and `STATUS:CANCELLED`. When the generator writes rules, a date
+canceled on its own maps to an `EXDATE` in the series' `VEVENT`, and an edited
+date to a second `VEVENT` with the series' `UID` and its original key as
+`RECURRENCE-ID`. A date can't be moved yet. If that is added, it maps the same
+way as an edited one.
 
 ### Example
 

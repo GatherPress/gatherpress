@@ -22,14 +22,15 @@ import { PluginDocumentSettingPanel } from '@wordpress/editor';
 /**
  * Internal dependencies
  */
+import EventStatus from '../../components/EventStatus';
 import { DATE_POST_TYPE } from '../../helpers/event';
 
 /**
  * The This date panel.
  *
  * Shown while editing one date of a repeating event: which date it is,
- * whether its changes are published yet, links to the event and to the
- * date's page, and a button that removes the date's own details so it
+ * whether its changes are published yet, its status, such as canceled, links
+ * to the event and to the date's page, and a button that removes the date's own details so it
  * follows the event again.
  *
  * @since TBD
@@ -119,6 +120,7 @@ export const DateOverridePanel = () => {
 						) }
 					</Notice>
 				) }
+				<EventStatus />
 				<ExternalLink href={ series.url }>
 					{ __( 'View this date', 'gatherpress' ) }
 				</ExternalLink>
@@ -176,7 +178,7 @@ export const DateOverridePanel = () => {
 				{ sprintf(
 					/* translators: 1: Singular post type label, e.g. "event". */
 					__(
-						"This date's own title, content, excerpt, featured image, venue, online %1$s link and RSVP settings are removed, and it shows those of the %1$s again.",
+						"This date's own title, content, excerpt, featured image, venue, online %1$s link, status and RSVP settings are removed, and it shows those of the %1$s again.",
 						'gatherpress',
 					),
 					type,

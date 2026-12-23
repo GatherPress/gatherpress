@@ -59,6 +59,26 @@ final class Occurrence {
 	}
 
 	/**
+	 * The occurrence with a status.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $status The status, one of the event status slugs.
+	 *
+	 * @return self The occurrence itself when it has the status, or a copy that does.
+	 */
+	public function with_status( string $status ): self {
+		return $status === $this->status ? $this : new self(
+			$this->series_post_id,
+			$this->recurrence_id,
+			$this->start,
+			$this->end,
+			$this->is_all_day,
+			$status
+		);
+	}
+
+	/**
 	 * The occurrence's start, as the event's date blocks show it.
 	 *
 	 * GatherPress's date format, then its time format unless the occurrence

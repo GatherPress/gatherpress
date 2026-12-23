@@ -48,6 +48,7 @@ const editorOn = ( postType, series = SERIES ) => ( store ) =>
 			getCurrentPostId: () => 9,
 			getCurrentPostType: () => postType,
 			getCurrentPostAttribute: () => series,
+			getEditedPostAttribute: ( name ) => ( 'gatherpress_status' === name ? 'canceled' : undefined ),
 		}
 		: {};
 
@@ -78,11 +79,11 @@ describe( 'date event context', () => {
 	} );
 
 	it( 'points the context at the event, showing the date', () => {
-		expect( dateEventContext( { postId: 9, postType: 'gatherpress_date', queryId: 1 }, SERIES ) ).toEqual( {
+		expect( dateEventContext( { postId: 9, postType: 'gatherpress_date', queryId: 1 }, SERIES, 'canceled' ) ).toEqual( {
 			postId: 4,
 			postType: 'gatherpress_event',
 			queryId: 1,
-			'gatherpress/occurrence': { ...SERIES.occurrence, post_id: 4 },
+			'gatherpress/occurrence': { ...SERIES.occurrence, post_id: 4, status: 'canceled' },
 		} );
 	} );
 
@@ -94,6 +95,7 @@ describe( 'date event context', () => {
 		expect( received.postId ).toBe( 4 );
 		expect( received.postType ).toBe( 'gatherpress_event' );
 		expect( received[ 'gatherpress/occurrence' ].recurrence_id ).toBe( '20990112T190000' );
+		expect( received[ 'gatherpress/occurrence' ].status ).toBe( 'canceled' );
 	} );
 
 	it( 'leaves core blocks, other posts, and other editors as they are', () => {

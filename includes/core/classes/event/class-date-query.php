@@ -409,6 +409,8 @@ final class Date_Query {
 	 * by default: its next date that hasn't ended, or its latest once all
 	 * have. An event without a date keeps its row, without one joined.
 	 *
+	 * A next date prefers one that isn't canceled, as `Occurrences::primary()` does.
+	 *
 	 * @since TBD
 	 *
 	 * @param array<string, string> $pieces  The query's SQL clauses.
@@ -441,13 +443,22 @@ final class Date_Query {
 		// Each list's date condition, and the matching date it shows: the next upcoming, the latest past, for
 		// every event the earliest, which `$within` limits to its month or window, and for the primary date the
 		// next that hasn't ended, or else the latest.
-		$lists = array(
-			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), "MIN( {$date} )" ),
+		$active = self::active_condition( $alias );
+		$lists  = array(
+			'upcoming' => array(
+				$wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ),
+				'' === $active
+					? "MIN( {$date} )"
+					: "COALESCE( MIN( CASE WHEN 1 = 1{$active} THEN {$date} END ), MIN( {$date} ) )",
+			),
 			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), "MAX( {$date} )" ),
 			'all'      => array( '', "MIN( {$date} )" ),
 			'primary'  => array(
 				'',
-				$wpdb->prepare( 'COALESCE( MIN( CASE WHEN %i.%i >= %s THEN ', $alias, $column, $current )
+				'COALESCE( '
+					. ( '' === $active ? '' : $wpdb->prepare( 'MIN( CASE WHEN %i.%i >= %s', $alias, $column, $current )
+						. "{$active} THEN {$date} END ), " )
+					. $wpdb->prepare( 'MIN( CASE WHEN %i.%i >= %s THEN ', $alias, $column, $current )
 					. "{$date} END ), MAX( {$date} ) )",
 			),
 		);
@@ -500,6 +511,30 @@ final class Date_Query {
 		}
 
 		return $pieces;
+	}
+
+	/**
+	 * The condition that leaves out the dates canceled on their own.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $alias The date index's alias in the query.
+	 *
+	 * @return string The condition, starting with `AND`, or an empty string when no date is canceled.
+	 */
+	private static function active_condition( string $alias ): string {
+		global $wpdb;
+
+		$canceled = Occurrence_Status::canceled();
+
+		if ( ! $canceled ) {
+			return '';
+		}
+
+		$dates = array_map( static fn( string $date ): string => $wpdb->prepare( '%s', $date ), $canceled );
+
+		return $wpdb->prepare( " AND CONCAT( %i.post_id, ':', %i.recurrence_id ) NOT IN ( ", $alias, $alias )
+			. implode( ', ', $dates ) . ' )';
 	}
 
 	/**

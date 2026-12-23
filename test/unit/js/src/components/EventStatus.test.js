@@ -20,13 +20,19 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: jest.fn(),
 } ) );
 
+// The date's event, as the helper reads it; the helper has its own tests.
+jest.mock( '@src/helpers/event', () => ( {
+	getDateSeries: ( selectFn ) => selectFn( 'core/editor' ).getCurrentPostAttribute?.( 'gatherpress_series' ) ?? null,
+} ) );
+
 jest.mock( '@wordpress/components', () => ( {
-	SelectControl: ( { label, value, onChange, options, help } ) => (
+	SelectControl: ( { label, value, onChange, options, help, disabled } ) => (
 		<div>
 			<label htmlFor="mock-event-status-select">{ label }</label>
 			<select
 				id="mock-event-status-select"
 				value={ value }
+				disabled={ disabled }
 				onChange={ ( e ) => onChange( e.target.value ) }
 			>
 				{ ( options || [] ).map( ( option ) => (
@@ -119,5 +125,54 @@ describe( 'EventStatus component', () => {
 			gatherpress_status: 'postponed',
 		} );
 		expect( mockUnlockPostSaving ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	/**
+	 * Have the editor hold one occurrence of an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param {string} status      The occurrence's status.
+	 * @param {string} eventStatus The event's status.
+	 *
+	 * @return {void}
+	 */
+	const editingOccurrence = ( status, eventStatus ) =>
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEditedPostAttribute: () => status,
+				getCurrentPostAttribute: () => ( { id: 4, status: eventStatus } ),
+			} ) ),
+		);
+
+	it( 'sets the status of one occurrence', () => {
+		editingOccurrence( 'canceled', 'scheduled' );
+		render( <EventStatus /> );
+
+		const select = screen.getByLabelText( 'Occurrence status' );
+
+		expect( select.value ).toBe( 'canceled' );
+		expect( select ).toBeEnabled();
+		expect( screen.getByRole( 'option', { name: 'Scheduled' } ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Event will not take place.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'offers to follow an event with a status of its own', () => {
+		editingOccurrence( 'scheduled', 'postponed' );
+		render( <EventStatus /> );
+
+		expect( screen.getByRole( 'option', { name: 'Same as the event (Postponed)' } ).value ).toBe( 'scheduled' );
+		expect( screen.getByText( 'Event is delayed.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'cannot change an occurrence of a canceled event', () => {
+		editingOccurrence( 'postponed', 'canceled' );
+		render( <EventStatus /> );
+
+		const select = screen.getByLabelText( 'Occurrence status' );
+
+		expect( select ).toBeDisabled();
+		expect( select.value ).toBe( 'scheduled' );
+		expect( screen.getByText( 'The event is canceled, and so are all of its occurrences.' ) ).toBeInTheDocument();
 	} );
 } );

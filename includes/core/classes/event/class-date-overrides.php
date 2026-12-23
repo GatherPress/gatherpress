@@ -178,6 +178,7 @@ final class Date_Overrides {
 		add_filter( 'wp_unique_post_slug', array( $this, 'keep_slug' ), 10, 6 );
 		add_filter( 'pre_trash_post', array( $this, 'refuse_trash' ), 10, 2 );
 		add_action( 'clean_post_cache', array( $this, 'flush' ), 10, 2 );
+		add_filter( 'the_posts', array( $this, 'prime' ) );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
 		add_action( 'after_delete_post', array( $this, 'touch_series' ), 10, 2 );
 		add_filter( 'gatherpress_event_dates_carried', array( $this, 'carry' ), 10, 3 );
@@ -291,10 +292,10 @@ final class Date_Overrides {
 	}
 
 	/**
-	 * Give overrides the taxonomies of every event post type, so a date can have its own venue or topics.
+	 * Give overrides the taxonomies of every event post type, so a date can have its own venue, topics or status.
 	 *
-	 * All but the event status, whose default term an override would get
-	 * when created, so a date of a canceled series would read as scheduled.
+	 * An override gets the event status taxonomy's default term when it's
+	 * created, which `Occurrence_Status::own()` reads as following the event.
 	 *
 	 * @since TBD
 	 *
@@ -302,9 +303,7 @@ final class Date_Overrides {
 	 */
 	public function register_taxonomies(): void {
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
-			$taxonomies = array_diff( get_object_taxonomies( $post_type ), array( Event::TAXONOMY_STATUS ) );
-
-			foreach ( $taxonomies as $taxonomy ) {
+			foreach ( get_object_taxonomies( $post_type ) as $taxonomy ) {
 				register_taxonomy_for_object_type( $taxonomy, self::POST_TYPE );
 			}
 		}
@@ -327,6 +326,40 @@ final class Date_Overrides {
 	}
 
 	/**
+	 * Load the overrides of a list's events together.
+	 *
+	 * Hooked to `the_posts`. Showing an event's date, or finding its next one,
+	 * reads the event's overrides, which would otherwise be a query for each event.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $posts The posts of the list.
+	 *
+	 * @return mixed The posts.
+	 */
+	public function prime( mixed $posts ): mixed {
+		$events  = array_filter(
+			is_array( $posts ) ? $posts : array(),
+			static fn( mixed $post ): bool => $post instanceof WP_Post
+				&& post_type_supports( $post->post_type, Event::SUPPORT )
+		);
+		$ids     = array_unique( array_map( 'intval', array_column( $events, 'ID' ) ) );
+		$missing = array_filter(
+			$ids,
+			static fn( int $id ): bool => ! is_array( wp_cache_get( $id, self::CACHE_GROUP ) )
+		);
+
+		// One event is looked up when it's asked about.
+		if ( count( $missing ) > 1 ) {
+			foreach ( $this->lookup( $missing ) as $series_id => $lookup ) {
+				wp_cache_set( $series_id, $lookup, self::CACHE_GROUP );
+			}
+		}
+
+		return $posts;
+	}
+
+	/**
 	 * A series' override IDs by slug, cached.
 	 *
 	 * @since TBD
@@ -340,12 +373,28 @@ final class Date_Overrides {
 
 		// All of a series' overrides at once, since a list or calendar asks about many of its dates.
 		if ( ! is_array( $lookup ) ) {
-			$lookup = $this->lookup( $series_id );
+			$lookup = $this->lookup( array( $series_id ) )[ $series_id ];
 
 			wp_cache_set( $series_id, $lookup, self::CACHE_GROUP );
 		}
 
 		return $lookup;
+	}
+
+	/**
+	 * A series' published overrides, by the slug of each, which is its date's recurrence ID in lowercase.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return array<string, WP_Post> The overrides.
+	 */
+	public function published( int $series_id ): array {
+		return array_filter(
+			array_map( 'get_post', $this->overrides_of( $series_id ) ),
+			static fn( ?WP_Post $override ): bool => self::STATUS === $override?->post_status
+		);
 	}
 
 	/**
@@ -535,9 +584,9 @@ final class Date_Overrides {
 	}
 
 	/**
-	 * Look up a series' overrides in the database, by the slug of each, which is its date's recurrence ID in lowercase.
+	 * Look up series' overrides in the database, by the slug of each, which is its date's recurrence ID in lowercase.
 	 *
-	 * One query for the whole series, which has few overrides however many
+	 * One query for every series, each of which has few overrides however many
 	 * dates it has. The first created wins should two ever name the same
 	 * date. Filters are suppressed, as `get_posts()` does by default, so a
 	 * plugin's query filters can't hide an override and lead `save()` to
@@ -545,26 +594,26 @@ final class Date_Overrides {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $series_id The event post ID.
+	 * @param int[] $series_ids The event post IDs.
 	 *
-	 * @return array<string, int> Each override's post ID, by its slug.
+	 * @return array<int, array<string, int>> For each event, its overrides' post IDs by slug.
 	 */
-	protected function lookup( int $series_id ): array {
+	protected function lookup( array $series_ids ): array {
 		$overrides = get_posts(
 			array(
-				'post_type'      => self::POST_TYPE,
-				'post_status'    => array( self::STATUS, self::DRAFT ),
-				'post_parent'    => $series_id,
-				'posts_per_page' => -1,
-				'orderby'        => 'ID',
-				'order'          => 'ASC',
-				'no_found_rows'  => true,
+				'post_type'       => self::POST_TYPE,
+				'post_status'     => array( self::STATUS, self::DRAFT ),
+				'post_parent__in' => $series_ids,
+				'posts_per_page'  => -1,
+				'orderby'         => 'ID',
+				'order'           => 'ASC',
+				'no_found_rows'   => true,
 			)
 		);
-		$lookup    = array();
+		$lookup    = array_fill_keys( $series_ids, array() );
 
 		foreach ( $overrides as $override ) {
-			$lookup[ $override->post_name ] ??= $override->ID;
+			$lookup[ $override->post_parent ][ $override->post_name ] ??= $override->ID;
 		}
 
 		return $lookup;
@@ -1115,6 +1164,7 @@ final class Date_Overrides {
 	 * A date's own terms, such as its venue.
 	 *
 	 * Hooked to `get_the_terms`. A date with no terms in a taxonomy has the series' terms in it.
+	 * So does one that sets no status of its own, and every date of a canceled series is canceled.
 	 *
 	 * @since TBD
 	 *
@@ -1127,6 +1177,17 @@ final class Date_Overrides {
 	public function terms( array|WP_Error|false $terms, int $post_id, string $taxonomy ): array|WP_Error|false {
 		$override = $this->current( $post_id );
 		$own      = $override ? get_the_terms( $override, $taxonomy ) : false;
+		$shared   = is_array( $terms ) ? array_column( $terms, 'slug' ) : array();
+
+		if (
+			Event::TAXONOMY_STATUS === $taxonomy
+			&& (
+				'' === Occurrence_Status::own( $override )
+				|| in_array( Status::STATUS_CANCELED, $shared, true )
+			)
+		) {
+			return $terms;
+		}
 
 		return is_array( $own ) && $own ? $own : $terms;
 	}

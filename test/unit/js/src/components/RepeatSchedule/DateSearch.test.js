@@ -129,6 +129,15 @@ describe( 'DateSearch', () => {
 		apiFetch.mockReset();
 	} );
 
+	it( 'marks a canceled date', async () => {
+		editing( saved );
+		apiFetch.mockResolvedValue( { dates: [ { ...date( 5, 'publish' ), is_canceled: true } ] } );
+
+		await renderSearch();
+
+		expect( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm (canceled)' } ) ).toBeInTheDocument();
+	} );
+
 	it( 'offers the next dates, marking the edited and draft ones, until one is picked', async () => {
 		editing( saved );
 		apiFetch.mockResolvedValue( { dates: [ date( 5 ), date( 12, 'publish' ), date( 19, 'draft' ) ] } );
@@ -149,7 +158,7 @@ describe( 'DateSearch', () => {
 		const { unmount } = await renderSearch();
 
 		expect( screen.getByRole( 'group', { name: 'Edit one date' } ) ).toHaveTextContent(
-			'Give one date its own title, description, image, venue or RSVP settings. The other dates follow the event.',
+			'Give one date its own title, description, image, venue or RSVP settings, or cancel it. The other dates follow the event.',
 		);
 
 		unmount();

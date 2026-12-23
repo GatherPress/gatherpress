@@ -140,7 +140,8 @@ export function buildTaxQueryArgs( taxQuery, taxonomies = [] ) {
 /**
  * Gives a repeating event one entry per date the REST API listed for the calendar's range.
  *
- * An entry keeps what its date sets for itself, in `gatherpress_date_override`.
+ * An entry keeps what its date sets for itself, in `gatherpress_date_override`, and its status, in
+ * `gatherpress_date_status`.
  *
  * @since TBD
  *
@@ -165,6 +166,7 @@ export function expandEventDates( posts, dates ) {
 			...post,
 			gatherpress_recurrence_id: date.recurrence_id,
 			...( date.override ? { gatherpress_date_override: date.override } : {} ),
+			...( date.status ? { gatherpress_date_status: date.status } : {} ),
 			meta: {
 				...post.meta,
 				gatherpress_datetime_start: date.start,
@@ -192,7 +194,7 @@ export function datesById( records ) {
 /**
  * The date a calendar entry gives its blocks in `gatherpress/occurrence`.
  *
- * It carries what the date sets for itself in `override`, so the blocks show it, as in the Event Query.
+ * It carries what the date sets for itself in `override`, and its `status`, so the blocks show it, as in the Event Query.
  *
  * @since TBD
  *
@@ -215,6 +217,7 @@ export function entryOccurrence( post, postId, isAllDay ) {
 		is_all_day: isAllDay,
 		timezone: post.meta?.gatherpress_timezone,
 		...( post.gatherpress_date_override ? { override: post.gatherpress_date_override } : {} ),
+		...( post.gatherpress_date_status ? { status: post.gatherpress_date_status } : {} ),
 	};
 }
 

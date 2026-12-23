@@ -12,10 +12,13 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Status;
+use GatherPress\Core\Event\Status;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP;
@@ -211,6 +214,12 @@ class Test_Date_Pages extends Base {
 					'name'     => 'the_content',
 					'priority' => 10,
 					'callback' => array( $instance, 'add_notice' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'the_content',
+					'priority' => 10,
+					'callback' => array( $instance, 'add_canceled_notice' ),
 				),
 				array(
 					'type'     => 'filter',
@@ -1694,6 +1703,90 @@ class Test_Date_Pages extends Base {
 		$this->assertNotSame(
 			Date_Pages::url( get_permalink( $post_id ), '20990124T190000' ),
 			$this->redirected[0] ?? null
+		);
+	}
+
+	/**
+	 * A canceled date's page says so, once, and links to the next date that goes ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_canceled_notice
+	 * @covers ::is_canceled_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_add_canceled_notice(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series( '2035-01-15' );
+		$cancel   = static fn( string $key ): bool => Occurrence_Status::set(
+			get_post( Date_Overrides::get_instance()->save( $post_id, $key ) ),
+			'canceled'
+		);
+		$notice   = static function () use ( $instance, $post_id ): string {
+			Utility::set_and_get_hidden_property( $instance, 'canceled_noticed', false );
+			setup_postdata( get_post( $post_id ) );
+
+			return $instance->add_canceled_notice( '<p>Body</p>' );
+		};
+
+		$this->visit( $post_id, '20350105T190000' );
+
+		$this->assertSame( '<p>Body</p>', $notice(), 'The date goes ahead.' );
+
+		$cancel( '20350105T190000' );
+
+		$content = $notice();
+		$next    = ( new Event( $post_id ) )->occurrences()->primary();
+
+		$this->assertStringContainsString(
+			'This occurrence has been canceled. The next occurrence is <a href="',
+			$content
+		);
+		$this->assertStringContainsString( $next->recurrence_id, $content );
+		$this->assertStringEndsWith( '<p>Body</p>', $content );
+		$this->assertSame( '<p>Again</p>', $instance->add_canceled_notice( '<p>Again</p>' ), 'Once per page.' );
+
+		( new Status( $post_id ) )->set( 'canceled' );
+
+		$this->assertSame( '<p>Body</p>', $notice(), 'The whole event is canceled.' );
+	}
+
+	/**
+	 * A canceled date's notice gives no next date when none is left that goes ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_canceled_notice
+	 *
+	 * @return void
+	 */
+	public function test_add_canceled_notice_without_a_next_date(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'ends_on'   => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		Occurrence_Status::set(
+			get_post( Date_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
+			'canceled'
+		);
+		$this->visit( $post_id, '20990105T190000' );
+		setup_postdata( get_post( $post_id ) );
+		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'canceled_noticed', false );
+
+		$this->assertSame(
+			'<p class="gatherpress-date-notice" role="status">This occurrence has been canceled.</p>',
+			Date_Pages::get_instance()->add_canceled_notice( '' )
 		);
 	}
 }

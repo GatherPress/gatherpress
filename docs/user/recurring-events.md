@@ -48,13 +48,27 @@ Give one date its own title, description, excerpt, featured image, venue, online
 
 A date's changes start as a draft. Until you publish them, the date's page shows the event's details. To take a date's changes down without losing them, click **Switch to draft**.
 
-Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
+Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**, and a canceled one is marked **(canceled)**.
 
 To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every date, click **Edit all dates of this event**.
 
 A date with no venue of its own shows the event's, so removing a date's venue brings back the event's, and so does removing all of its topics. To make one date online, turn on **This is an online event** in its **Venue settings** and add its link.
 
 A date's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the event under its own venue and topics.
+
+## Cancel one date
+
+Cancel one date, such as a holiday week, without changing the schedule.
+
+1. Open the date in the editor, as in [Edit one date](#edit-one-date).
+2. In the **This date** panel, set **Occurrence status** to **Canceled**.
+3. Click **Publish**, or **Save** if the date already has published changes.
+
+The date stays in event lists, the Date Selector and the calendar, marked as canceled. Its page says it was canceled and links to the next one. It takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next date that goes ahead.
+
+Canceling a date doesn't email anyone. To tell its attendees, email them and choose the date under **Date**. See [Emails](./emails.md).
+
+To put the date back, set **Occurrence status** to **Scheduled** and save. The other statuses, such as **Postponed**, work for one date too. If the whole event is canceled, every date is, and one date's status can't be changed.
 
 ## RSVPs for each date
 

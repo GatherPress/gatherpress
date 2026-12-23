@@ -251,8 +251,10 @@ final class Setup {
 
 		// The editor offers and labels the same statuses PHP publishes, so the
 		// list is stated once and a site that registers its own gets it in
-		// both places.
-		$settings['gatherpress']['config']['eventStatuses'] = Status::all( (string) get_post_type() );
+		// both places. One date of a repeating event has its event's statuses.
+		$settings['gatherpress']['config']['eventStatuses'] = Status::all(
+			(string) get_post_type( Date_Editor::series_of( get_post() ) )
+		);
 
 		// Lets the email modal hide the "All Members" option from users the
 		// email route would refuse it to, and the RSVP manager stop offering

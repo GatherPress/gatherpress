@@ -503,6 +503,61 @@ final class Date_Editor {
 				),
 			)
 		);
+
+		register_rest_field(
+			Date_Overrides::POST_TYPE,
+			'gatherpress_status',
+			array(
+				'get_callback'    => array( $this, 'get_status' ),
+				'update_callback' => array( $this, 'update_status' ),
+				'schema'          => array(
+					'description' => __(
+						'The operational status of the occurrence. The default one follows the event.',
+						'gatherpress'
+					),
+					'type'        => 'string',
+					'enum'        => Status::slugs(),
+					'context'     => array( 'edit' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * The status an override sets for its date, for the editor.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The override's REST data.
+	 *
+	 * @return string The status slug, or the default one when the date follows its event.
+	 */
+	public function get_status( array $data ): string {
+		$status = Occurrence_Status::own( get_post( (int) $data['id'] ) );
+
+		return '' === $status ? Status::default_slug() : $status;
+	}
+
+	/**
+	 * Save the status the editor sends for a date.
+	 *
+	 * The REST API has already checked that the user can edit the override.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed   $value    The status slug.
+	 * @param WP_Post $override The override.
+	 *
+	 * @return bool|WP_Error True, or why the status wasn't saved.
+	 */
+	public function update_status( mixed $value, WP_Post $override ): bool|WP_Error {
+		return Occurrence_Status::set( $override, sanitize_key( (string) $value ) )
+			? true
+			: new WP_Error(
+				'gatherpress_status_not_saved',
+				__( 'The status of this occurrence could not be saved.', 'gatherpress' ),
+				array( 'status' => 500 )
+			);
 	}
 
 	/**
@@ -512,7 +567,7 @@ final class Date_Editor {
 	 *
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
-	 * @return array<string, mixed>|null The event's ID, title, post type name, featured image ID and edit link,
+	 * @return array<string, mixed>|null The event's ID, title, post type name, status, featured image ID and edit link,
 	 *                                   and the date's recurrence ID, label and URL, or null when the event no
 	 *                                   longer has the date.
 	 */
@@ -539,6 +594,7 @@ final class Date_Editor {
 			// As saved, without the title filters' entities or "Protected:", since the panel shows it as text.
 			'title'          => $series->post_title,
 			'singular_name'  => Utility::post_type_label( 'singular_name', $series->post_type ),
+			'status'         => Occurrence_Status::of_series( $series->ID ),
 			'featured_media' => (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true ),
 			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id'  => $date->recurrence_id,
@@ -572,7 +628,7 @@ final class Date_Editor {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return WP_REST_Response The `dates`, at most `LIMIT`, in date order, each with its `override`
-	 *                          status: `publish`, `draft`, or null.
+	 *                          status: `publish`, `draft`, or null, and whether it `is_canceled` on its own.
 	 */
 	public function dates( WP_REST_Request $request ): WP_REST_Response {
 		$series_id = (int) $request['post_id'];
@@ -581,7 +637,10 @@ final class Date_Editor {
 		$matches   = self::upcoming_matches( $event, $search, self::searched_day( (string) $request['search'] ) );
 		$permalink = (string) get_permalink( $series_id );
 		$overrides = Date_Overrides::get_instance();
+		$statuses  = Occurrence_Status::of_dates( $series_id );
 		$dates     = array();
+		// An all-day date's slug is all digits, which PHP makes an integer key.
+		$canceled = array_map( 'strval', array_keys( $statuses, Status::STATUS_CANCELED, true ) );
 
 		foreach ( array_slice( $matches, 0, self::LIMIT ) as $date ) {
 			$dates[] = array(
@@ -590,6 +649,7 @@ final class Date_Editor {
 				'url'           => Date_Pages::url( $permalink, $date->recurrence_id ),
 				'edit_link'     => self::link( $series_id, $date->recurrence_id ),
 				'override'      => self::status_of( $overrides->find( $series_id, $date->recurrence_id ) ),
+				'is_canceled'   => in_array( strtolower( $date->recurrence_id ), $canceled, true ),
 			);
 		}
 

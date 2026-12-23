@@ -11,8 +11,10 @@ namespace GatherPress\Tests\Core\Event;
 use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Date_Query;
 use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence_Status;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -5239,6 +5241,63 @@ class Test_Query extends Base {
 			Occurrence_Index::SHOWN_ALIAS . '.datetime_start_gmt DESC, ' . $wpdb->posts . '.ID DESC',
 			$primary['orderby'],
 			'An order that is not a string sorts newest first.'
+		);
+	}
+
+	/**
+	 * Lists of each event once pass a canceled date, as the event's primary date does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers \GatherPress\Core\Event\Date_Query::active_condition
+	 *
+	 * @return void
+	 */
+	public function test_lists_of_each_event_once_pass_a_canceled_date(): void {
+		$series    = $this->series_started_weeks_ago();
+		$overrides = Date_Overrides::get_instance();
+		$next      = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+
+		$this->assertSame(
+			'',
+			Utility::invoke_hidden_method( new Date_Query(), 'active_condition', array( 'dates' ) )
+		);
+		$this->assertTrue( Occurrence_Status::set( get_post( $overrides->save( $series, $next ) ), 'canceled' ) );
+
+		$primary = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+		$shown   = static fn( WP_Query $query ): array => array_map(
+			static fn( \WP_Post $post ): ?string => Current_Occurrence::from_post( $post )['recurrence_id'] ?? null,
+			$query->posts
+		);
+
+		$this->assertNotSame( $next, $primary );
+		$this->assertStringContainsString(
+			"'{$series}:{$next}'",
+			Utility::invoke_hidden_method( new Date_Query(), 'active_condition', array( 'dates' ) )
+		);
+		$this->assertSame(
+			array( $primary ),
+			$shown( $this->admin_list_of_every_event( array( 'post__in' => array( $series ) ) ) ),
+			'The admin list.'
+		);
+
+		$list = array(
+			'post_type'              => Event::POST_TYPE,
+			'post__in'               => array( $series ),
+			'posts_per_page'         => -1,
+			Query::EVENT_QUERY_PARAM => 'upcoming',
+		);
+
+		$this->assertSame(
+			array( $primary ),
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			'An upcoming list of each event once.'
+		);
+		$this->assertContains(
+			$next,
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => true ) ) ),
+			'A list of each date keeps the canceled one.'
 		);
 	}
 }

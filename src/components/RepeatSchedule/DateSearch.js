@@ -105,10 +105,14 @@ const DateSearch = () => {
 		publish: __( '(edited)', 'gatherpress' ),
 		draft: __( '(draft)', 'gatherpress' ),
 	};
-	const options = offered.map( ( date ) => ( {
-		value: date.recurrence_id,
-		label: suffixes[ date.override ] ? `${ date.date } ${ suffixes[ date.override ] }` : date.date,
-	} ) );
+	const options = offered.map( ( date ) => {
+		const suffix = date.is_canceled ? __( '(canceled)', 'gatherpress' ) : suffixes[ date.override ];
+
+		return {
+			value: date.recurrence_id,
+			label: suffix ? `${ date.date } ${ suffix }` : date.date,
+		};
+	} );
 
 	return (
 		<VStack spacing={ 2 } className="gatherpress-repeat-schedule-dates">
@@ -118,7 +122,7 @@ const DateSearch = () => {
 				help={ sprintf(
 					/* translators: %s: Singular post type label, e.g. "event". */
 					__(
-						'Give one date its own title, description, image, venue or RSVP settings. The other dates follow the %s.',
+						'Give one date its own title, description, image, venue or RSVP settings, or cancel it. The other dates follow the %s.',
 						'gatherpress',
 					),
 					singular.toLowerCase(),

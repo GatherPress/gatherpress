@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Cancel a single date of a repeating event, such as a holiday week, without changing its schedule. The date stays in lists and the calendar marked as canceled, its page says so, and it takes no new RSVPs.

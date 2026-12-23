@@ -658,6 +658,7 @@ class Test_Date_Editor extends Base {
 				'post_type'      => Event::POST_TYPE,
 				'title'          => 'Weekly Huddle',
 				'singular_name'  => 'Event',
+				'status'         => 'scheduled',
 				'featured_media' => 42,
 				'edit_link'      => (string) get_edit_post_link( $series, 'raw' ),
 				'recurrence_id'  => self::FIRST,
@@ -766,6 +767,7 @@ class Test_Date_Editor extends Base {
 				'url'           => Date_Pages::url( (string) get_permalink( $series ), self::FIRST ),
 				'edit_link'     => Date_Editor::link( $series, self::FIRST ),
 				'override'      => null,
+				'is_canceled'   => false,
 			),
 			$data['dates'][0]
 		);
@@ -3164,5 +3166,55 @@ class Test_Date_Editor extends Base {
 
 			return $locked;
 		};
+	}
+
+	/**
+	 * The editor cancels a date through the REST API, and reads its status and its event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_status
+	 * @covers ::update_status
+	 * @covers ::register_rest_field
+	 * @covers ::describe
+	 * @covers ::dates
+	 *
+	 * @return void
+	 */
+	public function test_status(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		rest_get_server();
+
+		$instance = Date_Editor::get_instance();
+		$instance->register_rest_field();
+
+		$series   = $this->series();
+		$override = $this->override( $series );
+		$request  = new WP_REST_Request( 'POST', '/wp/v2/' . Date_Overrides::POST_TYPE . '/' . $override );
+
+		$this->assertSame( 'scheduled', $instance->get_status( array( 'id' => $override ) ) );
+
+		$request->set_body_params( array( 'gatherpress_status' => 'canceled' ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'canceled', $response->get_data()['gatherpress_status'] );
+		$this->assertSame( 'scheduled', $instance->describe( array( 'id' => $override ) )['status'] );
+		$this->assertWPError( $instance->update_status( 'unknown', get_post( $override ) ) );
+
+		$dates = new WP_REST_Request( 'GET', '/gatherpress/v1/event/dates' );
+		$dates->set_param( 'post_id', $series );
+		$dates->set_param( 'search', '' );
+
+		$this->assertSame(
+			array( true, false ),
+			array_slice( array_column( $instance->dates( $dates )->get_data()['dates'], 'is_canceled' ), 0, 2 )
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$request->set_body_params( array( 'gatherpress_status' => 'scheduled' ) );
+
+		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
 	}
 }

@@ -34,6 +34,7 @@ use WP_Post_Type;
  *   day's date when only the time moved, or to the next date, with a notice
  *   saying the bookmarked date is no longer on the schedule.
  * - A malformed key, or one outside the series' dates, is a 404.
+ * - A date canceled on its own keeps its page, which says so and links to the next date.
  * - A date that has ended is `noindex`, so search shows the dates still to come, except the
  *   last one of a series that is over, so search still finds the series.
  *
@@ -82,6 +83,14 @@ final class Date_Pages {
 	protected bool $noticed = false;
 
 	/**
+	 * Whether this page's content says its date is canceled.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	protected bool $canceled_noticed = false;
+
+	/**
 	 * The repeating event whose plain URL is showing one of its dates, as the page's queried post.
 	 *
 	 * @since TBD
@@ -116,6 +125,7 @@ final class Date_Pages {
 		add_filter( 'redirect_canonical', array( $this, 'keep_split_url' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
+		add_filter( 'the_content', array( $this, 'add_canceled_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
 		add_filter( 'wp_sitemaps_posts_query_args', array( $this, 'sitemap_query_args' ), 10, 2 );
 		add_filter( 'wp_sitemaps_posts_entry', array( $this, 'sitemap_entry' ), 10, 2 );
@@ -799,6 +809,66 @@ final class Date_Pages {
 			'<p class="gatherpress-date-notice" role="status">%s</p>',
 			esc_html( sprintf( $message, $date ) )
 		) . $content;
+	}
+
+	/**
+	 * Say, above the content of a canceled date's page, that the date is canceled, and link to the next one.
+	 *
+	 * Hooked to `the_content`. Only for a date canceled on its own, once. When
+	 * the whole event is canceled there's no other date to go to.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $content The content.
+	 *
+	 * @return string The content, with the notice first on a canceled date's page.
+	 */
+	public function add_canceled_notice( string $content ): string {
+		$post_id = get_queried_object_id();
+
+		// An excerpt made from the content runs this filter too, and isn't the page's content.
+		if (
+			$this->canceled_noticed || ! is_singular() || get_the_ID() !== $post_id
+			|| doing_filter( 'get_the_excerpt' ) || post_password_required( $post_id )
+			|| ! $this->is_canceled_occurrence( $post_id )
+		) {
+			return $content;
+		}
+
+		$this->canceled_noticed = true;
+
+		$notice = esc_html__( 'This occurrence has been canceled.', 'gatherpress' );
+		$next   = ( new Event( $post_id ) )->occurrences()->primary();
+
+		if ( $next && ! $next->is_canceled() && $next->end->getTimestamp() > time() ) {
+			$url     = Current_Occurrence::get_instance()->with(
+				$post_id,
+				$next,
+				static fn(): string => (string) get_permalink( $post_id )
+			);
+			$notice .= ' ' . sprintf(
+				/* translators: %s: A date, linked to its page. */
+				esc_html__( 'The next occurrence is %s.', 'gatherpress' ),
+				sprintf( '<a href="%s">%s</a>', esc_url( $url ), esc_html( $next->label() ) )
+			);
+		}
+
+		return sprintf( '<p class="gatherpress-date-notice" role="status">%s</p>', $notice ) . $content;
+	}
+
+	/**
+	 * Whether an event is showing a date that is canceled on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The post ID.
+	 *
+	 * @return bool True when the date shown is canceled and its event isn't.
+	 */
+	protected function is_canceled_occurrence( int $post_id ): bool {
+		return post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
+			&& ( new Status( $post_id ) )->is_canceled()
+			&& Status::STATUS_CANCELED !== Occurrence_Status::of_series( $post_id );
 	}
 
 	/**

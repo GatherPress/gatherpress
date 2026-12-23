@@ -17,17 +17,19 @@ use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Aliases;
 use GatherPress\Core\Event\Date_Overrides;
 use GatherPress\Core\Event\Email as Event_Email;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence_Status;
 use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
-use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
 use GatherPress\Core\Settings;
@@ -873,6 +875,31 @@ class Test_Rsvp_Dates extends Base {
 		$this->expectExceptionMessage( 'no longer on the schedule' );
 
 		Occurrence_Link::get_instance()->prepare_form_submission( $series );
+	}
+
+	/**
+	 * The RSVP form posted without JavaScript reads the status of its own date, so a canceled one is refused.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::prepare_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_form_refuses_a_canceled_date(): void {
+		$series = $this->series();
+
+		Occurrence_Status::set(
+			get_post( Date_Overrides::get_instance()->save( $series, '20990112T190000' ) ),
+			'canceled'
+		);
+		$this->set_post_params( array( Occurrence_Link::FORM_FIELD => '20990112T190000' ) );
+		Occurrence_Link::get_instance()->prepare_form_submission( $series );
+
+		$this->assertTrue(
+			( new Event_Status( $series ) )->is_canceled(),
+			'The posted date is shown before the form checks the status.'
+		);
 	}
 
 	/**
@@ -2819,5 +2846,37 @@ class Test_Rsvp_Dates extends Base {
 		return (int) $wpdb->get_var(
 			$wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE series_post_id = %d', Occurrence_Link::table(), $post_id )
 		);
+	}
+
+	/**
+	 * A canceled date takes no RSVPs, and the event's other dates still do.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Event\Date_Overrides::terms
+	 *
+	 * @return void
+	 */
+	public function test_a_canceled_date_takes_no_rsvps(): void {
+		$series    = $this->series();
+		$overrides = Date_Overrides::get_instance();
+
+		Occurrence_Status::set( get_post( $overrides->save( $series, '20990112T190000' ) ), 'canceled' );
+		wp_set_current_user( $this->factory()->user->create() );
+
+		$respond = function ( string $date ) use ( $series ): bool {
+			$this->forget_shown_dates();
+
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'post_id', $series );
+			$request->set_param( 'status', 'attending' );
+			$request->set_param( 'recurrence_id', $date );
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'];
+		};
+
+		$this->assertFalse( $respond( '20990112T190000' ), 'The canceled date.' );
+		$this->assertTrue( $respond( '20990119T190000' ), 'Another date.' );
 	}
 }

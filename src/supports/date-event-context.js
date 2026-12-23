@@ -20,17 +20,18 @@ import { getDateSeries } from '../helpers/event';
  *
  * @since TBD
  *
- * @param {Object} context The block's context.
- * @param {Object} series  The override's `gatherpress_series` field.
+ * @param {Object}           context The block's context.
+ * @param {Object}           series  The override's `gatherpress_series` field.
+ * @param {string|undefined} status  The status the date sets, as edited.
  *
  * @return {Object} The context.
  */
-export function dateEventContext( context, series ) {
+export function dateEventContext( context, series, status ) {
 	return {
 		...context,
 		postId: series.id,
 		postType: series.post_type,
-		'gatherpress/occurrence': { ...series.occurrence, post_id: series.id },
+		'gatherpress/occurrence': { ...series.occurrence, post_id: series.id, status },
 	};
 }
 
@@ -54,9 +55,15 @@ export const withDateEventContext = createHigherOrderComponent(
 						: null,
 				[ isGatherPressBlock, postId ],
 			);
+			// The edited status, so the Event Date block follows the control before a save.
+			const status = useSelect(
+				( select ) =>
+					series ? select( 'core/editor' ).getEditedPostAttribute( 'gatherpress_status' ) : undefined,
+				[ series ],
+			);
 			const context = useMemo(
-				() => ( series?.occurrence ? dateEventContext( props.context, series ) : null ),
-				[ props.context, series ],
+				() => ( series?.occurrence ? dateEventContext( props.context, series, status ) : null ),
+				[ props.context, series, status ],
 			);
 
 			return context ? <BlockEdit { ...props } context={ context } /> : <BlockEdit { ...props } />;
