@@ -231,7 +231,8 @@ class Test_Rest_Api extends Base {
 		$this->assertSame( array( Date_Editor::get_instance(), 'dates' ), $routes[3]['args']['callback'] );
 		$this->assertSame( 'row-dates', $routes[4]['route'], 'Failed to assert route is row-dates.' );
 		$this->assertSame( 'row', $routes[5]['route'], 'Failed to assert route is row.' );
-		$this->assertCount( 6, $routes, 'The RSVP routes belong to Rsvp\\Rest_Api.' );
+		$this->assertSame( 'nearby-dates', $routes[6]['route'], 'Failed to assert route is nearby-dates.' );
+		$this->assertCount( 7, $routes, 'The RSVP routes belong to Rsvp\\Rest_Api.' );
 	}
 
 	/**

@@ -1,0 +1,52 @@
+.wp-block-gatherpress-date-selector {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	box-sizing: border-box;
+
+	.gatherpress-date-selector__list {
+		display: flex;
+		flex: 1 1 auto;
+		gap: 1rem;
+		// Without it, a flex item grows to fit its content instead of scrolling.
+		min-width: 0;
+		margin: 0;
+		// Room for the links' focus outline, which the scrolling list would clip.
+		padding: 0.25rem;
+		overflow-x: auto;
+		list-style: none;
+		scrollbar-width: thin;
+	}
+
+	.gatherpress-date-selector__date {
+		flex: 0 0 auto;
+		margin: 0;
+		white-space: nowrap;
+
+		&.gatherpress--is-active {
+			font-weight: 700;
+		}
+	}
+
+	.gatherpress-date-selector__control {
+		flex: 0 0 auto;
+		min-width: 2rem;
+		min-height: 2rem;
+		padding: 0;
+		border: 1px solid;
+		border-radius: 2px;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+
+		&[hidden] {
+			display: none;
+		}
+
+		&:disabled {
+			opacity: 0.4;
+			cursor: default;
+		}
+	}
+}

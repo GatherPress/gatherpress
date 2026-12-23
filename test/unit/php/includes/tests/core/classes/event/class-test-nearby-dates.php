@@ -1,0 +1,331 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Nearby_Dates.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Nearby_Dates;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP_REST_Request;
+use WP_REST_Response;
+
+/**
+ * Class Test_Nearby_Dates.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Nearby_Dates
+ */
+class Test_Nearby_Dates extends Base {
+
+	/**
+	 * Sign out.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		wp_set_current_user( 0 );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * The key of a day at 19:00, counted from today.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $days Days from today.
+	 *
+	 * @return string The key.
+	 */
+	protected function key( int $days ): string {
+		return gmdate( 'Ymd', time() + $days * DAY_IN_SECONDS ) . 'T190000';
+	}
+
+	/**
+	 * A published event repeating at 19:00 UTC, with days counted from today.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $first The first day.
+	 * @param int|null $last  The last day, or null for a series without an end.
+	 * @param string   $rrule The pattern.
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series( int $first, ?int $last, string $rrule = 'FREQ=DAILY' ): int {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$saved   = ( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', time() + $first * DAY_IN_SECONDS ),
+					'ends_on'   => null === $last ? null : gmdate( 'Y-m-d', time() + $last * DAY_IN_SECONDS ),
+					'rrule'     => $rrule,
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertTrue( $saved, 'The rules are saved.' );
+
+		return $post_id;
+	}
+
+	/**
+	 * The keys of the dates around one, counted from today.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $post_id      The event.
+	 * @param int  $day          The active date's day.
+	 * @param int  $count        How many dates.
+	 * @param bool $include_past Whether to include ended dates.
+	 *
+	 * @return string[] The keys.
+	 */
+	protected function around( int $post_id, int $day, int $count, bool $include_past = false ): array {
+		$nearby = new Nearby_Dates( new Event( $post_id ) );
+		$active = $nearby->active( $this->key( $day ) );
+
+		$this->assertSame( $this->key( $day ), $active->recurrence_id, 'The active date is found.' );
+
+		return array_map(
+			static fn( Occurrence $date ): string => $date->recurrence_id,
+			$nearby->around( $active, $count, $include_past )
+		);
+	}
+
+	/**
+	 * The keys of a run of days.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $from The first day.
+	 * @param int $to   The last day.
+	 * @param int $step Days between them.
+	 *
+	 * @return string[] The keys.
+	 */
+	protected function keys( int $from, int $to, int $step = 1 ): array {
+		return array_map( fn( int $day ): string => $this->key( $day ), range( $from, $to, $step ) );
+	}
+
+	/**
+	 * The active date is the one named, the current one, or the next, and only a repeating event has one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::active
+	 *
+	 * @return void
+	 */
+	public function test_active(): void {
+		$post_id = $this->series( -10, 10 );
+		$event   = new Event( $post_id );
+		$nearby  = new Nearby_Dates( $event );
+		$next    = $event->occurrences()->primary();
+
+		$this->assertSame( $this->key( 3 ), $nearby->active( $this->key( 3 ) )->recurrence_id );
+		$this->assertSame( $next->recurrence_id, $nearby->active()->recurrence_id );
+		$this->assertSame( $next->recurrence_id, $nearby->active( '19990101T190000' )->recurrence_id );
+
+		$current = Current_Occurrence::get_instance()->with(
+			$post_id,
+			$event->occurrences()->find( $this->key( -4 ) ),
+			static fn(): ?Occurrence => $nearby->active()
+		);
+
+		$this->assertSame( $this->key( -4 ), $current->recurrence_id );
+
+		$single = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->assertNull( ( new Nearby_Dates( new Event( $single ) ) )->active() );
+		$this->assertNull( ( new Nearby_Dates( new Event( 0 ) ) )->active() );
+	}
+
+	/**
+	 * The active date sits in the middle, or nearer an end where the dates run out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::around
+	 * @covers ::before
+	 * @covers ::after
+	 * @covers ::between
+	 *
+	 * @return void
+	 */
+	public function test_around(): void {
+		$post_id = $this->series( 1, 40 );
+
+		$this->assertSame( $this->keys( 18, 22 ), $this->around( $post_id, 20, 5 ), 'As many before as after.' );
+		$this->assertSame( $this->keys( 1, 5 ), $this->around( $post_id, 1, 5 ), 'More after the first date.' );
+		$this->assertSame( $this->keys( 36, 40 ), $this->around( $post_id, 40, 5 ), 'More before the last date.' );
+		$this->assertSame( $this->keys( 1, 40 ), $this->around( $post_id, 20, 1000 ), 'Every date of a short series.' );
+		$this->assertSame( $this->keys( 20, 20 ), $this->around( $post_id, 20, 0 ), 'At least the active date.' );
+	}
+
+	/**
+	 * Dates that have ended show only when included, except the active one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::around
+	 * @covers ::before
+	 * @covers ::after
+	 * @covers ::between
+	 *
+	 * @return void
+	 */
+	public function test_around_past_dates(): void {
+		// Yesterday is the last ended date and tomorrow the next one, whatever the time now.
+		$post_id = $this->series( -41, 39, 'FREQ=DAILY;INTERVAL=2' );
+
+		$this->assertSame(
+			array_merge( $this->keys( -21, -21 ), $this->keys( 1, 5, 2 ) ),
+			$this->around( $post_id, -21, 4 ),
+			'From a past date, the dates to come.'
+		);
+		$this->assertSame( $this->keys( 1, 7, 2 ), $this->around( $post_id, 1, 4 ), 'No dates before the next one.' );
+		$this->assertSame( $this->keys( -23, -17, 2 ), $this->around( $post_id, -21, 4, true ) );
+		$this->assertSame( $this->keys( -41, -35, 2 ), $this->around( $post_id, -41, 4, true ), 'The first date.' );
+	}
+
+	/**
+	 * Dates stop at the index's horizon, except an active date past it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::around
+	 * @covers ::after
+	 *
+	 * @return void
+	 */
+	public function test_around_stops_at_the_horizon(): void {
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 1 );
+
+		$post_id = $this->series( 1, null, 'FREQ=DAILY;INTERVAL=10' );
+
+		$this->assertSame( $this->keys( 1, 21, 10 ), $this->around( $post_id, 1, 3 ) );
+		$this->assertLessThanOrEqual( 4, count( $this->around( $post_id, 1, 50 ) ) );
+		$this->assertSame( $this->keys( 191, 201, 10 ), $this->around( $post_id, 201, 2 ) );
+	}
+
+	/**
+	 * An empty range has no dates, and one from the cutoff keeps a date still running.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::between
+	 *
+	 * @return void
+	 */
+	public function test_between(): void {
+		$post_id = $this->series( 1, 3 );
+		$nearby  = new Nearby_Dates( new Event( $post_id ) );
+		$day     = gmdate( 'Y-m-d', time() + DAY_IN_SECONDS );
+		$start   = new DateTimeImmutable( $day . ' 19:30:00', new DateTimeZone( 'UTC' ) );
+		$end     = $start->modify( '+2 hours' );
+
+		$this->assertSame( array(), Utility::invoke_hidden_method( $nearby, 'between', array( $end, $start, null ) ) );
+		$this->assertCount( 0, Utility::invoke_hidden_method( $nearby, 'between', array( $start, $end, null ) ) );
+		$this->assertCount( 1, Utility::invoke_hidden_method( $nearby, 'between', array( $start, $end, $start ) ) );
+	}
+
+	/**
+	 * The helpers for each side return at most the limit, nearest the date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::before
+	 * @covers ::after
+	 *
+	 * @return void
+	 */
+	public function test_before_and_after(): void {
+		$nearby = new Nearby_Dates( new Event( $this->series( 1, 40 ) ) );
+		$active = $nearby->active( $this->key( 20 ) );
+		$keys   = static fn( array $dates ): array => array_column( $dates, 'recurrence_id' );
+
+		$this->assertSame(
+			$this->keys( 8, 19 ),
+			$keys( Utility::invoke_hidden_method( $nearby, 'before', array( $active, 12, null ) ) )
+		);
+		$this->assertSame(
+			$this->keys( 21, 32 ),
+			$keys( Utility::invoke_hidden_method( $nearby, 'after', array( $active, 12, null ) ) )
+		);
+		$this->assertSame( array(), Utility::invoke_hidden_method( $nearby, 'before', array( $active, 0, null ) ) );
+	}
+
+	/**
+	 * The route gives an editor the dates, and refuses everyone else.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::route
+	 * @covers ::respond
+	 *
+	 * @return void
+	 */
+	public function test_route(): void {
+		$post_id = $this->series( 1, 5 );
+		$request = static function ( int $id, array $params = array() ): WP_REST_Response {
+			$request = new WP_REST_Request( 'GET', sprintf( '/%s/event/nearby-dates', GATHERPRESS_REST_NAMESPACE ) );
+
+			$request->set_query_params( array( 'post_id' => $id ) + $params );
+
+			return rest_get_server()->dispatch( $request );
+		};
+
+		$this->assertSame( 401, $request( $post_id )->get_status() );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$data = $request(
+			$post_id,
+			array(
+				'recurrence_id' => $this->key( 3 ),
+				'count'         => 3,
+			)
+		)->get_data();
+		$day  = gmdate( 'Y-m-d', time() + 2 * DAY_IN_SECONDS );
+
+		$this->assertSame( $this->key( 3 ), $data['active'] );
+		$this->assertSame( $this->keys( 2, 4 ), array_column( $data['dates'], 'recurrence_id' ) );
+		$this->assertSame(
+			array(
+				'recurrence_id' => $this->key( 2 ),
+				'start'         => $day . ' 19:00:00',
+				'end'           => $day . ' 20:00:00',
+				'is_all_day'    => false,
+				'timezone'      => 'UTC',
+			),
+			$data['dates'][0]
+		);
+		$this->assertSame( 400, $request( $post_id, array( 'count' => 51 ) )->get_status() );
+
+		$single = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->assertSame(
+			array(
+				'active' => '',
+				'dates'  => array(),
+			),
+			$request( $single )->get_data()
+		);
+	}
+}

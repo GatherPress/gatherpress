@@ -92,6 +92,7 @@ class Test_Setup extends Base {
 			'gatherpress/calendar-day',
 			'gatherpress/calendar-entries',
 			'gatherpress/calendar-week',
+			'gatherpress/date-selector',
 			'gatherpress/dropdown',
 			'gatherpress/dropdown-item',
 			'gatherpress/event-date',
