@@ -58,6 +58,16 @@ final class Rsvp {
 	const ERROR_QUERY_ARG = 'gatherpress_rsvp_error';
 
 	/**
+	 * Query arg a magic link adds to its redirect after it confirms an RSVP.
+	 *
+	 * Its value is the RSVP's comment ID, so only blocks showing that RSVP show the confirmation.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const CONFIRMED_QUERY_ARG = 'gatherpress_rsvp_confirmed';
+
+	/**
 	 * RSVP blocks rendered so far in this request, counted per event.
 	 *
 	 * @since 0.37.0
@@ -198,12 +208,18 @@ final class Rsvp {
 				// Render inner blocks for all statuses.
 				$inner_blocks_markup = '';
 
+				$confirmation = $this->get_confirmation_markup(
+					(int) ( $user_data['comment_id'] ?? 0 ),
+					$filtered_status
+				);
+
 				foreach ( $statuses as $status => $serialized_inner_block ) {
-					$class                = $status !== $filtered_status ? 'gatherpress--is-hidden' : '';
+					$is_current           = $status === $filtered_status;
 					$inner_blocks_markup .= sprintf(
-						'<div class="%s" data-rsvp-status="%s">%s</div>',
-						esc_attr( $class ),
+						'<div class="%s" data-rsvp-status="%s">%s%s</div>',
+						esc_attr( $is_current ? '' : 'gatherpress--is-hidden' ),
 						esc_attr( $status ),
+						$is_current ? $confirmation : '',
 						do_blocks( $serialized_inner_block )
 					);
 				}
@@ -238,6 +254,51 @@ final class Rsvp {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * Builds the confirmation the RSVP block shows after a magic link.
+	 *
+	 * The magic link redirects with the RSVP's comment ID (see
+	 * `Rsvp\Setup::get_token_landing_url()`), so RSVP blocks of other events,
+	 * or of other dates of a repeating event, show nothing, and neither does
+	 * the block of another person's session. The message follows the RSVP's
+	 * current status, which a full event can change to the waiting list on
+	 * approval, and shows only for attending or the waiting list, so a
+	 * hand-edited URL confirms nothing the person does not have. It goes
+	 * inside the container of that status, which the view script hides when
+	 * the person changes the RSVP, and the script then removes the message.
+	 * The script also moves focus to it, so screen readers read it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The comment ID of the RSVP the block shows, or 0 without one.
+	 * @param string $status     The RSVP's status.
+	 *
+	 * @return string The confirmation markup, or an empty string.
+	 */
+	private function get_confirmation_markup( int $comment_id, string $status ): string {
+		if ( Utility::get_http_input( INPUT_GET, self::CONFIRMED_QUERY_ARG ) !== (string) $comment_id ) {
+			return '';
+		}
+
+		$messages = array(
+			'attending'    => __( 'Your RSVP is confirmed. You are attending.', 'gatherpress' ),
+			'waiting_list' => __(
+				'Your RSVP is confirmed. The event is full, so you are on the waiting list.',
+				'gatherpress'
+			),
+		);
+
+		if ( ! isset( $messages[ $status ] ) ) {
+			return '';
+		}
+
+		return sprintf(
+			'<p class="gatherpress-rsvp__notice gatherpress-rsvp__confirmation" tabindex="-1"'
+			. ' data-wp-init="callbacks.focusRsvpConfirmation">%s</p>',
+			esc_html( $messages[ $status ] )
+		);
 	}
 
 	/**
@@ -629,7 +690,7 @@ final class Rsvp {
 		$fields = array(
 			'post_id'              => (string) $post_id,
 			'gatherpress_redirect' => Utility::get_current_url(
-				array( Modal_Manager::OPEN_QUERY_ARG, self::ERROR_QUERY_ARG )
+				array( Modal_Manager::OPEN_QUERY_ARG, self::ERROR_QUERY_ARG, self::CONFIRMED_QUERY_ARG )
 			) . '#' . $anchor,
 		);
 

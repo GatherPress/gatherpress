@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Rsvp;
 
+use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Overrides;
@@ -2642,6 +2643,88 @@ class Test_Setup extends Base {
 			$output,
 			'Failed to assert the notice follows the header.'
 		);
+	}
+
+	/**
+	 * The redirect names the RSVP only when this request confirmed the RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_token_landing_url
+	 *
+	 * @return void
+	 */
+	public function test_get_token_landing_url_marks_a_confirmed_rsvp(): void {
+		$post_id    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+		$token      = new Token( $comment_id );
+		$permalink  = (string) get_permalink( $post_id );
+		$landing    = static fn( bool $is_confirmed ): string => Utility::invoke_hidden_method(
+			Setup::get_instance(),
+			'get_token_landing_url',
+			array( $token, get_post( $post_id ), $is_confirmed )
+		);
+
+		$this->assertSame(
+			add_query_arg( Rsvp_Block::CONFIRMED_QUERY_ARG, $comment_id, $permalink ),
+			$landing( true ),
+			'Failed to assert the redirect names the confirmed RSVP.'
+		);
+		$this->assertSame(
+			$permalink,
+			$landing( false ),
+			'Failed to assert a link opened again after confirming goes to the plain event page.'
+		);
+	}
+
+	/**
+	 * For a repeating event, the redirect goes to the page of the RSVP's own date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_token_landing_url
+	 *
+	 * @return void
+	 */
+	public function test_get_token_landing_url_goes_to_the_date_of_the_rsvp(): void {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
+
+		$landing = Utility::invoke_hidden_method(
+			Setup::get_instance(),
+			'get_token_landing_url',
+			array( new Token( $comment_id ), get_post( $post_id ), true )
+		);
+
+		$this->assertStringContainsString( '20990112T190000', $landing, 'Failed to assert the page is the date\'s.' );
+		$this->assertStringContainsString( Rsvp_Block::CONFIRMED_QUERY_ARG . '=' . $comment_id, $landing );
 	}
 
 	/**

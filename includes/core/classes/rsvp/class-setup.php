@@ -15,6 +15,7 @@ namespace GatherPress\Core\Rsvp;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Assets;
+use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
@@ -854,7 +855,8 @@ final class Setup {
 	 *               and does nothing for an RSVP marked as spam or trashed.
 	 * @since 0.37.3 Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
-	 * @since TBD    Refuses to confirm once RSVPs have closed.
+	 * @since TBD    Refuses to confirm once RSVPs have closed. Says in the redirect that the RSVP was just
+	 *               confirmed, and goes to its own date.
 	 *
 	 * @return void
 	 */
@@ -875,6 +877,8 @@ final class Setup {
 		// unapproved, besides taking the token out of the address bar.
 		$moderated = $rsvp_token->is_moderated();
 
+		$is_confirmed = false;
+
 		// An RSVP already confirmed only needs the session.
 		if ( ! $moderated && '0' === $status ) {
 			$this->refuse_after_closing( $rsvp_token, $post );
@@ -884,6 +888,7 @@ final class Setup {
 			}
 
 			$rsvp_token->approve_comment();
+			$is_confirmed = true;
 		}
 
 		// The cookie and redirect need headers, which the PHPUnit runner has
@@ -905,9 +910,37 @@ final class Setup {
 		}
 
 		// 303, so the browser does not send the confirmation again on reload.
-		wp_safe_redirect( (string) get_permalink( $post ), 303 );
+		wp_safe_redirect( $this->get_token_landing_url( $rsvp_token, $post, $is_confirmed ), 303 );
 		exit;
 		// @codeCoverageIgnoreEnd
+	}
+
+	/**
+	 * Builds the event URL a magic link redirects to.
+	 *
+	 * The event's page, or the page of the RSVP's own date for a repeating
+	 * event, as in the link itself. Right after the person confirmed, the URL
+	 * carries the RSVP's comment ID, so the block showing that RSVP can say what
+	 * happened (see `Blocks\Rsvp::get_confirmation_markup()`). Approving can
+	 * put the RSVP on the waiting list when the event is full, so the block
+	 * reads the status itself. The token stays off the URL.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token   $rsvp_token   The magic link's token.
+	 * @param WP_Post $post         The event.
+	 * @param bool    $is_confirmed Whether this request confirmed the RSVP.
+	 *
+	 * @return string The event URL, with the confirmation argument when the RSVP was just confirmed.
+	 */
+	private function get_token_landing_url( Token $rsvp_token, WP_Post $post, bool $is_confirmed ): string {
+		$comment_id = (int) $rsvp_token->get_comment()?->comment_ID;
+		$url        = (string) Occurrence_Link::get_instance()->with_date_of(
+			$comment_id,
+			static fn(): string => (string) get_permalink( $post )
+		);
+
+		return $is_confirmed ? add_query_arg( Rsvp_Block::CONFIRMED_QUERY_ARG, $comment_id, $url ) : $url;
 	}
 
 	/**

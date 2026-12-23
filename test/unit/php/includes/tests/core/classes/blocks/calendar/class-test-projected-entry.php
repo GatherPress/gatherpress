@@ -206,6 +206,14 @@ class Test_Projected_Entry extends Base {
 			'A link with another query isn\'t one of them.'
 		);
 
+		$this->set_request_uri( '/calendar/?query-0-page=14&gatherpress_rsvp_confirmed=5' );
+
+		$this->assertSame(
+			$open . $close,
+			Projected_Entry::without_links( $open . $close ),
+			'The modal manager\'s links stay after a magic link, though they drop its confirmation.'
+		);
+
 		// With plain permalinks every address has the same path, and only the query tells them apart.
 		$this->set_request_uri( '/?page_id=7' );
 
