@@ -764,6 +764,52 @@ class Test_Comment_Dates extends Base {
 	}
 
 	/**
+	 * A comment's link opens its date for an event type without pretty links, on a site that has them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::comment_link
+	 * @covers \GatherPress\Core\Event\Date_Pages::split_key
+	 *
+	 * @return void
+	 */
+	public function test_comment_link_without_pretty_links(): void {
+		register_post_type(
+			'gp_plain_event',
+			array(
+				'public'   => true,
+				'rewrite'  => false,
+				'supports' => array( 'title', 'comments', Event::SUPPORT ),
+			)
+		);
+		$this->set_permalink_structure( '/%postname%/' );
+		// Core skips the redirect on a site with a port in its URL, as a test site can have.
+		add_filter( 'option_home', static fn(): string => 'http://example.org', 11 );
+
+		$series = $this->series( 'gp_plain_event' );
+
+		update_option( 'comments_per_page', 1 );
+		update_option( 'default_comments_page', 'oldest' );
+
+		$this->comment_on( $series, self::SECOND, array( 'comment_date' => '2026-01-01 00:00:00' ) );
+
+		$second = $this->comment_on( $series, self::SECOND, array( 'comment_date' => '2026-01-02 00:00:00' ) );
+
+		foreach ( array( 0, 2 ) as $page ) {
+			update_option( 'page_comments', $page ? 1 : 0 );
+			$this->forget();
+			$this->go_to( get_comment_link( $second ) );
+
+			$this->assertSame( $series, get_queried_object_id() );
+			$this->assertSame( self::SECOND, get_query_var( Date_Pages::QUERY_VAR ) );
+			$this->assertSame( $page, (int) get_query_var( 'cpage' ) );
+			$this->assertNull( redirect_canonical( get_comment_link( $second ), false ), 'No redirect.' );
+		}
+
+		unregister_post_type( 'gp_plain_event' );
+	}
+
+	/**
 	 * A date's comments feed has only its comments.
 	 *
 	 * @since TBD

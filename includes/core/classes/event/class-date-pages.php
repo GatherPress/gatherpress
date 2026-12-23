@@ -112,6 +112,8 @@ final class Date_Pages {
 		// Priority 9: before core's redirect_canonical() at 10, whose paging redirect would drop the date's key.
 		add_action( 'template_redirect', array( $this, 'resolve' ), 9 );
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
+		add_filter( 'request', array( $this, 'split_key' ) );
+		add_filter( 'redirect_canonical', array( $this, 'keep_split_url' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
@@ -228,6 +230,68 @@ final class Date_Pages {
 	}
 
 	/**
+	 * Take what WordPress added to a date's URL back out of the key.
+	 *
+	 * Hooked to `request`. On a site with pretty permalinks, WordPress adds a
+	 * slash, comment page, feed, embed or page number to the end of any post's
+	 * link. For an event type without pretty links, that's the end of the key's
+	 * query arg: `gatherpress_occurrence=20270111T190000/comment-page-2/`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $vars The request's query vars.
+	 *
+	 * @return array<int|string, mixed> The vars, with the added ones as their own. Unchanged for an unknown ending.
+	 */
+	public function split_key( array $vars ): array {
+		global $wp_rewrite;
+
+		$key    = $vars[ self::QUERY_VAR ] ?? '';
+		$match  = array();
+		$ending = sprintf(
+			'(?:%s-(?<cpage>[0-9]+)|(?:%s/)?(?<feed>%s)|(?<embed>embed)|(?<page>[0-9]+))',
+			preg_quote( $wp_rewrite->comments_pagination_base, '#' ),
+			preg_quote( $wp_rewrite->feed_base, '#' ),
+			implode( '|', array_map( 'preg_quote', $wp_rewrite->feeds ) )
+		);
+
+		if (
+			! is_string( $key )
+			|| 1 !== preg_match( sprintf( '#^(?<key>%s)/(?:%s/?)?$#', self::KEY_PATTERN, $ending ), $key, $match )
+		) {
+			return $vars;
+		}
+
+		$vars[ self::QUERY_VAR ] = $match['key'];
+
+		$added = array_intersect_key( $match, array_flip( array( 'cpage', 'feed', 'embed', 'page' ) ) );
+
+		return array_merge( $vars, array_filter( $added, static fn( string $value ): bool => '' !== $value ) );
+	}
+
+	/**
+	 * Keep a request on a URL that `split_key()` read an ending from.
+	 *
+	 * Hooked to `redirect_canonical`. Core would move the ending to the path,
+	 * where the front page's own comment pages can answer it, and redirect
+	 * again without end.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $redirect_url  The URL to redirect to, or false for none.
+	 * @param string $requested_url The requested URL.
+	 *
+	 * @return mixed The URL, or false for a date's URL with an ending.
+	 */
+	public function keep_split_url( mixed $redirect_url, string $requested_url ): mixed {
+		$args = array();
+
+		wp_parse_str( (string) wp_parse_url( $requested_url, PHP_URL_QUERY ), $args );
+
+		return $this->split_key( $args ) === $args ? $redirect_url : false;
+	}
+
+	/**
 	 * A date's URL: the event's link with the key.
 	 *
 	 * @since TBD
@@ -268,7 +332,8 @@ final class Date_Pages {
 		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
 		preg_match( '#^.*/' . $slug . '/(' . self::KEY_PATTERN . ')(?:/|$)#iu', $path, $match );
 
-		$key = $args[ self::QUERY_VAR ] ?? $match[1] ?? '';
+		$args = self::get_instance()->split_key( $args );
+		$key  = $args[ self::QUERY_VAR ] ?? $match[1] ?? '';
 
 		return is_string( $key ) ? $key : '';
 	}
