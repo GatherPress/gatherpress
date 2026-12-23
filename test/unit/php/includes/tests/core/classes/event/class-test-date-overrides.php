@@ -3148,6 +3148,30 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
+	 * A series' published overrides, by slug, without its drafts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::published
+	 *
+	 * @return void
+	 */
+	public function test_published(): void {
+		$instance = Date_Overrides::get_instance();
+		$series   = $this->series();
+
+		$this->assertSame( array(), $instance->published( $series ) );
+
+		$override = $this->override( $series, self::SECOND );
+		$instance->save( $series, self::THIRD, Date_Overrides::DRAFT );
+
+		$this->assertSame(
+			array( strtolower( self::SECOND ) => $override ),
+			wp_list_pluck( $instance->published( $series ), 'ID' )
+		);
+	}
+
+	/**
 	 * A list's events have their overrides loaded together, and other posts are left alone.
 	 *
 	 * @since TBD

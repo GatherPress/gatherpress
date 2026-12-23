@@ -41,6 +41,9 @@ jest.mock( '@src/helpers/editor-settings', () => ( {
 	getFromConfig: () => undefined,
 } ) );
 
+// The event helper loads the core data stores too. Only the status control reads it, and it isn't rendered here.
+jest.mock( '@src/helpers/event', () => ( { getDateSeries: () => null } ) );
+
 // The real helper module loads the core data stores. Its IANA branch is all
 // the offer needs, and the saved values here always use one.
 jest.mock( '@src/helpers/datetime', () => ( {
