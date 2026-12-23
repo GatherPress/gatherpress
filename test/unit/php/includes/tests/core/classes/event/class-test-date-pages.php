@@ -190,6 +190,12 @@ class Test_Date_Pages extends Base {
 				),
 				array(
 					'type'     => 'filter',
+					'name'     => 'request',
+					'priority' => 10,
+					'callback' => array( $instance, 'split_key' ),
+				),
+				array(
+					'type'     => 'filter',
 					'name'     => 'post_type_link',
 					'priority' => 10,
 					'callback' => array( $instance, 'link' ),
@@ -221,6 +227,58 @@ class Test_Date_Pages extends Base {
 			),
 			$instance
 		);
+	}
+
+	/**
+	 * What WordPress adds to the end of a date's query arg becomes its own query var.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::split_key
+	 *
+	 * @return void
+	 */
+	public function test_split_key(): void {
+		$instance = Date_Pages::get_instance();
+		$key      = '20990112T190000';
+		$cases    = array(
+			$key . '/'                => array(),
+			$key . '/comment-page-2/' => array( 'cpage' => '2' ),
+			$key . '/comment-page-2'  => array( 'cpage' => '2' ),
+			$key . '/feed/'           => array( 'feed' => 'feed' ),
+			$key . '/feed/atom/'      => array( 'feed' => 'atom' ),
+			$key . '/embed/'          => array( 'embed' => 'embed' ),
+			$key . '/3/'              => array( 'page' => '3' ),
+		);
+
+		foreach ( $cases as $value => $added ) {
+			$this->assertSame(
+				array_merge(
+					array(
+						'name'                => 'e',
+						Date_Pages::QUERY_VAR => $key,
+					),
+					$added
+				),
+				$instance->split_key(
+					array(
+						'name'                => 'e',
+						Date_Pages::QUERY_VAR => $value,
+					)
+				),
+				$value
+			);
+		}
+
+		$unchanged = array( $key, $key . '/other/', $key . '/3/4/', 'nonsense/3/', '/', array( $key . '/' ) );
+
+		foreach ( $unchanged as $value ) {
+			$vars = array( Date_Pages::QUERY_VAR => $value );
+
+			$this->assertSame( $vars, $instance->split_key( $vars ) );
+		}
+
+		$this->assertSame( array( 'name' => 'e' ), $instance->split_key( array( 'name' => 'e' ) ) );
 	}
 
 	/**

@@ -112,6 +112,7 @@ final class Date_Pages {
 		// Priority 9: before core's redirect_canonical() at 10, whose paging redirect would drop the date's key.
 		add_action( 'template_redirect', array( $this, 'resolve' ), 9 );
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
+		add_filter( 'request', array( $this, 'split_key' ) );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
@@ -228,6 +229,46 @@ final class Date_Pages {
 	}
 
 	/**
+	 * Take what WordPress added to a date's URL back out of the key.
+	 *
+	 * Hooked to `request`. On a site with pretty permalinks, WordPress adds a
+	 * slash, comment page, feed, embed or page number to the end of any post's
+	 * link. For an event type without pretty links, that's the end of the key's
+	 * query arg: `gatherpress_occurrence=20270111T190000/comment-page-2/`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $vars The request's query vars.
+	 *
+	 * @return array<string, mixed> The vars, with the added ones as their own. Unchanged for an unknown ending.
+	 */
+	public function split_key( array $vars ): array {
+		global $wp_rewrite;
+
+		$key    = $vars[ self::QUERY_VAR ] ?? '';
+		$match  = array();
+		$ending = sprintf(
+			'(?:%s-(?<cpage>[0-9]+)|(?:%s/)?(?<feed>%s)|(?<embed>embed)|(?<page>[0-9]+))',
+			preg_quote( $wp_rewrite->comments_pagination_base, '#' ),
+			preg_quote( $wp_rewrite->feed_base, '#' ),
+			implode( '|', $wp_rewrite->feeds )
+		);
+
+		if (
+			! is_string( $key )
+			|| 1 !== preg_match( sprintf( '#^(?<key>%s)/(?:%s/?)?$#', self::KEY_PATTERN, $ending ), $key, $match )
+		) {
+			return $vars;
+		}
+
+		$vars[ self::QUERY_VAR ] = $match['key'];
+
+		$added = array_intersect_key( $match, array_flip( array( 'cpage', 'feed', 'embed', 'page' ) ) );
+
+		return array_merge( $vars, array_filter( $added, static fn( string $value ): bool => '' !== $value ) );
+	}
+
+	/**
 	 * A date's URL: the event's link with the key.
 	 *
 	 * @since TBD
@@ -270,7 +311,8 @@ final class Date_Pages {
 
 		$key = $args[ self::QUERY_VAR ] ?? $match[1] ?? '';
 
-		return is_string( $key ) ? $key : '';
+		// Without what WordPress adds to the end of a link, as in split_key().
+		return is_string( $key ) ? explode( '/', $key )[0] : '';
 	}
 
 	/**
