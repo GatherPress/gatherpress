@@ -1969,7 +1969,11 @@ class Test_Utility extends Base {
 			'middle time with a timezone'                 => array( 'F j g:i a T, Y', 'F j, Y' ),
 			'time in two places'                          => array( 'l g a, F j H:i, Y', 'l, F j, Y' ),
 			'middle time in japanese'                     => array( 'Y年 H:i n月j日', 'Y年 n月j日' ),
-			'middle time and nothing between'             => array( 'mHd', 'md' ),
+			'middle time and nothing between'             => array( 'mHd', 'm d' ),
+			'weekday in brackets after the time'          => array( 'F j, Y g:i a (l)', 'F j, Y (l)' ),
+			'date in brackets after the time'             => array( 'D g:i a [F j]', 'D [F j]' ),
+			'time in brackets'                            => array( 'F j, Y (g:i a)', 'F j, Y' ),
+			'dash before the middle time'                 => array( 'F j - g:i a Y', 'F j - Y' ),
 		);
 	}
 
@@ -2018,6 +2022,9 @@ class Test_Utility extends Base {
 			'german um between date and time is dropped'  => array( 'j. F Y \u\m H:i \U\h\r', 'H:i \U\h\r' ),
 			'german Uhr before the time is dropped'       => array( 'j F Y, \U\h\r H:i', 'H:i' ),
 			'time in the middle of the date'              => array( 'F j g:i a, Y', 'g:i a' ),
+			'weekday in brackets after the time'          => array( 'F j, Y g:i a (l)', 'g:i a' ),
+			'time in brackets'                            => array( 'F j, Y (g:i a)', '(g:i a)' ),
+			'two times with a dash'                       => array( 'F j, Y g:i a - F j, Y g:i a', 'g:i a - g:i a' ),
 			'time in two pieces'                          => array( 'g F j, Y i', 'g i' ),
 		);
 	}

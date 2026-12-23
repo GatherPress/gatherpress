@@ -118,6 +118,11 @@ class Test_Date_Format extends Base {
 			'Escaped text is no time, what comes first joins the first piece, and the timezone is left out.'
 		);
 		$this->assertSame( array(), $pieces( '\a\t - T' ) );
+		$this->assertSame(
+			array( array( 'date', 'F j ' ), array( 'time', 'g:i a ' ), array( 'date', '(l)' ) ),
+			$pieces( 'F j g:i a (l)' ),
+			'An opening bracket goes with what it opens.'
+		);
 	}
 
 	/**

@@ -121,6 +121,14 @@ final class Date_Format {
 			}
 
 			if ( '' !== $kind && ( null === $last || $pieces[ $last ]['kind'] !== $kind ) ) {
+				// An opening bracket goes with what it opens: 'g:i a (l)' leaves 'g:i a'.
+				if (
+					null !== $last
+					&& in_array( end( $pieces[ $last ]['tokens'] )['value'], array( '(', '[' ), true )
+				) {
+					$lead[] = array_pop( $pieces[ $last ]['tokens'] );
+				}
+
 				$pieces[] = array(
 					'kind'   => $kind,
 					'tokens' => array( ...$lead, $token ),
@@ -140,8 +148,9 @@ final class Date_Format {
 	 * Join the pieces of one kind back into a format.
 	 *
 	 * Where a piece of the other kind was between two of them, the
-	 * punctuation after it separates them, or else the punctuation before it:
-	 * both 'F j g:i a, Y' and 'F j, g:i a Y' have the date 'F j, Y'.
+	 * punctuation after it separates them, or else the punctuation before it
+	 * and a space: both 'F j g:i a, Y' and 'F j, g:i a Y' have the date
+	 * 'F j, Y'.
 	 *
 	 * @since TBD
 	 *
@@ -164,8 +173,11 @@ final class Date_Format {
 				$joined = array_slice( $joined, 0, count( $joined ) - count( $before ) );
 
 				if ( '' === trim( implode( '', array_column( $after, 'value' ) ) ) ) {
-					$is_mark = static fn ( array $token ): bool => '' !== trim( $token['value'] );
-					$joined  = array( ...$joined, ...array_filter( $before, $is_mark ) );
+					$space = array(
+						'type'  => 'char',
+						'value' => ' ',
+					);
+					$after = array( ...self::drop_lead_in( $before ), $space );
 				}
 
 				$joined = array( ...$joined, ...$after );

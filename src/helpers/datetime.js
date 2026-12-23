@@ -888,6 +888,11 @@ function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
 		const kind = isDate ? 'date' : 'time';
 
 		if ( ( isTime || isDate ) && last?.kind !== kind ) {
+			// An opening bracket goes with what it opens: 'g:i a (l)' leaves 'g:i a'.
+			if ( [ '(', '[' ].includes( last?.tokens.at( -1 ).value ) ) {
+				lead.push( last.tokens.pop() );
+			}
+
 			pieces.push( { kind, tokens: [ ...lead, token ] } );
 			lead = [];
 		} else {
@@ -902,7 +907,7 @@ function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
  * Join the pieces of one kind back into a format.
  *
  * Where a piece of the other kind was between two of them, the punctuation
- * after it separates them, or else the punctuation before it: both
+ * after it separates them, or else the punctuation before it and a space: both
  * 'F j g:i a, Y' and 'F j, g:i a Y' have the date 'F j, Y'.
  *
  * @since TBD
@@ -927,8 +932,9 @@ function joinPieces( pieces, kind ) {
 
 			joined = [
 				...joined.slice( 0, joined.length - before.length ),
-				...( after.some( isMark ) ? [] : before.filter( isMark ) ),
-				...after,
+				...( after.some( isMark )
+					? after
+					: [ ...dropLeadIn( before ), { type: 'char', value: ' ' } ] ),
 			];
 		}
 

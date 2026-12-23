@@ -966,6 +966,11 @@ describe( 'removeNonTimePHPFormatChars', () => {
 	test( 'keeps the whole time when the date is around it or inside it', () => {
 		expect( removeNonTimePHPFormatChars( 'F j g:i a, Y' ) ).toBe( 'g:i a' );
 		expect( removeNonTimePHPFormatChars( 'g F j, Y i' ) ).toBe( 'g i' );
+		expect( removeNonTimePHPFormatChars( 'F j, Y g:i a (l)' ) ).toBe( 'g:i a' );
+		expect( removeNonTimePHPFormatChars( 'F j, Y (g:i a)' ) ).toBe( '(g:i a)' );
+		expect(
+			removeNonTimePHPFormatChars( 'F j, Y g:i a - F j, Y g:i a' ),
+		).toBe( 'g:i a - g:i a' );
 		expect( removeNonTimePHPFormatChars( '\\a\\t' ) ).toBe( '' );
 	} );
 
@@ -1368,7 +1373,11 @@ describe( 'removeTimePHPFormatChars', () => {
 		[ 'middle time with a timezone', 'F j g:i a T, Y', 'F j, Y' ],
 		[ 'time in two places', 'l g a, F j H:i, Y', 'l, F j, Y' ],
 		[ 'middle time in japanese', 'Y年 H:i n月j日', 'Y年 n月j日' ],
-		[ 'middle time and nothing between', 'mHd', 'md' ],
+		[ 'middle time and nothing between', 'mHd', 'm d' ],
+		[ 'weekday in brackets after the time', 'F j, Y g:i a (l)', 'F j, Y (l)' ],
+		[ 'date in brackets after the time', 'D g:i a [F j]', 'D [F j]' ],
+		[ 'time in brackets', 'F j, Y (g:i a)', 'F j, Y' ],
+		[ 'dash before the middle time', 'F j - g:i a Y', 'F j - Y' ],
 	] )( 'puts the date back together: %s', ( name, format, expected ) => {
 		expect( removeTimePHPFormatChars( format ) ).toBe( expected );
 	} );
