@@ -811,7 +811,7 @@ final class Setup {
 		// An RSVP already confirmed only needs the session.
 		if ( '0' === $status ) {
 			if ( ! $this->is_confirm_request() ) {
-				$this->show_confirm_page( $post );
+				$this->show_confirm_page( $post, (int) $rsvp_token->get_comment()?->comment_ID );
 			}
 
 			$rsvp_token->approve_comment();
@@ -852,8 +852,10 @@ final class Setup {
 	 * Show the page with the button that confirms an RSVP, and stop.
 	 *
 	 * A level-one heading and a link to the event orient the person who
-	 * opened the emailed link. The link is a plain GET to the event, so
-	 * following it cannot confirm the RSVP. Only the form's POST does.
+	 * opened the emailed link. For a repeating event, the link and title
+	 * follow the RSVP's own date, matching the emailed link. The link is a
+	 * plain GET to the event, so following it cannot confirm the RSVP. Only
+	 * the form's POST does.
 	 *
 	 * The form posts back to the link it was opened from, so the token, and
 	 * any date in the URL, come with it. `wp_die()` sends the page with
@@ -861,20 +863,31 @@ final class Setup {
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The event the RSVP is for.
+	 * @param WP_Post $post       The event the RSVP is for.
+	 * @param int     $comment_id The ID of the RSVP comment.
 	 *
 	 * @return void
 	 */
-	private function show_confirm_page( WP_Post $post ): void {
-		$event_title = wp_strip_all_tags( get_the_title( $post ) );
+	private function show_confirm_page( WP_Post $post, int $comment_id ): void {
+		// The RSVP's own date gives the event's link and, when a date sets one, its title.
+		$occurrence_link = Occurrence_Link::get_instance();
+		$event_title     = (string) $occurrence_link->with_date_of(
+			$comment_id,
+			static fn(): string => wp_strip_all_tags( get_the_title( $post ) )
+		);
+		$event_url       = (string) $occurrence_link->with_date_of(
+			$comment_id,
+			static fn(): string => (string) get_permalink( $post )
+		);
+		$link_text       = '' !== $event_title ? $event_title : __( 'View event', 'gatherpress' );
 
 		// The heading and the link label are translated through the project's i18n functions.
 		// The event title is localizable post content, escaped before it goes into the link.
 		$event_link = sprintf(
 			'<p>%1$s <a href="%2$s">%3$s</a></p>',
 			esc_html__( 'See the event before you confirm:', 'gatherpress' ),
-			esc_url( (string) get_permalink( $post ) ),
-			esc_html( $event_title )
+			esc_url( $event_url ),
+			esc_html( $link_text )
 		);
 
 		$message = sprintf(

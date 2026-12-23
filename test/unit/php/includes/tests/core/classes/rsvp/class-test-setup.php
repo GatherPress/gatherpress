@@ -9,12 +9,16 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Cleanup;
 use GatherPress\Core\Rsvp\Flag\Setup as Flag_Setup;
 use GatherPress\Core\Rsvp\Form;
 use GatherPress\Core\Rsvp\List_Table;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Setup;
@@ -54,6 +58,9 @@ class Test_Setup extends Base {
 		parent::set_up();
 
 		$this->saved_server = $_SERVER;
+
+		Occurrence_Link::get_instance()->maybe_install();
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 	}
 
 	/**
@@ -65,6 +72,8 @@ class Test_Setup extends Base {
 	 */
 	public function tear_down(): void {
 		$_SERVER = $this->saved_server;
+
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 
 		parent::tear_down();
 	}
@@ -603,17 +612,18 @@ class Test_Setup extends Base {
 	 *
 	 * @since 0.37.2
 	 *
-	 * @param int $approved The RSVP's approval state.
+	 * @param int    $approved The RSVP's approval state.
+	 * @param string $title    The event's title.
 	 *
 	 * @return int The RSVP comment ID.
 	 */
-	private function prepare_magic_link( int $approved = 0 ): int {
+	private function prepare_magic_link( int $approved = 0, string $title = '<b>Gala</b> & Dinner' ): int {
 		$comment_id = $this->factory->comment->create(
 			array(
 				'comment_post_ID'      => $this->factory->post->create(
 					array(
 						'post_type'  => Event::POST_TYPE,
-						'post_title' => '<b>Gala</b> & Dinner',
+						'post_title' => $title,
 					)
 				),
 				'comment_type'         => Rsvp::COMMENT_TYPE,
@@ -826,7 +836,7 @@ class Test_Setup extends Base {
 		$post       = get_post( (int) get_comment( $comment_id )->comment_post_ID );
 
 		try {
-			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post ) );
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post, $comment_id ) );
 			$this->fail( 'The page should stop the request.' );
 		} catch ( WPDieException $e ) {
 			$page = $e->getMessage();
@@ -873,7 +883,7 @@ class Test_Setup extends Base {
 		$permalink  = get_permalink( $post );
 
 		try {
-			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post ) );
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post, $comment_id ) );
 			$this->fail( 'The page should stop the request.' );
 		} catch ( WPDieException $e ) {
 			$page = $e->getMessage();
@@ -897,7 +907,8 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_show_confirm_page_strings_are_translatable(): void {
-		$post = get_post( (int) get_comment( $this->prepare_magic_link() )->comment_post_ID );
+		$comment_id = $this->prepare_magic_link();
+		$post       = get_post( (int) get_comment( $comment_id )->comment_post_ID );
 
 		$translations = array(
 			'Confirm your RSVP'                 => 'Translated heading',
@@ -911,7 +922,7 @@ class Test_Setup extends Base {
 		add_filter( 'gettext', $translate, 10, 3 );
 
 		try {
-			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post ) );
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post, $comment_id ) );
 			$this->fail( 'The page should stop the request.' );
 		} catch ( WPDieException $e ) {
 			$page = $e->getMessage();
@@ -921,6 +932,113 @@ class Test_Setup extends Base {
 
 		$this->assertStringContainsString( '<h1>Translated heading</h1>', $page );
 		$this->assertStringContainsString( '<p>Translated link label <a href="', $page );
+	}
+
+	/**
+	 * The event link and title follow the RSVP's own date in a repeating event.
+	 *
+	 * @since TBD
+	 * @covers ::handle_rsvp_token
+	 * @covers ::show_confirm_page
+	 *
+	 * @return void
+	 */
+	public function test_show_confirm_page_follows_rsvp_date_of_repeating_event(): void {
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Weekly meetup',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+		$this->assertIsInt( $override_id );
+		wp_update_post(
+			array(
+				'ID'         => $override_id,
+				'post_title' => 'January 12 edition',
+			)
+		);
+
+		$comment_id = (int) $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_type'         => Rsvp::COMMENT_TYPE,
+				'comment_author_email' => 'later-date@example.test',
+				'comment_approved'     => 0,
+			)
+		);
+
+		$token = new Token( $comment_id );
+		$token->generate_token();
+		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
+		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
+
+		$expected_url = Date_Pages::url( (string) get_permalink( get_post( $post_id ) ), '20990112T190000' );
+		$page         = $this->run_token_handler();
+
+		$this->assertStringContainsString(
+			sprintf( '<a href="%s">January 12 edition</a>', esc_url( $expected_url ) ),
+			$page,
+			'The link and title come from the RSVP date.'
+		);
+		$this->assertStringContainsString( 'confirm your RSVP for January 12 edition.', $page );
+		$this->assertStringNotContainsString( 'Weekly meetup', $page, 'The series title is not used.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date shown is put back.' );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP is still waiting.' );
+	}
+
+	/**
+	 * An event without a title gets named fallback link text that is translatable.
+	 *
+	 * @since TBD
+	 * @covers ::show_confirm_page
+	 *
+	 * @return void
+	 */
+	public function test_show_confirm_page_empty_title_uses_fallback_link_text(): void {
+		$comment_id = $this->prepare_magic_link( 0, '' );
+		$post       = get_post( (int) get_comment( $comment_id )->comment_post_ID );
+
+		$translate = static function ( $translation, $text, $domain ) {
+			return 'gatherpress' === $domain && 'View event' === $text ? 'Translated view event' : $translation;
+		};
+
+		add_filter( 'gettext', $translate, 10, 3 );
+
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post, $comment_id ) );
+			$this->fail( 'The page should stop the request.' );
+		} catch ( WPDieException $e ) {
+			$page = $e->getMessage();
+		} finally {
+			remove_filter( 'gettext', $translate, 10 );
+		}
+
+		$this->assertStringContainsString(
+			sprintf( '<a href="%s">Translated view event</a>', esc_url( (string) get_permalink( $post ) ) ),
+			$page,
+			'The fallback link text is used when the event has no title, and it is translatable.'
+		);
 	}
 
 	/**
