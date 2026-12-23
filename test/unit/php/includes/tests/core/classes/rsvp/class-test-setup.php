@@ -2440,7 +2440,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * The redirect names the event only when this request confirmed the RSVP.
+	 * The redirect names the RSVP only when this request confirmed the RSVP.
 	 *
 	 * @since TBD
 	 *
@@ -2449,19 +2449,20 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_get_token_landing_url_marks_a_confirmed_rsvp(): void {
-		$post_id   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$token     = new Token( $this->create_rsvp( $post_id, Status::ATTENDING, '1' ) );
-		$permalink = (string) get_permalink( $post_id );
-		$landing   = static fn( bool $is_confirmed ): string => Utility::invoke_hidden_method(
+		$post_id    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+		$token      = new Token( $comment_id );
+		$permalink  = (string) get_permalink( $post_id );
+		$landing    = static fn( bool $is_confirmed ): string => Utility::invoke_hidden_method(
 			Setup::get_instance(),
 			'get_token_landing_url',
 			array( $token, get_post( $post_id ), $is_confirmed )
 		);
 
 		$this->assertSame(
-			add_query_arg( Rsvp_Block::CONFIRMED_QUERY_ARG, $post_id, $permalink ),
+			add_query_arg( Rsvp_Block::CONFIRMED_QUERY_ARG, $comment_id, $permalink ),
 			$landing( true ),
-			'Failed to assert a confirmed RSVP names its event.'
+			'Failed to assert the redirect names the confirmed RSVP.'
 		);
 		$this->assertSame(
 			$permalink,
@@ -2517,7 +2518,7 @@ class Test_Setup extends Base {
 		);
 
 		$this->assertStringContainsString( '20990112T190000', $landing, 'Failed to assert the page is the date\'s.' );
-		$this->assertStringContainsString( Rsvp_Block::CONFIRMED_QUERY_ARG . '=' . $post_id, $landing );
+		$this->assertStringContainsString( Rsvp_Block::CONFIRMED_QUERY_ARG . '=' . $comment_id, $landing );
 	}
 
 	/**

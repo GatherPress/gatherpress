@@ -413,9 +413,9 @@ const { state, actions } = store( 'gatherpress', {
 		/**
 		 * Moves focus to the confirmation shown after a magic link.
 		 *
-		 * The server renders the confirmation only in the RSVP block of the
-		 * event the page URL names, and only when the visitor is attending
-		 * or on its waiting list. Focus makes screen readers read it,
+		 * The server renders the confirmation only in blocks showing the RSVP
+		 * the page URL names, and only when that RSVP is attending or on the
+		 * waiting list. Focus makes screen readers read it,
 		 * as the RSVP Form does with its success message (#2392). When the
 		 * event has several RSVP blocks on the page, only the first one that
 		 * is visible gets focus, so the page does not scroll past it. The

@@ -195,9 +195,9 @@ class Test_Rsvp extends Base {
 	/**
 	 * Coverage for the confirmation a magic link shows in the RSVP block.
 	 *
-	 * The confirmation renders inside the container of the visitor's status,
-	 * and only when the query argument names the block's event, so the RSVP
-	 * block of another event on the same page stays quiet.
+	 * The confirmation renders inside the container of the RSVP's status,
+	 * and only when the query argument names the RSVP the block shows, so the
+	 * RSVP block of another event on the same page stays quiet.
 	 *
 	 * @since TBD
 	 * @covers ::transform_block_content
@@ -211,8 +211,8 @@ class Test_Rsvp extends Base {
 		$other_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$user     = $this->mock->user( true )->get();
 
-		( new Core_Rsvp( $post_id ) )->save( $user->ID, 'attending' );
-		( new Core_Rsvp( $other_id ) )->save( $user->ID, 'attending' );
+		$rsvp_id       = ( new Core_Rsvp( $post_id ) )->save( $user->ID, 'attending' )['comment_id'];
+		$other_rsvp_id = ( new Core_Rsvp( $other_id ) )->save( $user->ID, 'attending' )['comment_id'];
 
 		$block = array(
 			'blockName'   => 'gatherpress/rsvp-v2',
@@ -250,13 +250,13 @@ class Test_Rsvp extends Base {
 			. '<p class="gatherpress-rsvp__notice gatherpress-rsvp__confirmation" tabindex="-1"'
 			. ' data-wp-init="callbacks.focusRsvpConfirmation">Your RSVP is confirmed. You are attending.</p>'
 			. '<p class="wp-block-paragraph">Attending content</p></div>',
-			$render( (string) $post_id ),
-			'Failed to assert the confirmation renders first in the container of the visitor\'s status.'
+			$render( (string) $rsvp_id ),
+			'Failed to assert the confirmation renders first in the container of the RSVP\'s status.'
 		);
 		$this->assertStringNotContainsString(
 			'gatherpress-rsvp__confirmation',
-			$render( (string) $other_id ),
-			'Failed to assert a confirmation for another event shows nothing, though the visitor attends both.'
+			$render( (string) $other_rsvp_id ),
+			'Failed to assert a confirmation for another RSVP of the same person shows nothing.'
 		);
 		$this->assertStringNotContainsString(
 			'gatherpress-rsvp__confirmation',
@@ -303,7 +303,7 @@ class Test_Rsvp extends Base {
 		$this->assertSame(
 			'',
 			Utility::invoke_hidden_method( $instance, 'get_confirmation_markup', array( 43, 'attending' ) ),
-			'Failed to assert a query argument for another event shows nothing.'
+			'Failed to assert a query argument for another RSVP shows nothing.'
 		);
 		$this->assertSame(
 			'',
@@ -1572,6 +1572,38 @@ class Test_Rsvp extends Base {
 			substr_count( $output, sprintf( 'form="%s"', $form_id ) ),
 			'Only the shown container joins the form: its two RSVP buttons and two fields.'
 		);
+	}
+
+	/**
+	 * The form's redirect drops a magic link's confirmation, so it shows once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_rsvp_form
+	 *
+	 * @return void
+	 */
+	public function test_get_rsvp_form_drops_the_confirmation(): void {
+		$post_id = $this->set_up_upcoming_event();
+
+		$this->go_to(
+			add_query_arg(
+				array(
+					'ref'                     => 'x',
+					Rsvp::CONFIRMED_QUERY_ARG => $post_id,
+				),
+				get_permalink( $post_id )
+			)
+		);
+
+		$form = Utility::invoke_hidden_method(
+			Rsvp::get_instance(),
+			'get_rsvp_form',
+			array( 'form-id', $post_id, 'attending', 'anchor' )
+		);
+
+		$this->assertStringContainsString( 'ref=x#anchor', $form, 'The redirect keeps the rest of the address.' );
+		$this->assertStringNotContainsString( Rsvp::CONFIRMED_QUERY_ARG, $form );
 	}
 
 	/**

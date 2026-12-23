@@ -920,7 +920,7 @@ final class Setup {
 	 *
 	 * The event's page, or the page of the RSVP's own date for a repeating
 	 * event, as in the link itself. Right after the person confirmed, the URL
-	 * carries the event's post ID, so that event's RSVP block can say what
+	 * carries the RSVP's comment ID, so the block showing that RSVP can say what
 	 * happened (see `Blocks\Rsvp::get_confirmation_markup()`). Approving can
 	 * put the RSVP on the waiting list when the event is full, so the block
 	 * reads the status itself. The token stays off the URL.
@@ -934,12 +934,13 @@ final class Setup {
 	 * @return string The event URL, with the confirmation argument when the RSVP was just confirmed.
 	 */
 	private function get_token_landing_url( Token $rsvp_token, WP_Post $post, bool $is_confirmed ): string {
-		$url = (string) Occurrence_Link::get_instance()->with_date_of(
-			(int) $rsvp_token->get_comment()?->comment_ID,
+		$comment_id = (int) $rsvp_token->get_comment()?->comment_ID;
+		$url        = (string) Occurrence_Link::get_instance()->with_date_of(
+			$comment_id,
 			static fn(): string => (string) get_permalink( $post )
 		);
 
-		return $is_confirmed ? add_query_arg( Rsvp_Block::CONFIRMED_QUERY_ARG, $post->ID, $url ) : $url;
+		return $is_confirmed ? add_query_arg( Rsvp_Block::CONFIRMED_QUERY_ARG, $comment_id, $url ) : $url;
 	}
 
 	/**

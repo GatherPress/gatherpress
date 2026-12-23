@@ -60,7 +60,7 @@ final class Rsvp {
 	/**
 	 * Query arg a magic link adds to its redirect after it confirms an RSVP.
 	 *
-	 * Its value is the event's post ID, so only that event's RSVP blocks show the confirmation.
+	 * Its value is the RSVP's comment ID, so only blocks showing that RSVP show the confirmation.
 	 *
 	 * @since TBD
 	 * @var string
@@ -208,7 +208,10 @@ final class Rsvp {
 				// Render inner blocks for all statuses.
 				$inner_blocks_markup = '';
 
-				$confirmation = $this->get_confirmation_markup( $post_id, $filtered_status );
+				$confirmation = $this->get_confirmation_markup(
+					(int) ( $user_data['comment_id'] ?? 0 ),
+					$filtered_status
+				);
 
 				foreach ( $statuses as $status => $serialized_inner_block ) {
 					$is_current           = $status === $filtered_status;
@@ -256,9 +259,10 @@ final class Rsvp {
 	/**
 	 * Builds the confirmation the RSVP block shows after a magic link.
 	 *
-	 * The magic link redirects with the event's post ID (see
-	 * `Rsvp\Setup::get_token_landing_url()`), so RSVP blocks of other events
-	 * on the same page show nothing. The message follows the visitor's
+	 * The magic link redirects with the RSVP's comment ID (see
+	 * `Rsvp\Setup::get_token_landing_url()`), so RSVP blocks of other events,
+	 * or of other dates of a repeating event, show nothing, and neither does
+	 * the block of another person's session. The message follows the RSVP's
 	 * current status, which a full event can change to the waiting list on
 	 * approval, and shows only for attending or the waiting list, so a
 	 * hand-edited URL confirms nothing the person does not have. It goes
@@ -268,13 +272,13 @@ final class Rsvp {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id The event post ID of the RSVP block.
-	 * @param string $status  The visitor's RSVP status.
+	 * @param int    $comment_id The comment ID of the RSVP the block shows, or 0 without one.
+	 * @param string $status     The RSVP's status.
 	 *
 	 * @return string The confirmation markup, or an empty string.
 	 */
-	private function get_confirmation_markup( int $post_id, string $status ): string {
-		if ( Utility::get_http_input( INPUT_GET, self::CONFIRMED_QUERY_ARG ) !== (string) $post_id ) {
+	private function get_confirmation_markup( int $comment_id, string $status ): string {
+		if ( Utility::get_http_input( INPUT_GET, self::CONFIRMED_QUERY_ARG ) !== (string) $comment_id ) {
 			return '';
 		}
 

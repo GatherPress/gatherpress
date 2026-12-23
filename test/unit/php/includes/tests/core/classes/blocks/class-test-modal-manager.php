@@ -634,8 +634,9 @@ class Test_Modal_Manager extends Base {
 		$this->go_to(
 			add_query_arg(
 				array(
-					'ref'                 => 'x',
-					Rsvp::ERROR_QUERY_ARG => $post_id,
+					'ref'                     => 'x',
+					Rsvp::ERROR_QUERY_ARG     => $post_id,
+					Rsvp::CONFIRMED_QUERY_ARG => $post_id,
 				),
 				get_permalink( $post_id )
 			)
@@ -752,6 +753,11 @@ class Test_Modal_Manager extends Base {
 		);
 		$this->assertStringContainsString( 'href="https://example.org/"', $output, 'A link with an href keeps it.' );
 		$this->assertStringNotContainsString( Rsvp::ERROR_QUERY_ARG, $output, 'The URL drops the RSVP error.' );
+		$this->assertStringNotContainsString(
+			Rsvp::CONFIRMED_QUERY_ARG,
+			$output,
+			'The URL drops the magic link\'s confirmation.'
+		);
 		$this->assertStringNotContainsString( '<form', $output, 'Links need no form.' );
 	}
 
