@@ -37,6 +37,15 @@ import { REPEAT_FIELD } from '../../helpers/repeat';
 const DESCRIPTION_ID = 'gatherpress-repeat-schedule-occurrences-description';
 
 /**
+ * Half the panel's width each, so the buttons line up with the search above them.
+ *
+ * @since TBD
+ *
+ * @type {Object}
+ */
+const BUTTON_STYLE = { flex: 1, justifyContent: 'center' };
+
+/**
  * A search of a saved repeating event's occurrences to come, to edit or view one of them.
  *
  * Typing searches the occurrences on the server, so a long series doesn't load
@@ -129,7 +138,7 @@ const OccurrenceSearch = () => {
 	return (
 		<VStack
 			as="fieldset"
-			spacing={ 2 }
+			spacing={ 4 }
 			className="gatherpress-repeat-schedule-occurrences"
 			aria-describedby={ DESCRIPTION_ID }
 			style={ { border: 0, margin: 0, padding: 0 } }
@@ -137,7 +146,7 @@ const OccurrenceSearch = () => {
 			<BaseControl.VisualLabel as="legend">
 				{ __( 'Edit an occurrence', 'gatherpress' ) }
 			</BaseControl.VisualLabel>
-			<Text id={ DESCRIPTION_ID } as="p" variant="muted" size={ 12 }>
+			<Text id={ DESCRIPTION_ID } as="p" variant="muted" size={ 12 } lineHeight={ 1.5 }>
 				{ sprintf(
 					/* translators: %s: Singular post type label, e.g. "event". */
 					__(
@@ -165,9 +174,11 @@ const OccurrenceSearch = () => {
 					{ __( 'The occurrences could not be loaded.', 'gatherpress' ) }
 				</Notice>
 			) }
-			<HStack justify="flex-start" spacing={ 2 }>
+			<HStack spacing={ 2 }>
 				<Button
+					__next40pxDefaultSize
 					variant="secondary"
+					style={ BUTTON_STYLE }
 					href={ selected?.edit_link }
 					disabled={ ! selected }
 					accessibleWhenDisabled
@@ -176,7 +187,9 @@ const OccurrenceSearch = () => {
 				</Button>
 				{ /* In a new tab, so unsaved changes to the event stay open. */ }
 				<Button
+					__next40pxDefaultSize
 					variant="secondary"
+					style={ BUTTON_STYLE }
 					href={ selected?.url }
 					target="_blank"
 					disabled={ ! selected }

@@ -402,7 +402,14 @@ const RepeatSchedule = () => {
 									);
 								} ) }
 							</HStack>
-							<Text id={ `${ weekdaysId }__help` } variant="muted">
+							<Text
+								id={ `${ weekdaysId }__help` }
+								as="p"
+								variant="muted"
+								size={ 12 }
+								lineHeight={ 1.5 }
+								style={ { marginTop: '8px' } }
+							>
 								{ __( 'Choose at least one day.', 'gatherpress' ) }
 							</Text>
 						</fieldset>
