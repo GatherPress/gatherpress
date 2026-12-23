@@ -213,10 +213,18 @@ final class External_Id {
 			)
 		);
 
+		if ( false === $linked ) {
+			// The table can be gone while the option says it's there, such as after a partial restore of the
+			// database. The next request then checks, and creates it if it is.
+			delete_option( self::SCHEMA_OPTION );
+
+			return false;
+		}
+
 		// So a cached lookup that found nothing isn't used again.
 		clean_comment_cache( $comment_id );
 
-		return false !== $linked;
+		return true;
 	}
 
 	/**

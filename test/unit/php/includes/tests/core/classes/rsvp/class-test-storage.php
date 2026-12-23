@@ -567,6 +567,12 @@ class Test_Storage extends Base {
 		$this->assertSame( Status::NOT_ATTENDING, $state->data->status );
 		$this->assertNull( $storage->get( $identity ), 'An ID without its provider finds none.' );
 
+		wp_trash_comment( $ids[0] );
+		$this->assertNull( $storage->get( $identity, $provider ), 'Nor does an RSVP in the trash.' );
+
+		wp_untrash_comment( $ids[0] );
+		$this->assertSame( $ids[0], (int) $storage->get( $identity, $provider )?->comment->comment_ID, 'Restored.' );
+
 		list( , $other_event ) = $this->make_storage();
 
 		$this->assertNull( $other_event->get( $identity, $provider ), 'Nor does another event.' );
@@ -584,6 +590,8 @@ class Test_Storage extends Base {
 	 * @return void
 	 */
 	public function test_save_fails_without_its_external_id(): void {
+		global $wpdb;
+
 		list( $event_id, $storage ) = $this->make_storage();
 
 		$email  = new Identity( Identity_Type::EMAIL, 'attendee@example.test' );
@@ -607,12 +615,25 @@ class Test_Storage extends Base {
 		$this->assertFalse( $link( 'link_external_id', $person ) );
 		$this->assertTrue( $link( 'link_external_id', $email ), 'Other identities need nothing stored.' );
 
+		// The same when the table is there but the write fails.
+		$break      = static fn( string $query ): string => str_starts_with( $query, 'REPLACE' ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+
+		foreach ( array( $id, null ) as $comment_id ) {
+			update_option( External_Id::SCHEMA_OPTION, $schema );
+			$this->assertFalse( $storage->save( $intent, $comment_id ) );
+		}
+
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
 		update_option( External_Id::SCHEMA_OPTION, $schema );
 
 		$this->assertCount(
 			1,
 			Query::get_instance()->get_rsvps( array( 'post_id' => $event_id ) ),
-			'The new RSVP is not kept.'
+			'No new RSVP is kept.'
 		);
 	}
 

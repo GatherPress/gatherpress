@@ -793,8 +793,13 @@ class Test_Setup extends Base {
 		// Add rewrite_rules option to verify it gets deleted.
 		add_option( 'rewrite_rules', array( 'test' => 'rules' ) );
 
+		// The option is written once the external ID table is created, so its return shows that happened here.
+		delete_option( External_Id::SCHEMA_OPTION );
+
 		// Call create_tables.
 		Utility::invoke_hidden_method( $instance, 'create_tables' );
+
+		$this->assertTrue( External_Id::get_instance()->is_ready(), 'The RSVP external ID table was created.' );
 
 		// Verify table structure.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table structure.
@@ -842,7 +847,7 @@ class Test_Setup extends Base {
 			'RSVP occurrence table should have recurrence_id column.'
 		);
 
-		// The RSVP external ID table is created along with them.
+		// Verify the RSVP external ID table structure.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Required for testing table structure.
 		$external_columns = $wpdb->get_results( $wpdb->prepare( 'DESCRIBE %i', External_Id::table() ) );
 

@@ -178,6 +178,8 @@ class Test_External_Id extends Base {
 	 * @return void
 	 */
 	public function test_link(): void {
+		global $wpdb;
+
 		$instance   = External_Id::get_instance();
 		$comment_id = $this->linked_comment();
 
@@ -193,6 +195,22 @@ class Test_External_Id extends Base {
 		delete_option( External_Id::SCHEMA_OPTION );
 		$this->assertFalse( $instance->link( $comment_id, 'tickets', 44 ) );
 		update_option( External_Id::SCHEMA_OPTION, External_Id::SCHEMA_VERSION );
+
+		// A failed write has the next request check for the table.
+		$break      = static fn( string $query ): string => str_starts_with( $query, 'REPLACE' ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+		$linked = $instance->link( $comment_id, 'tickets', 44 );
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+
+		$this->assertFalse( $linked );
+		$this->assertSame( '43', $this->row( $comment_id )['external_id'], 'The row it had stays.' );
+		$this->assertFalse( $instance->is_ready() );
+
+		$instance->maybe_install();
+		$this->assertTrue( $instance->is_ready() );
 	}
 
 	/**

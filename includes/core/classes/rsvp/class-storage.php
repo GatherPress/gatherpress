@@ -118,9 +118,10 @@ final class Storage {
 			return null;
 		}
 
-		// The identity already pins the row (a user id or an email is
-		// unique per event); the provider is passed through so hydration
-		// uses it directly instead of re-resolving from the comment.
+		// The query already pins the row (a user id or an email is unique
+		// per event, and an external ID per event and provider); the provider
+		// is passed through so hydration uses it directly instead of
+		// re-resolving from the comment.
 		return self::hydrate( $rsvp, $identity, $provider );
 	}
 
