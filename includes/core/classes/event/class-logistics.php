@@ -57,7 +57,7 @@ final class Logistics {
 	/**
 	 * Read the logistics of an event as they are stored now.
 	 *
-	 * The occurrences are read from meta rather than through `Event::get_datetime()`,
+	 * The dates are read from meta rather than through `Event::get_datetime()`,
 	 * which caches and applies the viewer's time zone preference.
 	 *
 	 * For the override of one occurrence of a repeating event, only the status

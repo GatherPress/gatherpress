@@ -81,17 +81,17 @@ final class Window {
 	 *
 	 * @since TBD
 	 *
-	 * @param int                $post_id    The event's post ID.
-	 * @param Occurrence|null    $occurrence The event's date, or null for an event without one or that takes no RSVPs.
-	 * @param bool               $is_date    Whether it's one occurrence of a repeating event.
-	 * @param Window_Offset|null $opens      How long before the event RSVPs open, or null for once it's published.
-	 * @param Window_Offset|null $closes     How long before the event RSVPs close, or null for when it ends.
-	 * @param Closure            $on_occurrence    Runs a callback with that occurrence as the event's current one.
+	 * @param int                $post_id       The event's post ID.
+	 * @param Occurrence|null    $occurrence    The event's occurrence, or null without one or for no RSVPs.
+	 * @param bool               $is_occurrence Whether it's one occurrence of a repeating event.
+	 * @param Window_Offset|null $opens         How long before the event RSVPs open, or null for once it's published.
+	 * @param Window_Offset|null $closes        How long before the event RSVPs close, or null for when it ends.
+	 * @param Closure            $on_occurrence Runs a callback with that occurrence as the event's current one.
 	 */
 	public function __construct(
 		private readonly int $post_id,
 		?Occurrence $occurrence,
-		private readonly bool $is_date,
+		private readonly bool $is_occurrence,
 		?Window_Offset $opens,
 		?Window_Offset $closes,
 		private readonly Closure $on_occurrence
@@ -177,16 +177,16 @@ final class Window {
 		}
 
 		if ( self::CLOSED === $this->state ) {
-			$message = $this->is_date
-				/* translators: %s: An occurrence, or a date and time. */
+			$message = $this->is_occurrence
+				/* translators: %s: A date, or a date and time. */
 				? __( 'RSVPs for this occurrence closed on %s.', 'gatherpress' )
-				/* translators: %s: An occurrence, or a date and time. */
+				/* translators: %s: A date, or a date and time. */
 				: __( 'RSVPs closed on %s.', 'gatherpress' );
 		} else {
-			$message = $this->is_date
-				/* translators: %s: An occurrence, or a date and time. */
+			$message = $this->is_occurrence
+				/* translators: %s: A date, or a date and time. */
 				? __( 'RSVPs for this occurrence open on %s.', 'gatherpress' )
-				/* translators: %s: An occurrence, or a date and time. */
+				/* translators: %s: A date, or a date and time. */
 				: __( 'RSVPs open on %s.', 'gatherpress' );
 		}
 
@@ -215,8 +215,8 @@ final class Window {
 	 *
 	 * In the event's timezone. At a time of day, it's in the viewer's
 	 * timezone when they set one, and names the timezone after the time when
-	 * the event's date does. When it's a whole day, a format with an occurrence and
-	 * a time gives only the occurrence.
+	 * the event's date does. When it's a whole day, a format with a date and a
+	 * time gives only the date.
 	 *
 	 * @since TBD
 	 *
