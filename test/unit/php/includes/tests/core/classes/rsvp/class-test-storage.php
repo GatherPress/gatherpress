@@ -474,6 +474,38 @@ class Test_Storage extends Base {
 	}
 
 	/**
+	 * An RSVP is looked up by its own external ID, not taken from someone else on the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get
+	 * @covers ::get_identity_query_args
+	 *
+	 * @return void
+	 */
+	public function test_get_finds_an_rsvp_by_its_external_id(): void {
+		list( , $storage ) = $this->make_storage();
+
+		// Which provider saves it doesn't matter here, only the kind of identity.
+		$first  = new Identity( Identity_Type::EXTERNAL_ID, 42 );
+		$second = new Identity( Identity_Type::EXTERNAL_ID, 43 );
+		$ids    = array();
+
+		foreach ( array( $first, $second ) as $identity ) {
+			$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), new Email() ), null );
+
+			$ids[] = (int) $state->comment->comment_ID;
+		}
+
+		$this->assertSame( $ids[0], (int) $storage->get( $first, new Email() )?->comment->comment_ID );
+		$this->assertSame( $ids[1], (int) $storage->get( $second, new Email() )?->comment->comment_ID );
+		$this->assertNull(
+			$storage->get( new Identity( Identity_Type::EXTERNAL_ID, 44 ), new Email() ),
+			'An ID without an RSVP finds none.'
+		);
+	}
+
+	/**
 	 * The identity-to-query and identity-to-comment-data mappers cover
 	 * the URL and external-ID arms directly.
 	 *
@@ -493,7 +525,14 @@ class Test_Storage extends Base {
 			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $url_identity ) )
 		);
 		$this->assertSame(
-			array( 'comment_meta' => array( 'gatherpress_rsvp_external_id' => 42 ) ),
+			array(
+				'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'   => 'gatherpress_rsvp_external_id',
+						'value' => 42,
+					),
+				),
+			),
 			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $external_identity ) )
 		);
 

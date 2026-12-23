@@ -490,7 +490,7 @@ final class Storage {
 	 *
 	 * @param Identity $identity The identity.
 	 *
-	 * @return array<array<int|string>|int|string> The comment query args.
+	 * @return array<string, mixed> The comment query args.
 	 */
 	private function get_identity_query_args( Identity $identity ): array {
 		$args = array();
@@ -510,7 +510,13 @@ final class Storage {
 
 			default:
 				// External identifiers are matched via comment meta.
-				$args['comment_meta'][ self::COMMENT_META_EXTERNAL_ID ] = $identity->value;
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One key, on one event's RSVPs.
+				$args['meta_query'] = array(
+					array(
+						'key'   => self::COMMENT_META_EXTERNAL_ID,
+						'value' => $identity->value,
+					),
+				);
 				break;
 		}
 
