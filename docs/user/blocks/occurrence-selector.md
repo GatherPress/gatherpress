@@ -39,7 +39,7 @@ You can add other blocks to the template, such as a title. They show the details
 
 The Occurrence Template is in a Group, which arranges the occurrences. Select the Group and switch it between Group, Row, Stack, Grid and **Scrollable** in the block's settings. Your occurrence design stays the same.
 
-The **Previous Occurrences** and **Next Occurrences** buttons scroll a Scrollable group. They show only when its occurrences don't all fit, and stay hidden with any other arrangement. Their **Overlay** style puts them over the ends of the row.
+The **Previous Occurrences** and **Next Occurrences** buttons scroll a Scrollable group. They show only when its occurrences don't all fit, and stay hidden with any other arrangement. Their **Overlay** style puts them over the ends of the row. With either button in the block, the row's scrollbar is hidden. Viewers can still swipe, or use a trackpad or the keyboard.
 
 Each button starts out round, with a chevron. Select one to change its colors, padding, border, radius and shadow in the block's settings. To change the icon or its size, select the **Icon** block in the button. It is locked, so it can't be moved or deleted by accident.
 

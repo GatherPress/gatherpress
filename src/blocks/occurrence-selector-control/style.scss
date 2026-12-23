@@ -58,3 +58,13 @@
 .wp-block-group:has(> .wp-block-gatherpress-occurrence-selector-control.is-style-overlay) {
 	position: relative;
 }
+
+// The buttons scroll the row, so it doesn't need a scrollbar too. Other Scrollable groups keep theirs.
+.wp-block-gatherpress-occurrence-selector:has(.wp-block-gatherpress-occurrence-selector-control) .gatherpress--is-scrollable {
+	scrollbar-width: none;
+
+	// Safari before 18.2.
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}
