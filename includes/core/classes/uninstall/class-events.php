@@ -19,8 +19,9 @@ use GatherPress\Core\Event\Occurrence_Index;
  * Class Events.
  *
  * Removes the event posts and everything that only exists because they do,
- * then drops the custom tables that hold their start and end times and the
- * index of their dates.
+ * then removes the hidden taxonomy that holds their statuses and drops the
+ * custom tables that hold their start and end times and the index of their
+ * dates.
  *
  * The table goes with the posts rather than on a switch of its own. Every
  * row in it is keyed by `post_id`, so keeping the table after the posts are
@@ -54,16 +55,19 @@ final class Events extends Post_Type {
 	}
 
 	/**
-	 * Remove the current site's events and drop its event date table.
+	 * Remove the current site's events and their statuses, and drop its event date table.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Also removes the events' per-date overrides.
+	 * @since TBD    Also removes the events' per-date overrides and status terms.
 	 *
 	 * @return void
 	 */
 	protected function uninstall_site(): void {
 		$this->remove_posts();
 		$this->remove_posts( Date_Overrides::POST_TYPE );
+
+		Taxonomy_Cleanup::remove( Event::TAXONOMY_STATUS );
+
 		$this->drop_table();
 	}
 

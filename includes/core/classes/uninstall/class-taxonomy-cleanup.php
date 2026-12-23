@@ -113,6 +113,10 @@ final class Taxonomy_Cleanup {
 		// flat and the option was never written.
 		delete_option( sprintf( '%s_children', $taxonomy ) );
 
+		// The ID of the term core creates for a taxonomy registered with a
+		// `default_term`. It names a term that was just removed.
+		delete_option( sprintf( 'default_term_%s', $taxonomy ) );
+
 		// The taxonomy rows themselves, last: every statement above joins
 		// through this table to decide what it owns.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
