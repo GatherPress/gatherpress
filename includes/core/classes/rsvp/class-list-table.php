@@ -415,7 +415,7 @@ final class List_Table extends WP_List_Table {
 	}
 
 	/**
-	 * The Event date column: the occurrence of a repeating event an RSVP is for.
+	 * The Occurrence column: the occurrence of a repeating event an RSVP is for.
 	 *
 	 * @since TBD
 	 *
