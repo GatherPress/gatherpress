@@ -880,7 +880,7 @@ final class Setup {
 			$this->refuse_after_closing( $rsvp_token, $post );
 
 			if ( ! $this->is_confirm_request() ) {
-				$this->show_confirm_page( $post );
+				$this->show_confirm_page( $post, (int) $rsvp_token->get_comment()?->comment_ID );
 			}
 
 			$rsvp_token->approve_comment();
@@ -966,27 +966,55 @@ final class Setup {
 	/**
 	 * Show the page with the button that confirms an RSVP, and stop.
 	 *
+	 * A level-one heading and a link to the event orient the person who
+	 * opened the emailed link. For a repeating event, the link and title
+	 * follow the RSVP's own date, matching the emailed link. The link is a
+	 * plain GET to the event, so following it cannot confirm the RSVP. Only
+	 * the form's POST does.
+	 *
 	 * The form posts back to the link it was opened from, so the token, and
 	 * any date in the URL, come with it. `wp_die()` sends the page with
 	 * no-cache headers and `noindex`, whatever the request method.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The event the RSVP is for.
+	 * @param WP_Post $post       The event the RSVP is for.
+	 * @param int     $comment_id The ID of the RSVP comment.
 	 *
 	 * @return void
 	 */
-	private function show_confirm_page( WP_Post $post ): void {
+	private function show_confirm_page( WP_Post $post, int $comment_id ): void {
+		// Read for the RSVP's own date, which can have its own title and URL.
+		[ $event_title, $event_url ] = Occurrence_Link::get_instance()->with_date_of(
+			$comment_id,
+			static fn(): array => array(
+				wp_strip_all_tags( get_the_title( $post ) ),
+				(string) get_permalink( $post ),
+			)
+		);
+
+		// An event without a title still needs a complete sentence, and a link with a name.
+		$link_text = __( 'View event', 'gatherpress' );
+		$sentence  = __( 'Press the button to confirm your RSVP.', 'gatherpress' );
+
+		if ( '' !== $event_title ) {
+			$link_text = $event_title;
+			$sentence  = sprintf(
+				/* translators: %s: Event title. */
+				__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
+				$event_title
+			);
+		}
+
 		$message = sprintf(
-			'<p>%1$s</p><form method="post"><input type="hidden" name="%2$s" value="1" />'
-				. '<p><button type="submit" class="button button-large">%3$s</button></p></form>',
-			esc_html(
-				sprintf(
-					/* translators: %s: Event title. */
-					__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
-					wp_strip_all_tags( get_the_title( $post ) )
-				)
-			),
+			'<h1>%1$s</h1><p>%2$s</p><p>%3$s <a href="%4$s">%5$s</a></p>'
+				. '<form method="post"><input type="hidden" name="%6$s" value="1" />'
+				. '<p><button type="submit" class="button button-large">%7$s</button></p></form>',
+			esc_html__( 'Confirm your RSVP', 'gatherpress' ),
+			esc_html( $sentence ),
+			esc_html__( 'See the event before you confirm:', 'gatherpress' ),
+			esc_url( $event_url ),
+			esc_html( $link_text ),
 			esc_attr( self::CONFIRM_FIELD ),
 			esc_html__( 'Confirm RSVP', 'gatherpress' )
 		);
