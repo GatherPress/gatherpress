@@ -60,14 +60,15 @@ class Test_Nearby_Dates extends Base {
 	 * @param int      $first The first day.
 	 * @param int|null $last  The last day, or null for a series without an end.
 	 * @param string   $rrule The pattern.
+	 * @param array    $extra Other fields of the rule, such as its `duration`.
 	 *
 	 * @return int The post ID.
 	 */
-	protected function series( int $first, ?int $last, string $rrule = 'FREQ=DAILY' ): int {
+	protected function series( int $first, ?int $last, string $rrule = 'FREQ=DAILY', array $extra = array() ): int {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$saved   = ( new Event( $post_id ) )->rules()->replace(
 			array(
-				array(
+				$extra + array(
 					'starts_on' => gmdate( 'Y-m-d', time() + $first * DAY_IN_SECONDS ),
 					'ends_on'   => null === $last ? null : gmdate( 'Y-m-d', time() + $last * DAY_IN_SECONDS ),
 					'rrule'     => $rrule,
@@ -221,15 +222,57 @@ class Test_Nearby_Dates extends Base {
 
 		$this->assertSame( $this->keys( 1, 21, 10 ), $this->around( $post_id, 1, 3 ) );
 		$this->assertLessThanOrEqual( 4, count( $this->around( $post_id, 1, 50 ) ) );
-		$this->assertSame( $this->keys( 191, 201, 10 ), $this->around( $post_id, 201, 2 ) );
+
+		$past = $this->around( $post_id, 201, 2 );
+
+		$this->assertSame( $this->key( 201 ), $past[1] );
+		$this->assertContains( $past[0], $this->keys( 21, 31, 10 ), 'The last one before the horizon.' );
 	}
 
 	/**
-	 * An empty range has no dates, and one from the cutoff keeps a date still running.
+	 * A date that started before the active one stays while it runs, and many long ones don't hide the nearest.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::before
+	 * @covers ::after
+	 * @covers ::earliest_running
+	 *
+	 * @return void
+	 */
+	public function test_around_running_dates(): void {
+		$post_id = $this->series( -10, 10, 'FREQ=DAILY', array( 'duration' => 3 * 1440 ) );
+
+		$this->assertSame( $this->keys( -2, 0 ), $this->around( $post_id, -1, 3 ) );
+
+		$post_id = $this->series(
+			-400,
+			null,
+			'FREQ=DAILY',
+			array(
+				'duration' => 366 * 1440,
+				'times'    => array( '08:00', '12:00', '19:00' ),
+			)
+		);
+		$day     = static fn( int $days ): string => gmdate( 'Ymd', time() + $days * DAY_IN_SECONDS );
+
+		$this->assertSame(
+			array( $day( 1 ) . 'T120000', $this->key( 1 ), $day( 2 ) . 'T080000' ),
+			$this->around( $post_id, 1, 3 )
+		);
+		$this->assertSame(
+			array( $day( -5 ) . 'T120000', $this->key( -5 ), $day( -4 ) . 'T080000' ),
+			$this->around( $post_id, -5, 3 )
+		);
+	}
+
+	/**
+	 * Holds the dates that start in a range, without those over by the cutoff.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::between
+	 * @covers ::earliest_running
 	 *
 	 * @return void
 	 */
@@ -237,12 +280,21 @@ class Test_Nearby_Dates extends Base {
 		$post_id = $this->series( 1, 3 );
 		$nearby  = new Nearby_Dates( new Event( $post_id ) );
 		$day     = gmdate( 'Y-m-d', time() + DAY_IN_SECONDS );
-		$start   = new DateTimeImmutable( $day . ' 19:30:00', new DateTimeZone( 'UTC' ) );
+		$start   = new DateTimeImmutable( $day . ' 19:00:00', new DateTimeZone( 'UTC' ) );
 		$end     = $start->modify( '+2 hours' );
+		$count   = static fn( mixed ...$range ): int => count(
+			Utility::invoke_hidden_method( $nearby, 'between', $range )
+		);
 
-		$this->assertSame( array(), Utility::invoke_hidden_method( $nearby, 'between', array( $end, $start, null ) ) );
-		$this->assertCount( 0, Utility::invoke_hidden_method( $nearby, 'between', array( $start, $end, null ) ) );
-		$this->assertCount( 1, Utility::invoke_hidden_method( $nearby, 'between', array( $start, $end, $start ) ) );
+		$this->assertSame( 0, $count( $end, $start, null ), 'An empty range.' );
+		$this->assertSame( 1, $count( $start, $end, null ) );
+		$this->assertSame( 0, $count( $start->modify( '+1 minute' ), $end, null ), 'It started before the range.' );
+		$this->assertSame( 1, $count( $start, $end, $start->modify( '+30 minutes' ) ), 'It is running.' );
+		$this->assertSame( 0, $count( $start, $end, $start->modify( '+90 minutes' ) ), 'It is over.' );
+		$this->assertEquals(
+			$start->modify( '-60 minutes -1 day' ),
+			Utility::invoke_hidden_method( $nearby, 'earliest_running', array( $start ) )
+		);
 	}
 
 	/**

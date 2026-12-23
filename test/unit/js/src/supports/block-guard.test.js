@@ -271,7 +271,7 @@ describe( 'withBlockGuard', () => {
 		expect( sealedNow() ).toBe( true );
 	} );
 
-	it( 'leaves Enter on a control inside the block to that control', () => {
+	it.each( [ 'Enter', ' ' ] )( 'leaves "%s" on a control inside the block to that control', ( key ) => {
 		const onKeyDown = jest.fn();
 		const preventDefault = jest.fn();
 		setSelection( { isSelf: true } );
@@ -279,7 +279,7 @@ describe( 'withBlockGuard', () => {
 
 		act( () => {
 			lastProps().wrapperProps.onKeyDown( {
-				key: 'Enter',
+				key,
 				target: document.createElement( 'button' ),
 				currentTarget: document.createElement( 'div' ),
 				preventDefault,

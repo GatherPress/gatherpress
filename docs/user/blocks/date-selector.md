@@ -21,7 +21,7 @@ To start again from another pattern, click **Choose pattern** in the block's too
 * **Include past dates** also lists dates that have ended. It is off by default. The date being viewed always shows, even when it has passed.
 * **Post ID Override**, under **Advanced**, lists the dates of another event, for example on a page about it.
 
-The dates after the one being viewed stop a year from now, as in event lists.
+Dates more than a year ahead aren't listed, as in event lists, apart from the one being viewed.
 
 ## Edit the blocks inside
 

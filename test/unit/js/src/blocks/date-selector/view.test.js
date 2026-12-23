@@ -38,6 +38,7 @@ describe( 'Date Selector view', () => {
 	let list;
 	let nav;
 	let resize;
+	let observed;
 
 	beforeEach( () => {
 		document.body.innerHTML = `
@@ -50,6 +51,7 @@ describe( 'Date Selector view', () => {
 		nav = document.querySelector( 'nav' );
 		list = document.querySelector( '.gatherpress--is-scrollable' );
 		context = {};
+		observed = [];
 		define( list, { scrollWidth: 1000, clientWidth: 200, scrollLeft: 0, scrollBy: jest.fn() } );
 		list.getBoundingClientRect = box( 0, 200 );
 		list.querySelector( '.gatherpress--is-active' ).getBoundingClientRect = box( 400, 100 );
@@ -62,7 +64,8 @@ describe( 'Date Selector view', () => {
 				resize = callback;
 			}
 
-			observe() {
+			observe( element ) {
+				observed.push( element );
 				resize();
 			}
 
@@ -112,6 +115,19 @@ describe( 'Date Selector view', () => {
 		list.clientWidth = 180;
 		resize();
 		expect( list.scrollLeft ).toBe( 360 );
+	} );
+
+	it( 'updates the buttons, but not the scroll position, when a date widens', () => {
+		list.scrollWidth = 200;
+		callbacks.initDateSelector();
+		expect( observed ).toEqual( [ list, ...list.children ] );
+		expect( context.isScrollable ).toBe( false );
+
+		list.scrollLeft = 10;
+		list.scrollWidth = 260;
+		resize();
+		expect( context.isScrollable ).toBe( true );
+		expect( list.scrollLeft ).toBe( 10 );
 	} );
 
 	it.each( [

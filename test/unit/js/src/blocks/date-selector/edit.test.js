@@ -73,18 +73,22 @@ const renderEdit = ( props ) => {
 describe( 'Date Selector Edit', () => {
 	let supports;
 	let blockCount;
+	let postTypeObject;
+	let record;
 
 	beforeEach( () => {
 		jest.clearAllMocks();
 		blockCount = 1;
 		useDispatch.mockReturnValue( { replaceInnerBlocks } );
 		supports = { 'gatherpress-event-date': true };
+		postTypeObject = { supports };
+		record = { modified: 'now' };
 		useSelect.mockImplementation( ( callback ) =>
 			callback( ( store ) =>
 				'core' === store
 					? {
-						getPostType: ( type ) => ( 'gatherpress_event' === type ? { supports } : undefined ),
-						getEntityRecord: () => ( { modified: 'now' } ),
+						getPostType: ( type ) => ( 'gatherpress_event' === type ? postTypeObject : undefined ),
+						getEntityRecord: () => record,
 					}
 					: { getBlockCount: () => blockCount },
 			),
@@ -122,6 +126,25 @@ describe( 'Date Selector Edit', () => {
 
 		rerender( <Edit { ...props } context={ { postId: 5, postType: 'page' } } /> );
 		expect( shown() ).toBeUndefined();
+	} );
+
+	it.each( [
+		[ 'a post type still loading', undefined ],
+		[ 'a post type without supports', {} ],
+		[ 'a post type without dates', { supports: {} } ],
+	] )( 'asks for no dates for %s', ( label, type ) => {
+		postTypeObject = type;
+		renderEdit();
+
+		expect( useRestRecords ).toHaveBeenCalledWith( null );
+	} );
+
+	it( 'asks for the dates of an event still loading', () => {
+		record = undefined;
+		renderEdit();
+
+		expect( useRestRecords ).toHaveBeenCalledWith( expect.stringContaining( 'post_id=5' ) );
+		expect( useOnReplace ).toHaveBeenCalledWith( undefined, refetch );
 	} );
 
 	it( 'offers patterns while it is empty', () => {

@@ -14,11 +14,18 @@ export const SCROLLABLE_KEY = 'gatherpressScrollable';
 /**
  * The layout of a Scrollable Group: a Row that doesn't wrap, with the setting that makes it scroll.
  *
+ * It names the orientation, though horizontal is the default, so one turned vertical shows as a Stack.
+ *
  * @since TBD
  *
  * @type {Object}
  */
-export const SCROLLABLE_LAYOUT = { type: 'flex', flexWrap: 'nowrap', [ SCROLLABLE_KEY ]: true };
+export const SCROLLABLE_LAYOUT = {
+	type: 'flex',
+	flexWrap: 'nowrap',
+	orientation: 'horizontal',
+	[ SCROLLABLE_KEY ]: true,
+};
 
 /**
  * Whether a Group with this layout scrolls sideways.

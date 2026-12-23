@@ -142,7 +142,12 @@ class Test_Group extends Base {
 		);
 
 		$this->assertTrue( $check( '<div><p><button>A</button></p></div>' ) );
+		$this->assertTrue( $check( '<a href="#">A</a>' ) );
+		$this->assertTrue( $check( '<input type="text">' ) );
 		$this->assertFalse( $check( '<div><p>A</p></div>' ) );
+		$this->assertFalse( $check( '<button disabled>A</button>' ) );
+		$this->assertFalse( $check( '<a>A</a>' ) );
+		$this->assertFalse( $check( '<input type="hidden">' ) );
 	}
 
 	/**
@@ -165,6 +170,14 @@ class Test_Group extends Base {
 		$this->assertFalse( $check( null ) );
 		$this->assertFalse( $check( array() ) );
 		$this->assertFalse( $check( array( Group::LAYOUT_KEY => true ) ) );
+		$this->assertFalse(
+			$check(
+				array(
+					Group::LAYOUT_KEY => true,
+					'type'            => 'flex',
+				)
+			)
+		);
 		$this->assertFalse( $check( array( 'type' => 'grid' ) + self::LAYOUT ) );
 		$this->assertFalse( $check( array( 'flexWrap' => 'wrap' ) + self::LAYOUT ) );
 		$this->assertFalse( $check( array( 'orientation' => 'vertical' ) + self::LAYOUT ) );

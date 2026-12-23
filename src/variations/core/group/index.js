@@ -42,7 +42,7 @@ registerBlockVariation( 'core/group', {
 	description: __( 'Arrange blocks in a row that scrolls sideways when they don\'t fit.', 'gatherpress' ),
 	keywords: [ __( 'carousel', 'gatherpress' ), __( 'slider', 'gatherpress' ), __( 'row', 'gatherpress' ) ],
 	attributes: { layout: SCROLLABLE_LAYOUT },
-	isActive: [ 'layout.type', 'layout.flexWrap', `layout.${ SCROLLABLE_KEY }` ],
+	isActive: [ 'layout.type', 'layout.flexWrap', 'layout.orientation', `layout.${ SCROLLABLE_KEY }` ],
 	scope: [ 'block', 'inserter', 'transform' ],
 	icon,
 } );

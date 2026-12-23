@@ -23,8 +23,8 @@ use WP_REST_Server;
  * Class Nearby_Dates.
  *
  * Picks the dates the Date Selector block lists: the one being viewed, and
- * the nearest before and after it. The ones after it stop at the date index's
- * horizon, as event lists do, since nothing can act on a later one yet.
+ * the nearest before and after it. Those stop at the date index's horizon, as
+ * event lists do, since nothing can act on a later one yet.
  *
  * @since TBD
  *
@@ -188,7 +188,7 @@ final class Nearby_Dates {
 	}
 
 	/**
-	 * The nearest dates that start before a date.
+	 * The nearest dates that start before a date, up to the date index's horizon.
 	 *
 	 * @since TBD
 	 *
@@ -200,15 +200,17 @@ final class Nearby_Dates {
 	 */
 	protected function before( Occurrence $active, int $limit, ?DateTimeImmutable $since ): array {
 		// The saved date is the series' first.
-		$first = $since ?? new DateTimeImmutable(
+		$first = new DateTimeImmutable(
 			$this->event->get_saved_datetime()['datetime_start_gmt'],
 			new DateTimeZone( 'UTC' )
 		);
+		$first = $since ? max( $first, $this->earliest_running( $since ) ) : $first;
+		$to    = min( $active->start, Occurrence_Index::get_instance()->horizon() );
 		$days  = self::FIRST_RANGE_DAYS;
 
 		do {
-			$from  = max( $first, $active->start->modify( sprintf( '-%d days', $days ) ) );
-			$dates = $this->between( $from, $active->start, $since );
+			$from  = max( $first, $to->modify( sprintf( '-%d days', $days ) ) );
+			$dates = $this->between( $from, $to, $since );
 			$found = count( $dates );
 			$days *= 2;
 		} while ( $found < $limit && $from > $first );
@@ -228,7 +230,7 @@ final class Nearby_Dates {
 	 * @return Occurrence[] The dates, in date order.
 	 */
 	protected function after( Occurrence $active, int $limit, ?DateTimeImmutable $since ): array {
-		$from = $since ? max( $since, $active->start ) : $active->start;
+		$from = $since ? max( $active->start, $this->earliest_running( $since ) ) : $active->start;
 		$last = Occurrence_Index::get_instance()->horizon();
 		$days = self::FIRST_RANGE_DAYS;
 
@@ -236,9 +238,8 @@ final class Nearby_Dates {
 			$to    = min( $last, $from->modify( sprintf( '+%d days', $days ) ) );
 			$dates = array_filter(
 				$this->between( $from, $to, $since ),
-				// A date still running can have started before this one, and another can start with it.
-				static fn( Occurrence $date ): bool => $date->start >= $active->start
-					&& $date->recurrence_id !== $active->recurrence_id
+				// Another date can start with this one.
+				static fn( Occurrence $date ): bool => $date->recurrence_id !== $active->recurrence_id
 			);
 			$found = count( $dates );
 			$days *= 2;
@@ -248,23 +249,39 @@ final class Nearby_Dates {
 	}
 
 	/**
-	 * The event's dates that start in a range, with those still running when the range starts at the cutoff.
+	 * The earliest a date that is still running at a moment can have started.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment.
+	 *
+	 * @return DateTimeImmutable The earliest start.
+	 */
+	protected function earliest_running( DateTimeImmutable $moment ): DateTimeImmutable {
+		$minutes = max( 0, ...array_column( $this->event->rules()->all(), 'duration' ) );
+
+		// With a day to spare, as clocks changing can stretch an all-day date.
+		return $moment->modify( sprintf( '-%d minutes -1 day', $minutes ) );
+	}
+
+	/**
+	 * The event's dates that start in a range.
+	 *
+	 * Read by start, not by overlap: the earliest of many long dates would fill `Occurrences::MAX_OCCURRENCES`.
 	 *
 	 * @since TBD
 	 *
 	 * @param DateTimeImmutable      $from  Start of the range.
 	 * @param DateTimeImmutable      $to    End of the range, exclusive.
-	 * @param DateTimeImmutable|null $since The cutoff dates must not have ended by, if there is one.
+	 * @param DateTimeImmutable|null $since Leave out dates that ended before this, or null to keep them.
 	 *
 	 * @return Occurrence[] The dates, in date order.
 	 */
 	protected function between( DateTimeImmutable $from, DateTimeImmutable $to, ?DateTimeImmutable $since ): array {
-		if ( $from >= $to ) {
-			return array();
-		}
+		$dates = $from < $to ? $this->event->occurrences()->starting_in( $from, $to ) : array();
 
-		$dates = $this->event->occurrences();
-
-		return $since && $from <= $since ? $dates->in_range( $from, $to ) : $dates->starting_in( $from, $to );
+		return array_values(
+			array_filter( $dates, static fn( Occurrence $date ): bool => ! $since || $date->end >= $since )
+		);
 	}
 }

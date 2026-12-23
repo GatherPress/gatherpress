@@ -146,7 +146,8 @@ store( 'gatherpress', {
 				update();
 			} );
 
-			observer.observe( list );
+			// The dates too: one can widen, such as when a font loads, without the list changing size.
+			[ list, ...list.children ].forEach( ( element ) => observer.observe( element ) );
 			list.addEventListener( 'scroll', update, { passive: true } );
 
 			return () => {

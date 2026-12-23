@@ -158,7 +158,12 @@ final class Group {
 		$tags = new WP_HTML_Tag_Processor( $markup );
 
 		while ( $tags->next_tag() ) {
-			if ( in_array( $tags->get_tag(), self::FOCUSABLE_TAGS, true ) ) {
+			if (
+				in_array( $tags->get_tag(), self::FOCUSABLE_TAGS, true )
+				&& null === $tags->get_attribute( 'disabled' )
+				&& ( 'A' !== $tags->get_tag() || null !== $tags->get_attribute( 'href' ) )
+				&& ( 'INPUT' !== $tags->get_tag() || 'hidden' !== $tags->get_attribute( 'type' ) )
+			) {
 				return true;
 			}
 		}

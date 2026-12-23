@@ -43,7 +43,11 @@ class Test_Date_Selector_Control extends Base {
 			)
 		);
 
+		$default = Date_Selector_Control::render( array() );
+
 		WP_Block_Supports::$block_to_render = null;
+
+		$this->assertSame( $markup['Previous'], $default, 'Without a direction, it goes back.' );
 
 		foreach ( $markup as $name => $button ) {
 			$slug = strtolower( $name );

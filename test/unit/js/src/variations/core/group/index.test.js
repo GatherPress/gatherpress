@@ -27,7 +27,14 @@ describe( 'Scrollable Group variation', () => {
 	it( 'matches on more of the layout than Row, so it wins over it', () => {
 		expect( blockName ).toBe( 'core/group' );
 		expect( variation.attributes ).toEqual( { layout: SCROLLABLE_LAYOUT } );
-		expect( variation.isActive ).toEqual( [ 'layout.type', 'layout.flexWrap', 'layout.gatherpressScrollable' ] );
+		expect( variation.isActive ).toEqual( [
+			'layout.type',
+			'layout.flexWrap',
+			'layout.orientation',
+			'layout.gatherpressScrollable',
+		] );
+		// Each has a value to match, or WordPress would never pick it. A vertical one isn't Scrollable.
+		expect( SCROLLABLE_LAYOUT.orientation ).toBe( 'horizontal' );
 		expect( variation.scope ).toContain( 'transform' );
 	} );
 
@@ -46,6 +53,7 @@ describe( 'Scrollable Group variation', () => {
 
 	it.each( [
 		[ SCROLLABLE_LAYOUT, true ],
+		[ { type: 'flex', flexWrap: 'nowrap', gatherpressScrollable: true }, true ],
 		[ undefined, false ],
 		[ { type: 'flex', flexWrap: 'nowrap' }, false ],
 		[ { ...SCROLLABLE_LAYOUT, type: 'grid' }, false ],
