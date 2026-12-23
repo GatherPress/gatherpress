@@ -4,7 +4,9 @@
 Filters one batch of recipients of a GatherPress email.
 
 Lets a site narrow or extend who a batch goes to. Mailer still checks
-each recipient's consent before sending.
+each recipient's consent before sending. A row's `email` can be empty
+or invalid when its RSVP provider, named in `provider`, reaches
+people another way.
 
 ## Auto-generated Example
 
@@ -36,7 +38,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:652](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L652)
+- [includes/core/classes/class-mailer.php:785](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L785)
 ```php
 apply_filters(
 			'gatherpress_email_recipients',

@@ -38,7 +38,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:314](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L314)
+- [includes/core/classes/event/class-change.php:315](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L315)
 ```php
 do_action( 'gatherpress_event_logistics_changed', $post_id, $keys )
 ```
