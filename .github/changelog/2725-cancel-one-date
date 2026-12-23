@@ -1,4 +1,4 @@
 Significance: minor
 Type: added
 
-Cancel a single occurrence of a repeating event, such as a holiday week, without changing its schedule. It stays in lists and the calendar marked as canceled, it takes no new RSVPs, and the editor offers to tell its attendees.
+Give a single occurrence of a repeating event its own status, such as Canceled for a holiday week or Postponed, without changing the schedule or the other occurrences. It works as it does for a one-off event, and the editor offers to tell that occurrence's attendees.

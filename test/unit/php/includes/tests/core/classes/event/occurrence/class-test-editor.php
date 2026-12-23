@@ -724,7 +724,7 @@ class Test_Editor extends Base {
 				'url'           => Occurrence_Pages::url( (string) get_permalink( $series ), self::FIRST ),
 				'edit_link'     => Occurrence_Editor::link( $series, self::FIRST ),
 				'override'      => null,
-				'is_canceled'   => false,
+				'status_label'  => null,
 			),
 			$data['occurrences'][0]
 		);
@@ -3215,12 +3215,21 @@ class Test_Editor extends Base {
 		$list->set_param( 'search', '' );
 
 		$this->assertSame(
-			array( true, false ),
+			array( 'Canceled', null ),
 			array_slice(
-				array_column( $instance->occurrences( $list )->get_data()['occurrences'], 'is_canceled' ),
+				array_column( $instance->occurrences( $list )->get_data()['occurrences'], 'status_label' ),
 				0,
 				2
 			)
+		);
+
+		$request->set_body_params( array( 'gatherpress_status' => 'postponed' ) );
+		rest_get_server()->dispatch( $request );
+
+		$this->assertSame(
+			'Postponed',
+			$instance->occurrences( $list )->get_data()['occurrences'][0]['status_label'],
+			'Any status shows, not only a canceled one.'
 		);
 
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );

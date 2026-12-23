@@ -594,7 +594,8 @@ final class Editor {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return WP_REST_Response The `occurrences`, at most `LIMIT`, in occurrence order, each with its `override`
-	 *                          status: `publish`, `draft`, or null, and whether it `is_canceled` on its own.
+	 *                          status: `publish`, `draft`, or null, and the `status_label` of an event
+	 *                          status it sets for itself, such as Postponed, or null.
 	 */
 	public function occurrences( WP_REST_Request $request ): WP_REST_Response {
 		$series_id   = (int) $request['post_id'];
@@ -605,17 +606,17 @@ final class Editor {
 		$overrides   = Overrides::get_instance();
 		$statuses    = Status::of_occurrences( $series_id );
 		$occurrences = array();
-		// An all-day occurrence's slug is all digits, which PHP makes an integer key.
-		$canceled = array_map( 'strval', array_keys( $statuses, Event_Status::STATUS_CANCELED, true ) );
 
 		foreach ( array_slice( $matches, 0, self::LIMIT ) as $occurrence ) {
+			$own = $statuses[ strtolower( $occurrence->recurrence_id ) ] ?? null;
+
 			$occurrences[] = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'date'          => self::label( $occurrence ),
 				'url'           => Pages::url( $permalink, $occurrence->recurrence_id ),
 				'edit_link'     => self::link( $series_id, $occurrence->recurrence_id ),
 				'override'      => self::status_of( $overrides->find( $series_id, $occurrence->recurrence_id ) ),
-				'is_canceled'   => in_array( strtolower( $occurrence->recurrence_id ), $canceled, true ),
+				'status_label'  => null === $own ? null : Event_Status::label( $own ),
 			);
 		}
 
