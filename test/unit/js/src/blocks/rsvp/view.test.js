@@ -1062,6 +1062,20 @@ describe( 'rsvp guest count saves once after the last change', () => {
 		expect( input.value ).toBe( '2' );
 	} );
 
+	it( 'lowers the most guests to the saved count only once RSVPs close', () => {
+		const { callbacks } = store( 'gatherpress' );
+
+		state.posts[ POST_ID ].currentUser.guests = 1;
+		input.max = '5';
+		getElement.mockReturnValue( { ref: input } );
+		callbacks.setGuestCount();
+		expect( input.max ).toBe( '5' );
+
+		input.dataset.maxIsSavedCount = '';
+		callbacks.setGuestCount();
+		expect( input.max ).toBe( '1' );
+	} );
+
 	it( 'keeps the newer count in the field while it is on its way', async () => {
 		const releaseFirst = holdNextSave();
 		const { callbacks } = store( 'gatherpress' );

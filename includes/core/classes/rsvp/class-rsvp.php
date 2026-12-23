@@ -545,13 +545,16 @@ final class Rsvp {
 		// Get current/prior RSVP response.
 		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
 
+		// Read once, so RSVPs that close meanwhile don't take the guests of a response let in.
+		$window_state = $this->holding_state();
+
 		// Before RSVPs open, and once they close, only someone who already has a place can change it.
-		if ( '' !== $this->holding_state() && ! $this->has_place( $current_response ) ) {
+		if ( '' !== $window_state && ! $this->has_place( $current_response ) ) {
 			return null;
 		}
 
 		// Apply business logic for RSVP requests.
-		$intent = $this->constrain_rsvp_intent( $intent, $current_response );
+		$intent = $this->constrain_rsvp_intent( $intent, $current_response, $window_state );
 
 		// Persist RSVP comment: Create new RSVP-comment, Update existing one, or delete on invalid status.
 		$state = $this->storage->save(
@@ -1070,11 +1073,12 @@ final class Rsvp {
 	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
+	 * @param string $window_state      What `holding_state()` gives.
 	 *
 	 * @return Intent
 	 */
-	private function constrain_rsvp_intent( Intent $intent, ?State $current_response ): Intent {
-		$guest_limit = $this->guest_limit( $current_response );
+	private function constrain_rsvp_intent( Intent $intent, ?State $current_response, string $window_state ): Intent {
+		$guest_limit = $this->guest_limit( $current_response, $window_state );
 
 		$guests    = $intent->data->guests;
 		$anonymous = $intent->data->anonymous;
@@ -1337,7 +1341,12 @@ final class Rsvp {
 	 * @return int The number of guests.
 	 */
 	public function guest_limit_for( mixed $identifier ): int {
-		return $this->guest_limit( Window::CLOSED === $this->holding_state() ? $this->find( $identifier ) : null );
+		$window_state = $this->holding_state();
+
+		return $this->guest_limit(
+			Window::CLOSED === $window_state ? $this->find( $identifier ) : null,
+			$window_state
+		);
 	}
 
 	/**
@@ -1346,13 +1355,14 @@ final class Rsvp {
 	 * @since TBD
 	 *
 	 * @param State|null $current_response The response as it is now, or null for none.
+	 * @param string     $window_state     What `holding_state()` gives.
 	 *
 	 * @return int The number of guests.
 	 */
-	private function guest_limit( ?State $current_response ): int {
+	private function guest_limit( ?State $current_response, string $window_state ): int {
 		$limit = intval( $this->date_meta( 'gatherpress_guest_limit' ) );
 
-		return Window::CLOSED === $this->holding_state()
+		return Window::CLOSED === $window_state
 			? min( $limit, $current_response->data->guests ?? 0 )
 			: $limit;
 	}

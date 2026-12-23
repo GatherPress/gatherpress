@@ -66,6 +66,11 @@ describe( 'RSVP Button with Modal templates', () => {
 		expect( NOT_OPEN_YET[ 0 ][ 1 ].content ).toBe( 'RSVPs open on [F j, Y g:i a].' );
 	} );
 
+	it( 'does not put a format with brackets inside brackets', () => {
+		getFromSettings.mockImplementation( ( key ) => ( { dateFormat: '[Y-m-d]', timeFormat: 'H:i' } )[ key ] );
+		expect( CLOSED[ 0 ][ 1 ].content ).toBe( 'RSVPs closed on [F j, Y g:i a].' );
+	} );
+
 	it( 'maps closed key to a paragraph with the date to fill in', () => {
 		getFromSettings.mockReturnValue( undefined );
 		expect( RSVP_BUTTON_WITH_MODAL_TEMPLATES.closed ).toBe( CLOSED );

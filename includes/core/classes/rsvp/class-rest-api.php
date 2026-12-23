@@ -593,7 +593,11 @@ final class Rest_Api {
 		list( $user_id, $is_managing_other ) = $this->rsvp_subject( $params, $post_id, $rsvp );
 
 		// The attendee manager names who it's for, even the organizer, and isn't held to the RSVP window.
-		if ( $user_id && isset( $params['user_id'] ) && current_user_can( Event::edit_capability(), $post_id ) ) {
+		$is_organizer = $user_id
+			&& isset( $params['user_id'] )
+			&& current_user_can( Event::edit_capability(), $post_id );
+
+		if ( $is_organizer ) {
 			$rsvp->as_organizer();
 		}
 
@@ -602,8 +606,8 @@ final class Rest_Api {
 		$user_identifier = $user_id;
 
 		// The session cookie speaks for the visitor's own RSVP, never for an
-		// attendee an organizer is managing.
-		$rsvp_token = $is_managing_other ? null : Token::from_cookie( $post_id );
+		// attendee an organizer is managing, or an account they name.
+		$rsvp_token = $is_managing_other || $is_organizer ? null : Token::from_cookie( $post_id );
 
 		if ( $rsvp_token ) {
 			$user_identifier = $rsvp_token->get_email();

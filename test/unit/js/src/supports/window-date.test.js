@@ -183,6 +183,16 @@ describe( 'RSVP window dates in the editor', () => {
 				<WindowDateProvider attributes={ {} } context={ { postId: 5 } }>
 					{ paragraph( { attributes: { ...notice, content: 'Own [F j]' } } ) }
 				</WindowDateProvider>
+				<WindowDateProvider attributes={ {} } context={ { postId: 5 } } preview="closed">
+					{ paragraph( {
+						attributes: {
+							metadata: {
+								gatherpressRsvpFormVisibility: { whenNotOpenYet: 'show', whenClosed: 'show' },
+							},
+							content: 'Both [F j]',
+						},
+					} ) }
+				</WindowDateProvider>
 				<WindowDateProvider attributes={ {} } context={ { postId: 5 } } state="no_status">
 					{ paragraph( { attributes: { content: 'Default [F j]' } } ) }
 				</WindowDateProvider>
@@ -191,6 +201,7 @@ describe( 'RSVP window dates in the editor', () => {
 
 		expect( screen.getByText( 'On January 3' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'Own January 3' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Both January 3' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'Default [F j]' ) ).toBeInTheDocument();
 	} );
 

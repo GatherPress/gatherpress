@@ -78,14 +78,14 @@ export const shouldHideBlock = ( visibility, formState ) => {
 		return !! ( onSuccess || whenPast || isNotice( visibility ) );
 	}
 
-	// A block meant only for an event that takes no RSVPs stays hidden otherwise.
-	if ( isNotice( visibility ) ) {
-		return true;
-	}
-
 	// When event is past, check whenPast (takes precedence when past).
 	if ( isPast && whenPast ) {
 		return 'show' !== whenPast;
+	}
+
+	// A block meant only for an event that takes no RSVPs stays hidden otherwise.
+	if ( isNotice( visibility ) ) {
+		return true;
 	}
 
 	// When not past but block has ONLY whenPast setting (no onSuccess).

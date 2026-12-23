@@ -438,6 +438,11 @@ const { state, actions } = store( 'gatherpress', {
 				! guestCountsInFlight.has( String( stateKey ) )
 			) {
 				element.ref.value = guests;
+
+				// Once RSVPs close, guests given up can't be added back.
+				if ( undefined !== element.ref.dataset.maxIsSavedCount ) {
+					element.ref.max = guests;
+				}
 			}
 			// Saved as it changes, so Enter must not submit the no-JavaScript form (#2039).
 			element.ref.removeAttribute( 'form' );

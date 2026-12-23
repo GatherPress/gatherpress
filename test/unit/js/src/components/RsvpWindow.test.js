@@ -128,7 +128,7 @@ describe( 'RsvpWindow component', () => {
 		render( <RsvpWindow /> );
 
 		expect(
-			screen.getByText( 'Before the event starts. Leave empty to accept RSVPs until it ends.' ),
+			screen.getByText( 'Before the event starts. Leave empty to accept RSVPs until it ends, or set to 0 to close them when it starts.' ),
 		).toBeInTheDocument();
 
 		fireEvent.change( screen.getByLabelText( 'Closes' ), { target: { value: '0' } } );

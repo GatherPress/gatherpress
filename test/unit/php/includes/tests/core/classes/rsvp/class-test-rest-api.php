@@ -5018,10 +5018,10 @@ class Test_Rest_Api extends Base {
 			$request = new WP_REST_Request( 'POST' );
 
 			$request->set_query_params(
-				array(
+				$params + array(
 					'post_id' => $post_id,
 					'status'  => 'attending',
-				) + $params
+				)
 			);
 
 			return Rest_Api::get_instance()->update_rsvp( $request )->data['success'];
@@ -5044,5 +5044,24 @@ class Test_Rest_Api extends Base {
 		$this->assertFalse( $save( array() ), 'The RSVP block holds an organizer to the window.' );
 		$this->assertTrue( $save( array( 'user_id' => $user_id ) ) );
 		$this->assertTrue( $save( array( 'user_id' => $admin_id ) ) );
+
+		// An RSVP link's session in the same browser doesn't take the place of the account named.
+		$email = 'guest@example.com';
+		$guest = ( new Rsvp( $post_id ) )->as_organizer()->save( $email, 'attending' );
+		$token = new Token( $guest['comment_id'] );
+
+		$token->generate_token();
+		$this->set_rsvp_session_cookie( $post_id, sprintf( '%d_%s', $guest['comment_id'], $token->get_token() ) );
+
+		$this->assertTrue(
+			$save(
+				array(
+					'user_id' => $admin_id,
+					'status'  => 'not_attending',
+				)
+			)
+		);
+		$this->assertSame( 'not_attending', ( new Rsvp( $post_id ) )->get( $admin_id )['status'] );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( $email )['status'] );
 	}
 }

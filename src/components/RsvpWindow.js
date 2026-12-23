@@ -95,11 +95,11 @@ const RsvpWindow = () => {
 					help={
 						repeats
 							? __(
-								'Before each date starts. Leave empty to accept RSVPs until it ends.',
+								'Before each date starts. Leave empty to accept RSVPs until it ends, or set to 0 to close them when it starts.',
 								'gatherpress',
 							)
 							: __(
-								'Before the event starts. Leave empty to accept RSVPs until it ends.',
+								'Before the event starts. Leave empty to accept RSVPs until it ends, or set to 0 to close them when it starts.',
 								'gatherpress',
 							)
 					}

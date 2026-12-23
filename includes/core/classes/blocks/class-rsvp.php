@@ -747,9 +747,9 @@ final class Rsvp {
 
 		// Handle guest count field interactivity.
 		if ( 'gatherpress_rsvp_guests' === $field_name ) {
-			$guest_limit = ( new Core_Rsvp( $post_id ) )->guest_limit_for(
-				Rsvp_Setup::get_instance()->get_user_identifier( $post_id )
-			);
+			$rsvp        = new Core_Rsvp( $post_id );
+			$is_closed   = Window::CLOSED === $rsvp->window()->state();
+			$guest_limit = $rsvp->guest_limit_for( Rsvp_Setup::get_instance()->get_user_identifier( $post_id ) );
 
 			// Apply interactivity attributes and max limit for guest count.
 			$tag = new WP_HTML_Tag_Processor( $block_content );
@@ -766,6 +766,11 @@ final class Rsvp {
 					$tag->set_attribute( 'data-wp-on--focus', 'actions.prepareGuestCount' );
 					$tag->set_attribute( 'data-wp-on--blur', 'actions.saveGuestCount' );
 					$tag->set_attribute( 'max', (string) $guest_limit );
+
+					// Once RSVPs close, a saved count becomes the most guests there can be.
+					if ( $is_closed ) {
+						$tag->set_attribute( 'data-max-is-saved-count', true );
+					}
 				}
 			}
 

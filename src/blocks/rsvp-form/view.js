@@ -284,10 +284,10 @@ const { state } = store( 'gatherpress', {
 					} else if ( onSuccess || whenPast || isNotice( visibility ) ) {
 						shouldShow = false;
 					}
-				} else if ( isNotice( visibility ) ) {
-					shouldShow = false;
 				} else if ( isPast && whenPast ) {
 					shouldShow = 'show' === whenPast;
+				} else if ( isNotice( visibility ) ) {
+					shouldShow = false;
 				} else if ( ! isPast && whenPast && ! onSuccess ) {
 					// When not past but block has ONLY whenPast setting (no onSuccess).
 					shouldShow = 'show' !== whenPast;

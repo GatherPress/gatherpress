@@ -91,8 +91,10 @@ export const getClosing = ( value, start, timezone, showTimezone ) =>
 export function getDefaultPlaceholder() {
 	const format = `${ getFromSettings( 'dateFormat' ) } ${ getFromSettings( 'timeFormat' ) }`;
 
-	// A site's format such as "Ymd" would read as a word in brackets.
-	return `[${ isDateFormat( format ) ? format : 'F j, Y g:i a' }]`;
+	// A site's format such as "Ymd" would read as a word in brackets, and one with brackets would end early.
+	const isUsable = isDateFormat( format ) && ! /[[\]<>]/.test( format );
+
+	return `[${ isUsable ? format : 'F j, Y g:i a' }]`;
 }
 
 /**

@@ -34,11 +34,12 @@ const TEXT_BLOCKS = [ 'core/paragraph', 'core/heading' ];
  *
  * `moments` holds both, keyed by the state each belongs to: `not_open_yet`
  * and `closed`. `state` is the one the blocks inside are shown in, if any.
+ * `preview` is the state an RSVP Form is previewed in.
  * `unsetStates` says which the event never has, since nothing sets them.
  *
  * @since TBD
  */
-export const WindowDateContext = createContext( { moments: {}, state: '', unsetStates: {} } );
+export const WindowDateContext = createContext( { moments: {}, state: '', preview: '', unsetStates: {} } );
 
 /**
  * Reads how long before its start a block's event opens or closes for RSVPs.
@@ -126,11 +127,12 @@ export function useUnsetStateReset( unsetStates, current, reset ) {
  * @param {Object} props.attributes The RSVP or RSVP Form block's attributes.
  * @param {Object} props.context    The block's context.
  * @param {string} props.state      The status every block inside is shown in, if there is one.
+ * @param {string} props.preview    The state a form is previewed in, which its blocks set to show in it use.
  * @param {Object} props.children   The block's content.
  *
  * @return {JSX.Element} The content.
  */
-export const WindowDateProvider = ( { attributes, context, state = '', children } ) => {
+export const WindowDateProvider = ( { attributes, context, state = '', preview = '', children } ) => {
 	const { postId: ownPostId } = attributes;
 	const { postType, queryId } = context;
 	const postId = ownPostId || context.postId;
@@ -154,9 +156,10 @@ export const WindowDateProvider = ( { attributes, context, state = '', children 
 				closed: getClosing( closesBefore, dateTimeStart, timezone, showTimezone ),
 			},
 			state,
+			preview,
 			unsetStates,
 		} ),
-		[ opensBefore, closesBefore, dateTimeStart, timezone, showTimezone, state, unsetStates ],
+		[ opensBefore, closesBefore, dateTimeStart, timezone, showTimezone, state, preview, unsetStates ],
 	);
 
 	return <WindowDateContext.Provider value={ value }>{ children }</WindowDateContext.Provider>;
@@ -178,12 +181,13 @@ export const withWindowDate = createHigherOrderComponent(
 	( BlockEdit ) => ( props ) => {
 		const { attributes, isSelected, name } = props;
 		const inherited = useContext( WindowDateContext );
-		const { moments } = inherited;
+		const { moments, preview } = inherited;
 		const visibility = attributes?.metadata?.gatherpressRsvpFormVisibility;
-		// In an RSVP Form, a block set to show in one of the states, and what's inside it.
+		// In an RSVP Form, a block set to show in one of the states, and what's inside it. One set
+		// to show in several has the date of the state previewed.
 		const ownState = inherited.state
 			? undefined
-			: Object.keys( moments ).find(
+			: [ preview, ...Object.keys( moments ) ].find(
 				( key ) => moments[ key ] && 'show' === visibility?.[ NO_RSVP_RULES[ key ] ],
 			);
 		const state = ownState ?? inherited.state;

@@ -404,7 +404,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					/>
 				) }
 				{ ! showPatternPicker && (
-					<WindowDateProvider attributes={ attributes } context={ context }>
+					<WindowDateProvider attributes={ attributes } context={ context } preview={ formState }>
 						{ patternPicked && 0 === innerBlocks.length ? (
 							<InnerBlocks
 								template={ DEFAULT_TEMPLATE }

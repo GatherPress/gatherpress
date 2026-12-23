@@ -248,6 +248,12 @@ describe( 'RSVP Form Visibility', () => {
 			expect( shouldHideBlock( { onSuccess: 'hide' }, 'closed' ) ).toBe( true );
 		} );
 
+		it( 'follows whenPast for a notice once the event has passed', () => {
+			expect( shouldHideBlock( { whenClosed: 'show', whenPast: 'show' }, 'past' ) ).toBe( false );
+			expect( shouldHideBlock( { whenClosed: 'show', whenPast: 'show' }, 'default' ) ).toBe( true );
+			expect( shouldHideBlock( { whenClosed: 'show', whenPast: 'hide' }, 'past' ) ).toBe( true );
+		} );
+
 		it( 'hides its notice in every other state', () => {
 			expect( isNotice( { whenNotOpenYet: 'show' } ) ).toBe( true );
 			expect( isNotice( { whenNotOpenYet: 'hide' } ) ).toBe( false );

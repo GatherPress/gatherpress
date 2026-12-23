@@ -9,6 +9,7 @@ const mockReplaceInnerBlocks = jest.fn();
 const mockMarkNotPersistent = jest.fn();
 let mockInnerBlocks;
 let mockIsAlwaysOpen;
+let mockNeverCloses;
 
 jest.mock( '@wordpress/block-editor', () => ( {
 	BlockControls: () => null,
@@ -49,6 +50,7 @@ jest.mock( '@wordpress/hooks', () => ( { applyFilters: ( name, value ) => value 
 jest.mock( '@src/blocks/rsvp/templates/rsvp-button-with-modal', () => ( {
 	no_status: [ 'Default button' ],
 	not_open_yet: [ 'Default notice' ],
+	closed: [ 'Default closed' ],
 } ) );
 jest.mock( '@src/blocks/rsvp/helpers', () => ( {
 	getStatusInnerBlocks: ( serialized, status ) => [ JSON.parse( serialized )[ status ] ],
@@ -79,7 +81,7 @@ jest.mock( '@src/supports/window-date', () => {
 
 	return {
 		WindowDateProvider: ( { children } ) => children,
-		useUnsetStates: () => ( { not_open_yet: mockIsAlwaysOpen, closed: false } ),
+		useUnsetStates: () => ( { not_open_yet: mockIsAlwaysOpen, closed: mockNeverCloses } ),
 		useUnsetStateReset: ( unsetStates, current, reset ) =>
 			useEffect( () => {
 				if ( unsetStates[ current ] ) {
@@ -124,6 +126,7 @@ describe( 'RSVP block edit', () => {
 	beforeEach( () => {
 		jest.useFakeTimers();
 		jest.clearAllMocks();
+		mockNeverCloses = false;
 		mockInnerBlocks = [ 'My notice' ];
 		mockReplaceInnerBlocks.mockImplementation( ( clientId, blocks ) => {
 			mockInnerBlocks = blocks;
@@ -131,6 +134,21 @@ describe( 'RSVP block edit', () => {
 	} );
 
 	afterEach( () => jest.useRealTimers() );
+
+	it( 'leaves Closed when Closes is cleared', () => {
+		mockIsAlwaysOpen = false;
+		const { rerender } = render( <Block status="closed" /> );
+
+		expect( screen.getByLabelText( 'Status' ) ).toHaveValue( 'closed' );
+
+		mockNeverCloses = true;
+		rerender( <Block status="closed" /> );
+		act( () => jest.runAllTimers() );
+
+		expect( attributes.selectedStatus ).toBe( 'no_status' );
+		expect( JSON.parse( attributes.serializedInnerBlocks ).closed ).toBe( 'My notice' );
+		expect( screen.queryByText( 'Closed' ) ).not.toBeInTheDocument();
+	} );
 
 	it( 'leaves Not Open Yet when Opens is cleared, and keeps what was written', () => {
 		mockIsAlwaysOpen = false;

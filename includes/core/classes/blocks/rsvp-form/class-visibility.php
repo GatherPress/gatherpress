@@ -94,11 +94,6 @@ final class Visibility {
 			return self::should_show_without_rsvps( $visibility, $this->event_state );
 		}
 
-		// A block meant only for an event that takes no RSVPs stays hidden otherwise.
-		if ( self::is_notice( $visibility ) ) {
-			return false;
-		}
-
 		$is_past    = 'past' === $this->event_state;
 		$on_success = $visibility['onSuccess'] ?? '';
 		$when_past  = $visibility['whenPast'] ?? '';
@@ -108,6 +103,9 @@ final class Visibility {
 		if ( $is_past && ! empty( $when_past ) ) {
 			// When event is past, whenPast takes precedence.
 			$result = 'show' === $when_past;
+		} elseif ( self::is_notice( $visibility ) ) {
+			// A block meant only for an event that takes no RSVPs stays hidden otherwise.
+			$result = false;
 		} elseif ( ! $is_past && ! empty( $when_past ) && empty( $on_success ) ) {
 			// Not past but block has ONLY whenPast: hide-if-set-to-show
 			// (it shouldn't appear yet).

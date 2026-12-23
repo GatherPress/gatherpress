@@ -186,6 +186,10 @@ class Test_Visibility extends Base {
 		$this->assertNull( $not_open_yet->should_show( '{}' ) );
 		$this->assertFalse( ( new Visibility( true ) )->should_show( '{"whenNotOpenYet":"show"}' ) );
 		$this->assertFalse( ( new Visibility( false, 'past' ) )->should_show( '{"whenNotOpenYet":"show"}' ) );
+		$this->assertTrue(
+			( new Visibility( false, 'past' ) )->should_show( '{"whenClosed":"show","whenPast":"show"}' ),
+			'Its own rule for a past event decides.'
+		);
 
 		$this->assertTrue( Utility::invoke_hidden_static_method( Visibility::class, 'is_notice', array( $notice ) ) );
 		$this->assertNull(

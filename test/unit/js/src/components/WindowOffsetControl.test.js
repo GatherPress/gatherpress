@@ -51,7 +51,7 @@ jest.mock( '@wordpress/components', () => {
 
 describe( 'WindowOffsetControl component', () => {
 	const mockChange = jest.fn();
-	const Field = ( { initial } ) => {
+	const Field = ( { initial, min } ) => {
 		const [ value, setValue ] = useState( initial );
 
 		return (
@@ -60,6 +60,7 @@ describe( 'WindowOffsetControl component', () => {
 				unitLabel="Unit"
 				help="Before it starts."
 				value={ value }
+				min={ min }
 				onChange={ ( next ) => {
 					mockChange( next );
 					setValue( next );
@@ -98,6 +99,17 @@ describe( 'WindowOffsetControl component', () => {
 		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: '336' } } );
 		expect( mockChange ).toHaveBeenLastCalledWith( '4*336' );
 		expect( screen.getByText( 'Fortnights' ) ).toBeInTheDocument();
+	} );
+
+	it( 'keeps an amount of 0 when its unit changes, where 0 is allowed', () => {
+		render( <Field initial="0*24" min={ 0 } /> );
+
+		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: '168' } } );
+		expect( mockChange ).toHaveBeenLastCalledWith( '0*168' );
+
+		fireEvent.change( screen.getByLabelText( 'Opens' ), { target: { value: '' } } );
+		fireEvent.change( screen.getByLabelText( 'Unit' ), { target: { value: '1' } } );
+		expect( mockChange ).toHaveBeenLastCalledWith( '' );
 	} );
 
 	it( 'starts at days when there is none', () => {
