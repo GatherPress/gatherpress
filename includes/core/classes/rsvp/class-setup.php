@@ -919,7 +919,8 @@ final class Setup {
 	 * Builds the event URL a magic link redirects to.
 	 *
 	 * The event's page, or the page of the RSVP's own date for a repeating
-	 * event, as in the link itself. Right after the person confirmed, the URL
+	 * event, as in the link itself. The page that refuses an RSVP after
+	 * closing links there too. Right after the person confirmed, the URL
 	 * carries the RSVP's comment ID, so the block showing that RSVP can say what
 	 * happened (see `Blocks\Rsvp::get_confirmation_markup()`). Approving can
 	 * put the RSVP on the waiting list when the event is full, so the block
@@ -990,7 +991,7 @@ final class Setup {
 			esc_html__( 'RSVPs Closed', 'gatherpress' ),
 			array(
 				'response'  => 403,
-				'link_url'  => esc_url( (string) get_permalink( $post ) ),
+				'link_url'  => esc_url( $this->get_token_landing_url( $rsvp_token, $post, false ) ),
 				'link_text' => esc_html__( 'View event', 'gatherpress' ),
 			)
 		);

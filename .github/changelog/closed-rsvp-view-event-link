@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+For a repeating event, the "View event" link on the page that says RSVPs have closed now opens the date of the person's RSVP, not the event's next date.
