@@ -5,8 +5,8 @@ Filters the units of the RSVP window, for sites that plan in others, such as for
 
 A unit is a number and a name: its length in hours, and its plural.
 One made of whole days, such as 336, opens RSVPs at the beginning of
-a day, and any other opens them at a time of day. Taking a unit out
-doesn't change when an event using it opens.
+a day and closes them at the end of one. Any other does so at a time
+of day. Taking a unit out doesn't change the window of an event using it.
 
 Hours are always there, since any length can be shown in them.
 
