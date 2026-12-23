@@ -846,8 +846,8 @@ final class Pages {
 		$event  = ( new Event( $post_id ) )->occurrences();
 		$shown  = $event->find( (string) ( Current::get_instance()->get( $post_id )['recurrence_id'] ?? '' ) );
 		$now    = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
-		// After the canceled one, or after now when that's over, so an earlier one is never called the next.
-		$next = $event->next_to_go_ahead( max( array_filter( array( $now, $shown?->end->modify( '+1 second' ) ) ) ) );
+		// It starts after the canceled one, so one that began earlier and still runs is never called the next.
+		$next = $event->next_to_go_ahead( max( $now, $shown->start ?? $now ), null, $shown?->start );
 
 		if ( $next ) {
 			$url     = Current::get_instance()->with(

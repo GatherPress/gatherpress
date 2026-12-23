@@ -318,16 +318,21 @@ final class Occurrences {
 	 *
 	 * @since TBD
 	 *
-	 * @param DateTimeImmutable $moment The moment to look from.
-	 * @param Rule[]|null       $rules  Optional. The rules to look in. Defaults to the event's.
+	 * @param DateTimeImmutable      $moment The moment to look from.
+	 * @param Rule[]|null            $rules  Optional. The rules to look in. Defaults to the event's.
+	 * @param DateTimeImmutable|null $after  Optional. A moment the occurrence has to start after.
 	 *
 	 * @return Occurrence|null The occurrence, or null if every one left is canceled.
 	 *
 	 * @throws Exception If an occurrence cannot be built.
 	 */
-	public function next_to_go_ahead( DateTimeImmutable $moment, ?array $rules = null ): ?Occurrence {
+	public function next_to_go_ahead(
+		DateTimeImmutable $moment,
+		?array $rules = null,
+		?DateTimeImmutable $after = null
+	): ?Occurrence {
 		$next = array_map(
-			fn( Rule $rule ): ?Occurrence => $this->next_active( $rule, $moment ),
+			fn( Rule $rule ): ?Occurrence => $this->next_active( $rule, $moment, $after ),
 			$rules ?? $this->rules()
 		);
 
@@ -414,14 +419,19 @@ final class Occurrences {
 	 *
 	 * @since TBD
 	 *
-	 * @param Rule              $rule The rule.
-	 * @param DateTimeImmutable $now  The moment to look from.
+	 * @param Rule                   $rule  The rule.
+	 * @param DateTimeImmutable      $now   The moment to look from.
+	 * @param DateTimeImmutable|null $after Optional. A moment the occurrence has to start after.
 	 *
 	 * @return Occurrence|null The occurrence, or null if every one left is canceled.
 	 *
 	 * @throws Exception If a date cannot be built.
 	 */
-	protected function next_active( Rule $rule, DateTimeImmutable $now ): ?Occurrence {
+	protected function next_active(
+		Rule $rule,
+		DateTimeImmutable $now,
+		?DateTimeImmutable $after = null
+	): ?Occurrence {
 		$status   = $this->status();
 		$canceled = Event_Status::STATUS_CANCELED === $status ? array() : array_filter(
 			Status::of_occurrences( $this->post_id() ),
@@ -429,8 +439,11 @@ final class Occurrences {
 		);
 		$next     = $rule->next_occurrence( $now, $this->post_id(), $status );
 
-		// Each step passes a canceled occurrence, and a series has few.
-		while ( $next && isset( $canceled[ strtolower( $next->recurrence_id ) ] ) ) {
+		// Each step passes a canceled occurrence, or one already running at the moment. A series has few of either.
+		while (
+			$next
+			&& ( isset( $canceled[ strtolower( $next->recurrence_id ) ] ) || ( $after && $next->start <= $after ) )
+		) {
 			$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id(), $status );
 		}
 

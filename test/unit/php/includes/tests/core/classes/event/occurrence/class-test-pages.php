@@ -1831,4 +1831,58 @@ class Test_Pages extends Base {
 			Occurrence_Pages::get_instance()->add_canceled_notice( '' )
 		);
 	}
+
+	/**
+	 * A canceled occurrence's notice passes over one of an overlapping schedule that started earlier and still runs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_canceled_notice
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_to_go_ahead
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
+	 *
+	 * @return void
+	 */
+	public function test_add_canceled_notice_with_overlapping_schedules(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rule    = array(
+			'starts_on' => '2099-01-05',
+			'ends_on'   => '2099-01-19',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+			'times'     => array( '19:00' ),
+			'timezone'  => 'UTC',
+			'duration'  => 60,
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$rule,
+				// One that runs for ten days, from before the canceled one until after it.
+				array_merge(
+					$rule,
+					array(
+						'starts_on' => '2099-01-04',
+						'ends_on'   => '2099-01-04',
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
+						'duration'  => 14400,
+					)
+				),
+			)
+		);
+
+		$this->assertNotNull( ( new Event( $post_id ) )->occurrences()->find( '20990104T190000' ) );
+
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
+			'canceled'
+		);
+		$this->visit( $post_id, '20990105T190000' );
+		setup_postdata( get_post( $post_id ) );
+		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'canceled_noticed', false );
+
+		$content = Occurrence_Pages::get_instance()->add_canceled_notice( '' );
+
+		$this->assertStringContainsString( '20990112T190000', $content );
+		$this->assertStringNotContainsString( '20990104T190000', $content );
+	}
 }
