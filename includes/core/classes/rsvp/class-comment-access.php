@@ -62,7 +62,7 @@ final class Comment_Access {
 	}
 
 	/**
-	 * Get a comment as it is stored, without what `prepare_rsvp_comment()` changes for its reader.
+	 * Get a comment as it is stored, without what `prepare_rsvp_comment()` changes for the viewer.
 	 *
 	 * For code that acts on an RSVP, such as saving it, finding whose it is or
 	 * emailing that person. Most of that runs for the responder or from

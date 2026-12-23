@@ -1827,6 +1827,82 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An anonymous RSVP made by email is listed for a visitor without anything that says whose it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::responses
+	 *
+	 * @return void
+	 */
+	public function test_responses_hide_who_made_an_anonymous_email_rsvp(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$email    = 'ann@example.test';
+
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', true );
+		wp_set_current_user( 0 );
+
+		$saved = ( new Rsvp( $event_id ) )->save( $email, 'attending', 1 );
+
+		// With a name too, as the RSVP form stores one.
+		global $wpdb;
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->comments,
+			array( 'comment_author' => 'Ann Onymous' ),
+			array( 'comment_ID' => $saved['comment_id'] )
+		);
+		clean_comment_cache( $saved['comment_id'] );
+		Cache::delete( $event_id );
+
+		$responses = ( new Rsvp( $event_id ) )->responses();
+		$record    = $responses['attending']['records'][0];
+
+		$this->assertSame( 1, $responses['attending']['count'] );
+		$this->assertSame( 'Anonymous', $record['name'] );
+		$this->assertSame( 0, $record['identifier'] );
+		$this->assertSame( 0, $record['user_id'] );
+
+		// What the visitor gets, and what is cached for the next one.
+		foreach ( array( $responses, Cache::get( $event_id ) ) as $shown ) {
+			$json = (string) wp_json_encode( $shown, JSON_UNESCAPED_SLASHES );
+
+			$this->assertStringContainsString( 'Anonymous', $json );
+
+			foreach ( array( 'Ann Onymous', $email, md5( $email ), hash( 'sha256', $email ) ) as $secret ) {
+				$this->assertStringNotContainsString( $secret, $json );
+			}
+		}
+	}
+
+	/**
+	 * An anonymous RSVP made by email moves off the waiting list in a visitor's request.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_check_waiting_list_promotes_an_anonymous_email_rsvp(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp     = new Rsvp( $event_id );
+		$email    = 'ann@example.test';
+
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', true );
+		$this->set_capacity( $rsvp, 1 );
+		$rsvp->save( $this->factory->user->create(), 'attending' );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 'waiting_list', $rsvp->save( $email, 'attending', 1 )['status'] );
+
+		$this->set_capacity( $rsvp, 2 );
+
+		$this->assertSame( 1, $rsvp->check_waiting_list() );
+		$this->assertSame( 'attending', $rsvp->get( $email )['status'] );
+	}
+
+	/**
 	 * Process refuses invalid events, a removal round-trips to the
 	 * default response, and providers only resolve for user and email
 	 * identity types.

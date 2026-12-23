@@ -792,6 +792,104 @@ class Test_Storage extends Base {
 	}
 
 	/**
+	 * Saving the state a save returned doesn't store "Anonymous" as the name either.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_saving_a_returned_state_again_stores_no_name(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id    = $this->save_anonymous_email_rsvp( $storage, '' );
+		$state = $storage->save( Intent::attend( $storage->get_many()[0] ), $id );
+
+		$storage->save( Intent::attend( $state ), $id );
+
+		$this->assertSame( '', Comment_Access::get_stored_comment( $id )->comment_author );
+	}
+
+	/**
+	 * A save leaves the identity it was given alone, so the caller can use it again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_save_leaves_the_callers_identity_alone(): void {
+		list( , $storage ) = $this->make_storage();
+
+		wp_set_current_user( 0 );
+
+		$identity               = new Identity( Identity_Type::EMAIL, 'ann@example.test' );
+		$identity->display_name = 'Ann Onymous';
+
+		$intent = new Intent( new Data( $identity, Status::ATTENDING, 0, true ), new Email() );
+		$state  = $storage->save( $intent, null );
+
+		$this->assertSame( 'Anonymous', $state->data->identity->display_name, 'The saved state hides the name.' );
+		$this->assertSame( 'Ann Onymous', $identity->display_name );
+	}
+
+	/**
+	 * An old RSVP with the address as its name doesn't hand the address back as a name.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_save_hides_an_address_stored_as_the_name(): void {
+		list( , $storage ) = $this->make_storage();
+
+		wp_set_current_user( 0 );
+
+		$identity               = new Identity( Identity_Type::EMAIL, 'ann@example.test' );
+		$identity->display_name = 'ann@example.test';
+
+		$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), new Email() ), null );
+
+		$this->assertSame( 'Attendee', $state->data->identity->display_name );
+	}
+
+	/**
+	 * An anonymous RSVP identified by a URL is still found by the stored one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_identity_from_comment
+	 *
+	 * @return void
+	 */
+	public function test_anonymous_url_rsvp_keeps_its_identity_for_a_visitor(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+		wp_update_comment(
+			array(
+				'comment_ID'         => $id,
+				'comment_author_url' => 'https://example.test/ann',
+			)
+		);
+
+		$comment = get_comment( $id );
+		$this->assertSame( '', $comment->comment_author_url, 'The comment hides the URL.' );
+
+		$identity = Utility::invoke_hidden_method(
+			$storage,
+			'get_identity_from_comment',
+			array( $comment, Identity_Type::URL )
+		);
+
+		$this->assertSame( 'https://example.test/ann', $identity->value );
+	}
+
+	/**
 	 * An anonymous RSVP from before providers were stored still resolves by its address.
 	 *
 	 * @since TBD

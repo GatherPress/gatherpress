@@ -444,7 +444,10 @@ Without the capability, a viewer gets:
   response record (`Rsvp\Response\Serializer::to_array()`), and avatars
   (`Blocks\Rsvp_Response::modify_avatar_for_gatherpress_rsvp()`). The REST
   `author` field and the response record also withhold the user ID, but a
-  `get_comment()` reader still gets the stored `user_id`.
+  `get_comment()` reader still gets the stored `user_id`. Code that acts on an
+  RSVP rather than showing it, such as sending the attendee an email, reads the
+  real values with `Rsvp\Comment_Access::get_stored_comment()`. Never show
+  anyone what that returns.
 - **Response identified only by email**: name "Attendee" and no identifier, so
   the address is not published.
 - **The core comment route**: `/wp/v2/comments/<id>` answers an RSVP with the

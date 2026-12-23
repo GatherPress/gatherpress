@@ -149,6 +149,9 @@ final class Storage {
 
 		$success = true;
 
+		// A copy, so the names set below don't end up on the caller's identity.
+		$identity = clone $intent->data->identity;
+
 		if ( $comment_id ) {
 			// As stored, since the save writes it back: get_comment() can hand over a name that hides the responder.
 			$existing = Comment_Access::get_stored_comment( $comment_id );
@@ -161,7 +164,7 @@ final class Storage {
 			$args = $existing->to_array();
 
 			if ( $args['comment_author'] ) {
-				$intent->data->identity->display_name = $args['comment_author'];
+				$identity->display_name = $args['comment_author'];
 			}
 		} else {
 			$args = array(
@@ -172,10 +175,9 @@ final class Storage {
 		}
 
 		// Add the identity of the RSVP response.
-		$args = $this->add_identity_comment_data( $args, $intent->data->identity );
+		$args = $this->add_identity_comment_data( $args, $identity );
 
-		$args['comment_author'] = $intent->data->identity->display_name ??
-			$intent->provider->get_display_name( $intent->data->identity );
+		$args['comment_author'] = $identity->display_name ?? $intent->provider->get_display_name( $identity );
 		$args['comment_type']   = Rsvp::COMMENT_TYPE;
 
 		$args = apply_filters( 'gatherpress_save_rsvp', $args );
@@ -230,12 +232,13 @@ final class Storage {
 			return false;
 		}
 
-		// The state carries the name its reader may see, as the save left it, rather than the stored one.
-		if ( $comment->comment_author ) {
-			$intent->data->identity->display_name = $comment->comment_author;
+		// The state carries the name the viewer may see, rather than the stored one. An RSVP saved
+		// without a name gets none, so saving the state again doesn't store "Anonymous".
+		if ( ! empty( $args['comment_author'] ) && $comment->comment_author ) {
+			$identity->display_name = $comment->comment_author;
 		}
 
-		return $this->hydrate( $comment, $intent->data->identity, $intent->provider ) ?? false;
+		return $this->hydrate( $comment, $identity, $intent->provider ) ?? false;
 	}
 
 	/**
@@ -397,9 +400,9 @@ final class Storage {
 	 * Read the identity from a comment based on the declared identity type.
 	 *
 	 * The address or URL that says whose RSVP it is comes from the stored
-	 * comment. Read as the current reader sees it, an anonymous RSVP has
+	 * comment. Read as the current viewer sees it, an anonymous RSVP has
 	 * neither, and the RSVP would drop out of the list, the counts and the
-	 * waiting list. The name stays the one this reader may see.
+	 * waiting list. The name stays the one this viewer may see.
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Reads who an anonymous RSVP belongs to as stored.
