@@ -41,7 +41,7 @@ When a schedule change moves an occurrence, its RSVPs and comments move with it,
 Give one occurrence its own title, description, excerpt, featured image, venue, online event link or RSVP settings, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's.
 
 1. Open the occurrence in the editor. Either:
-   * in the event's **Repeat schedule** panel, search for the occurrence under **Edit an occurrence**, choose it, and click **Edit Occurrence**; or
+   * in the event's **Repeat schedule** panel, search for the occurrence under **Edit an occurrence**, choose it, and click **Edit** (**View** opens its page in a new tab); or
    * on the occurrence's page, click **Edit Occurrence** in the admin bar.
 2. The editor opens with the event's title, description, excerpt and featured image, and its **Venue settings** and **RSVP settings** panels. Change what this occurrence needs.
 3. Click **Preview** to see the occurrence's page with your changes, then **Publish**.

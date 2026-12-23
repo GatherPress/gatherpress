@@ -29,18 +29,20 @@ jest.mock( '@wordpress/data', () => {
 // No delay, so a search is read as soon as it's typed.
 jest.mock( '@wordpress/compose', () => ( { useDebounce: ( callback ) => callback } ) );
 jest.mock( '@wordpress/components', () => ( {
-	Button: ( { children, href, disabled } ) =>
+	BaseControl: { VisualLabel: ( { as: Tag, children } ) => <Tag>{ children }</Tag> },
+	Button: ( { children, href, target, disabled } ) =>
 		disabled ? (
 			<button type="button" disabled>
 				{ children }
 			</button>
 		) : (
-			<a href={ href }>{ children }</a>
+			<a href={ href } target={ target }>
+				{ children }
+			</a>
 		),
 	// Typing reports the search, and each option is a button that picks it.
-	ComboboxControl: ( { label, help, options, value, isLoading, onFilterValueChange, onChange } ) => (
+	ComboboxControl: ( { label, options, value, isLoading, onFilterValueChange, onChange } ) => (
 		<div role="group" aria-label={ label } data-value={ value ?? '' }>
-			<p>{ help }</p>
 			<input aria-label="Search" onChange={ ( event ) => onFilterValueChange( event.target.value ) } />
 			{ isLoading && <span>Loading</span> }
 			{ options.map( ( option ) => (
@@ -54,7 +56,12 @@ jest.mock( '@wordpress/components', () => ( {
 		</div>
 	),
 	Notice: ( { children } ) => <div role="note">{ children }</div>,
-	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
+	VisuallyHidden: ( { children } ) => <span>{ children }</span>,
+	__experimentalHStack: ( { children } ) => <div>{ children }</div>,
+	__experimentalText: ( { as: Tag, id, children } ) => <Tag id={ id }>{ children }</Tag>,
+	__experimentalVStack: ( { as: Tag, children, 'aria-describedby': describedBy } ) => (
+		<Tag aria-describedby={ describedBy }>{ children }</Tag>
+	),
 } ) );
 
 /**
@@ -70,7 +77,7 @@ jest.mock( '@wordpress/components', () => ( {
 const date = ( day, override = null ) => ( {
 	recurrence_id: `209901${ String( day ).padStart( 2, '0' ) }T190000`,
 	date: `January ${ day }, 2099 7:00 pm`,
-	url: `https://example.org/event/huddle/209901${ day }/`,
+	url: `https://example.org/event/huddle/209901${ String( day ).padStart( 2, '0' ) }/`,
 	edit_link: `https://example.org/wp-admin/admin-post.php?date=${ day }`,
 	override,
 } );
@@ -139,7 +146,8 @@ describe( 'OccurrenceSearch', () => {
 		expect( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm (edited)' } ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'January 19, 2099 7:00 pm (draft)' } ) ).toBeInTheDocument();
-		expect( screen.getByRole( 'button', { name: 'Edit Occurrence' } ) ).toBeDisabled();
+		expect( screen.getByRole( 'button', { name: 'Edit' } ) ).toBeDisabled();
+		expect( screen.getByRole( 'button', { name: 'View (opens in a new tab)' } ) ).toBeDisabled();
 	} );
 
 	it( 'says the other occurrences follow the event, by its own post type', async () => {
@@ -148,7 +156,7 @@ describe( 'OccurrenceSearch', () => {
 
 		const { unmount } = await renderSearch();
 
-		expect( screen.getByRole( 'group', { name: 'Edit an occurrence' } ) ).toHaveTextContent(
+		expect( screen.getByRole( 'group', { name: 'Edit an occurrence' } ) ).toHaveAccessibleDescription(
 			'Give one occurrence its own title, description, image, venue or RSVP settings. The other occurrences follow the event.',
 		);
 
@@ -156,26 +164,32 @@ describe( 'OccurrenceSearch', () => {
 		editing( saved, 'publish', 'gp_production' );
 		await renderSearch();
 
-		expect( screen.getByRole( 'group', { name: 'Edit an occurrence' } ) ).toHaveTextContent(
-			'The other occurrences follow the production.',
+		expect( screen.getByRole( 'group', { name: 'Edit an occurrence' } ) ).toHaveAccessibleDescription(
+			expect.stringContaining( 'The other occurrences follow the production.' ),
 		);
 	} );
 
-	it( 'links to the picked occurrence\'s editor', async () => {
+	it( 'links to the picked occurrence\'s editor and page', async () => {
 		editing( saved );
 		apiFetch.mockResolvedValue( { occurrences: [ date( 5 ), date( 12 ) ] } );
 
 		await renderSearch();
 		fireEvent.click( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) );
 
-		expect( screen.getByRole( 'link', { name: 'Edit Occurrence' } ) ).toHaveAttribute(
+		expect( screen.getByRole( 'link', { name: 'Edit' } ) ).toHaveAttribute(
 			'href',
 			'https://example.org/wp-admin/admin-post.php?date=12',
 		);
 
+		const view = screen.getByRole( 'link', { name: 'View (opens in a new tab)' } );
+
+		expect( view ).toHaveAttribute( 'href', 'https://example.org/event/huddle/20990112/' );
+		expect( view ).toHaveAttribute( 'target', '_blank' );
+
 		fireEvent.click( screen.getByRole( 'button', { name: 'Pick nothing' } ) );
 
-		expect( screen.getByRole( 'button', { name: 'Edit Occurrence' } ) ).toBeDisabled();
+		expect( screen.getByRole( 'button', { name: 'Edit' } ) ).toBeDisabled();
+		expect( screen.getByRole( 'button', { name: 'View (opens in a new tab)' } ) ).toBeDisabled();
 	} );
 
 	it( 'searches the occurrences on the server, keeping the picked occurrence as an option', async () => {
@@ -196,7 +210,7 @@ describe( 'OccurrenceSearch', () => {
 		expect( screen.getByRole( 'button', { name: 'January 26, 2099 7:00 pm' } ) ).toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).toBeInTheDocument();
 		expect( screen.queryByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
-		expect( screen.getByRole( 'link', { name: 'Edit Occurrence' } ) ).toHaveAttribute(
+		expect( screen.getByRole( 'link', { name: 'Edit' } ) ).toHaveAttribute(
 			'href',
 			'https://example.org/wp-admin/admin-post.php?date=5',
 		);
@@ -295,7 +309,8 @@ describe( 'OccurrenceSearch', () => {
 		expect( screen.getByRole( 'note' ) ).toHaveTextContent( 'The occurrences could not be loaded.' );
 		expect( screen.queryByRole( 'button', { name: 'January 12, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
 		expect( screen.queryByRole( 'button', { name: 'January 5, 2099 7:00 pm' } ) ).not.toBeInTheDocument();
-		expect( screen.getByRole( 'button', { name: 'Edit Occurrence' } ) ).toBeDisabled();
+		expect( screen.getByRole( 'button', { name: 'Edit' } ) ).toBeDisabled();
+		expect( screen.getByRole( 'button', { name: 'View (opens in a new tab)' } ) ).toBeDisabled();
 	} );
 
 	it.each( [ undefined, null ] )( 'shows nothing when the post has no repeat value (%s)', async ( value ) => {

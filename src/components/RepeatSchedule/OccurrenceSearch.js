@@ -5,9 +5,15 @@ import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
 import {
+	BaseControl,
 	Button,
 	ComboboxControl,
 	Notice,
+	VisuallyHidden,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalHStack as HStack,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalText as Text,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
@@ -22,7 +28,16 @@ import { usePostTypeLabel } from '../../helpers/editor';
 import { REPEAT_FIELD } from '../../helpers/repeat';
 
 /**
- * A search of a saved repeating event's occurrences to come, to open one of them in the editor.
+ * The ID of the description, which the group is described by.
+ *
+ * @since TBD
+ *
+ * @type {string}
+ */
+const DESCRIPTION_ID = 'gatherpress-repeat-schedule-occurrences-description';
+
+/**
+ * A search of a saved repeating event's occurrences to come, to edit or view one of them.
  *
  * Typing searches the occurrences on the server, so a long series doesn't load
  * every occurrence. Without a search, the next occurrences are offered. The results
@@ -112,11 +127,18 @@ const OccurrenceSearch = () => {
 	} ) );
 
 	return (
-		<VStack spacing={ 2 } className="gatherpress-repeat-schedule-occurrences">
-			<ComboboxControl
-				__next40pxDefaultSize
-				label={ __( 'Edit an occurrence', 'gatherpress' ) }
-				help={ sprintf(
+		<VStack
+			as="fieldset"
+			spacing={ 2 }
+			className="gatherpress-repeat-schedule-occurrences"
+			aria-describedby={ DESCRIPTION_ID }
+			style={ { border: 0, margin: 0, padding: 0 } }
+		>
+			<BaseControl.VisualLabel as="legend">
+				{ __( 'Edit an occurrence', 'gatherpress' ) }
+			</BaseControl.VisualLabel>
+			<Text id={ DESCRIPTION_ID } as="p" variant="muted" size={ 12 }>
+				{ sprintf(
 					/* translators: %s: Singular post type label, e.g. "event". */
 					__(
 						'Give one occurrence its own title, description, image, venue or RSVP settings. The other occurrences follow the %s.',
@@ -124,6 +146,11 @@ const OccurrenceSearch = () => {
 					),
 					singular.toLowerCase(),
 				) }
+			</Text>
+			<ComboboxControl
+				__next40pxDefaultSize
+				label={ __( 'Search upcoming occurrences', 'gatherpress' ) }
+				hideLabelFromVision
 				placeholder={ __( 'Search upcoming occurrences', 'gatherpress' ) }
 				options={ options }
 				value={ selected?.recurrence_id ?? null }
@@ -138,14 +165,27 @@ const OccurrenceSearch = () => {
 					{ __( 'The occurrences could not be loaded.', 'gatherpress' ) }
 				</Notice>
 			) }
-			<Button
-				variant="secondary"
-				href={ selected?.edit_link }
-				disabled={ ! selected }
-				accessibleWhenDisabled
-			>
-				{ __( 'Edit Occurrence', 'gatherpress' ) }
-			</Button>
+			<HStack justify="flex-start" spacing={ 2 }>
+				<Button
+					variant="secondary"
+					href={ selected?.edit_link }
+					disabled={ ! selected }
+					accessibleWhenDisabled
+				>
+					{ __( 'Edit', 'gatherpress' ) }
+				</Button>
+				{ /* In a new tab, so unsaved changes to the event stay open. */ }
+				<Button
+					variant="secondary"
+					href={ selected?.url }
+					target="_blank"
+					disabled={ ! selected }
+					accessibleWhenDisabled
+				>
+					{ __( 'View', 'gatherpress' ) }{ ' ' }
+					<VisuallyHidden>{ __( '(opens in a new tab)', 'gatherpress' ) }</VisuallyHidden>
+				</Button>
+			</HStack>
 		</VStack>
 	);
 };
