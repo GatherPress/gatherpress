@@ -221,11 +221,11 @@ export function useVenueTermFromPostId( postId = null, venuePostType = DEFAULT_V
  * first non-online-event term and fetches the corresponding venue post.
  *
  * @since 0.27.0
- * @since TBD Takes the terms a date sets for itself, for a row of a list of each date.
+ * @since TBD Takes the terms an occurrence sets for itself, for a row of a list of each occurrence.
  *
  * @param {number}      eventId  The ID of the event post.
  * @param {string}      postType The post type of the event (defaults to the current editor post type).
- * @param {Object|null} ownTerms The date's own term IDs by taxonomy, from its override. Its venue terms
+ * @param {Object|null} ownTerms The occurrence's own term IDs by taxonomy, from its override. Its venue terms
  *                               replace the event's.
  *
  * @return {Object|null} The related venue post object, or null if none is found.
@@ -257,7 +257,7 @@ export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = nu
 				wpSelect( 'core/editor' )?.getEditorSettings?.()?.gatherpress
 					?.config?.onlineEventTermIds?.[ resolvedVenuePostType ] ?? null;
 
-			// A date with its own venue terms has its own venue, or none
+			// An occurrence with its own venue terms has its own venue, or none
 			// when its only term is the online one.
 			const ownTermIds = ownTerms?.[ venueTax ];
 
@@ -328,7 +328,8 @@ export function getVenueTitle( venue, kind ) {
  * @see gutenberg/packages/editor/src/components/post-author/hook.js
  *
  * @param {string} search                              Current search string for venue filtering.
- * @param {number} venueId                             Currently selected venue, can be either a post ID or a taxonomy term ID.
+ * @param {number} venueId                             Currently selected venue, can be either a post ID or a taxonomy
+ *                                                     term ID.
  * @param {string} kind                                Actual kind to query for, could taxonomy (default) or posttype.
  * @param {string} name                                Name of the current kind.
  * @param {string} [venuePostType='gatherpress_venue'] Venue post type slug used to resolve

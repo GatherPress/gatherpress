@@ -9,18 +9,18 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Overrides;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Status as Event_Status;
-use GatherPress\Core\Rsvp\Response\Data;
-use GatherPress\Core\Rsvp\Response\Identity_Type;
-use GatherPress\Core\Rsvp\Response\Identity;
-use GatherPress\Core\Rsvp\Response\Intent;
-use GatherPress\Core\Rsvp\Response\Status;
-use GatherPress\Core\Rsvp\Response\State;
-use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Cache;
+use GatherPress\Core\Rsvp\Response\Data;
+use GatherPress\Core\Rsvp\Response\Identity;
+use GatherPress\Core\Rsvp\Response\Identity_Type;
+use GatherPress\Core\Rsvp\Response\Intent;
+use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
+use GatherPress\Core\Rsvp\Response\State;
+use GatherPress\Core\Rsvp\Response\Status;
 // Deep import on purpose: test_prior_fqn_resolves_to_current_class asserts
 // Rsvp::class equals the real FQN, which the BC alias intentionally is not.
 use GatherPress\Core\Rsvp\Rsvp;
@@ -52,18 +52,18 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * RSVPs to one date of a repeating event use that date's own capacity and guest limit,
-	 * even where the request hasn't set the date, such as an RSVP's approval.
+	 * RSVPs to one occurrence of a repeating event use that occurrence's own capacity and guest limit,
+	 * even where the request hasn't set the occurrence, such as an RSVP's approval.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::__construct
-	 * @covers ::date_meta
+	 * @covers ::occurrence_meta
 	 * @covers ::constrain_rsvp_intent
 	 *
 	 * @return void
 	 */
-	public function test_reads_the_dates_own_settings(): void {
+	public function test_reads_the_occurrences_own_settings(): void {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -91,7 +91,7 @@ class Test_Rsvp extends Base {
 		update_post_meta( $post_id, 'gatherpress_capacity', 50 );
 		update_post_meta( $post_id, 'gatherpress_guest_limit', 4 );
 
-		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, '20990112T190000' );
 
 		$this->assertIsInt( $override_id );
 		update_post_meta( $override_id, 'gatherpress_capacity', 2 );
@@ -101,36 +101,36 @@ class Test_Rsvp extends Base {
 		$own   = new Rsvp( $post_id, '20990112T190000' );
 		$other = new Rsvp( $post_id, '20990105T190000' );
 
-		$this->assertSame( 2, Utility::get_hidden_property( $own, 'capacity' ), "The date's own capacity." );
+		$this->assertSame( 2, Utility::get_hidden_property( $own, 'capacity' ), "The occurrence's own capacity." );
 		$this->assertSame(
 			50,
 			Utility::get_hidden_property( $other, 'capacity' ),
-			"A date without one has the event's."
+			"An occurrence without one has the event's."
 		);
 		$this->assertSame(
 			'1',
-			Utility::invoke_hidden_method( $own, 'date_meta', array( 'gatherpress_guest_limit' ) ),
-			"The date's own guest limit."
+			Utility::invoke_hidden_method( $own, 'occurrence_meta', array( 'gatherpress_guest_limit' ) ),
+			"The occurrence's own guest limit."
 		);
-		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No date is left set.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No occurrence is left set.' );
 	}
 
 	/**
-	 * An RSVP is stored anonymous as its date allows, its own setting or its event's.
+	 * An RSVP is stored anonymous as its occurrence allows, its own setting or its event's.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::save
 	 * @covers ::constrain_rsvp_intent
-	 * @covers ::date_meta
+	 * @covers ::occurrence_meta
 	 *
 	 * @return void
 	 */
-	public function test_anonymous_rsvp_follows_the_dates_setting(): void {
+	public function test_anonymous_rsvp_follows_the_occurrences_setting(): void {
 		$this->extend_index_horizon();
 
 		$post_id = $this->repeating_event();
-		$own     = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+		$own     = Occurrence_Overrides::get_instance()->save( $post_id, '20990112T190000' );
 		$saved   = function ( string $recurrence_id ) use ( $post_id ): int {
 			$rsvp = new Rsvp( $post_id, $recurrence_id );
 
@@ -139,19 +139,19 @@ class Test_Rsvp extends Base {
 
 		$this->assertIsInt( $own );
 
-		// The event allows it, and the date doesn't.
+		// The event allows it, and the occurrence doesn't.
 		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
 		update_post_meta( $own, 'gatherpress_enable_anonymous_rsvp', '' );
 
-		$this->assertSame( 0, $saved( '20990112T190000' ), 'Failed to assert the date refuses anonymity.' );
-		$this->assertSame( 1, $saved( '20990105T190000' ), "A date without its own setting has the event's." );
+		$this->assertSame( 0, $saved( '20990112T190000' ), 'Failed to assert the occurrence refuses anonymity.' );
+		$this->assertSame( 1, $saved( '20990105T190000' ), "An occurrence without its own setting has the event's." );
 
-		// The date allows it, and the event doesn't.
+		// The occurrence allows it, and the event doesn't.
 		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '' );
 		update_post_meta( $own, 'gatherpress_enable_anonymous_rsvp', '1' );
 
-		$this->assertSame( 1, $saved( '20990112T190000' ), 'Failed to assert the date allows anonymity.' );
-		$this->assertSame( 0, $saved( '20990105T190000' ), "A date without its own setting has the event's." );
+		$this->assertSame( 1, $saved( '20990112T190000' ), 'Failed to assert the occurrence allows anonymity.' );
+		$this->assertSame( 0, $saved( '20990105T190000' ), "An occurrence without its own setting has the event's." );
 	}
 
 	/**
@@ -172,7 +172,7 @@ class Test_Rsvp extends Base {
 
 		$post_id = $this->repeating_event();
 		$date    = '20990112T190000';
-		$own     = Date_Overrides::get_instance()->save( $post_id, $date );
+		$own     = Occurrence_Overrides::get_instance()->save( $post_id, $date );
 
 		$this->assertIsInt( $own );
 		update_post_meta( $own, 'gatherpress_capacity', 1 );
@@ -183,7 +183,7 @@ class Test_Rsvp extends Base {
 
 		$rsvp = new Rsvp( $post_id, $date );
 
-		// Another request raises the date's capacity; this one's cache still says 1.
+		// Another request raises the occurrence's capacity; this one's cache still says 1.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query(
 			$wpdb->prepare(
@@ -196,7 +196,7 @@ class Test_Rsvp extends Base {
 		$this->assertSame( 1, $rsvp->check_waiting_list(), 'Failed to assert the raised capacity is read.' );
 		$this->assertSame( 2, Utility::get_hidden_property( $rsvp, 'capacity' ) );
 
-		// Without a date, the event's own capacity.
+		// Without an occurrence, the event's own capacity.
 		update_post_meta( $post_id, 'gatherpress_capacity', 7 );
 
 		$this->assertSame(
@@ -207,7 +207,7 @@ class Test_Rsvp extends Base {
 		$this->assertSame(
 			7,
 			Utility::invoke_hidden_method( new Rsvp( $post_id, '20990105T190000' ), 'fresh_capacity' ),
-			"Failed to assert a date without its own capacity has the event's."
+			"Failed to assert an occurrence without its own capacity has the event's."
 		);
 	}
 
@@ -241,7 +241,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * For an event without dates, filling the waiting list counts from the capacity saved now.
+	 * For an event without occurrences, filling the waiting list counts from the capacity saved now.
 	 *
 	 * @since TBD
 	 *
@@ -263,7 +263,7 @@ class Test_Rsvp extends Base {
 
 		$this->set_stored_capacity( $post_id, 2 );
 
-		$this->assertNull( Utility::get_hidden_property( $rsvp, 'recurrence_id' ), 'An event without dates.' );
+		$this->assertNull( Utility::get_hidden_property( $rsvp, 'recurrence_id' ), 'An event without occurrences.' );
 		$this->assertSame( 1, $rsvp->check_waiting_list(), 'Failed to assert the raised capacity is read.' );
 	}
 
@@ -394,7 +394,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * A date of a repeating event past the date index's horizon, other than its first, takes no RSVPs yet.
+	 * An occurrence of a repeating event past the occurrence index's horizon, other than its first, takes no RSVPs yet.
 	 *
 	 * @since TBD
 	 *
@@ -405,7 +405,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_refuses_a_date_past_the_horizon(): void {
+	public function test_refuses_an_occurrence_past_the_horizon(): void {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -443,7 +443,7 @@ class Test_Rsvp extends Base {
 
 		$this->assertFalse(
 			Utility::invoke_hidden_method( $first, 'is_past_horizon' ),
-			'The first date of a series is in the index, however far ahead.'
+			'The first occurrence of a series is in the index, however far ahead.'
 		);
 		$this->assertTrue( $first->is_enabled() );
 		$this->assertTrue( ( new Rsvp( $post_id ) )->is_enabled(), 'As it is on the event\'s own page.' );
@@ -452,14 +452,14 @@ class Test_Rsvp extends Base {
 		$rsvp = new Rsvp( $post_id, '20990112T190000' );
 
 		$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
-		$this->assertFalse( $rsvp->is_enabled(), 'The index holds no occurrence for the date yet.' );
+		$this->assertFalse( $rsvp->is_enabled(), 'The index holds no occurrence for the occurrence yet.' );
 		$this->assertSame( 'no_status', $rsvp->save( $user_id, 'attending' )['status'], 'So nothing is saved.' );
 		$this->assertSame( array(), $rsvp->responses()['all']['records'] ?? array() );
 
 		$this->assertNull( Utility::invoke_hidden_method( new Rsvp( $single ), 'occurrence' ) );
 		$this->assertFalse(
 			Utility::invoke_hidden_method( new Rsvp( $single ), 'is_past_horizon' ),
-			'An event whose RSVPs aren\'t kept per date has no horizon to pass.'
+			'An event whose RSVPs aren\'t kept per occurrence has no horizon to pass.'
 		);
 		$this->assertTrue( ( new Rsvp( $single ) )->is_enabled() );
 
@@ -468,23 +468,23 @@ class Test_Rsvp extends Base {
 		$rsvp = new Rsvp( $post_id, '20990112T190000' );
 
 		$this->assertFalse( Utility::invoke_hidden_method( $rsvp, 'is_past_horizon' ) );
-		$this->assertTrue( $rsvp->is_enabled(), 'Once the horizon reaches the date, it takes RSVPs.' );
+		$this->assertTrue( $rsvp->is_enabled(), 'Once the horizon reaches the occurrence, it takes RSVPs.' );
 		$this->assertSame( 'attending', $rsvp->save( $user_id, 'attending' )['status'] );
 	}
 
 	/**
-	 * Whether a date takes RSVPs, and open RSVPs, follows its own settings, set or not.
+	 * Whether an occurrence takes RSVPs, and open RSVPs, follows its own settings, set or not.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::is_enabled
 	 * @covers ::allows_open_rsvp
-	 * @covers ::date_meta_exists
-	 * @covers ::on_date
+	 * @covers ::occurrence_meta_exists
+	 * @covers ::on_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_reads_the_dates_own_rsvp_switches(): void {
+	public function test_reads_the_occurrences_own_rsvp_switches(): void {
 		$this->extend_index_horizon();
 
 		$post_id = $this->factory()->post->create(
@@ -516,7 +516,7 @@ class Test_Rsvp extends Base {
 		// Seeded on creation; left unset here so the event follows the mode.
 		delete_post_meta( $post_id, 'gatherpress_enable_rsvp' );
 
-		$override_id = Date_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, '20990112T190000' );
 
 		$this->assertIsInt( $override_id );
 		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 1 );
@@ -526,18 +526,21 @@ class Test_Rsvp extends Base {
 		$own   = new Rsvp( $post_id, '20990112T190000' );
 		$other = new Rsvp( $post_id, '20990105T190000' );
 
-		$this->assertTrue( $own->is_enabled(), "Failed to assert the date's own RSVPs on, in a default-off mode." );
-		$this->assertFalse( $other->is_enabled(), "A date that sets nothing has the mode's default." );
-		$this->assertFalse( $own->allows_open_rsvp(), "The date's own open RSVPs off." );
+		$this->assertTrue(
+			$own->is_enabled(),
+			"Failed to assert the occurrence's own RSVPs on, in a default-off mode."
+		);
+		$this->assertFalse( $other->is_enabled(), "An occurrence that sets nothing has the mode's default." );
+		$this->assertFalse( $own->allows_open_rsvp(), "The occurrence's own open RSVPs off." );
 		$this->assertTrue( $other->allows_open_rsvp(), 'Open RSVPs default on.' );
 
 		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
 		update_post_meta( $override_id, 'gatherpress_enable_rsvp', 0 );
 		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
 
-		$this->assertFalse( $own->is_enabled(), "The date's own RSVPs off, though the event's are on." );
+		$this->assertFalse( $own->is_enabled(), "The occurrence's own RSVPs off, though the event's are on." );
 		$this->assertTrue( $other->is_enabled() );
-		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No date is left set.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'No occurrence is left set.' );
 	}
 
 	/**
@@ -2931,7 +2934,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * An organizer can add people and guests outside the RSVP window, for a date of a repeating event too.
+	 * An organizer can add people and guests outside the RSVP window, for an occurrence of a repeating event too.
 	 *
 	 * @since TBD
 	 *

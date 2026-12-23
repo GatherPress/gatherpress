@@ -120,7 +120,7 @@ jest.mock( '@src/components/PatternPicker', () => ( {
 } ) );
 
 /**
- * The Venue block in a row of a list of each date.
+ * The Venue block in a row of a list of each occurrence.
  *
  * @since TBD
  *
@@ -156,30 +156,30 @@ const venueContext = () => {
 	return { postId: Number( element.dataset.postId ), postType: element.dataset.postType };
 };
 
-describe( 'Venue block in a list of each date', () => {
+describe( 'Venue block in a list of each occurrence', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 	} );
 
-	it( "shows a date's own venue", () => {
+	it( "shows an occurrence's own venue", () => {
 		render( row( { post_id: 10, override: { terms: { _gatherpress_venue: [ 8 ] } } } ) );
 
 		expect( venueContext() ).toEqual( { postId: 80, postType: 'gatherpress_venue' } );
 	} );
 
-	it( "shows a date's own venue alongside its online term", () => {
+	it( "shows an occurrence's own venue alongside its online term", () => {
 		render( row( { post_id: 10, override: { terms: { _gatherpress_venue: [ ONLINE_TERM_ID, 8 ] } } } ) );
 
 		expect( venueContext().postId ).toBe( 80 );
 	} );
 
-	it( 'shows no venue for a date that is only online', () => {
+	it( 'shows no venue for an occurrence that is only online', () => {
 		render( row( { post_id: 10, override: { terms: { _gatherpress_venue: [ ONLINE_TERM_ID ] } } } ) );
 
 		expect( venueContext().postId ).toBe( 0 );
 	} );
 
-	it( "shows the event's venue for a date without its own", () => {
+	it( "shows the event's venue for an occurrence without its own", () => {
 		render( row( { post_id: 10, override: { title: 'Special night' } } ) );
 
 		expect( venueContext().postId ).toBe( 70 );
@@ -192,7 +192,7 @@ describe( 'Venue block in a list of each date', () => {
 		expect( venueContext().postId ).toBe( 60 );
 	} );
 
-	it( "shows the event's venue in a row without a date", () => {
+	it( "shows the event's venue in a row without an occurrence", () => {
 		render( row( undefined ) );
 
 		expect( venueContext().postId ).toBe( 70 );

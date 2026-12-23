@@ -26,14 +26,14 @@ final class Cache {
 	 * Transient key format for an event's cache generation.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Holds the event's generation, which each date's entry names.
+	 * @since TBD    Holds the event's generation, which each occurrence's entry names.
 	 *
 	 * @var string $CACHE_KEY
 	 */
 	const CACHE_KEY = 'gatherpress_rsvp_%d';
 
 	/**
-	 * Transient key format for one date's entry: the event and the date.
+	 * Transient key format for one occurrence's entry: the event and the occurrence.
 	 *
 	 * The generation is in the entry rather than in its key, so a new entry
 	 * replaces the last one. Nothing reads an entry whose key is no longer
@@ -62,16 +62,16 @@ final class Cache {
 	 * site, and is transparently served from a persistent object cache
 	 * (Redis / Memcached) when one is enabled.
 	 *
-	 * Each date of a repeating event has its own entry, which names the
+	 * Each occurrence of a repeating event has its own entry, which names the
 	 * generation it was built in. Only an entry of the event's current
-	 * generation counts, so `delete()` clears every date at once by starting
+	 * generation counts, so `delete()` clears every occurrence at once by starting
 	 * a new one.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Takes the date of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event.
 	 *
 	 * @param int    $post_id       The WordPress post ID of the event.
-	 * @param string $recurrence_id The date's recurrence ID, or empty for an event not kept per date.
+	 * @param string $recurrence_id The occurrence's recurrence ID, or empty for an event not kept per occurrence.
 	 *
 	 * @return array<string, mixed>|null The cached RSVP data, or null when no valid cache exists.
 	 */
@@ -95,11 +95,11 @@ final class Cache {
 	 * doesn't return it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Takes the date of a repeating event, and the generation the value was built in.
+	 * @since TBD    Takes the occurrence of a repeating event, and the generation the value was built in.
 	 *
 	 * @param int         $post_id       The WordPress post ID of the event.
 	 * @param mixed       $value         The cache value to set.
-	 * @param string      $recurrence_id The date's recurrence ID, or empty for an event not kept per date.
+	 * @param string      $recurrence_id The occurrence's recurrence ID, or empty for an event not kept per occurrence.
 	 * @param string|null $generation    The generation the value was built in, or null for the current one.
 	 *
 	 * @return void
@@ -123,10 +123,10 @@ final class Cache {
 	}
 
 	/**
-	 * Delete an RSVP cache for an event, every date of it.
+	 * Delete an RSVP cache for an event, every occurrence of it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Starts a new generation, so no date's entry counts until it is built again.
+	 * @since TBD    Starts a new generation, so no occurrence's entry counts until it is built again.
 	 *
 	 * @param int $post_id The WordPress post ID of the event.
 	 *
@@ -148,7 +148,7 @@ final class Cache {
 	public static function generation( int $post_id ): string {
 		$generation = get_transient( self::cache_key( $post_id ) );
 
-		// A value stored before entries were kept by date isn't a generation.
+		// A value stored before entries were kept by occurrence isn't a generation.
 		if ( ! is_string( $generation ) || '' === $generation ) {
 			$generation = wp_generate_password( 12, false );
 
@@ -172,12 +172,12 @@ final class Cache {
 	}
 
 	/**
-	 * One date's entry key.
+	 * One occurrence's entry key.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The WordPress post ID of the event.
-	 * @param string $recurrence_id The date's recurrence ID, or empty.
+	 * @param string $recurrence_id The occurrence's recurrence ID, or empty.
 	 *
 	 * @return string The key.
 	 */

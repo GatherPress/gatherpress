@@ -22,7 +22,7 @@ jest.mock( '@wordpress/dom-ready', () => jest.fn() );
 const mockFields = [];
 
 // Each field's props, in the order they were rendered.
-jest.mock( '@src/event-list/row-date', () => ( props ) => {
+jest.mock( '@src/event-list/row-occurrence', () => ( props ) => {
 	mockFields.push( props );
 
 	return <span>{ props.initial.label }</span>;
@@ -43,14 +43,14 @@ let postId;
  *
  * @param {string} title The title shown.
  * @param {string} rsvps The RSVPs shown.
- * @param {Object} date  The date shown.
+ * @param {Object} date  The occurrence shown.
  *
  * @return {string} The row.
  */
 const row = ( title, rsvps, date = FIRST ) => `<tr id="post-${ postId }">
 	<th class="check-column"><input type="checkbox"></th>
 	<td class="title column-title column-primary">${ title }</td>
-	<td class="datetime column-datetime"><div class="gatherpress-row-date" data-post-id="${ postId }"
+	<td class="datetime column-datetime"><div class="gatherpress-row-occurrence" data-post-id="${ postId }"
 		data-recurrence-id="${ date.value }" data-title="Huddle">${ date.label }</div></td>
 	<td class="rsvps column-rsvps">${ rsvps }</td>
 	<td class="extra column-extra">extra</td>
@@ -76,12 +76,12 @@ describe( 'the event list', () => {
 		expect( start ).not.toThrow();
 	} );
 
-	it( 'turns each repeating event\'s date into a field', () => {
+	it( 'turns each repeating event\'s occurrence into a field', () => {
 		expect( mockFields ).toHaveLength( 1 );
 		expect( mockFields[ 0 ] ).toMatchObject( { postId, title: 'Huddle', initial: FIRST, restore: null } );
 	} );
 
-	it( 'replaces the row\'s cells, but not its checkbox or its date', async () => {
+	it( 'replaces the row\'s cells, but not its checkbox or its occurrence', async () => {
 		const checkbox = document.querySelector( 'input' );
 		const date = cell( 'datetime' );
 
@@ -103,7 +103,7 @@ describe( 'the event list', () => {
 		expect( document.getElementById( `post-${ postId }` ) ).not.toHaveAttribute( 'aria-busy' );
 	} );
 
-	it( 'leaves the row alone for a date no longer the one picked', async () => {
+	it( 'leaves the row alone for an occurrence no longer the one picked', async () => {
 		apiFetch.mockResolvedValue( { row: row( 'Picnic', '3' ) } );
 		await act( async () => mockFields[ 0 ].onShow( SECOND, () => false ) );
 
@@ -123,7 +123,7 @@ describe( 'the event list', () => {
 		await expect( mockFields[ 0 ].onShow( SECOND, current ) ).resolves.toBeUndefined();
 	} );
 
-	it( 'keeps the date picked when Quick Edit replaces the row', async () => {
+	it( 'keeps the occurrence picked when Quick Edit replaces the row', async () => {
 		apiFetch.mockResolvedValue( { row: row( 'Picnic', '3', SECOND ) } );
 		await act( async () => mockFields[ 0 ].onShow( SECOND, current ) );
 		await act( async () => {
@@ -131,7 +131,7 @@ describe( 'the event list', () => {
 		} );
 		expect( mockFields.at( -1 ) ).toMatchObject( { initial: FIRST, restore: SECOND } );
 
-		// Rendered for the date already picked, there is nothing to restore.
+		// Rendered for the occurrence already picked, there is nothing to restore.
 		await act( async () => {
 			document.getElementById( 'the-list' ).innerHTML = row( 'Picnic', '3', SECOND );
 		} );

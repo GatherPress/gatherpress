@@ -28,7 +28,7 @@ import { useIsStartedSeries } from '../helpers/repeat';
  * @return {JSX.Element} The rendered React component.
  */
 const Timezone = () => {
-	// A started series keeps its first date's timezone, so it can't change here.
+	// A started series keeps its first occurrence's timezone, so it can't change here.
 	const frozen = useIsStartedSeries();
 	const { timezone } = useSelect(
 		( select ) => ( {

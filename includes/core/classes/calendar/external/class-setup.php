@@ -21,8 +21,8 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Date_Pages;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -584,10 +584,10 @@ final class Setup {
 	/**
 	 * Walk the queried event's related terms into alternate-link entries.
 	 *
-	 * On one date's page, these are that date's own terms, such as its venue.
+	 * On one occurrence's page, these are that occurrence's own terms, such as its venue.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Reads the terms with `get_the_terms()`, so a date's own terms are used.
+	 * @since TBD Reads the terms with `get_the_terms()`, so an occurrence's own terms are used.
 	 *
 	 * @param WP_Post $event The queried event post.
 	 * @param array   $args  Label args from `alternate_link_label_args()`.
@@ -756,7 +756,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Filters by any event-bearing taxonomy and shadow-source post type,
-	 *               not only topics and venues, and gives a series its next date.
+	 *               not only topics and venues, and gives a series its next occurrence.
 	 *
 	 * @return string Concatenated VEVENT blocks for the queried events.
 	 */
@@ -780,7 +780,7 @@ final class Setup {
 			$query->the_post();
 			$post_id = (int) get_the_ID();
 
-			// A series is upcoming by its next date, so that is the date the feed gives, not its first.
+			// A series is upcoming by its next occurrence, so that is the occurrence the feed gives, not its first.
 			$output[] = Current_Occurrence::get_instance()->with(
 				$post_id,
 				( new Event( $post_id ) )->occurrences()->primary(),
@@ -981,20 +981,20 @@ final class Setup {
 	 *
 	 * @since 0.36.0
 	 * @since 0.36.1    Includes the viewer scope from `Cache::get_viewer_scope()`.
-	 * @since TBD       Includes the date a repeating event's page shows.
+	 * @since TBD       Includes the occurrence a repeating event's page shows.
 	 *
 	 * @return string Scope-specific cache key.
 	 */
 	public function get_ics_cache_key(): string {
 		$queried_object = get_queried_object();
 		$scope          = array(
-			'feed'   => is_feed() ? 1 : 0,
-			'paged'  => (int) get_query_var( 'paged' ),
-			'object' => 0,
-			'type'   => '',
-			'date'   => '',
-			'link'   => '',
-			'viewer' => Cache::get_instance()->get_viewer_scope(),
+			'feed'       => is_feed() ? 1 : 0,
+			'paged'      => (int) get_query_var( 'paged' ),
+			'object'     => 0,
+			'type'       => '',
+			'occurrence' => '',
+			'link'       => '',
+			'viewer'     => Cache::get_instance()->get_viewer_scope(),
 		);
 
 		if ( $queried_object instanceof WP_Post ) {
@@ -1002,10 +1002,12 @@ final class Setup {
 
 			$scope['object'] = (int) $queried_object->ID;
 			$scope['type']   = (string) $queried_object->post_type;
-			// Each date page of a repeating event downloads its own date, and the plain URL its next one.
-			// The date `Date_Pages` resolved, not the URL's key, so only the event's real dates make keys.
-			$scope['date'] = (string) ( $occurrence['recurrence_id'] ?? '' );
-			// The plain URL and its next date's page show one date, but each download links to its own page.
+			// Each occurrence page of a repeating event downloads its own occurrence, and the plain URL its next one.
+			// The occurrence `Occurrence_Pages` resolved, not the URL's key, so only the event's real occurrences make
+			// keys.
+			$scope['occurrence'] = (string) ( $occurrence['recurrence_id'] ?? '' );
+			// The plain URL and its next occurrence's page show one occurrence, but each download links to its own
+			// page.
 			$scope['link'] = (string) get_permalink( $queried_object );
 		} elseif ( $queried_object instanceof WP_Term ) {
 			$scope['object'] = (int) $queried_object->term_id;
@@ -1292,7 +1294,7 @@ final class Setup {
 	 * event-bearing taxonomy archives, event post-type archives, and the sitewide feed.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Gives a repeating event's date page its own download.
+	 * @since TBD    Gives a repeating event's occurrence page its own download.
 	 *
 	 * @return string|false Calendar feed or download URL, or false if not an event-related request.
 	 */
@@ -1301,11 +1303,11 @@ final class Setup {
 
 		if ( is_singular() && $queried instanceof WP_Post ) {
 			if ( post_type_supports( $queried->post_type, Event::SUPPORT ) ) {
-				// Content negotiation runs before `Date_Pages` sets a date page's date, so the date
-				// the URL names is set here, and a date page negotiates to its own download.
+				// Content negotiation runs before `Occurrence_Pages` sets an occurrence page's occurrence, so the
+				// occurrence the URL names is set here, and an occurrence page negotiates to its own download.
 				return Current_Occurrence::get_instance()->with(
 					$queried->ID,
-					Date_Pages::get_instance()->requested( $queried->ID ),
+					Occurrence_Pages::get_instance()->requested( $queried->ID ),
 					array( new External( $queried->ID ), 'get_ical_url' )
 				);
 			}
@@ -1383,7 +1385,7 @@ final class Setup {
 	 * redirect-loop guard below shipped inverted and unnoticed.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Leaves a date its event doesn't have to `Date_Pages`.
+	 * @since TBD    Leaves an occurrence its event doesn't have to `Occurrence_Pages`.
 	 *
 	 * @return string|false The calendar URL to redirect to, or false to leave
 	 *                      the request alone.
@@ -1402,12 +1404,12 @@ final class Setup {
 		// Every target is the requested URL plus a suffix, so that test matched
 		// on every request and disabled negotiation entirely.
 		//
-		// A date the event doesn't have is left to `Date_Pages::resolve()`, which
-		// redirects to the right date's page, to negotiate there, or gives a 404.
+		// An occurrence the event doesn't have is left to `Occurrence_Pages::resolve()`, which
+		// redirects to the right occurrence's page, to negotiate there, or gives a 404.
 		if (
 			is_feed()
 			|| '' !== (string) get_query_var( self::QUERY_VAR )
-			|| Date_Pages::get_instance()->is_unknown_date()
+			|| Occurrence_Pages::get_instance()->is_unknown_occurrence()
 		) {
 			return false;
 		}

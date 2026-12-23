@@ -53,9 +53,9 @@ import { addFilter } from '@wordpress/hooks';
 import { useRestRecords } from '@src/helpers/rest';
 import '@src/variations/core/query/post-template';
 
-const [ , , withEventDates ] = addFilter.mock.calls.find( ( call ) => 'blocks.registerBlockType' === call[ 0 ] );
+const [ , , withEventOccurrences ] = addFilter.mock.calls.find( ( call ) => 'blocks.registerBlockType' === call[ 0 ] );
 const CoreEdit = () => <p>core post template</p>;
-const { edit: Edit } = withEventDates( { edit: CoreEdit }, 'core/post-template' );
+const { edit: Edit } = withEventOccurrences( { edit: CoreEdit }, 'core/post-template' );
 const QUERY = { postType: 'gatherpress_event', gatherpress_event_query: 'upcoming', perPage: 5 };
 const occurrence = ( day ) => ( { recurrence_id: `202612${ day }T180000`, start: `2026-12-${ day } 18:00:00` } );
 const ROWS = [
@@ -115,7 +115,7 @@ describe( 'Event Query Post Template', () => {
 	it( 'leaves other blocks as they are', () => {
 		const settings = { edit: CoreEdit };
 
-		expect( withEventDates( settings, 'core/paragraph' ) ).toBe( settings );
+		expect( withEventOccurrences( settings, 'core/paragraph' ) ).toBe( settings );
 	} );
 
 	it( 'keeps core\'s Post Template outside an Event Query, and for an inherited one', () => {
@@ -130,7 +130,7 @@ describe( 'Event Query Post Template', () => {
 		expect( useRestRecords ).not.toHaveBeenCalled();
 	} );
 
-	it( 'lists the dates of an Event Query saved before its event setting, known by its namespace', () => {
+	it( 'lists the occurrences of an Event Query saved before its event setting, known by its namespace', () => {
 		namespace = 'gatherpress-event-query';
 
 		const { container } = renderEdit( { query: { postType: 'gatherpress_event', perPage: 5 } } );
@@ -179,7 +179,7 @@ describe( 'Event Query Post Template', () => {
 		rerenderEdit( view );
 		expect( refetch ).toHaveBeenCalledTimes( 1 );
 
-		// The refetched rows, the same events with a new date, show without another refetch.
+		// The refetched rows, the same events with a new occurrence, show without another refetch.
 		useRestRecords.mockReturnValue( {
 			records: [
 				{ id: 5, type: 'gatherpress_event', gatherpress_occurrence: occurrence( 30 ) },
@@ -194,7 +194,7 @@ describe( 'Event Query Post Template', () => {
 		expect( refetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'asks for each date of the query\'s events', () => {
+	it( 'asks for each occurrence of the query\'s events', () => {
 		renderEdit();
 
 		const path = useRestRecords.mock.calls[ 0 ][ 0 ];
@@ -258,7 +258,7 @@ describe( 'Event Query Post Template', () => {
 		expect( renderEdit().getByText( 'No results found.' ) ).toBeInTheDocument();
 	} );
 
-	it( 'lists a row for each date, each with its date, and asks for the rows\' events in one request', () => {
+	it( 'lists a row for each occurrence, each with its occurrence, and asks for the rows\' events in one request', () => {
 		const rows = rowsOf( renderEdit().container );
 
 		expect( rows.map( ( row ) => [ row.dataset.post, row.dataset.date ] ) ).toEqual( [
@@ -281,7 +281,7 @@ describe( 'Event Query Post Template', () => {
 		expect( rowsOf( container )[ 1 ].querySelector( '[data-preview]' ) ).toHaveStyle( { display: 'none' } );
 	} );
 
-	it( "edits the first row whose date sets nothing of its own, and shows a date's own values in the row edited", () => {
+	it( "edits the first row whose occurrence sets nothing of its own, and shows an occurrence's own values in the row edited", () => {
 		useRestRecords.mockReturnValue( {
 			records: [
 				{ id: 5, type: 'gatherpress_event', gatherpress_occurrence: { ...occurrence( 16 ), override: { title: 'Huddle with Nilo' } } },
@@ -300,7 +300,7 @@ describe( 'Event Query Post Template', () => {
 		fireEvent.click( rowsOf( container )[ 0 ].querySelector( '[data-preview]' ) );
 
 		expect( editable() ).toBe( 0 );
-		// The row edited has no context of its own, so its blocks get the date's own values.
+		// The row edited has no context of its own, so its blocks get the occurrence's own values.
 		expect( rowsOf( container )[ 0 ].dataset.override ).toBe( 'Huddle with Nilo' );
 		expect( container.querySelectorAll( '[data-testid="row"] [data-testid="row"]' ) ).toHaveLength( 0 );
 	} );

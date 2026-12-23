@@ -242,17 +242,17 @@ final class Assets {
 						'gatherpress'
 					),
 					'rsvpNotAttending'      => __( 'Your RSVP was updated. You are not attending.', 'gatherpress' ),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpAttendingOn'       => __(
 						'Your RSVP for %s was updated. You are attending.',
 						'gatherpress'
 					),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpWaitingListOn'     => __(
 						'Your RSVP for %s was updated. You are on the waiting list.',
 						'gatherpress'
 					),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpNotAttendingOn'    => __(
 						'Your RSVP for %s was updated. You are not attending.',
 						'gatherpress'

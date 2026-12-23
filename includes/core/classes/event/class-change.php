@@ -24,7 +24,7 @@ use WP_Post;
  *
  * When the date, the time, the time zone, the venue, or the status changes
  * on a published event that has not started, or a repeating event whose last
- * date has not ended, the change is stored on the event as a `Stored_Change`.
+ * occurrence has not ended, the change is stored on the event as a `Stored_Change`.
  * The editor reads it from the save response and offers to tell the
  * attendees. Until the message is sent, the stored change keeps the values
  * from before the first change, so later saves add to it: two moves of the
@@ -406,19 +406,19 @@ final class Change {
 			return null;
 		}
 
-		// Who the message reaches, on every date of a repeating event, each person once. Counted
+		// Who the message reaches, on every occurrence of a repeating event, each person once. Counted
 		// by Mailer, so an attendee their RSVP provider can't reach, or one it leaves to another
 		// channel, isn't counted.
 		$attendees = Mailer::get_instance()->count(
 			Email::CHANGE_TYPE,
 			array(
-				'post_id'    => $post_id,
-				'send'       => array(
+				'post_id'          => $post_id,
+				'send'             => array(
 					'attending'    => true,
 					'waiting_list' => true,
 				),
 				// As the change message is queued, so a provider or filter sees the same payload.
-				'every_date' => true,
+				'every_occurrence' => true,
 			)
 		);
 		$headline = $change->headline();
@@ -639,13 +639,13 @@ final class Change {
 	 * Whether a change to this post can matter to people who RSVP'd.
 	 *
 	 * An event with no start date yet is one being created, so filling in
-	 * its first date is not a change.
+	 * its first occurrence is not a change.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The post ID.
 	 *
-	 * @return bool True for a published event that takes RSVPs, has a start date, and has a date to come.
+	 * @return bool True for a published event that takes RSVPs, has a start date, and has an occurrence to come.
 	 */
 	private function is_eligible( int $post_id ): bool {
 		$post = get_post( $post_id );
@@ -655,33 +655,33 @@ final class Change {
 			&& post_type_supports( $post->post_type, Rsvp::SUPPORT )
 			&& 'publish' === $post->post_status
 			&& '' !== (string) get_post_meta( $post_id, 'gatherpress_datetime_start', true )
-			&& $this->has_date_to_come( $post_id );
+			&& $this->has_occurrence_to_come( $post_id );
 	}
 
 	/**
-	 * Whether the event has a date that attendees can still go to.
+	 * Whether the event has an occurrence that attendees can still go to.
 	 *
 	 * A one-off event counts until it starts. A repeating event keeps its
-	 * first start date after that date passes, so it counts until its last
-	 * date ends, the same dates `Email::every_date_recipients()` sends to.
-	 * A date in progress counts, so a daily all-day series is never left out.
+	 * first start date after that occurrence passes, so it counts until its last
+	 * occurrence ends, the same occurrences `Email::every_occurrence_recipients()` sends to.
+	 * An occurrence in progress counts, so a daily all-day series is never left out.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return bool True when a date of the event is still to come.
+	 * @return bool True when an occurrence of the event is still to come.
 	 */
-	private function has_date_to_come( int $post_id ): bool {
+	private function has_occurrence_to_come( int $post_id ): bool {
 		$event = new Event( $post_id );
 
-		// By the valid rules, the ones that make dates: rows that aren't rules
+		// By the valid rules, the ones that make occurrences: rows that aren't rules
 		// leave the event a one-off.
 		if ( ! $event->rules()->all() ) {
 			return ! $event->has_event_started();
 		}
 
-		// The first date that hasn't ended, or the last date once all have.
+		// The first occurrence that hasn't ended, or the last occurrence once all have.
 		$next = $event->occurrences()->primary();
 
 		return null !== $next && $next->end->getTimestamp() > time();

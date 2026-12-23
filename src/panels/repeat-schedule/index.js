@@ -14,14 +14,14 @@ import {
  */
 import { usePostTypeSupports } from '../../helpers/event';
 import RepeatSchedule from '../../components/RepeatSchedule';
-import DateSearch from '../../components/RepeatSchedule/DateSearch';
+import OccurrenceSearch from '../../components/RepeatSchedule/OccurrenceSearch';
 
 /**
  * The Repeat schedule panel.
  *
  * A collapsible sidebar panel of its own for how an event repeats, beside
- * Event settings, which keeps the first date's fields, and below it a
- * search of the dates to come that opens one of them in the editor.
+ * Event settings, which keeps the first occurrence's fields, and below it a
+ * search of the occurrences to come that opens one of them in the editor.
  *
  * @since TBD
  *
@@ -39,7 +39,7 @@ export const RepeatSchedulePanel = () => {
 			>
 				<VStack spacing={ 6 }>
 					<RepeatSchedule />
-					<DateSearch />
+					<OccurrenceSearch />
 				</VStack>
 			</PluginDocumentSettingPanel>
 		)

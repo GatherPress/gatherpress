@@ -195,7 +195,7 @@ describe( 'rsvp updateRsvp post-success modal switch', () => {
 		expect( window.alert ).not.toHaveBeenCalled();
 	} );
 
-	it( 'sends the date of a repeating event its context names', async () => {
+	it( 'sends the occurrence of a repeating event its context names', async () => {
 		setupDom( true );
 		getContext.mockReturnValue( { postId: 123, recurrenceId: '20990112T190000' } );
 
@@ -209,7 +209,7 @@ describe( 'rsvp updateRsvp post-success modal switch', () => {
 		expect( body.recurrence_id ).toBe( '20990112T190000' );
 	} );
 
-	it( 'keeps each date of a repeating event in its own state', async () => {
+	it( 'keeps each occurrence of a repeating event in its own state', async () => {
 		setupDom( true );
 		getContext.mockReturnValue( { postId: 123, recurrenceId: '20990112T190000' } );
 
@@ -1177,7 +1177,7 @@ describe( 'rsvp guest count saves once after the last change', () => {
 	} );
 } );
 
-describe( 'rsvp state for one date of a repeating event', () => {
+describe( 'rsvp state for one occurrence of a repeating event', () => {
 	const context = { postId: 55, recurrenceId: '20990112T190000' };
 	const key = '55:20990112T190000';
 	let state;
@@ -1208,7 +1208,7 @@ describe( 'rsvp state for one date of a repeating event', () => {
 		delete global.fetch;
 	} );
 
-	it( 'reads and saves anonymity under the date', async () => {
+	it( 'reads and saves anonymity under the occurrence', async () => {
 		const checkbox = document.createElement( 'input' );
 
 		checkbox.type = 'checkbox';
@@ -1230,7 +1230,7 @@ describe( 'rsvp state for one date of a repeating event', () => {
 		expect( state.posts[ 55 ] ).toBeUndefined();
 	} );
 
-	it( 'renders the block from the date\'s state', () => {
+	it( 'renders the block from the occurrence\'s state', () => {
 		document.body.innerHTML = `
 			<div class="wp-block-gatherpress-rsvp" data-user-details='{"status":"attending","guests":2,"anonymous":0}'>
 				<div data-rsvp-status="no_status"></div>
@@ -1247,7 +1247,7 @@ describe( 'rsvp state for one date of a repeating event', () => {
 		expect( block.querySelector( '[data-rsvp-status="attending"]' ).classList ).not.toContain( 'gatherpress--is-hidden' );
 	} );
 
-	it( 'shows the date\'s guest count', () => {
+	it( 'shows the occurrence\'s guest count', () => {
 		const display = document.createElement( 'span' );
 
 		display.dataset.guestSingular = '+%d guest';

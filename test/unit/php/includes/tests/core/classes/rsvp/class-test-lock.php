@@ -200,7 +200,7 @@ class Test_Lock extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Rules::locked
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::locked
 	 *
 	 * @return void
 	 */

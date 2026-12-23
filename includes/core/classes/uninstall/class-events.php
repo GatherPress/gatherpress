@@ -12,8 +12,8 @@ namespace GatherPress\Core\Uninstall;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Date_Overrides;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 
 /**
  * Class Events.
@@ -21,7 +21,7 @@ use GatherPress\Core\Event\Occurrence_Index;
  * Removes the event posts and everything that only exists because they do,
  * then removes the hidden taxonomy that holds their statuses and drops the
  * custom tables that hold their start and end times and the index of their
- * dates.
+ * occurrences.
  *
  * The table goes with the posts rather than on a switch of its own. Every
  * row in it is keyed by `post_id`, so keeping the table after the posts are
@@ -58,13 +58,13 @@ final class Events extends Post_Type {
 	 * Remove the current site's events and their statuses, and drop its event date table.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Also removes the events' per-date overrides and status terms.
+	 * @since TBD    Also removes the events' per-occurrence overrides and status terms.
 	 *
 	 * @return void
 	 */
 	protected function uninstall_site(): void {
 		$this->remove_posts();
-		$this->remove_posts( Date_Overrides::POST_TYPE );
+		$this->remove_posts( Occurrence_Overrides::POST_TYPE );
 
 		Taxonomy_Cleanup::remove( Event::TAXONOMY_STATUS );
 
@@ -72,14 +72,14 @@ final class Events extends Post_Type {
 	}
 
 	/**
-	 * Drop the current site's event date table and date index.
+	 * Drop the current site's event date table and occurrence index.
 	 *
 	 * The table is per-site: it is named from `$wpdb->prefix`, which changes
 	 * inside `switch_to_blog()`, so the drop belongs in the per-site pass and
 	 * never in the network one.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Also drops the date index table and marks the index unbuilt.
+	 * @since TBD    Also drops the occurrence index table and marks the index unbuilt.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *

@@ -24,6 +24,8 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Window_Offset;
@@ -312,7 +314,8 @@ final class Meta {
 			register_post_meta( Event::POST_TYPE, $meta_key, $args );
 		}
 
-		// A repeating event's settings for all its dates, so one date's editor doesn't offer them as overrides.
+		// A repeating event's settings for all its occurrences, so one occurrence's editor doesn't offer them as
+		// overrides.
 		foreach (
 			array(
 				Rsvp::OPENS_BEFORE_META  => 1,
@@ -341,8 +344,8 @@ final class Meta {
 	/**
 	 * The meta that only lives on the built-in event post type, with its registration args.
 	 *
-	 * One date of a repeating event can set these for itself too, so
-	 * `Date_Editor::register_meta()` registers them for overrides.
+	 * One occurrence of a repeating event can set these for itself too, so
+	 * `Occurrence_Editor::register_meta()` registers them for overrides.
 	 *
 	 * @since TBD
 	 *

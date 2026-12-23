@@ -13,7 +13,7 @@ import './controls';
 import './expose';
 import './patterns';
 import './post-template';
-import './date-overrides';
+import './occurrence-overrides';
 import './start-blank';
 
 /**
@@ -21,10 +21,12 @@ import './start-blank';
  *
  * General information on how to modify the query loop block, that's worth reading and learning:
  *
- * @see https://developer.wordpress.org/block-editor/how-to-guides/block-tutorial/extending-the-query-loop-block/#extending-the-query
+ * @see
+ * https://developer.wordpress.org/block-editor/how-to-guides/block-tutorial/extending-the-query-loop-block/#extending-the-query
  * @see https://wpfieldwork.com/modify-query-loop-block-to-filter-by-custom-field/
  * @see https://developer.wordpress.org/block-editor/reference-guides/block-api/block-variations/
- * @see https://jeffreycarandang.com/restrict-wordpress-gutenberg-block-settings-based-on-post-type-user-roles-or-block-context/
+ * @see
+ * https://jeffreycarandang.com/restrict-wordpress-gutenberg-block-settings-based-on-post-type-user-roles-or-block-context/
  */
 
 /**
@@ -47,7 +49,8 @@ registerBlockVariation( 'core/query', {
 	 * patterns registered in `./patterns/index.js`, which are scoped via the
 	 * `gatherpress-event-query` pattern category.
 	 *
-	 * @see https://developer.wordpress.org/block-editor/how-to-guides/block-tutorial/extending-the-query-loop-block/#customize-your-variation-layout
+	 * @see
+	 * https://developer.wordpress.org/block-editor/how-to-guides/block-tutorial/extending-the-query-loop-block/#customize-your-variation-layout
 	 */
 
 	example: {

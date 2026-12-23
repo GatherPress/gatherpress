@@ -9,9 +9,9 @@ import '@testing-library/jest-dom';
  * Internal dependencies
  */
 import VenueNavigator from '@src/components/VenueNavigator';
-import { editPost, ONLINE_TERM_ID, setEditor } from '../../fakes/date-editor-data';
+import { editPost, ONLINE_TERM_ID, setEditor } from '../../fakes/occurrence-editor-data';
 
-jest.mock( '@wordpress/data', () => require( '../../fakes/date-editor-data' ) );
+jest.mock( '@wordpress/data', () => require( '../../fakes/occurrence-editor-data' ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/components', () => {
 	const Navigator = ( { children } ) => <div>{ children }</div>;
@@ -33,13 +33,13 @@ describe( 'VenueNavigator', () => {
 		setEditor();
 	} );
 
-	it( "offers popular venues in a date's editor, for its event's venue post type", () => {
+	it( "offers popular venues in an occurrence's editor, for its event's venue post type", () => {
 		render( <VenueNavigator /> );
 
 		expect( screen.getByTestId( 'popular' ) ).toHaveAttribute( 'data-venue-post-type', 'gatherpress_place' );
 	} );
 
-	it( 'saves a popular venue to the date, keeping its online term', () => {
+	it( 'saves a popular venue to the occurrence, keeping its online term', () => {
 		setEditor( { venueTerms: [ 7, ONLINE_TERM_ID ] } );
 		render( <VenueNavigator /> );
 

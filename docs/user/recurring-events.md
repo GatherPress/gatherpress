@@ -1,10 +1,10 @@
 # Recurring events
 
-A recurring event is one event with many dates, such as a user group that meets every other Thursday or a class every Monday and Wednesday. You write it once, and GatherPress lists, shows and takes RSVPs for each of its dates.
+A recurring event is one event with many occurrences, such as a user group that meets every other Thursday or a class every Monday and Wednesday. You write it once, and GatherPress lists, shows and takes RSVPs for each of its occurrences.
 
 ## Make an event recurring
 
-1. Set the first date and time in **Event settings**, as for any event. The length of that first date is the length of every date.
+1. Set the first date and time in **Event settings**, as for any event. The length of that first occurrence is the length of every occurrence.
 2. Open the **Repeat schedule** panel in the event's sidebar.
 3. Under **Repeats**, choose **Daily**, **Weekly**, **Monthly** or **Yearly**. **Does not repeat** turns it off.
 4. Set how often it repeats, such as every 2 weeks.
@@ -18,72 +18,72 @@ All day events can recur too.
 
 ## Change a schedule that has started
 
-Once the first date has started, a change applies from a later date, and the dates before it stay as they were. A series that ends, or stops repeating, keeps the dates it already had.
+Once the first occurrence has started, a change applies from a later date, and the occurrences before it stay as they were. A series that ends, or stops repeating, keeps the occurrences it already had.
 
 * **Changes apply from** is the first date the change affects. It is tomorrow by default.
-* **Time from then on** and **Length in minutes** set the time and length of the dates from then on.
+* **Time from then on** and **Length in minutes** set the time and length of the occurrences from then on.
 * A change set for a later date shows under the pattern until that date. **Cancel this scheduled change** removes it.
-* When the series has ended, the panel says so, with its last date.
+* When the series has ended, the panel says so, with its last occurrence.
 
-When a schedule change moves a date, its RSVPs and comments move with it, and a bookmarked link to it leads to its new date.
+When a schedule change moves an occurrence, its RSVPs and comments move with it, and a bookmarked link to it leads to its new occurrence.
 
-## Where each date shows
+## Where each occurrence shows
 
-* **A page for each date.** Each date has its own link, the event's link followed by the date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next date.
-* **Event lists and the calendar.** The Event Query block lists each date as its own entry, and the Event Calendar shows each date on its day. To list a recurring event once, on its next date, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
-* **The Date Selector block** lists the event's dates, each linking to its page, so viewers can move between them. See [Date Selector block](./blocks/date-selector.md).
-* **The Event Date block** shows the repeat schedule under the date. Turn off **Show repeat schedule** in the block's settings to hide it.
-* **Embeds** show the date whose link you paste into a post, here or on another site. On the same site, the event's own link always embeds its next date. On another site, it embeds the date that is next when you paste it, and stays on that date.
-* **The events admin list** marks a recurring event "Repeating", shows its schedule under the date, and has a **Repeating** view. Its row describes one date, the next one unless you select it in the **Event date & time** column and search for another, past or upcoming. The title, RSVPs, venue and topics shown are that date's. **Edit** opens the whole event, and **Edit Date** opens only the date shown.
+* **A page for each occurrence.** Each occurrence has its own link, the event's link followed by its date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next occurrence.
+* **Event lists and the calendar.** The Event Query block lists each occurrence as its own entry, and the Event Calendar shows each occurrence on its day. To list a recurring event once, on its next occurrence, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
+* **The Occurrence Selector block** lists the event's occurrences, each linking to its page, so viewers can move between them. See [Occurrence Selector block](./blocks/occurrence-selector.md).
+* **The Event Date block** shows the repeat schedule under the occurrence. Turn off **Show repeat schedule** in the block's settings to hide it.
+* **Embeds** show the occurrence whose link you paste into a post, here or on another site. On the same site, the event's own link always embeds its next occurrence. On another site, it embeds the occurrence that is next when you paste it, and stays on that occurrence.
+* **The events admin list** marks a recurring event "Repeating", shows its schedule under the occurrence, and has a **Repeating** view. Its row describes one occurrence, the next one unless you select it in the **Event date & time** column and search for another, past or upcoming. The title, RSVPs, venue and topics shown are that occurrence's. **Edit** opens the whole event, and **Edit Occurrence** opens only the occurrence shown.
 
-## Edit one date
+## Edit one occurrence
 
-Give one date its own title, description, excerpt, featured image, venue, online event link or RSVP settings, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's.
+Give one occurrence its own title, description, excerpt, featured image, venue, online event link or RSVP settings, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's.
 
-1. Open the date in the editor. Either:
-   * in the event's **Repeat schedule** panel, search for the date under **Edit one date**, choose it, and click **Edit date**; or
-   * on the date's page, click **Edit this date** in the admin bar.
-2. The editor opens with the event's title, description, excerpt and featured image, and its **Venue settings** and **RSVP settings** panels. Change what this date needs.
-3. Click **Preview** to see the date's page with your changes, then **Publish**.
+1. Open the occurrence in the editor. Either:
+   * in the event's **Repeat schedule** panel, search for the occurrence under **Edit an occurrence**, choose it, and click **Edit** (**View** opens its page in a new tab); or
+   * on the occurrence's page, click **Edit Occurrence** in the admin bar.
+2. The editor opens with the event's title, description, excerpt and featured image, and its **Venue settings** and **RSVP settings** panels. Change what this occurrence needs.
+3. Click **Preview** to see the occurrence's page with your changes, then **Publish**.
 
-A date's changes start as a draft. Until you publish them, the date's page shows the event's details. To take a date's changes down without losing them, click **Switch to draft**.
+An occurrence's changes start as a draft. Until you publish them, the occurrence's page shows the event's details. To take an occurrence's changes down without losing them, click **Switch to draft**.
 
-Only what you change is saved for the date. Anything you leave as it is keeps following the event, so a later change to the event still reaches this date. In the date search, a date with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
+Only what you change is saved for the occurrence. Anything you leave as it is keeps following the event, so a later change to the event still reaches this occurrence. In the occurrence search, an occurrence with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
 
-To go back to the event's details, open the date and, in the **This date** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every date, click **Edit all dates of this event**.
+To go back to the event's details, open the occurrence and, in the **Occurrence** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every occurrence, click **Edit all occurrences**.
 
-A date with no venue of its own shows the event's, so removing a date's venue brings back the event's, and so does removing all of its topics. To make one date online, turn on **This is an online event** in its **Venue settings** and add its link.
+An occurrence with no venue of its own shows the event's, so removing an occurrence's venue brings back the event's, and so does removing all of its topics. To make one occurrence online, turn on **This is an online event** in its **Venue settings** and add its link.
 
-A date's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the event under its own venue and topics.
+An occurrence's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the event under its own venue and topics.
 
-## RSVPs for each date
+## RSVPs for each occurrence
 
-Each date takes its own RSVPs, so someone can attend one date and not another.
+Each occurrence takes its own RSVPs, so someone can attend one occurrence and not another.
 
-* An RSVP on a date's page is for that date. On the event's own page, it is for the next date.
-* The attendee limit and the waiting list apply to each date separately.
-* **RSVP window: Opens**, in the **RSVP settings** panel, sets how long before each date it opens for RSVPs, in hours, days or weeks. With 2 weeks, each date opens at the beginning of the day 2 weeks before it. Hours count back from the start time. Until then its RSVP block says when RSVPs open, and the date still shows on its page, in lists and in the calendar. Leave it empty to open every date as soon as the event is published. Someone who already has a place on a date can still change or cancel it.
-* **RSVP window: Closes** sets how long before each date its RSVPs close, counted the same way, with days and weeks closing at the end of the day. Leave it empty to accept RSVPs until each date ends.
-* Confirmation and waiting list emails name the date.
-* The **RSVPs** admin screen has an **Event date** column. Once the list is filtered to a recurring event, you can narrow it to one date.
+* An RSVP on an occurrence's page is for that occurrence. On the event's own page, it is for the next occurrence.
+* The attendee limit and the waiting list apply to each occurrence separately.
+* **RSVP window: Opens**, in the **RSVP settings** panel, sets how long before each occurrence it opens for RSVPs, in hours, days or weeks. With 2 weeks, each occurrence opens at the beginning of the day 2 weeks before it. Hours count back from the start time. Until then its RSVP block says when RSVPs open, and the occurrence still shows on its page, in lists and in the calendar. Leave it empty to open every occurrence as soon as the event is published. Someone who already has a place on an occurrence can still change or cancel it.
+* **RSVP window: Closes** sets how long before each occurrence its RSVPs close, counted the same way, with days and weeks closing at the end of the day. Leave it empty to accept RSVPs until each occurrence ends.
+* Confirmation and waiting list emails name the occurrence.
+* The **RSVPs** admin screen has an **Occurrence** column. Once the list is filtered to a recurring event, you can narrow it to one occurrence.
 
-## Comments for each date
+## Comments for each occurrence
 
-Each date has its own comments, so a conversation about one week's event doesn't show on the others.
+Each occurrence has its own comments, so a conversation about one week's event doesn't show on the others.
 
-* A comment on a date's page is for that date, and a reply stays with the comment it answers. Pingbacks and comments from other sites go to the date they link to, or the next date if they link to the event itself.
-* Comments made before the event had separate comments for each date are on its first date.
-* The **Comments** admin screen has an **Event date** column. Once the list shows one recurring event's comments, you can narrow it to one date.
+* A comment on an occurrence's page is for that occurrence, and a reply stays with the comment it answers. Pingbacks and comments from other sites go to the occurrence they link to, or the next occurrence if they link to the event itself.
+* Comments made before the event had separate comments for each occurrence are on its first occurrence.
+* The **Comments** admin screen has an **Occurrence** column. Once the list shows one recurring event's comments, you can narrow it to one occurrence.
 
 ## Emails
 
-* **Reminders** go out before each date, to that date's attendees.
-* **Emails to attendees** are about one date. In the email dialog, choose the date under **Date**. A message to All Members needs no date.
-* **Changes to the event**, such as a new time or venue, prompt a notice offering to tell attendees. That message goes to the people with an RSVP to any date still to come, each once.
+* **Reminders** go out before each occurrence, to that occurrence's attendees.
+* **Emails to attendees** are about one occurrence. In the email dialog, choose the occurrence under **Occurrence**. A message to All Members needs no occurrence.
+* **Changes to the event**, such as a new time or venue, prompt a notice offering to tell attendees. That message goes to the people with an RSVP to any occurrence still to come, each once.
 
 See [Emails](./emails.md).
 
 ## Good to know
 
-* A series with RSVPs on a date after its first can't stop repeating. Otherwise all of its RSVPs would count for the one date left.
-* A copy of the event made by a duplicate post plugin doesn't repeat. It is a single event on the original's first date.
+* A series with RSVPs on an occurrence after its first can't stop repeating. Otherwise all of its RSVPs would count for the one occurrence left.
+* A copy of the event made by a duplicate post plugin doesn't repeat. It is a single event on the original's first occurrence.

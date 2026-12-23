@@ -15,7 +15,7 @@ describe( 'showsEachEventOnce', () => {
 		expect( showsEachEventOnce( { gatherpress_occurrences: false } ) ).toBe( true );
 	} );
 
-	it( 'leaves each date to the list when the setting is off or unset', () => {
+	it( 'leaves each occurrence to the list when the setting is off or unset', () => {
 		expect( showsEachEventOnce( { gatherpress_occurrences: 1 } ) ).toBe( false );
 		expect( showsEachEventOnce( { gatherpress_event_query: 'upcoming' } ) ).toBe( false );
 		expect( showsEachEventOnce( {} ) ).toBe( false );

@@ -82,7 +82,7 @@ const EventPreview = memo( function EventPreviewComponent( {
 /**
  * Individual event item wrapper that supplies event context, span classes, and slot variables.
  *
- * @since TBD Gives its blocks the entry's date in `gatherpress/occurrence`.
+ * @since TBD Gives its blocks the entry's occurrence in `gatherpress/occurrence`.
  */
 const EventItem = memo( function EventItemComponent( {
 	post,

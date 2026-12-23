@@ -83,7 +83,7 @@ describe( 'rsvp-template renderBlocks', () => {
 		expect( body.status ).toBe( 'attending' );
 	} );
 
-	it( 'asks for the date of a repeating event its context names', async () => {
+	it( 'asks for the occurrence of a repeating event its context names', async () => {
 		getContext.mockReturnValue( { postId: 7, recurrenceId: '20990112T190000' } );
 
 		callbacks.renderBlocks();
@@ -94,7 +94,7 @@ describe( 'rsvp-template renderBlocks', () => {
 		expect( body.recurrence_id ).toBe( '20990112T190000' );
 	} );
 
-	it( 'reads the date\'s selection when it renders the responses', async () => {
+	it( 'reads the occurrence\'s selection when it renders the responses', async () => {
 		document.body.innerHTML = `
 			<div class="wp-block-gatherpress-rsvp-response">
 				<div class="list"><div class="template"></div><div data-id="1">Old</div></div>

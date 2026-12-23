@@ -422,7 +422,7 @@ class Test_Event_Date extends Base {
 		$this->assertMatchesRegularExpression(
 			'#\(Canceled\)</span>\s*<span class="gatherpress-event-date__repeat">#',
 			do_blocks( '<!-- wp:gatherpress/event-date /-->' ),
-			'The status follows the date, before the repeat sentence.'
+			'The status follows the occurrence, before the repeat sentence.'
 		);
 	}
 

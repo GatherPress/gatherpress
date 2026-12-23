@@ -1,6 +1,6 @@
 <?php
 /**
- * When an event, or one of its dates, takes RSVPs.
+ * When an event, or one of its occurrences, takes RSVPs.
  *
  * @package GatherPress\Core\Rsvp
  * @since TBD
@@ -26,7 +26,7 @@ use GatherPress\Core\User;
  * An event can open for RSVPs a while before it starts, and close a while
  * before it starts: a number of hours, to the minute, or of days or weeks,
  * from the beginning of the opening day to the end of the closing day in the
- * event's timezone. Each date of a repeating event has its own window. Events
+ * event's timezone. Each occurrence of a repeating event has its own window. Events
  * still show everywhere; only new RSVPs are held back.
  *
  * A window is read once, so its state, date and message always agree. Get a
@@ -83,10 +83,10 @@ final class Window {
 	 *
 	 * @param int                $post_id    The event's post ID.
 	 * @param Occurrence|null    $occurrence The event's date, or null for an event without one or that takes no RSVPs.
-	 * @param bool               $is_date    Whether it's one date of a repeating event.
+	 * @param bool               $is_date    Whether it's one occurrence of a repeating event.
 	 * @param Window_Offset|null $opens      How long before the event RSVPs open, or null for once it's published.
 	 * @param Window_Offset|null $closes     How long before the event RSVPs close, or null for when it ends.
-	 * @param Closure            $on_date    Runs a callback with that date as the event's current one.
+	 * @param Closure            $on_occurrence    Runs a callback with that occurrence as the event's current one.
 	 */
 	public function __construct(
 		private readonly int $post_id,
@@ -94,7 +94,7 @@ final class Window {
 		private readonly bool $is_date,
 		?Window_Offset $opens,
 		?Window_Offset $closes,
-		private readonly Closure $on_date
+		private readonly Closure $on_occurrence
 	) {
 		$now = time();
 
@@ -118,7 +118,7 @@ final class Window {
 	}
 
 	/**
-	 * Why the event, or its date, takes no new RSVPs.
+	 * Why the event, or its occurrence, takes no new RSVPs.
 	 *
 	 * Doesn't ask whether the event is canceled.
 	 *
@@ -142,7 +142,7 @@ final class Window {
 	}
 
 	/**
-	 * The message for an event, or a date, that takes no new RSVPs now.
+	 * The message for an event, or an occurrence, that takes no new RSVPs now.
 	 *
 	 * Names the day, and the time too when RSVPs open or close at a time of day.
 	 *
@@ -178,15 +178,15 @@ final class Window {
 
 		if ( self::CLOSED === $this->state ) {
 			$message = $this->is_date
-				/* translators: %s: A date, or a date and time. */
-				? __( 'RSVPs for this date closed on %s.', 'gatherpress' )
-				/* translators: %s: A date, or a date and time. */
+				/* translators: %s: An occurrence, or a date and time. */
+				? __( 'RSVPs for this occurrence closed on %s.', 'gatherpress' )
+				/* translators: %s: An occurrence, or a date and time. */
 				: __( 'RSVPs closed on %s.', 'gatherpress' );
 		} else {
 			$message = $this->is_date
-				/* translators: %s: A date, or a date and time. */
-				? __( 'RSVPs for this date open on %s.', 'gatherpress' )
-				/* translators: %s: A date, or a date and time. */
+				/* translators: %s: An occurrence, or a date and time. */
+				? __( 'RSVPs for this occurrence open on %s.', 'gatherpress' )
+				/* translators: %s: An occurrence, or a date and time. */
 				: __( 'RSVPs open on %s.', 'gatherpress' );
 		}
 
@@ -215,8 +215,8 @@ final class Window {
 	 *
 	 * In the event's timezone. At a time of day, it's in the viewer's
 	 * timezone when they set one, and names the timezone after the time when
-	 * the event's date does. When it's a whole day, a format with a date and
-	 * a time gives only the date.
+	 * the event's date does. When it's a whole day, a format with an occurrence and
+	 * a time gives only the occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -230,7 +230,7 @@ final class Window {
 		if (
 			null === $this->offset
 			|| null === $this->moment
-			|| ( $this->on_date )( static fn(): bool => ( new Event_Status( $post_id ) )->is_canceled() )
+			|| ( $this->on_occurrence )( static fn(): bool => ( new Event_Status( $post_id ) )->is_canceled() )
 		) {
 			return '';
 		}
@@ -318,7 +318,7 @@ final class Window {
 	}
 
 	/**
-	 * Whether the event, on this window's date, names the timezone of its times.
+	 * Whether the event, on this window's occurrence, names the timezone of its times.
 	 *
 	 * @since TBD
 	 *
@@ -327,6 +327,6 @@ final class Window {
 	private function shows_timezone(): bool {
 		$post_id = $this->post_id;
 
-		return (bool) ( $this->on_date )( static fn(): bool => ( new Event( $post_id ) )->shows_timezone() );
+		return (bool) ( $this->on_occurrence )( static fn(): bool => ( new Event( $post_id ) )->shows_timezone() );
 	}
 }

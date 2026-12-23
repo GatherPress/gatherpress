@@ -15,6 +15,9 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
+use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
@@ -192,10 +195,10 @@ final class Rest_Api {
 	 * Retrieves an array of REST API routes for GatherPress events.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Adds the route the email modal reads a repeating event's dates from.
-	 * @since TBD    Adds the route the event editor searches a repeating event's dates to come with.
+	 * @since TBD    Adds the route the email modal reads a repeating event's occurrences from.
+	 * @since TBD    Adds the route the event editor searches a repeating event's occurrences to come with.
 	 * @since TBD    Adds the routes the admin event list picks a repeating event's date with.
-	 * @since TBD    Adds the route the Date Selector block previews a repeating event's dates with.
+	 * @since TBD    Adds the route the Occurrence Selector block previews a repeating event's occurrences with.
 	 *
 	 * @return array<int, RouteDefinition> An array of route definitions for GatherPress events.
 	 */
@@ -203,11 +206,11 @@ final class Rest_Api {
 		return array(
 			$this->email_route(),
 			$this->nonce_route(),
-			$this->email_dates_route(),
-			$this->dates_route(),
-			Row_Date::get_instance()->dates_route(),
-			Row_Date::get_instance()->row_route(),
-			Nearby_Dates::route(),
+			$this->email_occurrences_route(),
+			$this->occurrences_route(),
+			Occurrence_Row::get_instance()->occurrences_route(),
+			Occurrence_Row::get_instance()->row_route(),
+			Nearby_Occurrences::route(),
 		);
 	}
 
@@ -217,7 +220,7 @@ final class Rest_Api {
 	 * This method sets up the REST route for sending emails related to an event.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Takes the date of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event.
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
@@ -353,21 +356,21 @@ final class Rest_Api {
 	}
 
 	/**
-	 * Define the REST route the email modal reads a repeating event's dates with RSVPs from.
+	 * Define the REST route the email modal reads a repeating event's occurrences with RSVPs from.
 	 *
-	 * Read when the modal opens, so a date that got RSVPs, or rules that
+	 * Read when the modal opens, so an occurrence that got RSVPs, or rules that
 	 * changed, since the editor loaded are offered as they are now.
 	 *
 	 * @since TBD
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
-	protected function email_dates_route(): array {
+	protected function email_occurrences_route(): array {
 		return array(
-			'route' => 'email-dates',
+			'route' => 'email-occurrences',
 			'args'  => array(
 				'methods'             => WP_REST_Server::READABLE,
-				'callback'            => array( $this, 'email_dates' ),
+				'callback'            => array( $this, 'email_occurrences' ),
 				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
 					Event::edit_capability(),
 					(int) $request['post_id']
@@ -383,18 +386,18 @@ final class Rest_Api {
 	}
 
 	/**
-	 * Define the REST route the event editor searches a repeating event's dates to come with.
+	 * Define the REST route the event editor searches a repeating event's occurrences to come with.
 	 *
 	 * @since TBD
 	 *
 	 * @return RouteDefinition The REST route configuration.
 	 */
-	protected function dates_route(): array {
+	protected function occurrences_route(): array {
 		return array(
-			'route' => 'dates',
+			'route' => 'occurrences',
 			'args'  => array(
 				'methods'             => WP_REST_Server::READABLE,
-				'callback'            => array( Date_Editor::get_instance(), 'dates' ),
+				'callback'            => array( Occurrence_Editor::get_instance(), 'occurrences' ),
 				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
 					Event::edit_capability(),
 					(int) $request['post_id']
@@ -414,26 +417,27 @@ final class Rest_Api {
 	}
 
 	/**
-	 * A repeating event's dates with RSVPs, as the email modal offers them.
+	 * A repeating event's occurrences with RSVPs, as the email modal offers them.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_REST_Request $request The request, with the event's `post_id`.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response The dates as `value` and `label` options, or none for an event not kept per date.
+	 * @return WP_REST_Response The occurrences as `value` and `label` options, or none for an event not kept per
+	 *                          occurrence.
 	 */
-	public function email_dates( WP_REST_Request $request ): WP_REST_Response {
-		return new WP_REST_Response( Occurrence_Link::get_instance()->date_options( (int) $request['post_id'] ) );
+	public function email_occurrences( WP_REST_Request $request ): WP_REST_Response {
+		return new WP_REST_Response( Occurrence_Link::get_instance()->occurrence_options( (int) $request['post_id'] ) );
 	}
 
 	/**
-	 * The `recurrence_id` arg the email route takes: a date of a repeating event with RSVPs.
+	 * The `recurrence_id` arg the email route takes: an occurrence of a repeating event with RSVPs.
 	 *
-	 * Unlike the RSVP routes, a date the schedule no longer has is accepted
-	 * while it has RSVPs, so its attendees can be told. A date a schedule
+	 * Unlike the RSVP routes, an occurrence the schedule no longer has is accepted
+	 * while it has RSVPs, so its attendees can be told. An occurrence a schedule
 	 * change moved is named by its old ID too. Only a requester who may edit
-	 * the event has the date checked, so no one else learns its dates.
+	 * the event has the occurrence checked, so no one else learns its occurrences.
 	 *
 	 * @since TBD
 	 *
@@ -451,7 +455,11 @@ final class Rest_Api {
 					return is_string( $value );
 				}
 
-				return in_array( $link->current_id( $post_id, $value ), $link->dates_with_rsvps( $post_id ), true );
+				return in_array(
+					$link->current_id( $post_id, $value ),
+					$link->occurrences_with_rsvps( $post_id ),
+					true
+				);
 			},
 		);
 	}
@@ -468,19 +476,19 @@ final class Rest_Api {
 	 * such change, so the request cannot skip the opt-in on its own.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Accepts `change`, and sends to one date of a repeating event, which RSVP recipients need.
+	 * @since TBD    Accepts `change`, and sends to one occurrence of a repeating event, which RSVP recipients need.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return WP_REST_Response|WP_Error The response indicating the success of the email scheduling process, or an
 	 *                                   error for a change message with no change to send, or for RSVP recipients
-	 *                                   of a repeating event without a date.
+	 *                                   of a repeating event without an occurrence.
 	 */
 	public function email( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$params = $request->get_params();
 
-		// The server picks a change message's recipients, every date's included, so it needs no date.
+		// The server picks a change message's recipients, every occurrence's included, so it needs no occurrence.
 		if ( ! empty( $params['change'] ) ) {
 			$result = Change::get_instance()->send(
 				intval( $params['post_id'] ),
@@ -498,15 +506,15 @@ final class Rest_Api {
 			array_intersect_key( $send, array_flip( array( 'attending', 'waiting_list', 'not_attending' ) ) )
 		);
 
-		// Each date of a repeating event has its own RSVPs, so an email to them is about one date.
+		// Each occurrence of a repeating event has its own RSVPs, so an email to them is about one occurrence.
 		if (
 			$to_rsvp
 			&& empty( $params['recurrence_id'] )
 			&& Occurrence_Link::get_instance()->applies_to( intval( $params['post_id'] ) )
 		) {
 			return new WP_Error(
-				'gatherpress_email_needs_date',
-				__( 'Choose a date to email its RSVPs.', 'gatherpress' ),
+				'gatherpress_email_needs_occurrence',
+				__( 'Choose an occurrence to email its RSVPs.', 'gatherpress' ),
 				array( 'status' => 400 )
 			);
 		}

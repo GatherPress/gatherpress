@@ -252,21 +252,21 @@ Parallel to the other auto-load filters, but receives the **per-status template 
 rather than a single template, the RSVP block's hydration logic loops over its keys
 to populate `serializedInnerBlocks`.
 
-## Date Selector: `gatherpress.dateSelectorPatterns`
+## Occurrence Selector: `gatherpress.occurrenceSelectorPatterns`
 
-Same shape as RSVP Response. Filters the array of starter patterns shown in the Date
+Same shape as RSVP Response. Filters the array of starter patterns shown in the Occurrence
 Selector block's picker. Each entry is `{ name, title, description, template }`.
 
 Four patterns ship by default: _Scrolling cards_, _Wrapping row_, _List_ and _Grid_.
-A pattern needs a `core/group` that holds a `gatherpress/date-template`. The template
-renders one element per date without a wrapper, so the Group's layout arranges the dates:
+A pattern needs a `core/group` that holds a `gatherpress/occurrence-template`. The template
+renders one element per occurrence without a wrapper, so the Group's layout arranges the occurrences:
 
 ```js
 import { addFilter } from '@wordpress/hooks';
 import { __ } from '@wordpress/i18n';
 
 addFilter(
-    'gatherpress.dateSelectorPatterns',
+    'gatherpress.occurrenceSelectorPatterns',
     'my-plugin/two-columns',
     ( patterns ) => [
         ...patterns,
@@ -278,7 +278,7 @@ addFilter(
                 [
                     'core/group',
                     { layout: { type: 'grid', columnCount: 2 } },
-                    [ [ 'gatherpress/date-template', {} ] ],
+                    [ [ 'gatherpress/occurrence-template', {} ] ],
                 ],
             ],
         },

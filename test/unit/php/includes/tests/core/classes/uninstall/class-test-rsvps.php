@@ -392,16 +392,16 @@ class Test_Rsvps extends Base {
 	}
 
 	/**
-	 * The removed RSVPs' date rows go, and the table goes only once nothing else uses it.
+	 * The removed RSVPs' occurrence rows go, and the table goes only once nothing else uses it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::uninstall_site
-	 * @covers ::remove_date_links
+	 * @covers ::remove_occurrence_links
 	 *
 	 * @return void
 	 */
-	public function test_removes_rsvp_date_links(): void {
+	public function test_removes_rsvp_occurrence_links(): void {
 		global $wpdb;
 
 		$this->arm_uninstall( Preferences::TASK_RSVPS );
@@ -462,15 +462,15 @@ class Test_Rsvps extends Base {
 	}
 
 	/**
-	 * The date table stays when counting what's left fails, and its schema option stays when dropping fails.
+	 * The occurrence table stays when counting what's left fails, and its schema option stays when dropping fails.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::remove_date_links
+	 * @covers ::remove_occurrence_links
 	 *
 	 * @return void
 	 */
-	public function test_keeps_the_date_table_when_a_query_fails(): void {
+	public function test_keeps_the_occurrence_table_when_a_query_fails(): void {
 		global $wpdb;
 
 		$this->arm_uninstall( Preferences::TASK_RSVPS );
