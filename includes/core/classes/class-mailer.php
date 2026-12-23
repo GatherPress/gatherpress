@@ -217,13 +217,14 @@ final class Mailer {
 		 *
 		 * Lets a site set its own consent rule per kind of email, for example
 		 * requiring an explicit opt-in before a site-wide message goes out.
+		 * `$consent` defaults to the recipient's opt-in, or to true for the
+		 * `rsvp` context. A recipient row's `email` can be empty or invalid
+		 * when its RSVP provider reaches people another way.
 		 *
 		 * @since 0.37.0
 		 *
-		 * @param bool   $consent   Whether the recipient consents. Defaults to the opt-in, or to
-		 *                          true for the `rsvp` context.
-		 * @param array  $recipient Recipient row from a mail path. Its `email` can be empty or
-		 *                          invalid when its RSVP provider reaches people another way.
+		 * @param bool   $consent   Whether the recipient consents.
+		 * @param array  $recipient Recipient row from a mail path.
 		 * @param string $context   Mail path asking for consent.
 		 * @phpstan-param Recipient $recipient
 		 *
@@ -670,14 +671,15 @@ final class Mailer {
 		);
 
 		/**
-		 * Fires after one batch of a GatherPress email is sent.
+		 * Lets a site track how many people a GatherPress email reached, one batch at a time.
 		 *
-		 * `$sent` counts the notifications delivered after the consent
-		 * check, whether emailed or sent by an RSVP provider another way, so
-		 * adding it up over every batch gives how many people the email
-		 * reached. A notification a provider skips is not counted. The last
-		 * batch can be empty, with `$sent` of 0: when a batch fills up, the
-		 * mailer runs one more to find out it was the last.
+		 * Fires after each batch is sent. `$sent` counts the notifications
+		 * delivered after the consent check, whether emailed or sent by an
+		 * RSVP provider another way, so adding it up over every batch gives
+		 * how many people the email reached. A notification a provider skips
+		 * is not counted. The last batch can be empty, with `$sent` of 0:
+		 * when a batch fills up, the mailer runs one more to find out it was
+		 * the last.
 		 *
 		 * @since TBD
 		 *
