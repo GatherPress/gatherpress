@@ -22,6 +22,29 @@
 	display: none !important;
 }
 
+// A Group with the Scrollable variation: a Row that scrolls sideways.
+.gatherpress--is-scrollable {
+	box-sizing: border-box;
+	// Without it, one in a Row grows to fit its blocks instead of scrolling.
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: thin;
+
+	> * {
+		flex-shrink: 0;
+		max-width: 100%;
+	}
+
+	// Centered or right-aligned blocks that overflow would be cut off at the start, where no scrolling reaches.
+	&.is-content-justification-center {
+		justify-content: safe center;
+	}
+
+	&.is-content-justification-right {
+		justify-content: safe flex-end;
+	}
+}
+
 .gatherpress-modal--trigger-open,
 .gatherpress-modal--trigger-close {
 	cursor: pointer;

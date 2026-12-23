@@ -1,0 +1,61 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Blocks\Date_Selector_Control.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Blocks;
+
+use GatherPress\Core\Blocks\Date_Selector_Control;
+use GatherPress\Tests\Base;
+use WP_Block_Supports;
+use WP_HTML_Tag_Processor;
+
+/**
+ * Class Test_Date_Selector_Control.
+ *
+ * @coversDefaultClass \GatherPress\Core\Blocks\Date_Selector_Control
+ */
+class Test_Date_Selector_Control extends Base {
+
+	/**
+	 * A button starts hidden and disabled, until the script finds it's needed, and scrolls its own way.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render
+	 *
+	 * @return void
+	 */
+	public function test_render(): void {
+		WP_Block_Supports::$block_to_render = array(
+			'blockName' => 'gatherpress/date-selector-control',
+			'attrs'     => array(),
+		);
+
+		$markup = array_map(
+			static fn( string $slug ): string => Date_Selector_Control::render( array( 'direction' => $slug ) ),
+			array(
+				'Previous' => 'previous',
+				'Next'     => 'next',
+			)
+		);
+
+		WP_Block_Supports::$block_to_render = null;
+
+		foreach ( $markup as $name => $button ) {
+			$slug = strtolower( $name );
+			$tags = new WP_HTML_Tag_Processor( $button );
+
+			$this->assertTrue( $tags->next_tag( 'button' ) );
+			$this->assertTrue( $tags->get_attribute( 'disabled' ) );
+			$this->assertTrue( $tags->get_attribute( 'hidden' ) );
+			$this->assertTrue( $tags->has_class( 'gatherpress--is-' . $slug ) );
+			$this->assertSame( $name . ' event dates', $tags->get_attribute( 'aria-label' ) );
+			$this->assertSame( 'actions.scrollDates' . $name, $tags->get_attribute( 'data-wp-on--click' ) );
+			$this->assertSame( '!context.canScroll' . $name, $tags->get_attribute( 'data-wp-bind--disabled' ) );
+		}
+	}
+}

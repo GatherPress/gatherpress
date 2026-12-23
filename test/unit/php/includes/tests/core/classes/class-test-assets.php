@@ -1366,6 +1366,7 @@ class Test_Assets extends Base {
 
 		$this->assertSame(
 			array(
+				'group',
 				'query',
 				'query-no-results',
 				'query-pagination',

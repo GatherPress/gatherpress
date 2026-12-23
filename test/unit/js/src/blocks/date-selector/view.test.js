@@ -43,12 +43,12 @@ describe( 'Date Selector view', () => {
 		document.body.innerHTML = `
 			<nav class="wp-block-gatherpress-date-selector">
 				<button></button>
-				<ul class="gatherpress-date-selector__list"><li>1</li><li class="gatherpress--is-active">2</li></ul>
+				<div class="gatherpress--is-scrollable"><p>1</p><p class="gatherpress--is-active">2</p></div>
 			</nav>
-			<p>Outside</p>
+			<p id="outside">Outside</p>
 		`;
 		nav = document.querySelector( 'nav' );
-		list = document.querySelector( 'ul' );
+		list = document.querySelector( '.gatherpress--is-scrollable' );
 		context = {};
 		define( list, { scrollWidth: 1000, clientWidth: 200, scrollLeft: 0, scrollBy: jest.fn() } );
 		list.getBoundingClientRect = box( 0, 200 );
@@ -149,8 +149,15 @@ describe( 'Date Selector view', () => {
 		expect( list.scrollBy ).toHaveBeenLastCalledWith( { left: -160, behavior: 'auto' } );
 	} );
 
-	it( 'does nothing without a list', () => {
-		getElement.mockReturnValue( { ref: document.querySelector( 'p' ) } );
+	it( 'does nothing in a layout that does not scroll', () => {
+		list.className = 'wp-block-group';
+
+		expect( callbacks.initDateSelector() ).toBeUndefined();
+		expect( context ).toEqual( {} );
+	} );
+
+	it( 'does nothing outside a Date Selector', () => {
+		getElement.mockReturnValue( { ref: document.querySelector( '#outside' ) } );
 
 		expect( callbacks.initDateSelector() ).toBeUndefined();
 		expect( () => actions.scrollDatesNext() ).not.toThrow();

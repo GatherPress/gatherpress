@@ -282,6 +282,9 @@ class Test_Nearby_Dates extends Base {
 	 * @return void
 	 */
 	public function test_route(): void {
+		// Called directly too, as the server may already have its routes from an earlier test.
+		$this->assertSame( 'nearby-dates', Nearby_Dates::route()['route'] );
+
 		$post_id = $this->series( 1, 5 );
 		$request = static function ( int $id, array $params = array() ): WP_REST_Response {
 			$request = new WP_REST_Request( 'GET', sprintf( '/%s/event/nearby-dates', GATHERPRESS_REST_NAMESPACE ) );

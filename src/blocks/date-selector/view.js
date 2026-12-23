@@ -13,18 +13,18 @@ import { store, getContext, getElement } from '@wordpress/interactivity';
 const SCROLL_SHARE = 0.8;
 
 /**
- * Finds the list of dates in a Date Selector block.
+ * Finds the Scrollable Group in a Date Selector block. Other layouts have nothing to scroll.
  *
  * @since TBD
  *
  * @param {HTMLElement} element The block, or an element in it.
  *
- * @return {HTMLElement|null} The list.
+ * @return {HTMLElement|null} The Group, called the list below.
  */
 const getList = ( element ) =>
 	element
 		.closest( '.wp-block-gatherpress-date-selector' )
-		?.querySelector( '.gatherpress-date-selector__list' ) ?? null;
+		?.querySelector( '.gatherpress--is-scrollable' ) ?? null;
 
 /**
  * Notes whether the dates overflow the list, and whether there are more on each side.

@@ -6,7 +6,7 @@
 	"title": "Date Selector",
 	"category": "gatherpress",
 	"icon": "calendar-alt",
-	"description": "Lists the dates of a repeating event, so viewers can move between them. Its inner blocks are the template for each date.",
+	"description": "Lists the dates of a repeating event, so viewers can move between them.",
 	"keywords": [ "recurring", "repeat", "occurrence" ],
 	"usesContext": [ "postId", "postType", "queryId", "gatherpress/occurrence" ],
 	"attributes": {
@@ -18,6 +18,11 @@
 			"type": "boolean",
 			"default": false
 		}
+	},
+	"providesContext": {
+		"gatherpress/dateSelectorPostId": "postId",
+		"gatherpress/numberOfDates": "numberOfDates",
+		"gatherpress/includePastDates": "includePast"
 	},
 	"supports": {
 		"gatherpress": {
@@ -42,6 +47,5 @@
 	"textdomain": "gatherpress",
 	"editorScript": "file:./index.js",
 	"viewScriptModule": "file:./view.js",
-	"style": "file:./style-index.css",
 	"render": "file:./render.php"
 }

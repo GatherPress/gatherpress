@@ -1,0 +1,58 @@
+.wp-block-gatherpress-date-selector-control {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 2.5rem;
+	height: 2.5rem;
+	padding: 0;
+	border: 1px solid;
+	border-radius: 50%;
+	background-color: transparent;
+	color: inherit;
+	font-family: inherit;
+	font-size: 1.25rem;
+	line-height: 1;
+	cursor: pointer;
+
+	&[hidden] {
+		display: none;
+	}
+
+	&:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+
+	// Over the ends of the row, as on a carousel.
+	&.is-style-overlay {
+		position: absolute;
+		z-index: 1;
+		top: 50%;
+		border-color: transparent;
+		background-color: var(--wp--preset--color--base, #fff);
+		box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+		color: var(--wp--preset--color--contrast, #1e1e1e);
+		transform: translateY(-50%);
+
+		&.gatherpress--is-previous {
+			inset-inline-start: 0;
+		}
+
+		&.gatherpress--is-next {
+			inset-inline-end: 0;
+		}
+
+		// With nothing further that way, it would only cover the first or last date.
+		&:disabled {
+			opacity: 0;
+			pointer-events: none;
+		}
+	}
+}
+
+// What the overlaid buttons are placed against.
+.wp-block-group:has(> .wp-block-gatherpress-date-selector-control.is-style-overlay) {
+	position: relative;
+}

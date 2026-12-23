@@ -1,33 +1,29 @@
 /**
- * External dependencies
- */
-import clsx from 'clsx';
-
-/**
  * WordPress dependencies
  */
 import {
 	BlockContextProvider,
+	BlockControls,
+	InnerBlocks,
 	InspectorControls,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis -- What core's Post Template previews its rows with.
-	__experimentalUseBlockPreview as useBlockPreview,
 	store as blockEditorStore,
 	useBlockProps,
-	useInnerBlocksProps,
 } from '@wordpress/block-editor';
-import { Notice, PanelBody, RangeControl, ToggleControl } from '@wordpress/components';
+import { createBlocksFromInnerBlocksTemplate } from '@wordpress/blocks';
+import { Notice, PanelBody, RangeControl, ToggleControl, ToolbarButton, ToolbarGroup } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
-import { useSelect } from '@wordpress/data';
-import { memo, useMemo } from '@wordpress/element';
+import { useDispatch, useSelect } from '@wordpress/data';
+import { useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 
 /**
  * Internal dependencies
  */
+import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { DISABLED_FIELD_OPACITY, findEventPostById } from '../../helpers/event';
 import { useOnReplace, useRestRecords } from '../../helpers/rest';
-import { TEMPLATE } from './template';
+import { PATTERNS } from './patterns';
 
 /**
  * The most dates the block lists, as `Nearby_Dates::MAX_COUNT` on the server.
@@ -39,43 +35,10 @@ import { TEMPLATE } from './template';
 const MAX_DATES = 50;
 
 /**
- * The date whose blocks are edited.
- *
- * @since TBD
- *
- * @param {Object} props           Component props.
- * @param {string} props.className The item's classes.
- *
- * @return {JSX.Element} The list item.
- */
-function EditableDate( { className } ) {
-	const innerBlocksProps = useInnerBlocksProps( { className }, { template: TEMPLATE } );
-
-	return <li { ...innerBlocksProps } />;
-}
-
-/**
- * A date that previews the template.
- *
- * @since TBD
- *
- * @param {Object} props           Component props.
- * @param {Array}  props.blocks    The template's blocks.
- * @param {string} props.className The item's classes.
- *
- * @return {JSX.Element} The list item.
- */
-const DatePreview = memo( function DatePreviewComponent( { blocks, className } ) {
-	const previewProps = useBlockPreview( { blocks, props: { className } } );
-
-	return <li { ...previewProps } />;
-} );
-
-/**
  * Edit component for the Date Selector block.
  *
- * Shows the dates the site lists, with the template edited in the active
- * one. Without a repeating event, as in a template, only the template shows.
+ * Loads the dates the site lists and hands them to the Date Template in it,
+ * which shows them. A block without inner blocks offers patterns to start from.
  *
  * @since TBD
  *
@@ -94,7 +57,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 	const occurrence = context?.[ 'gatherpress/occurrence' ];
 	const recurrenceId = occurrence?.post_id === postId ? occurrence?.recurrence_id : undefined;
 
-	const { postType, isEvent, modified, blocks } = useSelect(
+	const { postType, isEvent, modified, isEmpty } = useSelect(
 		( select ) => {
 			const core = select( coreStore );
 			const type = override ? findEventPostById( select, override )?.type : context?.postType;
@@ -106,7 +69,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 				modified: supportsDates && postId
 					? core.getEntityRecord( 'postType', type, postId )?.modified
 					: undefined,
-				blocks: select( blockEditorStore ).getBlocks( clientId ),
+				isEmpty: 0 === select( blockEditorStore ).getBlockCount( clientId ),
 			};
 		},
 		[ override, postId, context?.postType, clientId ],
@@ -125,16 +88,16 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 	// A save can change the repeat schedule.
 	useOnReplace( modified, refetch );
 
-	const activeId = records?.active;
-	const rows = useMemo(
-		() => ( records?.dates ?? [] ).map( ( date ) => ( {
-			key: `${ date.recurrence_id }:${ date.timezone }`,
-			isActive: date.recurrence_id === activeId,
-			context: { postId, postType, 'gatherpress/occurrence': { ...date, post_id: postId } },
-		} ) ),
-		[ records, activeId, postId, postType ],
+	const innerContext = useMemo(
+		() => ( { 'gatherpress/eventDates': records ? { ...records, postId, postType } : undefined } ),
+		[ postId, postType, records ],
 	);
-	const doesNotRepeat = isEvent && !! records && ! failed && ! activeId;
+	const [ isChooserOpen, setIsChooserOpen ] = useState( false );
+	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
+	const pickPattern = ( { template } ) => {
+		replaceInnerBlocks( clientId, createBlocksFromInnerBlocksTemplate( template ) );
+	};
+	const doesNotRepeat = isEvent && !! records && ! failed && ! records.active;
 	const blockProps = useBlockProps( {
 		style: { opacity: doesNotRepeat ? DISABLED_FIELD_OPACITY : undefined },
 	} );
@@ -173,28 +136,38 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 					/>
 				</PanelBody>
 			</InspectorControls>
+			{ ! isEmpty && (
+				<BlockControls>
+					<ToolbarGroup>
+						<ToolbarButton
+							text={ __( 'Choose pattern', 'gatherpress' ) }
+							onClick={ () => setIsChooserOpen( true ) }
+						/>
+					</ToolbarGroup>
+				</BlockControls>
+			) }
 			<nav { ...blockProps } aria-label={ __( 'Event dates', 'gatherpress' ) }>
-				<ul className="gatherpress-date-selector__list">
-					{ rows.length ? (
-						rows.map( ( row ) => {
-							const className = clsx( 'gatherpress-date-selector__date', {
-								'gatherpress--is-active': row.isActive,
-							} );
-
-							return (
-								<BlockContextProvider key={ row.key } value={ row.context }>
-									{ row.isActive ? (
-										<EditableDate className={ className } />
-									) : (
-										<DatePreview blocks={ blocks } className={ className } />
-									) }
-								</BlockContextProvider>
-							);
-						} )
-					) : (
-						<EditableDate className="gatherpress-date-selector__date" />
+				<BlockContextProvider value={ innerContext }>
+					{ isChooserOpen && (
+						<PatternChooserModal
+							patterns={ PATTERNS }
+							onPick={ pickPattern }
+							onClose={ () => setIsChooserOpen( false ) }
+						/>
 					) }
-				</ul>
+					{ isEmpty ? (
+						<PatternPicker
+							label={ __( 'Date Selector', 'gatherpress' ) }
+							icon="calendar-alt"
+							instructions={ __( 'Choose a pattern for the event\'s dates.', 'gatherpress' ) }
+							patterns={ PATTERNS }
+							showStartBlank={ false }
+							onPick={ pickPattern }
+						/>
+					) : (
+						<InnerBlocks />
+					) }
+				</BlockContextProvider>
 			</nav>
 		</>
 	);

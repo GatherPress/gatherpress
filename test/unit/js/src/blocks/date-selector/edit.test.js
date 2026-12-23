@@ -8,36 +8,50 @@ jest.mock( '@wordpress/block-editor', () => ( {
 	BlockContextProvider: ( { value, children } ) => (
 		<div data-testid="date" data-context={ JSON.stringify( value ) }>{ children }</div>
 	),
+	BlockControls: ( { children } ) => <div>{ children }</div>,
+	InnerBlocks: () => <div data-testid="inner" />,
 	InspectorControls: ( { children } ) => <div>{ children }</div>,
 	useBlockProps: ( props ) => ( { ...props, 'data-testid': 'block' } ),
-	useInnerBlocksProps: ( props ) => ( { ...props, 'data-testid': 'editable' } ),
-	__experimentalUseBlockPreview: ( { props } ) => ( { ...props, 'data-testid': 'preview' } ),
 	store: 'core/block-editor',
 } ) );
+jest.mock( '@wordpress/blocks', () => ( { createBlocksFromInnerBlocksTemplate: ( template ) => template } ) );
 jest.mock( '@wordpress/components', () => ( {
 	Notice: ( { children } ) => <p>{ children }</p>,
 	PanelBody: ( { children } ) => <div>{ children }</div>,
 	RangeControl: ( { label, value, onChange } ) => (
 		<input type="number" aria-label={ label } value={ value } onChange={ ( e ) => onChange( Number( e.target.value ) ) } />
 	),
+	ToolbarButton: ( { text, onClick } ) => <button onClick={ onClick }>{ text }</button>,
+	ToolbarGroup: ( { children } ) => <div>{ children }</div>,
 	ToggleControl: ( { label, checked, onChange } ) => (
 		<input type="checkbox" aria-label={ label } checked={ checked } onChange={ ( e ) => onChange( e.target.checked ) } />
 	),
 } ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
-jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
+jest.mock( '@wordpress/data', () => ( { useDispatch: jest.fn(), useSelect: jest.fn() } ) );
+jest.mock( '@src/components/PatternPicker', () => ( {
+	__esModule: true,
+	default: ( { patterns, onPick } ) => <button onClick={ () => onPick( patterns[ 0 ] ) }>Picker</button>,
+	PatternChooserModal: ( { patterns, onPick, onClose } ) => (
+		<div data-testid="modal">
+			<button onClick={ () => onPick( patterns[ 1 ] ) }>Pick</button>
+			<button onClick={ onClose }>Close</button>
+		</div>
+	),
+} ) );
 jest.mock( '@src/helpers/event', () => ( { DISABLED_FIELD_OPACITY: 0.3, findEventPostById: jest.fn() } ) );
 jest.mock( '@src/helpers/rest', () => ( { useOnReplace: jest.fn(), useRestRecords: jest.fn() } ) );
 
 /**
  * WordPress dependencies
  */
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import Edit from '@src/blocks/date-selector/edit';
+import { PATTERNS } from '@src/blocks/date-selector/patterns';
 import { findEventPostById } from '@src/helpers/event';
 import { useOnReplace, useRestRecords } from '@src/helpers/rest';
 
@@ -45,6 +59,7 @@ const date = ( day ) => ( { recurrence_id: `202701${ day }T190000`, timezone: 'U
 const attributes = { numberOfDates: 10, includePast: false };
 const eventContext = { postId: 5, postType: 'gatherpress_event' };
 const refetch = jest.fn();
+const replaceInnerBlocks = jest.fn();
 
 const respond = ( result ) => useRestRecords.mockReturnValue( { records: null, failed: false, refetch, ...result } );
 const renderEdit = ( props ) => {
@@ -57,9 +72,12 @@ const renderEdit = ( props ) => {
 
 describe( 'Date Selector Edit', () => {
 	let supports;
+	let blockCount;
 
 	beforeEach( () => {
 		jest.clearAllMocks();
+		blockCount = 1;
+		useDispatch.mockReturnValue( { replaceInnerBlocks } );
 		supports = { 'gatherpress-event-date': true };
 		useSelect.mockImplementation( ( callback ) =>
 			callback( ( store ) =>
@@ -68,25 +86,43 @@ describe( 'Date Selector Edit', () => {
 						getPostType: ( type ) => ( 'gatherpress_event' === type ? { supports } : undefined ),
 						getEntityRecord: () => ( { modified: 'now' } ),
 					}
-					: { getBlocks: () => [] },
+					: { getBlockCount: () => blockCount },
 			),
 		);
 		respond( {} );
 	} );
 
-	it( 'edits the template in the active date and previews the others', () => {
-		respond( { records: { active: date( 12 ).recurrence_id, dates: [ date( 11 ), date( 12 ) ] } } );
+	it( 'hands the event and its dates to its inner blocks', () => {
+		const records = { active: date( 12 ).recurrence_id, dates: [ date( 11 ), date( 12 ) ] };
+
+		respond( { records } );
 		renderEdit();
 
-		const dates = screen.getAllByTestId( 'date' );
-
-		expect( dates[ 0 ].querySelector( '[data-testid="preview"]' ) ).not.toBeNull();
-		expect( dates[ 1 ].querySelector( '[data-testid="editable"]' ).className ).toContain( 'gatherpress--is-active' );
-		expect( JSON.parse( dates[ 0 ].dataset.context ) ).toEqual( {
-			...eventContext,
-			'gatherpress/occurrence': { ...date( 11 ), post_id: 5 },
+		expect( JSON.parse( screen.getByTestId( 'date' ).dataset.context ) ).toEqual( {
+			'gatherpress/eventDates': { ...records, ...eventContext },
 		} );
+		expect( screen.getByTestId( 'inner' ) ).toBeTruthy();
 		expect( useOnReplace ).toHaveBeenCalledWith( 'now', refetch );
+	} );
+
+	it( 'offers patterns while it is empty', () => {
+		blockCount = 0;
+		renderEdit();
+
+		expect( screen.queryByTestId( 'inner' ) ).toBeNull();
+		expect( screen.queryByText( 'Choose pattern' ) ).toBeNull();
+		fireEvent.click( screen.getByText( 'Picker' ) );
+		expect( replaceInnerBlocks ).toHaveBeenCalledWith( 'a', PATTERNS[ 0 ].template );
+	} );
+
+	it( 'changes the pattern from the toolbar', () => {
+		renderEdit();
+		expect( screen.queryByTestId( 'modal' ) ).toBeNull();
+		fireEvent.click( screen.getByText( 'Choose pattern' ) );
+		fireEvent.click( screen.getByText( 'Pick' ) );
+		expect( replaceInnerBlocks ).toHaveBeenCalledWith( 'a', PATTERNS[ 1 ].template );
+		fireEvent.click( screen.getByText( 'Close' ) );
+		expect( screen.queryByTestId( 'modal' ) ).toBeNull();
 	} );
 
 	it( 'asks for the dates around the one its context shows', () => {
@@ -118,12 +154,11 @@ describe( 'Date Selector Edit', () => {
 		[ 'an override that is not found', { attributes: { ...attributes, postId: 9 } } ],
 		[ 'a template, which has no event', { context: undefined } ],
 		[ 'an event type without a post', { context: { postType: 'gatherpress_event' } } ],
-	] )( 'shows only the template for %s', ( label, props ) => {
+	] )( 'asks for no dates for %s', ( label, props ) => {
 		findEventPostById.mockReturnValue( null );
 		renderEdit( props );
 
 		expect( useRestRecords ).toHaveBeenCalledWith( null );
-		expect( screen.getAllByTestId( 'editable' ) ).toHaveLength( 1 );
 		expect( screen.getByTestId( 'block' ).style.opacity ).toBe( '' );
 	} );
 

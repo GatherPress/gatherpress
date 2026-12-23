@@ -43,6 +43,12 @@ class Test_Setup extends Base {
 				'callback' => array( $instance, 'enable_context_for_core_query_block' ),
 			),
 			array(
+				'type'     => 'filter',
+				'name'     => 'register_block_type_args',
+				'priority' => 10,
+				'callback' => array( $instance, 'skip_date_template_inner_blocks' ),
+			),
+			array(
 				'type'     => 'action',
 				'name'     => 'init',
 				'priority' => 10,
@@ -93,6 +99,8 @@ class Test_Setup extends Base {
 			'gatherpress/calendar-entries',
 			'gatherpress/calendar-week',
 			'gatherpress/date-selector',
+			'gatherpress/date-selector-control',
+			'gatherpress/date-template',
 			'gatherpress/dropdown',
 			'gatherpress/dropdown-item',
 			'gatherpress/event-date',
@@ -762,6 +770,28 @@ class Test_Setup extends Base {
 
 		// Should fall back to get_the_ID() when postId is negative.
 		$this->assertSame( $post->ID, $result );
+	}
+
+	/**
+	 * Only the Date Template renders its inner blocks itself.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::skip_date_template_inner_blocks
+	 *
+	 * @return void
+	 */
+	public function test_skip_date_template_inner_blocks(): void {
+		$instance = Setup::get_instance();
+
+		$this->assertSame(
+			array( 'skip_inner_blocks' => true ),
+			$instance->skip_date_template_inner_blocks( array(), 'gatherpress/date-template' )
+		);
+		$this->assertSame(
+			array(),
+			$instance->skip_date_template_inner_blocks( array(), 'gatherpress/date-selector' )
+		);
 	}
 
 	/**

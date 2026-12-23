@@ -1,10 +1,19 @@
 # Date Selector block
 
-Lists the dates of a [recurring event](../recurring-events.md) in a row, so viewers can move from one date to another. Each date links to its own page, and the date being viewed is highlighted.
+Lists the dates of a [recurring event](../recurring-events.md), so viewers can move from one date to another. Each date links to its own page, and the date being viewed is highlighted.
 
 Add it to an event, or to the template of single events. It shows nothing on the site for an event that doesn't repeat, so it is safe to have in a template all events use.
 
-When the dates don't fit, the row scrolls, with Previous and Next buttons at its ends. It opens at the date being viewed.
+## Choose a pattern
+
+When you add the block, click **Choose** and pick how to show the dates:
+
+* **Scrolling cards**: one row of cards that scrolls, with Previous and Next buttons over its ends. It opens at the date being viewed.
+* **Wrapping row**: dates side by side, on as many lines as they need.
+* **List**: one date on each line.
+* **Grid**: cards in columns.
+
+To start again from another pattern, click **Choose pattern** in the block's toolbar. This replaces the blocks inside.
 
 ## Settings
 
@@ -16,10 +25,22 @@ Dates more than a year ahead aren't listed, as in event lists.
 
 ## Change how each date looks
 
-The block works like a Query Loop: the blocks inside it are a template, shown once for each date. It starts with an [Event Date](./event-date.md) block that shows the start in a short format, such as "Dec 26, 7:00 pm", and links to the date's page. Select that block to change its date format or styling.
+The **Date Template** block works like the template in a Query Loop: the blocks inside it are shown once for each date. It starts with an [Event Date](./event-date.md) block that shows the start in a short format, such as "Dec 26, 7:00 pm", and links to the date's page. Select that block to change its date format.
 
-You can add other blocks, such as a title. They show the details of each date, including the ones you changed for [one date](../recurring-events.md#edit-one-date). Keep a link to the event in the template, since that link is how viewers move to a date.
+Style the Date Template itself to change every date's background, border and padding, or give it the **Card** style.
+
+You can add other blocks to the template, such as a title. They show the details of each date, including the ones you changed for [one date](../recurring-events.md#edit-one-date). Keep a link to the event in the template, since that link is how viewers move to a date.
+
+## Change how the dates are arranged
+
+The Date Template is in a Group, which arranges the dates. Select the Group and switch it between Group, Row, Stack, Grid and **Scrollable** in the block's settings. Your date design stays the same.
+
+The **Previous Dates** and **Next Dates** buttons scroll a Scrollable group. They show only when its dates don't all fit, and stay hidden with any other arrangement. Their **Overlay** style puts them over the ends of the row.
+
+## Scrollable groups elsewhere
+
+GatherPress adds **Scrollable** to every Group block, next to Row, Stack and Grid. It is a row that scrolls sideways when its blocks don't fit, by swiping, with a trackpad or with the keyboard. The Previous and Next buttons are only for the Date Selector. If you turn GatherPress off, a Scrollable group becomes a normal Row.
 
 ## In the editor
 
-The block shows the event's saved dates. After changing the repeat schedule, save the event to see the new ones.
+The block shows the event's saved dates. After changing the repeat schedule, save the event to see the new ones. In a template used by all events, it shows sample rows instead.
