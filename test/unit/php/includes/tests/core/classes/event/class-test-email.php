@@ -16,9 +16,17 @@ use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Notification;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Data;
+use GatherPress\Core\Rsvp\Response\Identity;
+use GatherPress\Core\Rsvp\Response\Identity_Type;
+use GatherPress\Core\Rsvp\Response\Intent;
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
+use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Storage as Rsvp_Storage;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -40,6 +48,15 @@ class Test_Email extends Base {
 	private array $sent = array();
 
 	/**
+	 * The registered RSVP providers before the test, put back after it.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, Provider>
+	 */
+	private array $providers = array();
+
+	/**
 	 * Capture outgoing mail instead of sending it.
 	 *
 	 * @return void
@@ -48,7 +65,8 @@ class Test_Email extends Base {
 		parent::set_up();
 		$this->extend_index_horizon();
 
-		$this->sent = array();
+		$this->sent      = array();
+		$this->providers = Utility::get_hidden_property( Provider_Registry::get_instance(), 'providers' );
 
 		add_filter( 'pre_wp_mail', array( $this, 'capture_mail' ), 10, 2 );
 	}
@@ -61,6 +79,8 @@ class Test_Email extends Base {
 	public function tear_down(): void {
 		remove_filter( 'pre_wp_mail', array( $this, 'capture_mail' ) );
 		wp_unschedule_hook( Mailer::JOB_HOOK );
+		// The provider registry is a singleton, which WordPress doesn't reset between tests.
+		Utility::set_and_get_hidden_property( Provider_Registry::get_instance(), 'providers', $this->providers );
 
 		parent::tear_down();
 	}
@@ -999,6 +1019,7 @@ class Test_Email extends Base {
 		// User data wins over comment-author fields when user_id resolves.
 		$this->assertSame( 'user-recipient@example.test', $recipient['email'] );
 		$this->assertSame( 'User Recipient', $recipient['name'] );
+		$this->assertSame( 'user', $recipient['provider'] );
 	}
 
 	/**
@@ -1029,6 +1050,7 @@ class Test_Email extends Base {
 		$this->assertSame( 0, $recipient['user_id'] );
 		$this->assertSame( 'anon@example.test', $recipient['email'] );
 		$this->assertSame( 'Anon', $recipient['name'] );
+		$this->assertSame( 'email', $recipient['provider'] );
 	}
 
 	/**
@@ -1070,14 +1092,315 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * Direct-invoke coverage for `build_comment_recipient` — returns null
-	 * for a comment with no valid email on file so the caller can skip it.
+	 * Direct-invoke coverage for `build_comment_recipient`: keeps an RSVP
+	 * without an email address whose provider reaches people another way.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::build_comment_recipient
 	 *
 	 * @return void
 	 */
-	public function test_build_comment_recipient_returns_null_without_email(): void {
+	public function test_build_comment_recipient_keeps_provider_without_email(): void {
+		$this->register_fediverse_provider();
+
+		$comment_id = $this->save_fediverse_rsvp(
+			$this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ),
+			'https://social.example/users/remote',
+			Status::ATTENDING
+		);
+
+		$recipient = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'build_comment_recipient',
+			array( get_comment( $comment_id ) )
+		);
+
+		$this->assertSame( $comment_id, $recipient['comment_id'] );
+		$this->assertSame( '', $recipient['email'] );
+		$this->assertSame(
+			'fediverse',
+			$recipient['provider'],
+			'The row is kept, and names the provider that reaches it.'
+		);
+	}
+
+	/**
+	 * Direct-invoke coverage for `recipient_key`: an address, lowercased, or else the RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::recipient_key
+	 *
+	 * @return void
+	 */
+	public function test_recipient_key(): void {
+		$this->register_fediverse_provider();
+
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$remote  = $this->save_fediverse_rsvp( $post_id, 'https://social.example/users/ana', Status::ATTENDING );
+		$invalid = $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_author_email' => 'jane@example',
+			)
+		);
+		$key     = static function ( string $email, int $comment_id, string $provider = '' ): string {
+			$row = array(
+				'is_user'    => false,
+				'user_id'    => 0,
+				'comment_id' => $comment_id,
+				'email'      => $email,
+				'name'       => '',
+				'provider'   => $provider,
+			);
+
+			return Utility::invoke_hidden_method( Email::get_instance(), 'recipient_key', array( $row ) );
+		};
+
+		$this->assertSame( 'jane@example.test', $key( 'Jane@Example.test', 3 ) );
+		$this->assertSame(
+			'fediverse:https://social.example/users/ana',
+			$key( '', $remote, 'fediverse' ),
+			'An attendee without an address is keyed by their provider and identity.'
+		);
+		$this->assertSame( '#3', $key( '', 3 ), 'A row naming no provider is keyed by its RSVP.' );
+		$this->assertSame( '#999999', $key( '', 999999, 'fediverse' ), 'So is a row whose RSVP is gone.' );
+		$this->assertSame(
+			"#{$invalid}",
+			$key( 'jane@example', $invalid, 'email' ),
+			'And one whose identity is not valid.'
+		);
+	}
+
+	/**
+	 * An attendee without an email address, attending one date, isn't sent the change message to not attending.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::every_date_recipients
+	 * @covers ::not_attending_any_date
+	 * @covers ::recipient_key
+	 *
+	 * @return void
+	 */
+	public function test_every_date_recipients_tell_attendees_without_email_apart(): void {
+		$this->register_fediverse_provider();
+
+		$post_id = $this->create_weekly_event();
+		$ana     = 'https://social.example/users/ana';
+
+		$first = $this->save_fediverse_rsvp( $post_id, $ana, Status::ATTENDING, '20990105T190000' );
+		$this->save_fediverse_rsvp( $post_id, $ana, Status::ATTENDING, '20990112T190000' );
+		$this->save_fediverse_rsvp( $post_id, $ana, Status::NOT_ATTENDING, '20990119T190000' );
+		$bo = $this->save_fediverse_rsvp(
+			$post_id,
+			'https://social.example/users/bo',
+			Status::NOT_ATTENDING,
+			'20990119T190000'
+		);
+
+		$this->assertSame(
+			array( $first ),
+			array_column(
+				Email::get_instance()->every_date_recipients( array( 'attending' => true ), $post_id ),
+				'comment_id'
+			),
+			'One row for the attendee, however many dates they attend.'
+		);
+
+		$recipients = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_event_email_rsvps',
+			array(
+				array(
+					'post_id'    => $post_id,
+					'send'       => array( 'not_attending' => true ),
+					'every_date' => true,
+				),
+			)
+		);
+
+		$this->assertSame(
+			array( $bo ),
+			array_column( $recipients, 'comment_id' ),
+			'Someone attending another date is left out, and a different attendee is not merged with them.'
+		);
+	}
+
+	/**
+	 * Each mail type reaches an RSVP provider that has no email address, with its type and payload.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_email_rsvps
+	 * @covers ::get_change_email_rsvps
+	 * @covers ::get_promoted_attendee
+	 * @covers ::get_reminder_attendees
+	 * @covers ::build_comment_recipient
+	 *
+	 * @return void
+	 */
+	public function test_each_mail_type_reaches_a_provider_without_email(): void {
+		$provider   = $this->register_fediverse_provider();
+		$post_id    = $this->create_online_event( 'Standup' );
+		$comment_id = $this->save_fediverse_rsvp( $post_id, 'https://social.example/users/ana', Status::ATTENDING );
+		$jobs       = array(
+			Email::EVENT_TYPE     => array(
+				'post_id' => $post_id,
+				'send'    => array( 'attending' => true ),
+				'message' => 'Bring snacks.',
+				'subject' => '',
+			),
+			Email::CHANGE_TYPE    => array(
+				'post_id' => $post_id,
+				'send'    => array( 'attending' => true ),
+			),
+			Email::PROMOTION_TYPE => array(
+				'post_id'    => $post_id,
+				'comment_id' => $comment_id,
+			),
+			Email::REMINDER_TYPE  => array(
+				'post_id' => $post_id,
+				'start'   => (string) get_post_meta( $post_id, Scheduler::START_META_KEY, true ),
+			),
+		);
+
+		foreach ( $jobs as $type => $payload ) {
+			Mailer::get_instance()->process_job( $type, $payload );
+		}
+
+		$this->assertSame(
+			array( 'event', 'waiting_list_promotion', 'event_reminder' ),
+			array_map( static fn( Notification $notification ): string => $notification->type, $provider->calls ),
+			'The provider skips the change, which it leaves to another channel.'
+		);
+		$this->assertSame( $jobs[ Email::EVENT_TYPE ], $provider->calls[0]->payload );
+		$this->assertSame(
+			array( $comment_id ),
+			array_values( array_unique( array_column( array_column( $provider->calls, 'recipient' ), 'comment_id' ) ) )
+		);
+		$this->assertStringContainsString(
+			'Bring snacks.',
+			$provider->calls[0]->email()['body'],
+			'The email is there if the provider wants it.'
+		);
+		$this->assertSame( array(), $this->sent, 'Nothing is emailed.' );
+	}
+
+	/**
+	 * Register an RSVP provider that reaches people by URL, skips change emails, and records what it delivers.
+	 *
+	 * @since TBD
+	 *
+	 * @return Provider The provider. Its `$calls` property lists the notifications it delivered.
+	 */
+	private function register_fediverse_provider(): Provider {
+		$provider = new class() extends Provider {
+
+			/**
+			 * Notifications delivered.
+			 *
+			 * @var Notification[]
+			 */
+			public array $calls = array();
+
+			/**
+			 * Provider slug.
+			 *
+			 * @return string
+			 */
+			public static function get_slug(): string {
+				return 'fediverse';
+			}
+
+			/**
+			 * Identity type.
+			 *
+			 * @return Identity_Type
+			 */
+			public static function get_identity_type(): Identity_Type {
+				return Identity_Type::URL;
+			}
+
+			/**
+			 * Label.
+			 *
+			 * @return string
+			 */
+			public static function get_label(): string {
+				return 'Fediverse';
+			}
+
+			/**
+			 * Reach everyone, except with change emails.
+			 *
+			 * @param Notification $notification The notification.
+			 *
+			 * @return bool
+			 */
+			public function handles_notification( Notification $notification ): bool {
+				return Email::CHANGE_TYPE !== $notification->type;
+			}
+
+			/**
+			 * Record the notification.
+			 *
+			 * @param Notification $notification The notification.
+			 *
+			 * @return bool
+			 */
+			public function notify( Notification $notification ): bool {
+				$this->calls[] = $notification;
+
+				return true;
+			}
+		};
+
+		Provider_Registry::get_instance()->register( $provider );
+
+		return $provider;
+	}
+
+	/**
+	 * Save an RSVP from the fediverse provider, as a companion plugin would.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event.
+	 * @param string      $actor         The actor URL.
+	 * @param Status      $status        The answer.
+	 * @param string|null $recurrence_id The date of a repeating event, or null.
+	 *
+	 * @return int The RSVP comment ID.
+	 */
+	private function save_fediverse_rsvp(
+		int $post_id,
+		string $actor,
+		Status $status,
+		?string $recurrence_id = null
+	): int {
+		$state = ( new Rsvp_Storage( $post_id, $recurrence_id ) )->save(
+			new Intent(
+				new Data( new Identity( Identity_Type::URL, $actor ), $status ),
+				Provider_Registry::get_instance()->get( 'fediverse' )
+			),
+			null
+		);
+
+		return (int) $state->comment->comment_ID;
+	}
+
+	/**
+	 * Direct-invoke coverage for `build_comment_recipient` — returns null
+	 * for a comment whose provider can't be resolved: no provider term, no
+	 * user, and no valid email to infer one from.
+	 *
+	 * @covers ::build_comment_recipient
+	 *
+	 * @return void
+	 */
+	public function test_build_comment_recipient_returns_null_without_provider(): void {
 		$instance = Email::get_instance();
 
 		$comment                       = new \stdClass();

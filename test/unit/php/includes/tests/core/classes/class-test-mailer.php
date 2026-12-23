@@ -10,6 +10,11 @@ namespace GatherPress\Tests\Core;
 
 use Exception;
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Notification;
+use GatherPress\Core\Rsvp\Response\Identity_Type;
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
+use GatherPress\Core\Rsvp\Response\Provider\Email as Email_Provider;
+use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -35,6 +40,15 @@ class Test_Mailer extends Base {
 	private array $sent = array();
 
 	/**
+	 * The registered RSVP providers before the test, put back after it.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, Provider>
+	 */
+	private array $providers = array();
+
+	/**
 	 * Capture outgoing mail instead of sending it.
 	 *
 	 * @return void
@@ -42,7 +56,8 @@ class Test_Mailer extends Base {
 	public function set_up(): void {
 		parent::set_up();
 
-		$this->sent = array();
+		$this->sent      = array();
+		$this->providers = Utility::get_hidden_property( Provider_Registry::get_instance(), 'providers' );
 
 		add_filter( 'pre_wp_mail', array( $this, 'capture_mail' ), 10, 2 );
 	}
@@ -62,6 +77,8 @@ class Test_Mailer extends Base {
 
 		Utility::set_and_get_hidden_property( $mailer, 'types', $types );
 		remove_filter( 'pre_wp_mail', array( $this, 'capture_mail' ) );
+		// The provider registry is a singleton, which WordPress doesn't reset between tests.
+		Utility::set_and_get_hidden_property( Provider_Registry::get_instance(), 'providers', $this->providers );
 		remove_all_filters( 'gatherpress_email_batch_size' );
 		remove_all_filters( 'gatherpress_email_recipients' );
 		wp_unschedule_hook( Mailer::JOB_HOOK );
@@ -1410,6 +1427,7 @@ class Test_Mailer extends Base {
 		$first = $page( 0 );
 
 		$this->assertSame( array( $users[0], $users[1] ), wp_list_pluck( $first['recipients'], 'user_id' ) );
+		$this->assertSame( array( 'user', 'user' ), wp_list_pluck( $first['recipients'], 'provider' ) );
 		$this->assertFalse( $first['complete'] );
 		$this->assertSame( $users[1], $first['last_id'] );
 
@@ -1587,7 +1605,583 @@ class Test_Mailer extends Base {
 	 * @return bool Whether the recipient consents.
 	 */
 	private function has_consent( array $recipient, string $context ): bool {
-		return Utility::invoke_hidden_method( Mailer::get_instance(), 'has_consent', array( $recipient, $context ) );
+		$mailer = Mailer::get_instance();
+
+		return Utility::invoke_hidden_method(
+			$mailer,
+			'has_consent',
+			array(
+				$this->notification( $recipient ),
+				Utility::invoke_hidden_method( $mailer, 'get_provider', array( $recipient ) ),
+				$context,
+			)
+		);
+	}
+
+	/**
+	 * Build a notification for a recipient.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $recipient Recipient row.
+	 * @param string               $type      Mail type.
+	 * @param array<string, mixed> $payload   Payload.
+	 *
+	 * @return Notification The notification.
+	 */
+	private function notification( array $recipient, string $type = 'event', array $payload = array() ): Notification {
+		return new Notification(
+			$recipient,
+			$type,
+			$payload,
+			static fn(): array => array(
+				'subject' => 'Subject',
+				'body'    => 'Body',
+			)
+		);
+	}
+
+	/**
+	 * Register an RSVP provider that reaches people without email, and records what it was asked.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool $reachable What `handles_notification()` answers.
+	 *
+	 * @return Provider The provider. Its `$calls` property lists the notifications it delivered.
+	 */
+	private function register_provider( bool $reachable = true ): Provider {
+		$provider = new class( $reachable ) extends Provider {
+
+			/**
+			 * What `handles_notification()` answers.
+			 *
+			 * @var bool
+			 */
+			public bool $reachable;
+
+			/**
+			 * Notifications delivered.
+			 *
+			 * @var Notification[]
+			 */
+			public array $calls = array();
+
+			/**
+			 * Whether `notify()` throws.
+			 *
+			 * @var bool
+			 */
+			public bool $throws = false;
+
+			/**
+			 * Class constructor.
+			 *
+			 * @param bool $reachable What `handles_notification()` answers.
+			 */
+			public function __construct( bool $reachable ) {
+				$this->reachable = $reachable;
+			}
+
+			/**
+			 * Provider slug.
+			 *
+			 * @return string
+			 */
+			public static function get_slug(): string {
+				return 'fediverse';
+			}
+
+			/**
+			 * Identity type.
+			 *
+			 * @return Identity_Type
+			 */
+			public static function get_identity_type(): Identity_Type {
+				return Identity_Type::URL;
+			}
+
+			/**
+			 * Label.
+			 *
+			 * @return string
+			 */
+			public static function get_label(): string {
+				return 'Fediverse';
+			}
+
+			/**
+			 * Whether it can reach the recipient.
+			 *
+			 * @param Notification $notification The notification.
+			 *
+			 * @return bool
+			 */
+			public function handles_notification( Notification $notification ): bool {
+				return $this->reachable && 'event_change' !== $notification->type;
+			}
+
+			/**
+			 * Record the notification, or throw when told to.
+			 *
+			 * @param Notification $notification The notification.
+			 *
+			 * @throws Exception When `$throws` is set.
+			 *
+			 * @return bool
+			 */
+			public function notify( Notification $notification ): bool {
+				if ( $this->throws ) {
+					throw new Exception( 'Remote server unreachable.' );
+				}
+
+				$this->calls[] = $notification;
+
+				return true;
+			}
+		};
+
+		Provider_Registry::get_instance()->register( $provider );
+
+		return $provider;
+	}
+
+	/**
+	 * A recipient row for an attendee the test provider reaches, without an email address.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $overrides Fields to change.
+	 *
+	 * @return array<string, mixed> The row.
+	 */
+	private function fediverse_recipient( array $overrides = array() ): array {
+		return $this->recipient(
+			array_merge(
+				array(
+					'is_user'    => false,
+					'comment_id' => 9,
+					'email'      => '',
+					'provider'   => 'fediverse',
+				),
+				$overrides
+			)
+		);
+	}
+
+	/**
+	 * Check that a recipient's provider is the one it names, or email.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_provider
+	 *
+	 * @return void
+	 */
+	public function test_get_provider(): void {
+		$provider = $this->register_provider();
+		$get      = static fn( array $recipient ): Provider => Utility::invoke_hidden_method(
+			Mailer::get_instance(),
+			'get_provider',
+			array( $recipient )
+		);
+
+		$this->assertSame( $provider, $get( $this->fediverse_recipient() ) );
+		$this->assertInstanceOf(
+			Email_Provider::class,
+			$get( $this->recipient() ),
+			'A row naming no provider is emailed.'
+		);
+		$this->assertInstanceOf(
+			Email_Provider::class,
+			$get( $this->recipient( array( 'provider' => 'gone' ) ) ),
+			'A row naming a provider that is no longer registered is emailed.'
+		);
+	}
+
+	/**
+	 * Check that email() sends to a valid address, and composes nothing for an invalid one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::email
+	 *
+	 * @return void
+	 */
+	public function test_email(): void {
+		$composed = 0;
+		$compose  = static function () use ( &$composed ): array {
+			++$composed;
+
+			return array(
+				'subject' => 'Subject',
+				'body'    => 'Body',
+			);
+		};
+		$mailer   = Mailer::get_instance();
+
+		$malformed = $this->recipient( array( 'email' => 'jane@example' ) );
+
+		$this->assertFalse( $mailer->email( new Notification( $malformed, 'event', array(), $compose ) ) );
+		$this->assertSame( 0, $composed, 'Nothing is composed for an address that cannot be mailed.' );
+
+		$this->assertTrue( $mailer->email( new Notification( $this->recipient(), 'event', array(), $compose ) ) );
+		$this->assertSame( array( 'recipient@example.test' ), $this->sent );
+		$this->assertSame( 1, $composed );
+	}
+
+	/**
+	 * Check that send hands a notification to the recipient's provider, which gets the type and payload.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send
+	 * @covers ::has_consent
+	 *
+	 * @return void
+	 */
+	public function test_send_delivers_through_the_provider(): void {
+		$provider = $this->register_provider();
+		$composed = 0;
+
+		$result = Mailer::get_instance()->send(
+			$this->fediverse_recipient(),
+			static function () use ( &$composed ): array {
+				++$composed;
+
+				return array(
+					'subject' => 'Subject',
+					'body'    => 'Body',
+				);
+			},
+			Mailer::CONTEXT_EVENT,
+			'event',
+			array( 'post_id' => 5 )
+		);
+
+		$this->assertTrue( $result );
+		$this->assertCount( 1, $provider->calls );
+		$this->assertSame( 'event', $provider->calls[0]->type );
+		$this->assertSame( array( 'post_id' => 5 ), $provider->calls[0]->payload );
+		$this->assertSame( 9, $provider->calls[0]->recipient['comment_id'] );
+		$this->assertSame( 0, $composed, 'A provider that does not ask for the email never composes it.' );
+		$this->assertSame( array(), $this->sent, 'Nothing is emailed.' );
+	}
+
+	/**
+	 * Check that a provider that can't reach a recipient withholds consent, whatever the filter says.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send
+	 * @covers ::has_consent
+	 *
+	 * @return void
+	 */
+	public function test_send_skips_what_the_provider_cannot_deliver(): void {
+		$provider = $this->register_provider();
+
+		add_filter( 'gatherpress_email_recipient_consent', '__return_true' );
+
+		$mailer = Mailer::get_instance();
+		$skip   = $mailer->send(
+			$this->fediverse_recipient(),
+			static fn(): array => array(
+				'subject' => 'Subject',
+				'body'    => 'Body',
+			),
+			Mailer::CONTEXT_RSVP,
+			'event_change'
+		);
+
+		remove_all_filters( 'gatherpress_email_recipient_consent' );
+
+		$this->assertFalse( $skip, 'The provider leaves this mail type to another channel.' );
+		$this->assertSame( array(), $provider->calls );
+
+		$provider->reachable = false;
+
+		$this->assertFalse(
+			$mailer->send(
+				$this->fediverse_recipient(),
+				static fn(): array => array(
+					'subject' => 'Subject',
+					'body'    => 'Body',
+				)
+			)
+		);
+		$this->assertSame( array(), $provider->calls );
+	}
+
+	/**
+	 * Check that a job hands each recipient's provider the job's type and payload, and counts what it delivered.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_job
+	 * @covers ::bulk_send
+	 *
+	 * @return void
+	 */
+	public function test_process_job_passes_type_and_payload_to_the_provider(): void {
+		$provider = $this->register_provider();
+		$sent     = null;
+		$type     = $this->register_type(
+			array(
+				'recipients' => fn(): array => array(
+					$this->fediverse_recipient(),
+					$this->recipient(
+						array(
+							'is_user'    => false,
+							'comment_id' => 10,
+						)
+					),
+				),
+			)
+		);
+
+		add_action(
+			'gatherpress_email_batch_sent',
+			static function ( $type, $payload, $count ) use ( &$sent ): void {
+				$sent = $count;
+			},
+			10,
+			3
+		);
+
+		Mailer::get_instance()->process_job(
+			$type,
+			array( 'post_id' => 3 ),
+			array(
+				'source'  => 'list',
+				'last_id' => 0,
+			)
+		);
+
+		remove_all_actions( 'gatherpress_email_batch_sent' );
+
+		$this->assertCount( 1, $provider->calls );
+		$this->assertSame( $type, $provider->calls[0]->type );
+		$this->assertSame( array( 'post_id' => 3 ), $provider->calls[0]->payload );
+		$this->assertSame(
+			array( 'recipient@example.test' ),
+			$this->sent,
+			'A row naming no provider is still emailed.'
+		);
+		$this->assertSame( 2, $sent );
+	}
+
+	/**
+	 * Check that a recipient whose delivery throws is reported, and the rest of the batch still goes out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::bulk_send
+	 *
+	 * @return void
+	 */
+	public function test_bulk_send_carries_on_past_a_failure(): void {
+		$reported = array();
+		$failed   = array();
+
+		add_action(
+			'gatherpress_email_delivery_failed',
+			static function (
+				string $type,
+				array $payload,
+				array $recipient,
+				Exception $error
+			) use ( &$failed ): void {
+				$failed[] = array( $type, $payload, $recipient['comment_id'], $error->getMessage() );
+			},
+			10,
+			4
+		);
+		add_filter( 'wp_trigger_error_trigger_error', '__return_false' );
+		add_action(
+			'wp_trigger_error_run',
+			static function ( string $function_name, string $message ) use ( &$reported ): void {
+				$reported[] = $message;
+			},
+			10,
+			2
+		);
+
+		$sent = Mailer::get_instance()->bulk_send(
+			array(
+				$this->recipient(
+					array(
+						'is_user'    => false,
+						'comment_id' => 4,
+						'email'      => 'fails@example.test',
+					)
+				),
+				$this->recipient(
+					array(
+						'is_user'    => false,
+						'comment_id' => 5,
+						'email'      => 'works@example.test',
+					)
+				),
+			),
+			static function ( array $recipient ): array {
+				if ( 'fails@example.test' === $recipient['email'] ) {
+					throw new Exception( 'Template missing.' );
+				}
+
+				return array(
+					'subject' => 'Subject',
+					'body'    => 'Body',
+				);
+			},
+			Mailer::CONTEXT_EVENT,
+			'event',
+			array( 'post_id' => 8 )
+		);
+
+		remove_all_actions( 'gatherpress_email_delivery_failed' );
+		remove_all_filters( 'wp_trigger_error_trigger_error' );
+		remove_all_actions( 'wp_trigger_error_run' );
+
+		$this->assertSame( 1, $sent );
+		$this->assertSame( array( 'works@example.test' ), $this->sent );
+		$this->assertSame(
+			array( array( 'event', array( 'post_id' => 8 ), 4, 'Template missing.' ) ),
+			$failed,
+			'The failure is reported whether or not WP_DEBUG is on.'
+		);
+		// WordPress reports through wp_trigger_error() only while debugging.
+		$this->assertCount( WP_DEBUG ? 1 : 0, $reported );
+
+		foreach ( $reported as $message ) {
+			$this->assertStringContainsString( 'notification for RSVP 4: Template missing.', $message );
+		}
+	}
+
+	/**
+	 * Check that a provider's attendee who opted out gets only the mail about their own RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send
+	 * @covers ::has_consent
+	 *
+	 * @return void
+	 */
+	public function test_send_follows_the_opt_in_of_a_providers_attendee(): void {
+		$provider   = $this->register_provider();
+		$comment_id = $this->factory->comment->create();
+		$compose    = static fn(): array => array(
+			'subject' => 'Subject',
+			'body'    => 'Body',
+		);
+		$recipient  = $this->fediverse_recipient( array( 'comment_id' => $comment_id ) );
+		$mailer     = Mailer::get_instance();
+
+		update_comment_meta( $comment_id, 'gatherpress_event_updates_opt_in', '0' );
+
+		$this->assertFalse( $mailer->send( $recipient, $compose, Mailer::CONTEXT_EVENT, 'event' ) );
+		$this->assertFalse( $mailer->send( $recipient, $compose, Mailer::CONTEXT_REMINDER, 'event_reminder' ) );
+		$this->assertTrue(
+			$mailer->send( $recipient, $compose, Mailer::CONTEXT_RSVP, 'waiting_list_promotion' ),
+			'Mail about their own RSVP skips the opt-in.'
+		);
+		$this->assertSame(
+			array( 'waiting_list_promotion' ),
+			array_column( $provider->calls, 'type' )
+		);
+	}
+
+	/**
+	 * Check that a provider throwing for one attendee is reported, hands the context back, and the batch carries on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::bulk_send
+	 * @covers ::send
+	 *
+	 * @return void
+	 */
+	public function test_bulk_send_carries_on_past_a_provider_that_throws(): void {
+		$provider         = $this->register_provider();
+		$provider->throws = true;
+		$sender_id        = $this->factory->user->create();
+		$failed           = array();
+
+		wp_set_current_user( $sender_id );
+		add_filter( 'wp_trigger_error_trigger_error', '__return_false' );
+		add_action(
+			'gatherpress_email_delivery_failed',
+			static function ( string $type, array $payload, array $row, Exception $error ) use ( &$failed ): void {
+				$failed[] = $error->getMessage();
+			},
+			10,
+			4
+		);
+
+		$sent = Mailer::get_instance()->bulk_send(
+			array(
+				$this->fediverse_recipient(),
+				$this->recipient(
+					array(
+						'is_user'    => false,
+						'comment_id' => 10,
+					)
+				),
+			),
+			static fn(): array => array(
+				'subject' => 'Subject',
+				'body'    => 'Body',
+			),
+			Mailer::CONTEXT_EVENT,
+			'event'
+		);
+
+		remove_all_actions( 'gatherpress_email_delivery_failed' );
+		remove_all_filters( 'wp_trigger_error_trigger_error' );
+
+		$this->assertSame( 1, $sent );
+		$this->assertSame( array( 'Remote server unreachable.' ), $failed );
+		$this->assertSame( array( 'recipient@example.test' ), $this->sent, 'The next recipient is still emailed.' );
+		$this->assertSame( $sender_id, get_current_user_id(), 'The context is handed back.' );
+	}
+
+	/**
+	 * Check that count() counts the recipients a provider reaches without email, and not those it can't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::count
+	 *
+	 * @return void
+	 */
+	public function test_count_asks_the_provider(): void {
+		$provider = $this->register_provider();
+		$type     = $this->register_type(
+			array(
+				'recipients' => fn(): array => array(
+					$this->fediverse_recipient(),
+					$this->recipient(
+						array(
+							'is_user'    => false,
+							'comment_id' => 10,
+							'email'      => '',
+						)
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			1,
+			Mailer::get_instance()->count( $type, array() ),
+			'Only the provider\'s attendee can be reached.'
+		);
+
+		$provider->reachable = false;
+
+		$this->assertSame( 0, Mailer::get_instance()->count( $type, array() ) );
+		$this->assertSame( array(), $provider->calls, 'Counting delivers nothing.' );
 	}
 
 	/**

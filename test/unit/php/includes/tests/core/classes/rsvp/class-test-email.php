@@ -143,6 +143,7 @@ class Test_Email extends Base {
 				'comment_id' => $comment_id,
 				'email'      => 'visitor@example.test',
 				'name'       => 'Visitor',
+				'provider'   => 'email',
 			),
 		);
 

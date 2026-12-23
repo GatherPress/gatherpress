@@ -17,9 +17,7 @@ use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Intent;
-use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
-use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -355,7 +353,7 @@ final class Storage {
 
 		// Resolve provider if not given.
 		if ( null === $provider ) {
-			$provider = $this->get_identity_provider( $comment );
+			$provider = Provider_Registry::get_instance()->for_comment( $comment );
 
 			if ( null === $provider ) {
 				return null;
@@ -364,7 +362,7 @@ final class Storage {
 
 		// Resolve identity if not given.
 		if ( null === $identity ) {
-			$identity = $this->get_identity_from_comment( $comment, $provider::get_identity_type() );
+			$identity = self::get_identity_from_comment( $comment, $provider::get_identity_type() );
 
 			if ( null === $identity ) {
 				return null;
@@ -405,14 +403,15 @@ final class Storage {
 	 * waiting list. The name stays the one this viewer may see.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Reads who an anonymous RSVP belongs to as stored.
+	 * @since TBD    Public and static, so the email recipient lists can tell one attendee from another.
+	 *               Reads who an anonymous RSVP belongs to as stored.
 	 *
 	 * @param WP_Comment    $comment       The RSVP comment.
 	 * @param Identity_Type $identity_type The identity type to read.
 	 *
 	 * @return Identity|null The identity, or null when the stored identifier is invalid.
 	 */
-	private function get_identity_from_comment(
+	public static function get_identity_from_comment(
 		WP_Comment $comment,
 		Identity_Type $identity_type
 	): ?Identity {
@@ -443,40 +442,6 @@ final class Storage {
 		}
 
 		return $identity;
-	}
-
-	/**
-	 * Get the identity provider for an RSVP response.
-	 *
-	 * Falls back to the user or email provider when the comment carries no
-	 * provider term, so RSVPs saved before provider terms existed still resolve.
-	 *
-	 * @since 0.35.0
-	 *
-	 * @param WP_Comment $comment The WordPress comment that stores the RSVP response.
-	 *
-	 * @return Provider|null The provider, or null when none can be resolved.
-	 */
-	private function get_identity_provider( WP_Comment $comment ): ?Provider {
-		$comment_id    = intval( $comment->comment_ID );
-		$provider_slug = $this->get_value_from_object_terms( $comment_id, Provider::TAXONOMY );
-
-		if ( $provider_slug && Provider_Registry::get_instance()->is_registered( $provider_slug ) ) {
-			return Provider_Registry::get_instance()->get( $provider_slug );
-		}
-
-		// Fallbacks.
-		if ( $comment->user_id > 0 ) {
-			return Provider_Registry::get_instance()->get( User::get_slug() );
-		}
-
-		$stored = Comment_Access::get_stored_comment( $comment_id ) ?? $comment;
-
-		if ( is_email( $stored->comment_author_email ) ) {
-			return Provider_Registry::get_instance()->get( Email::get_slug() );
-		}
-
-		return null;
 	}
 
 	/**

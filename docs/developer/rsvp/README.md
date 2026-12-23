@@ -106,7 +106,8 @@ Since 0.35.0 an RSVP response is attributed to a **provider**, the source of the
 
 ### The provider contract
 
-A provider extends `Base` and implements four abstract methods:
+A provider extends `Base`, implements its three abstract methods, and usually
+overrides `get_display_name()`, which returns an empty string by default:
 
 | Method | Returns | Purpose |
 |---|---|---|
@@ -118,6 +119,122 @@ A provider extends `Base` and implements four abstract methods:
 `Base` also provides two overridable helpers with sensible defaults:
 `get_avatar_url( Identity $identity )` and `get_url( Identity $identity )`
 (profile link), each returning `?string`.
+
+### Notifying attendees
+
+Event updates, change notices, waiting list promotions and reminders are
+delivered through the provider that issued each RSVP. `Base` gives two
+overridable methods, which both receive a `GatherPress\Core\Notification`:
+
+| Method | Default | Purpose |
+|---|---|---|
+| `handles_notification( Notification $notification )` | True for a valid email address. | Whether the provider handles this notification. When it returns false, the notification is not sent, composed, or included in recipient counts, and the `gatherpress_email_recipient_consent` filter can't override that. Return false for a mail type you leave to another channel. |
+| `notify( Notification $notification )` | Emails it with `Mailer::get_instance()->email( $notification )`. | Delivers the notification. Returns true once it is delivered, or queued for delivery by a provider that sends later, and false when it can't be. Mailer doesn't retry a false return. |
+
+A `Notification` carries:
+
+- `recipient`: the recipient row. `comment_id` is the RSVP comment, which
+  holds the identity, such as the author URL for a URL identity. It is 0 for
+  a user reached without an RSVP. Read the identity with
+  `Rsvp\Storage::get_identity_from_comment()`, not from `get_comment()`:
+  `get_comment()` withholds an anonymous RSVP's name, email and URL from
+  most readers, WP-Cron included, which is where notifications are sent.
+- `type`: the mail type, one of the `GatherPress\Core\Event\Email`
+  constants. Compare against the constants rather than the strings:
+
+  | Constant | Value | Sent for |
+  |---|---|---|
+  | `Email::EVENT_TYPE` | `event` | A message an organizer sends to attendees. |
+  | `Email::CHANGE_TYPE` | `event_change` | A change to the date, venue or status, to attending and waiting list. |
+  | `Email::PROMOTION_TYPE` | `waiting_list_promotion` | A promotion off the waiting list. |
+  | `Email::REMINDER_TYPE` | `event_reminder` | A reminder before the event starts. |
+
+  When a change to the date also offers to tell people who aren't
+  attending, that part goes out as `event`, with `every_date` set in its
+  payload, because those people get it under their opt-in.
+- `payload`: the plain data the mail type was queued with, such as `post_id`.
+- `email()`: the composed email (`subject`, `body`, optional `headers`). It
+  is composed only when called, so a provider that builds its own message
+  never renders the email template. Call it from `notify()`, not from
+  `handles_notification()`: Mailer also asks `handles_notification()` when
+  it counts recipients, outside the recipient's context, and the email is
+  kept once it is composed.
+
+Mailer calls `notify()` in the recipient's context: their locale, for an
+attendee with a user account, and otherwise the site's. A notification the
+provider skips is not counted as delivered.
+
+**Consent is the provider's to record.** Mailer asks
+`handles_notification()` first, for every attendee, including those who
+opted out and when it only counts recipients. Then it checks the
+attendee's opt-in for the kinds of mail that need one:
+`event` follows the event updates opt-in, and `event_reminder` follows it
+too for an attendee without an account. `event_change` and
+`waiting_list_promotion` are about the attendee's own RSVP, so they skip
+it. For an RSVP without a user account the opt-in is the
+`gatherpress_event_updates_opt_in` comment meta, and a missing value means
+opted in, the same as an open RSVP saved without the checkbox. The site's
+`gatherpress_event_updates_default_opt_in` filter applies to user accounts
+only. So a provider that asks its attendees for consent should store
+`1` or `0` in that comment meta when it saves the RSVP, and one that
+shouldn't send a kind of mail at all should decline it in `handles_notification()`.
+
+**Site settings still apply.** Nothing is queued for a type the site has
+turned off: waiting list promotions follow the waiting list email setting,
+and reminders follow the reminder settings. A provider receives only what
+would otherwise have been emailed.
+
+**Register on every request, cron included.** Notifications are sent from
+WP-Cron. A provider that isn't registered in that request can't be
+resolved, and its attendees without an email address are skipped.
+
+```php
+use GatherPress\Core\Event\Email;
+use GatherPress\Core\Notification;
+use GatherPress\Core\Rsvp\Response\Provider\Base;
+use GatherPress\Core\Rsvp\Storage;
+use WP_Comment;
+
+final class Fediverse_Provider extends Base {
+
+	// ...get_slug(), get_identity_type(), get_label().
+
+	public function handles_notification( Notification $notification ): bool {
+		// The remote application already announces changes to the event.
+		return Email::CHANGE_TYPE !== $notification->type;
+	}
+
+	public function notify( Notification $notification ): bool {
+		$comment = get_comment( $notification->recipient['comment_id'] );
+
+		// Read as stored: get_comment() hides an anonymous RSVP's URL in cron.
+		$actor = $comment instanceof WP_Comment
+			? Storage::get_identity_from_comment( $comment, self::get_identity_type() )?->value
+			: null;
+
+		if ( ! is_string( $actor ) ) {
+			return false;
+		}
+
+		return my_plugin_send_private_note(
+			$actor,
+			(int) $notification->payload['post_id'],
+			$notification->email()['body']
+		);
+	}
+}
+```
+
+The open RSVP confirmation is not delivered through the provider. Its
+confirmation link is always sent by email.
+
+A recipient row is kept whenever its RSVP's provider resolves, so a row's
+`email` can be empty or not a valid address: an attendee from a provider
+like this one, or a core RSVP whose address was cleared. Mailer skips rows
+it can't reach, but code that
+reads rows through `gatherpress_email_recipients`,
+`gatherpress_email_recipient_consent` or `Event\Email::get_recipients()`
+should check the address, or the row's `provider`, before using it.
 
 ### Registering a provider
 

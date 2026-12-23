@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+An RSVP provider can now decide how its attendees are notified. A provider can override `handles_notification()` and `notify()` to reach attendees who have no email address, such as people who RSVP over ActivityPub, and to skip the mail types it leaves to another channel. Attendees without an email address are no longer dropped before their provider sees them. The User and Email providers still send email as before.
