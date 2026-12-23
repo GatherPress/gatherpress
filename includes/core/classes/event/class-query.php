@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
@@ -558,7 +559,7 @@ final class Query {
 
 		$query_pieces = $this->adjust_event_month_sql( $query_pieces, $month, $wp_query );
 
-		return Occurrence_Index::join_primary_occurrence(
+		return Occurrence_Query::join_primary_occurrence(
 			$query_pieces,
 			$gatherpress_events_query,
 			$this->lists_once_by_index( $wp_query ),
@@ -722,7 +723,7 @@ final class Query {
 
 		// Only upcoming and past have an occurrence condition, and all a month or window; any other type adds none.
 		if ( $by_index && in_array( $type, array( 'upcoming', 'past', 'all' ), true ) ) {
-			return Occurrence_Index::join_shown_occurrence( $pieces, $type, $column, $current, $order, $within );
+			return Occurrence_Query::join_shown_occurrence( $pieces, $type, $column, $current, $order, $within );
 		}
 
 		// Append a date-based condition to the WHERE clause, filtering as
@@ -1073,7 +1074,7 @@ final class Query {
 			&& ! in_array( $query->get( self::EVENT_QUERY_PARAM ), array( 'upcoming', 'past' ), true )
 			&& ! str_contains( $query_pieces['join'], Occurrence_Index::SHOWN_ALIAS )
 		) {
-			$query_pieces = Occurrence_Index::join_shown_occurrence(
+			$query_pieces = Occurrence_Query::join_shown_occurrence(
 				$query_pieces,
 				'all',
 				'datetime_start_gmt',

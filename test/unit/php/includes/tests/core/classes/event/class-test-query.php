@@ -4503,7 +4503,7 @@ class Test_Query extends Base {
 	 *
 	 * @covers ::adjust_event_sql
 	 * @covers ::lists_once_by_index
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -4786,7 +4786,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 * @covers ::adjust_admin_event_sorting
 	 * @covers \GatherPress\Core\Event\Date_Query::window_condition
 	 * @covers \GatherPress\Core\Event\Date_Query::month_bounds
@@ -4856,7 +4856,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -4911,7 +4911,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -4948,7 +4948,7 @@ class Test_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::adjust_event_date_window_sql
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -5130,8 +5130,8 @@ class Test_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::adjust_admin_event_sorting
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_primary_occurrence
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_primary_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -5166,7 +5166,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_primary_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_primary_occurrence
 	 *
 	 * @return void
 	 */
@@ -5186,7 +5186,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::join_primary_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_primary_occurrence
 	 *
 	 * @return void
 	 */
