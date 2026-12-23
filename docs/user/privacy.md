@@ -52,6 +52,8 @@ add_filter( 'pre_comment_user_agent', static function () {
 
 Drop the snippet into a must-use plugin, a site-specific plugin, or your theme's `functions.php`. It applies to all RSVP paths: form submissions, REST/AJAX submissions, and waiting-list promotions.
 
+RSVPs that a companion plugin adds with IDs from another system, such as a ticketing service, are an exception. GatherPress finds them by a value such as `my-tickets/42` that it stores in the user agent field, so the snippet leaves that value in place. Don't clear it from the database by hand, or the same person can end up with two RSVPs.
+
 The same mechanism exposes the rest of WordPress's comment-data filters to RSVPs, should you want to sanitize or override them:
 
 - `pre_comment_author_name`

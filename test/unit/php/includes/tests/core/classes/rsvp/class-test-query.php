@@ -16,6 +16,7 @@ use GatherPress\Tests\Base;
 use WP_Block;
 use WP_Comment;
 use WP_Comment_Query;
+use WP_Error;
 
 /**
  * Class Test_Query.
@@ -64,6 +65,12 @@ class Test_Query extends Base {
 				'name'     => 'pre_get_comments',
 				'priority' => 10,
 				'callback' => array( $instance, 'vary_cache_key_by_external_key' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'wp_update_comment_data',
+				'priority' => 10,
+				'callback' => array( $instance, 'keep_external_key' ),
 			),
 		);
 
@@ -303,6 +310,52 @@ class Test_Query extends Base {
 			'The key is escaped.'
 		);
 		$this->assertSame( "mine:gatherpress_external_o'tickets/42", $query->query_vars['cache_domain'] );
+	}
+
+	/**
+	 * An update keeps the user agent column only for an RSVP that has a key in it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_external_key
+	 *
+	 * @return void
+	 */
+	public function test_keep_external_key(): void {
+		$instance = Query::get_instance();
+		$id       = $this->factory->comment->create( array( 'comment_type' => Rsvp::COMMENT_TYPE ) );
+		$redacted = array( 'comment_agent' => '' );
+		$comment  = array(
+			'comment_ID'    => $id,
+			'comment_type'  => Rsvp::COMMENT_TYPE,
+			'comment_agent' => 'tickets/42',
+		);
+
+		$this->assertSame( $redacted, $instance->keep_external_key( $redacted, $comment ), 'No external ID.' );
+
+		add_comment_meta( $id, 'gatherpress_rsvp_external_id', 42 );
+
+		$this->assertSame(
+			array( 'comment_agent' => 'tickets/42' ),
+			$instance->keep_external_key( $redacted, $comment )
+		);
+		$this->assertSame(
+			$redacted,
+			$instance->keep_external_key( $redacted, array_merge( $comment, array( 'comment_type' => 'comment' ) ) ),
+			'Not an RSVP.'
+		);
+
+		$added = array( 'comment_agent' => 'tickets/43' );
+
+		$this->assertSame(
+			$added,
+			$instance->keep_external_key( $added, array_merge( $comment, $redacted ) ),
+			'An RSVP without a key can get one.'
+		);
+
+		$error = new WP_Error( 'stopped' );
+
+		$this->assertSame( $error, $instance->keep_external_key( $error, $comment ) );
 	}
 
 	/**

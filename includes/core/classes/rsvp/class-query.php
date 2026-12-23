@@ -18,6 +18,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
 use WP_Comment;
 use WP_Comment_Query;
+use WP_Error;
 use WP_Tax_Query;
 
 /**
@@ -71,6 +72,34 @@ final class Query {
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key_by_tax_query' ) );
 		add_filter( 'comments_clauses', array( $this, 'external_key_clauses' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key_by_external_key' ) );
+		add_filter( 'wp_update_comment_data', array( $this, 'keep_external_key' ), 10, 2 );
+	}
+
+	/**
+	 * Keep what an RSVP with an external ID is looked up by when its comment is updated.
+	 *
+	 * Core filters the user agent on each update, so a site that redacts user
+	 * agents would empty the column, and the person's next RSVP would be added
+	 * beside this one.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed>|WP_Error $data    The new comment data, or an error that stops the update.
+	 * @param array<string, mixed>          $comment The comment data before the update.
+	 *
+	 * @return array<string, mixed>|WP_Error The comment data, with the key it had.
+	 */
+	public function keep_external_key( array|WP_Error $data, array $comment ): array|WP_Error {
+		if (
+			is_array( $data )
+			&& Rsvp::COMMENT_TYPE === $comment['comment_type']
+			&& '' !== $comment['comment_agent']
+			&& '' !== get_comment_meta( (int) $comment['comment_ID'], Storage::COMMENT_META_EXTERNAL_ID, true )
+		) {
+			$data['comment_agent'] = $comment['comment_agent'];
+		}
+
+		return $data;
 	}
 
 	/**

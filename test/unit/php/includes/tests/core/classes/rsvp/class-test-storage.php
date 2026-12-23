@@ -571,6 +571,77 @@ class Test_Storage extends Base {
 	}
 
 	/**
+	 * Redacting user agents doesn't remove what an RSVP with an external ID is looked up by.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers \GatherPress\Core\Rsvp\Query::keep_external_key
+	 *
+	 * @return void
+	 */
+	public function test_redacting_user_agents_keeps_the_external_key(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$identity = new Identity( Identity_Type::EXTERNAL_ID, 42 );
+		$provider = new Email();
+		$find     = static fn(): int => (int) $storage->get( $identity, $provider )?->comment->comment_ID;
+
+		// As docs/user/privacy.md suggests.
+		add_filter( 'pre_comment_user_agent', '__return_empty_string' );
+
+		$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), $provider ), null );
+		$id    = (int) $state->comment->comment_ID;
+
+		$this->assertSame( $id, $find(), 'After the insert.' );
+
+		$storage->save( new Intent( new Data( $identity, Status::NOT_ATTENDING ), $provider ), $id );
+
+		$this->assertSame( $id, $find(), 'After a change.' );
+
+		wp_update_comment(
+			array(
+				'comment_ID'      => $id,
+				'comment_content' => 'Edited.',
+			)
+		);
+
+		$this->assertSame( $id, $find(), 'After an edit.' );
+	}
+
+	/**
+	 * Core's filters apply to a new RSVP, except to an external ID's lookup key.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_new_comment
+	 *
+	 * @return void
+	 */
+	public function test_filter_new_comment(): void {
+		list( , $storage ) = $this->make_storage();
+
+		add_filter( 'pre_comment_user_agent', '__return_empty_string' );
+
+		$args   = array(
+			'comment_author'       => 'Ann',
+			'comment_author_email' => '',
+			'comment_author_url'   => '',
+			'comment_author_IP'    => '',
+			'comment_content'      => '',
+			'comment_agent'        => 'Browser',
+		);
+		$filter = static fn( Identity $identity ): string => Utility::invoke_hidden_method(
+			$storage,
+			'filter_new_comment',
+			array( $args, $identity, new Email() )
+		)['comment_agent'];
+
+		$this->assertSame( 'email/42', $filter( new Identity( Identity_Type::EXTERNAL_ID, 42 ) ) );
+		$this->assertSame( '', $filter( new Identity( Identity_Type::EMAIL, 'a@example.test' ) ) );
+	}
+
+	/**
 	 * The identity-to-query and identity-to-comment-data mappers cover
 	 * the URL and external-ID arms directly.
 	 *

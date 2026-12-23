@@ -41,7 +41,7 @@ final class Storage {
 	 *
 	 * @var string
 	 */
-	private const COMMENT_META_EXTERNAL_ID = 'gatherpress_rsvp_external_id';
+	public const COMMENT_META_EXTERNAL_ID = 'gatherpress_rsvp_external_id';
 
 	/**
 	 * Default comment args applied when inserting a new RSVP comment.
@@ -184,7 +184,7 @@ final class Storage {
 		$args = apply_filters( 'gatherpress_save_rsvp', $args );
 
 		if ( ! $comment_id ) {
-			$args       = wp_filter_comment( $args );
+			$args       = $this->filter_new_comment( $args, $identity, $intent->provider );
 			$comment_id = wp_insert_comment( $args );
 
 			// Before the status term, so a `set_object_terms` callback can read the occurrence.
@@ -569,11 +569,35 @@ final class Storage {
 				break;
 
 			default:
-				// The ID itself is comment meta. The agent column, which RSVPs don't otherwise use, holds what
-				// it's looked up by, since a lookup by meta is slow on an event with many RSVPs.
+				// The ID itself is comment meta. The user agent column holds what it's looked up by,
+				// since a lookup by meta is slow on an event with many RSVPs.
 				$args['comment_meta'][ self::COMMENT_META_EXTERNAL_ID ] = $identity->value;
 				$args['comment_agent']                                  = self::external_key( $identity, $provider );
 				break;
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Run core's comment filters on a new RSVP, keeping what one with an external ID is looked up by.
+	 *
+	 * A site can redact user agents with those filters, which would empty the
+	 * column the key is in. `Query::keep_external_key()` keeps it on updates.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args     The comment data args.
+	 * @param Identity             $identity The identity.
+	 * @param Provider             $provider The provider that issued it.
+	 *
+	 * @return array<string, mixed> The filtered comment data args.
+	 */
+	private function filter_new_comment( array $args, Identity $identity, Provider $provider ): array {
+		$args = wp_filter_comment( $args );
+
+		if ( Identity_Type::EXTERNAL_ID === $identity->type ) {
+			$args['comment_agent'] = self::external_key( $identity, $provider );
 		}
 
 		return $args;
