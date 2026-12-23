@@ -14,6 +14,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Nearby_Dates;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrences;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_REST_Request;
@@ -303,6 +304,56 @@ class Test_Nearby_Dates extends Base {
 			array( $day . 'T184800', $this->key( 1 ), $day . 'T190800' ),
 			$this->around( $post_id, 1, 3, true )
 		);
+	}
+
+	/**
+	 * Keeps both of two dates that start together when a read ends between them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::between
+	 *
+	 * @return void
+	 */
+	public function test_between_keeps_dates_tied_at_the_end_of_a_read(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$event   = new Event( $post_id );
+		$day     = static fn( int $days ): string => gmdate( 'Y-m-d', time() + $days * DAY_IN_SECONDS );
+		$rule    = array(
+			'rrule'    => 'FREQ=DAILY',
+			'duration' => 60,
+		);
+
+		// The first rule's 1000th date and the second rule's first both start at 23:00 UTC.
+		$saved = $event->rules()->replace(
+			array(
+				$rule + array(
+					'starts_on' => $day( 1 ),
+					'ends_on'   => $day( 1000 ),
+					'times'     => array( '23:00' ),
+					'timezone'  => 'UTC',
+				),
+				$rule + array(
+					'starts_on' => $day( 1001 ),
+					'ends_on'   => $day( 1003 ),
+					'times'     => array( '01:00' ),
+					'timezone'  => 'Africa/Johannesburg',
+				),
+			)
+		);
+
+		$this->assertTrue( $saved, 'The rules are saved.' );
+
+		$from  = new DateTimeImmutable( $day( 1 ), new DateTimeZone( 'UTC' ) );
+		$range = array( $from, $from->modify( '+1100 days' ) );
+
+		$this->assertCount( Occurrences::MAX_OCCURRENCES, $event->occurrences()->starting_in( ...$range ) );
+
+		$dates = Utility::invoke_hidden_method( new Nearby_Dates( $event ), 'between', array( ...$range, null ) );
+
+		$this->assertCount( 1003, $dates );
+		$this->assertEquals( $dates[999]->start, $dates[1000]->start );
+		$this->assertNotSame( $dates[999]->recurrence_id, $dates[1000]->recurrence_id );
 	}
 
 	/**

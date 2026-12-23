@@ -268,7 +268,8 @@ final class Nearby_Dates {
 	 * The event's dates that start in a range.
 	 *
 	 * Read by start, not by overlap: the earliest of many long dates would fill `Occurrences::MAX_OCCURRENCES`.
-	 * A range with more starts than that takes several reads.
+	 * A range with more starts than that takes several reads, each from the last start of the one before, as
+	 * another date can start with it.
 	 *
 	 * @since TBD
 	 *
@@ -281,11 +282,13 @@ final class Nearby_Dates {
 	protected function between( DateTimeImmutable $from, DateTimeImmutable $to, ?DateTimeImmutable $since ): array {
 		$dates = array();
 
-		while ( $from < $to ) {
-			$read  = $this->event->occurrences()->starting_in( $from, $to );
-			$dates = array_merge( $dates, $read );
-			$from  = count( $read ) < Occurrences::MAX_OCCURRENCES ? $to : end( $read )->start->modify( '+1 second' );
-		}
+		do {
+			$seen   = count( $dates );
+			$read   = $from < $to ? $this->event->occurrences()->starting_in( $from, $to ) : array();
+			$dates += array_column( $read, null, 'recurrence_id' );
+			$from   = $read ? end( $read )->start : $to;
+			$is_cut = count( $read ) >= Occurrences::MAX_OCCURRENCES && count( $dates ) > $seen;
+		} while ( $is_cut );
 
 		return array_values(
 			array_filter( $dates, static fn( Occurrence $date ): bool => ! $since || $date->end >= $since )
