@@ -51,7 +51,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         os: [ ubuntu-latest ]
         # 8.3 runs in the php-coverage job.
@@ -75,15 +74,36 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'npm'
 
+      # Restore node_modules from the cache the Jest job saves, keyed the same
+      # way, so an unchanged lockfile skips a two-minute install.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: node_modules-cache
+        with:
+          path: |
+            ./node_modules
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
+
+      - name: NPM install
+        if: steps.node_modules-cache.outputs.cache-hit != 'true'
+        run: npm install
+
       # The tests run in wp-env's container, so it, not the runner, takes the matrix's PHP version.
-      # Coverage is collected once, by the php-coverage job, so these runs skip it.
-      - name: Running PHPUnit Tests
+      # Start WordPress while the assets build: neither needs the other until the tests run.
+      - name: Start WordPress and build
         env:
           WP_ENV_PHP_VERSION: ${{ matrix.php_versions }}
         run: |
-          npm install
+          npm run wp-env -- start --config .wp-env.test.json > wp-env-start.log 2>&1 &
+          wp_env=$!
           npm run build
-          npm run wp-env -- start --config .wp-env.test.json
+          status=0
+          wait $wp_env || status=$?
+          cat wp-env-start.log
+          exit $status
+
+      # Coverage is collected once, by the php-coverage job, so these runs skip it.
+      - name: Running PHPUnit Tests
+        run: |
           npm run wp-env -- run --config .wp-env.test.json wordpress php --version
           npm run wp-env -- run --config .wp-env.test.json wordpress php \
             /var/www/html/wp-content/plugins/gatherpress/vendor/bin/phpunit \
@@ -113,25 +133,62 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'npm'
 
-      - name: Build
+      # Restore node_modules from the cache the Jest job saves, keyed the same
+      # way, so an unchanged lockfile skips a two-minute install.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: node_modules-cache
+        with:
+          path: |
+            ./node_modules
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
+
+      - name: NPM install
+        if: steps.node_modules-cache.outputs.cache-hit != 'true'
+        run: npm install
+
+      # Start WordPress while the assets build: neither needs the other until the tests run.
+      - name: Start WordPress and build
         run: |
-          npm install
+          npm run wp-env -- start --config .wp-env.test.json > wp-env-start.log 2>&1 &
+          wp_env=$!
           npm run build
+          status=0
+          wait $wp_env || status=$?
+          cat wp-env-start.log
+          exit $status
+
+      # PCOV records the line coverage the coverage check reads, at a fraction of
+      # Xdebug's cost: the suite ran about six times slower under Xdebug than
+      # without coverage. Local `npm run test:unit:php` still uses Xdebug, so
+      # nothing has to be installed to run it.
+      - name: Install PCOV
+        run: |
+          docker exec -u root "$(docker ps -qf name=wordpress)" sh -c \
+            'pecl install pcov-1.0.12 > /dev/null && docker-php-ext-enable pcov'
+          npm run wp-env -- run --config .wp-env.test.json wordpress php -dpcov.enabled=1 --ri pcov
 
       # Copies the coverage out before failing on a failed test, so the coverage check can still report.
       - name: Running PHPUnit Tests
         run: |
           status=0
-          npm run test:unit:php || status=$?
-          docker cp $(docker ps -aqf "name=wordpress"):/var/www/html/coverage.xml coverage.xml || true
+          npm run wp-env -- run --config .wp-env.test.json wordpress php \
+            -dpcov.enabled=1 -dpcov.directory=/var/www/html/wp-content/plugins/gatherpress/includes \
+            /var/www/html/wp-content/plugins/gatherpress/vendor/bin/phpunit \
+            -c /var/www/html/wp-content/plugins/gatherpress/phpunit.xml.dist \
+            --coverage-clover=coverage.xml || status=$?
+          docker cp "$(docker ps -aqf name=wordpress)":/var/www/html/coverage.xml coverage.xml || true
           exit $status
 
       - name: Running PHPUnit Multisite Tests
         if: ${{ success() || failure() }}
         run: |
           status=0
-          npm run test:unit:php:multisite || status=$?
-          docker cp $(docker ps -aqf "name=wordpress"):/var/www/html/coverage-multisite.xml coverage-multisite.xml || true
+          npm run wp-env -- run --config .wp-env.test.json wordpress php \
+            -dpcov.enabled=1 -dpcov.directory=/var/www/html/wp-content/plugins/gatherpress/includes \
+            /var/www/html/wp-content/plugins/gatherpress/vendor/bin/phpunit \
+            -c /var/www/html/wp-content/plugins/gatherpress/phpunit-multisite.xml.dist \
+            --coverage-clover=coverage-multisite.xml || status=$?
+          docker cp "$(docker ps -aqf name=wordpress)":/var/www/html/coverage-multisite.xml coverage-multisite.xml || true
           exit $status
 
       # Uploaded even when a test fails, so the coverage check can still report.
