@@ -128,7 +128,8 @@ final class Cache {
 	 * isn't a published post, so a private feed would keep the old copy.
 	 * The stamp moves on every change the feed is built from. A private feed
 	 * never reaches this check, since `Private_Feed::authenticate()` takes its
-	 * validators out of the way.
+	 * validators out of the way. A `?feed=ical` request counts as well, though
+	 * it sets no calendar query var.
 	 *
 	 * @since TBD
 	 *
@@ -141,8 +142,9 @@ final class Cache {
 		global $wp;
 
 		$query_vars = $wp instanceof WP ? $wp->query_vars : array();
-		$is_ical    = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
-			&& Setup::ICAL_SLUG === ( $query_vars[ Setup::QUERY_VAR ] ?? '' );
+		// A `?feed=ical` request leaves the calendar query var empty.
+		$is_ical = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
+			&& in_array( $query_vars[ Setup::QUERY_VAR ] ?? '', array( '', Setup::ICAL_SLUG ), true );
 
 		return $is_ical && 'gmt' === strtolower( $timezone ) ? $this->get_last_modified() : $last_modified;
 	}

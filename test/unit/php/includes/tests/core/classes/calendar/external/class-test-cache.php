@@ -135,12 +135,15 @@ class Test_Cache extends Base {
 		$this->assertSame( $stamp, $instance->filter_last_post_modified( false, 'gmt' ) );
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'server' ), 'Only core\'s GMT lookup.' );
 
+		$wp->query_vars = array( 'feed' => Setup::ICAL_SLUG );
+
+		$this->assertSame( $stamp, $instance->filter_last_post_modified( false, 'gmt' ), '?feed=ical alone gets the stamp.' );
+
 		$wp->query_vars = array( 'feed' => 'rss2' );
 
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'Another feed is left alone.' );
 
 		$calendars = array(
-			'no calendar'      => null,
 			'another calendar' => 'rss2',
 		);
 
