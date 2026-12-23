@@ -773,7 +773,7 @@ export function convertPHPToMomentFormat( format ) {
  * @return {Array<{type: string, value: string}>} The tokens, in order.
  */
 export function tokenizePHPDateFormat( format ) {
-	return ( String( format ).match( /(?:\\.?)+|./gs ) ?? [] ).map(
+	return ( String( format ).match( /(?:\\.?)+|./gsu ) ?? [] ).map(
 		( value ) => ( {
 			type: value.startsWith( '\\' ) ? 'literal' : 'char',
 			value,
@@ -946,10 +946,24 @@ function joinPieces( pieces, kind ) {
 	} );
 
 	return joined
+		.slice(
+			joined.findIndex( ( token ) => ! isSeparator( token ) ),
+			joined.length - trailingSeparators( joined ).length,
+		)
 		.map( ( { value } ) => value )
-		.join( '' )
-		.replace( /^[\s:,\-/.]+|[\s:,\-/.]+$/g, '' );
+		.join( '' );
 }
+
+/**
+ * Whether a token separates the parts of a format.
+ *
+ * @since TBD
+ *
+ * @param {{value: string}} token - The format token.
+ *
+ * @return {boolean} True for a space or punctuation.
+ */
+const isSeparator = ( { value } ) => /^[\s:,\-/.]$/.test( value );
 
 /**
  * Whether a separator is punctuation, rather than a space.
@@ -972,7 +986,7 @@ const isMark = ( { value } ) => '' !== value.trim();
  * @return {Array<{type: string, value: string}>} The tokens after the last one that is not a separator.
  */
 function trailingSeparators( tokens ) {
-	const last = tokens.findLastIndex( ( { value } ) => ! /^[\s:,\-/.]$/.test( value ) );
+	const last = tokens.findLastIndex( ( token ) => ! isSeparator( token ) );
 
 	return tokens.slice( last + 1 );
 }

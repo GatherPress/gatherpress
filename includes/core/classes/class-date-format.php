@@ -32,13 +32,22 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 final class Date_Format {
 
 	/**
-	 * The characters that separate the parts of a format, for `trim()`.
+	 * Matches a character that separates the parts of a format.
 	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
-	private const SEPARATORS = " \t\n\r\0\x0B:,-/.";
+	private const SEPARATOR = '/^[\s:,\-\/.]$/u';
+
+	/**
+	 * Matches text that is only spaces, non-breaking ones included.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	private const BLANK = '/^\s*$/u';
 
 	/**
 	 * The format's pieces, each only a date or only a time.
@@ -113,7 +122,7 @@ final class Date_Format {
 
 			if ( null === $kind ) {
 				// The space before it goes too, so 'a T,' leaves 'a,'.
-				if ( null !== $last && '' === trim( end( $pieces[ $last ]['tokens'] )['value'] ) ) {
+				if ( null !== $last && preg_match( self::BLANK, end( $pieces[ $last ]['tokens'] )['value'] ) ) {
 					array_pop( $pieces[ $last ]['tokens'] );
 				}
 
@@ -172,7 +181,7 @@ final class Date_Format {
 				$before = self::trailing_separators( $joined );
 				$joined = array_slice( $joined, 0, count( $joined ) - count( $before ) );
 
-				if ( '' === trim( implode( '', array_column( $after, 'value' ) ) ) ) {
+				if ( preg_match( self::BLANK, implode( '', array_column( $after, 'value' ) ) ) ) {
 					$space = array(
 						'type'  => 'char',
 						'value' => ' ',
@@ -190,7 +199,11 @@ final class Date_Format {
 			}
 		}
 
-		return trim( implode( '', array_column( $joined, 'value' ) ), self::SEPARATORS );
+		$start  = count( self::trailing_separators( array_reverse( $joined ) ) );
+		$end    = count( $joined ) - count( self::trailing_separators( $joined ) );
+		$joined = array_slice( $joined, $start, $end - $start );
+
+		return implode( '', array_column( $joined, 'value' ) );
 	}
 
 	/**
@@ -205,7 +218,7 @@ final class Date_Format {
 	private static function trailing_separators( array $tokens ): array {
 		$count = count( $tokens );
 
-		while ( $count > 0 && '' === trim( $tokens[ $count - 1 ]['value'], self::SEPARATORS ) ) {
+		while ( $count > 0 && preg_match( self::SEPARATOR, $tokens[ $count - 1 ]['value'] ) ) {
 			--$count;
 		}
 
@@ -227,7 +240,7 @@ final class Date_Format {
 	private static function drop_lead_in( array $tokens ): array {
 		$last = end( $tokens );
 
-		while ( $last && ( 'literal' === $last['type'] || '' === trim( $last['value'] ) ) ) {
+		while ( $last && ( 'literal' === $last['type'] || preg_match( self::BLANK, $last['value'] ) ) ) {
 			array_pop( $tokens );
 			$last = end( $tokens );
 		}

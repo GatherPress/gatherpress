@@ -1969,6 +1969,10 @@ class Test_Utility extends Base {
 			'middle time with a timezone'                 => array( 'F j g:i a T, Y', 'F j, Y' ),
 			'time in two places'                          => array( 'l g a, F j H:i, Y', 'l, F j, Y' ),
 			'middle time in japanese'                     => array( 'Y年 H:i n月j日', 'Y年 n月j日' ),
+			'french with an escaped accent'               => array( 'j F Y \à G \h i', 'j F Y' ),
+			'non-breaking space after the middle time'    => array( "F j g:i a\u{00A0}Y", 'F j Y' ),
+			'non-breaking space before the middle time'   => array( "F j\u{00A0}g:i a, Y", 'F j, Y' ),
+			'non-breaking space at the end'               => array( "F j, Y\u{00A0}g:i a", 'F j, Y' ),
 			'middle time and nothing between'             => array( 'mHd', 'm d' ),
 			'weekday in brackets after the time'          => array( 'F j, Y g:i a (l)', 'F j, Y (l)' ),
 			'date in brackets after the time'             => array( 'D g:i a [F j]', 'D [F j]' ),
@@ -2025,6 +2029,8 @@ class Test_Utility extends Base {
 			'weekday in brackets after the time'          => array( 'F j, Y g:i a (l)', 'g:i a' ),
 			'time in brackets'                            => array( 'F j, Y (g:i a)', '(g:i a)' ),
 			'two times with a dash'                       => array( 'F j, Y g:i a - F j, Y g:i a', 'g:i a - g:i a' ),
+			'french with an escaped accent'               => array( 'j F Y \à G \h i', 'G \h i' ),
+			'escaped comma at the end'                    => array( 'F j, Y g:i a\,', 'g:i a\,' ),
 			'time in two pieces'                          => array( 'g F j, Y i', 'g i' ),
 		);
 	}
@@ -2098,6 +2104,17 @@ class Test_Utility extends Base {
 			),
 			$tokens,
 			'tokenize_date_format should keep a run of escaped characters as one literal and others as characters.'
+		);
+
+		$this->assertSame(
+			array( '\à', ' ', '年', ' ', 'G' ),
+			array_column( Utility::tokenize_date_format( '\à 年 G' ), 'value' ),
+			'tokenize_date_format should not split a character of several bytes.'
+		);
+		$this->assertSame(
+			array( 'j', "\xE0", 'Y' ),
+			array_column( Utility::tokenize_date_format( "j\xE0Y" ), 'value' ),
+			'tokenize_date_format should still read text that is not valid UTF-8.'
 		);
 
 		// Trailing backslash edge case.

@@ -412,7 +412,10 @@ final class Utility {
 	 * @return array<int, FormatToken> The tokens, in order.
 	 */
 	public static function tokenize_date_format( string $format ): array {
-		preg_match_all( '/(?:\\\\.?)+|./s', $format, $matches );
+		// Text that is not valid UTF-8 can only be read by the byte.
+		if ( false === preg_match_all( '/(?:\\\\.?)+|./su', $format, $matches ) ) {
+			preg_match_all( '/(?:\\\\.?)+|./s', $format, $matches );
+		}
 
 		return array_map(
 			static fn ( string $value ): array => array(
