@@ -1,10 +1,17 @@
 /**
  * WordPress dependencies
  */
-import { useBlockProps } from '@wordpress/block-editor';
+import { useBlockProps, useInnerBlocksProps } from '@wordpress/block-editor';
+
+/**
+ * Internal dependencies
+ */
+import { getTemplate } from './template';
 
 /**
  * Edit component for the Occurrence Selector Button block.
+ *
+ * It holds only icons, since a button can't have links or other buttons in it.
  *
  * @since TBD
  *
@@ -14,16 +21,17 @@ import { useBlockProps } from '@wordpress/block-editor';
  * @return {JSX.Element} The button, which doesn't scroll in the editor.
  */
 const Edit = ( { attributes } ) => {
-	const isNext = 'next' === attributes.direction;
+	const { direction } = attributes;
 	const blockProps = useBlockProps( {
-		className: isNext ? 'gatherpress--is-next' : 'gatherpress--is-previous',
+		className: 'next' === direction ? 'gatherpress--is-next' : 'gatherpress--is-previous',
+	} );
+	const innerBlocksProps = useInnerBlocksProps( blockProps, {
+		allowedBlocks: [ 'core/icon' ],
+		renderAppender: false,
+		template: getTemplate( direction ),
 	} );
 
-	return (
-		<div { ...blockProps }>
-			<span aria-hidden="true">{ isNext ? '›' : '‹' }</span>
-		</div>
-	);
+	return <div { ...innerBlocksProps } />;
 };
 
 export default Edit;

@@ -41,6 +41,8 @@ The Occurrence Template is in a Group, which arranges the occurrences. Select th
 
 The **Previous Occurrences** and **Next Occurrences** buttons scroll a Scrollable group. They show only when its occurrences don't all fit, and stay hidden with any other arrangement. Their **Overlay** style puts them over the ends of the row.
 
+Each button starts out round, with a chevron. Select one to change its colors, padding, border, radius and shadow in the block's settings. To change the icon or its size, select the **Icon** block in the button. It is locked, so it can't be moved or deleted by accident.
+
 ## Scrollable groups elsewhere
 
 GatherPress adds **Scrollable** to every Group block, next to Row, Stack and Grid. It is a row that scrolls sideways when its blocks don't fit, by swiping, with a trackpad or with the keyboard. The Previous and Next buttons are only for the Occurrence Selector. If you turn GatherPress off, a Scrollable group becomes a normal Row.

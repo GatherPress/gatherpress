@@ -29,10 +29,11 @@ final class Occurrence_Selector_Control {
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $attributes The block's attributes.
+	 * @param string               $content    The rendered inner blocks, its icon.
 	 *
 	 * @return string The markup.
 	 */
-	public static function render( array $attributes ): string {
+	public static function render( array $attributes, string $content ): string {
 		$is_next   = 'next' === ( $attributes['direction'] ?? '' );
 		$direction = $is_next ? 'Next' : 'Previous';
 		$label     = $is_next
@@ -42,13 +43,13 @@ final class Occurrence_Selector_Control {
 		return sprintf(
 			'<button type="button" %1$s aria-label="%2$s" data-wp-on--click="actions.scrollOccurrences%3$s"'
 			. ' data-wp-bind--aria-disabled="!context.canScroll%3$s" data-wp-bind--hidden="!context.isScrollable"'
-			. ' aria-disabled="true" hidden><span aria-hidden="true">%4$s</span></button>',
+			. ' aria-disabled="true" hidden>%4$s</button>',
 			get_block_wrapper_attributes(
 				array( 'class' => $is_next ? 'gatherpress--is-next' : 'gatherpress--is-previous' )
 			),
 			esc_attr( $label ),
 			$direction,
-			$is_next ? '›' : '‹'
+			$content
 		);
 	}
 }

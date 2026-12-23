@@ -36,14 +36,17 @@ class Test_Occurrence_Selector_Control extends Base {
 		);
 
 		$markup = array_map(
-			static fn( string $slug ): string => Occurrence_Selector_Control::render( array( 'direction' => $slug ) ),
+			static fn( string $slug ): string => Occurrence_Selector_Control::render(
+				array( 'direction' => $slug ),
+				'<i>icon</i>'
+			),
 			array(
 				'Previous' => 'previous',
 				'Next'     => 'next',
 			)
 		);
 
-		$default = Occurrence_Selector_Control::render( array() );
+		$default = Occurrence_Selector_Control::render( array(), '<i>icon</i>' );
 
 		WP_Block_Supports::$block_to_render = null;
 
@@ -60,6 +63,7 @@ class Test_Occurrence_Selector_Control extends Base {
 			$this->assertTrue( $tags->has_class( 'gatherpress--is-' . $slug ) );
 			$this->assertSame( $name . ' occurrences', $tags->get_attribute( 'aria-label' ) );
 			$this->assertSame( 'actions.scrollOccurrences' . $name, $tags->get_attribute( 'data-wp-on--click' ) );
+			$this->assertStringEndsWith( '><i>icon</i></button>', $button, 'It holds its inner blocks.' );
 			$this->assertSame( '!context.canScroll' . $name, $tags->get_attribute( 'data-wp-bind--aria-disabled' ) );
 		}
 	}

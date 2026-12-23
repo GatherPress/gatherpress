@@ -4,16 +4,13 @@
 	align-items: center;
 	justify-content: center;
 	box-sizing: border-box;
-	width: 2.5rem;
-	height: 2.5rem;
+	// Drops the browser's own button look. The block's settings give it its padding, border and colors.
 	padding: 0;
-	border: 1px solid;
-	border-radius: 50%;
+	border: 0;
 	background-color: transparent;
 	color: inherit;
-	font-family: inherit;
-	font-size: 1.25rem;
-	line-height: 1;
+	font: inherit;
+	line-height: 0;
 	cursor: pointer;
 
 	&[hidden] {
@@ -25,15 +22,19 @@
 		cursor: default;
 	}
 
+	// Point the chevrons the other way in a right-to-left language.
+	&:dir(rtl) .wp-block-icon {
+		transform: scaleX(-1);
+	}
+
 	// Over the ends of the row, as on a carousel.
 	&.is-style-overlay {
 		position: absolute;
 		z-index: 1;
 		top: 50%;
-		border-color: transparent;
-		background-color: var(--wp--preset--color--base, #fff);
-		box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
-		color: var(--wp--preset--color--contrast, #1e1e1e);
+		// For a theme without the Base and Contrast colors the block starts with.
+		background-color: #fff;
+		color: #1e1e1e;
 		transform: translateY(-50%);
 
 		&.gatherpress--is-previous {

@@ -8,6 +8,7 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { SCROLLABLE_LAYOUT } from '../../helpers/scrollable';
+import { getAttributes, getTemplate } from '../occurrence-selector-control/template';
 import { TEMPLATE } from '../occurrence-template/template';
 
 const GAP = { style: { spacing: { blockGap: 'var:preset|spacing|20' } } };
@@ -26,13 +27,13 @@ const SCROLLING_CARDS = [
 		'core/group',
 		{ layout: { type: 'flex', flexWrap: 'nowrap' } },
 		[
-			[ 'gatherpress/occurrence-selector-control', { direction: 'previous', className: 'is-style-overlay' } ],
+			[ 'gatherpress/occurrence-selector-control', getAttributes( 'previous', true ), getTemplate( 'previous' ) ],
 			[
 				'core/group',
 				{ style: { ...GAP.style, layout: { selfStretch: 'fill' } }, layout: SCROLLABLE_LAYOUT },
 				[ CARDS ],
 			],
-			[ 'gatherpress/occurrence-selector-control', { direction: 'next', className: 'is-style-overlay' } ],
+			[ 'gatherpress/occurrence-selector-control', getAttributes( 'next', true ), getTemplate( 'next' ) ],
 		],
 	],
 ];
