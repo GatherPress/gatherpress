@@ -411,6 +411,9 @@ class Test_Date_Embed extends Base {
 			array( '20990119', 'https://example.org/event/' . rawurlencode( 'ÉTÉ' ) . '/20990119/', $case ),
 			array( '20990119', 'https://example.org/event/' . rawurlencode( 'イベント' ) . '/20990119/', $kana ),
 			array( '20990119', 'https://example.org/?p=1&gatherpress_occurrence=20990119', $kana ),
+			array( '20990119', 'https://example.org/?p=1&gatherpress_occurrence=20990119/', $kana ),
+			array( '20990119', 'https://example.org/?p=1&gatherpress_occurrence=20990119/embed/', $kana ),
+			array( '20990119/other', 'https://example.org/?p=1&gatherpress_occurrence=20990119/other', $kana ),
 			array( '', 'https://example.org/?p=1&gatherpress_occurrence[]=20990119', $kana ),
 		);
 
