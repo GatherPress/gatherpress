@@ -762,6 +762,7 @@ class Test_Comment_Dates extends Base {
 		$this->assertStringNotContainsString( Date_Pages::QUERY_VAR, get_comment_link( $rsvp ) );
 		$this->assertStringNotContainsString( Date_Pages::QUERY_VAR, get_comment_link( $plain ) );
 	}
+
 	/**
 	 * A comment's link opens its date for an event type without pretty links, on a site that has them.
 	 *
@@ -782,6 +783,8 @@ class Test_Comment_Dates extends Base {
 			)
 		);
 		$this->set_permalink_structure( '/%postname%/' );
+		// Core skips the redirect on a site with a port in its URL, as a test site can have.
+		add_filter( 'option_home', static fn(): string => 'http://example.org', 11 );
 
 		$series = $this->series( 'gp_plain_event' );
 
@@ -800,11 +803,11 @@ class Test_Comment_Dates extends Base {
 			$this->assertSame( $series, get_queried_object_id() );
 			$this->assertSame( self::SECOND, get_query_var( Date_Pages::QUERY_VAR ) );
 			$this->assertSame( $page, (int) get_query_var( 'cpage' ) );
+			$this->assertNull( redirect_canonical( get_comment_link( $second ), false ), 'No redirect.' );
 		}
 
 		unregister_post_type( 'gp_plain_event' );
 	}
-
 
 	/**
 	 * A date's comments feed has only its comments.

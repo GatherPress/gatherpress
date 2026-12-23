@@ -196,6 +196,12 @@ class Test_Date_Pages extends Base {
 				),
 				array(
 					'type'     => 'filter',
+					'name'     => 'redirect_canonical',
+					'priority' => 10,
+					'callback' => array( $instance, 'keep_split_url' ),
+				),
+				array(
+					'type'     => 'filter',
 					'name'     => 'post_type_link',
 					'priority' => 10,
 					'callback' => array( $instance, 'link' ),
@@ -279,6 +285,30 @@ class Test_Date_Pages extends Base {
 		}
 
 		$this->assertSame( array( 'name' => 'e' ), $instance->split_key( array( 'name' => 'e' ) ) );
+	}
+
+	/**
+	 * Only a date's URL with an ending is kept from core's redirect.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_split_url
+	 *
+	 * @return void
+	 */
+	public function test_keep_split_url(): void {
+		$instance = Date_Pages::get_instance();
+		$url      = 'https://example.org/?my_event=e&' . Date_Pages::QUERY_VAR . '=20990112T190000';
+
+		$this->assertFalse( $instance->keep_split_url( 'https://example.org/to/', $url . '/comment-page-2/' ) );
+		$this->assertFalse( $instance->keep_split_url( 'https://example.org/to/', $url . '%2Ffeed%2F' ) );
+
+		foreach ( array( $url, $url . '/other/', 'https://example.org/feed/' ) as $other ) {
+			$this->assertSame(
+				'https://example.org/to/',
+				$instance->keep_split_url( 'https://example.org/to/', $other )
+			);
+		}
 	}
 
 	/**
