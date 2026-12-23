@@ -156,49 +156,51 @@ const OccurrenceSearch = () => {
 					singular.toLowerCase(),
 				) }
 			</Text>
-			<ComboboxControl
-				__next40pxDefaultSize
-				label={ __( 'Search upcoming occurrences', 'gatherpress' ) }
-				hideLabelFromVision
-				placeholder={ __( 'Search upcoming occurrences', 'gatherpress' ) }
-				options={ options }
-				value={ selected?.recurrence_id ?? null }
-				isLoading={ isLoading }
-				onFilterValueChange={ onSearch }
-				onChange={ ( value ) =>
-					setSelected( offered.find( ( occurrence ) => occurrence.recurrence_id === value ) ?? null )
-				}
-			/>
-			{ failed && (
-				<Notice status="error" isDismissible={ false }>
-					{ __( 'The occurrences could not be loaded.', 'gatherpress' ) }
-				</Notice>
-			) }
-			<HStack spacing={ 2 }>
-				<Button
+			<VStack spacing={ 2 }>
+				<ComboboxControl
 					__next40pxDefaultSize
-					variant="secondary"
-					style={ BUTTON_STYLE }
-					href={ selected?.edit_link }
-					disabled={ ! selected }
-					accessibleWhenDisabled
-				>
-					{ __( 'Edit', 'gatherpress' ) }
-				</Button>
-				{ /* In a new tab, so unsaved changes to the event stay open. */ }
-				<Button
-					__next40pxDefaultSize
-					variant="secondary"
-					style={ BUTTON_STYLE }
-					href={ selected?.url }
-					target="_blank"
-					disabled={ ! selected }
-					accessibleWhenDisabled
-				>
-					{ __( 'View', 'gatherpress' ) }{ ' ' }
-					<VisuallyHidden>{ __( '(opens in a new tab)', 'gatherpress' ) }</VisuallyHidden>
-				</Button>
-			</HStack>
+					label={ __( 'Search upcoming occurrences', 'gatherpress' ) }
+					hideLabelFromVision
+					placeholder={ __( 'Search upcoming occurrences', 'gatherpress' ) }
+					options={ options }
+					value={ selected?.recurrence_id ?? null }
+					isLoading={ isLoading }
+					onFilterValueChange={ onSearch }
+					onChange={ ( value ) =>
+						setSelected( offered.find( ( occurrence ) => occurrence.recurrence_id === value ) ?? null )
+					}
+				/>
+				{ failed && (
+					<Notice status="error" isDismissible={ false }>
+						{ __( 'The occurrences could not be loaded.', 'gatherpress' ) }
+					</Notice>
+				) }
+				<HStack spacing={ 2 }>
+					<Button
+						__next40pxDefaultSize
+						variant="secondary"
+						style={ BUTTON_STYLE }
+						href={ selected?.edit_link }
+						disabled={ ! selected }
+						accessibleWhenDisabled
+					>
+						{ __( 'Edit', 'gatherpress' ) }
+					</Button>
+					{ /* In a new tab, so unsaved changes to the event stay open. */ }
+					<Button
+						__next40pxDefaultSize
+						variant="secondary"
+						style={ BUTTON_STYLE }
+						href={ selected?.url }
+						target="_blank"
+						disabled={ ! selected }
+						accessibleWhenDisabled
+					>
+						{ __( 'View', 'gatherpress' ) }{ ' ' }
+						<VisuallyHidden>{ __( '(opens in a new tab)', 'gatherpress' ) }</VisuallyHidden>
+					</Button>
+				</HStack>
+			</VStack>
 		</VStack>
 	);
 };

@@ -59,7 +59,7 @@ jest.mock( '@wordpress/components', () => ( {
 	VisuallyHidden: ( { children } ) => <span>{ children }</span>,
 	__experimentalHStack: ( { children } ) => <div>{ children }</div>,
 	__experimentalText: ( { as: Tag, id, children } ) => <Tag id={ id }>{ children }</Tag>,
-	__experimentalVStack: ( { as: Tag, children, 'aria-describedby': describedBy } ) => (
+	__experimentalVStack: ( { as: Tag = 'div', children, 'aria-describedby': describedBy } ) => (
 		<Tag aria-describedby={ describedBy }>{ children }</Tag>
 	),
 } ) );
