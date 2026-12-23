@@ -61,7 +61,7 @@ An occurrence's own venue and topics show on its page, in lists and in the calen
 Cancel one occurrence, such as a holiday week, without changing the schedule.
 
 1. Open the occurrence in the editor, as in [Edit one occurrence](#edit-one-occurrence).
-2. In the **This occurrence** panel, set **Occurrence status** to **Canceled**.
+2. In the **Occurrence** panel, set **Occurrence status** to **Canceled**.
 3. Click **Publish**, or **Save** if it already has published changes.
 
 The occurrence stays in event lists, the Occurrence Selector and the calendar, marked as canceled. Its page says it was canceled and links to the next one. It takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
