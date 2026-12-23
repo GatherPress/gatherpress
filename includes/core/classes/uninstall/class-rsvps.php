@@ -123,8 +123,8 @@ final class Rsvps extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE cm FROM %i AS cm'
-				. ' INNER JOIN %i AS c ON c.comment_ID = cm.comment_id'
+				'DELETE cm FROM %i cm'
+				. ' INNER JOIN %i c ON c.comment_ID = cm.comment_id'
 				. ' WHERE c.comment_type = %s',
 				$wpdb->commentmeta,
 				$wpdb->comments,
@@ -176,7 +176,7 @@ final class Rsvps extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE l FROM %i AS l LEFT JOIN %i AS c ON c.comment_ID = l.comment_id WHERE c.comment_ID IS NULL',
+				'DELETE l FROM %i l LEFT JOIN %i c ON c.comment_ID = l.comment_id WHERE c.comment_ID IS NULL',
 				$table,
 				$wpdb->comments
 			)

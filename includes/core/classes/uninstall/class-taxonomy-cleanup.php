@@ -56,8 +56,8 @@ final class Taxonomy_Cleanup {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE tr FROM %i AS tr'
-				. ' INNER JOIN %i AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
+				'DELETE tr FROM %i tr'
+				. ' INNER JOIN %i tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
 				. ' WHERE tt.taxonomy = %s',
 				$wpdb->term_relationships,
 				$wpdb->term_taxonomy,
@@ -71,8 +71,8 @@ final class Taxonomy_Cleanup {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE tm FROM %i AS tm'
-				. ' INNER JOIN %i AS tt ON tt.term_id = tm.term_id'
+				'DELETE tm FROM %i tm'
+				. ' INNER JOIN %i tt ON tt.term_id = tm.term_id'
 				. ' WHERE tt.taxonomy = %s'
 				. ' AND NOT EXISTS ('
 				. ' SELECT 1 FROM ( SELECT term_id, taxonomy FROM %i ) AS other'
@@ -93,8 +93,8 @@ final class Taxonomy_Cleanup {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE t FROM %i AS t'
-				. ' INNER JOIN %i AS tt ON tt.term_id = t.term_id'
+				'DELETE t FROM %i t'
+				. ' INNER JOIN %i tt ON tt.term_id = t.term_id'
 				. ' WHERE tt.taxonomy = %s'
 				. ' AND NOT EXISTS ('
 				. ' SELECT 1 FROM ( SELECT term_id, taxonomy FROM %i ) AS other'
