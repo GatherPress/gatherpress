@@ -67,7 +67,7 @@ final class Notification {
 	/**
 	 * Get the email version of the notification.
 	 *
-	 * Composed on the first call, in the recipient's locale, and kept for
+	 * Composed on the first call, in the recipient's context, and kept for
 	 * any call after it.
 	 *
 	 * @since TBD

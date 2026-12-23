@@ -189,12 +189,13 @@ final class Mailer {
 	 * to consent instead, since the confirmation link
 	 * is what approves an open RSVP. The filter lets a site change the rule for
 	 * a specific context, for example a site-wide message that is not about
-	 * events, without touching the other mail paths. A recipient their RSVP
-	 * provider can't reach never consents, whatever the filter returns.
+	 * events, without touching the other mail paths. A notification the
+	 * recipient's RSVP provider doesn't handle is never sent, whatever the
+	 * filter returns.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Asks the recipient's RSVP provider whether it can reach them, rather than requiring an email
-	 *               address.
+	 * @since TBD    Asks the recipient's RSVP provider whether it handles the notification, rather than
+	 *               requiring an email address.
 	 *
 	 * @param Notification $notification The notification asking for consent.
 	 * @param Provider     $provider     The provider that would deliver it.
@@ -204,7 +205,7 @@ final class Mailer {
 	 * @return bool True when the recipient consents to this email.
 	 */
 	private function has_consent( Notification $notification, Provider $provider, string $context ): bool {
-		// Whether the recipient can be reached is not a consent question, so no filter can override it.
+		// Whether the provider handles it is not a consent question, so no filter can override it.
 		if ( ! $provider->handles_notification( $notification ) ) {
 			return false;
 		}

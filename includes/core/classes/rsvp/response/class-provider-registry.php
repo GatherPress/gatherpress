@@ -22,6 +22,7 @@ use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Traits\Singleton;
 use InvalidArgumentException;
 use WP_Comment;
+use WP_Term;
 
 /**
  * Class RSVP Provider Registry - Singleton registry for managing RSVP providers.
@@ -192,7 +193,8 @@ final class Provider_Registry {
 			}
 		}
 
-		$provider = is_array( $terms ) && ! empty( $terms ) ? $this->get( $terms[0]->slug ) : null;
+		$term     = is_array( $terms ) ? ( $terms[0] ?? null ) : null;
+		$provider = $term instanceof WP_Term ? $this->get( $term->slug ) : null;
 
 		if ( null === $provider && (int) $comment->user_id > 0 ) {
 			$provider = $this->get( User::get_slug() );

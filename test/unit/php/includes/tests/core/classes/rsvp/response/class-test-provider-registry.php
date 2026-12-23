@@ -317,4 +317,30 @@ class Test_Provider_Registry extends Base {
 
 		$this->assertSame( 0, $lookups, 'Primed terms are read without a query per RSVP.' );
 	}
+
+	/**
+	 * A comment whose provider term changes after a lookup resolves to the new provider.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::for_comment
+	 *
+	 * @return void
+	 */
+	public function test_for_comment_follows_a_changed_provider_term(): void {
+		$registry = Provider_Registry::get_instance();
+		$id       = $this->factory->comment->create();
+
+		wp_set_object_terms( $id, User::get_slug(), Provider::TAXONOMY );
+
+		$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $id ) ) );
+
+		wp_set_object_terms( $id, Email::get_slug(), Provider::TAXONOMY );
+
+		$this->assertInstanceOf(
+			Email::class,
+			$registry->for_comment( get_comment( $id ) ),
+			'Changing the term clears the cached lookup.'
+		);
+	}
 }

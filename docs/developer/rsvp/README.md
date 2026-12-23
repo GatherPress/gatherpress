@@ -135,7 +135,10 @@ A `Notification` carries:
 
 - `recipient`: the recipient row. `comment_id` is the RSVP comment, which
   holds the identity, such as the author URL for a URL identity. It is 0 for
-  a user reached without an RSVP.
+  a user reached without an RSVP. Read the identity with
+  `Rsvp\Storage::get_identity_from_comment()`, not from `get_comment()`:
+  `get_comment()` withholds an anonymous RSVP's name, email and URL from
+  most readers, WP-Cron included, which is where notifications are sent.
 - `type`: the mail type, one of the `GatherPress\Core\Event\Email`
   constants. Compare against the constants rather than the strings:
 
@@ -152,16 +155,19 @@ A `Notification` carries:
 - `payload`: the plain data the mail type was queued with, such as `post_id`.
 - `email()`: the composed email (`subject`, `body`, optional `headers`). It
   is composed only when called, so a provider that builds its own message
-  never renders the email template. Call it from `notify()`, which runs in
-  the recipient's locale, not from `handles_notification()`: Mailer also asks
-  `handles_notification()` when it counts recipients, and the email is kept once it
-  is composed.
+  never renders the email template. Call it from `notify()`, not from
+  `handles_notification()`: Mailer also asks `handles_notification()` when
+  it counts recipients, outside the recipient's context, and the email is
+  kept once it is composed.
 
-Mailer calls `notify()` with the attendee's locale active. A notification
-the provider skips is not counted as delivered.
+Mailer calls `notify()` in the recipient's context: their locale, for an
+attendee with a user account, and otherwise the site's. A notification the
+provider skips is not counted as delivered.
 
-**Consent is the provider's to record.** Before `handles_notification()`, Mailer
-checks the attendee's opt-in for the kinds of mail that need one:
+**Consent is the provider's to record.** Mailer asks
+`handles_notification()` first, for every attendee, including those who
+opted out and when it only counts recipients. Then it checks the
+attendee's opt-in for the kinds of mail that need one:
 `event` follows the event updates opt-in, and `event_reminder` follows it
 too for an attendee without an account. `event_change` and
 `waiting_list_promotion` are about the attendee's own RSVP, so they skip
@@ -186,6 +192,7 @@ resolved, and its attendees without an email address are skipped.
 use GatherPress\Core\Event\Email;
 use GatherPress\Core\Notification;
 use GatherPress\Core\Rsvp\Response\Provider\Base;
+use GatherPress\Core\Rsvp\Storage;
 use WP_Comment;
 
 final class Fediverse_Provider extends Base {
@@ -200,12 +207,17 @@ final class Fediverse_Provider extends Base {
 	public function notify( Notification $notification ): bool {
 		$comment = get_comment( $notification->recipient['comment_id'] );
 
-		if ( ! $comment instanceof WP_Comment ) {
+		// Read as stored: get_comment() hides an anonymous RSVP's URL in cron.
+		$actor = $comment instanceof WP_Comment
+			? Storage::get_identity_from_comment( $comment, self::get_identity_type() )?->value
+			: null;
+
+		if ( ! is_string( $actor ) ) {
 			return false;
 		}
 
 		return my_plugin_send_private_note(
-			$comment->comment_author_url,
+			$actor,
 			(int) $notification->payload['post_id'],
 			$notification->email()['body']
 		);

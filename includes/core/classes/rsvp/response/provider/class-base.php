@@ -145,7 +145,7 @@ abstract class Base {
 	 * A provider that reaches people another way overrides it, and can
 	 * answer no for a mail type it leaves to some other channel. Don't call
 	 * `$notification->email()` here: Mailer also asks when it counts
-	 * recipients, outside the recipient's locale, and the email is kept once
+	 * recipients, outside the recipient's context, and the email is kept once
 	 * it is composed.
 	 *
 	 * @since TBD
@@ -161,8 +161,9 @@ abstract class Base {
 	/**
 	 * Deliver a notification.
 	 *
-	 * Runs in the recipient's context, after Mailer has checked consent and
-	 * `handles_notification()`. The default emails it. A provider that delivers later,
+	 * Runs in the recipient's context (their locale, for a user account),
+	 * after Mailer has asked `handles_notification()` and checked consent.
+	 * The default emails it. A provider that delivers later,
 	 * such as by queuing a job, returns true once the delivery is queued.
 	 * Mailer doesn't retry a false return. A provider that delivers another
 	 * way overrides this, and can still call
