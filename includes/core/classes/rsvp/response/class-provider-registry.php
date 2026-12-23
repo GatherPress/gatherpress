@@ -15,6 +15,7 @@ namespace GatherPress\Core\Rsvp\Response;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp\Comment_Access;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\Provider\User;
@@ -167,7 +168,8 @@ final class Provider_Registry {
 	 *
 	 * Reads the provider term on the RSVP comment. Falls back to the user
 	 * provider for a comment with a user ID, then the email provider for one
-	 * with a valid author email, so RSVPs saved before provider terms existed,
+	 * with a valid author email as stored, since an anonymous RSVP's address
+	 * is withheld from most readers, so RSVPs saved before provider terms existed,
 	 * or by a path that doesn't add the term, still resolve. Reads the term
 	 * cache first, and primes it on a miss, so a list whose terms were primed
 	 * together, or repeated lookups of one RSVP, don't query per RSVP.
@@ -194,7 +196,10 @@ final class Provider_Registry {
 
 		if ( null === $provider && (int) $comment->user_id > 0 ) {
 			$provider = $this->get( User::get_slug() );
-		} elseif ( null === $provider && is_email( $comment->comment_author_email ) ) {
+		} elseif (
+			null === $provider
+			&& is_email( ( Comment_Access::get_stored_comment( $comment_id ) ?? $comment )->comment_author_email )
+		) {
 			$provider = $this->get( Email::get_slug() );
 		}
 

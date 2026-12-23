@@ -74,6 +74,18 @@ An RSVP to a repeating event is for one of its dates, so someone can attend one 
 
 The table has the same name and schema as the one the Recurring Events plugin on events.wordpress.org uses, so the rows it has already written carry over. Removing RSVPs on uninstall deletes only the rows of comments that are gone, and drops the table once it's empty.
 
+## Comments per date of a repeating event
+
+Comments other than RSVPs belong to a date too: discussion, pingbacks, webmentions, and fediverse replies and likes. `Event\Comment_Dates` hooks WordPress's own comment hooks, so a comment type or plugin doesn't have to opt in. The rows are in the same table.
+
+- **Which date a new comment gets.** A reply gets its parent's. Otherwise it's the first of these that the event has: the `gatherpress_recurrence_id` its form was posted with, the date being shown, and the date in the last URL looked up for the event with `url_to_postid()`, which is how pingbacks, webmentions and ActivityPub find the post. Without any, it's the event's next date, where its plain URL goes.
+- **Comments without a row** belong to the event's first date.
+- **Reading.** While an event shows a date, a comment query on it (`post_id`) and `get_comments_number()` are that date's. Pass `gatherpress_recurrence_id` to ask for another date, or an empty string for every date. Outside a date, a query returns every date's comments.
+- **REST.** `/wp/v2/comments` takes `gatherpress_recurrence_id` along with one `post`.
+- **Links and feeds.** `get_comment_link()` goes to the comment's date's page, and a date page's comments feed has only its comments.
+- **From code.** `Comment_Dates::date_of( $comment_id )` says which date a comment is for. Its row is written first thing on `wp_insert_comment`, so callbacks at any other priority can read it.
+- **Admin.** The Comments screen has an Event date column, and once it shows one repeating event's comments, a date filter.
+
 ## RSVP providers (identity sources)
 
 Since 0.35.0 an RSVP response is attributed to a **provider**, the source of the responder's identity. GatherPress ships two: `user` (a logged-in WordPress account) and `email` (an address supplied through the open RSVP form). Companion plugins can add their own (a membership system, an external ticketing platform, an SSO directory), so responses from those sources are stored, displayed, and de-duplicated alongside the built-in ones.
@@ -533,6 +545,78 @@ logged-in user's own email address links the RSVP to their account; any other
 address keeps the typed name and no account, even when a site account has that
 address.
 
+## When RSVPs open and close
+
+An event can open for RSVPs a while before it, or each of its dates, starts, and
+close a while before it too. `gatherpress_rsvp_opens_before` and
+`gatherpress_rsvp_closes_before` each hold an amount and a unit, both numbers,
+where the unit is its length in hours: `2*168` is 2 weeks. `Rsvp\Window_Offset`
+reads them, and `Rsvp::window()` returns a `Rsvp\Window`. Its `state()` is
+`not_open_yet`, `closed`, or empty when neither holds RSVPs back, and
+`moment()` and `message()` say when they open or closed.
+
+A unit made of whole days opens RSVPs at the beginning of a day and closes them
+at the end of one, in the event's timezone. Any other unit, such as hours, does
+both at a time of day. An empty closing takes RSVPs until the event ends, and
+`0` of any unit closes them when it starts.
+
+The window only holds back new RSVPs. When it is set or moved after
+people have responded, what they started goes on: someone attending or on the
+waiting list can change or cancel, and people still move up from the waiting
+list. An RSVP waiting for email confirmation can be confirmed until RSVPs
+close, since it counts from when it is confirmed. Someone who
+cancels gives up their place, and can't RSVP again until RSVPs open. After they
+close, an attendee can bring fewer guests but not more.
+
+An organizer can add someone outside the window from the RSVP Response block or
+with WP-CLI. Code that has checked the person may do so calls
+`Rsvp::as_organizer()` before `save()`.
+
+Meanwhile the RSVP block shows its **Not Open Yet** or **Closed** status, and the
+RSVP Form shows its blocks whose `whenNotOpenYet` or `whenClosed` rule is `show`.
+The editor offers each only while the event has an opening or a closing set (or
+there's no event to ask, as in a template). A block saved without them shows a
+message saying when RSVPs open or closed. A closed event that ends is past.
+
+In both, a PHP date format in brackets becomes the opening or closing date, wherever it is
+in the text:
+
+```html
+<!-- wp:paragraph -->
+<p>RSVPs open on [F j, Y g:i a]. See you there!</p>
+<!-- /wp:paragraph -->
+```
+
+`Blocks\Rsvp\Window_Date::fill()` replaces it on the page, and
+`src/supports/window-date.js` shows the date in the editor while the paragraph
+isn't selected. When RSVPs open or close with the day, a format with a time shows only
+the date. At a time of day, the time zone follows the time if
+the event's date shows one. Words in brackets, such as `[more info]`, stay as
+they are. Text counts as a format only when every letter is a date code, at least
+one is for a day, month, year or hour, and no three are together, so write
+`[Y-m-d]`, not `[Ymd]`. In an RSVP Form, only blocks whose rule for the state is
+`show`, and what's inside them, are filled in.
+
+Text can hold several, as in `[F j, Y] at [g:i a]`. A time in its own brackets
+always shows, so that reads "at 12:00 am" when RSVPs open with the day.
+
+`gatherpress_rsvp_window_units` changes the units to choose from, in the
+editor and in the settings:
+
+```php
+add_filter(
+    'gatherpress_rsvp_window_units',
+    function ( array $units ): array {
+        $units[336] = __( 'Fortnights', 'my-plugin' );
+
+        return $units;
+    }
+);
+```
+
+An event keeps opening and closing at the same time when its unit is no longer offered. Its
+field then shows the same length in the longest unit that fits it.
+
 ## Visibility and anonymous RSVPs
 
 Who can see what about a responder comes down to one capability,
@@ -549,7 +633,10 @@ Without the capability, a viewer gets:
   response record (`Rsvp\Response\Serializer::to_array()`), and avatars
   (`Blocks\Rsvp_Response::modify_avatar_for_gatherpress_rsvp()`). The REST
   `author` field and the response record also withhold the user ID, but a
-  `get_comment()` reader still gets the stored `user_id`.
+  `get_comment()` reader still gets the stored `user_id`. Code that acts on an
+  RSVP rather than showing it, such as sending the attendee an email, reads the
+  real values with `Rsvp\Comment_Access::get_stored_comment()`. Never show
+  anyone what that returns.
 - **Response identified only by email**: name "Attendee" and no identifier, so
   the address is not published.
 - **The core comment route**: `/wp/v2/comments/<id>` answers an RSVP with the

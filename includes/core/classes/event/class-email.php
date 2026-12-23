@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeZone;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Comment_Access;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Rsvp\Response\Provider\User as User_Provider;
@@ -999,10 +1000,13 @@ final class Email {
 	 * user, and names the RSVP's provider, which decides how the attendee is
 	 * reached. An attendee without an email address is kept, since their
 	 * provider may reach them another way. Returns null only when the RSVP's
-	 * provider can't be resolved.
+	 * provider can't be resolved. An RSVP without an account is read as
+	 * stored: queued emails are sent without a user, who would get an
+	 * anonymous one without its address.
 	 *
 	 * @since 0.37.0
 	 * @since TBD    Names the RSVP's provider, and keeps an attendee without an email address.
+	 *               Includes anonymous RSVPs made without an account.
 	 *
 	 * @param WP_Comment $comment RSVP comment row from `Rsvp_Query::get_rsvps()`.
 	 *
@@ -1015,6 +1019,7 @@ final class Email {
 			return null;
 		}
 
+		$stored  = Comment_Access::get_stored_comment( (int) $comment->comment_ID ) ?? $comment;
 		$user_id = intval( $comment->user_id );
 		$user    = $user_id ? get_userdata( $user_id ) : false;
 
@@ -1022,8 +1027,8 @@ final class Email {
 			'is_user'    => (bool) $user_id,
 			'user_id'    => $user_id,
 			'comment_id' => (int) $comment->comment_ID,
-			'email'      => $user ? $user->user_email : $comment->comment_author_email,
-			'name'       => $user ? $user->display_name : $comment->comment_author,
+			'email'      => $user ? $user->user_email : $stored->comment_author_email,
+			'name'       => $user ? $user->display_name : $stored->comment_author,
 			'provider'   => $provider::get_slug(),
 		);
 	}

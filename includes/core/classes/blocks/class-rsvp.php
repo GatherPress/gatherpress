@@ -14,11 +14,13 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
+use GatherPress\Core\Blocks\Rsvp\Window_Date;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp as Core_Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Setup as Rsvp_Setup;
+use GatherPress\Core\Rsvp\Window;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_HTML_Processor;
@@ -113,7 +115,7 @@ final class Rsvp {
 	 * - Adds `data-wp-interactive` attributes for interactivity.
 	 * - Dynamically renders and serializes inner blocks for each RSVP status.
 	 * - Ensures proper markup updates based on the RSVP status and event state.
-	 * - Marks the disabled buttons of the past and canceled templates as unavailable.
+	 * - Marks the disabled buttons of the past, canceled, not open yet and closed templates as unavailable.
 	 *
 	 * @since 0.33.0
 	 * @since TBD    Carries the date of a repeating event.
@@ -144,10 +146,23 @@ final class Rsvp {
 			return '';
 		}
 
-		$event        = new Event( $post_id );
-		$inner_blocks = isset( $block['innerBlocks'] ) ? $block['innerBlocks'] : array();
-		$tag          = new WP_HTML_Tag_Processor( $block_content );
-		$attributes   = isset( $block['attrs'] ) ? $block['attrs'] : array();
+		$user_identifier = Rsvp_Setup::get_instance()->get_user_identifier( $post_id );
+		$window          = $rsvp->window();
+		$is_held_back    = '' !== $window->message();
+		$statuses        = $this->get_statuses( $block );
+		$window_markup   = $is_held_back
+			? $this->render_window_state( $statuses[ $window->state() ] ?? null, $window )
+			: '';
+
+		unset( $statuses[ Window::NOT_OPEN_YET ], $statuses[ Window::CLOSED ] );
+
+		// Outside the RSVP window, the block says when RSVPs open or closed, unless the viewer has a place to manage.
+		if ( $is_held_back && ! $rsvp->is_open_to( $user_identifier ) ) {
+			return $block_instance->replace_content( $block_content, $window_markup );
+		}
+
+		$event = new Event( $post_id );
+		$tag   = new WP_HTML_Tag_Processor( $block_content );
 
 		if ( $tag->next_tag() ) {
 			/**
@@ -162,21 +177,7 @@ final class Rsvp {
 			 * rendered inner block set in a container with a `data-rsvp-status`
 			 * attribute.
 			 */
-			$saved_status = $attributes['selectedStatus'] ?? 'no_status';
-
-			// Decode serialized inner blocks from attributes.
-			$serialized_inner_blocks = $attributes['serializedInnerBlocks'] ?? '';
-			$serialized_inner_blocks = json_decode( $serialized_inner_blocks, true );
-
-			if ( ! is_array( $serialized_inner_blocks ) ) {
-				$serialized_inner_blocks = array();
-			}
-
-			// Serialize the current inner blocks for the saved status.
-			$serialized_inner_blocks[ $saved_status ] = serialize_blocks( $inner_blocks );
-
-			$user_identifier = Rsvp_Setup::get_instance()->get_user_identifier( $post_id );
-			$user_data       = $rsvp->get( $user_identifier ) ?? array();
+			$user_data = $rsvp->get( $user_identifier ) ?? array();
 
 			$filtered_data   = array_intersect_key(
 				$user_data,
@@ -186,18 +187,18 @@ final class Rsvp {
 
 			if ( ( new Event_Status( $post_id ) )->is_canceled() ) {
 				$inner_blocks_markup = $this->mark_disabled_buttons(
-					do_blocks( $serialized_inner_blocks['canceled'] ?? $this->get_default_canceled_template() )
+					do_blocks( $statuses['canceled'] ?? $this->get_default_canceled_template() )
 				);
 			} elseif ( $event->has_event_past() ) {
 				$inner_blocks_markup = $this->mark_disabled_buttons(
-					do_blocks( $serialized_inner_blocks['past'] ?? '' )
+					do_blocks( $statuses['past'] ?? '' )
 				);
 			} else {
-				unset( $serialized_inner_blocks['past'], $serialized_inner_blocks['canceled'] );
+				unset( $statuses['past'], $statuses['canceled'] );
 				// Render inner blocks for all statuses.
 				$inner_blocks_markup = '';
 
-				foreach ( $serialized_inner_blocks as $status => $serialized_inner_block ) {
+				foreach ( $statuses as $status => $serialized_inner_block ) {
 					$class                = $status !== $filtered_status ? 'gatherpress--is-hidden' : '';
 					$inner_blocks_markup .= sprintf(
 						'<div class="%s" data-rsvp-status="%s">%s</div>',
@@ -205,6 +206,10 @@ final class Rsvp {
 						esc_attr( $status ),
 						do_blocks( $serialized_inner_block )
 					);
+				}
+
+				if ( $is_held_back ) {
+					$inner_blocks_markup .= $this->get_window_status( $window, $window_markup );
 				}
 
 				// Set dynamic attributes for interactivity.
@@ -233,6 +238,69 @@ final class Rsvp {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * The inner blocks saved for each RSVP status.
+	 *
+	 * The status selected in the editor keeps its blocks as the block's own
+	 * inner blocks, and the others keep theirs in an attribute.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $block The parsed block.
+	 *
+	 * @return array<string, string> The serialized blocks, keyed by status.
+	 */
+	private function get_statuses( array $block ): array {
+		$attributes = $block['attrs'] ?? array();
+		$selected   = $attributes['selectedStatus'] ?? 'no_status';
+		$statuses   = json_decode( $attributes['serializedInnerBlocks'] ?? '', true );
+		$statuses   = is_array( $statuses ) ? $statuses : array();
+
+		$statuses[ $selected ] = serialize_blocks( $block['innerBlocks'] ?? array() );
+
+		return $statuses;
+	}
+
+	/**
+	 * Renders what the block shows before RSVPs open, or after they close.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $blocks The status's serialized blocks, or null for a block saved before it had one.
+	 * @param Window      $window The event's RSVP window.
+	 *
+	 * @return string The HTML.
+	 */
+	private function render_window_state( ?string $blocks, Window $window ): string {
+		if ( null === $blocks ) {
+			return Setup::get_instance()->get_window_markup( $window );
+		}
+
+		return $this->mark_disabled_buttons( Window_Date::fill( do_blocks( $blocks ), $window ) );
+	}
+
+	/**
+	 * The status shown to someone who gives up their place outside the RSVP window.
+	 *
+	 * They can't take the place back then, so the view script shows this
+	 * instead of a status that offers it, and warns them before they cancel.
+	 *
+	 * @since TBD
+	 *
+	 * @param Window $window The event's RSVP window.
+	 * @param string $markup What the block shows in its state.
+	 *
+	 * @return string The hidden status.
+	 */
+	private function get_window_status( Window $window, string $markup ): string {
+		return sprintf(
+			'<div class="gatherpress--is-hidden" data-rsvp-status="%s" data-cancel-warning="%s">%s</div>',
+			esc_attr( $window->state() ),
+			esc_attr( $window->cancel_warning() ),
+			$markup
+		);
 	}
 
 	/**
@@ -401,7 +469,8 @@ final class Rsvp {
 	 * submission.
 	 *
 	 * Logged-out visitors get the Login modal instead, and a past or
-	 * canceled event takes no RSVPs, so none of them gets the form.
+	 * canceled event, or one outside its RSVP window, takes none, so none of
+	 * them gets the form.
 	 *
 	 * @since 0.37.0
 	 *
@@ -422,6 +491,7 @@ final class Rsvp {
 			|| ! $user_identifier
 			|| ( new Event( $post_id ) )->has_event_past()
 			|| ( new Event_Status( $post_id ) )->is_canceled()
+			|| ! ( new Core_Rsvp( $post_id ) )->is_open_to( $user_identifier )
 		) {
 			return $block_content;
 		}
@@ -677,7 +747,9 @@ final class Rsvp {
 
 		// Handle guest count field interactivity.
 		if ( 'gatherpress_rsvp_guests' === $field_name ) {
-			$guest_limit = get_post_meta( $post_id, 'gatherpress_guest_limit', true );
+			$rsvp        = new Core_Rsvp( $post_id );
+			$is_closed   = Window::CLOSED === $rsvp->window()->state();
+			$guest_limit = $rsvp->guest_limit_for( Rsvp_Setup::get_instance()->get_user_identifier( $post_id ) );
 
 			// Apply interactivity attributes and max limit for guest count.
 			$tag = new WP_HTML_Tag_Processor( $block_content );
@@ -694,6 +766,11 @@ final class Rsvp {
 					$tag->set_attribute( 'data-wp-on--focus', 'actions.prepareGuestCount' );
 					$tag->set_attribute( 'data-wp-on--blur', 'actions.saveGuestCount' );
 					$tag->set_attribute( 'max', (string) $guest_limit );
+
+					// Once RSVPs close, the most guests there can be goes down with the saved count.
+					if ( $is_closed ) {
+						$tag->set_attribute( 'data-closed-guest-limit', (string) $guest_limit );
+					}
 				}
 			}
 

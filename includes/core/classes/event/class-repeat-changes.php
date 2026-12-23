@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
 use WP_Error;
@@ -162,15 +163,19 @@ final class Repeat_Changes {
 		$gone     = $this->gone( $next );
 		$compared = Date_Aliases::get_instance()->compare( $this->post_id, $previous, $next, $from, $gone );
 		$map      = $compared['map'];
-		$through  = $compared['through'];
+		$through  = self::shown_through( array_merge( $compared['before'], $compared['after'] ), $compared['through'] );
 		$before   = self::by_id( $compared['before'] );
 		$after    = self::by_id( $compared['after'] );
 		$removed  = $this->removed( $before, $after, $map, $through, $gone );
 		$rsvps    = $this->rsvp_counts( array_merge( array_keys( $removed ), array_keys( $map ) ) );
+		$moved    = array_filter(
+			self::moved( $before, $after, $map ),
+			static fn( array $pair ): bool => self::within( $pair[0], $through )
+		);
 
 		return array(
 			'removed' => $this->group( array_values( $removed ), $rsvps ),
-			'moved'   => $this->moved_group( self::moved( $before, $after, $map ), $rsvps ),
+			'moved'   => $this->moved_group( array_values( $moved ), $rsvps ),
 			'added'   => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
 			'through' => $through?->label(),
 		);
@@ -249,6 +254,45 @@ final class Repeat_Changes {
 			array_keys( $map ),
 			$map
 		);
+	}
+
+	/**
+	 * The last date the preview lists: the last one compared in full, but no further than the date index's horizon.
+	 *
+	 * The comparison reads years ahead, so a schedule change carries far
+	 * dates' links too, but the preview stops where the index does,
+	 * counted from the first date compared, or from now if that is later,
+	 * so every date that can take RSVPs is listed.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[]    $dates   Both schedules' dates compared.
+	 * @param Occurrence|null $through The last date compared in full, or null when every date was.
+	 *
+	 * @return Occurrence|null The last date listed, or null when every date is.
+	 */
+	protected static function shown_through( array $dates, ?Occurrence $through ): ?Occurrence {
+		if ( ! $dates ) {
+			return $through;
+		}
+
+		$index  = Occurrence_Index::get_instance();
+		$starts = array_map( static fn( Occurrence $date ): DateTimeImmutable => $date->start, $dates );
+		$limit  = max( $index->horizon( min( $starts ) ), $index->horizon() );
+
+		if ( $through ? $through->start <= $limit : max( $starts ) <= $limit ) {
+			return $through;
+		}
+
+		$last = null;
+
+		foreach ( $dates as $date ) {
+			if ( $date->start <= $limit && ( ! $last || $date->start > $last->start ) ) {
+				$last = $date;
+			}
+		}
+
+		return $last;
 	}
 
 	/**

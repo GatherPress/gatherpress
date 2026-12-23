@@ -13,9 +13,11 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
+use WP_Post_Type;
 
 /**
  * Class Date_Pages.
@@ -25,12 +27,15 @@ use WP_Post;
  * events.wordpress.org already publishes. On that page the event shows that
  * date, and lists and the calendar link each date there.
  *
+ * - The event's plain URL redirects to its next date's page, or its last once all have ended,
+ *   as do its feed, embed and calendar downloads. The sitemap lists that date.
  * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date.
  * - A key the series no longer has, within its dates, redirects: to the same
  *   day's date when only the time moved, or to the next date, with a notice
  *   saying the bookmarked date is no longer on the schedule.
  * - A malformed key, or one outside the series' dates, is a 404.
- * - A date that has ended is `noindex`, so search shows the dates still to come.
+ * - A date that has ended is `noindex`, so search shows the dates still to come, except the
+ *   last one of a series that is over, so search still finds the series.
  *
  * Nothing is stored for this. Recording why a date was removed, and when,
  * comes with the exceptions table.
@@ -77,7 +82,7 @@ final class Date_Pages {
 	protected bool $noticed = false;
 
 	/**
-	 * The repeating event whose plain URL is showing its next date, as the page's queried post.
+	 * The repeating event whose plain URL is showing one of its dates, as the page's queried post.
 	 *
 	 * @since TBD
 	 *
@@ -110,6 +115,8 @@ final class Date_Pages {
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
+		add_filter( 'wp_sitemaps_posts_query_args', array( $this, 'sitemap_query_args' ), 10, 2 );
+		add_filter( 'wp_sitemaps_posts_entry', array( $this, 'sitemap_entry' ), 10, 2 );
 	}
 
 	/**
@@ -122,45 +129,87 @@ final class Date_Pages {
 	 * @return void
 	 */
 	public function add_rewrite_rules(): void {
-		global $wp_rewrite;
-
 		$saved = get_option( 'rewrite_rules' );
 		$stale = false;
 
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
-			$object  = get_post_type_object( $post_type );
-			$rewrite = is_array( $object?->rewrite ) ? $object->rewrite : array();
-			$slug    = (string) ( $rewrite['slug'] ?? '' );
+			$object = get_post_type_object( $post_type );
 
-			if ( '' === $slug ) {
-				continue;
+			foreach ( $object ? $this->rules( $object ) : array() as $regex => $query ) {
+				add_rewrite_rule( $regex, $query, 'top' );
+
+				$stale = $stale || ( is_array( $saved ) && ( $saved[ $regex ] ?? null ) !== $query );
 			}
-
-			// The front or root, unescaped and unanchored like core's own rules, so an
-			// `index.php/` prefix still matches a path-info request.
-			$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
-
-			// With a page number after the date, as `wp_link_pages()` links a date's own pages.
-			$regex = sprintf(
-				'%s%s/([^/]+)/(%s)(?:/([0-9]+))?/?$',
-				$prefix,
-				preg_quote( $slug, '#' ),
-				self::KEY_PATTERN
-			);
-			$query = sprintf(
-				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&page=$matches[3]',
-				$post_type,
-				self::QUERY_VAR
-			);
-
-			add_rewrite_rule( $regex, $query, 'top' );
-
-			$stale = $stale || ( is_array( $saved ) && ( $saved[ $regex ] ?? null ) !== $query );
 		}
 
 		if ( $stale ) {
 			delete_option( 'rewrite_rules' );
 		}
+	}
+
+	/**
+	 * The rewrite rules for the dates of one event post type.
+	 *
+	 * With what WordPress adds to a post's link: a page number, as
+	 * `wp_link_pages()` links a date's own pages, a comment page, the comments
+	 * feed, or the embed.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post_Type $type The event post type.
+	 *
+	 * @return array<string, string> The queries, by regex. Empty for a post type without pretty links.
+	 */
+	protected function rules( WP_Post_Type $type ): array {
+		global $wp_rewrite;
+
+		$rewrite = is_array( $type->rewrite ) ? $type->rewrite : array();
+		$slug    = (string) ( $rewrite['slug'] ?? '' );
+
+		if ( '' === $slug ) {
+			return array();
+		}
+
+		// The front or root, unescaped and unanchored like core's own rules, so an
+		// `index.php/` prefix still matches a path-info request.
+		$prefix = ( $rewrite['with_front'] ?? true ) ? substr( (string) $wp_rewrite->front, 1 ) : $wp_rewrite->root;
+
+		list( $path, $named ) = self::post_route( $type );
+
+		$base = sprintf( '%s%s/%s/(%s)', $prefix, preg_quote( $slug, '#' ), $path, self::KEY_PATTERN );
+		$date = sprintf( 'index.php?%s=$matches[1]&%s=$matches[2]', $named, self::QUERY_VAR );
+		// Every registered feed, as core's own rules have, including those a plugin adds.
+		$feeds = implode( '|', $wp_rewrite->feeds );
+
+		return array(
+			$base . '(?:/([0-9]+))?/?$' => $date . '&page=$matches[3]',
+			sprintf( '%s/%s-([0-9]+)/?$', $base, $wp_rewrite->comments_pagination_base ) =>
+				$date . '&cpage=$matches[3]',
+			sprintf( '%s/(?:%s/)?(%s)/?$', $base, $wp_rewrite->feed_base, $feeds ) =>
+				$date . '&feed=$matches[3]',
+			$base . '/embed/?$'         => $date . '&embed=true',
+		);
+	}
+
+	/**
+	 * How a rewrite rule finds a post of a type, as core's own rules do.
+	 *
+	 * A hierarchical type's nested posts have their parents' slugs in their
+	 * link. Shared with the calendar's rules for a date's downloads.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post_Type $type The post type.
+	 *
+	 * @return array{string, string} The regex group for the post's path, and the query up to its value.
+	 */
+	public static function post_route( WP_Post_Type $type ): array {
+		// Not a flat type's own query var, which it can rename or turn off.
+		return match ( true ) {
+			! $type->hierarchical => array( '([^/]+)', sprintf( 'post_type=%s&name', $type->name ) ),
+			(bool) $type->query_var => array( '(.+?)', (string) $type->query_var ),
+			default => array( '(.+?)', sprintf( 'post_type=%s&pagename', $type->name ) ),
+		};
 	}
 
 	/**
@@ -194,6 +243,56 @@ final class Date_Pages {
 		}
 
 		return user_trailingslashit( trailingslashit( $permalink ) . $key );
+	}
+
+	/**
+	 * The date key in an event's URL, in its path or its query.
+	 *
+	 * Right after the event's own slug, which can itself look like a date, as
+	 * can the same slug earlier in the path, so the last match counts.
+	 * WordPress finds an event whatever the letter case of its slug in the URL.
+	 *
+	 * @since TBD
+	 *
+	 * @param string  $url  A URL of the event.
+	 * @param WP_Post $post The event.
+	 *
+	 * @return string The key, or an empty string for a URL that names no date.
+	 */
+	public static function key_in( string $url, WP_Post $post ): string {
+		$args  = array();
+		$match = array();
+		$slug  = preg_quote( rawurldecode( $post->post_name ), '#' );
+		$path  = rawurldecode( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+
+		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
+		preg_match( '#^.*/' . $slug . '/(' . self::KEY_PATTERN . ')(?:/|$)#iu', $path, $match );
+
+		$key = $args[ self::QUERY_VAR ] ?? $match[1] ?? '';
+
+		return is_string( $key ) ? $key : '';
+	}
+
+	/**
+	 * The date a key's page shows or redirects to.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $key   The date's key.
+	 *
+	 * @return Occurrence|null The date, or null for a key whose page isn't found or an event without dates.
+	 */
+	public function leads_to( Event $event, string $key ): ?Occurrence {
+		$day = $this->day_of( $key );
+
+		if ( ! $day ) {
+			return null;
+		}
+
+		return $event->occurrences()->find( $key )
+			?? $this->moved_to( $event, $key )
+			?? ( $this->within_dates( $event, $day ) ? $this->after_removed( $event, $day ) : null );
 	}
 
 	/**
@@ -261,12 +360,13 @@ final class Date_Pages {
 	}
 
 	/**
-	 * Show a repeating event's next date on its plain URL.
+	 * Send a repeating event's plain URL to its next date's page, or show a date on it.
 	 *
-	 * The plain URL is the one the sitemap lists and people share, so it stays
-	 * a page of its own rather than redirecting, with its own links. It shows
-	 * the series' next date, or its last once all have ended, instead of its
-	 * first, which for a running series has passed.
+	 * The series isn't an event itself, but holds what its dates share, so
+	 * the plain URL, the one people share, goes to its next date, or its last
+	 * once all have ended. A request that has to stay
+	 * on the plain URL, such as a preview, shows that date there, instead of
+	 * the series' first, which for a running series has passed.
 	 *
 	 * @since TBD
 	 *
@@ -283,6 +383,13 @@ final class Date_Pages {
 			return;
 		}
 
+		if ( $this->can_redirect( $post ) ) {
+			// Not a 301, which browsers keep, since the next date changes as dates pass.
+			$this->redirect( $this->next_url( $post, $next ), 302 );
+
+			return;
+		}
+
 		$this->base = $post;
 
 		foreach ( Current_Occurrence::from_occurrence( $next ) as $field => $value ) {
@@ -291,11 +398,173 @@ final class Date_Pages {
 	}
 
 	/**
+	 * Whether a request for a repeating event's plain URL can go to a date's.
+	 *
+	 * Not an editor's preview, which shows unsaved changes to the series. Anyone
+	 * can add the preview arg to a URL, so others are redirected. A form sent to
+	 * the URL would lose its fields. An ActivityPub server asks the plain URL
+	 * for the post it was sent, whose ID there can't change with each date.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event.
+	 *
+	 * @return bool True when the request can be redirected.
+	 */
+	protected function can_redirect( WP_Post $post ): bool {
+		$method = Utility::get_server_input( 'REQUEST_METHOD' );
+		$accept = Utility::get_server_input( 'HTTP_ACCEPT' );
+
+		return ! ( is_preview() && current_user_can( 'edit_post', $post->ID ) )
+			&& in_array( $method, array( '', 'GET', 'HEAD' ), true )
+			&& 1 !== preg_match( '#application/(?:activity|ld)\+json#i', $accept );
+	}
+
+	/**
+	 * A date's URL for a request to its event's plain URL, with the request's endpoint and query args.
+	 *
+	 * The args can matter to the page, such as an RSVP's token or the result
+	 * of a form, or to analytics.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post    $post The event.
+	 * @param Occurrence $date The date.
+	 *
+	 * @return string The URL.
+	 */
+	protected function next_url( WP_Post $post, Occurrence $date ): string {
+		$url  = self::url( (string) get_permalink( $post ), $date->recurrence_id );
+		$args = array();
+		$own  = array();
+
+		wp_parse_str( (string) wp_parse_url( Utility::get_current_url(), PHP_URL_QUERY ), $args );
+		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $own );
+
+		// The args that name the event and date, which the URL has its own of.
+		$named = array( 'p', 'post_type', 'name', self::QUERY_VAR );
+		$type  = get_post_type_object( $post->post_type );
+		$named = array_merge( $named, array( (string) $type?->query_var ) );
+
+		$vars   = $this->path_vars( $args );
+		$suffix = $this->endpoint( $vars );
+
+		if ( str_contains( $url, '?' ) ) {
+			// A link can have args with pretty permalinks too, such as a language, and no path fits after those.
+			$args += $vars;
+		} elseif ( '' !== $suffix ) {
+			$url = user_trailingslashit( trailingslashit( $url ) . $suffix );
+		}
+
+		$args = array_diff_key( $args, array_flip( $named ), $own );
+		// Not add_query_arg(), which leaves the args' names unencoded.
+		$query = http_build_query( $args, '', '&', PHP_QUERY_RFC3986 );
+
+		return '' === $query ? $url : $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . $query;
+	}
+
+	/**
+	 * The query vars the request's path gave: a calendar download, feed, embed, or page number.
+	 *
+	 * One named by a query arg, as they all are without pretty permalinks,
+	 * isn't in the path. It stays an arg, which the date's URL takes too.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $args The request's query args.
+	 *
+	 * @return array<string, string> The values, by query var, without the empty ones.
+	 */
+	protected function path_vars( array $args ): array {
+		$vars = array();
+
+		foreach ( array( Calendar_Setup::QUERY_VAR, 'feed', 'embed', 'cpage', 'page' ) as $var ) {
+			$vars[ $var ] = isset( $args[ $var ] ) ? '' : (string) get_query_var( $var );
+		}
+
+		return array_filter( $vars );
+	}
+
+	/**
+	 * The path WordPress and the calendar links give those query vars, after an event's link.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $vars The query vars, from `path_vars()`.
+	 *
+	 * @return string The path, such as `ical` or `comment-page-2`, or empty for the page itself.
+	 */
+	protected function endpoint( array $vars ): string {
+		global $wp_rewrite;
+
+		$feed = $vars['feed'] ?? '';
+		$type = in_array( $feed, array( 'feed', get_default_feed() ), true ) ? '' : '/' . $feed;
+
+		return match ( true ) {
+			isset( $vars[ Calendar_Setup::QUERY_VAR ] ) => rawurlencode( $vars[ Calendar_Setup::QUERY_VAR ] ),
+			'' !== $feed                                => $wp_rewrite->feed_base . $type,
+			isset( $vars['embed'] )                     => 'embed',
+			isset( $vars['cpage'] )                     => $wp_rewrite->comments_pagination_base . '-' . $vars['cpage'],
+			default                                     => $vars['page'] ?? '',
+		};
+	}
+
+	/**
+	 * Load the meta and terms of a sitemap page's events together.
+	 *
+	 * Hooked to `wp_sitemaps_posts_query_args`. Core skips them, but
+	 * `sitemap_entry()` reads each event's rules and status, which would
+	 * otherwise be queries for every event.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args      The query args.
+	 * @param string               $post_type The post type.
+	 *
+	 * @return array<string, mixed> The args, with the caches on for an event post type.
+	 */
+	public function sitemap_query_args( array $args, string $post_type ): array {
+		if ( post_type_supports( $post_type, Event::SUPPORT ) ) {
+			$args['update_post_meta_cache'] = true;
+			$args['update_post_term_cache'] = true;
+		}
+
+		return $args;
+	}
+
+	/**
+	 * List a repeating event in the sitemap at the date its plain URL goes to.
+	 *
+	 * Hooked to `wp_sitemaps_posts_entry`. Search engines want the URL a page
+	 * is at, not one that redirects.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $entry The sitemap entry.
+	 * @param WP_Post              $post  The post.
+	 *
+	 * @return array<string, mixed> The entry, at the date's URL for a repeating event.
+	 */
+	public function sitemap_entry( array $entry, WP_Post $post ): array {
+		$repeats = post_type_supports( $post->post_type, Event::SUPPORT )
+			&& '' === $post->post_password
+			&& get_post_meta( $post->ID, Rules::META_KEY, false );
+		$date    = $repeats ? ( new Event( $post->ID ) )->occurrences()->primary() : null;
+
+		if ( $date ) {
+			$entry['loc'] = self::url( (string) get_permalink( $post ), $date->recurrence_id );
+		}
+
+		return $entry;
+	}
+
+	/**
 	 * Whether a repeating event's plain URL is the page being shown, outside a loop of other rows.
 	 *
-	 * The plain URL shows the next date, but its links stay its own, so its
-	 * feeds, calendar links, pages and canonical are the plain URL's. A list
-	 * of the event's dates on the page still links each date to its page.
+	 * When the plain URL shows a date rather than redirecting to it, its links
+	 * stay its own, so its pages and canonical are the plain URL's. A list of
+	 * the event's dates on the page still links each date to its page, and so
+	 * does an embed of one.
 	 *
 	 * @since TBD
 	 *
@@ -306,13 +575,14 @@ final class Date_Pages {
 	protected function is_plain_page( int $post_id ): bool {
 		return null !== $this->base
 			&& $this->base->ID === $post_id
+			&& ! Date_Embed::get_instance()->is_building( $post_id )
 			&& ( $GLOBALS['post'] ?? null ) === $this->base;
 	}
 
 	/**
 	 * Show the date a URL names, or send the visitor where that date went.
 	 *
-	 * Hooked to `template_redirect`. A repeating event's plain URL shows its next date.
+	 * Hooked to `template_redirect`. A repeating event's plain URL goes to its next date.
 	 *
 	 * @since TBD
 	 *
@@ -367,15 +637,10 @@ final class Date_Pages {
 	protected function send_elsewhere( Event $event, string $key ): void {
 		$day       = $this->day_of( $key );
 		$permalink = (string) get_permalink( $event->post->ID ?? 0 );
-		$carried   = Date_Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
-		$carried   = null !== $carried && null !== $event->occurrences()->find( $carried ) ? $carried : null;
-		$same_day  = $day ? $this->first_on( $event, $day ) : null;
-		// The same occurrence, which a schedule change gave a new date or time, or else the
-		// same day's date: only the time moved, or the URL named just the day.
-		$moved = $carried ?? $same_day?->recurrence_id;
+		$moved     = $this->moved_to( $event, $key );
 
 		if ( null !== $moved ) {
-			$this->redirect( self::url( $permalink, $moved ), 302 );
+			$this->redirect( self::url( $permalink, $moved->recurrence_id ), 302 );
 
 			return;
 		}
@@ -386,10 +651,46 @@ final class Date_Pages {
 			return;
 		}
 
-		$next   = $this->next_after( $event, $day );
+		$next   = $this->after_removed( $event, $day );
 		$target = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
+	}
+
+	/**
+	 * The date a key the series doesn't have became.
+	 *
+	 * The same occurrence, which a schedule change gave a new date or time,
+	 * or else the same day's date: only the time moved, or the URL named just
+	 * the day.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $key   The date's key.
+	 *
+	 * @return Occurrence|null The date, or null if it's gone.
+	 */
+	protected function moved_to( Event $event, string $key ): ?Occurrence {
+		$day     = $this->day_of( $key );
+		$carried = Date_Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
+
+		return ( null === $carried ? null : $event->occurrences()->find( $carried ) )
+			?? ( $day ? $this->first_on( $event, $day ) : null );
+	}
+
+	/**
+	 * The date to show for a removed one: the next after it, or else where the event's plain URL goes.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $day   The removed date's day, at midnight UTC.
+	 *
+	 * @return Occurrence|null The date, or null for an event without any.
+	 */
+	protected function after_removed( Event $event, DateTimeImmutable $day ): ?Occurrence {
+		return $this->next_after( $event, $day ) ?? $event->occurrences()->primary();
 	}
 
 	/**
@@ -422,7 +723,7 @@ final class Date_Pages {
 		$format        = (string) get_option( 'date_format' );
 		$date          = wp_date( $format, $day->getTimestamp(), new DateTimeZone( 'UTC' ) );
 		$shown         = Current_Occurrence::get_instance()->get( $post_id );
-		// Only a date after the removed one is its next. The plain URL can show an earlier one, a series' last.
+		// Only a date after the removed one is its next. The page can show an earlier one, a series' last.
 		$message = $shown && substr( $shown['datetime_start'], 0, 10 ) > $day->format( 'Y-m-d' )
 			/* translators: %s: A date. */
 			? __( '%s is no longer on the schedule. This is the next date.', 'gatherpress' )
@@ -439,6 +740,8 @@ final class Date_Pages {
 	 * Keep a date page out of search once its date has ended.
 	 *
 	 * Hooked to `wp_robots`. The page still loads, and its links are still followed.
+	 * The last date of a series that is over stays in search, since the
+	 * series' plain URL goes there.
 	 *
 	 * @since TBD
 	 *
@@ -448,11 +751,15 @@ final class Date_Pages {
 	 */
 	public function robots( array $robots ): array {
 		$post = is_singular() ? get_queried_object() : null;
-		$base = $post instanceof WP_Post && $post === $this->base;
-		// The plain URL stays indexed, even showing a series' last date, since it names the series.
-		$date = $post instanceof WP_Post && ! $base ? Current_Occurrence::from_post( $post ) : null;
+		$date = $post instanceof WP_Post ? Current_Occurrence::from_post( $post ) : null;
 
-		if ( $date && $date['datetime_end_gmt'] < current_time( 'mysql', true ) ) {
+		// A date that has ended is the series' primary one only when every date has.
+		if (
+			$post instanceof WP_Post
+			&& $date
+			&& $date['datetime_end_gmt'] < current_time( 'mysql', true )
+			&& ( new Event( $post->ID ) )->occurrences()->primary()?->recurrence_id !== $date['recurrence_id']
+		) {
 			$robots['noindex'] = true;
 		}
 

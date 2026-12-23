@@ -291,6 +291,20 @@ final class Form {
 			);
 		}
 
+		$window  = ( new Rsvp( $post_id ) )->window();
+		$message = $window->message();
+
+		// An event outside its RSVP window says when RSVPs open or closed.
+		if ( '' !== $message ) {
+			wp_die(
+				esc_html( $message ),
+				Window::CLOSED === $window->state()
+					? esc_html__( 'RSVPs Closed', 'gatherpress' )
+					: esc_html__( 'RSVPs Not Open Yet', 'gatherpress' ),
+				403
+			);
+		}
+
 		// Validate custom fields before the comment is created. The `required`
 		// attribute in the markup is browser-side only, so anything submitting
 		// past the browser reaches this gate instead of storing an RSVP with

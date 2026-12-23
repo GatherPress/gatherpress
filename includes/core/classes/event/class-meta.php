@@ -25,6 +25,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -308,6 +310,31 @@ final class Meta {
 	protected function register_event_only_meta(): void {
 		foreach ( $this->get_event_only_meta() as $meta_key => $args ) {
 			register_post_meta( Event::POST_TYPE, $meta_key, $args );
+		}
+
+		// A repeating event's settings for all its dates, so one date's editor doesn't offer them as overrides.
+		foreach (
+			array(
+				Rsvp::OPENS_BEFORE_META  => 1,
+				Rsvp::CLOSES_BEFORE_META => 0,
+			) as $meta_key => $minimum
+		) {
+			register_post_meta(
+				Event::POST_TYPE,
+				$meta_key,
+				array(
+					'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
+					// WordPress passes the meta key and more after the value.
+					'sanitize_callback' => static fn( mixed $value ): string => Window_Offset::sanitize(
+						$value,
+						$minimum
+					),
+					'show_in_rest'      => true,
+					'single'            => true,
+					'type'              => 'string',
+					'default'           => '',
+				)
+			);
 		}
 	}
 

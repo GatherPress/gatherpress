@@ -1392,7 +1392,7 @@ class Test_Date_Overrides extends Base {
 	}
 
 	/**
-	 * A repeating event's plain URL counts the pages of the date it shows, and its page links lead to them.
+	 * A repeating event's plain URL counts the pages of its next date, and a page of it goes to that date's page.
 	 *
 	 * @since TBD
 	 *
@@ -1403,21 +1403,26 @@ class Test_Date_Overrides extends Base {
 	public function test_check_page_on_the_plain_url(): void {
 		$series = $this->series();
 
-		// The next date, which the plain URL shows.
+		// The next date, which the plain URL goes to.
 		$this->override( $series, self::FIRST, array( 'post_content' => self::two_pages() ) );
 
 		$this->with_pretty_permalinks(
 			function () use ( $series ): void {
-				$this->go_to( get_permalink( $series ) );
-				Date_Pages::get_instance()->resolve();
-				$GLOBALS['post'] = get_queried_object(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$redirected = null;
+				$capture    = static function ( $to ) use ( &$redirected ) {
+					$redirected = $to;
 
-				$this->assertMatchesRegularExpression( '#href="([^"]+)"#', _wp_link_page( 2 ) );
-				preg_match( '#href="([^"]+)"#', _wp_link_page( 2 ), $link );
+					return false;
+				};
 
-				$this->go_to( $link[1] );
+				$this->go_to( get_permalink( $series ) . '2/' );
 				$this->assertFalse( is_404(), "Failed to assert the plain URL's second page is found." );
-				$this->assertSame( 2, (int) get_query_var( 'page' ) );
+
+				add_filter( 'wp_redirect', $capture );
+				Date_Pages::get_instance()->resolve();
+				remove_filter( 'wp_redirect', $capture );
+
+				$this->assertSame( Date_Pages::url( get_permalink( $series ), self::FIRST ) . '2/', $redirected );
 
 				$this->go_to( get_permalink( $series ) . '3/' );
 				$this->assertTrue( is_404(), 'A page the date does not have.' );
@@ -2448,6 +2453,16 @@ class Test_Date_Overrides extends Base {
 
 		$this->assertSame( 'Date summary.', $own['excerpt'] ?? null, "Failed to assert the date's own excerpt." );
 		$this->assertSame( $image_id, $own['featured_media'] ?? null, "The date's own featured image." );
+
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, Date_Editor::NO_THUMBNAIL );
+
+		$this->assertSame(
+			Date_Editor::NO_THUMBNAIL,
+			$fields( $override_id )['featured_media'] ?? null,
+			"A removed image is sent, so the editor's list doesn't show the event's."
+		);
+
+		update_post_meta( $override_id, Date_Editor::THUMBNAIL_KEY, $image_id );
 
 		$this->assertSame( 'Huddle with Nilo', $own['title'] );
 		$this->assertStringContainsString( 'Date body.', $own['content'] );

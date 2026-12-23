@@ -1054,6 +1054,44 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * Attendees without an account get the event's emails when their RSVP is anonymous too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_recipients
+	 * @covers ::build_comment_recipient
+	 *
+	 * @return void
+	 */
+	public function test_recipients_include_an_anonymous_email_attendee(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$rsvp = new Rsvp( $event_id );
+		$rsvp->save( 'open@example.test', 'attending' );
+		$rsvp->save( 'hidden@example.test', 'attending', 1 );
+
+		// Queued emails are sent without a user.
+		wp_set_current_user( 0 );
+
+		$recipients = Email::get_instance()->get_recipients(
+			array(
+				'all'           => false,
+				'attending'     => true,
+				'waiting_list'  => false,
+				'not_attending' => false,
+			),
+			$event_id
+		);
+
+		$this->assertEqualsCanonicalizing(
+			array( 'open@example.test', 'hidden@example.test' ),
+			wp_list_pluck( $recipients, 'email' )
+		);
+	}
+
+	/**
 	 * Direct-invoke coverage for `build_comment_recipient`: keeps an RSVP
 	 * without an email address whose provider reaches people another way.
 	 *

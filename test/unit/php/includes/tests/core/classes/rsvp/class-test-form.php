@@ -5098,4 +5098,86 @@ class Test_Form extends Base {
 		$this->assertSame( '', $invalid );
 		$this->assertSame( '', $missing );
 	}
+
+	/**
+	 * The form refuses a date further ahead than the event takes RSVPs, and says when it opens.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_refuses_a_date_not_open_yet(): void {
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$this->expectException( 'WPDieException' );
+		$this->expectExceptionMessage( 'RSVPs for this date open on December 6, 2098.' );
+
+		Form::get_instance()->preprocess_rsvp_comment(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_content' => 'RSVP comment',
+			)
+		);
+	}
+
+	/**
+	 * After RSVPs close, the form is refused and says when they did.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_after_rsvps_close(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+
+		$this->expectException( 'WPDieException' );
+		$this->expectExceptionMessage( 'RSVPs closed on ' );
+
+		Form::get_instance()->preprocess_rsvp_comment(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_content' => 'RSVP comment',
+			)
+		);
+	}
 }

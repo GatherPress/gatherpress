@@ -412,7 +412,10 @@ final class Utility {
 	 * @return array<int, FormatToken> The tokens, in order.
 	 */
 	public static function tokenize_date_format( string $format ): array {
-		preg_match_all( '/(?:\\\\.?)+|./s', $format, $matches );
+		// Text that is not valid UTF-8 can only be read by the byte.
+		if ( false === preg_match_all( '/(?:\\\\.?)+|./su', $format, $matches ) ) {
+			preg_match_all( '/(?:\\\\.?)+|./s', $format, $matches );
+		}
 
 		return array_map(
 			static fn ( string $value ): array => array(
@@ -437,7 +440,7 @@ final class Utility {
 	 * @return string The time-only format.
 	 */
 	public static function remove_non_time_format_chars( string $format ): string {
-		return self::split_date_time_format( $format )['time'];
+		return ( new Date_Format( $format ) )->time();
 	}
 
 	/**
@@ -457,113 +460,7 @@ final class Utility {
 	 *                no date survives it.
 	 */
 	public static function remove_time_format_chars( string $format ): string {
-		return self::split_date_time_format( $format )['date'];
-	}
-
-	/**
-	 * Split a display format into its date part and its time part.
-	 *
-	 * The part that comes first ends where the other begins, so escaped text
-	 * stays with the part it sits in: German '\U\h\r' in 'j. F Y, H:i \U\h\r'
-	 * belongs to the time. Escaped words and spaces that lead from the date
-	 * into the time, such as German '\u\m' in 'j. F Y \u\m H:i', belong to
-	 * neither part. Timezone characters are left out of both.
-	 *
-	 * @since 0.36.0
-	 *
-	 * @param string $format A PHP date format.
-	 *
-	 * @return array{date: string, time: string} The date part and the time part.
-	 */
-	private static function split_date_time_format( string $format ): array {
-		$timezone_chars = array_intersect( self::time_format_chars(), self::non_time_format_chars() );
-		$date_chars     = array_diff( self::non_time_format_chars(), $timezone_chars, array( ',' ) );
-		$time_chars     = array_diff( self::time_format_chars(), $timezone_chars );
-		$tokens         = self::tokenize_date_format( $format );
-		$date_at        = self::find_format_char( $tokens, $date_chars );
-		$time_at        = self::find_format_char( $tokens, $time_chars );
-		$date           = null === $date_at ? array() : $tokens;
-		$time           = null === $time_at ? array() : $tokens;
-
-		// With both parts present, the one that comes first ends where the
-		// other one starts.
-		if ( null !== $date_at && null !== $time_at ) {
-			$boundary = max( $date_at, $time_at );
-			$first    = array_slice( $tokens, 0, $boundary );
-			$last     = array_slice( $tokens, $boundary );
-
-			list( $date, $time ) = $date_at < $time_at
-				? array( self::drop_lead_in( $first ), $last )
-				: array( $last, $first );
-		}
-
-		return array(
-			'date' => self::join_format_tokens( $date, $timezone_chars ),
-			'time' => self::join_format_tokens( $time, $timezone_chars ),
-		);
-	}
-
-	/**
-	 * Find the first token that is one of the given format characters.
-	 *
-	 * @since 0.36.0
-	 *
-	 * @param array<int, FormatToken> $tokens The format tokens.
-	 * @param string[]                $chars  The format characters to look for.
-	 *
-	 * @return int|null The token's index, or null when none of them is used.
-	 */
-	private static function find_format_char( array $tokens, array $chars ): ?int {
-		foreach ( $tokens as $index => $token ) {
-			if ( 'char' === $token['type'] && in_array( $token['value'], $chars, true ) ) {
-				return $index;
-			}
-		}
-
-		return null;
-	}
-
-	/**
-	 * Drop the escaped words and spaces that end a date and lead into the time.
-	 *
-	 * Unescaped text stays, so the Japanese day suffix '日' in 'Y年n月j日 H:i'
-	 * is still part of the date.
-	 *
-	 * @since 0.36.0
-	 *
-	 * @param array<int, FormatToken> $tokens The date's tokens.
-	 *
-	 * @return array<int, FormatToken> The tokens without the lead-in.
-	 */
-	private static function drop_lead_in( array $tokens ): array {
-		$last = end( $tokens );
-
-		while ( $last && ( 'literal' === $last['type'] || '' === trim( $last['value'] ) ) ) {
-			array_pop( $tokens );
-			$last = end( $tokens );
-		}
-
-		return $tokens;
-	}
-
-	/**
-	 * Join format tokens back into a format, trimming the separators at its ends.
-	 *
-	 * @since 0.36.0
-	 *
-	 * @param array<int, FormatToken> $tokens     The format tokens.
-	 * @param string[]                $skip_chars Format characters to leave out.
-	 *
-	 * @return string The joined format.
-	 */
-	private static function join_format_tokens( array $tokens, array $skip_chars ): string {
-		$kept = array_filter(
-			$tokens,
-			static fn ( array $token ): bool => 'literal' === $token['type']
-				|| ! in_array( $token['value'], $skip_chars, true )
-		);
-
-		return trim( implode( '', array_column( $kept, 'value' ) ), " \t\n\r\0\x0B:,-/." );
+		return ( new Date_Format( $format ) )->date();
 	}
 
 	/**

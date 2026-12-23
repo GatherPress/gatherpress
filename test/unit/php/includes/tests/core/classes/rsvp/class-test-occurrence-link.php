@@ -368,6 +368,49 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
+	 * Any comment on a repeating event has a date, whether or not its post type supports RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_dates
+	 * @covers ::linked_date
+	 * @covers ::linked_dates
+	 *
+	 * @return void
+	 */
+	public function test_linked_dates(): void {
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$linked   = $this->rsvp( $series );
+		$legacy   = $this->rsvp( $series );
+
+		$instance->link( $linked, $series, '20990112T190000' );
+
+		$this->assertSame( '20990112T190000', $instance->linked_date( $linked, $series ) );
+		$this->assertSame( '20990105T190000', $instance->linked_date( $legacy, $series ), 'The first date.' );
+		$this->assertSame(
+			array( $linked => '20990112T190000' ),
+			$instance->linked_dates( array( $linked, $legacy ) ),
+			'Only those with a row.'
+		);
+
+		$this->assertFalse( $instance->has_dates( $one_off ) );
+
+		remove_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+		$without_rsvps = array( $instance->has_dates( $series ), $instance->applies_to( $series ) );
+		add_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+
+		$this->assertSame( array( true, false ), $without_rsvps );
+
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$without_table = $instance->has_dates( $series );
+		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
+
+		$this->assertFalse( $without_table );
+	}
+
+	/**
 	 * A series can't stop repeating while a date after its first has RSVPs.
 	 *
 	 * @since TBD

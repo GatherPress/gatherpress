@@ -1,7 +1,10 @@
 # gatherpress_rsvp_waiting_list_promoted
 
 
-This action is documented in includes/core/classes/rsvp/class-rsvp.php
+Fires after an RSVP moves off the waiting list to attending.
+
+Lets a site act on the freed spot, for example to tell the
+attendee. GatherPress queues a confirmation email here.
 
 ## Auto-generated Example
 
@@ -26,12 +29,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-rsvp.php:595](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L595)
-```php
-do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state )
-```
-
-- [includes/core/classes/rsvp/class-rsvp.php:638](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L638)
+- [includes/core/classes/rsvp/class-rsvp.php:663](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L663)
 ```php
 do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state )
 ```

@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
@@ -205,6 +206,18 @@ class Test_Date_Pages extends Base {
 					'priority' => 10,
 					'callback' => array( $instance, 'robots' ),
 				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'wp_sitemaps_posts_query_args',
+					'priority' => 10,
+					'callback' => array( $instance, 'sitemap_query_args' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'wp_sitemaps_posts_entry',
+					'priority' => 10,
+					'callback' => array( $instance, 'sitemap_entry' ),
+				),
 			),
 			$instance
 		);
@@ -216,6 +229,7 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
 	 * @covers ::add_query_var
 	 *
 	 * @return void
@@ -241,7 +255,17 @@ class Test_Date_Pages extends Base {
 		$this->assertStringContainsString( Date_Pages::QUERY_VAR . '=$matches[2]', implode( ' ', $rules ) );
 		$this->assertContains( Date_Pages::QUERY_VAR, Date_Pages::get_instance()->add_query_var( array() ) );
 
+		$found = array();
+
+		foreach ( array( Event::POST_TYPE, 'gp_unrouted' ) as $post_type ) {
+			$type    = get_post_type_object( $post_type );
+			$found[] = Utility::invoke_hidden_method( Date_Pages::get_instance(), 'rules', array( $type ) );
+		}
+
 		unregister_post_type( 'gp_unrouted' );
+
+		$this->assertCount( 4, $found[0] );
+		$this->assertSame( array(), $found[1], 'A post type without pretty links has no rules.' );
 	}
 
 	/**
@@ -250,6 +274,7 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
 	 *
 	 * @return void
 	 */
@@ -285,6 +310,7 @@ class Test_Date_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
 	 *
 	 * @return void
 	 */
@@ -668,11 +694,13 @@ class Test_Date_Pages extends Base {
 
 		$ended = $this->series( '2026-12-20' );
 
-		// After the last date: the series page, with the notice.
+		// After the last date: the last date's page, with the notice.
+		$last = Date_Pages::url( get_permalink( $ended ), '20261218T190000' );
+
 		$this->visit( $ended, '20261219T190000' );
 
 		$this->assertSame(
-			array( add_query_arg( Date_Pages::REMOVED_ARG, '20261219T190000', get_permalink( $ended ) ), 302 ),
+			array( add_query_arg( Date_Pages::REMOVED_ARG, '20261219T190000', $last ), 302 ),
 			$this->redirected
 		);
 	}
@@ -741,10 +769,12 @@ class Test_Date_Pages extends Base {
 
 		$this->assertFalse( is_404() );
 
-		$this->go_to( get_permalink( $this->series() ) );
+		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->go_to( get_permalink( $one_off ) );
 		Date_Pages::get_instance()->resolve();
 
-		$this->assertNull( $this->redirected );
+		$this->assertNull( $this->redirected, 'An event without rules keeps its plain URL.' );
 	}
 
 	/**
@@ -839,7 +869,376 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
-	 * A repeating event's plain URL shows its next date, keeps its own links, and stays indexed.
+	 * A repeating event's plain URL redirects to its next date's page, with the request's endpoint and query args.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers ::show_next
+	 * @covers ::next_url
+	 * @covers ::endpoint
+	 *
+	 * @return void
+	 */
+	public function test_plain_url_redirects_to_the_next_date(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$plain    = get_permalink( $post_id );
+		$key      = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
+		$target   = Date_Pages::url( $plain, $key );
+
+		$this->go_to( $plain );
+		$instance->resolve();
+
+		$this->assertSame( array( $target, 302 ), $this->redirected );
+
+		// An empty date in the URL doesn't replace the next one, which would redirect forever.
+		$this->redirected = null;
+		$this->go_to( $plain . '&cpage=3&utm_source=a%26b&c%26d=e&' . Date_Pages::QUERY_VAR . '=' );
+		$instance->resolve();
+
+		$this->assertSame( array( $target . '&cpage=3&utm_source=a%26b&c%26d=e', 302 ), $this->redirected );
+
+		$this->set_permalink_structure( '/%postname%/' );
+		// Registered while permalinks were plain, so the event type gets its pretty link now.
+		get_post_type_object( Event::POST_TYPE )->add_rewrite_rules();
+		$instance->add_rewrite_rules();
+		$GLOBALS['wp_rewrite']->flush_rules( false );
+
+		$plain = get_permalink( $post_id );
+		$cases = array(
+			''                                    => '',
+			'?gatherpress_rsvp_token=1_a&b[]=c+d' => '?gatherpress_rsvp_token=1_a&b%5B0%5D=c%20d',
+			'?a%26b=1&c%23d=2'                    => '?a%26b=1&c%23d=2',
+			'?gatherpress_calendar=junk'          => '?gatherpress_calendar=junk',
+			'?page=2&cpage=3'                     => '?page=2&cpage=3',
+			'2/?p=1&name=x'                       => '2/',
+			'comment-page-3/?a=b'                 => 'comment-page-3/?a=b',
+			'feed/'                               => 'feed/',
+			'feed/atom/'                          => 'feed/atom/',
+			'embed/'                              => 'embed/',
+			'ical/'                               => 'ical/',
+		);
+		$vars  = array(
+			'?gatherpress_calendar=junk' => array( Calendar_Setup::QUERY_VAR => 'junk' ),
+			'?page=2&cpage=3'            => array(
+				'page'  => 2,
+				'cpage' => 3,
+			),
+			'2/?p=1&name=x'              => array( 'page' => 2 ),
+			'comment-page-3/?a=b'        => array( 'cpage' => 3 ),
+			'feed/'                      => array( 'feed' => 'feed' ),
+			'feed/atom/'                 => array( 'feed' => 'atom' ),
+			'embed/'                     => array( 'embed' => 'true' ),
+			'ical/'                      => array( Calendar_Setup::QUERY_VAR => 'ical' ),
+		);
+
+		$results = array();
+
+		foreach ( array_keys( $cases ) as $request ) {
+			$this->go_to( $plain );
+			$_SERVER['REQUEST_URI'] = wp_parse_url( $plain, PHP_URL_PATH ) . $request;
+
+			foreach ( $vars[ $request ] ?? array() as $var => $value ) {
+				set_query_var( $var, $value );
+			}
+
+			$instance->resolve();
+
+			$args = array();
+
+			wp_parse_str( (string) wp_parse_url( $request, PHP_URL_QUERY ), $args );
+
+			$results[ $request ] = array(
+				$this->redirected,
+				Utility::invoke_hidden_method(
+					$instance,
+					'endpoint',
+					array( Utility::invoke_hidden_method( $instance, 'path_vars', array( $args ) ) )
+				),
+			);
+		}
+
+		$GLOBALS['wp_rewrite']->remove_permastruct( Event::POST_TYPE );
+		$this->set_permalink_structure( '' );
+
+		foreach ( $cases as $request => $expected ) {
+			$path = untrailingslashit( (string) strtok( $expected, '?' ) );
+			$path = str_starts_with( $expected, '?' ) ? '' : $path;
+
+			$this->assertSame( array( "{$plain}{$key}/{$expected}", 302 ), $results[ $request ][0], $request );
+			$this->assertSame( $path, $results[ $request ][1], $request );
+		}
+	}
+
+	/**
+	 * Requests that have to stay on a repeating event's plain URL aren't redirected, and show its next date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::can_redirect
+	 * @covers ::show_next
+	 *
+	 * @return void
+	 */
+	public function test_plain_url_keeps_other_requests(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$plain    = get_permalink( $post_id );
+		$key      = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
+		$server   = $_SERVER;
+		$html     = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+		$cases    = array(
+			'A page view.'           => array( '', 'GET', $html, true ),
+			'A HEAD request.'        => array( '', 'HEAD', '*/*', true ),
+			'An editor\'s preview.'  => array( '&preview=true', 'GET', $html, false ),
+			'An embed.'              => array( '&embed=true', 'GET', $html, true ),
+			'A feed.'                => array( '&feed=rss2', 'GET', $html, true ),
+			'A calendar download.'   => array( '&' . Calendar_Setup::QUERY_VAR . '=ical', 'GET', $html, true ),
+			'A form.'                => array( '', 'POST', $html, false ),
+			'An ActivityPub server.' => array( '', 'GET', 'application/activity+json, text/html;q=0.1', false ),
+			'A JSON-LD client.'      => array( '', 'GET', 'application/ld+json; profile="x"', false ),
+		);
+		$results  = array();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		foreach ( $cases as $case => list( $args, $method, $accept ) ) {
+			$this->redirected = null;
+			$this->go_to( $plain . $args );
+			$_SERVER['REQUEST_METHOD'] = $method;
+			$_SERVER['HTTP_ACCEPT']    = $accept;
+
+			$post      = get_queried_object();
+			$redirects = Utility::invoke_hidden_method( $instance, 'can_redirect', array( $post ) );
+
+			$instance->resolve();
+
+			$date = Current_Occurrence::from_post( get_queried_object() );
+
+			$results[ $case ] = array( $redirects, null !== $this->redirected, $date['recurrence_id'] ?? null );
+		}
+
+		$_SERVER = $server;
+
+		foreach ( $cases as $case => list( , , , $redirects ) ) {
+			$this->assertSame( array( $redirects, $redirects, $redirects ? null : $key ), $results[ $case ], $case );
+		}
+
+		// Anyone can add the preview arg to a URL, which doesn't make it a preview for them.
+		wp_set_current_user( 0 );
+		$this->redirected = null;
+		$this->go_to( $plain . '&preview=true' );
+		$instance->resolve();
+
+		$this->assertSame( array( Date_Pages::url( $plain, $key ) . '&preview=true', 302 ), $this->redirected );
+	}
+
+	/**
+	 * A date's comment pages, comments feed and embed route to the date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rewrite_rules
+	 * @covers ::rules
+	 *
+	 * @return void
+	 */
+	public function test_routing_endpoints(): void {
+		global $wp_rewrite;
+
+		$feeds = $wp_rewrite->feeds;
+
+		$this->set_permalink_structure( '/%postname%/' );
+		// A feed a plugin adds, as add_feed() does.
+		$wp_rewrite->feeds[] = 'gp-json';
+		Date_Pages::get_instance()->add_rewrite_rules();
+		$GLOBALS['wp_rewrite']->flush_rules( false );
+
+		$slug  = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+		$cases = array(
+			'comment-page-2/' => array( 'cpage', '2' ),
+			'feed/'           => array( 'feed', 'feed' ),
+			'feed/atom/'      => array( 'feed', 'atom' ),
+			'feed/gp-json/'   => array( 'feed', 'gp-json' ),
+			'embed/'          => array( 'embed', 'true' ),
+		);
+		$found = array();
+
+		foreach ( array_keys( $cases ) as $path ) {
+			$found[ $path ] = $this->parse_request( "/{$slug}/talk/20261214T190000/{$path}" );
+		}
+
+		$wp_rewrite->feeds = $feeds;
+
+		$this->set_permalink_structure( '' );
+
+		foreach ( $cases as $path => list( $var, $value ) ) {
+			$this->assertSame( '20261214T190000', $found[ $path ][ Date_Pages::QUERY_VAR ] ?? null, $path );
+			$this->assertSame( 'talk', $found[ $path ]['name'] ?? null, $path );
+			$this->assertSame( $value, $found[ $path ][ $var ] ?? null, $path );
+		}
+	}
+
+	/**
+	 * A nested event of a hierarchical post type goes to its next date's page, which finds it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rules
+	 * @covers ::post_route
+	 * @covers ::show_next
+	 *
+	 * @return void
+	 */
+	public function test_nested_event(): void {
+		$instance = Date_Pages::get_instance();
+		$found    = array();
+		$cases    = array(
+			'nested' => true,
+			'no-var' => false,
+		);
+
+		// Core routes a nested post without a query var only when the structure doesn't start with a wildcard.
+		$this->set_permalink_structure( '/%year%/%postname%/' );
+
+		foreach ( $cases as $slug => $query_var ) {
+			register_post_type(
+				'gp_nested',
+				array(
+					'public'       => true,
+					'hierarchical' => true,
+					'query_var'    => $query_var,
+					'rewrite'      => array( 'slug' => $slug ),
+					'supports'     => array( 'title', 'page-attributes', Event::SUPPORT ),
+				)
+			);
+			$instance->add_rewrite_rules();
+			$GLOBALS['wp_rewrite']->flush_rules( false );
+
+			$parent  = $this->factory()->post->create(
+				array(
+					'post_type' => 'gp_nested',
+					'post_name' => 'parent',
+				)
+			);
+			$post_id = $this->series();
+
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_type'   => 'gp_nested',
+					'post_parent' => $parent,
+					'post_name'   => 'child',
+				)
+			);
+
+			$this->redirected = null;
+			$this->go_to( get_permalink( $post_id ) );
+			$instance->resolve();
+
+			$target = $this->redirected[0] ?? '';
+
+			$this->go_to( $target );
+
+			$child = get_queried_object_id();
+			$key   = get_query_var( Date_Pages::QUERY_VAR );
+
+			$this->go_to( home_url( "/{$slug}/parent/20261214T190000/" ) );
+
+			$top            = get_queried_object_id();
+			$found[ $slug ] = array( $target, $key, $child === $post_id, $top === $parent );
+
+			wp_delete_post( $post_id, true );
+			wp_delete_post( $parent, true );
+			unregister_post_type( 'gp_nested' );
+		}
+
+		$this->set_permalink_structure( '' );
+
+		foreach ( $found as $slug => list( $target, $key, $is_child, $is_parent ) ) {
+			$this->assertStringEndsWith( "/{$slug}/parent/child/{$key}/", $target );
+			$this->assertNotSame( '', $key, $slug );
+			$this->assertTrue( $is_child, 'The date\'s page is the event\'s: ' . $slug );
+			$this->assertTrue( $is_parent, 'A top-level event\'s date still routes: ' . $slug );
+		}
+	}
+
+	/**
+	 * A link with args of its own keeps them once, and takes the request's endpoint as an arg.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_url
+	 * @covers ::path_vars
+	 *
+	 * @return void
+	 */
+	public function test_plain_url_with_its_own_args(): void {
+		$instance = Date_Pages::get_instance();
+		$post_id  = $this->series();
+		$date     = ( new Event( $post_id ) )->occurrences()->primary();
+		$link     = static fn(): string => 'https://example.org/event/biweekly/?lang=en';
+		$server   = $_SERVER;
+
+		$this->go_to( get_permalink( $post_id ) );
+		add_filter( 'post_type_link', $link );
+		set_query_var( 'feed', 'atom' );
+
+		$_SERVER['REQUEST_URI'] = '/event/biweekly/feed/atom/?lang=en&a=b';
+
+		$url = Utility::invoke_hidden_method( $instance, 'next_url', array( get_post( $post_id ), $date ) );
+
+		$_SERVER = $server;
+		remove_filter( 'post_type_link', $link );
+
+		$this->assertSame(
+			"https://example.org/event/biweekly/?lang=en&gatherpress_occurrence={$date->recurrence_id}&a=b&feed=atom",
+			$url
+		);
+	}
+
+	/**
+	 * A sitemap page takes the same number of queries however many repeating events it lists.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sitemap_query_args
+	 *
+	 * @return void
+	 */
+	public function test_sitemap_queries(): void {
+		$provider = wp_sitemaps_get_server()->registry->get_provider( 'posts' );
+		$counts   = array();
+
+		foreach ( array( 1, 4 ) as $total ) {
+			$ids = array();
+
+			for ( $i = 0; $i < $total; $i++ ) {
+				$ids[] = $this->series();
+			}
+
+			wp_cache_flush();
+			get_option( 'home' );
+
+			$before = $GLOBALS['wpdb']->num_queries;
+			$urls   = $provider->get_url_list( 1, Event::POST_TYPE );
+
+			$counts[] = $GLOBALS['wpdb']->num_queries - $before;
+
+			$this->assertCount( $total, $urls );
+			array_map( 'wp_delete_post', $ids, array_fill( 0, $total, true ) );
+		}
+
+		$this->assertSame( $counts[0], $counts[1] );
+
+		$given = array( 'a' => 1 );
+
+		$this->assertSame( $given, Date_Pages::get_instance()->sitemap_query_args( $given, 'page' ), 'Not an event.' );
+	}
+
+	/**
+	 * A repeating event's plain URL, when it shows a date, keeps its own links, and stays indexed.
 	 *
 	 * @since TBD
 	 *
@@ -852,13 +1251,15 @@ class Test_Date_Pages extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_plain_url_shows_the_next_date(): void {
+	public function test_plain_url_shows_a_date(): void {
 		$instance = Date_Pages::get_instance();
 		$post_id  = $this->series();
 		$plain    = get_permalink( $post_id );
 		$next     = ( new Event( $post_id ) )->occurrences()->primary();
 
-		$this->go_to( $plain );
+		// An editor's preview stays on the plain URL.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->go_to( add_query_arg( 'preview', 'true', $plain ) );
 		$instance->resolve();
 
 		// The main loop's post is the queried one.
@@ -888,17 +1289,23 @@ class Test_Date_Pages extends Base {
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Back to the page's.
 		$GLOBALS['post'] = $post;
 
-		// A series whose dates have all ended shows its last, and its plain URL stays indexed.
+		// A series whose dates have all ended goes to its last, which stays indexed, unlike the one before it.
 		$ended = $this->series( '2026-12-04' );
 		$given = array( 'max-image-preview' => 'large' );
+		$last  = Date_Pages::url( get_permalink( $ended ), '20261204T190000' );
 
 		$this->go_to( get_permalink( $ended ) );
 		$instance->resolve();
 
-		$this->assertSame( '20261204T190000', Current_Occurrence::from_post( get_queried_object() )['recurrence_id'] );
+		$this->assertSame( array( $last, 302 ), $this->redirected );
+
+		$this->visit( $ended, '20261130T190000' );
+		$this->assertSame( $given + array( 'noindex' => true ), $instance->robots( $given ) );
+
+		$this->visit( $ended, '20261204T190000' );
 		$this->assertSame( $given, $instance->robots( $given ) );
 
-		// A removed date after its last redirects here, and the notice doesn't call the earlier date the next.
+		// A removed date after its last redirects there, and the notice doesn't call the earlier date the next.
 		update_option( 'date_format', 'F j, Y' );
 		$this->set_url_params( array( Date_Pages::REMOVED_ARG => '20261207T190000' ) );
 		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
@@ -925,24 +1332,37 @@ class Test_Date_Pages extends Base {
 	}
 
 	/**
-	 * The sitemap lists a repeating event once, at its series page.
+	 * The sitemap lists a repeating event once, at its next date, and other posts at their own URL.
 	 *
 	 * @since TBD
 	 *
-	 * @coversNothing
+	 * @covers ::sitemap_entry
 	 *
 	 * @return void
 	 */
-	public function test_sitemap_lists_the_series(): void {
+	public function test_sitemap_lists_the_next_date(): void {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
 		$post_id = $this->series();
+		$next    = ( new Event( $post_id ) )->occurrences()->primary();
 		$urls    = wp_list_pluck(
 			wp_sitemaps_get_server()->registry->get_provider( 'posts' )->get_url_list( 1, Event::POST_TYPE ),
 			'loc'
 		);
 
-		$this->assertSame( array( get_permalink( $post_id ) ), $urls );
+		$this->assertSame( array( Date_Pages::url( get_permalink( $post_id ), $next->recurrence_id ) ), $urls );
+
+		$instance  = Date_Pages::get_instance();
+		$entry     = array( 'loc' => 'https://example.org/e/' );
+		$one_off   = $this->factory()->post->create_and_get( array( 'post_type' => Event::POST_TYPE ) );
+		$page      = $this->factory()->post->create_and_get( array( 'post_type' => 'page' ) );
+		$protected = get_post( $post_id );
+
+		$protected->post_password = 'secret';
+
+		$this->assertSame( $entry, $instance->sitemap_entry( $entry, $one_off ), 'An event without rules.' );
+		$this->assertSame( $entry, $instance->sitemap_entry( $entry, $page ), 'Not an event.' );
+		$this->assertSame( $entry, $instance->sitemap_entry( $entry, $protected ), 'Its schedule is not revealed.' );
 	}
 
 	/**

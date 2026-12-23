@@ -15,6 +15,7 @@ import { PluginDocumentSettingPanel } from '@wordpress/editor';
  */
 import { getEventPostType, isOpenRsvpEnabled, isPerEventRsvpMode, usePostTypeSupports } from '../../helpers/event';
 import { getFromSettings } from '../../helpers/editor-settings';
+import RsvpWindow from '../../components/RsvpWindow';
 import AnonymousRsvpPanel from './anonymous-rsvp';
 import EnableOpenRsvpPanel from './enable-open-rsvp';
 import EnableRsvpPanel from './enable-rsvp';
@@ -63,6 +64,7 @@ const RsvpSettings = () => {
 					) }
 					<GuestLimitPanel />
 					<CapacityPanel />
+					<RsvpWindow />
 					<AnonymousRsvpPanel />
 				</VStack>
 			</PluginDocumentSettingPanel>

@@ -142,17 +142,19 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.3 Leaves the comment notification and comment text hooks to `Comment_Access`.
+	 * @since TBD    Removes a deleted RSVP's terms.
 	 *
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_taxonomy' ) );
+		add_action( 'deleted_comment', array( $this, 'delete_terms' ), 10, 2 );
 		add_action( 'init', array( $this, 'handle_rsvp_token' ) );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
 		add_action( 'transition_comment_status', array( $this, 'track_unapproval' ), 10, 3 );
-		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
+		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ), 10, 3 );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
 		add_filter( 'allowed_block_types_all', array( $this, 'filter_rsvp_block_types' ) );
 
@@ -213,6 +215,33 @@ final class Setup {
 				'show_in_rest'       => false,
 			)
 		);
+	}
+
+	/**
+	 * Remove an RSVP's status and provider when it is deleted.
+	 *
+	 * WordPress core deletes a comment's meta with it but never its terms, so
+	 * without this their rows would be left behind, and the counts of the
+	 * status and provider terms would still include the RSVP. `Flag\Setup`
+	 * removes the flags the same way. A trashed RSVP keeps its terms, since
+	 * it can be restored.
+	 *
+	 * The check reads the comment object the action passes, since the row is
+	 * gone by the time `deleted_comment` fires.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|string $comment_id The deleted comment ID.
+	 * @param WP_Comment $comment    The deleted comment.
+	 *
+	 * @return void
+	 */
+	public function delete_terms( $comment_id, WP_Comment $comment ): void {
+		if ( ! Rsvp::is_comment_type( $comment ) ) {
+			return;
+		}
+
+		wp_delete_object_term_relationships( (int) $comment_id, array( Status::TAXONOMY, Provider::TAXONOMY ) );
 	}
 
 	/**
@@ -402,25 +431,35 @@ final class Setup {
 	}
 
 	/**
-	 * Queues the RSVP default of a post saved without one.
+	 * Queues the RSVP defaults of a post saved without them.
 	 *
 	 * Runs on wp_after_insert_post. The default is written at shutdown by
 	 * `resolve_pending_rsvp_defaults()` through Rsvp::initialize_enabled().
+	 * A new post gets the site's default RSVP window too, which an existing one
+	 * never does.
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.3 Writes the default at shutdown instead of during the insert.
+	 * @since TBD    Sets when a new post takes RSVPs.
 	 *
-	 * @param int $post_id The ID of the post being saved.
+	 * @param int          $post_id The ID of the post being saved.
+	 * @param WP_Post|null $post    The post being saved.
+	 * @param bool         $update  Whether the post existed before.
 	 *
 	 * @return void
 	 */
-	public function maybe_set_rsvp_meta_default( int $post_id ): void {
-		// Nothing to queue for other post types, or when the meta is already stored.
+	public function maybe_set_rsvp_meta_default( int $post_id, ?WP_Post $post = null, bool $update = false ): void {
+		// Nothing to queue for other post types, or when an existing post's meta is already stored.
 		if (
 			! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
-			|| metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' )
+			|| ( $update && metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ) )
 		) {
 			return;
+		}
+
+		// The editor reads its new post's meta in this same request, before shutdown, and saves it back.
+		if ( ! $update && 'auto-draft' === $post?->post_status ) {
+			Window::initialize( $post_id );
 		}
 
 		// This hook fires from inside wp_insert_post(), before the caller
@@ -429,7 +468,10 @@ final class Setup {
 		// leave two rows, the first one winning every single-value read, and
 		// the REST meta update of the copy failing with a 500. Decide at
 		// shutdown instead, as Event\Setup::set_datetimes() does (#2116).
-		$this->pending_rsvp_defaults[ get_current_blog_id() ][ $post_id ] = true;
+		$site_id = get_current_blog_id();
+		$is_new  = ! $update || ( $this->pending_rsvp_defaults[ $site_id ][ $post_id ] ?? false );
+
+		$this->pending_rsvp_defaults[ $site_id ][ $post_id ] = $is_new;
 
 		add_action( 'shutdown', array( $this, 'resolve_pending_rsvp_defaults' ) );
 	}
@@ -457,7 +499,7 @@ final class Setup {
 				switch_to_blog( $site_id );
 			}
 
-			foreach ( array_keys( $post_ids ) as $post_id ) {
+			foreach ( $post_ids as $post_id => $is_new ) {
 				// The post can be gone by shutdown: a duplicate that failed, or
 				// an insert rolled back after this hook ran.
 				if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
@@ -466,6 +508,10 @@ final class Setup {
 
 				// Writes only when the meta still does not exist.
 				( new Rsvp( $post_id ) )->initialize_enabled();
+
+				if ( $is_new ) {
+					Window::initialize( $post_id );
+				}
 			}
 
 			if ( $switched ) {
@@ -808,6 +854,7 @@ final class Setup {
 	 *               and does nothing for an RSVP marked as spam or trashed.
 	 * @since 0.37.3 Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
+	 * @since TBD    Refuses to confirm once RSVPs have closed.
 	 *
 	 * @return void
 	 */
@@ -830,6 +877,8 @@ final class Setup {
 
 		// An RSVP already confirmed only needs the session.
 		if ( ! $moderated && '0' === $status ) {
+			$this->refuse_after_closing( $rsvp_token, $post );
+
 			if ( ! $this->is_confirm_request() ) {
 				$this->show_confirm_page( $post );
 			}
@@ -874,6 +923,44 @@ final class Setup {
 	public function is_confirm_request(): bool {
 		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
 			&& '1' === Utility::get_http_input( INPUT_POST, self::CONFIRM_FIELD );
+	}
+
+	/**
+	 * Stop with a page saying when RSVPs closed, if they have.
+	 *
+	 * An RSVP counts from when it is confirmed, so one submitted in time is
+	 * too late once the event, or its date, has closed.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token   $rsvp_token The token of an RSVP waiting for confirmation.
+	 * @param WP_Post $post       The event the RSVP is for.
+	 *
+	 * @return void
+	 */
+	private function refuse_after_closing( Token $rsvp_token, WP_Post $post ): void {
+		$date   = Occurrence_Link::get_instance()->date_of( (int) $rsvp_token->get_comment()?->comment_ID );
+		$window = ( new Rsvp( $post->ID, $date ) )->window();
+
+		if ( Window::CLOSED !== $window->state() ) {
+			return;
+		}
+
+		wp_die(
+			esc_html(
+				sprintf(
+					/* translators: %s: When RSVPs closed, such as "RSVPs closed on December 29." */
+					__( '%s Your RSVP wasn\'t confirmed in time.', 'gatherpress' ),
+					$window->message()
+				)
+			),
+			esc_html__( 'RSVPs Closed', 'gatherpress' ),
+			array(
+				'response'  => 403,
+				'link_url'  => esc_url( (string) get_permalink( $post ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
 	}
 
 	/**

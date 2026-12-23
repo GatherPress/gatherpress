@@ -194,6 +194,7 @@ final class Rest_Api {
 	 * @since 0.34.0
 	 * @since TBD    Adds the route the email modal reads a repeating event's dates from.
 	 * @since TBD    Adds the route the event editor searches a repeating event's dates to come with.
+	 * @since TBD    Adds the routes the admin event list picks a repeating event's date with.
 	 *
 	 * @return array<int, RouteDefinition> An array of route definitions for GatherPress events.
 	 */
@@ -203,6 +204,8 @@ final class Rest_Api {
 			$this->nonce_route(),
 			$this->email_dates_route(),
 			$this->dates_route(),
+			Row_Date::get_instance()->dates_route(),
+			Row_Date::get_instance()->row_route(),
 		);
 	}
 

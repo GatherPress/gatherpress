@@ -37,6 +37,9 @@ $gatherpress_venue       = $gatherpress_event->get_published_venue_information()
 // An email about a spot the attendee already holds, such as a waiting list
 // promotion, passes false so the button does not read as "RSVP again".
 $gatherpress_show_rsvp_button = $show_rsvp_button ?? true;
+
+// Outside the RSVP window, the email says when RSVPs open or closed. One with its own label goes to attendees, who can manage theirs.
+$gatherpress_window_message   = isset( $rsvp_button_label ) ? '' : ( new Rsvp( $event_id ) )->window()->message();
 $gatherpress_rsvp_button_text = $rsvp_button_label ?? __( 'RSVP Now', 'gatherpress' );
 
 // Only emails to attendees, such as the reminder, show the online link.
@@ -134,11 +137,17 @@ $gatherpress_calendars   = ! empty( $show_calendar_links ) ? $gatherpress_event-
 		) :
 			$gatherpress_rsvp_url = (string) get_the_permalink( $event_id );
 			?>
+			<?php if ( '' !== $gatherpress_window_message ) : ?>
+			<p style="text-align: center; margin-top: 20px;">
+				<a href="<?php echo esc_url( $gatherpress_rsvp_url ); ?>"><?php echo esc_html( $gatherpress_window_message ); ?></a>
+			</p>
+			<?php else : ?>
 			<div style="text-align: center; margin-top: 20px;">
 				<a href="<?php echo esc_url( $gatherpress_rsvp_url ); ?>" style="background-color: #0a58ca; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 16px; display: inline-block;">
 					<?php echo esc_html( $gatherpress_rsvp_button_text ); ?>
 				</a>
 			</div>
+			<?php endif; ?>
 		<?php endif; ?>
 
 		<!-- Excerpt -->

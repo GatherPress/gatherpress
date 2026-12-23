@@ -397,6 +397,49 @@ describe( 'RSVP form initial visibility', () => {
 		expect( form.querySelector( '.field' ) ).toBeVisible();
 	} );
 
+	it( 'shows only the not open notice before RSVPs open', () => {
+		const form = buildForm();
+		const [ notOpen, canceled ] = [ 'whenNotOpenYet', 'whenCanceled' ].map( ( rule ) => {
+			const notice = document.createElement( 'div' );
+
+			notice.dataset.gatherpressRsvpFormVisibility = JSON.stringify( { [ rule ]: 'show' } );
+			form.prepend( notice );
+
+			return notice;
+		} );
+
+		form.dataset.gatherpressEventState = 'not_open_yet';
+		getElement.mockReturnValue( { ref: form } );
+		getContext.mockReturnValue( { postId: 123 } );
+		callbacks.initRsvpForm();
+
+		expect( notOpen ).toBeVisible();
+		expect( canceled ).not.toBeVisible();
+		expect( form.querySelector( '.field' ) ).not.toBeVisible();
+	} );
+
+	it( 'shows a notice in a past event only with its own rule for that', () => {
+		const form = buildForm();
+		const [ both, closedOnly ] = [ { whenClosed: 'show', whenPast: 'show' }, { whenClosed: 'show' } ].map(
+			( visibility ) => {
+				const notice = document.createElement( 'div' );
+
+				notice.dataset.gatherpressRsvpFormVisibility = JSON.stringify( visibility );
+				form.prepend( notice );
+
+				return notice;
+			},
+		);
+
+		form.dataset.gatherpressEventState = 'past';
+		getElement.mockReturnValue( { ref: form } );
+		getContext.mockReturnValue( { postId: 123 } );
+		callbacks.initRsvpForm();
+
+		expect( both ).toBeVisible();
+		expect( closedOnly ).not.toBeVisible();
+	} );
+
 	it( 'follows whenCanceled set to hide on a canceled event', () => {
 		const form = buildForm();
 

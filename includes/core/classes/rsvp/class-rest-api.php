@@ -592,13 +592,22 @@ final class Rest_Api {
 
 		list( $user_id, $is_managing_other ) = $this->rsvp_subject( $params, $post_id, $rsvp );
 
+		// The attendee manager names who it's for, even the organizer, and isn't held to the RSVP window.
+		$is_organizer = $user_id
+			&& isset( $params['user_id'] )
+			&& current_user_can( Event::edit_capability(), $post_id );
+
+		if ( $is_organizer ) {
+			$rsvp->as_organizer();
+		}
+
 		$this->maybe_join_site( $user_id, $post_id, $rsvp, $is_managing_other );
 
 		$user_identifier = $user_id;
 
 		// The session cookie speaks for the visitor's own RSVP, never for an
-		// attendee an organizer is managing.
-		$rsvp_token = $is_managing_other ? null : Token::from_cookie( $post_id );
+		// attendee an organizer is managing, or an account they name.
+		$rsvp_token = $is_managing_other || $is_organizer ? null : Token::from_cookie( $post_id );
 
 		if ( $rsvp_token ) {
 			$user_identifier = $rsvp_token->get_email();
@@ -829,6 +838,9 @@ final class Rest_Api {
 		$signature = is_string( $signature ) ? $signature : '';
 		$bail      = null;
 
+		// Read once, so RSVPs opening meanwhile can't leave the refusal without a message.
+		$window_message = $rsvp->window()->message();
+
 		if ( ! Event::is_viewable( $data['post_id'] ) ) {
 			$bail = array( __( 'Event not found.', 'gatherpress' ), 404 );
 		} elseif ( post_password_required( $data['post_id'] ) ) {
@@ -859,6 +871,8 @@ final class Rest_Api {
 			);
 		} elseif ( $event->has_event_past() ) {
 			$bail = array( __( 'Registration for this event is now closed.', 'gatherpress' ), 400 );
+		} elseif ( '' !== $window_message ) {
+			$bail = array( $window_message, 403 );
 		}
 
 		if ( null !== $bail ) {
@@ -1065,8 +1079,9 @@ final class Rest_Api {
 	 * higher-privilege action: `edit_post` lets an editor manage attendees,
 	 * but adding users to a site is gated by `promote_users` in WordPress, so
 	 * that capability is required and the target must be a real user. Nobody
-	 * joins for a response that would be refused: a canceled event, or a date
-	 * that takes no RSVPs, such as one past the date index's horizon.
+	 * joins for a response that would be refused: a canceled event, a date
+	 * that takes no RSVPs, such as one past the date index's horizon, or an
+	 * event that isn't open for RSVPs yet or has closed.
 	 *
 	 * @since TBD
 	 *
@@ -1081,6 +1096,7 @@ final class Rest_Api {
 		if (
 			$user_id
 			&& $rsvp->is_enabled()
+			&& $rsvp->is_open_to( $user_id )
 			&& ! ( new Event_Status( $post_id ) )->is_canceled()
 			&& ! is_user_member_of_blog( $user_id )
 			&& ( ! $is_managing_other || ( current_user_can( 'promote_users' ) && get_userdata( $user_id ) ) )

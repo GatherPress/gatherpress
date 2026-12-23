@@ -659,6 +659,80 @@ class Test_Repeat_Changes extends Base {
 	}
 
 	/**
+	 * An open-ended series' preview lists its dates for 12 months from the first, or as long as the filter says.
+	 *
+	 * The comparison still reads further, so a date with RSVPs that the change removes past them is listed too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::shown_through
+	 *
+	 * @return void
+	 */
+	public function test_preview_stops_at_the_horizon(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '21010103T190000' );
+
+		$value = array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '2099-03-01' ) ) );
+		$data  = $this->preview_data( $post_id, $value, $this->meta() );
+
+		$this->assertSame( 0, $data['moved']['total'] );
+		// Mondays from March 2, 2099 to January 4, 2100, and 2101's.
+		$this->assertSame( 46, $data['removed']['total'] );
+		$this->assertSame( '21010103T190000', end( $data['removed']['dates'] )['id'], 'Past the horizon, with RSVPs.' );
+		$this->assertStringContainsString( 'January 4, 2100', (string) $data['through'] );
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 3 );
+
+		$data = $this->preview_data( $post_id, $value, $this->meta() );
+
+		$this->assertSame( 6, $data['removed']['total'], 'Mondays from March 2 to March 30, 2099, and 2101\'s.' );
+		$this->assertStringContainsString( 'March 30, 2099', (string) $data['through'] );
+	}
+
+	/**
+	 * The last date listed, called directly, since xdebug misses it when `changes()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shown_through
+	 *
+	 * @return void
+	 */
+	public function test_shown_through(): void {
+		$changes = $this->changes( $this->series() );
+		$dates   = $this->dates( '20990105T190000', '20991005T190000', '21000104T190000', '21000201T190000' );
+		$shown   = static fn( array $listed, ?Occurrence $through ): ?string => Utility::invoke_hidden_method(
+			$changes,
+			'shown_through',
+			array( array_values( $listed ), $through )
+		)?->recurrence_id;
+		$near    = $this->dates( '20990105T190000', '20991005T190000' );
+
+		$this->assertNull( $shown( array(), null ), 'Nothing compared, and nothing past it.' );
+		$this->assertSame( '21000201T190000', $shown( array(), $dates['21000201T190000'] ), 'Nothing to count from.' );
+		$this->assertNull( $shown( $near, null ), 'Every date compared is inside the horizon.' );
+		$this->assertSame( '20991005T190000', $shown( $dates, $dates['20991005T190000'] ), 'Compared only so far.' );
+		$this->assertSame( '21000104T190000', $shown( $dates, null ), 'A date past the horizon.' );
+		$this->assertSame( '21000104T190000', $shown( $dates, $dates['21000201T190000'] ), 'Compared past it.' );
+
+		$today = new DateTimeImmutable( 'today 19:00', new DateTimeZone( 'UTC' ) );
+		$past  = $this->dates(
+			$today->modify( '-6 months' )->format( 'Ymd\THis' ),
+			$today->modify( '+9 months' )->format( 'Ymd\THis' ),
+			$today->modify( '+13 months' )->format( 'Ymd\THis' )
+		);
+
+		$this->assertSame(
+			$today->modify( '+9 months' )->format( 'Ymd\THis' ),
+			$shown( $past, null ),
+			'From now when the first date is earlier, so every date that takes RSVPs is listed.'
+		);
+	}
+
+	/**
 	 * The rules a plan leaves and whether a date is gone, called directly, for the plans a change can make.
 	 *
 	 * @since TBD

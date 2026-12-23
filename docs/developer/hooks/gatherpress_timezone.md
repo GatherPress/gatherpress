@@ -21,12 +21,12 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:990](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L990)
+- [includes/core/classes/event/class-event.php:1002](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1002)
 ```php
 apply_filters( 'gatherpress_timezone', $data['timezone'] )
 ```
 
-- [includes/core/classes/event/class-occurrence.php:82](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L82)
+- [includes/core/classes/event/class-occurrence.php:100](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L100)
 ```php
 apply_filters( 'gatherpress_timezone', $zone->getName() )
 ```

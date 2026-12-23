@@ -102,6 +102,13 @@ export function select( store ) {
 		};
 	}
 
+	if ( 'gatherpress/datetime' === store ) {
+		return {
+			getDateTimeStart: () => '2099-01-05 19:00:00',
+			getTimezone: () => 'America/New_York',
+		};
+	}
+
 	return {
 		getPostType: ( postType ) => ( state.loaded ? { slug: postType, supports: SUPPORTS[ postType ] ?? {} } : undefined ),
 		getEntityRecord: () => undefined,

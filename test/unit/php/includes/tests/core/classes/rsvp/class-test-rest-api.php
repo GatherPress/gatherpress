@@ -16,6 +16,7 @@ use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Lock;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
@@ -2193,6 +2194,42 @@ class Test_Rest_Api extends Base {
 
 		$this->assertTrue( $data['success'] );
 		$this->assertEquals( 'not_attending', $data['status'] );
+	}
+
+	/**
+	 * An attendee who RSVP'd by email can go on changing the RSVP after choosing to be anonymous.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_with_token_of_an_anonymous_rsvp(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$comment_id = ( new Rsvp( $post_id ) )->save( 'test@example.com', 'attending' )['comment_id'];
+		$token      = ( new Token( $comment_id ) )->generate_token();
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+
+		$change = static function ( string $status, int $anonymous ) use ( $post_id ): array {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'post_id', $post_id );
+			$request->set_param( 'status', $status );
+			$request->set_param( 'anonymous', $anonymous );
+
+			$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+			return array( $data['success'], $data['status'], $data['anonymous'] );
+		};
+
+		$this->assertSame( array( true, 'attending', 1 ), $change( 'attending', 1 ) );
+		$this->assertSame( array( true, 'not_attending', 1 ), $change( 'not_attending', 1 ), 'It can be canceled.' );
+		$this->assertSame( array( true, 'attending', 0 ), $change( 'attending', 0 ), 'And shown again.' );
 	}
 
 	/**
@@ -4916,5 +4953,151 @@ class Test_Rest_Api extends Base {
 				$who
 			);
 		}
+	}
+
+	/**
+	 * A date further ahead than the event takes RSVPs refuses a save, and the form route says when it opens.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 * @covers ::handle_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_refuses_a_date_not_open_yet(): void {
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+		$user_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+
+		wp_set_current_user( $user_id );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+
+		$event_id = $this->far_series();
+		$date     = '20990105T190000';
+
+		update_post_meta( $event_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$request = new WP_REST_Request( 'POST' );
+
+		$request->set_query_params(
+			array(
+				'post_id'       => $event_id,
+				'status'        => 'attending',
+				'recurrence_id' => $date,
+			)
+		);
+
+		$this->assertFalse( Rest_Api::get_instance()->update_rsvp( $request )->data['success'] );
+		$this->assertNull( ( new Rsvp( $event_id, $date ) )->find( $user_id ), 'Nothing is saved.' );
+
+		$form = new WP_REST_Request( 'POST' );
+
+		$form->set_param( 'comment_post_ID', $event_id );
+		$form->set_param( 'author', 'Test Author' );
+		$form->set_param( 'email', 'test@example.com' );
+		$form->set_param( Occurrence_Link::FORM_FIELD, $date );
+
+		$response = Rest_Api::get_instance()->handle_rsvp_form_submission( $form );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertFalse( $response->get_data()['success'] );
+		$this->assertSame( 'RSVPs for this date open on December 6, 2098.', $response->get_data()['message'] );
+	}
+
+	/**
+	 * Someone whose RSVP would be refused before RSVPs open doesn't join the site, in multisite.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::maybe_join_site
+	 *
+	 * @return void
+	 */
+	public function test_maybe_join_site_waits_for_rsvps_to_open_multisite(): void {
+		$user_id   = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$site_2_id = $this->factory->blog->create();
+
+		switch_to_blog( $site_2_id );
+		Utility::invoke_hidden_method( Setup::get_instance(), 'create_tables' );
+
+		$post_id = $this->far_series();
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+		Utility::invoke_hidden_method(
+			Rest_Api::get_instance(),
+			'maybe_join_site',
+			array( $user_id, $post_id, new Rsvp( $post_id, '20990105T190000' ), false )
+		);
+
+		$is_member = is_user_member_of_blog( $user_id, $site_2_id );
+
+		restore_current_blog();
+
+		$this->assertFalse( $is_member );
+	}
+
+	/**
+	 * After RSVPs close, an organizer can still add someone, themselves included, and nobody else gets in.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_an_organizer_adds_someone_after_rsvps_close(): void {
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$user_id  = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$post_id  = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$save     = static function ( array $params ) use ( $post_id ): bool {
+			$request = new WP_REST_Request( 'POST' );
+
+			$request->set_query_params(
+				$params + array(
+					'post_id' => $post_id,
+					'status'  => 'attending',
+				)
+			);
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->data['success'];
+		};
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+
+		wp_set_current_user( $user_id );
+		$this->assertFalse( $save( array() ) );
+		$this->assertFalse( $save( array( 'user_id' => $user_id ) ), 'Naming themselves changes nothing.' );
+
+		wp_set_current_user( $admin_id );
+		$this->assertFalse( $save( array() ), 'The RSVP block holds an organizer to the window.' );
+		$this->assertTrue( $save( array( 'user_id' => $user_id ) ) );
+		$this->assertTrue( $save( array( 'user_id' => $admin_id ) ) );
+
+		// An RSVP link's session in the same browser doesn't take the place of the account named.
+		$email = 'guest@example.com';
+		$guest = ( new Rsvp( $post_id ) )->as_organizer()->save( $email, 'attending' );
+		$token = new Token( $guest['comment_id'] );
+
+		$token->generate_token();
+		$this->set_rsvp_session_cookie( $post_id, sprintf( '%d_%s', $guest['comment_id'], $token->get_token() ) );
+
+		$this->assertTrue(
+			$save(
+				array(
+					'user_id' => $admin_id,
+					'status'  => 'not_attending',
+				)
+			)
+		);
+		$this->assertSame( 'not_attending', ( new Rsvp( $post_id ) )->get( $admin_id )['status'] );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( $email )['status'] );
 	}
 }
