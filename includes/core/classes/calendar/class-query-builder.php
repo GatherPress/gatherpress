@@ -117,7 +117,7 @@ final class Query_Builder {
 	 * for calendar rendering to match their specific performance and event volume needs.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Counts each date of a repeating event.
+	 * @since TBD    Counts each occurrence of a repeating event.
 	 *
 	 * @return int Number of entries to query.
 	 */
@@ -125,7 +125,7 @@ final class Query_Builder {
 		/**
 		 * Filters how many entries one calendar view can show, to fit a site with more in one view.
 		 *
-		 * Defaults to 500. An entry is a post, or one date of a repeating event, so a series that
+		 * Defaults to 500. An entry is a post, or one occurrence of a repeating event, so a series that
 		 * repeats daily takes about 30 entries in a month view. A calendar queries all entries of
 		 * its date range in one query, so entries past this number do not show: an event calendar
 		 * that reads the occurrence index lists them earliest first and loses its last occurrences, and any
@@ -134,7 +134,7 @@ final class Query_Builder {
 		 * only an ID and a date, and each post loads once. Values below 1 become 1.
 		 *
 		 * @since 0.37.0
-		 * @since TBD    Counts each date of a repeating event.
+		 * @since TBD    Counts each occurrence of a repeating event.
 		 *
 		 * @param int $posts_per_page Number of entries to query.
 		 *
@@ -282,7 +282,7 @@ final class Query_Builder {
 	}
 
 	/**
-	 * Queries the entries of the calendar: each post, and each date of a repeating event.
+	 * Queries the entries of the calendar: each post, and each occurrence of a repeating event.
 	 *
 	 * The query joins the occurrence index, so a repeating event comes back once
 	 * per occurrence in range, each row with its occurrence. The index ends at

@@ -132,7 +132,7 @@ export const changeSummary = ( { removed, moved, added, through } ) => {
  *
  * @param {Object}   props                  Component props.
  * @param {string}   props.title            The heading.
- * @param {Object}   props.group            The group, with its `total` and listed `dates`.
+ * @param {Object}   props.group            The group, with its `total` and listed `occurrences`.
  * @param {Function} props.renderOccurrence Gives a listed occurrence's text.
  * @param {Function} props.isFlagged        Whether a listed occurrence is flagged, given the occurrence.
  *

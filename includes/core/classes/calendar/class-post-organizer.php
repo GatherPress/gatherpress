@@ -95,10 +95,10 @@ final class Post_Organizer {
 	 * Organizes posts into slotted entries grouped by date.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Takes entries carrying one date of a repeating event, as well as post IDs.
+	 * @since TBD    Takes entries carrying one occurrence of a repeating event, as well as post IDs.
 	 *
 	 * @param array<int, int|array{post_id: int, occurrence: array<string, string>|null}> $entries Post IDs, or
-	 *                                                                                         entries with a date.
+	 *                                                                                         entries with one.
 	 *
 	 * @return PostsByDate Slotted calendar entries grouped by date.
 	 */
@@ -142,10 +142,10 @@ final class Post_Organizer {
 	 * Gets the visible spans of posts.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Takes entries carrying one date of a repeating event, as well as post IDs.
+	 * @since TBD    Takes entries carrying one occurrence of a repeating event, as well as post IDs.
 	 *
 	 * @param array<int, int|array{post_id: int, occurrence: array<string, string>|null}> $entries Post IDs, or
-	 *                                                                                         entries with a date.
+	 *                                                                                         entries with one.
 	 *
 	 * @return list<EventSpan> Spans of the posts with visible days.
 	 */

@@ -204,7 +204,7 @@ The calendar hooks use the `gatherpress_calendar_` prefix. The [hook reference](
 | Filter | Default | What it changes |
 | --- | --- | --- |
 | `gatherpress_calendar_weekend_days` | `array( 0, 6 )` | The weekend days, 0 (Sunday) to 6 (Saturday). Values that are not 0 to 6, and repeated days, are dropped. |
-| `gatherpress_calendar_posts_per_page` | `500` | The maximum number of entries, each a post or one date of a repeating event, in one calendar view. Values below 1 become 1. |
+| `gatherpress_calendar_posts_per_page` | `500` | The maximum number of entries, each a post or one occurrence of a repeating event, in one calendar view. Values below 1 become 1. |
 | `gatherpress_calendar_time_slot_duration` | `1` | The hours in each labeled row of the time grid. Values below 1 become 1. |
 
 This example makes Friday and Saturday the weekend days:

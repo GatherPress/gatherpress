@@ -24,6 +24,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Comment;
 use WP_Error;
 
 /**
@@ -62,6 +63,46 @@ class Test_Storage extends Base {
 	}
 
 	/**
+	 * Get the comments of every RSVP in a storage.
+	 *
+	 * @since TBD
+	 *
+	 * @param Storage $storage The storage to read.
+	 *
+	 * @return WP_Comment[] The RSVP comments.
+	 */
+	protected function get_rsvp_comments( Storage $storage ): array {
+		return array_map(
+			static fn ( State $state ): WP_Comment => $state->comment,
+			$storage->all()
+		);
+	}
+
+	/**
+	 * Count the queries a hydrate_many() call runs with only the comments cached.
+	 *
+	 * That is how a comment query leaves them, apart from the meta it also loads.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment[] $comments The comments to hydrate.
+	 *
+	 * @return int The number of queries.
+	 */
+	protected function count_hydrate_many_queries( array $comments ): int {
+		global $wpdb;
+
+		wp_cache_flush();
+		_prime_comment_caches( array_map( 'intval', wp_list_pluck( $comments, 'comment_ID' ) ), false );
+
+		$before = $wpdb->num_queries;
+
+		Storage::hydrate_many( $comments );
+
+		return $wpdb->num_queries - $before;
+	}
+
+	/**
 	 * Saving a new user RSVP inserts an approved comment, stamps the
 	 * status term and meta, and returns a hydrated State.
 	 *
@@ -70,7 +111,6 @@ class Test_Storage extends Base {
 	 * @covers ::hydrate
 	 * @covers ::hydrate_data
 	 * @covers ::get_status
-	 * @covers ::get_value_from_object_terms
 	 * @covers ::add_identity_comment_data
 	 *
 	 * @return void
@@ -101,7 +141,7 @@ class Test_Storage extends Base {
 		$terms = wp_get_object_terms( (int) $state->comment->comment_ID, Status::TAXONOMY );
 		$this->assertSame( 'attending', $terms[0]->slug );
 
-		$provider_terms = wp_get_object_terms( (int) $state->comment->comment_ID, User::TAXONOMY );
+		$provider_terms = wp_get_object_terms( (int) $state->comment->comment_ID, Provider::TAXONOMY );
 		$this->assertSame( 'user', $provider_terms[0]->slug, 'The issuing provider is stamped as a term.' );
 	}
 
@@ -458,18 +498,27 @@ class Test_Storage extends Base {
 		);
 		$this->assertSame( 'https://example.test/responder', $url_identity->value );
 
-		// Comment meta always returns strings, so the int-typed external
-		// identity cannot currently hydrate — document the behavior.
+		// Comment meta always returns strings, and the identity takes an integer.
 		$external_comment_id = $this->factory->comment->create( array( 'comment_post_ID' => $event_id ) );
 		update_comment_meta( $external_comment_id, 'gatherpress_rsvp_external_id', 42 );
 
+		$external_comment = get_comment( $external_comment_id );
+
+		$this->assertSame(
+			42,
+			Storage::get_identity_from_comment( $external_comment, Identity_Type::EXTERNAL_ID )->value
+		);
+
+		update_comment_meta( $external_comment_id, 'gatherpress_rsvp_external_id', 'abc-123' );
 		$this->assertNull(
-			Utility::invoke_hidden_method(
-				$storage,
-				'get_identity_from_comment',
-				array( get_comment( $external_comment_id ), Identity_Type::EXTERNAL_ID )
-			),
-			'External IDs read back as strings and fail the int-typed identity.'
+			Storage::get_identity_from_comment( $external_comment, Identity_Type::EXTERNAL_ID ),
+			'A malformed ID is refused.'
+		);
+
+		delete_comment_meta( $external_comment_id, 'gatherpress_rsvp_external_id' );
+		$this->assertNull(
+			Storage::get_identity_from_comment( $external_comment, Identity_Type::EXTERNAL_ID ),
+			'So is a missing one.'
 		);
 	}
 
@@ -591,29 +640,6 @@ class Test_Storage extends Base {
 		$this->assertSame(
 			Status::NO_STATUS,
 			Utility::invoke_hidden_method( $storage, 'get_status', array( $comment_id ) )
-		);
-	}
-
-	/**
-	 * The term-value reader returns null for a termless object, invoked
-	 * directly per the same-class-delegation coverage rule.
-	 *
-	 * @covers ::get_value_from_object_terms
-	 *
-	 * @return void
-	 */
-	public function test_get_value_from_object_terms_without_terms(): void {
-		list( $event_id, $storage ) = $this->make_storage();
-
-		$termless_id = $this->factory->comment->create( array( 'comment_post_ID' => $event_id ) );
-
-		$this->assertNull(
-			Utility::invoke_hidden_method(
-				$storage,
-				'get_value_from_object_terms',
-				array( $termless_id, User::TAXONOMY )
-			),
-			'A termless object reads as null.'
 		);
 	}
 
@@ -986,5 +1012,257 @@ class Test_Storage extends Base {
 			get_comment( $comment_id ),
 			'The comment really is gone by the time the save reads it back.'
 		);
+	}
+
+	/**
+	 * Hydrate_many returns a state per RSVP, keyed by comment ID, with the
+	 * status, guests, anonymity and provider of each.
+	 *
+	 * @since TBD
+	 * @covers ::hydrate_many
+	 * @covers ::get_identity_from_comment
+	 *
+	 * @return void
+	 */
+	public function test_hydrate_many_returns_states_keyed_by_comment_id(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$user_state = $storage->save(
+			$this->user_intent( $this->factory->user->create(), Status::ATTENDING, 2, true ),
+			null
+		);
+
+		$email_state = $storage->save(
+			new Intent(
+				new Data( new Identity( Identity_Type::EMAIL, 'many@example.test' ), Status::WAITING_LIST ),
+				new Email()
+			),
+			null
+		);
+
+		$user_comment_id  = (int) $user_state->comment->comment_ID;
+		$email_comment_id = (int) $email_state->comment->comment_ID;
+
+		$states = Storage::hydrate_many( $this->get_rsvp_comments( $storage ) );
+
+		$this->assertCount( 2, $states );
+		$this->assertArrayHasKey( $user_comment_id, $states );
+		$this->assertArrayHasKey( $email_comment_id, $states );
+
+		$this->assertSame( Status::ATTENDING, $states[ $user_comment_id ]->data->status );
+		$this->assertSame( 2, $states[ $user_comment_id ]->data->guests );
+		$this->assertTrue( $states[ $user_comment_id ]->data->anonymous );
+		$this->assertInstanceOf( User::class, $states[ $user_comment_id ]->provider );
+
+		$this->assertSame( Status::WAITING_LIST, $states[ $email_comment_id ]->data->status );
+		$this->assertSame( 0, $states[ $email_comment_id ]->data->guests );
+		$this->assertFalse( $states[ $email_comment_id ]->data->anonymous );
+		$this->assertInstanceOf( Email::class, $states[ $email_comment_id ]->provider );
+	}
+
+	/**
+	 * Hydrate_many builds the same data as hydrating one comment at a time.
+	 *
+	 * @since TBD
+	 * @covers ::hydrate_many
+	 * @covers ::hydrate
+	 *
+	 * @return void
+	 */
+	public function test_hydrate_many_matches_single_hydration(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING, 3 ), null );
+		$storage->save( $this->user_intent( $this->factory->user->create(), Status::NOT_ATTENDING, 0, true ), null );
+
+		$comments = $this->get_rsvp_comments( $storage );
+		$states   = Storage::hydrate_many( $comments );
+
+		foreach ( $comments as $comment ) {
+			$single = Utility::invoke_hidden_method( $storage, 'hydrate', array( $comment ) );
+
+			$this->assertEquals( $single->data, $states[ (int) $comment->comment_ID ]->data );
+		}
+	}
+
+	/**
+	 * Hydrate_many returns nothing for no comments.
+	 *
+	 * @since TBD
+	 * @covers ::hydrate_many
+	 *
+	 * @return void
+	 */
+	public function test_hydrate_many_with_no_comments(): void {
+		$this->assertSame( array(), Storage::hydrate_many( array() ) );
+	}
+
+	/**
+	 * Hydrate_many skips what isn't a resolvable RSVP and keeps the rest.
+	 *
+	 * @since TBD
+	 * @covers ::hydrate_many
+	 *
+	 * @return void
+	 */
+	public function test_hydrate_many_skips_unresolvable_comments(): void {
+		list( $event_id, $storage ) = $this->make_storage();
+
+		$valid = $storage->save( $this->user_intent( $this->factory->user->create(), Status::ATTENDING ), null );
+
+		$plain_id = $this->factory->comment->create( array( 'comment_post_ID' => $event_id ) );
+
+		// An RSVP comment without a provider term, user or email.
+		$orphan_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $event_id,
+				'comment_type'         => Rsvp::COMMENT_TYPE,
+				'user_id'              => 0,
+				'comment_author_email' => '',
+			)
+		);
+
+		// A resolvable provider with a malformed address.
+		$bad_email_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $event_id,
+				'comment_type'         => Rsvp::COMMENT_TYPE,
+				'user_id'              => 0,
+				'comment_author_email' => 'not-an-email@',
+			)
+		);
+		wp_set_object_terms( $bad_email_id, Email::get_slug(), Email::TAXONOMY );
+
+		$states = Storage::hydrate_many(
+			array(
+				$valid->comment,
+				get_comment( $plain_id ),
+				get_comment( $orphan_id ),
+				get_comment( $bad_email_id ),
+				'not a comment',
+			)
+		);
+
+		$this->assertSame( array( (int) $valid->comment->comment_ID ), array_keys( $states ) );
+	}
+
+	/**
+	 * An RSVP saved before provider terms existed still hydrates, through the
+	 * user fallback.
+	 *
+	 * @since TBD
+	 * @covers ::hydrate_many
+	 *
+	 * @return void
+	 */
+	public function test_hydrate_many_resolves_rows_without_provider_term(): void {
+		list( $event_id ) = $this->make_storage();
+
+		$comment_id = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $event_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 1,
+				'user_id'          => $this->factory->user->create(),
+			)
+		);
+		wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY );
+
+		$states = Storage::hydrate_many( array( get_comment( $comment_id ) ) );
+
+		$this->assertArrayHasKey( $comment_id, $states );
+		$this->assertInstanceOf( User::class, $states[ $comment_id ]->provider );
+		$this->assertSame( Status::ATTENDING, $states[ $comment_id ]->data->status );
+	}
+
+	/**
+	 * An anonymous email RSVP without a provider term hydrates for a viewer who can't see its address.
+	 *
+	 * @since TBD
+	 * @covers ::hydrate_many
+	 *
+	 * @return void
+	 */
+	public function test_hydrate_many_resolves_anonymous_email_without_provider_term(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+		wp_delete_object_term_relationships( $id, Provider::TAXONOMY );
+
+		$comment = get_comment( $id );
+		$this->assertSame( '', $comment->comment_author_email, 'The comment hides the address.' );
+
+		$states = Storage::hydrate_many( array( $comment ) );
+
+		$this->assertArrayHasKey( $id, $states );
+		$this->assertInstanceOf( Email::class, $states[ $id ]->provider );
+		$this->assertSame( 'ann@example.test', $states[ $id ]->data->identity->value );
+	}
+
+	/**
+	 * The number of queries doesn't grow with the number of comments.
+	 *
+	 * Every RSVP has its own account, so this covers the accounts too.
+	 *
+	 * @since TBD
+	 * @covers ::hydrate_many
+	 *
+	 * @return void
+	 */
+	public function test_hydrate_many_query_count_does_not_grow_with_comments(): void {
+		list( , $storage ) = $this->make_storage();
+
+		for ( $i = 0; $i < 8; $i++ ) {
+			$storage->save(
+				$this->user_intent( $this->factory->user->create(), Status::ATTENDING, $i, 0 === $i % 2 ),
+				null
+			);
+		}
+
+		$comments = $this->get_rsvp_comments( $storage );
+
+		$few  = $this->count_hydrate_many_queries( array_slice( $comments, 0, 2 ) );
+		$many = $this->count_hydrate_many_queries( array_slice( $comments, 0, 5 ) );
+
+		$this->assertSame( $few, $many, 'More comments cost no more queries.' );
+
+		// The caches are warm now, for the same RSVPs.
+		global $wpdb;
+
+		$before = $wpdb->num_queries;
+
+		Storage::hydrate_many( array_slice( $comments, 0, 5 ) );
+
+		$this->assertSame( $before, $wpdb->num_queries, 'With warm caches there are no queries.' );
+	}
+
+	/**
+	 * The status reads the same with and without cached terms, and a failed lookup is no status.
+	 *
+	 * @since TBD
+	 * @covers ::get_status
+	 *
+	 * @return void
+	 */
+	public function test_get_status_from_cache_query_and_error(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$state = $storage->save( $this->user_intent( $this->factory->user->create(), Status::WAITING_LIST ), null );
+		$id    = (int) $state->comment->comment_ID;
+
+		clean_object_term_cache( $id, 'comment' );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $id ), 'Read from the database.' );
+
+		update_object_term_cache( array( $id ), 'comment' );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $id ), 'Read from the cache.' );
+
+		clean_object_term_cache( $id, 'comment' );
+
+		$fail   = static fn () => new WP_Error( 'simulated', 'Simulated term failure.' );
+		add_filter( 'get_object_terms', $fail );
+		$status = Storage::get_status( $id );
+		remove_filter( 'get_object_terms', $fail );
+
+		$this->assertSame( Status::NO_STATUS, $status, 'A failed lookup is no status.' );
 	}
 }
