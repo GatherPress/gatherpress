@@ -14,6 +14,8 @@ Event List (deprecated in 0.34, replaced by the [Event Query](./event-query.md) 
 
 [Event Calendar](./event-calendar.md): shows events in a month, week or day calendar, with Previous and Next links. It is a variation of the Query Loop block.
 
+[Date Selector](./date-selector.md): lists the dates of a recurring event, so viewers can move between them.
+
 ## Other blocks used in an event
 
 See details on [Creating and managing events](../creating-and-managing-events.md)
@@ -47,6 +49,7 @@ Moving a guarded block re-protects it. If you had opened a block and then dragge
 Blocks using Block Guard:
 
 - Add to Calendar
+- Date Selector
 - Online Event
 - RSVP
 - RSVP Response

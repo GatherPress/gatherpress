@@ -56,6 +56,7 @@ final class Setup {
 	protected function setup_hooks(): void {
 		// Called from here because Init:10 from inside Blocks/Event_Query would be too late for that filter to work.
 		add_filter( 'register_block_type_args', array( $this, 'enable_context_for_core_query_block' ), 10, 2 );
+		add_filter( 'register_block_type_args', array( $this, 'skip_date_template_inner_blocks' ), 10, 2 );
 		add_action( 'init', array( $this, 'register_block_classes' ) );
 		add_action( 'init', array( $this, 'register_block_patterns' ) );
 		// Priority 11 needed for block.json translations of title and description.
@@ -110,6 +111,7 @@ final class Setup {
 		Event_Date::get_instance();
 		Event_Query::get_instance();
 		General_Block::get_instance();
+		Group::get_instance();
 		Modal::get_instance();
 		Modal_Manager::get_instance();
 		Online_Event::get_instance();
@@ -351,6 +353,24 @@ final class Setup {
 				array( 'postType', 'postId' )
 			);
 		}
+		return $args;
+	}
+
+	/**
+	 * Stops WordPress rendering the Date Template's inner blocks, which it renders itself for each date.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args       The arguments for registering the block type.
+	 * @param string               $block_type The name of the block type being registered.
+	 *
+	 * @return array<string, mixed> The arguments.
+	 */
+	public function skip_date_template_inner_blocks( array $args, string $block_type ): array {
+		if ( Date_Template::BLOCK_NAME === $block_type ) {
+			$args['skip_inner_blocks'] = true;
+		}
+
 		return $args;
 	}
 

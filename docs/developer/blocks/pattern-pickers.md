@@ -252,6 +252,43 @@ Parallel to the other auto-load filters, but receives the **per-status template 
 rather than a single template, the RSVP block's hydration logic loops over its keys
 to populate `serializedInnerBlocks`.
 
+## Date Selector: `gatherpress.dateSelectorPatterns`
+
+Same shape as RSVP Response. Filters the array of starter patterns shown in the Date
+Selector block's picker. Each entry is `{ name, title, description, template }`.
+
+Four patterns ship by default: _Scrolling cards_, _Wrapping row_, _List_ and _Grid_.
+A pattern needs a `core/group` that holds a `gatherpress/date-template`. The template
+renders one element per date without a wrapper, so the Group's layout arranges the dates:
+
+```js
+import { addFilter } from '@wordpress/hooks';
+import { __ } from '@wordpress/i18n';
+
+addFilter(
+    'gatherpress.dateSelectorPatterns',
+    'my-plugin/two-columns',
+    ( patterns ) => [
+        ...patterns,
+        {
+            name: 'my-plugin/two-columns',
+            title: __( 'Two columns', 'my-plugin' ),
+            description: __( 'Dates in two columns.', 'my-plugin' ),
+            template: [
+                [
+                    'core/group',
+                    { layout: { type: 'grid', columnCount: 2 } },
+                    [ [ 'gatherpress/date-template', {} ] ],
+                ],
+            ],
+        },
+    ]
+);
+```
+
+The picker shows whenever the block has no inner blocks, so it has no `patternPicked`
+attribute.
+
 ## Adding a picker to a new block
 
 The picker component lives at [`src/components/PatternPicker/`](../../../src/components/PatternPicker/)
