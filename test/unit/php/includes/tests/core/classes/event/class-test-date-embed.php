@@ -66,7 +66,7 @@ class Test_Date_Embed extends Base {
 	 */
 	protected function forget(): void {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
-		Utility::set_and_get_hidden_property( Date_Embed::get_instance(), 'building', null );
+		Utility::set_and_get_hidden_property( Date_Embed::get_instance(), 'building', array() );
 		Utility::set_and_get_hidden_property( Date_Pages::get_instance(), 'base', null );
 	}
 
@@ -289,8 +289,14 @@ class Test_Date_Embed extends Base {
 		$this->assertSame( $one_off, $instance->show_date( $one_off, $url ) );
 		$this->assertSame( $post, $instance->show_date( $post, $url ) );
 
-		foreach ( array( array( 'post_password' => 'secret' ), array( 'post_status' => 'draft' ) ) as $change ) {
-			wp_update_post( array_merge( array( 'ID' => $series ), $change ) );
+		foreach ( array( array( 'secret', 'publish' ), array( '', 'draft' ) ) as list( $password, $status ) ) {
+			wp_update_post(
+				array(
+					'ID'            => $series,
+					'post_password' => $password,
+					'post_status'   => $status,
+				)
+			);
 			$this->assertSame( $series, $instance->show_date( $series, $url ) );
 			$this->assertFalse( $instance->is_building( $series ) );
 		}
@@ -334,6 +340,55 @@ class Test_Date_Embed extends Base {
 	}
 
 	/**
+	 * An embed built while another is keeps the outer one's date, and one that never finished is put back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::show_date
+	 * @covers ::restore
+	 * @covers ::is_building
+	 * @covers ::end
+	 *
+	 * @return void
+	 */
+	public function test_nested_embeds(): void {
+		$instance = Date_Embed::get_instance();
+		$series   = $this->series();
+		$plain    = get_permalink( $series );
+		$other    = $this->series( 'other-dates' );
+		$inner    = array(
+			get_permalink( $this->factory()->post->create() ),
+			$plain . '20990126T190000/',
+			get_permalink( $other ) . '20990126T190000/',
+		);
+		$nested   = array();
+		$nest     = function ( $data ) use ( &$nest, &$nested, $inner, $instance, $other ) {
+			remove_filter( 'oembed_response_data', $nest, 5 );
+
+			foreach ( $inner as $url ) {
+				$nested[] = $this->urls_in( (string) wp_oembed_get( $url ) )[0];
+			}
+
+			// Never finished.
+			$instance->show_date( $other, $inner[2] );
+
+			return $data;
+		};
+
+		add_filter( 'oembed_response_data', $nest, 5 );
+
+		$this->assertSame(
+			array( $plain . '20990119T190000/', $plain . '20990119T190000/embed/' ),
+			$this->urls_in( (string) wp_oembed_get( $plain . '20990119T190000/' ) )
+		);
+		$this->assertSame( $inner, $nested );
+		$this->assertFalse( $instance->is_building( $series ) );
+		$this->assertFalse( $instance->is_building( $other ) );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $series ) );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $other ) );
+	}
+
+	/**
 	 * The key comes right after the event's slug, or from the query.
 	 *
 	 * @since TBD
@@ -349,6 +404,8 @@ class Test_Date_Embed extends Base {
 		$cases = array(
 			array( '', 'https://example.org/event/20990101/', $dated ),
 			array( '20990119', 'https://example.org/event/20990101/20990119/embed/', $dated ),
+			array( '20990119', 'https://example.org/20990101/20990101/20990119/', $dated ),
+			array( '20990101', 'https://example.org/event/20990101/20990101/', $dated ),
 			array( '20990119', 'https://example.org/event/イベント/20990119', $kana ),
 			array( '20990119', 'https://example.org/event/Été/20990119/', $case ),
 			array( '20990119', 'https://example.org/event/' . rawurlencode( 'ÉTÉ' ) . '/20990119/', $case ),

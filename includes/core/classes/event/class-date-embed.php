@@ -32,12 +32,13 @@ final class Date_Embed {
 	use Singleton;
 
 	/**
-	 * The event whose embed is being built, and the date set for it before.
+	 * The embeds being built, with the date each event showed before. The last one was started inside the others.
 	 *
 	 * @since TBD
-	 * @var array{post_id: int, previous: array<string, string>|null}|null
+	 *
+	 * @var list<array{post_id: int, previous: array<string, mixed>|null}>
 	 */
-	protected ?array $building = null;
+	protected array $building = array();
 
 	/**
 	 * Class constructor.
@@ -79,7 +80,10 @@ final class Date_Embed {
 	 * @return mixed The post ID, or 0 for a date that has no page.
 	 */
 	public function show_date( mixed $post_id, mixed $url ): mixed {
-		$this->end();
+		// A callback adding to an embed can build another inside it. Otherwise, any still listed never finished.
+		while ( $this->building && ! doing_filter( 'oembed_response_data' ) ) {
+			$this->end();
+		}
 
 		$post = $post_id ? get_post( (int) $post_id ) : null;
 
@@ -103,7 +107,7 @@ final class Date_Embed {
 			return 0;
 		}
 
-		$this->building = array(
+		$this->building[] = array(
 			'post_id'  => $post->ID,
 			'previous' => Current_Occurrence::get_instance()->replace(
 				$post->ID,
@@ -127,8 +131,11 @@ final class Date_Embed {
 	 * @return mixed The data, unchanged.
 	 */
 	public function restore( mixed $data, WP_Post $post ): mixed {
-		if ( $this->is_building( $post->ID ) ) {
-			$this->end();
+		$ended = $this->is_building( $post->ID ) ? null : $post->ID;
+
+		// Its own, after any built inside it that never finished.
+		while ( $ended !== $post->ID ) {
+			$ended = $this->end();
 		}
 
 		return $data;
@@ -144,21 +151,23 @@ final class Date_Embed {
 	 * @return bool True while its embed is built.
 	 */
 	public function is_building( int $post_id ): bool {
-		return ( $this->building['post_id'] ?? null ) === $post_id;
+		return in_array( $post_id, array_column( $this->building, 'post_id' ), true );
 	}
 
 	/**
-	 * Put back the date of the event whose embed is being built, if any.
+	 * Put back the date of the event whose embed was started last.
 	 *
 	 * @since TBD
 	 *
-	 * @return void
+	 * @return int The event's post ID, or 0 when no embed is being built.
 	 */
-	protected function end(): void {
-		if ( $this->building ) {
-			Current_Occurrence::get_instance()->replace( $this->building['post_id'], $this->building['previous'] );
+	protected function end(): int {
+		$last = array_pop( $this->building );
+
+		if ( $last ) {
+			Current_Occurrence::get_instance()->replace( $last['post_id'], $last['previous'] );
 		}
 
-		$this->building = null;
+		return $last['post_id'] ?? 0;
 	}
 }
