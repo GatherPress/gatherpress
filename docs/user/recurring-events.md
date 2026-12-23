@@ -64,7 +64,7 @@ Cancel one occurrence, such as a holiday week, without changing the schedule.
 2. In the **Occurrence** panel, set **Occurrence status** to **Canceled**.
 3. Click **Publish**, or **Save** if it already has published changes.
 
-The occurrence stays in event lists, the Occurrence Selector and the calendar, marked as canceled. Its page says it was canceled and links to the next one. It takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
+The occurrence keeps its page and stays in event lists, the Occurrence Selector and the calendar, marked as canceled. It takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
 
 After you publish, the editor offers to tell its attendees, for example "The status of January 12, 2027 7:00 pm changed to Canceled. Tell 12 attendees?". **Compose Message** opens the email, and nothing is sent until you send it. See [Emails](./emails.md).
 

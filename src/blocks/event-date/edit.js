@@ -415,9 +415,11 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 					/>
 				</ToolbarGroup>
 			</BlockControls>
-			<ViewerTimeTooltip isLink={ isLink } label={ viewerTimeLabel }>
-				{ displayedDateTime }
-			</ViewerTimeTooltip>
+			<span className="gatherpress-event-date__datetime">
+				<ViewerTimeTooltip isLink={ isLink } label={ viewerTimeLabel }>
+					{ displayedDateTime }
+				</ViewerTimeTooltip>
+			</span>
 			{ repeatShown && repeatPattern && (
 				<span className="gatherpress-event-date__repeat">{ summarize( repeatPattern ) }</span>
 			) }

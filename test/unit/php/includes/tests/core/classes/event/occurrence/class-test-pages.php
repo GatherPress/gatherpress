@@ -12,13 +12,10 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
-use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
-use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
-use GatherPress\Core\Event\Status;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP;
@@ -44,12 +41,11 @@ class Test_Pages extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @var array{current: mixed, noticed: mixed, canceled_noticed: mixed}
+	 * @var array{current: mixed, noticed: mixed}
 	 */
 	protected array $found = array(
-		'current'          => array(),
-		'noticed'          => false,
-		'canceled_noticed' => false,
+		'current' => array(),
+		'noticed' => false,
 	);
 
 	/**
@@ -65,9 +61,8 @@ class Test_Pages extends Base {
 		$this->redirected = null;
 		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ), 10, 2 );
 		$this->found = array(
-			'current'          => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
-			'noticed'          => Utility::get_hidden_property( Occurrence_Pages::get_instance(), 'noticed' ),
-			'canceled_noticed' => Utility::get_hidden_property( Occurrence_Pages::get_instance(), 'canceled_noticed' ),
+			'current' => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
+			'noticed' => Utility::get_hidden_property( Occurrence_Pages::get_instance(), 'noticed' ),
 		);
 		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'noticed', false );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
@@ -83,11 +78,6 @@ class Test_Pages extends Base {
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', $this->found['current'] );
 		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'noticed', $this->found['noticed'] );
-		Utility::set_and_get_hidden_property(
-			Occurrence_Pages::get_instance(),
-			'canceled_noticed',
-			$this->found['canceled_noticed']
-		);
 
 		parent::tear_down();
 	}
@@ -221,12 +211,6 @@ class Test_Pages extends Base {
 					'name'     => 'the_content',
 					'priority' => 10,
 					'callback' => array( $instance, 'add_notice' ),
-				),
-				array(
-					'type'     => 'filter',
-					'name'     => 'the_content',
-					'priority' => 10,
-					'callback' => array( $instance, 'add_canceled_notice' ),
 				),
 				array(
 					'type'     => 'filter',
@@ -1727,162 +1711,5 @@ class Test_Pages extends Base {
 			Occurrence_Pages::url( get_permalink( $post_id ), '20990124T190000' ),
 			$this->redirected[0] ?? null
 		);
-	}
-
-	/**
-	 * A canceled occurrence's page says so, once, and links to the next one that goes ahead.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::add_canceled_notice
-	 * @covers ::is_canceled_occurrence
-	 *
-	 * @return void
-	 */
-	public function test_add_canceled_notice(): void {
-		$instance = Occurrence_Pages::get_instance();
-		$post_id  = $this->series( '2035-01-15' );
-		$cancel   = static fn( string $key ): bool => Occurrence_Status::set(
-			get_post( Occurrence_Overrides::get_instance()->save( $post_id, $key ) ),
-			'canceled'
-		);
-		$notice   = static function () use ( $instance, $post_id ): string {
-			Utility::set_and_get_hidden_property( $instance, 'canceled_noticed', false );
-			setup_postdata( get_post( $post_id ) );
-
-			return $instance->add_canceled_notice( '<p>Body</p>' );
-		};
-
-		$this->visit( $post_id, '20350105T190000' );
-
-		$this->assertSame( '<p>Body</p>', $notice(), 'The occurrence goes ahead.' );
-
-		$cancel( '20350105T190000' );
-
-		$content = $notice();
-
-		$this->assertStringContainsString(
-			'This occurrence has been canceled. The next occurrence is <a href="',
-			$content
-		);
-		$this->assertStringContainsString( '20350115T190000', $content );
-		$this->assertStringEndsWith( '<p>Body</p>', $content );
-		$this->assertSame( '<p>Again</p>', $instance->add_canceled_notice( '<p>Again</p>' ), 'Once per page.' );
-
-		add_filter( 'get_the_excerpt', array( $instance, 'add_canceled_notice' ) );
-		Utility::set_and_get_hidden_property( $instance, 'canceled_noticed', false );
-
-		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- A core filter.
-		$this->assertSame( 'Excerpt', apply_filters( 'get_the_excerpt', 'Excerpt', get_post( $post_id ) ) );
-		$this->assertFalse( Utility::get_hidden_property( $instance, 'canceled_noticed' ), 'The page keeps its own.' );
-
-		add_filter( 'post_password_required', '__return_true' );
-		$this->assertSame( '<p>Body</p>', $notice(), 'A password is still needed.' );
-		remove_filter( 'post_password_required', '__return_true' );
-
-		$cancel( '20350115T190000' );
-		$this->visit( $post_id, '20350115T190000' );
-
-		$this->assertStringStartsWith(
-			'<p class="gatherpress-occurrence-notice" role="status">This occurrence has been canceled.</p>',
-			$notice(),
-			'An earlier occurrence is not called the next one.'
-		);
-
-		( new Status( $post_id ) )->set( 'canceled' );
-
-		$this->assertSame( '<p>Body</p>', $notice(), 'The whole event is canceled.' );
-	}
-
-	/**
-	 * A canceled occurrence's notice gives no next one when none is left that goes ahead.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::add_canceled_notice
-	 *
-	 * @return void
-	 */
-	public function test_add_canceled_notice_without_a_next_occurrence(): void {
-		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-
-		( new Event( $post_id ) )->rules()->replace(
-			array(
-				array(
-					'starts_on' => '2099-01-05',
-					'ends_on'   => '2099-01-05',
-					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
-					'times'     => array( '19:00' ),
-					'timezone'  => 'UTC',
-					'duration'  => 60,
-				),
-			)
-		);
-		Occurrence_Status::set(
-			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
-			'canceled'
-		);
-		$this->visit( $post_id, '20990105T190000' );
-		setup_postdata( get_post( $post_id ) );
-		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'canceled_noticed', false );
-
-		$this->assertSame(
-			'<p class="gatherpress-occurrence-notice" role="status">This occurrence has been canceled.</p>',
-			Occurrence_Pages::get_instance()->add_canceled_notice( '' )
-		);
-	}
-
-	/**
-	 * A canceled occurrence's notice passes over one of an overlapping schedule that started earlier and still runs.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::add_canceled_notice
-	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_to_go_ahead
-	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
-	 *
-	 * @return void
-	 */
-	public function test_add_canceled_notice_with_overlapping_schedules(): void {
-		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$rule    = array(
-			'starts_on' => '2099-01-05',
-			'ends_on'   => '2099-01-19',
-			'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
-			'times'     => array( '19:00' ),
-			'timezone'  => 'UTC',
-			'duration'  => 60,
-		);
-
-		( new Event( $post_id ) )->rules()->replace(
-			array(
-				$rule,
-				// One that runs for ten days, from before the canceled one until after it.
-				array_merge(
-					$rule,
-					array(
-						'starts_on' => '2099-01-04',
-						'ends_on'   => '2099-01-04',
-						'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
-						'duration'  => 14400,
-					)
-				),
-			)
-		);
-
-		$this->assertNotNull( ( new Event( $post_id ) )->occurrences()->find( '20990104T190000' ) );
-
-		Occurrence_Status::set(
-			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
-			'canceled'
-		);
-		$this->visit( $post_id, '20990105T190000' );
-		setup_postdata( get_post( $post_id ) );
-		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'canceled_noticed', false );
-
-		$content = Occurrence_Pages::get_instance()->add_canceled_notice( '' );
-
-		$this->assertStringContainsString( '20990112T190000', $content );
-		$this->assertStringNotContainsString( '20990104T190000', $content );
 	}
 }

@@ -14,6 +14,7 @@ if ( ! isset( $wrapper_attributes, $datetime, $link, $has_viewer_time ) ) {
 }
 ?>
 <div <?php echo wp_kses_data( $wrapper_attributes ); ?>>
+	<span class="gatherpress-event-date__datetime">
 	<?php if ( '' !== $link && $has_viewer_time ) { ?>
 		<a href="<?php echo esc_url( $link ); ?>" data-wp-class--gatherpress-tooltip="state.hasViewerTime" data-wp-bind--data-gatherpress-tooltip="state.viewerTimeLabel">
 	<?php } elseif ( '' !== $link ) { ?>
@@ -31,6 +32,7 @@ if ( ! isset( $wrapper_attributes, $datetime, $link, $has_viewer_time ) ) {
 	<?php } elseif ( $has_viewer_time ) { ?>
 		</span>
 	<?php } ?>
+	</span>
 	<?php if ( ! empty( $status_label ) ) : ?>
 		<span class="screen-reader-text gatherpress--screen-reader-text"><?php echo esc_html( sprintf( ' (%s)', $status_label ) ); ?></span>
 	<?php endif; ?>

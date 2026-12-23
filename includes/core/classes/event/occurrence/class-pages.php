@@ -38,7 +38,6 @@ use WP_Post_Type;
  *   day's date when only the time moved, or to the next occurrence, with a notice
  *   saying the bookmarked occurrence is no longer on the schedule.
  * - A malformed key, or one outside the series' occurrences, is a 404.
- * - An occurrence canceled on its own keeps its page, which says so and links to the next one.
  * - An occurrence that has ended is `noindex`, so search shows the occurrences still to come, except the
  *   last one of a series that is over, so search still finds the series.
  *
@@ -87,14 +86,6 @@ final class Pages {
 	protected bool $noticed = false;
 
 	/**
-	 * Whether this page's content says its occurrence is canceled.
-	 *
-	 * @since TBD
-	 * @var bool
-	 */
-	protected bool $canceled_noticed = false;
-
-	/**
 	 * The repeating event whose plain URL is showing one of its occurrences, as the page's queried post.
 	 *
 	 * @since TBD
@@ -129,7 +120,6 @@ final class Pages {
 		add_filter( 'redirect_canonical', array( $this, 'keep_split_url' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
-		add_filter( 'the_content', array( $this, 'add_canceled_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
 		add_filter( 'wp_sitemaps_posts_query_args', array( $this, 'sitemap_query_args' ), 10, 2 );
 		add_filter( 'wp_sitemaps_posts_entry', array( $this, 'sitemap_entry' ), 10, 2 );
@@ -814,70 +804,6 @@ final class Pages {
 			'<p class="gatherpress-occurrence-notice" role="status">%s</p>',
 			esc_html( sprintf( $message, $date ) )
 		) . $content;
-	}
-
-	/**
-	 * Say, above the content of a canceled occurrence's page, that it is canceled, and link to the next one.
-	 *
-	 * Hooked to `the_content`. Only for an occurrence canceled on its own, once. When
-	 * the whole event is canceled there's no other one to go to.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $content The content.
-	 *
-	 * @return string The content, with the notice first on a canceled occurrence's page.
-	 */
-	public function add_canceled_notice( string $content ): string {
-		$post_id = get_queried_object_id();
-
-		// An excerpt made from the content runs this filter too, and isn't the page's content.
-		if (
-			$this->canceled_noticed || ! is_singular() || get_the_ID() !== $post_id
-			|| doing_filter( 'get_the_excerpt' ) || post_password_required( $post_id )
-			|| ! $this->is_canceled_occurrence( $post_id )
-		) {
-			return $content;
-		}
-
-		$this->canceled_noticed = true;
-
-		$notice = esc_html__( 'This occurrence has been canceled.', 'gatherpress' );
-		$event  = ( new Event( $post_id ) )->occurrences();
-		$shown  = $event->find( (string) ( Current::get_instance()->get( $post_id )['recurrence_id'] ?? '' ) );
-		$now    = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
-		// It starts after the canceled one, so one that began earlier and still runs is never called the next.
-		$next = $event->next_to_go_ahead( max( $now, $shown->start ?? $now ), null, $shown?->start );
-
-		if ( $next ) {
-			$url     = Current::get_instance()->with(
-				$post_id,
-				$next,
-				static fn(): string => (string) get_permalink( $post_id )
-			);
-			$notice .= ' ' . sprintf(
-				/* translators: %s: An occurrence's date, linked to its page. */
-				esc_html__( 'The next occurrence is %s.', 'gatherpress' ),
-				sprintf( '<a href="%s">%s</a>', esc_url( $url ), esc_html( $next->label() ) )
-			);
-		}
-
-		return sprintf( '<p class="gatherpress-occurrence-notice" role="status">%s</p>', $notice ) . $content;
-	}
-
-	/**
-	 * Whether an event is showing an occurrence that is canceled on its own.
-	 *
-	 * @since TBD
-	 *
-	 * @param int $post_id The post ID.
-	 *
-	 * @return bool True when the occurrence shown is canceled and its event isn't.
-	 */
-	protected function is_canceled_occurrence( int $post_id ): bool {
-		return post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
-			&& ( new Event_Status( $post_id ) )->is_canceled()
-			&& Event_Status::STATUS_CANCELED !== Status::of_series( $post_id );
 	}
 
 	/**

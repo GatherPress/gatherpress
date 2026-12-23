@@ -3342,7 +3342,6 @@ class Test_Overrides extends Base {
 	 *
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::primary_from_rules
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
-	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_to_go_ahead
 	 *
 	 * @return void
 	 */
