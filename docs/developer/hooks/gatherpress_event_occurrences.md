@@ -1,10 +1,10 @@
 # gatherpress_event_occurrences
 
 
-Lets repeat rules supply an event's dates within a range.
+Lets repeat rules supply an event's occurrences within a range.
 
-Calendars, lists and feeds ask for dates through here, so a plugin that
-expands repeat rules returns each date in the range as an occurrence.
+Calendars, lists and feeds ask for occurrences through here, so a plugin that
+expands repeat rules returns each occurrence in the range as an occurrence.
 
 
 if it overlaps the range.
@@ -30,7 +30,7 @@ add_filter(
 
 ## Parameters
 
-- `Occurrence[]` $occurrences The occurrences. Without repeat rules, the event's one date Other variable names: `$occurrences`
+- `Occurrence[]` $occurrences The occurrences. Without repeat rules, the event's one occurrence Other variable names: `$occurrences`
 - *`int`* `$post_id` The event post ID.
 - *`GatherPress\DateTimeInterface`* `$from` Start of the range.
 - *`GatherPress\DateTimeInterface`* `$to` End of the range, exclusive.
@@ -41,7 +41,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-occurrences.php:189](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrences.php#L189)
+- [includes/core/classes/event/occurrence/class-occurrences.php:191](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrences.php#L191)
 ```php
 apply_filters( 'gatherpress_event_occurrences', $occurrences, $this->post_id(), $from, $to )
 ```
