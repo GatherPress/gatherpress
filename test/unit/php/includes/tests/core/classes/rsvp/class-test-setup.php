@@ -83,6 +83,8 @@ class Test_Setup extends Base {
 
 		// Resolve RSVP defaults a test queued for shutdown, so the shared instance is left clean.
 		Setup::get_instance()->resolve_pending_rsvp_defaults();
+		// The same for spots a test freed by moderating an attendee.
+		Utility::set_and_get_hidden_property( Waiting_List::get_instance(), 'freed', array() );
 
 		parent::tear_down();
 	}
@@ -241,12 +243,6 @@ class Test_Setup extends Base {
 				'name'     => 'transition_comment_status',
 				'priority' => 10,
 				'callback' => array( $instance, 'track_unapproval' ),
-			),
-			array(
-				'type'     => 'action',
-				'name'     => 'transition_comment_status',
-				'priority' => 10,
-				'callback' => array( $instance, 'clear_attendee_list' ),
 			),
 			array(
 				'type'     => 'action',
@@ -409,59 +405,6 @@ class Test_Setup extends Base {
 		wp_delete_comment( $comment_id, true );
 
 		$this->assertSame( 1, $this->count_term_rows( $comment_id ) );
-	}
-
-	/**
-	 * Moderating an RSVP changes the attendee list viewers see at once, not when its cache expires.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::clear_attendee_list
-	 *
-	 * @return void
-	 */
-	public function test_moderating_an_rsvp_updates_the_attendee_list(): void {
-		$rsvps   = $this->create_attending_rsvps( 3 );
-		$post_id = (int) get_comment( $rsvps[0] )->comment_post_ID;
-		$count   = static fn(): int => ( new Rsvp( $post_id ) )->responses()['attending']['count'];
-
-		$this->assertSame( 3, $count() );
-
-		wp_set_comment_status( $rsvps[0], 'hold' );
-		$this->assertSame( 2, $count(), 'Unapproved.' );
-
-		wp_set_comment_status( $rsvps[0], 'approve' );
-		$this->assertSame( 3, $count(), 'Approved again.' );
-
-		wp_spam_comment( $rsvps[1] );
-		$this->assertSame( 2, $count(), 'Marked as spam.' );
-
-		wp_delete_comment( $rsvps[2], true );
-		$this->assertSame( 1, $count(), 'Deleted.' );
-	}
-
-	/**
-	 * A change that moves no one on or off the attendee list keeps its cache.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::clear_attendee_list
-	 *
-	 * @return void
-	 */
-	public function test_a_change_off_the_attendee_list_keeps_its_cache(): void {
-		$rsvps   = $this->create_attending_rsvps( 1 );
-		$post_id = (int) get_comment( $rsvps[0] )->comment_post_ID;
-		$comment = $this->factory->comment->create( array( 'comment_post_ID' => $post_id ) );
-
-		wp_set_comment_status( $rsvps[0], 'hold' );
-
-		$generation = Cache::generation( $post_id );
-
-		wp_spam_comment( $rsvps[0] );
-		wp_spam_comment( $comment );
-
-		$this->assertSame( $generation, Cache::generation( $post_id ) );
 	}
 
 	/**

@@ -50,6 +50,8 @@ class Test_Waiting_List extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Link::table() ) );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		// Another class's test may have moderated an attendee.
+		Utility::set_and_get_hidden_property( Waiting_List::get_instance(), 'freed', array() );
 	}
 
 	/**
@@ -61,6 +63,7 @@ class Test_Waiting_List extends Base {
 	 */
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+		Utility::set_and_get_hidden_property( Waiting_List::get_instance(), 'freed', array() );
 
 		parent::tear_down();
 	}

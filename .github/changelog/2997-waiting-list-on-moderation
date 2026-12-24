@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-When an attendee's RSVP is unapproved, marked as spam or deleted, the next person on the waiting list now moves up. The event's attendee list also shows the change right away, instead of after up to 15 minutes.
+When an attendee's RSVP is unapproved, marked as spam or deleted, the next person on the waiting list now moves up.

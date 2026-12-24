@@ -1,6 +1,6 @@
 const { test, expect } = require( '@playwright/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
-const { setMailLog } = require( '../helpers/mail-log' );
+const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
 
 const LOGGED_OUT = { cookies: [], origins: [] };
@@ -70,6 +70,42 @@ test.describe( 'RSVP flows', () => {
 		return page;
 	};
 
+	/**
+	 * RSVP new members to an event, in order.
+	 *
+	 * @param {number}   eventId The event's post ID.
+	 * @param {string[]} names   Their names.
+	 *
+	 * @return {Promise<Object>} Each one's email address, by name.
+	 */
+	const seedRsvps = async ( eventId, names ) => {
+		const emails = {};
+
+		for ( const name of names ) {
+			const username = `${ name.toLowerCase() }-${ Date.now() }`;
+
+			emails[ name ] = `${ username }@example.test`;
+
+			const { id } = await requestUtils.rest( {
+				path: '/wp/v2/users',
+				method: 'POST',
+				data: { username, name, email: emails[ name ], password: username },
+			} );
+
+			userIds.push( id );
+
+			const { success } = await requestUtils.rest( {
+				path: '/gatherpress/v1/event/rsvp',
+				method: 'POST',
+				data: { post_id: eventId, user_id: id, status: 'attending' },
+			} );
+
+			expect( success, `The RSVP of ${ name }` ).toBe( true );
+		}
+
+		return emails;
+	};
+
 	const rsvpBlock = ( page ) => page.locator( '.wp-block-gatherpress-rsvp' );
 	// The block holds the markup of every status, and shows one.
 	const status = ( page, text ) =>
@@ -119,6 +155,16 @@ test.describe( 'RSVP flows', () => {
 
 	const openRsvpsScreen = ( page, eventId ) =>
 		page.goto( `/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_rsvp&post_id=${ eventId }` );
+
+	const rsvpRow = ( page, name ) =>
+		page.locator( 'tr.gatherpress-rsvp' ).filter( { has: page.getByRole( 'checkbox', { name: `Select ${ name }` } ) } );
+	const rsvpResponse = ( page, name ) => rsvpRow( page, name ).locator( '.column-response' );
+
+	const promotion = ( email ) => [
+		email,
+		`Your RSVP for ${ title } is confirmed`,
+		[ 'A spot has opened up' ],
+	];
 
 	const closeModal = async ( page ) => {
 		await page.getByRole( 'dialog' ).getByRole( 'button', { name: 'Close' } ).click();
@@ -364,5 +410,56 @@ test.describe( 'RSVP flows', () => {
 		await visitor.reload();
 		await expect( attendees( visitor ) ).toContainText( 'Attending (1)' );
 		await expect( attendees( visitor ) ).toContainText( 'Sam' );
+	} );
+
+	for ( const action of [ 'Unapprove', 'Spam', 'Delete' ] ) {
+		test( `the next in line moves up when an organizer uses ${ action } on an attendee`, async ( {
+			browser,
+			page,
+		} ) => {
+			const eventId = await seedEvent( { gatherpress_capacity: 2 } );
+			const emails = await seedRsvps( eventId, [ 'Tess', 'Uma', 'Vic', 'Wes' ] );
+			const visitor = await openAs( browser, eventId );
+
+			await expect( attendees( visitor ) ).toContainText( 'Tess' );
+			await openRsvpsScreen( page, eventId );
+			await expect( rsvpResponse( page, 'Vic' ) ).toHaveText( 'Waiting List' );
+
+			await rsvpRow( page, 'Tess' ).hover();
+			await rsvpRow( page, 'Tess' ).getByRole( 'link', { name: action, exact: true } ).click();
+
+			await expect( rsvpResponse( page, 'Vic' ) ).toHaveText( 'Attending' );
+			await expect( rsvpResponse( page, 'Uma' ) ).toHaveText( 'Attending' );
+			await expect( rsvpResponse( page, 'Wes' ) ).toHaveText( 'Waiting List' );
+
+			await visitor.reload();
+			await expect( attendees( visitor ) ).toContainText( 'Attending (2)' );
+			await expect( attendees( visitor ) ).toContainText( 'Vic' );
+			await expect( attendees( visitor ) ).not.toContainText( 'Tess' );
+
+			await expectEmails( requestUtils, title, [ promotion( emails.Vic ) ] );
+		} );
+	}
+
+	test( 'a bulk delete of an attendee and the first in line moves up, and emails, the one after', async ( { page } ) => {
+		const eventId = await seedEvent( { gatherpress_capacity: 2 } );
+		const emails = await seedRsvps( eventId, [ 'Tess', 'Uma', 'Vic', 'Wes' ] );
+
+		await openRsvpsScreen( page, eventId );
+
+		// An attendee, and the first in line for the spot that frees.
+		for ( const name of [ 'Tess', 'Vic' ] ) {
+			await rsvpRow( page, name ).getByRole( 'checkbox' ).check();
+		}
+
+		await page.locator( '#bulk-action-selector-top' ).selectOption( { label: 'Delete' } );
+		await page.locator( '#doaction' ).click();
+
+		await expect( rsvpRow( page, 'Tess' ) ).toHaveCount( 0 );
+		await expect( rsvpRow( page, 'Vic' ) ).toHaveCount( 0 );
+		await expect( rsvpResponse( page, 'Uma' ) ).toHaveText( 'Attending' );
+		await expect( rsvpResponse( page, 'Wes' ) ).toHaveText( 'Attending' );
+
+		await expectEmails( requestUtils, title, [ promotion( emails.Wes ) ] );
 	} );
 } );

@@ -147,7 +147,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.3 Leaves the comment notification and comment text hooks to `Comment_Access`.
-	 * @since TBD    Removes a deleted RSVP's terms, and clears the attendee list of a moderated one.
+	 * @since TBD    Removes a deleted RSVP's terms.
 	 *
 	 * @return void
 	 */
@@ -161,7 +161,6 @@ final class Setup {
 		add_action( 'transition_comment_status', array( $this, 'clear_responses_cache' ), 9, 3 );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
 		add_action( 'transition_comment_status', array( $this, 'track_unapproval' ), 10, 3 );
-		add_action( 'transition_comment_status', array( $this, 'clear_attendee_list' ), 10, 3 );
 		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ), 10, 3 );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
 		add_filter( 'allowed_block_types_all', array( $this, 'filter_rsvp_block_types' ) );
@@ -457,27 +456,6 @@ final class Setup {
 			delete_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY );
 		} elseif ( 'unapproved' === $new_status ) {
 			update_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY, '1' );
-		}
-	}
-
-	/**
-	 * Clears an event's cached attendee list when moderation puts an RSVP on it or takes one off.
-	 *
-	 * Moderation changes the comment without `Rsvp`, which clears the cache after
-	 * its own saves. Only approved RSVPs are listed, so other changes keep the
-	 * cache. A deletion fires this hook too, after the comment is gone.
-	 *
-	 * @since TBD
-	 *
-	 * @param string     $new_status The new comment status.
-	 * @param string     $old_status The old comment status.
-	 * @param WP_Comment $comment    The comment.
-	 *
-	 * @return void
-	 */
-	public function clear_attendee_list( string $new_status, string $old_status, WP_Comment $comment ): void {
-		if ( in_array( 'approved', array( $new_status, $old_status ), true ) && Rsvp::is_comment_type( $comment ) ) {
-			Cache::delete( (int) $comment->comment_post_ID );
 		}
 	}
 
