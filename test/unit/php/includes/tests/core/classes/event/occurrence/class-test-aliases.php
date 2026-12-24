@@ -1030,6 +1030,38 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * A week's occurrences go to the same days whether or not the schedule ends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::suits_better
+	 * @covers ::week_cost
+	 *
+	 * @return void
+	 */
+	public function test_an_end_date_leaves_weeks_alone(): void {
+		foreach ( array( null, '2099-03-15' ) as $ends_on ) {
+			$post_id = $this->series_of( $this->row( array( 'ends_on' => $ends_on ) ) );
+
+			$this->change(
+				$post_id,
+				'2099-01-12',
+				array(
+					'starts_on' => '2099-01-17',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=SA,SU',
+					'ends_on'   => $ends_on,
+				)
+			);
+
+			$aliases = Occurrence_Aliases::get_instance();
+
+			$this->assertSame( '20990117T190000', $aliases->follow( $post_id, '20990112T190000' ) );
+			$this->assertSame( '20990124T190000', $aliases->follow( $post_id, '20990119T190000' ) );
+		}
+	}
+
+	/**
 	 * Every other week, a week's occurrences stay in it when the change starts midweek.
 	 *
 	 * @since TBD
@@ -1262,28 +1294,28 @@ class Test_Aliases extends Base {
 		$this->assertSame( 0, $call( 'week_start', array(), array() ), 'Monday, unless another suits better.' );
 		$this->assertSame( 1, $call( 'week_start', $sunday, $monday ), 'The first that suits Sundays to Mondays.' );
 		$this->assertSame( 0, $call( 'week_start', $on( '2099-01-19' ), $on( '2099-01-16', '2099-01-23' ) ) );
-		$monday_cost = array( 1, 4.0, 2.0, 10 );
+		$monday_cost = array( 1, 4.0, 2.0, 10, 5 );
 
 		foreach (
 			array(
-				'Two fewer matched'               => array( array( 0, 1.0, 0.0, 8 ), false ),
-				'More left behind'                => array( array( 2, 1.0, 0.0, 10 ), false ),
-				'Fewer left behind, a day more'   => array( array( 0, 5.0, 5.0, 9 ), true ),
-				'Fewer left behind, farther'      => array( array( 0, 5.1, 0.0, 10 ), false ),
-				'Less far, and less far earlier'  => array( array( 1, 3.9, 1.9, 10 ), true ),
-				'Less far, but as far earlier'    => array( array( 1, 3.0, 2.0, 10 ), false ),
-				'All earlier, two days less far'  => array( array( 1, 2.0, 2.0, 10 ), true ),
-				'All earlier, but only a day'     => array( array( 1, 3.0, 3.0, 10 ), false ),
-				'Two days less far, some earlier' => array( array( 1, 2.5, 2.0, 10 ), false ),
+				'Two fewer matched'                => array( array( 0, 1.0, 0.0, 8, 8 ), false ),
+				'More left behind'                 => array( array( 2, 1.0, 0.0, 10, 10 ), false ),
+				'Fewer left behind, a day more'    => array( array( 0, 5.0, 5.0, 9, 0 ), true ),
+				'Fewer left behind, farther'       => array( array( 0, 5.1, 0.0, 10, 10 ), false ),
+				'Less far, and less far earlier'   => array( array( 1, 3.9, 1.9, 10, 5 ), true ),
+				'Less far, but as far earlier'     => array( array( 1, 3.0, 2.0, 10, 5 ), false ),
+				'All earlier, two days less far'   => array( array( 1, 2.0, 2.0, 10, 0 ), true ),
+				'All earlier, but only a day'      => array( array( 1, 3.0, 3.0, 10, 0 ), false ),
+				'Two days less far, but one later' => array( array( 1, 2.0, 2.0, 10, 1 ), false ),
 			) as $label => list( $cost, $better )
 		) {
 			$this->assertSame( $better, $call( 'suits_better', $cost, $monday_cost ), $label );
 		}
 
-		$this->assertSame( array( 0, 6.0, 6.0, 1 ), $call( 'week_cost', $sunday, $monday, 0 ) );
-		$this->assertSame( array( 0, 1.0, 0.0, 1 ), $call( 'week_cost', $sunday, $monday, 6 ) );
-		$this->assertSame( array( 1, 0.0, 0.0, 0 ), $call( 'week_cost', $sunday, array(), 0 ) );
-		$this->assertSame( array( 0, 0.0, 0.0, 0 ), $call( 'week_cost', array(), array(), 0 ) );
+		$this->assertSame( array( 0, 6.0, 6.0, 1, 0 ), $call( 'week_cost', $sunday, $monday, 0 ) );
+		$this->assertSame( array( 0, 1.0, 0.0, 1, 1 ), $call( 'week_cost', $sunday, $monday, 6 ) );
+		$this->assertSame( array( 1, 0.0, 0.0, 0, 0 ), $call( 'week_cost', $sunday, array(), 0 ) );
+		$this->assertSame( array( 0, 0.0, 0.0, 0, 0 ), $call( 'week_cost', array(), array(), 0 ) );
 
 		$this->assertSame( 12, $call( 'nearest', array( 8, 12, 20 ), 10, 5, 15 ), 'The later of two as near.' );
 		$this->assertNull( $call( 'nearest', array( 5, 15 ), 10, 5, 15 ), 'Only the days on either side.' );

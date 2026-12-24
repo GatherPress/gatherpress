@@ -550,13 +550,13 @@ final class Aliases {
 	 *
 	 * @since TBD
 	 *
-	 * @param array{int, float, float, int} $cost   The other weekday's cost, from `week_cost()`.
-	 * @param array{int, float, float, int} $monday Monday's cost.
+	 * @param array{int, float, float, int, int} $cost   The other weekday's cost, from `week_cost()`.
+	 * @param array{int, float, float, int, int} $monday Monday's cost.
 	 *
 	 * @return bool True when they do.
 	 */
 	protected static function suits_better( array $cost, array $monday ): bool {
-		list( $missed, $far, $earlier, $matched ) = $cost;
+		list( $missed, $far, $earlier, $matched, $later ) = $cost;
 
 		if ( $matched < max( 1, $monday[3] - 1 ) || $missed > $monday[0] ) {
 			return false;
@@ -567,7 +567,7 @@ final class Aliases {
 		}
 
 		return ( $far < $monday[1] && $earlier < $monday[2] )
-			|| ( $far === $earlier && $far <= $monday[1] - 2 );
+			|| ( 0 === $later && $far <= $monday[1] - 2 );
 	}
 
 	/**
@@ -579,21 +579,23 @@ final class Aliases {
 	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
 	 * @param int                       $start   The weekday, from 0 for Monday.
 	 *
-	 * @return array{int, float, float, int} How many of the first seven days' removed occurrences go without a match,
-	 *                                       how many days the matched ones move on average, in all and earlier, and
-	 *                                       how many are matched.
+	 * @return array{int, float, float, int, int} How many of the first seven days' removed occurrences go without a
+	 *                                            match, how many days the matched ones move on average, in all and
+	 *                                            earlier, how many are matched, and how many of those move later.
 	 */
 	protected static function week_cost( array $removed, array $added, int $start ): array {
 		$map     = self::match_groups( $removed, $added, self::week_from( $start ) );
 		$pairs   = max( 1, count( $map ) );
 		$far     = 0;
 		$earlier = 0;
+		$later   = 0;
 
 		foreach ( $map as $from => $to ) {
 			$days = self::day_number( $added[ $to ] ) - self::day_number( $removed[ $from ] );
 
 			$far     += abs( $days );
 			$earlier += max( 0, -$days );
+			$later   += (int) ( $days > 0 );
 		}
 
 		$days = array_map( array( self::class, 'day_number' ), array_diff_key( $removed, $map ) );
@@ -605,6 +607,7 @@ final class Aliases {
 			round( $far / $pairs, 1 ),
 			round( $earlier / $pairs, 1 ),
 			count( $map ),
+			$later,
 		);
 	}
 
