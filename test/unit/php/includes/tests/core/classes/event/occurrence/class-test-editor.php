@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Rsvp;
@@ -1623,7 +1624,7 @@ class Test_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
 	 *
 	 * @return void
 	 */
@@ -1696,7 +1697,7 @@ class Test_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
 	 *
 	 * @return void
 	 */
@@ -1738,16 +1739,16 @@ class Test_Editor extends Base {
 	}
 
 	/**
-	 * Only an override that becomes published fills its occurrence's waiting list, not one created, moved or kept
-	 * published.
+	 * Only an override that is published or unpublished fills its occurrence's waiting list, not one created, moved or
+	 * kept published.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
 	 *
 	 * @return void
 	 */
-	public function test_process_on_publish_only_when_published(): void {
+	public function test_process_on_status_change_only_when_it_changes(): void {
 		$series  = $this->series();
 		$waiting = static fn(): int => ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'];
 
@@ -1783,7 +1784,13 @@ class Test_Editor extends Base {
 			)
 		);
 
-		$this->assertSame( 1, $waiting(), 'Failed to assert a draft fills nothing.' );
+		$this->assertSame( 0, $waiting(), 'Failed to assert switching to a draft fills the free spot.' );
+
+		// Another one waits, and a spot is free again without a save of the event.
+		( new Rsvp( $series, self::FIRST ) )->save( $this->factory()->user->create(), 'attending' );
+		update_post_meta( $series, 'gatherpress_capacity', 3 );
+
+		$this->assertSame( 1, $waiting() );
 
 		$orphan = $this->factory()->post->create(
 			array(
@@ -1809,6 +1816,97 @@ class Test_Editor extends Base {
 		);
 
 		$this->assertSame( 0, $waiting(), 'Failed to assert publishing the override fills the free spot.' );
+	}
+
+	/**
+	 * A canceled occurrence that goes ahead again, since its changes become a draft, fills its free spots.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
+	 *
+	 * @dataProvider data_unpublishing_a_canceled_occurrence
+	 *
+	 * @param array<string, string> $params The REST request's parameters.
+	 *
+	 * @return void
+	 */
+	public function test_unpublishing_a_canceled_occurrence_fills_the_waiting_list( array $params ): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$users       = $this->factory()->user->create_many( 2 );
+		$status      = static fn(): string => ( new Rsvp( $series, self::FIRST ) )->get( $users[1] )['status'];
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Occurrence_Overrides::POST_TYPE . '/' . $override_id );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Occurrence_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[0], 'attending' );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[1], 'attending' );
+		Occurrence_Status::set( get_post( $override_id ), 'canceled' );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[0], 'not_attending' );
+
+		$this->assertSame( 'waiting_list', $status(), 'Nobody is promoted to a canceled occurrence.' );
+
+		$request->set_body_params( $params );
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertSame( Occurrence_Overrides::DRAFT, get_post_status( $override_id ) );
+		$this->assertSame( 'attending', $status(), 'Failed to assert the draft fills the free spot.' );
+	}
+
+	/**
+	 * The saves that switch a canceled occurrence to a draft.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{array<string, string>}> The REST request's parameters.
+	 */
+	public function data_unpublishing_a_canceled_occurrence(): array {
+		return array(
+			'still canceled in the draft' => array( array( 'status' => 'draft' ) ),
+			'no longer canceled'          => array(
+				array(
+					'status'             => 'draft',
+					'gatherpress_status' => '',
+				),
+			),
+		);
+	}
+
+	/**
+	 * Switching to a draft drops the occurrence's own capacity, so the spots the event's larger one frees are filled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
+	 *
+	 * @return void
+	 */
+	public function test_unpublishing_fills_to_the_events_capacity(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 3 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		$this->assertSame( 2, ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'] );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_status' => Occurrence_Overrides::DRAFT,
+			)
+		);
+
+		$responses = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		$this->assertSame( 2, $responses['attending']['count'], "Failed to assert the event's capacity is filled." );
+		$this->assertSame( 1, $responses['waiting_list']['count'] );
 	}
 
 	/**
