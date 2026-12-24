@@ -106,6 +106,7 @@ final class Setup {
 	 * @since TBD    Instantiates Occurrence_Link.
 	 * @since 0.37.3 Instantiates Comment_Access.
 	 * @since TBD    Instantiates Rest_Api.
+	 * @since TBD    Instantiates External_Id.
 	 *
 	 * @return void
 	 */
@@ -115,6 +116,7 @@ final class Setup {
 		Cleanup::get_instance();
 		Comment_Access::get_instance();
 		Email::get_instance();
+		External_Id::get_instance();
 		Flag_Setup::get_instance();
 		Flag_Rest_Api::get_instance();
 		Form::get_instance();

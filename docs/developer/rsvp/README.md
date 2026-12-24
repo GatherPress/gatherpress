@@ -275,6 +275,10 @@ add_action( 'gatherpress_register_rsvp_types', function ( $registry ) {
 } );
 ```
 
+### How an external ID is looked up
+
+An RSVP with an `EXTERNAL_ID` identity is found by its provider and ID together, through [a table of its own](../data-model/README.md#rsvp-external-ids), so two providers can use the same ID for different people. Pass the provider to `Storage::get()`: without it, an external ID finds no RSVP.
+
 ### What the provider term is (and isn't) for
 
 On save, GatherPress stamps the provider's slug as a `_gatherpress_rsvp_provider` taxonomy term on the RSVP comment. That term is the authoritative record of which provider issued a response, and for a custom identity type such as `EXTERNAL_ID` it is the **only** way to resolve the provider later, since it can't be inferred from a user ID or email. For the two core providers the term is an optimization: the admin Type column and hydration both fall back to inferring `user` from a real user ID and `email` from a valid author email when no term is present, so responses written by paths that don't stamp it (the open RSVP form) still resolve.

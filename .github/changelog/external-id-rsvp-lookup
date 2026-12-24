@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+RSVPs from a provider that uses external IDs are now matched to the right person. Before, a second person's RSVP to an event could replace the first one's.

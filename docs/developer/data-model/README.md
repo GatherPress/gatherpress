@@ -74,7 +74,7 @@ RSVPs are comments of type `gatherpress_rsvp`. Their extras live in comment meta
 | `gatherpress_rsvp_guests` | Guest count. Deleted rather than set to `0` |
 | `gatherpress_custom_<field>` | One row per answered custom field, named from the form schema |
 | `gatherpress_rsvp_anonymous` | `1` when the person is hidden from the public list |
-| `gatherpress_rsvp_external_id` | The identity value for non-user providers, e.g. an email address |
+| `gatherpress_rsvp_external_id` | The ID of a person from a provider with `EXTERNAL_ID` identities. [Looked up through a table](#rsvp-external-ids) |
 | `gatherpress_event_updates_opt_in` | Whether this response wants event email |
 
 Custom field answers are covered in [the RSVP docs](../rsvp/README.md#custom-fields-and-the-form-schema), including the schema they are validated against and how a companion plugin supplies one.
@@ -329,6 +329,12 @@ Cancelling or moving one occurrence, which will be stored on the same post, is s
 `{prefix}gatherpress_occurrence_comments` links an RSVP to the occurrence of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first occurrence. A new RSVP whose row can't be written is deleted and reported as not saved, rather than kept on the first occurrence, and an RSVP form or request naming an occurrence the event no longer has is refused, including any occurrence for an event that has stopped repeating since the page loaded; the form's field is `gatherpress_recurrence_id`, so it can't share a custom field's name. An occurrence asked for that the event doesn't have isn't swapped for another, and while the table isn't there every occurrence's RSVPs are refused rather than kept on the first occurrence. Each site creates the table on its first request, and waits an hour before trying again after a failed attempt. Schedule changes keep the rows on their occurrences while RSVPs are turned off. See [RSVPs per occurrence of a repeating event](../rsvp/README.md#rsvps-per-occurrence-of-a-repeating-event).
 
 A series can't stop repeating, as with `{ "pattern": null }`, while an occurrence after its first has RSVPs: its rules are refused with `gatherpress_rules_occurrence_rsvps`, since every occurrence's RSVPs would then count for the one occurrence left. `Rsvp\Occurrence_Link` refuses it through the `gatherpress_event_rules_refusal` filter, which `Event\Repeat\Rules` applies to every write.
+
+## RSVP external IDs
+
+`{prefix}gatherpress_rsvp_external_ids` finds an RSVP by the ID its person has in another system, such as a ticketing service. It has one row per RSVP whose provider has `EXTERNAL_ID` identities: `comment_id` (the key), `provider` (the provider's slug) and `external_id`, indexed on `(external_id, provider)`. Two providers can use the same ID for different people. The event isn't in the table, as the comment has it.
+
+The ID is also in the `gatherpress_rsvp_external_id` comment meta, which it is read from. `Rsvp\External_Id` owns the table and removes the row when the RSVP is deleted, not when it's trashed. Save RSVPs through GatherPress so both are written.
 
 ## Comment occurrences
 
