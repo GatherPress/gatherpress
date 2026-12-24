@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
 use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
@@ -95,6 +96,7 @@ class Test_Setup extends Base {
 			Occurrence_Overrides::class      => array( 'clean_post_cache', 'flush' ),
 			Meta::class                      => array( 'registered_post_type', 'register' ),
 			Occurrence_Index::class          => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Occurrence_Index_Status::class   => array( 'set_object_terms', 'handle_terms_set' ),
 			Query::class                     => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
 			Reminder::class                  => array( Reminder::SWEEP_ACTION, 'sweep' ),
 			Repeat_Field::class              => array( 'rest_api_init', 'register' ),

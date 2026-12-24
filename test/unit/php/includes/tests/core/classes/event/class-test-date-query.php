@@ -360,7 +360,8 @@ class Test_Date_Query extends Base {
 		);
 		$this->assertSame(
 			" AND EXISTS ( SELECT 1 FROM `{$index}` AS `gatherpress_occurrences`"
-				. " WHERE `gatherpress_occurrences`.post_id = `{$wpdb->posts}`.ID"
+				. ' WHERE `gatherpress_occurrences`.past_horizon = 0'
+				. " AND `gatherpress_occurrences`.post_id = `{$wpdb->posts}`.ID"
 				. " AND `gatherpress_occurrences`.`datetime_end_gmt` >= '2026-06-01 00:00:00' )",
 			Date_Query::overlap_sql( 'datetime_start_gmt', '2026-06-01 00:00:00', '', true )
 		);

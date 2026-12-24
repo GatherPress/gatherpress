@@ -10,11 +10,13 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTime;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Admin_List;
+use GatherPress\Core\Event\Date_Query;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
+use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -4651,7 +4653,11 @@ class Test_Query extends Base {
 		);
 		$pieces = Query::get_instance()->join_occurrence_index( $clause, new WP_Query() );
 
-		$this->assertSame( " LEFT JOIN {$index} AS {$events} ON 1=1", $pieces['join'], 'The index takes the name.' );
+		$this->assertSame(
+			" LEFT JOIN {$index} AS {$events} ON {$events}.past_horizon = 0 AND 1=1",
+			$pieces['join'],
+			'The index takes the name.'
+		);
 		$this->assertSame(
 			"{$events}.datetime_start_gmt ASC, {$events}.post_id ASC, {$events}.recurrence_id ASC,"
 				. " {$events}.datetime_start_gmt ASC",
@@ -5225,7 +5231,6 @@ class Test_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::active_condition
 	 *
 	 * @return void
 	 */
@@ -5234,14 +5239,6 @@ class Test_Query extends Base {
 		$overrides = Occurrence_Overrides::get_instance();
 		$next      = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
 
-		$this->assertSame(
-			'',
-			Utility::invoke_hidden_method(
-				new Occurrence_Query(),
-				'active_condition',
-				array( 'occurrences', Occurrence_Status::canceled(), Occurrence_Status::kept() )
-			)
-		);
 		$this->assertTrue( Occurrence_Status::set( get_post( $overrides->save( $series, $next ) ), 'canceled' ) );
 
 		$primary = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
@@ -5251,14 +5248,6 @@ class Test_Query extends Base {
 		);
 
 		$this->assertNotSame( $next, $primary );
-		$this->assertStringContainsString(
-			"'{$series}:{$next}'",
-			Utility::invoke_hidden_method(
-				new Occurrence_Query(),
-				'active_condition',
-				array( 'occurrences', Occurrence_Status::canceled(), Occurrence_Status::kept() )
-			)
-		);
 		$this->assertSame(
 			array( $primary ),
 			$shown( $this->admin_list_of_every_event( array( 'post__in' => array( $series ) ) ) ),
@@ -5311,7 +5300,7 @@ class Test_Query extends Base {
 			'A month or window of every event.'
 		);
 		// phpcs:enable WordPress.DB
-		$this->assertStringNotContainsString( 'NOT IN', $past['join'] );
+		$this->assertStringNotContainsString( 'status', $past['join'], 'It shows the latest, canceled or not.' );
 
 		// The whole series canceled, but for one.
 		$later = $wpdb->get_var( // phpcs:ignore WordPress.DB
@@ -5442,7 +5431,7 @@ class Test_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
 	 *
 	 * @return void
 	 */
@@ -5479,7 +5468,6 @@ class Test_Query extends Base {
 		// phpcs:ignore WordPress.DB -- Explaining the list's query.
 		$plan = array_column( $wpdb->get_results( 'EXPLAIN ' . $upcoming->request ), 'select_type' );
 
-		$this->assertContains( 'UNION', $plan );
 		$this->assertNotContains( 'DEPENDENT SUBQUERY', $plan, 'Nothing runs again for each row.' );
 	}
 
@@ -5489,7 +5477,7 @@ class Test_Query extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
 	 *
 	 * @return void
 	 */
@@ -5544,16 +5532,16 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * The query is as it was when the index holds the occurrence to show, or nothing goes ahead.
+	 * Lists stay within the horizon when an occurrence there goes ahead, or when none goes ahead at all.
 	 *
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
 	 *
 	 * @return void
 	 */
-	public function test_lists_add_nothing_when_the_index_has_the_occurrence(): void {
+	public function test_lists_stay_within_the_horizon_when_they_can(): void {
 		$series = $this->series_past_a_month_horizon()[0];
 		$next   = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
 
@@ -5568,7 +5556,6 @@ class Test_Query extends Base {
 			array( ( new Event( $series ) )->occurrences()->primary()->recurrence_id ),
 			$this->shown_keys( $one_canceled )
 		);
-		$this->assertStringNotContainsString( 'UNION', $one_canceled->request );
 
 		// A series that ends within the horizon, with every occurrence left canceled.
 		$ending = $this->series_past_a_month_horizon( gmdate( 'Y-m-d', time() + 2 * WEEK_IN_SECONDS ) )[0];
@@ -5579,197 +5566,125 @@ class Test_Query extends Base {
 		$all_canceled = $this->upcoming_once( array( $ending ) );
 
 		$this->assertSame( array( $first ), $this->shown_keys( $all_canceled ), 'It stays on the first.' );
-		$this->assertStringNotContainsString( 'UNION', $all_canceled->request );
 	}
 
 	/**
-	 * A series without a primary occurrence keeps the canceled one the index holds.
+	 * Only lists of each event once, and the admin list's picker, show the occurrence stored past the horizon.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 * @covers ::join_occurrence_index
+	 * @covers \GatherPress\Core\Event\Date_Query::overlap_sql
+	 * @covers \GatherPress\Core\Event\Admin_List::get_event_date_months
+	 * @covers \GatherPress\Core\Event\Occurrence\Row::indexed_occurrences
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_past_horizon_skips_a_series_without_a_primary_occurrence(): void {
+	public function test_other_lists_stop_at_the_horizon(): void {
 		$series = $this->series_past_a_month_horizon()[0];
-		$next   = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
 
 		$this->cancel_indexed_occurrences( $series );
-		add_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
 
-		$query     = new Occurrence_Query();
-		$condition = Utility::invoke_hidden_method(
-			$query,
-			'active_condition',
-			array( Occurrence_Index::ALIAS, Occurrence_Status::canceled(), Occurrence_Status::kept() )
+		$far   = ( new Event( $series ) )->occurrences()->primary();
+		$month = static fn( \stdClass $row ): string => sprintf( '%d-%02d', $row->year, $row->month );
+
+		$this->assertSame(
+			array( $far->recurrence_id ),
+			$this->shown_keys( $this->upcoming_once( array( $series ) ) ),
+			'A list of each event once.'
 		);
 
-		$selects = Utility::invoke_hidden_method(
-			$query,
-			'past_horizon',
-			array( array( $series ), $condition, gmdate( Event::DATETIME_FORMAT ) )
+		$every = $this->upcoming_once(
+			array( $series ),
+			array(
+				Query::OCCURRENCES_PARAM => true,
+				'posts_per_page'         => 100,
+			)
 		);
 
-		$this->assertSame( array(), $selects );
-
-		$upcoming = $this->upcoming_once( array( $series ) );
-
-		$this->assertSame( array( $next ), $this->shown_keys( $upcoming ) );
-	}
-
-	/**
-	 * An upcoming list without unfinished events shows no occurrence that has started, whatever a plugin picks.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
-	 *
-	 * @return void
-	 */
-	public function test_past_horizon_follows_the_date_condition_of_the_list(): void {
-		$series  = $this->series_past_a_month_horizon()[0];
-		$next    = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
-		$start   = new \DateTimeImmutable( '-10 minutes', new \DateTimeZone( 'UTC' ) );
-		$running = new Occurrence( $series, $start->format( 'Ymd\THis' ), $start, $start->modify( '+1 hour' ) );
-
-		$this->cancel_indexed_occurrences( $series );
-		add_filter( 'gatherpress_event_primary_occurrence', static fn(): Occurrence => $running );
-
-		$not_started = $this->upcoming_once( array( $series ), array( 'include_unfinished' => 0 ) );
-		$unfinished  = $this->upcoming_once( array( $series ), array( 'include_unfinished' => 1 ) );
-
-		$this->assertSame( array( $next ), $this->shown_keys( $not_started ), 'It has started.' );
-		$this->assertStringNotContainsString( 'UNION', $not_started->request );
-		$this->assertSame( array( $running->recurrence_id ), $this->shown_keys( $unfinished ), 'It has not ended.' );
-	}
-
-	/**
-	 * Only the events with an occurrence canceled or kept are read again, not every event's occurrences.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
-	 *
-	 * @return void
-	 */
-	public function test_past_horizon_reads_only_events_that_can_need_it(): void {
-		$canceled = $this->series_past_a_month_horizon()[0];
-		$active   = $this->series_past_a_month_horizon()[0];
-
-		list( $kept, $far ) = $this->series_past_a_month_horizon();
-
-		$this->cancel_indexed_occurrences( $canceled );
-		( new Event_Status( $kept ) )->set( 'canceled' );
-		Occurrence_Status::set(
-			get_post( Occurrence_Overrides::get_instance()->save( $kept, $far->recurrence_id ) ),
-			'scheduled'
+		$this->assertNotEmpty( $every->posts );
+		$this->assertNotContains( $far->recurrence_id, $this->shown_keys( $every ), 'A list of each occurrence.' );
+		$this->assertContains(
+			$far->recurrence_id,
+			array_column(
+				Utility::invoke_hidden_method(
+					Occurrence_Row::get_instance(),
+					'indexed_occurrences',
+					array( $series )
+				),
+				'recurrence_id'
+			),
+			"The admin list's picker offers it, as its row shows it."
 		);
 
-		$reads = array();
-
-		add_filter(
-			'query',
-			static function ( string $sql ) use ( &$reads ): string {
-				if ( str_contains( $sql, 'HAVING MAX(' ) ) {
-					$reads[] = $sql;
-				}
-
-				return $sql;
-			}
-		);
-		$this->upcoming_once( array( $canceled, $active, $kept ) );
-
-		$this->assertCount( 1, $reads );
-		$this->assertStringContainsString( ".post_id IN ( {$canceled}, {$kept} )", $reads[0] );
-	}
-
-	/**
-	 * The overrides of every event read from its rules are loaded in one query.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
-	 *
-	 * @return void
-	 */
-	public function test_past_horizon_loads_overrides_together(): void {
-		$series = array(
-			$this->series_past_a_month_horizon()[0],
-			$this->series_past_a_month_horizon()[0],
-			$this->series_past_a_month_horizon()[0],
-		);
-
-		array_map( array( $this, 'cancel_indexed_occurrences' ), $series );
-
-		$query     = new Occurrence_Query();
-		$condition = Utility::invoke_hidden_method(
-			$query,
-			'active_condition',
-			array( Occurrence_Index::ALIAS, Occurrence_Status::canceled(), Occurrence_Status::kept() )
-		);
-		$lookups   = 0;
-
-		add_filter(
-			'query',
-			static function ( string $sql ) use ( &$lookups ): string {
-				$lookups += (int) str_contains( $sql, 'post_parent IN' );
-
-				return $sql;
-			}
-		);
-		wp_cache_flush();
-
-		$selects = Utility::invoke_hidden_method(
-			$query,
-			'past_horizon',
-			array( $series, $condition, gmdate( Event::DATETIME_FORMAT ) )
-		);
-
-		$this->assertSameSets( $series, array_keys( $selects ) );
-		$this->assertSame( 1, $lookups );
-	}
-
-	/**
-	 * Only events whose next occurrence going ahead has no row yet are read from their rules.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
-	 *
-	 * @return void
-	 */
-	public function test_past_horizon(): void {
+		// A month later still, so no occurrence within the horizon shares its month.
 		global $wpdb;
 
-		$passed = $this->series_past_a_month_horizon()[0];
-		$ending = $this->series_past_a_month_horizon( gmdate( 'Y-m-d', time() + 2 * WEEK_IN_SECONDS ) )[0];
-		$active = $this->series_past_a_month_horizon()[0];
-
-		$this->cancel_indexed_occurrences( $passed );
-		$this->cancel_indexed_occurrences( $ending );
-
-		$query     = new Occurrence_Query();
-		$condition = Utility::invoke_hidden_method(
-			$query,
-			'active_condition',
-			array( Occurrence_Index::ALIAS, Occurrence_Status::canceled(), Occurrence_Status::kept() )
-		);
-		$selects   = Utility::invoke_hidden_method(
-			$query,
-			'past_horizon',
-			array( array( $passed, $ending, $active ), $condition, gmdate( Event::DATETIME_FORMAT ) )
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update(
+			Occurrence_Index::table(),
+			array(
+				'datetime_start' => '2098-03-04 12:00:00',
+				'datetime_end'   => '2098-03-04 13:00:00',
+			),
+			array(
+				'post_id'      => $series,
+				'past_horizon' => 1,
+			)
 		);
 
-		$this->assertArrayHasKey( $passed, $selects );
-		$this->assertArrayNotHasKey( $ending, $selects, 'Nothing goes ahead.' );
-		$this->assertArrayNotHasKey( $active, $selects, 'Its next occurrence has a row.' );
-		$this->assertSame(
-			array( 'post_id' => (string) $passed )
-				+ Current_Occurrence::from_occurrence( ( new Event( $passed ) )->occurrences()->primary() ),
-			$wpdb->get_row( $selects[ $passed ], ARRAY_A ) // phpcs:ignore WordPress.DB
+		$this->assertNotContains(
+			'2098-03',
+			array_map(
+				$month,
+				Utility::invoke_hidden_method(
+					Admin_List::get_instance(),
+					'get_event_date_months',
+					array( Event::POST_TYPE )
+				)
+			),
+			"The admin list's months."
 		);
+
+		$in_month = $this->admin_list_of_every_event(
+			array(
+				'post__in'                    => array( $series ),
+				Query::EVENT_DATE_QUERY_PARAM => '209803',
+			)
+		);
+
+		$this->assertSame( array(), $in_month->posts, 'A list filtered by its month.' );
+
+		// The month's own condition and the occurrence shown within it each leave the row out.
+		$overlaps = Date_Query::overlap_sql( 'datetime_start', '2098-03-01 00:00:00', '2098-04-01 00:00:00', true );
+		$pieces   = array(
+			'join'    => '',
+			'fields'  => '',
+			'orderby' => '',
+		);
+		$within   = $wpdb->prepare( ' AND %i.datetime_start >= %s', Occurrence_Index::ALIAS, '2098-03-01 00:00:00' );
+		$now      = gmdate( Event::DATETIME_FORMAT );
+
+		foreach ( array( 'all', 'upcoming' ) as $type ) {
+			$shown = Occurrence_Query::join_shown_occurrence(
+				$pieces,
+				$type,
+				'datetime_end_gmt',
+				$now,
+				'ASC',
+				$within
+			);
+
+			// phpcs:ignore WordPress.DB -- Running the clause under test.
+			$found = $wpdb->get_var( "SELECT COUNT( * ) FROM {$wpdb->posts}{$shown['join']}" );
+
+			$this->assertSame( '0', $found, "The occurrence shown in a month of {$type} events." );
+		}
+
+		// phpcs:ignore WordPress.DB -- Running the clause under test.
+		$found = $wpdb->get_var( "SELECT COUNT( * ) FROM {$wpdb->posts} WHERE 1 = 1{$overlaps}" );
+
+		$this->assertSame( '0', $found, 'The events in that month.' );
 	}
 }
