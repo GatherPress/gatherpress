@@ -39,7 +39,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:233](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L233)
+- [includes/core/classes/class-mailer.php:234](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L234)
 ```php
 apply_filters(
 			'gatherpress_email_recipient_consent',
