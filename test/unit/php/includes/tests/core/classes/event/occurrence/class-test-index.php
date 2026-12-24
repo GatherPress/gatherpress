@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Rows as Occurrence_Index_Rows;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Setup as Core_Setup;
@@ -309,11 +310,7 @@ class Test_Index extends Base {
 	 * @return void
 	 */
 	protected function delete_from( int $post_id, DateTimeImmutable $from ): void {
-		Utility::invoke_hidden_method(
-			Occurrence_Index::get_instance(),
-			'delete_rows',
-			array( $post_id, $from->setTimezone( new DateTimeZone( 'UTC' ) ) )
-		);
+		Occurrence_Index_Rows::delete( $post_id, $from->setTimezone( new DateTimeZone( 'UTC' ) ) );
 	}
 
 	/**
@@ -404,6 +401,8 @@ class Test_Index extends Base {
 				'datetime_end'       => '2026-12-11 22:00:00',
 				'datetime_end_gmt'   => '2026-12-12 03:00:00',
 				'timezone'           => 'America/New_York',
+				'status'             => 'scheduled',
+				'past_horizon'       => '0',
 			),
 			$this->rows( $timed )[0]
 		);
@@ -442,7 +441,7 @@ class Test_Index extends Base {
 	 * @covers ::rebuild
 	 * @covers ::rebuild_from
 	 * @covers ::insert
-	 * @covers ::insert_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert
 	 * @covers ::utc
 	 *
 	 * @return void
@@ -951,7 +950,7 @@ class Test_Index extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::delete
-	 * @covers ::delete_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete
 	 *
 	 * @return void
 	 */
@@ -1624,9 +1623,9 @@ class Test_Index extends Base {
 	 * @covers ::rows_end
 	 * @covers ::rebuild_from
 	 * @covers ::rebuild_rows
-	 * @covers ::delete_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete
 	 * @covers ::insert
-	 * @covers ::insert_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert
 	 * @covers ::next_cursor
 	 * @covers ::utc
 	 *
@@ -1679,7 +1678,7 @@ class Test_Index extends Base {
 			'From today once indexed ahead.'
 		);
 
-		$this->assertTrue( Utility::invoke_hidden_method( $index, 'insert_rows', array( array() ) ) );
+		$this->assertTrue( Occurrence_Index_Rows::insert( array() ) );
 		$utc   = Utility::invoke_hidden_method( $index, 'utc', array( '2026-12-01 10:00:00' ) );
 		$later = $utc->modify( '+1 day' );
 
@@ -1715,17 +1714,17 @@ class Test_Index extends Base {
 		$this->assertCount( 2, $this->keys( $series ), 'Two weekly occurrences in eight days.' );
 
 		$index->delete( $series );
-		$this->assertTrue( Utility::invoke_hidden_method( $index, 'insert_rows', array( array( $first ) ) ) );
+		$this->assertTrue( Occurrence_Index_Rows::insert( array( $first ) ) );
 		$this->assertSame( array( $first->recurrence_id ), $this->keys( $series ), 'One row written.' );
 
-		$insert_rows = fn() => Utility::invoke_hidden_method( $index, 'insert_rows', array( array( $first ) ) );
-		$delete_rows = fn() => Utility::invoke_hidden_method( $index, 'delete_rows', array( $series ) );
+		$insert_rows = fn() => Occurrence_Index_Rows::insert( array( $first ) );
+		$delete_rows = fn() => Occurrence_Index_Rows::delete( $series );
 		$rebuild     = fn() => Utility::invoke_hidden_method( $index, 'rebuild_rows', array( $series ) );
 
 		$this->assertFalse( $this->while_broken( 'INSERT IGNORE INTO', $insert_rows ), 'A failed insert.' );
 		$this->assertFalse( $this->while_broken( 'DELETE FROM', $delete_rows ), 'A failed delete.' );
 		$this->assertFalse( $this->while_broken( 'DELETE FROM', $rebuild ), 'A rebuild whose delete failed.' );
-		$this->assertTrue( Utility::invoke_hidden_method( $index, 'delete_rows', array( $series ) ) );
+		$this->assertTrue( Occurrence_Index_Rows::delete( $series ) );
 	}
 
 	/**

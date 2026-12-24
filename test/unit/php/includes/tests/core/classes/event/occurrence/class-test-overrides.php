@@ -3364,22 +3364,12 @@ class Test_Overrides extends Base {
 	 * @covers ::terms
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::with_own_statuses
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
-	 * @covers \GatherPress\Core\Event\Occurrence\Status::kept
-	 * @covers \GatherPress\Core\Event\Occurrence\Status::earliest
 	 *
 	 * @return void
 	 */
 	public function test_canceled_series_keeps_one_occurrence(): void {
 		$series = $this->series();
 		$second = get_post( $this->override( $series, self::SECOND ) );
-		$key    = $series . ':' . self::SECOND;
-		$term   = get_term_by( 'slug', 'canceled', Event::TAXONOMY_STATUS );
-
-		if ( $term ) {
-			wp_delete_term( $term->term_id, Event::TAXONOMY_STATUS );
-		}
-
-		$this->assertSame( array(), Occurrence_Status::kept(), 'Nothing was ever canceled.' );
 
 		( new Status( $series ) )->set( 'canceled' );
 		Occurrence_Status::set( get_post( $this->override( $series, self::FIRST ) ), 'canceled' );
@@ -3388,11 +3378,9 @@ class Test_Overrides extends Base {
 
 		$this->assertTrue( $occurrences->find( self::SECOND )->is_canceled(), 'It follows its event.' );
 		$this->assertSame( self::FIRST, $occurrences->primary()->recurrence_id );
-		$this->assertSame( array(), Occurrence_Status::kept() );
 
 		Occurrence_Status::set( $second, 'scheduled' );
 
-		$this->assertSame( array( $series => array( $key ) ), Occurrence_Status::kept() );
 		$this->assertSame( self::SECOND, $occurrences->primary()->recurrence_id, 'The one going ahead.' );
 		$this->assertFalse( $occurrences->primary()->is_canceled() );
 		$this->assertTrue( $occurrences->find( self::THIRD )->is_canceled() );
@@ -3429,7 +3417,6 @@ class Test_Overrides extends Base {
 		( new Status( $series ) )->set( 'canceled' );
 
 		$this->assertSame( self::FIRST, $primary(), 'Once the whole series is canceled, it stays on the first.' );
-		$this->assertSame( array(), Occurrence_Status::canceled(), 'As in a list query.' );
 
 		( new Status( $series ) )->set( 'scheduled' );
 
@@ -3462,34 +3449,6 @@ class Test_Overrides extends Base {
 				)
 			)
 		);
-	}
-
-	/**
-	 * The canceled occurrences a list query reads: published ones, by series and recurrence ID.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Status::canceled
-	 *
-	 * @return void
-	 */
-	public function test_canceled_occurrences(): void {
-		$term = get_term_by( 'slug', 'canceled', Event::TAXONOMY_STATUS );
-
-		if ( $term ) {
-			wp_delete_term( $term->term_id, Event::TAXONOMY_STATUS );
-		}
-
-		$this->assertSame( array(), Occurrence_Status::canceled(), 'Nothing was ever canceled.' );
-
-		$instance = Occurrence_Overrides::get_instance();
-		$series   = $this->series();
-		$draft    = get_post( $instance->save( $series, self::THIRD, Occurrence_Overrides::DRAFT ) );
-
-		Occurrence_Status::set( get_post( $this->override( $series, self::SECOND ) ), 'canceled' );
-		Occurrence_Status::set( $draft, 'canceled' );
-
-		$this->assertSame( array( $series . ':' . self::SECOND ), Occurrence_Status::canceled() );
 	}
 
 	/**
