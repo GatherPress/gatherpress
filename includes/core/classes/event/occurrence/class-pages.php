@@ -33,7 +33,8 @@ use WP_Post_Type;
  *
  * - The event's plain URL redirects to its next occurrence's page, or its last once all have ended,
  *   as do its feed, embed and calendar downloads. The sitemap lists that occurrence.
- * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date.
+ * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date, or to where a schedule change
+ *   moved it.
  * - A key the series no longer has, within its occurrences, redirects: to the same
  *   day's date when only the time moved, or to the next occurrence, with a notice
  *   saying the bookmarked occurrence is no longer on the schedule.
@@ -769,17 +770,30 @@ final class Pages {
 	/**
 	 * The occurrence a schedule change moved from a day to another one.
 	 *
+	 * The first of several that moved to the same day, as a date-only URL goes to a day's first.
+	 *
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
 	 * @param string $day   The day it was on, as `Ymd`.
 	 *
-	 * @return Occurrence|null The occurrence, or null without a recorded move, with several, or when it's gone since.
+	 * @return Occurrence|null The occurrence, or null when none is left that moved, or they moved to different days.
 	 */
 	protected function carried_from( Event $event, string $day ): ?Occurrence {
-		$carried = Aliases::get_instance()->follow_day( (int) ( $event->post->ID ?? 0 ), $day );
+		$occurrences = array_filter(
+			array_map(
+				array( $event->occurrences(), 'find' ),
+				Aliases::get_instance()->follow_day( (int) ( $event->post->ID ?? 0 ), $day )
+			)
+		);
+		$days        = array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->start->format( 'Ymd' ),
+			$occurrences
+		);
 
-		return null === $carried ? null : $event->occurrences()->find( $carried );
+		usort( $occurrences, array( Occurrences::class, 'compare_start' ) );
+
+		return 1 === count( array_unique( $days ) ) ? $occurrences[0] : null;
 	}
 
 	/**

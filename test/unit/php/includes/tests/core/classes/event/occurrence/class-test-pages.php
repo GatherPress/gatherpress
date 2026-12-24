@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
@@ -1062,8 +1063,89 @@ class Test_Pages extends Base {
 			// The page still goes to the day's first occurrence, which says which one it is.
 			$this->redirected = null;
 			$this->visit( $post_id, '20990119T180000' );
-			$this->assertNotNull( $this->redirected, $case );
+
+			$day_first = Occurrence_Pages::url( $plain, '20990119T' . str_replace( ':', '', $times[0] ) . '00' );
+
+			$this->assertSame( array( $day_first, 302 ), $this->redirected, $case );
+
+			// So does a calendar link that names just the day.
+			$this->redirected = null;
+			$this->go_to( Occurrence_Pages::url( $plain, '20990119' ) . $ical );
+			$instance->resolve();
+			$this->assertSame( array( $day_first . $ical, 302 ), $this->redirected, $case );
 		}
+	}
+
+	/**
+	 * A date-only URL follows the occurrences that moved from its day, when they moved to one day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::moved_to
+	 * @covers ::leads_to
+	 * @covers ::carried_to
+	 * @covers ::carried_from
+	 *
+	 * @return void
+	 */
+	public function test_date_only_url_follows_a_move(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$ical     = '&' . Calendar_Setup::QUERY_VAR . '=ical';
+		$times    = array( 'times' => array( '19:00', '21:00' ) );
+		$tuesdays = $this->rule( '2099-01-13', 'FREQ=WEEKLY;BYDAY=TU', $times );
+		$event    = $this->event_with( array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;BYDAY=MO', $times ) ) );
+		$post_id  = (int) $event->post->ID;
+		$plain    = get_permalink( $post_id );
+		$follow   = function ( string $key, string $args = '' ) use ( $instance, $plain ): ?string {
+			$this->redirected = null;
+			$this->go_to( Occurrence_Pages::url( $plain, $key ) . $args );
+			$instance->resolve();
+
+			return $this->redirected[0] ?? null;
+		};
+
+		$this->assertTrue( $event->rules()->change_from( '2099-01-12', array( $tuesdays ) ) );
+
+		// Set here, so this doesn't rest on how a schedule change pairs its occurrences.
+		update_post_meta(
+			$post_id,
+			Occurrence_Aliases::META_KEY,
+			array(
+				'20990119T210000' => '20990120T210000',
+				'20990119T190000' => '20990120T190000',
+			)
+		);
+
+		// Both moved to Tuesday, so its first, for the page, the download and an embed.
+		$first = Occurrence_Pages::url( $plain, '20990120T190000' );
+
+		$this->assertSame( $first, $follow( '20990119' ) );
+		$this->assertSame( $first . $ical, $follow( '20990119', $ical ) );
+		$this->assertSame(
+			'20990120T190000',
+			$instance->leads_to( new Event( $post_id ), '20990119' )?->recurrence_id
+		);
+
+		// Without the first since, the one that's left. The first's own calendar link has nowhere to go.
+		update_post_meta(
+			$post_id,
+			Occurrence_Aliases::META_KEY,
+			array(
+				'20990119T190000' => '20990120T180000',
+				'20990119T210000' => '20990120T210000',
+				'20990126T190000' => '20990127T190000',
+				'20990126T210000' => '20990203T210000',
+			)
+		);
+
+		$this->assertSame( Occurrence_Pages::url( $plain, '20990120T210000' ), $follow( '20990119' ) );
+		$this->assertNull( $follow( '20990119T190000', $ical ) );
+		$this->assertTrue( is_404() );
+
+		// To different days, so neither.
+		$this->assertNull( $follow( '20990126', $ical ) );
+		$this->assertTrue( is_404() );
 	}
 
 	/**
