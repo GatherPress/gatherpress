@@ -451,7 +451,7 @@ final class Row {
 		$occurrences = $wpdb->get_results(
 			$wpdb->prepare(
 				'SELECT recurrence_id, datetime_start, datetime_start_gmt, datetime_end, datetime_end_gmt, timezone'
-				. ' FROM %i WHERE post_id = %d ORDER BY datetime_start_gmt, recurrence_id',
+				. ' FROM %i WHERE post_id = %d AND past_horizon = 0 ORDER BY datetime_start_gmt, recurrence_id',
 				Index::table(),
 				$post_id
 			),

@@ -610,17 +610,19 @@ final class Admin_List {
 
 		// Once built, the occurrence index has every occurrence of a series, so a later month of a series is offered
 		// too.
-		$table = Occurrence_Index::get_instance()->is_ready() ? Occurrence_Index::table() : Event::table();
+		$by_index = Occurrence_Index::get_instance()->is_ready();
+		$table    = $by_index ? Occurrence_Index::table() : Event::table();
+		$within   = $by_index ? ' AND past_horizon = 0' : '';
 
-		// The appended status clause is one of two fixed strings, but the
-		// sniff cannot see through the call that picks between them.
+		// The appended clauses are fixed strings, but the sniff cannot see
+		// through what picks them.
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
 		$months = $wpdb->get_results(
 			$wpdb->prepare(
 				'SELECT DISTINCT YEAR(%i.%i) AS year, MONTH(%i.%i) AS month'
 				. ' FROM %i INNER JOIN %i ON %i.ID = %i.post_id'
-				. ' WHERE %i.post_type = %s' . $this->get_months_status_clause()
+				. ' WHERE %i.post_type = %s' . $this->get_months_status_clause() . $within
 				. ' ORDER BY year DESC, month DESC',
 				$table,
 				'datetime_start',

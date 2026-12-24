@@ -12,11 +12,9 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Waiting_List;
 use WP_Post;
-use WP_Term;
 
 /**
  * Class Status.
@@ -143,103 +141,5 @@ final class Status {
 		}
 
 		return $is_stored;
-	}
-
-	/**
-	 * The canceled occurrences, of every series, that can still be under way or to come.
-	 *
-	 * Not those of a canceled series, whose exceptions are in `kept()`.
-	 *
-	 * For a list query, which picks the occurrence a series shows in SQL.
-	 *
-	 * @since TBD
-	 *
-	 * @return string[] Each occurrence as its series' post ID, a colon and its recurrence ID.
-	 */
-	public static function canceled(): array {
-		global $wpdb;
-
-		$term = get_term_by( 'slug', Event_Status::STATUS_CANCELED, Event::TAXONOMY_STATUS );
-
-		if ( ! $term instanceof WP_Term ) {
-			return array();
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read with a list query, which isn't cached either.
-		return $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT CONCAT( overrides.post_parent, ':', UPPER( overrides.post_name ) ) FROM %i AS overrides
-				INNER JOIN %i AS statuses ON statuses.object_id = overrides.ID
-				LEFT JOIN %i AS series ON series.object_id = overrides.post_parent AND series.term_taxonomy_id = %d
-				WHERE series.object_id IS NULL AND statuses.term_taxonomy_id = %d
-				AND overrides.post_type = %s AND overrides.post_status = %s AND overrides.post_name >= %s",
-				$wpdb->posts,
-				$wpdb->term_relationships,
-				$wpdb->term_relationships,
-				$term->term_taxonomy_id,
-				$term->term_taxonomy_id,
-				Overrides::POST_TYPE,
-				Overrides::STATUS,
-				self::earliest()
-			)
-		);
-	}
-
-	/**
-	 * The occurrences of canceled series that go ahead, since they set another status, and can still be to come.
-	 *
-	 * For a list query, as `canceled()` is.
-	 *
-	 * @since TBD
-	 *
-	 * @return array<int, string[]> By series' post ID, each occurrence as that ID, a colon and its recurrence ID.
-	 */
-	public static function kept(): array {
-		global $wpdb;
-
-		$term = get_term_by( 'slug', Event_Status::STATUS_CANCELED, Event::TAXONOMY_STATUS );
-		$kept = array();
-
-		if ( ! $term instanceof WP_Term ) {
-			return $kept;
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read with a list query, which isn't cached either.
-		$ids = $wpdb->get_col(
-			$wpdb->prepare(
-				'SELECT overrides.ID FROM %i AS overrides
-				INNER JOIN %i AS series ON series.object_id = overrides.post_parent
-				WHERE series.term_taxonomy_id = %d AND overrides.post_type = %s
-				AND overrides.post_status = %s AND overrides.post_name >= %s',
-				$wpdb->posts,
-				$wpdb->term_relationships,
-				$term->term_taxonomy_id,
-				Overrides::POST_TYPE,
-				Overrides::STATUS,
-				self::earliest()
-			)
-		);
-
-		_prime_post_caches( array_map( 'intval', $ids ) );
-
-		foreach ( array_filter( array_map( 'get_post', $ids ) ) as $override ) {
-			if ( ! in_array( self::own( $override ), array( '', Event_Status::STATUS_CANCELED ), true ) ) {
-				$kept[ $override->post_parent ][] = $override->post_parent . ':' . strtoupper( $override->post_name );
-			}
-		}
-
-		return $kept;
-	}
-
-	/**
-	 * The earliest day an occurrence that is still under way can have started.
-	 *
-	 * @since TBD
-	 *
-	 * @return string The day, as a recurrence ID starts.
-	 */
-	private static function earliest(): string {
-		// The longest an occurrence can last, with a day to spare for timezones.
-		return gmdate( 'Ymd', time() - Rule::MAX_DURATION * MINUTE_IN_SECONDS - DAY_IN_SECONDS );
 	}
 }

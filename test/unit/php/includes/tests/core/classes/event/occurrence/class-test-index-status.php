@@ -1,0 +1,550 @@
+<?php
+/**
+ * Class handles unit tests for the status and past-horizon columns of the occurrence index.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event\Occurrence;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Rows as Occurrence_Index_Rows;
+use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+
+/**
+ * Class Test_Index_Status.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Occurrence\Index_Status
+ */
+class Test_Index_Status extends Base {
+
+	/**
+	 * Start each test with an empty index that is ready.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		global $wpdb;
+
+		parent::set_up();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) );
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Index::STALE_OPTION );
+		delete_option( Occurrence_Index::BUILD_OPTION );
+		delete_option( Occurrence_Index::LOCK_OPTION );
+	}
+
+	/**
+	 * A published weekly event that started two weeks ago, indexed a month ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function series(): int {
+		add_filter( 'gatherpress_event_occurrence_index_horizon', array( $this, 'one_month' ) );
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '-2 weeks +1 day' ) ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '12:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * A horizon of one month.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The months.
+	 */
+	public function one_month(): int {
+		return 1;
+	}
+
+	/**
+	 * The status each of an event's rows holds, by key, earliest first.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id      The event's post ID.
+	 * @param int $past_horizon 1 for the row past the horizon, 0 for the others.
+	 *
+	 * @return array<string, string> The statuses.
+	 */
+	protected function statuses( int $post_id, int $past_horizon = 0 ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT recurrence_id, status FROM %i WHERE post_id = %d AND past_horizon = %d ORDER BY recurrence_id',
+				Occurrence_Index::table(),
+				$post_id,
+				$past_horizon
+			),
+			ARRAY_A
+		);
+
+		return array_column( $rows, 'status', 'recurrence_id' );
+	}
+
+	/**
+	 * Create an occurrence's override.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event's post ID.
+	 * @param string $recurrence_id The occurrence.
+	 * @param string $status        Optional. A status of its own.
+	 *
+	 * @return int The override's post ID.
+	 */
+	protected function override( int $post_id, string $recurrence_id, string $status = '' ): int {
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, $recurrence_id );
+
+		$this->assertIsInt( $override_id );
+
+		if ( '' !== $status ) {
+			$this->assertTrue( Occurrence_Status::set( get_post( $override_id ), $status ) );
+		}
+
+		return $override_id;
+	}
+
+	/**
+	 * Run a callback while queries containing some text fail.
+	 *
+	 * @since TBD
+	 *
+	 * @param string   $needle   Text in the queries to break.
+	 * @param callable $callback The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	protected function while_broken( string $needle, callable $callback ): mixed {
+		global $wpdb;
+
+		$break      = static fn( string $query ): string => str_contains( $query, $needle ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+		$result = $callback();
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+
+		return $result;
+	}
+
+	/**
+	 * The class's hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::setup_hooks
+	 *
+	 * @return void
+	 */
+	public function test_setup_hooks(): void {
+		$instance = Occurrence_Index_Status::get_instance();
+		$hooks    = array();
+
+		foreach (
+			array(
+				'set_object_terms'           => 'handle_terms_set',
+				'deleted_term_relationships' => 'handle_terms_removed',
+				'added_post_meta'            => 'handle_meta_change',
+				'updated_post_meta'          => 'handle_meta_change',
+				'deleted_post_meta'          => 'handle_meta_change',
+				'save_post_' . Occurrence_Overrides::POST_TYPE => 'handle_override_change',
+				'after_delete_post'          => 'handle_override_change',
+			) as $name => $method
+		) {
+			$hooks[] = array(
+				'type'     => 'action',
+				'name'     => $name,
+				'priority' => 10,
+				'callback' => array( $instance, $method ),
+			);
+		}
+
+		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * Rows follow the event's status, and an occurrence's own through every change to its override.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_terms_set
+	 * @covers ::handle_terms_removed
+	 * @covers ::handle_meta_change
+	 * @covers ::handle_override_change
+	 * @covers ::refresh
+	 * @covers ::write
+	 * @covers ::update
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::refresh_statuses
+	 *
+	 * @return void
+	 */
+	public function test_rows_follow_statuses(): void {
+		$series = $this->series();
+		$keys   = array_keys( $this->statuses( $series ) );
+
+		$this->assertGreaterThan( 5, count( $keys ) );
+
+		$expect = function ( string $status, array $own, string $message ) use ( $series, $keys ): void {
+			$this->assertSame(
+				array_merge( array_fill_keys( $keys, $status ), $own ),
+				$this->statuses( $series ),
+				$message
+			);
+		};
+
+		$expect( 'scheduled', array(), 'As built.' );
+
+		wp_cache_set( 'last_changed', 'before', 'posts' );
+		( new Event_Status( $series ) )->set( 'postponed' );
+		$expect( 'postponed', array(), 'Past rows too.' );
+		$this->assertNotSame( 'before', wp_cache_get( 'last_changed', 'posts' ), 'Cached lists are dropped.' );
+
+		$override = $this->override( $series, $keys[3], 'canceled' );
+		$expect( 'postponed', array( $keys[3] => 'canceled' ), 'One canceled.' );
+
+		( new Event_Status( $series ) )->set( 'tentative' );
+		$expect( 'tentative', array( $keys[3] => 'canceled' ), 'It keeps its own.' );
+
+		Occurrence_Status::set( get_post( $override ), 'scheduled' );
+		$expect( 'tentative', array( $keys[3] => 'scheduled' ), 'Its own, though it is the default.' );
+
+		Occurrence_Status::set( get_post( $override ), '' );
+		$expect( 'tentative', array(), 'It follows its event again.' );
+
+		update_post_meta( $override, Occurrence_Status::DEFAULT_CHOSEN_META_KEY, true );
+		$expect( 'tentative', array( $keys[3] => 'scheduled' ), 'The choice alone.' );
+		delete_post_meta( $override, Occurrence_Status::DEFAULT_CHOSEN_META_KEY );
+		$expect( 'tentative', array(), 'And without it.' );
+
+		Occurrence_Status::set( get_post( $override ), 'canceled' );
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => Occurrence_Overrides::DRAFT,
+			)
+		);
+		$expect( 'tentative', array(), 'A draft changes nothing.' );
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => Occurrence_Overrides::STATUS,
+			)
+		);
+		$expect( 'tentative', array( $keys[3] => 'canceled' ), 'Published again.' );
+
+		wp_delete_post( $override, true );
+		$expect( 'tentative', array(), 'Its override deleted.' );
+
+		wp_remove_object_terms( $series, 'tentative', Event::TAXONOMY_STATUS );
+		$expect( 'scheduled', array(), 'Without a status, the default.' );
+	}
+
+	/**
+	 * Changes that can't affect a status leave the rows alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_terms_set
+	 * @covers ::handle_terms_removed
+	 * @covers ::handle_meta_change
+	 * @covers ::handle_override_change
+	 * @covers ::refresh
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::refresh_statuses
+	 *
+	 * @return void
+	 */
+	public function test_other_changes_write_nothing(): void {
+		$instance = Occurrence_Index_Status::get_instance();
+		$series   = $this->series();
+		$post     = $this->factory()->post->create_and_get();
+		$writes   = 0;
+		$count    = static function ( string $query ) use ( &$writes ): string {
+			$writes += str_starts_with( $query, 'UPDATE `' . Occurrence_Index::table() ) ? 1 : 0;
+
+			return $query;
+		};
+
+		add_filter( 'query', $count );
+
+		$instance->handle_terms_set( $series, array(), array( 5 ), Event::TAXONOMY_STATUS, false, array( '5' ) );
+		$instance->handle_terms_set( $series, array(), array( 5 ), 'category', false, array() );
+		$instance->handle_terms_removed( $series, array( 5 ), 'category' );
+		$instance->handle_meta_change( 1, $series, 'another_key' );
+		$instance->handle_override_change( $post->ID, $post );
+		Utility::invoke_hidden_method( $instance, 'refresh', array( $post ) );
+		Utility::invoke_hidden_method( $instance, 'refresh', array( null ) );
+		$this->assertSame( 0, $writes );
+
+		$instance->handle_terms_set( $series, array(), array( 5 ), Event::TAXONOMY_STATUS, false, array() );
+		$this->assertSame( 1, $writes, 'One statement when no occurrence has its own.' );
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$instance->handle_terms_removed( $series, array( 5 ), Event::TAXONOMY_STATUS );
+		$this->assertSame( 1, $writes, 'Nothing is written before the index exists.' );
+	}
+
+	/**
+	 * A failed write has the index built again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write
+	 * @covers ::update
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::refresh_statuses
+	 *
+	 * @return void
+	 */
+	public function test_failed_write(): void {
+		$series = $this->series();
+		$keys   = array_keys( $this->statuses( $series ) );
+		$index  = Occurrence_Index::get_instance();
+
+		$this->override( $series, $keys[3], 'canceled' );
+
+		$only  = fn() => Utility::invoke_hidden_method(
+			Occurrence_Index_Status::get_instance(),
+			'update',
+			array( $series, 'postponed', array( $keys[3] ), true )
+		);
+		$write = static fn() => Occurrence_Index_Status::write( $series );
+
+		$this->assertTrue( $only() );
+		$this->assertSame( 'postponed', $this->statuses( $series )[ $keys[3] ] );
+		$this->assertTrue( $write() );
+		$this->assertSame( 'canceled', $this->statuses( $series )[ $keys[3] ] );
+		$this->assertFalse( $this->while_broken( 'SET status', $only ) );
+		$this->assertFalse( $this->while_broken( 'NOT IN', $write ), 'The first fails and the second works.' );
+		$this->assertFalse( $this->while_broken( ' AND recurrence_id IN', $write ), 'The other way around.' );
+		$this->assertTrue( $index->is_ready() );
+
+		$this->while_broken( 'SET status', static fn() => $index->refresh_statuses( $series ) );
+		$this->assertFalse( $index->is_ready() );
+	}
+
+	/**
+	 * A build gives every event its status, the one with the highest priority when it has several.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write_all
+	 * @covers ::update_events
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::copy_events
+	 *
+	 * @return void
+	 */
+	public function test_build_writes_statuses(): void {
+		$expected = array();
+
+		foreach (
+			array(
+				'canceled'  => array( 'canceled' ),
+				'postponed' => array( 'tentative', 'postponed' ),
+				'scheduled' => array(),
+			) as $shown => $terms
+		) {
+			$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+			( new Event( $post_id ) )->save_datetimes(
+				array(
+					'datetime_start' => '2099-01-05 10:00:00',
+					'datetime_end'   => '2099-01-05 11:00:00',
+					'timezone'       => 'UTC',
+				)
+			);
+			// Terms are created with their names and slugs when first set.
+			foreach ( $terms as $slug ) {
+				( new Event_Status( $post_id ) )->set( $slug );
+			}
+			wp_set_object_terms( $post_id, $terms, Event::TAXONOMY_STATUS );
+
+			$expected[ $post_id ] = $shown;
+		}
+
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->series();
+		$keys   = array_keys( $this->statuses( $series ) );
+
+		$this->override( $series, $keys[4], 'canceled' );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->maybe_install();
+		$this->assertTrue( $index->is_ready() );
+
+		foreach ( $expected as $post_id => $shown ) {
+			$this->assertSame( array( $shown ), array_values( $this->statuses( $post_id ) ) );
+			$this->assertSame( $shown, ( new Event_Status( $post_id ) )->get() );
+		}
+
+		$this->assertSame( 'canceled', $this->statuses( $series )[ $keys[4] ], 'An occurrence keeps its own.' );
+		$this->assertSame( 'scheduled', $this->statuses( $series )[ $keys[3] ] );
+		$this->assertFalse(
+			$this->while_broken( 'AND post_id IN', static fn() => Occurrence_Index_Status::write_all() )
+		);
+		$this->assertTrue( Occurrence_Index_Status::write_all() );
+		$this->assertTrue(
+			Utility::invoke_hidden_method(
+				Occurrence_Index_Status::get_instance(),
+				'update_events',
+				array( 'tentative', 'SELECT ' . (int) $series )
+			)
+		);
+		$this->assertSame( array( 'tentative' ), array_values( array_unique( $this->statuses( $series ) ) ) );
+	}
+
+	/**
+	 * The next occurrence going ahead is stored past the horizon only while every one left within it is canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_past_horizon
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::rebuild_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::extend_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::last_indexed
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active_from
+	 *
+	 * @return void
+	 */
+	public function test_past_horizon_row(): void {
+		$series   = $this->series();
+		$index    = Occurrence_Index::get_instance();
+		$upcoming = array_values(
+			array_filter(
+				array_keys( $this->statuses( $series ) ),
+				static fn( string $key ): bool => $key > gmdate( 'Ymd\THis' )
+			)
+		);
+		$last     = array_pop( $upcoming );
+
+		foreach ( $upcoming as $key ) {
+			$this->override( $series, $key, 'canceled' );
+		}
+
+		$this->assertSame( array(), $this->statuses( $series, 1 ), 'One within the horizon goes ahead.' );
+
+		$override = $this->override( $series, $last, 'canceled' );
+		$next     = ( new DateTimeImmutable( $last ) )->modify( '+1 week' )->format( 'Ymd\THis' );
+
+		$this->assertSame( array( $next => 'scheduled' ), $this->statuses( $series, 1 ) );
+		$this->assertSame( $next, ( new Event( $series ) )->occurrences()->primary()->recurrence_id );
+
+		$index->rebuild( $series );
+		$this->assertSame( array( $next ), array_keys( $this->statuses( $series, 1 ) ), 'Kept by a rebuild.' );
+
+		$index->extend();
+		$this->assertSame( array( $next ), array_keys( $this->statuses( $series, 1 ) ), 'Kept by the daily run.' );
+		$this->assertArrayNotHasKey( $next, $this->statuses( $series ) );
+
+		$this->override( $series, $next, 'canceled' );
+		$after = ( new DateTimeImmutable( $next ) )->modify( '+1 week' )->format( 'Ymd\THis' );
+		$this->assertSame( array( $after ), array_keys( $this->statuses( $series, 1 ) ), 'The one after it.' );
+
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', array( $this, 'one_month' ) );
+		$index->extend();
+		$this->assertSame( array(), $this->statuses( $series, 1 ), 'The horizon reached it.' );
+		$this->assertSame( 'scheduled', $this->statuses( $series )[ $after ], 'It has a row like any other.' );
+		$this->assertSame( 'canceled', $this->statuses( $series )[ $next ] );
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', array( $this, 'one_month' ) );
+		$index->extend();
+		$this->assertSame( array( $after ), array_keys( $this->statuses( $series, 1 ) ), 'A shorter horizon again.' );
+
+		Occurrence_Status::set( get_post( $override ), '' );
+		$this->assertSame( array(), $this->statuses( $series, 1 ), 'One within the horizon is back on.' );
+
+		( new Event_Status( $series ) )->set( 'canceled' );
+		$this->assertSame( array(), $this->statuses( $series, 1 ), 'None goes ahead at all.' );
+	}
+
+	/**
+	 * The row past the horizon is stored before the last occurrence going ahead ends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_past_horizon_row_is_stored_ahead_of_time(): void {
+		$series = $this->series();
+		$keys   = array_values(
+			array_filter(
+				array_keys( $this->statuses( $series ) ),
+				static fn( string $key ): bool => $key > gmdate( 'Ymd\THis' )
+			)
+		);
+
+		// The first of them, tomorrow, goes ahead.
+		foreach ( array_slice( $keys, 1 ) as $key ) {
+			$this->override( $series, $key, 'canceled' );
+		}
+
+		$this->assertCount( 1, $this->statuses( $series, 1 ) );
+		$this->assertSame( $keys[0], ( new Event( $series ) )->occurrences()->primary()->recurrence_id );
+	}
+
+	/**
+	 * Failures to read or write the row past the horizon are reported, and an event without rules needs none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_past_horizon
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active_from
+	 *
+	 * @return void
+	 */
+	public function test_past_horizon_row_failures(): void {
+		$series = $this->series();
+		$event  = new Event( $series );
+		$end    = new DateTimeImmutable( '+1 month', new DateTimeZone( 'UTC' ) );
+		$insert = static fn() => Occurrence_Index_Rows::insert_past_horizon( $event, $end );
+		$single = new Event( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+
+		$this->assertFalse( $this->while_broken( 'AS canceled', $insert ), 'A failed read.' );
+		$this->assertFalse(
+			$this->while_broken(
+				'past_horizon = 1',
+				static fn() => Occurrence_Index_Rows::delete_past_horizon( $series )
+			),
+			'A failed delete.'
+		);
+		$this->assertTrue( Occurrence_Index_Rows::delete_past_horizon( $series ) );
+		$this->assertTrue( Occurrence_Index_Rows::insert_past_horizon( $single, $end ) );
+		$this->assertNull( $single->occurrences()->next_active_from( $end ) );
+		$this->assertGreaterThanOrEqual( $end, $event->occurrences()->next_active_from( $end )->end );
+	}
+}
