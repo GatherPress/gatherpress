@@ -34,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:863](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L863)
+- [includes/core/classes/event/class-change.php:891](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L891)
 ```php
 apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id )
 ```
