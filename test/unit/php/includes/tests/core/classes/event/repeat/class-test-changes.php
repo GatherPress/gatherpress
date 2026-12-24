@@ -116,7 +116,7 @@ class Test_Changes extends Base {
 	 * @covers ::next_rules
 	 * @covers ::changes
 	 * @covers ::gone
-	 * @covers ::rsvp_counts
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
 	 * @covers ::moved_group
 	 * @covers ::entry
 	 * @covers ::by_id
@@ -202,7 +202,7 @@ class Test_Changes extends Base {
 		$this->assertSame( $without['total'] + 2, $preview()['moved']['total'], 'A pending RSVP counts too.' );
 
 		// The record of an RSVP an earlier change canceled isn't one.
-		update_comment_meta( (int) $latest[0]->comment_ID, Schedule_Change::OUTCOME_META, Schedule_Change::CANCELED );
+		$this->set_comment_status( (int) $latest[0]->comment_ID, Schedule_Change::CANCELED );
 		$this->assertSame( $without['total'] + 1, $preview()['moved']['total'] );
 	}
 
@@ -237,7 +237,7 @@ class Test_Changes extends Base {
 	 *
 	 * @covers ::changes
 	 * @covers ::removed_beyond
-	 * @covers ::rsvp_counts
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
 	 *
 	 * @return void
 	 */
@@ -397,7 +397,7 @@ class Test_Changes extends Base {
 	 *
 	 * @covers ::changes
 	 * @covers ::group
-	 * @covers ::rsvp_counts
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
 	 *
 	 * @return void
 	 */
@@ -429,7 +429,7 @@ class Test_Changes extends Base {
 	 *
 	 * @covers ::changes
 	 * @covers ::group
-	 * @covers ::rsvp_counts
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
 	 *
 	 * @return void
 	 */
@@ -954,6 +954,7 @@ class Test_Changes extends Base {
 		$this->assertArrayNotHasKey( 'targets', $entries['20990126T190000'], 'Nobody is attending it.' );
 
 		// Without a schedule, there is nothing to choose.
+		$holding = array( '20990112T190000' => 1 );
 		$changes = $this->changes( $post_id, $value, $this->meta() );
 		$removed = array(
 			'20990112T190000' => ( new Event( $post_id ) )->occurrences()->find( '20990112T190000' ),
@@ -967,7 +968,7 @@ class Test_Changes extends Base {
 
 		$this->assertSame(
 			$group,
-			Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $removed, array() ) )
+			Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $removed, array(), $holding ) )
 		);
 
 		// Nor for one that has passed.
@@ -977,13 +978,17 @@ class Test_Changes extends Base {
 
 		$this->assertSame(
 			$group,
-			Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $gone, $rules ) )
+			Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $gone, $rules, $holding ) )
 		);
 
 		// An ended schedule leaves nowhere to move to.
 		$ended = ( new Event( $post_id ) )->rules()->all()[0]->to_meta();
 		$rule  = Rule::from_meta( array_merge( $ended, array( 'ends_on' => '2099-01-05' ) ) );
-		$found = Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $removed, array( $rule ) ) );
+		$found = Utility::invoke_hidden_method(
+			$changes,
+			'with_targets',
+			array( $group, $removed, array( $rule ), $holding )
+		);
 
 		$this->assertNull( $found['occurrences'][0]['targets']['next'] );
 	}

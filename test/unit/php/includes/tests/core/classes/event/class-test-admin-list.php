@@ -2726,7 +2726,7 @@ class Test_Admin_List extends Base {
 		$this->assertCount( 2, $records );
 
 		foreach ( $records as $record ) {
-			update_comment_meta( (int) $record->comment_ID, Schedule_Change::OUTCOME_META, Schedule_Change::CANCELED );
+			$this->set_comment_status( (int) $record->comment_ID, Schedule_Change::CANCELED );
 		}
 
 		$this->mock->user( true, 'admin' );

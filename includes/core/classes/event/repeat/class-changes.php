@@ -19,7 +19,6 @@ use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
-use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Schedule_Change;
 use WP_Error;
 use WP_REST_Request;
@@ -183,7 +182,8 @@ final class Changes {
 		$before   = self::by_id( $compared['before'] );
 		$after    = self::by_id( $compared['after'] );
 		$removed  = $this->removed( $before, $after, $map, $through, $gone );
-		$rsvps    = $this->rsvp_counts( array_merge( array_keys( $removed ), array_keys( $map ) ) );
+		$counts   = Occurrence_Link::get_instance()->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES );
+		$rsvps    = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
 		$held     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
 		$moved = array_filter(
@@ -197,6 +197,7 @@ final class Changes {
 				$this->group( array_values( $removed ), $rsvps ),
 				$removed,
 				$next,
+				array_combine( array_keys( $counts ), array_column( $counts, 'matching' ) ),
 				$map
 			),
 			'moved'   => $this->moved_group( array_values( $moved ), $rsvps ),
@@ -417,44 +418,6 @@ final class Changes {
 	}
 
 	/**
-	 * How many RSVPs each of some occurrences has, for those that have any.
-	 *
-	 * @since TBD
-	 *
-	 * @param string[] $ids The occurrences' IDs.
-	 *
-	 * @return array<string, int> Each occurrence's ID to its number of RSVPs, leaving out occurrences without RSVPs.
-	 */
-	protected function rsvp_counts( array $ids ): array {
-		$counts      = array();
-		$occurrences = array_intersect(
-			$ids,
-			Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false )
-		);
-
-		foreach ( $occurrences as $id ) {
-			// A count, so a long roster isn't loaded. The first occurrence has RSVPs without a row, so it can be
-			// listed without any.
-			$count = (int) Query::get_instance()->get_rsvps(
-				array(
-					'post_id'                  => $this->post_id,
-					'status'                   => 'approve',
-					'count'                    => true,
-					Occurrence_Link::QUERY_VAR => $id,
-					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One occurrence's RSVPs.
-					'meta_query'               => array( Schedule_Change::exclusion() ),
-				)
-			);
-
-			if ( 0 < $count ) {
-				$counts[ $id ] = $count;
-			}
-		}
-
-		return $counts;
-	}
-
-	/**
 	 * Occurrences as a group: how many there are, and the first few with every one that has RSVPs.
 	 *
 	 * @since TBD
@@ -492,6 +455,7 @@ final class Changes {
 	 * @param array<string, mixed>      $group   The group.
 	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
 	 * @param Rule[]                    $next    The rules the plan would leave.
+	 * @param array<string, int>        $holding How many RSVPs of each occurrence are attending or waiting, by ID.
 	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
 	 * @phpstan-param PreviewGroup $group
 	 *
@@ -499,21 +463,21 @@ final class Changes {
 	 *                              how many of its RSVPs stay whatever is chosen.
 	 * @phpstan-return PreviewGroup
 	 */
-	protected function with_targets( array $group, array $removed, array $next, array $map = array() ): array {
+	protected function with_targets(
+		array $group,
+		array $removed,
+		array $next,
+		array $holding,
+		array $map = array()
+	): array {
 		$targets = $next ? new Rsvp_Targets( $this->post_id, $next, $map ) : null;
-		$change  = new Schedule_Change( $this->post_id );
 		$now     = time();
 
 		foreach ( $group['occurrences'] as $index => $entry ) {
 			$occurrence = $removed[ $entry['id'] ];
+			$affected   = $holding[ $entry['id'] ] ?? 0;
 
-			if ( ! $targets || ! $entry['rsvps'] || $occurrence->start->getTimestamp() <= $now ) {
-				continue;
-			}
-
-			$affected = $change->count_affected( $entry['id'] );
-
-			if ( ! $affected ) {
+			if ( ! $targets || ! $affected || $occurrence->start->getTimestamp() <= $now ) {
 				continue;
 			}
 

@@ -221,7 +221,7 @@ class Test_Schedule_Change extends Base {
 		$this->assertSame( 'No "nuts" \\ dairy', get_comment_meta( $new, 'gatherpress_custom_diet', true ) );
 		$this->assertSame( '1', get_comment_meta( $new, 'gatherpress_event_updates_opt_in', true ) );
 		$this->assertSame( '', get_comment_meta( $new, 'unrelated', true ) );
-		$this->assertSame( array( array( $old, 'moved', $new, $post_id ) ), $fired );
+		$this->assertSame( array( array( $old, Schedule_Change::MOVED, $new, $post_id ) ), $fired );
 		$this->assertSame( 'Moved to another occurrence', Schedule_Change::label( $old ) );
 		$this->assertSame( '', Schedule_Change::label( $new ) );
 	}
@@ -266,8 +266,7 @@ class Test_Schedule_Change extends Base {
 	 * @covers ::apply
 	 * @covers ::mark
 	 * @covers ::label
-	 * @covers ::exclusion
-	 * @covers ::count_affected
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
 	 * @covers \GatherPress\Core\Rsvp\Storage::query_args
 	 * @covers \GatherPress\Core\Rsvp\Storage::get_many
 	 * @covers \GatherPress\Core\Rsvp\Form::get_existing_rsvp_id
@@ -278,11 +277,30 @@ class Test_Schedule_Change extends Base {
 		$post_id  = $this->series();
 		$previous = ( new Event( $post_id ) )->rules()->all();
 		$old      = $this->respond( $post_id, '12', 'ann@example.test' );
-		$change   = new Schedule_Change( $post_id );
+		$count    = static fn(): array => Occurrence_Link::get_instance()->count_rsvps(
+			$post_id,
+			Schedule_Change::AFFECTED_STATUSES
+		);
 
-		$this->assertSame( 1, $change->count_affected( '20990112T190000' ) );
+		// One without a status.
+		$this->orphan_rsvp( $post_id, '20990119T190000' );
+
+		$this->assertSame(
+			array(
+				'20990112T190000' => array(
+					'total'    => 1,
+					'matching' => 1,
+				),
+				'20990119T190000' => array(
+					'total'    => 1,
+					'matching' => 0,
+				),
+			),
+			$count()
+		);
 		$this->assertSame( array( $old ), $this->change( $post_id, array( 'default' => 'cancel' ) ) );
-		$this->assertSame( 0, $change->count_affected( '20990112T190000' ) );
+		$this->assertSame( array( '20990119T190000' ), array_keys( $count() ) );
+		$this->assertSame( array(), Occurrence_Link::get_instance()->count_rsvps( 0, array() ) );
 		$this->assertSame( 0, $this->moved_to( $old ) );
 		$this->assertSame( Status::NO_STATUS, Storage::get_status( $old ) );
 		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
@@ -292,8 +310,6 @@ class Test_Schedule_Change extends Base {
 		Occurrence_Link::get_instance()->show( $post_id, '20990112T190000' );
 
 		$storage = new Storage( $post_id, '20990112T190000' );
-		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Checks the scope joins it.
-		$args = array( 'meta_query' => array( array( 'key' => 'missing' ) ) );
 
 		$this->assertSame( array(), $storage->all() );
 		$this->assertFalse( Form::get_instance()->has_duplicate_rsvp( $post_id, 'ann@example.test' ) );
@@ -302,7 +318,6 @@ class Test_Schedule_Change extends Base {
 
 		$this->assertNotSame( $old, $new );
 		$this->assertCount( 1, $storage->all() );
-		$this->assertSame( array(), $storage->get_many( $args ) );
 		$this->assertTrue( Form::get_instance()->has_duplicate_rsvp( $post_id, 'ann@example.test' ) );
 	}
 

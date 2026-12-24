@@ -44,15 +44,6 @@ use GatherPress\Core\Rsvp\Response\Status;
 final class Schedule_Change {
 
 	/**
-	 * Comment meta key saying what a schedule change did to an RSVP: `MOVED` or `CANCELED`.
-	 *
-	 * @since TBD
-	 *
-	 * @var string
-	 */
-	const OUTCOME_META = 'gatherpress_rsvp_schedule_change';
-
-	/**
 	 * Comment meta key holding the comment ID of the RSVP a moved one was replaced by.
 	 *
 	 * @since TBD
@@ -62,22 +53,33 @@ final class Schedule_Change {
 	const MOVED_TO_META = 'gatherpress_rsvp_moved_to';
 
 	/**
-	 * The outcome of an RSVP that moved to another occurrence.
+	 * The `comment_approved` value of an RSVP that moved to another occurrence.
+	 *
+	 * On the comment itself, so reading approved RSVPs leaves it out without a join.
 	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
-	const MOVED = 'moved';
+	const MOVED = 'gatherpress-moved';
 
 	/**
-	 * The outcome of an RSVP canceled with its occurrence.
+	 * The `comment_approved` value of an RSVP canceled with its occurrence. The column holds 20 characters.
 	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
-	const CANCELED = 'canceled';
+	const CANCELED = 'gatherpress-canceled';
+
+	/**
+	 * The `comment_approved` values of RSVPs kept only as a record.
+	 *
+	 * @since TBD
+	 *
+	 * @var string[]
+	 */
+	const RECORDS = array( self::MOVED, self::CANCELED );
 
 	/**
 	 * The statuses that hold a place, in the order their RSVPs move, so attendees get the free spots first.
@@ -147,24 +149,12 @@ final class Schedule_Change {
 		} finally {
 			// Even when a callback throws partway, the people already moved or canceled are told.
 			if ( $changed ) {
+				wp_update_comment_count( $this->post_id );
 				Schedule_Change_Email::get_instance()->queue( $this->post_id, $changed );
 			}
 		}
 
 		return array_keys( $changed );
-	}
-
-	/**
-	 * How many RSVPs to an occurrence a choice would move or cancel.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $recurrence_id The occurrence's recurrence ID.
-	 *
-	 * @return int The number of RSVPs.
-	 */
-	public function count_affected( string $recurrence_id ): int {
-		return (int) Query::get_instance()->get_rsvps( $this->query_args( $recurrence_id ) + array( 'count' => true ) );
 	}
 
 	/**
@@ -177,7 +167,7 @@ final class Schedule_Change {
 	 * @return string The label, or an empty string for any other RSVP.
 	 */
 	public static function label( int $comment_id ): string {
-		return match ( get_comment_meta( $comment_id, self::OUTCOME_META, true ) ) {
+		return match ( get_comment( $comment_id )?->comment_approved ) {
 			self::MOVED    => __( 'Moved to another occurrence', 'gatherpress' ),
 			self::CANCELED => __( 'Canceled with its occurrence', 'gatherpress' ),
 			default        => '',
@@ -203,20 +193,6 @@ final class Schedule_Change {
 		}
 
 		return (int) array_key_last( $seen );
-	}
-
-	/**
-	 * A comment meta query that leaves out moved and canceled RSVPs.
-	 *
-	 * @since TBD
-	 *
-	 * @return array<string, string> The meta query clause.
-	 */
-	public static function exclusion(): array {
-		return array(
-			'key'     => self::OUTCOME_META,
-			'compare' => 'NOT EXISTS',
-		);
 	}
 
 	/**
@@ -357,7 +333,7 @@ final class Schedule_Change {
 			function ( Rsvp $rsvp ) use ( $state, $target ): ?int {
 				$identity = $this->stored_identity( $state );
 				$existing = ( new Storage( $this->post_id, $target->recurrence_id ) )
-					->get( $identity, $state->provider, 'any' );
+					->get( $identity, $state->provider, array( 'approve', 'hold', 'spam', 'trash' ) );
 
 				// What they answered for that occurrence stands, even one that waits for approval or was refused.
 				if ( $existing ) {
@@ -476,7 +452,15 @@ final class Schedule_Change {
 	 * @return void
 	 */
 	protected function mark( int $comment_id, int $moved_to ): void {
-		update_comment_meta( $comment_id, self::OUTCOME_META, $moved_to ? self::MOVED : self::CANCELED );
+		global $wpdb;
+
+		// Not wp_update_comment(), which would write back the name get_comment() hides for an anonymous attendee.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One row by primary key. Its cache is cleared below.
+		$wpdb->update(
+			$wpdb->comments,
+			array( 'comment_approved' => $moved_to ? self::MOVED : self::CANCELED ),
+			array( 'comment_ID' => $comment_id )
+		);
 
 		if ( $moved_to ) {
 			update_comment_meta( $comment_id, self::MOVED_TO_META, $moved_to );
@@ -506,7 +490,7 @@ final class Schedule_Change {
 		 * @since TBD
 		 *
 		 * @param int    $comment_id The comment ID of the RSVP to the removed occurrence.
-		 * @param string $outcome    `moved` or `canceled`.
+		 * @param string $outcome    `Schedule_Change::MOVED` or `Schedule_Change::CANCELED`.
 		 * @param int    $moved_to   The comment ID of the attendee's RSVP to the occurrence it moved to, or 0.
 		 * @param int    $post_id    The event post ID.
 		 */

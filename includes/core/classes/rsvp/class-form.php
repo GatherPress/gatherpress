@@ -1037,10 +1037,9 @@ final class Form {
 
 		// One a schedule change moved or canceled is a record, so it doesn't stop a new RSVP.
 		$scope['where'] .= $wpdb->prepare(
-			' AND NOT EXISTS ( SELECT 1 FROM %i AS m WHERE m.comment_id = %i.comment_ID AND m.meta_key = %s )',
-			$wpdb->commentmeta,
-			$wpdb->comments,
-			Schedule_Change::OUTCOME_META
+			' AND comment_approved NOT IN ( %s, %s )',
+			Schedule_Change::MOVED,
+			Schedule_Change::CANCELED
 		);
 
 		if ( $existing_user instanceof WP_User ) {

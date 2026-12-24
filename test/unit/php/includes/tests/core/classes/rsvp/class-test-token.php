@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Rsvp;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -1401,6 +1402,11 @@ class Test_Token extends Base {
 			Token::from_cookie( $post_id ),
 			'Failed to assert the session works again once a moderator approves the RSVP.'
 		);
+
+		$this->set_comment_status( $comment_id, Schedule_Change::MOVED );
+
+		$this->assertNotNull( Token::from_cookie( $post_id ), 'A schedule change does not end the session.' );
+		$this->assertFalse( ( new Token( $comment_id ) )->is_moderated(), 'Nor is it a moderator.' );
 	}
 
 	/**
