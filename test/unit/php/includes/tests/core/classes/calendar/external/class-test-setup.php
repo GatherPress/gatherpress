@@ -2003,6 +2003,35 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * The cache key of a post type archive carries the post type, so two
+	 * archives cannot share one entry.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ics_cache_key
+	 *
+	 * @return void
+	 */
+	public function test_get_ics_cache_key_varies_by_post_type_archive(): void {
+		$instance = Setup::get_instance();
+		$wp_query = $GLOBALS['wp_query'];
+
+		$wp_query->init();
+		$wp_query->is_post_type_archive = true;
+		$wp_query->queried_object       = get_post_type_object( Event::POST_TYPE );
+
+		$event_key = $instance->get_ics_cache_key();
+
+		$wp_query->queried_object = get_post_type_object( Venue::POST_TYPE );
+
+		$this->assertNotSame(
+			$event_key,
+			$instance->get_ics_cache_key(),
+			'Two post type archives should not share one key.'
+		);
+	}
+
+	/**
 	 * Coverage for get_ics_body, which renders through the cache.
 	 *
 	 * @covers ::get_ics_body
