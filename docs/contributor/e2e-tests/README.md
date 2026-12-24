@@ -1,6 +1,6 @@
 # End-to-end tests
 
-GatherPress runs **end-to-end tests** with [Playwright](https://playwright.dev/), driving a real browser against a real WordPress install. Where the [PHP unit tests](../unit-tests/README.md) check a class in isolation, these check that a person can actually complete a task: log in, open the events list, publish an event, RSVP to it.
+GatherPress runs **end-to-end tests** with [Playwright](https://playwright.dev/), driving a real browser against a real WordPress install. Where the [PHP unit tests](../unit-tests/README.md) check a class in isolation, these check that a person can actually complete a task: publish an event, RSVP to it, get off the waiting list. They cover what GatherPress does, not what WordPress does.
 
 The suite shares its `wp-env` setup with the [screenshot generator](../screenshot-generator/README.md), which is also Playwright-driven.
 
@@ -71,23 +71,10 @@ Tests live in [`test/e2e/`](../../../test/e2e/), grouped by what they exercise:
 
 | Directory | Covers |
 |---|---|
-| `admin-tests/` | That the shared login works, and that the events list, venues list, plugins screen and GatherPress admin menu all load |
-| `event-tests/` | That a published event renders on the front end, plus a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
-| `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. Also the RSVP flows: open RSVP by email while logged out, RSVP while logged in, status changes, the anonymous checkbox, guest counts and the modal |
+| `event-tests/` | What a visitor sees of an event's date and time, plus a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
+| `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. Also the RSVP flows: publishing an event that takes RSVPs, attending and changing to not attending, the waiting list, guests, anonymous attendees, and RSVPs by email from visitors without an account |
 
 Each spec is a plain Playwright file that talks to the page directly, and most require only `@playwright/test`. There is no page-object layer or fixture factory to learn before writing one.
-
-### The RSVP flow tests need an event
-
-`rsvp-tests/rsvp-flows.spec.js` is complete but does not run in CI, because it needs an event with an RSVP block and nothing creates one automatically yet. It fails fast with instructions if you run it without one.
-
-To run it, publish an event dated at least a week out, add the RSVP block, then pass its URL:
-
-```bash
-EVENT_URL=http://localhost:8889/event/your-event/ npm run test:e2e -- rsvp-tests/rsvp-flows.spec.js
-```
-
-Getting these into CI means seeding that event automatically. Three approaches are sketched in the spec's own comments (a Playground blueprint importing WXR, driving the editor with Playwright, or seeding the database with WP-CLI), and there are experimental helpers in `test/e2e/helpers/` for reference.
 
 ## Configuration
 
@@ -125,7 +112,6 @@ DEBUG=pw:api npm run test:e2e
 | One selector never resolves | Markup changed | Update the selector, and prefer a role or label over a class |
 | Timeout on page load | Slow admin, not a bug | Raise `navigationTimeout` in the config |
 | Passes alone, fails in the suite | Leftover data from an earlier test | Clean up what the test created |
-| `EVENT_URL environment variable is required` | Running the RSVP specs without an event | See [above](#the-rsvp-flow-tests-need-an-event) |
 
 ## Writing a test
 
