@@ -1,3 +1,8 @@
+const { createPerson, deletePerson } = require( './people' );
+
+// Without content, the editor covers its sidebar with a pattern chooser.
+const CONTENT = '<!-- wp:paragraph --><p>An end-to-end test event.</p><!-- /wp:paragraph -->';
+
 /**
  * A day of the test events' schedule, counted from its first: the first Monday of next month.
  *
@@ -31,10 +36,14 @@ function scheduleDay( offset ) {
  * @param {string}   options.title    The event's title.
  * @param {string[]} options.weekdays The days it repeats on, such as `[ 'MO' ]`.
  * @param {number}   options.capacity The attendee limit, or 0 for none.
+ * @param {string}   options.content  The event's block markup.
  *
  * @return {Promise<number>} The event's post ID.
  */
-async function createRepeatingEvent( requestUtils, { title, weekdays = [ 'MO' ], capacity = 0 } ) {
+async function createRepeatingEvent(
+	requestUtils,
+	{ title, weekdays = [ 'MO' ], capacity = 0, content = CONTENT },
+) {
 	const { iso } = scheduleDay( 0 );
 	const { id } = await requestUtils.rest( {
 		path: '/wp/v2/gatherpress_events',
@@ -42,8 +51,7 @@ async function createRepeatingEvent( requestUtils, { title, weekdays = [ 'MO' ],
 		data: {
 			title,
 			status: 'publish',
-			// Without content, the editor covers its sidebar with a pattern chooser.
-			content: '<!-- wp:paragraph --><p>An end-to-end test event.</p><!-- /wp:paragraph -->',
+			content,
 			meta: {
 				gatherpress_datetime: JSON.stringify( {
 					dateTimeStart: `${ iso } 19:00:00`,
@@ -99,27 +107,15 @@ async function attend( requestUtils, eventId, userId, offset ) {
  * @param {Array[]} rsvps        Each RSVP's attendee and day, such as `[ 'Ann', 7 ]`.
  * @param {Object}  options      Options for the event, as `createRepeatingEvent()` takes them.
  *
- * @return {Promise<Object>} The event's `eventId` and `title`, and `people`, each one's `id` and `email` by name.
+ * @return {Promise<Object>} The event's `eventId` and `title`, and `people`, what `createPerson()` gave for each, by name.
  */
 async function seedEvent( requestUtils, name, rsvps, options = {} ) {
-	const run = Date.now();
-	const title = `${ name } ${ run }`;
+	const title = `${ name } ${ Date.now() }`;
 	const eventId = await createRepeatingEvent( requestUtils, { title, ...options } );
 	const people = {};
 
 	for ( const [ person, offset ] of rsvps ) {
-		if ( ! people[ person ] ) {
-			const username = `${ person.toLowerCase() }-${ run }`;
-			const email = `${ username }@example.test`;
-			const { id } = await requestUtils.rest( {
-				path: '/wp/v2/users',
-				method: 'POST',
-				data: { username, name: person, email, password: `e2e-${ run }` },
-			} );
-
-			people[ person ] = { id, email };
-		}
-
+		people[ person ] ??= await createPerson( requestUtils, person );
 		await attend( requestUtils, eventId, people[ person ].id, offset );
 	}
 
@@ -148,11 +144,7 @@ async function deleteEvent( requestUtils, event ) {
 	} );
 
 	for ( const { id } of Object.values( event.people ) ) {
-		await requestUtils.rest( {
-			path: `/wp/v2/users/${ id }`,
-			method: 'DELETE',
-			params: { force: true, reassign: false },
-		} );
+		await deletePerson( requestUtils, id );
 	}
 }
 
