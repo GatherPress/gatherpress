@@ -16,10 +16,13 @@ use GatherPress\Core\Rsvp\Flag\No_Show;
 use GatherPress\Core\Rsvp\List_Table;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
+use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Setup;
+use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Tests\Base;
 use GatherPress\Tests\Core\Rsvp\Flag\Test_Checked_In_Online;
 use PMC\Unit_Test\Utility;
@@ -437,12 +440,11 @@ class Test_List_Table extends Base {
 	 * @return void
 	 */
 	public function test_column_default_response_attending(): void {
-		wp_set_object_terms( $this->rsvp['comment_ID'], Status::ATTENDING->value, Status::TAXONOMY );
-		$response_col = $this->list_table->column_default( $this->rsvp, 'response' );
+		$row = $this->with_state( $this->make_user_rsvp( Status::ATTENDING ) );
 
 		$this->assertSame(
 			'Attending',
-			$response_col,
+			$this->list_table->column_default( $row, 'response' ),
 			'Failed to assert response column shows Attending.'
 		);
 	}
@@ -454,12 +456,11 @@ class Test_List_Table extends Base {
 	 * @return void
 	 */
 	public function test_column_default_response_not_attending(): void {
-		wp_set_object_terms( $this->rsvp['comment_ID'], Status::NOT_ATTENDING->value, Status::TAXONOMY );
-		$response_col = $this->list_table->column_default( $this->rsvp, 'response' );
+		$row = $this->with_state( $this->make_user_rsvp( Status::NOT_ATTENDING ) );
 
 		$this->assertSame(
 			'Not Attending',
-			$response_col,
+			$this->list_table->column_default( $row, 'response' ),
 			'Failed to assert response column shows Not Attending.'
 		);
 	}
@@ -471,12 +472,11 @@ class Test_List_Table extends Base {
 	 * @return void
 	 */
 	public function test_column_default_response_waiting_list(): void {
-		wp_set_object_terms( $this->rsvp['comment_ID'], Status::WAITING_LIST->value, Status::TAXONOMY );
-		$response_col = $this->list_table->column_default( $this->rsvp, 'response' );
+		$row = $this->with_state( $this->make_user_rsvp( Status::WAITING_LIST ) );
 
 		$this->assertSame(
 			'Waiting List',
-			$response_col,
+			$this->list_table->column_default( $row, 'response' ),
 			'Failed to assert response column shows Waiting List.'
 		);
 	}
@@ -560,16 +560,10 @@ class Test_List_Table extends Base {
 	 * @return void
 	 */
 	public function test_column_cb_registered_user(): void {
-		$user_id = $this->factory->user->create(
-			array(
-				'display_name' => 'Registered Attendee',
-			)
-		);
+		$user_id = $this->factory->user->create( array( 'display_name' => 'Registered Attendee' ) );
+		$row     = $this->with_state( $this->make_user_rsvp( null, array( 'user_id' => $user_id ) ) );
 
-		$rsvp            = $this->rsvp;
-		$rsvp['user_id'] = $user_id;
-
-		$cb_col = $this->list_table->column_cb( $rsvp );
+		$cb_col = $this->list_table->column_cb( $row );
 
 		$this->assertStringContainsString(
 			'Select Registered Attendee',
@@ -650,13 +644,19 @@ class Test_List_Table extends Base {
 			)
 		);
 
-		$this->rsvp['user_id'] = $user_id;
-		$attendee_col          = $this->list_table->column_attendee( $this->rsvp );
+		$row          = $this->with_state( $this->make_user_rsvp( null, array( 'user_id' => $user_id ) ) );
+		$attendee_col = $this->list_table->column_attendee( $row );
 
 		$this->assertStringContainsString(
 			'Test User',
 			$attendee_col,
 			'Failed to assert attendee column contains user display name.'
+		);
+
+		$this->assertStringContainsString(
+			'test@example.com',
+			$attendee_col,
+			'Failed to assert attendee column shows the account address.'
 		);
 	}
 
@@ -1674,15 +1674,14 @@ class Test_List_Table extends Base {
 	 * @return void
 	 */
 	public function test_column_default_response_unknown(): void {
-		// Create a term with an unknown slug.
-		$term_id = wp_insert_term( 'Unknown', Status::TAXONOMY, array( 'slug' => 'unknown_status' ) );
-		wp_set_object_terms( $this->rsvp['comment_ID'], $term_id['term_id'], Status::TAXONOMY );
+		$comment_id = $this->make_user_rsvp();
+		$term_id    = wp_insert_term( 'Unknown', Status::TAXONOMY, array( 'slug' => 'unknown_status' ) );
 
-		$output = $this->list_table->column_default( $this->rsvp, 'response' );
+		wp_set_object_terms( $comment_id, $term_id['term_id'], Status::TAXONOMY );
 
 		$this->assertSame(
 			'-',
-			$output,
+			$this->list_table->column_default( $this->with_state( $comment_id ), 'response' ),
 			'Failed to assert unknown response returns dash.'
 		);
 	}
@@ -2141,12 +2140,11 @@ class Test_List_Table extends Base {
 	}
 
 	/**
-	 * The type column prefers the stamped provider term and renders its
-	 * label, dashes an unknown term, and — when no term is stamped —
-	 * infers the provider from the comment's user id or author email.
+	 * The type column renders the label of the state's provider: the stamped term
+	 * when it is registered, otherwise the one inferred from the comment's user or
+	 * author email. An RSVP that resolves to no provider renders a dash.
 	 *
 	 * @covers ::column_default
-	 * @covers ::infer_provider_from_item
 	 *
 	 * @return void
 	 */
@@ -2154,66 +2152,73 @@ class Test_List_Table extends Base {
 		$user_label  = Provider_Registry::get_instance()->get( 'user' )::get_label();
 		$email_label = Provider_Registry::get_instance()->get( 'email' )::get_label();
 
-		// A stamped provider term takes precedence and renders its label.
-		$stamped = $this->make_rsvp_comment();
+		// A stamped provider term renders its label.
+		$stamped = $this->make_user_rsvp();
 		wp_set_object_terms( $stamped, 'user', Provider::TAXONOMY );
 
 		$this->assertSame(
 			$user_label,
-			$this->list_table->column_default( array( 'comment_ID' => $stamped ), 'type' ),
+			$this->list_table->column_default( $this->with_state( $stamped ), 'type' ),
 			'A stamped provider term renders its label.'
 		);
 
-		// An unknown term renders a dash.
+		// An unregistered term is ignored, and the provider is inferred from the comment.
 		wp_set_object_terms( $stamped, 'mystery-provider', Provider::TAXONOMY );
 
 		$this->assertSame(
-			'-',
-			$this->list_table->column_default( array( 'comment_ID' => $stamped ), 'type' ),
-			'An unknown provider term renders a dash.'
+			$user_label,
+			$this->list_table->column_default( $this->with_state( $stamped ), 'type' ),
+			'An unregistered provider term falls back to the comment.'
 		);
 
-		// No term: a real user id infers the user provider.
+		// No term: a user id infers the user provider.
 		$this->assertSame(
 			$user_label,
-			$this->list_table->column_default(
-				array(
-					'comment_ID'           => $this->make_rsvp_comment(),
-					'user_id'              => 5,
-					'comment_author_email' => '',
-				),
-				'type'
-			),
+			$this->list_table->column_default( $this->with_state( $this->make_user_rsvp() ), 'type' ),
 			'A user id infers the user provider when no term is stamped.'
 		);
 
-		// No term: a valid author email infers the email provider (the
-		// open/email front-end form leaves no provider term).
+		// No term: a valid author email infers the email provider (the open/email form stamps none).
+		$guest = $this->make_user_rsvp(
+			null,
+			array(
+				'user_id'              => 0,
+				'comment_author_email' => 'guest@example.test',
+			)
+		);
+
 		$this->assertSame(
 			$email_label,
-			$this->list_table->column_default(
-				array(
-					'comment_ID'           => $this->make_rsvp_comment(),
-					'user_id'              => 0,
-					'comment_author_email' => 'guest@example.test',
-				),
-				'type'
-			),
+			$this->list_table->column_default( $this->with_state( $guest ), 'type' ),
 			'A valid author email infers the email provider when no term is stamped.'
 		);
 
-		// No term and nothing to infer from renders empty.
+		// Nothing to resolve from: no state, so a dash.
+		$orphan = $this->make_user_rsvp(
+			null,
+			array(
+				'user_id'              => 0,
+				'comment_author_email' => '',
+			)
+		);
+
 		$this->assertSame(
-			'',
-			$this->list_table->column_default(
-				array(
-					'comment_ID'           => $this->make_rsvp_comment(),
-					'user_id'              => 0,
-					'comment_author_email' => '',
-				),
-				'type'
-			),
-			'No term and nothing to infer from renders empty.'
+			'-',
+			$this->list_table->column_default( $this->with_state( $orphan ), 'type' ),
+			'An RSVP without a resolvable provider renders a dash.'
+		);
+
+		// A row a filter or a caller built without a state reads the provider from the comment.
+		$this->assertSame(
+			$user_label,
+			$this->list_table->column_default( array( 'comment_ID' => $stamped ), 'type' ),
+			'A row without a state still shows its provider.'
+		);
+
+		$this->assertSame(
+			'-',
+			$this->list_table->column_default( array(), 'type' ),
+			'A row without a comment renders a dash.'
 		);
 	}
 
@@ -3617,25 +3622,25 @@ class Test_List_Table extends Base {
 	}
 
 	/**
-	 * A repeating event's RSVPs show their date, and the list narrows to one date when asked.
+	 * A repeating event's RSVPs show their occurrence, and the list narrows to one occurrence when asked.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::column_occurrence
 	 * @covers ::get_filtered_recurrence_id
-	 * @covers ::add_date_filter
+	 * @covers ::add_occurrence_filter
 	 * @covers ::get_rsvps
 	 * @covers ::get_rsvp_count
 	 * @covers ::get_views
 	 * @covers ::extra_tablenav
 	 * @covers \GatherPress\Core\Rsvp\Setup::render_rsvp_admin_page
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_label
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::date_options
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_label
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_options
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
 	 *
 	 * @return void
 	 */
-	public function test_dates_of_a_repeating_event(): void {
+	public function test_occurrences_of_a_repeating_event(): void {
 		$this->extend_index_horizon();
 
 		Occurrence_Link::get_instance()->maybe_install();
@@ -3686,12 +3691,16 @@ class Test_List_Table extends Base {
 
 		$this->assertSame(
 			'January 13, 2099 7:00 pm (removed)',
-			$link->date_label( $post_id, '20990113T190000' ),
-			'A date the event no longer has reads from its ID.'
+			$link->occurrence_label( $post_id, '20990113T190000' ),
+			'An occurrence the event no longer has reads from its ID.'
 		);
-		$this->assertSame( 'January 13, 2099 (removed)', $link->date_label( $post_id, '20990113' ), 'All day.' );
-		$this->assertSame( '20991399T190000', $link->date_label( $post_id, '20991399T190000' ), 'Not a date.' );
-		$this->assertSame( 'soon', $link->date_label( $post_id, 'soon' ) );
+		$this->assertSame( 'January 13, 2099 (removed)', $link->occurrence_label( $post_id, '20990113' ), 'All day.' );
+		$this->assertSame(
+			'20991399T190000',
+			$link->occurrence_label( $post_id, '20991399T190000' ),
+			'Not an occurrence.'
+		);
+		$this->assertSame( 'soon', $link->occurrence_label( $post_id, 'soon' ) );
 
 		$this->set_url_params(
 			array(
@@ -3721,7 +3730,7 @@ class Test_List_Table extends Base {
 		$this->assertStringContainsString(
 			'<input type="hidden" name="recurrence_id" value="20990112T190000" />',
 			$page,
-			'Searching keeps the date.'
+			'Searching keeps the occurrence.'
 		);
 		$this->assertStringContainsString( esc_attr( '"label":"January 5, 2099 7:00 pm"' ), $toolbar );
 
@@ -3734,10 +3743,10 @@ class Test_List_Table extends Base {
 		);
 
 		$this->assertSame( '', $table->get_filtered_recurrence_id(), 'Not one of its dates with RSVPs.' );
-		$this->assertCount( 2, Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'Every date.' );
+		$this->assertCount( 2, Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'Every occurrence.' );
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
 
-		// A bookmarked date a schedule change moved is followed to where it went.
+		// A bookmarked occurrence a schedule change moved is followed to where it went.
 		( new Event( $post_id ) )->rules()->change_from(
 			'2099-01-12',
 			array(
@@ -3774,5 +3783,337 @@ class Test_List_Table extends Base {
 			array_map( 'intval', array_column( Utility::invoke_hidden_method( $table, 'get_rsvps' ), 'comment_ID' ) )
 		);
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
+	}
+
+	/**
+	 * An RSVP that can't be resolved stays in the list, without a state, so an
+	 * admin can still moderate it. The count already includes it.
+	 *
+	 * @since TBD
+	 * @covers ::prepare_items
+	 * @covers ::get_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_prepare_items_keeps_unresolvable_rsvps(): void {
+		set_current_screen( 'gatherpress_event_page_gatherpress_rsvp' );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$orphan   = $this->make_user_rsvp(
+			null,
+			array(
+				'user_id'              => 0,
+				'comment_author_email' => '',
+			)
+		);
+		$resolved = $this->make_user_rsvp( Status::ATTENDING );
+
+		$this->list_table->prepare_items();
+
+		$rows = array();
+
+		foreach ( $this->list_table->items as $row ) {
+			$rows[ (int) $row['comment_ID'] ] = $row;
+		}
+
+		$this->assertArrayHasKey( $orphan, $rows, 'The unresolvable RSVP is still listed.' );
+		$this->assertNull( $rows[ $orphan ]['state'], 'It has no state.' );
+		$this->assertSame( '-', $this->list_table->column_default( $rows[ $orphan ], 'response' ) );
+		$this->assertSame( '-', $this->list_table->column_default( $rows[ $orphan ], 'type' ) );
+
+		$this->assertInstanceOf( State::class, $rows[ $resolved ]['state'], 'A resolvable RSVP carries its state.' );
+		$this->assertSame( 'Attending', $this->list_table->column_default( $rows[ $resolved ], 'response' ) );
+	}
+
+	/**
+	 * The attendee cell shows the avatar the provider gives, and falls back to
+	 * core's avatar for an RSVP without a state.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 * @covers ::get_attendee_name
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_uses_the_provider(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$user_id  = $this->factory->user->create( array( 'display_name' => 'Provider Person' ) );
+		$row      = $this->with_state( $this->make_user_rsvp( null, array( 'user_id' => $user_id ) ) );
+		$cell     = $this->list_table->column_attendee( $row );
+		$provider = $row['state']->provider;
+
+		$expected = (string) $provider->get_avatar_url( $row['state']->data->identity );
+
+		$this->assertStringContainsString(
+			'avatar avatar-60 photo',
+			$cell,
+			'Core renders the avatar at the table size.'
+		);
+
+		$this->assertStringContainsString(
+			esc_url( add_query_arg( 's', 60, $expected ) ),
+			$cell,
+			'The avatar source is the provider\'s URL, sized for the table.'
+		);
+
+		$cell = $this->list_table->column_attendee( $this->rsvp );
+
+		$this->assertStringContainsString(
+			"class='avatar avatar-60 photo avatar-default'",
+			$cell,
+			'An RSVP without a state keeps core\'s avatar.'
+		);
+		$this->assertStringNotContainsString( 'user-edit.php', $cell, 'And has no account to link to.' );
+	}
+
+	/**
+	 * The name links to the account's edit screen only for a viewer who can edit that account.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_links_the_name_by_capability(): void {
+		$user_id = $this->factory->user->create( array( 'display_name' => 'Linked Person' ) );
+		$row     = $this->with_state( $this->make_user_rsvp( null, array( 'user_id' => $user_id ) ) );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		if ( is_multisite() ) {
+			grant_super_admin( get_current_user_id() );
+		}
+
+		$this->assertStringContainsString(
+			'<a href="' . esc_url( admin_url( 'user-edit.php?user_id=' . $user_id ) ) . '">',
+			$this->list_table->column_attendee( $row )
+		);
+
+		// An editor manages RSVPs but can't edit other users.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertTrue( current_user_can( Rsvp::CAPABILITY ) );
+
+		$cell = $this->list_table->column_attendee( $row );
+
+		$this->assertStringContainsString( 'Linked Person', $cell );
+		$this->assertStringNotContainsString( 'user-edit.php', $cell );
+		$this->assertStringNotContainsString(
+			esc_url( get_author_posts_url( $user_id ) ),
+			$cell,
+			'The name does not link to the public author page instead.'
+		);
+	}
+
+	/**
+	 * An RSVP whose account was deleted keeps its response, type, name and address.
+	 *
+	 * @since TBD
+	 * @covers ::column_default
+	 * @covers ::column_attendee
+	 * @covers ::get_attendee_name
+	 *
+	 * @return void
+	 */
+	public function test_deleted_account_keeps_its_response_and_type(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$user_id    = $this->factory->user->create();
+		$comment_id = $this->make_user_rsvp(
+			Status::ATTENDING,
+			array(
+				'user_id'              => $user_id,
+				'comment_author'       => 'Former Member',
+				'comment_author_email' => 'former@example.test',
+			)
+		);
+
+		// Removes the account for good on multisite too, where wp_delete_user() only takes it off the site.
+		self::delete_user( $user_id );
+
+		$row  = $this->with_state( $comment_id );
+		$cell = $this->list_table->column_attendee( $row );
+
+		$this->assertNull( $row['state'], 'The account is gone, so there is no state.' );
+		$this->assertSame( 'Attending', $this->list_table->column_default( $row, 'response' ) );
+		$this->assertSame(
+			Provider_Registry::get_instance()->get( 'user' )::get_label(),
+			$this->list_table->column_default( $row, 'type' )
+		);
+		$this->assertStringContainsString( 'Former Member', $cell );
+		$this->assertStringContainsString( 'mailto:former@example.test', $cell );
+	}
+
+	/**
+	 * An account whose RSVP has no state links to its edit screen, and an RSVP without an address shows none.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_without_a_state_or_an_address(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		if ( is_multisite() ) {
+			grant_super_admin( get_current_user_id() );
+		}
+
+		$user_id    = $this->factory->user->create();
+		$comment_id = $this->make_user_rsvp( null, array( 'user_id' => $user_id ) );
+
+		// The email provider can't identify an RSVP without an address.
+		wp_set_object_terms( $comment_id, 'email', Provider::TAXONOMY );
+
+		$row = $this->with_state( $comment_id );
+
+		$this->assertNull( $row['state'] );
+		$this->assertStringContainsString(
+			esc_url( get_edit_user_link( $user_id ) ),
+			$this->list_table->column_attendee( $row )
+		);
+
+		$orphan = $this->make_user_rsvp(
+			null,
+			array(
+				'user_id'              => 0,
+				'comment_author_email' => '',
+			)
+		);
+
+		$this->assertStringNotContainsString(
+			'mailto:',
+			$this->list_table->column_attendee( $this->with_state( $orphan ) )
+		);
+	}
+
+	/**
+	 * An RSVP from an external provider that knows no name shows the submitted name,
+	 * linked to the account's edit screen.
+	 *
+	 * @since TBD
+	 * @covers ::column_default
+	 * @covers ::column_attendee
+	 * @covers ::get_attendee_name
+	 *
+	 * @return void
+	 */
+	public function test_external_provider_without_a_name(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		if ( is_multisite() ) {
+			grant_super_admin( get_current_user_id() );
+		}
+
+		$provider = new class() extends Provider {
+
+			/**
+			 * The provider slug.
+			 *
+			 * @return string
+			 */
+			public static function get_slug(): string {
+				return 'list-table-external';
+			}
+
+			/**
+			 * The identity type.
+			 *
+			 * @return Identity_Type
+			 */
+			public static function get_identity_type(): Identity_Type {
+				return Identity_Type::EXTERNAL_ID;
+			}
+
+			/**
+			 * The label.
+			 *
+			 * @return string
+			 */
+			public static function get_label(): string {
+				return 'External';
+			}
+		};
+
+		$user_id    = $this->factory->user->create();
+		$comment_id = $this->make_user_rsvp(
+			Status::ATTENDING,
+			array(
+				'user_id'        => $user_id,
+				'comment_author' => 'Submitted Name',
+			)
+		);
+		update_comment_meta( $comment_id, 'gatherpress_rsvp_external_id', 42 );
+		wp_set_object_terms( $comment_id, 'list-table-external', Provider::TAXONOMY );
+
+		$registry  = Provider_Registry::get_instance();
+		$providers = $registry->get_all();
+		$registry->register( $provider );
+
+		try {
+			$row  = $this->with_state( $comment_id );
+			$cell = $this->list_table->column_attendee( $row );
+			$type = $this->list_table->column_default( $row, 'type' );
+		} finally {
+			Utility::set_and_get_hidden_property( $registry, 'providers', $providers );
+		}
+
+		$this->assertInstanceOf( State::class, $row['state'] );
+		$this->assertSame( 42, $row['state']->data->identity->value );
+		$this->assertSame( 'External', $type );
+		$this->assertSame( 'Attending', $this->list_table->column_default( $row, 'response' ) );
+		$this->assertStringContainsString( 'Submitted Name', $cell );
+		$this->assertStringContainsString( esc_url( get_edit_user_link( $user_id ) ), $cell );
+	}
+
+	/**
+	 * Create an RSVP that resolves to the user provider.
+	 *
+	 * The factory comment from set_up() has no user, email or provider term, so
+	 * it has no state. This one does.
+	 *
+	 * @since TBD
+	 *
+	 * @param Status|null          $status Optional. The response to store.
+	 * @param array<string, mixed> $args   Optional. Comment args overriding the defaults.
+	 *
+	 * @return int The RSVP comment ID.
+	 */
+	private function make_user_rsvp( ?Status $status = null, array $args = array() ): int {
+		$comment_id = $this->factory->comment->create(
+			array_merge(
+				array(
+					'comment_post_ID'  => $this->event_id,
+					'comment_type'     => Rsvp::COMMENT_TYPE,
+					'comment_approved' => 1,
+					'user_id'          => $this->factory->user->create(),
+				),
+				$args
+			)
+		);
+
+		if ( $status ) {
+			wp_set_object_terms( $comment_id, $status->value, Status::TAXONOMY );
+		}
+
+		return $comment_id;
+	}
+
+	/**
+	 * Build a row the way get_rsvps() does: the comment as an array, with its state.
+	 *
+	 * Call it after the terms are set, because the state is read when it's built.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP comment ID.
+	 *
+	 * @return array<string, mixed> The row.
+	 */
+	private function with_state( int $comment_id ): array {
+		$comment = get_comment( $comment_id );
+		$row     = (array) $comment;
+
+		$row['event_title'] = get_the_title( (int) $comment->comment_post_ID );
+		$row['state']       = Storage::hydrate_many( array( $comment ) )[ $comment_id ] ?? null;
+
+		return $row;
 	}
 }

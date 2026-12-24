@@ -56,7 +56,7 @@ $gatherpress_link_html = $gatherpress_has_link
 	? Online_Event::get_instance()->remove_tooltips( $gatherpress_link_text )
 	: $gatherpress_link_text;
 
-// With the date of a repeating event, since the link shows to that date's attendees.
+// With the occurrence of a repeating event, since the link shows to that occurrence's attendees.
 $gatherpress_context_json = wp_json_encode(
 	array_merge(
 		Occurrence_Link::get_instance()->context( $gatherpress_current_post_id ),

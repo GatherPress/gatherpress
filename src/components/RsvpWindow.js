@@ -13,7 +13,7 @@ import { getClosing, getOpening } from '../helpers/window-date';
 import WindowOffsetControl from './WindowOffsetControl';
 
 /**
- * The event meta key for how long before the event, or each date, RSVPs open.
+ * The event meta key for how long before the event, or each occurrence, RSVPs open.
  *
  * @since TBD
  *
@@ -22,7 +22,7 @@ import WindowOffsetControl from './WindowOffsetControl';
 export const OPENS_BEFORE_META = 'gatherpress_rsvp_opens_before';
 
 /**
- * The event meta key for how long before the event, or each date, RSVPs close.
+ * The event meta key for how long before the event, or each occurrence, RSVPs close.
  *
  * @since TBD
  *
@@ -34,8 +34,8 @@ export const CLOSES_BEFORE_META = 'gatherpress_rsvp_closes_before';
  * RsvpWindow component.
  *
  * When people can RSVP, counted back from the start of the event, or of each
- * date of a repeating event. A new event starts with the site's default,
- * which PHP stores on it. One date's editor doesn't show this, since the
+ * occurrence of a repeating event. A new event starts with the site's default,
+ * which PHP stores on it. One occurrence's editor doesn't show this, since the
  * window is the whole event's and only events store it.
  *
  * @since TBD
@@ -78,7 +78,7 @@ const RsvpWindow = () => {
 					help={
 						repeats
 							? __(
-								'Before each date starts. Leave empty to open as soon as the event is published.',
+								'Before each occurrence starts. Leave empty to open as soon as the event is published.',
 								'gatherpress',
 							)
 							: __(
@@ -95,7 +95,7 @@ const RsvpWindow = () => {
 					help={
 						repeats
 							? __(
-								'Before each date starts. Leave empty to accept RSVPs until it ends, or set to 0 to close them when it starts.',
+								'Before each occurrence starts. Leave empty to accept RSVPs until it ends, or set to 0 to close them when it starts.',
 								'gatherpress',
 							)
 							: __(

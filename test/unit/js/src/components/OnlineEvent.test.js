@@ -64,12 +64,12 @@ jest.mock( '@src/helpers/editor', () => ( {
 	usePostTypeLabel: jest.fn(),
 } ) );
 
-// As the helper does: the editor's own post type for an event, and its event's in one date's editor.
+// As the helper does: the editor's own post type for an event, and its event's in one occurrence's editor.
 jest.mock( '@src/helpers/event', () => ( {
 	getEventPostType: ( selectFn ) => {
 		const editor = selectFn( 'core/editor' );
 
-		return 'gatherpress_date' === editor?.getCurrentPostType()
+		return 'gatherpress_override' === editor?.getCurrentPostType()
 			? editor.getCurrentPostAttribute( 'gatherpress_series' )?.post_type ?? null
 			: editor?.getCurrentPostType();
 	},
@@ -146,14 +146,14 @@ describe( 'OnlineEvent component', () => {
 		);
 	} );
 
-	it( "reads and sets a date's own online state in its event's venue taxonomy", () => {
+	it( "reads and sets an occurrence's own online state in its event's venue taxonomy", () => {
 		let series = null;
 
 		getVenuePostType.mockImplementation( ( postType ) => `${ postType }_venue` );
 		getVenueTaxonomy.mockImplementation( ( venuePostType ) => `_${ venuePostType }` );
 		useSelect.mockImplementation( ( callback ) =>
 			callback( () => ( {
-				getCurrentPostType: () => 'gatherpress_date',
+				getCurrentPostType: () => 'gatherpress_override',
 				getCurrentPostAttribute: () => series,
 				getEditedPostAttribute: ( key ) => {
 					if ( 'meta' === key ) {
@@ -169,7 +169,7 @@ describe( 'OnlineEvent component', () => {
 
 		expect( screen.getByLabelText( TOGGLE_LABEL ) ).not.toBeChecked();
 
-		// The date's event loads.
+		// The occurrence's event loads.
 		series = { id: 7, post_type: 'production' };
 		rerender( <OnlineEvent /> );
 

@@ -10,12 +10,12 @@ import { getEventPostType, usePostTypeSupports } from '../../helpers/event';
 /**
  * Puts the venue picker in the Venue settings panel of an event's editor.
  *
- * @since TBD Also in one date's editor, for its event's post type.
+ * @since TBD Also in one occurrence's editor, for its event's post type.
  *
  * @return {JSX.Element|false} The fill, or false where events have no venue.
  */
 export default function VenueBlockPluginFill() {
-	// In one date's editor, its event's post type may load after the first render.
+	// In one occurrence's editor, its event's post type may load after the first render.
 	const eventPostType = useSelect( ( select ) => getEventPostType( select ), [] );
 	const supportsVenue = usePostTypeSupports( 'gatherpress-venue', eventPostType );
 

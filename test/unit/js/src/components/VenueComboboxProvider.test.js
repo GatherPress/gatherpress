@@ -9,9 +9,9 @@ import '@testing-library/jest-dom';
  * Internal dependencies
  */
 import { VenueComboboxProvider } from '@src/components/VenueComboboxProvider';
-import { setEditor } from '../../fakes/date-editor-data';
+import { setEditor } from '../../fakes/occurrence-editor-data';
 
-jest.mock( '@wordpress/data', () => require( '../../fakes/date-editor-data' ) );
+jest.mock( '@wordpress/data', () => require( '../../fakes/occurrence-editor-data' ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@src/components/VenueTermsCombobox', () => ( {
 	VenueTermsCombobox: () => <div data-testid="terms" />,
@@ -34,13 +34,13 @@ describe( 'VenueComboboxProvider', () => {
 		setEditor();
 	} );
 
-	it( "picks a venue term in a date's editor, for its event", () => {
+	it( "picks a venue term in an occurrence's editor, for its event", () => {
 		render( <VenueComboboxProvider search="" setSearch={ jest.fn() } /> );
 
 		expect( shown() ).toBe( 'terms' );
 	} );
 
-	it( "picks a venue post in a date's editor until its event loads", () => {
+	it( "picks a venue post in an occurrence's editor until its event loads", () => {
 		setEditor( { series: null } );
 		render( <VenueComboboxProvider search="" setSearch={ jest.fn() } /> );
 

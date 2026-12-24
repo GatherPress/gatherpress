@@ -106,6 +106,7 @@ final class Setup {
 	 * @since TBD    Instantiates Occurrence_Link.
 	 * @since 0.37.3 Instantiates Comment_Access.
 	 * @since TBD    Instantiates Rest_Api.
+	 * @since TBD    Instantiates External_Id.
 	 *
 	 * @return void
 	 */
@@ -115,6 +116,7 @@ final class Setup {
 		Cleanup::get_instance();
 		Comment_Access::get_instance();
 		Email::get_instance();
+		External_Id::get_instance();
 		Flag_Setup::get_instance();
 		Flag_Rest_Api::get_instance();
 		Form::get_instance();
@@ -364,10 +366,10 @@ final class Setup {
 	 *
 	 * Covers every way a pending RSVP gets approved: the email link, the
 	 * comments screen, and code or REST requests that approve comments. For
-	 * a repeating event, the capacity is the RSVP's date's.
+	 * a repeating event, the capacity is the RSVP's occurrence's.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Checks the RSVP's own date of a repeating event.
+	 * @since TBD    Checks the RSVP's own occurrence of a repeating event.
 	 *
 	 * @param string     $new_status The new comment status.
 	 * @param string     $old_status The old comment status.
@@ -384,14 +386,14 @@ final class Setup {
 			return;
 		}
 
-		$comment_id = (int) $comment->comment_ID;
-		$post_id    = (int) $comment->comment_post_ID;
-		$link       = Occurrence_Link::get_instance();
-		$date       = $link->date_of( $comment_id );
+		$comment_id    = (int) $comment->comment_ID;
+		$post_id       = (int) $comment->comment_post_ID;
+		$link          = Occurrence_Link::get_instance();
+		$recurrence_id = $link->occurrence_of( $comment_id );
 
-		// A date taken off the schedule has no capacity, and another date's mustn't decide.
-		if ( null === $date || $link->has_date( $post_id, $date ) ) {
-			( new Rsvp( $post_id, $date ) )->enforce_capacity( $comment_id );
+		// An occurrence taken off the schedule has no capacity, and another occurrence's mustn't decide.
+		if ( null === $recurrence_id || $link->has_occurrence( $post_id, $recurrence_id ) ) {
+			( new Rsvp( $post_id, $recurrence_id ) )->enforce_capacity( $comment_id );
 		}
 	}
 
@@ -721,13 +723,13 @@ final class Setup {
 		Utility::render_template(
 			sprintf( '%s/includes/templates/admin/rsvp/list-table.php', GATHERPRESS_CORE_PATH ),
 			array(
-				'rsvp_table'  => $rsvp_table,
-				'search_term' => $search_term,
-				'status'      => $status,
-				'post_id'     => $rsvp_table->get_filtered_post_id(),
-				'responses'   => $rsvp_table->get_filtered_responses(),
-				'check_in'    => Check_In_Controls::get_filtered(),
-				'date'        => $rsvp_table->get_filtered_recurrence_id(),
+				'rsvp_table'    => $rsvp_table,
+				'search_term'   => $search_term,
+				'status'        => $status,
+				'post_id'       => $rsvp_table->get_filtered_post_id(),
+				'responses'     => $rsvp_table->get_filtered_responses(),
+				'check_in'      => Check_In_Controls::get_filtered(),
+				'recurrence_id' => $rsvp_table->get_filtered_recurrence_id(),
 			),
 			true
 		);
@@ -856,7 +858,7 @@ final class Setup {
 	 * @since 0.37.3 Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
 	 * @since TBD    Refuses to confirm once RSVPs have closed. Says in the redirect that the RSVP was just
-	 *               confirmed, and goes to its own date.
+	 *               confirmed, and goes to its own occurrence.
 	 *
 	 * @return void
 	 */
@@ -918,7 +920,7 @@ final class Setup {
 	/**
 	 * Builds the event URL a magic link redirects to.
 	 *
-	 * The event's page, or the page of the RSVP's own date for a repeating
+	 * The event's page, or the page of the RSVP's own occurrence for a repeating
 	 * event, as in the link itself. The page that refuses an RSVP after
 	 * closing links there too. Right after the person confirmed, the URL
 	 * carries the RSVP's comment ID, so the block showing that RSVP can say what
@@ -936,7 +938,7 @@ final class Setup {
 	 */
 	private function get_token_landing_url( Token $rsvp_token, WP_Post $post, bool $is_confirmed ): string {
 		$comment_id = (int) $rsvp_token->get_comment()?->comment_ID;
-		$url        = (string) Occurrence_Link::get_instance()->with_date_of(
+		$url        = (string) Occurrence_Link::get_instance()->with_occurrence_of(
 			$comment_id,
 			static fn(): string => (string) get_permalink( $post )
 		);
@@ -963,7 +965,7 @@ final class Setup {
 	 * Stop with a page saying when RSVPs closed, if they have.
 	 *
 	 * An RSVP counts from when it is confirmed, so one submitted in time is
-	 * too late once the event, or its date, has closed.
+	 * too late once the event, or its occurrence, has closed.
 	 *
 	 * @since TBD
 	 *
@@ -973,8 +975,10 @@ final class Setup {
 	 * @return void
 	 */
 	private function refuse_after_closing( Token $rsvp_token, WP_Post $post ): void {
-		$date   = Occurrence_Link::get_instance()->date_of( (int) $rsvp_token->get_comment()?->comment_ID );
-		$window = ( new Rsvp( $post->ID, $date ) )->window();
+		$recurrence_id = Occurrence_Link::get_instance()->occurrence_of(
+			(int) $rsvp_token->get_comment()?->comment_ID
+		);
+		$window        = ( new Rsvp( $post->ID, $recurrence_id ) )->window();
 
 		if ( Window::CLOSED !== $window->state() ) {
 			return;
@@ -1002,12 +1006,12 @@ final class Setup {
 	 *
 	 * A level-one heading and a link to the event orient the person who
 	 * opened the emailed link. For a repeating event, the link and title
-	 * follow the RSVP's own date, matching the emailed link. The link is a
+	 * follow the RSVP's own occurrence, matching the emailed link. The link is a
 	 * plain GET to the event, so following it cannot confirm the RSVP. Only
 	 * the form's POST does.
 	 *
 	 * The form posts back to the link it was opened from, so the token, and
-	 * any date in the URL, come with it. `wp_die()` sends the page with
+	 * any occurrence in the URL, come with it. `wp_die()` sends the page with
 	 * no-cache headers and `noindex`, whatever the request method.
 	 *
 	 * @since TBD
@@ -1018,8 +1022,8 @@ final class Setup {
 	 * @return void
 	 */
 	private function show_confirm_page( WP_Post $post, int $comment_id ): void {
-		// Read for the RSVP's own date, which can have its own title and URL.
-		[ $event_title, $event_url ] = Occurrence_Link::get_instance()->with_date_of(
+		// Read for the RSVP's own occurrence, which can have its own title and URL.
+		[ $event_title, $event_url ] = Occurrence_Link::get_instance()->with_occurrence_of(
 			$comment_id,
 			static fn(): array => array(
 				wp_strip_all_tags( get_the_title( $post ) ),

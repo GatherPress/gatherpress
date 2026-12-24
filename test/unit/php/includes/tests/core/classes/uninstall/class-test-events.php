@@ -9,8 +9,8 @@
 namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Date_Overrides;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Uninstall\Events;
 use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Venue;
@@ -325,7 +325,7 @@ class Test_Events extends Base {
 	}
 
 	/**
-	 * Each event's per-date overrides go with it, meta included.
+	 * Each event's per-occurrence overrides go with it, meta included.
 	 *
 	 * @since TBD
 	 *
@@ -334,7 +334,7 @@ class Test_Events extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_removes_date_overrides(): void {
+	public function test_removes_occurrence_overrides(): void {
 		global $wpdb;
 
 		$this->arm_uninstall( Preferences::TASK_EVENTS );
@@ -342,8 +342,8 @@ class Test_Events extends Base {
 		$event_id    = (int) self::factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$override_id = (int) self::factory()->post->create(
 			array(
-				'post_type'   => Date_Overrides::POST_TYPE,
-				'post_status' => Date_Overrides::STATUS,
+				'post_type'   => Occurrence_Overrides::POST_TYPE,
+				'post_status' => Occurrence_Overrides::STATUS,
 				'post_parent' => $event_id,
 			)
 		);
@@ -410,7 +410,7 @@ class Test_Events extends Base {
 	}
 
 	/**
-	 * The event date table and the date index are dropped with the events.
+	 * The event date table and the occurrence index are dropped with the events.
 	 *
 	 * @covers ::uninstall_site
 	 * @covers ::drop_table
@@ -446,7 +446,7 @@ class Test_Events extends Base {
 				static fn( string $query ): bool => str_contains( $query, 'DROP TABLE IF EXISTS' )
 					&& str_contains( $query, $index )
 			),
-			'One drop is issued for the date index of this site.'
+			'One drop is issued for the occurrence index of this site.'
 		);
 	}
 

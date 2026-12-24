@@ -13,8 +13,8 @@ use GatherPress\Core\Calendar\External\Post_Type_Single;
 use GatherPress\Core\Calendar\External\Redirect;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Calendar\External\Template;
-use GatherPress\Core\Event\Date_Pages;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP;
@@ -166,16 +166,16 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
-	 * The endpoints of a repeating event's date pages route to the event, with the date's key.
+	 * The endpoints of a repeating event's occurrence pages route to the event, with the occurrence's key.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::init
-	 * @covers ::add_date_rule
+	 * @covers ::add_occurrence_rule
 	 *
 	 * @return void
 	 */
-	public function test_init_routes_the_endpoints_of_date_pages(): void {
+	public function test_init_routes_the_endpoints_of_occurrence_pages(): void {
 		global $wp_rewrite;
 
 		$rules = $wp_rewrite->extra_rules_top;
@@ -189,7 +189,7 @@ class Test_Post_Type_Single extends Base {
 			$query    = sprintf(
 				'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&%s=$matches[3]',
 				Event::POST_TYPE,
-				Date_Pages::QUERY_VAR,
+				Occurrence_Pages::QUERY_VAR,
 				Setup::QUERY_VAR
 			);
 
@@ -197,7 +197,7 @@ class Test_Post_Type_Single extends Base {
 			$this->assertSame(
 				$query,
 				$wp_rewrite->extra_rules_top[ $regex ] ?? null,
-				'Failed to assert that the date pages get their endpoints.'
+				'Failed to assert that the occurrence pages get their endpoints.'
 			);
 
 			$wp_rewrite->flush_rules( false );
@@ -213,7 +213,7 @@ class Test_Post_Type_Single extends Base {
 				$vars = $this->parse_request( $path );
 				$this->assertSame( 'talk', $vars['name'] ?? null, $path );
 				$this->assertSame( Event::POST_TYPE, $vars['post_type'] ?? null, $path );
-				$this->assertSame( $key, $vars[ Date_Pages::QUERY_VAR ] ?? null, $path );
+				$this->assertSame( $key, $vars[ Occurrence_Pages::QUERY_VAR ] ?? null, $path );
 				$this->assertSame( $endpoint, $vars[ Setup::QUERY_VAR ] ?? null, $path );
 			}
 		} finally {
@@ -224,15 +224,15 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
-	 * Date page endpoints route behind a permalink front and with path-info permalinks.
+	 * Occurrence page endpoints route behind a permalink front and with path-info permalinks.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_date_rule
+	 * @covers ::add_occurrence_rule
 	 *
 	 * @return void
 	 */
-	public function test_date_rule_with_a_front(): void {
+	public function test_occurrence_rule_with_a_front(): void {
 		global $wp_rewrite;
 
 		$rules = $wp_rewrite->extra_rules_top;
@@ -264,7 +264,7 @@ class Test_Post_Type_Single extends Base {
 
 				$this->assertSame( 'gp_fronted', $vars['post_type'] ?? null, $structure );
 				$this->assertSame( 'talk', $vars['name'] ?? null, $structure );
-				$this->assertSame( '20261218T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null, $structure );
+				$this->assertSame( '20261218T190000', $vars[ Occurrence_Pages::QUERY_VAR ] ?? null, $structure );
 				$this->assertSame( 'ical', $vars[ Setup::QUERY_VAR ] ?? null, $structure );
 
 				unregister_post_type( 'gp_fronted' );
@@ -279,15 +279,15 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
-	 * The date rule, added directly, since xdebug may not trace a helper called from its own class.
+	 * The occurrence rule, added directly, since xdebug may not trace a helper called from its own class.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_date_rule
+	 * @covers ::add_occurrence_rule
 	 *
 	 * @return void
 	 */
-	public function test_add_date_rule(): void {
+	public function test_add_occurrence_rule(): void {
 		global $wp_rewrite;
 
 		$rules = $wp_rewrite->extra_rules_top;
@@ -297,7 +297,7 @@ class Test_Post_Type_Single extends Base {
 
 		$type = get_post_type_object( Event::POST_TYPE );
 
-		Utility::invoke_hidden_method( $this->single( Event::POST_TYPE ), 'add_date_rule', array( $type ) );
+		Utility::invoke_hidden_method( $this->single( Event::POST_TYPE ), 'add_occurrence_rule', array( $type ) );
 
 		$added = $wp_rewrite->extra_rules_top;
 
@@ -308,7 +308,7 @@ class Test_Post_Type_Single extends Base {
 				$slug . '/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$' => sprintf(
 					'index.php?post_type=%s&name=$matches[1]&%s=$matches[2]&%s=$matches[3]',
 					Event::POST_TYPE,
-					Date_Pages::QUERY_VAR,
+					Occurrence_Pages::QUERY_VAR,
 					Setup::QUERY_VAR
 				),
 			),
@@ -317,15 +317,15 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
-	 * A nested event's date pages get their endpoints too.
+	 * A nested event's occurrence pages get their endpoints too.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_date_rule
+	 * @covers ::add_occurrence_rule
 	 *
 	 * @return void
 	 */
-	public function test_date_rule_for_a_nested_event(): void {
+	public function test_occurrence_rule_for_a_nested_event(): void {
 		global $wp_rewrite;
 
 		$rules = $wp_rewrite->extra_rules_top;
@@ -354,7 +354,7 @@ class Test_Post_Type_Single extends Base {
 		}
 
 		$this->assertSame( 'parent/child', $vars['gp_nested'] ?? null );
-		$this->assertSame( '20261218T190000', $vars[ Date_Pages::QUERY_VAR ] ?? null );
+		$this->assertSame( '20261218T190000', $vars[ Occurrence_Pages::QUERY_VAR ] ?? null );
 		$this->assertSame( 'ical', $vars[ Setup::QUERY_VAR ] ?? null );
 	}
 
@@ -440,7 +440,7 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
-	 * A post type without event dates has no date pages, so it gets no date rule.
+	 * A post type without event dates has no occurrence pages, so it gets no occurrence rule.
 	 *
 	 * @since TBD
 	 *
@@ -468,7 +468,7 @@ class Test_Post_Type_Single extends Base {
 			$this->assertArrayNotHasKey(
 				'dateless/([^/]+)/(\d{8}(?:T\d{6})?)/(ical|google-calendar)/?$',
 				$wp_rewrite->extra_rules_top,
-				'Failed to assert that a post type without event dates gets no date rule.'
+				'Failed to assert that a post type without event dates gets no occurrence rule.'
 			);
 		} finally {
 			unregister_post_type( 'gp_dateless' );

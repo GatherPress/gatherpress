@@ -26,7 +26,7 @@ const MOUNTS = {
 		selected: 'attending',
 		checkInStates: CHECK_IN_STATES,
 		checkIn: 'no-show',
-		dates: JSON.stringify( [ { value: '20990112T190000', label: 'January 12, 2099' } ] ),
+		occurrences: JSON.stringify( [ { value: '20990112T190000', label: 'January 12, 2099' } ] ),
 		recurrenceId: '20990112T190000',
 	},
 	bare: {},
@@ -34,7 +34,7 @@ const MOUNTS = {
 		postTypes: 'gatherpress_event',
 		statuses: '{"attending"',
 		checkInStates: '[{"value"',
-		dates: '[{"value"',
+		occurrences: '[{"value"',
 	},
 };
 
@@ -103,9 +103,9 @@ describe( 'rsvp-admin entry point', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'selects the date carried in from the request, and offers none when the dates are malformed', () => {
-		expect( within( nodes.full ).getByLabelText( 'Filter by event date' ) ).toHaveValue( '20990112T190000' );
-		expect( within( nodes.malformed ).queryByLabelText( 'Filter by event date' ) ).not.toBeInTheDocument();
+	it( 'selects the occurrence carried in from the request, and offers none when the occurrences are malformed', () => {
+		expect( within( nodes.full ).getByLabelText( 'Filter by occurrence' ) ).toHaveValue( '20990112T190000' );
+		expect( within( nodes.malformed ).queryByLabelText( 'Filter by occurrence' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'selects the check-in state carried in from the request', () => {

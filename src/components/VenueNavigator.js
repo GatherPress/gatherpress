@@ -20,7 +20,7 @@ import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor'
 /**
  * Chooses or creates the venue of the event being edited.
  *
- * @since TBD In one date's editor, uses its event's post type, and saves the date's venue.
+ * @since TBD In one occurrence's editor, uses its event's post type, and saves the occurrence's venue.
  *
  * @param {Object} props Properties of the 'gatherpress/venue'-block.
  *
@@ -29,7 +29,7 @@ import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor'
 export default function VenueNavigator( props = null ) {
 	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	// This is necessary because VenueNavigator can be rendered from slotfill.js without any props.
-	// In one date's editor, that's its repeating event's post type.
+	// In one occurrence's editor, that's its repeating event's post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||

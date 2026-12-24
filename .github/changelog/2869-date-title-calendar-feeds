@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-Calendar feeds and links now use a repeating event date's own title, and a change to one date updates subscribed calendars.

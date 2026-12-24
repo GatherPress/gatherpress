@@ -94,7 +94,7 @@ jest.mock( '@src/helpers/venue', () => ( {
  * @since TBD
  *
  * @param {number}      postId     The row's event.
- * @param {Object|null} override   The date's own values.
+ * @param {Object|null} override   The occurrence's own values.
  * @param {Object}      attributes The block's attributes.
  *
  * @return {boolean} Whether the block shows the event as online.
@@ -118,22 +118,22 @@ const isShownOnline = ( postId, override, attributes = {} ) => {
 	return online;
 };
 
-describe( 'Online Event block in a list of each date', () => {
-	it( "follows a date's own online term, not its event's", () => {
+describe( 'Online Event block in a list of each occurrence', () => {
+	it( "follows an occurrence's own online term, not its event's", () => {
 		expect( isShownOnline( 10, { terms: { _gatherpress_venue: [ 8, ONLINE_TERM_ID ] } } ) ).toBe( true );
 	} );
 
-	it( "isn't online when the date only has a physical venue, though its event is online", () => {
+	it( "isn't online when the occurrence only has a physical venue, though its event is online", () => {
 		expect( isShownOnline( 20, { terms: { _gatherpress_venue: [ 8 ] } } ) ).toBe( false );
 	} );
 
-	it( "follows the event's terms for a date without venue terms of its own", () => {
+	it( "follows the event's terms for an occurrence without venue terms of its own", () => {
 		expect( isShownOnline( 20, { title: 'Special night' } ) ).toBe( true );
 		expect( isShownOnline( 10, { title: 'Special night' } ) ).toBe( false );
 		expect( isShownOnline( 20, null ) ).toBe( true );
 	} );
 
-	it( "shows the event it is set to, not the row's date's values", () => {
+	it( "shows the event it is set to, not the row's occurrence's values", () => {
 		const physicalOnly = { terms: { _gatherpress_venue: [ 8 ] } };
 
 		expect( isShownOnline( 10, physicalOnly, { postId: 20 } ) ).toBe( true );

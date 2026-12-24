@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-In the editor, the Calendar and Event Query blocks show each date of a repeating event, with that date in its Event Date block, as they do on the site.

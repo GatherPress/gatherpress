@@ -1,4 +1,4 @@
 Significance: minor
 Type: added
 
-The Repeat schedule panel previews an unsaved schedule change: the dates it removes, the dates it moves along with their RSVPs, and the dates it adds. A removed date that has RSVPs is flagged, since its RSVPs stay with a date the series no longer has.
+The Repeat schedule panel previews an unsaved schedule change: the occurrences it removes, the occurrences it moves along with their RSVPs, and the occurrences it adds. A removed occurrence that has RSVPs is flagged, since its RSVPs stay with an occurrence the series no longer has.

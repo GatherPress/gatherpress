@@ -9,7 +9,7 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -518,8 +518,8 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
-	 * `maybe_refresh()` keeps a series with dates still to come in step with
-	 * its venue, even though its first date has passed.
+	 * `maybe_refresh()` keeps a series with occurrences still to come in step with
+	 * its venue, even though its first occurrence has passed.
 	 *
 	 * @since TBD
 	 *
@@ -563,7 +563,7 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
-	 * A past event whose series has no primary date, as a filter may decide,
+	 * A past event whose series has no primary occurrence, as a filter may decide,
 	 * still counts as past: it is filled once and then kept.
 	 *
 	 * @since TBD
@@ -572,7 +572,7 @@ class Test_Geo_Sync extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_maybe_refresh_treats_no_primary_date_as_past(): void {
+	public function test_maybe_refresh_treats_no_primary_occurrence_as_past(): void {
 		$venue = $this->create_linked_venue(
 			'test-no-primary-venue',
 			array(
@@ -591,7 +591,7 @@ class Test_Geo_Sync extends Base {
 			$this->assertSame(
 				'40.7128',
 				get_post_meta( $event->ID, 'geo_latitude', true ),
-				'Failed to assert a past event without a primary date got a location.'
+				'Failed to assert a past event without a primary occurrence got a location.'
 			);
 
 			update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );

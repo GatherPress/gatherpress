@@ -403,7 +403,7 @@ final class Geo_Sync {
 		$event      = new Event( $event_id );
 		$has_passed = $event->has_event_past();
 
-		// has_event_past() reads only a series' first date, so a series with dates
+		// has_event_past() reads only a series' first occurrence, so a series with occurrences
 		// still to come counts as upcoming and its venue's location keeps following.
 		if ( $has_passed ) {
 			$primary    = $event->occurrences()->primary();

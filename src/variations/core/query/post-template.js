@@ -28,7 +28,7 @@ import { addQueryArgs } from '@wordpress/url';
  * Internal dependencies
  */
 import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '../../../helpers/rest';
-import { buildEventDatesArgs, buildRows, editableRowKey, listsEventDates } from './post-template-utils';
+import { buildEventOccurrencesArgs, buildRows, editableRowKey, listsEventOccurrences } from './post-template-utils';
 
 /**
  * An empty list that keeps its identity between renders.
@@ -100,10 +100,10 @@ function RowPreview( { blocks, rowId, classList, isHidden, onSelect } ) {
 const MemoizedRowPreview = memo( RowPreview );
 
 /**
- * Core's Post Template in the editor, with a row for each date of a repeating event, as the site lists them.
+ * Core's Post Template in the editor, with a row for each occurrence of a repeating event, as the site lists them.
  *
- * Each row gives its blocks the date through the `gatherpress/occurrence` context, with what the date
- * sets for itself, so every row shows what the site shows for its date.
+ * Each row gives its blocks the occurrence through the `gatherpress/occurrence` context, with what the occurrence
+ * sets for itself, so every row shows what the site shows for its occurrence.
  *
  * @since TBD
  *
@@ -116,7 +116,7 @@ const MemoizedRowPreview = memo( RowPreview );
  *
  * @return {JSX.Element} The rows.
  */
-function EventDatesTemplate( {
+function EventOccurrencesTemplate( {
 	clientId,
 	context,
 	attributes,
@@ -135,7 +135,7 @@ function EventDatesTemplate( {
 		} ),
 		[ postType, query.taxQuery, clientId ],
 	);
-	const path = restPath ? addQueryArgs( restPath, buildEventDatesArgs( query, context.postId, taxonomies ) ) : null;
+	const path = restPath ? addQueryArgs( restPath, buildEventOccurrencesArgs( query, context.postId, taxonomies ) ) : null;
 	const { records: posts, failed, refetch } = useRestRecords( path );
 	const [ activeRow, setActiveRow ] = useState();
 	const idsKey = [ ...new Set( ( posts ?? EMPTY_ARRAY ).map( ( post ) => post.id ) ) ].join( ',' );
@@ -221,7 +221,7 @@ function EventDatesTemplate( {
 }
 
 /**
- * Shows an Event Query's Post Template with a row for each date.
+ * Shows an Event Query's Post Template with a row for each occurrence.
  *
  * Replaces the block's edit rather than its place in `editor.BlockEdit`, so the block-support controls and
  * other plugins' filters still wrap it.
@@ -233,7 +233,7 @@ function EventDatesTemplate( {
  *
  * @return {Object} The settings.
  */
-function withEventDates( settings, name ) {
+function withEventOccurrences( settings, name ) {
 	if ( 'core/post-template' !== name ) {
 		return settings;
 	}
@@ -241,7 +241,7 @@ function withEventDates( settings, name ) {
 	const CoreEdit = settings.edit;
 
 	/**
-	 * Picks the edit for a Post Template: a row per date in an Event Query, core's anywhere else.
+	 * Picks the edit for a Post Template: a row per occurrence in an Event Query, core's anywhere else.
 	 *
 	 * @since TBD
 	 *
@@ -265,8 +265,8 @@ function withEventDates( settings, name ) {
 			[ props.clientId, postType ],
 		);
 
-		return listsEventDates( query, namespace, isEventType ) ? (
-			<EventDatesTemplate { ...props } />
+		return listsEventOccurrences( query, namespace, isEventType ) ? (
+			<EventOccurrencesTemplate { ...props } />
 		) : (
 			<CoreEdit { ...props } />
 		);
@@ -275,4 +275,4 @@ function withEventDates( settings, name ) {
 	return { ...settings, edit: PostTemplateEdit };
 }
 
-addFilter( 'blocks.registerBlockType', 'gatherpress/event-query-dates', withEventDates );
+addFilter( 'blocks.registerBlockType', 'gatherpress/event-query-occurrences', withEventOccurrences );

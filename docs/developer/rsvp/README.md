@@ -59,32 +59,32 @@ effect for unrelated comment lists on the same site, and it has no coupling to
 GatherPress's class names or singleton accessors, so it survives internal
 refactors without code changes on the integration side.
 
-## RSVPs per date of a repeating event
+## RSVPs per occurrence of a repeating event
 
-An RSVP to a repeating event is for one of its dates, so someone can attend one date and not another. It stays a comment on the event: a row in `{prefix}gatherpress_occurrence_comments` names its date, keyed by the comment ID with the event's ID and the date's recurrence ID (`Ymd\THis`, or `Ymd` all day). `Rsvp\Occurrence_Link` owns the table.
+An RSVP to a repeating event is for one of its occurrences, so someone can attend one occurrence and not another. It stays a comment on the event: a row in `{prefix}gatherpress_occurrence_comments` names its occurrence, keyed by the comment ID with the event's ID and the occurrence's recurrence ID (`Ymd\THis`, or `Ymd` all day). `Rsvp\Occurrence_Link` owns the table.
 
 - **Which events.** Only an event whose post type declares both `gatherpress-rsvp` and `gatherpress-event-date`, and that has repeat rules. Every other event works as before and gets no rows.
-- **RSVPs without a row** belong to the event's first date, so RSVPs made before an event started repeating need no migration.
-- **Which date.** `new Rsvp( $post_id, $recurrence_id )` reads and writes that date's RSVPs. Without a date it uses the one the event shows: a date page's or a list row's, or else its first date. `Rsvp::recurrence_id()` says which. Counts, capacity, the waiting list and the cached responses are each date's.
-- **Querying.** Add `gatherpress_recurrence_id` to an RSVP query on one event (`post_id`) to narrow it to that date. Without it, a query returns every date's RSVPs.
-- **REST and forms.** The `rsvp`, `rsvp-form`, `rsvp-status-html` and `rsvp-responses` endpoints, and the RSVP form posted through `wp-comments-post.php`, take a `recurrence_id`. A date the event doesn't have is refused. The RSVP blocks carry the date they show as `recurrenceId` in their interactivity context and as a hidden field in their forms.
-- **Integrations.** A new RSVP's row is written straight after its comment, before its status term, so a `set_object_terms` callback can read the date with `Occurrence_Link::date_of( $comment_id )`.
-- **Emails.** Reminders go out before each date to that date's attendees, with what was sent recorded per date in `gatherpress_event_reminder_sent_dates`. Waiting-list promotion and RSVP confirmation emails show the RSVP's date and link to its page. An email to attendees (`/event/email`) is about one date: for a repeating event, RSVP recipients need a `recurrence_id`, which the editor's Email attendees dialog sends from its Date select, and the route refuses them without one (400 `gatherpress_email_needs_date`). All Members needs no date. `Occurrence_Link::with_date()` runs code, such as composing an email, with a date shown.
-- **Admin.** The RSVPs screen has an Event date column, and once it's filtered to a repeating event, a date filter (`recurrence_id`) that narrows the list and its counts.
+- **RSVPs without a row** belong to the event's first occurrence, so RSVPs made before an event started repeating need no migration.
+- **Which occurrence.** `new Rsvp( $post_id, $recurrence_id )` reads and writes that occurrence's RSVPs. Without an occurrence it uses the one the event shows: an occurrence page's or a list row's, or else its first occurrence. `Rsvp::recurrence_id()` says which. Counts, capacity, the waiting list and the cached responses are each occurrence's.
+- **Querying.** Add `gatherpress_recurrence_id` to an RSVP query on one event (`post_id`) to narrow it to that occurrence. Without it, a query returns every occurrence's RSVPs.
+- **REST and forms.** The `rsvp`, `rsvp-form`, `rsvp-status-html` and `rsvp-responses` endpoints, and the RSVP form posted through `wp-comments-post.php`, take a `recurrence_id`. An occurrence the event doesn't have is refused. The RSVP blocks carry the occurrence they show as `recurrenceId` in their interactivity context and as a hidden field in their forms.
+- **Integrations.** A new RSVP's row is written straight after its comment, before its status term, so a `set_object_terms` callback can read the occurrence with `Occurrence_Link::occurrence_of( $comment_id )`.
+- **Emails.** Reminders go out before each occurrence to that occurrence's attendees, with what was sent recorded per occurrence in `gatherpress_event_reminder_sent_occurrences`. Waiting-list promotion and RSVP confirmation emails show the RSVP's occurrence and link to its page. An email to attendees (`/event/email`) is about one occurrence: for a repeating event, RSVP recipients need a `recurrence_id`, which the editor's Email attendees dialog sends from its Occurrence select, and the route refuses them without one (400 `gatherpress_email_needs_occurrence`). All Members needs no occurrence. `Occurrence_Link::with_occurrence()` runs code, such as composing an email, with an occurrence shown.
+- **Admin.** The RSVPs screen has an Occurrence column, and once it's filtered to a repeating event, an occurrence filter (`recurrence_id`) that narrows the list and its counts.
 
 The table has the same name and schema as the one the Recurring Events plugin on events.wordpress.org uses, so the rows it has already written carry over. Removing RSVPs on uninstall deletes only the rows of comments that are gone, and drops the table once it's empty.
 
-## Comments per date of a repeating event
+## Comments per occurrence of a repeating event
 
-Comments other than RSVPs belong to a date too: discussion, pingbacks, webmentions, and fediverse replies and likes. `Event\Comment_Dates` hooks WordPress's own comment hooks, so a comment type or plugin doesn't have to opt in. The rows are in the same table.
+Comments other than RSVPs belong to an occurrence too: discussion, pingbacks, webmentions, and fediverse replies and likes. `Event\Occurrence\Comments` hooks WordPress's own comment hooks, so a comment type or plugin doesn't have to opt in. The rows are in the same table.
 
-- **Which date a new comment gets.** A reply gets its parent's. Otherwise it's the first of these that the event has: the `gatherpress_recurrence_id` its form was posted with, the date being shown, and the date in the last URL looked up for the event with `url_to_postid()`, which is how pingbacks, webmentions and ActivityPub find the post. Without any, it's the event's next date, where its plain URL goes.
-- **Comments without a row** belong to the event's first date.
-- **Reading.** While an event shows a date, a comment query on it (`post_id`) and `get_comments_number()` are that date's. Pass `gatherpress_recurrence_id` to ask for another date, or an empty string for every date. Outside a date, a query returns every date's comments.
+- **Which occurrence a new comment gets.** A reply gets its parent's. Otherwise it's the first of these that the event has: the `gatherpress_recurrence_id` its form was posted with, the occurrence being shown, and the occurrence in the last URL looked up for the event with `url_to_postid()`, which is how pingbacks, webmentions and ActivityPub find the post. Without any, it's the event's next occurrence, where its plain URL goes.
+- **Comments without a row** belong to the event's first occurrence.
+- **Reading.** While an event shows an occurrence, a comment query on it (`post_id`) and `get_comments_number()` are that occurrence's. Pass `gatherpress_recurrence_id` to ask for another occurrence, or an empty string for every occurrence. Outside an occurrence, a query returns every occurrence's comments.
 - **REST.** `/wp/v2/comments` takes `gatherpress_recurrence_id` along with one `post`.
-- **Links and feeds.** `get_comment_link()` goes to the comment's date's page, and a date page's comments feed has only its comments.
-- **From code.** `Comment_Dates::date_of( $comment_id )` says which date a comment is for. Its row is written first thing on `wp_insert_comment`, so callbacks at any other priority can read it.
-- **Admin.** The Comments screen has an Event date column, and once it shows one repeating event's comments, a date filter.
+- **Links and feeds.** `get_comment_link()` goes to the comment's occurrence's page, and an occurrence page's comments feed has only its comments.
+- **From code.** `Occurrence\Comments::occurrence_of( $comment_id )` says which occurrence a comment is for. Its row is written first thing on `wp_insert_comment`, so callbacks at any other priority can read it.
+- **Admin.** The Comments screen has an Occurrence column, and once it shows one repeating event's comments, an occurrence filter.
 
 ## RSVP providers (identity sources)
 
@@ -149,8 +149,8 @@ A `Notification` carries:
   | `Email::PROMOTION_TYPE` | `waiting_list_promotion` | A promotion off the waiting list. |
   | `Email::REMINDER_TYPE` | `event_reminder` | A reminder before the event starts. |
 
-  When a change to the date also offers to tell people who aren't
-  attending, that part goes out as `event`, with `every_date` set in its
+  When a change to the occurrence also offers to tell people who aren't
+  attending, that part goes out as `event`, with `every_occurrence` set in its
   payload, because those people get it under their opt-in.
 - `payload`: the plain data the mail type was queued with, such as `post_id`.
 - `email()`: the composed email (`subject`, `body`, optional `headers`). It
@@ -274,6 +274,10 @@ add_action( 'gatherpress_register_rsvp_types', function ( $registry ) {
 	$registry->register( new Membership_Provider() );
 } );
 ```
+
+### How an external ID is looked up
+
+An RSVP with an `EXTERNAL_ID` identity is found by its provider and ID together, through [a table of its own](../data-model/README.md#rsvp-external-ids), so two providers can use the same ID for different people. Pass the provider to `Storage::get()`: without it, an external ID finds no RSVP.
 
 ### What the provider term is (and isn't) for
 
@@ -541,7 +545,7 @@ the `gatherpress_rsvp_form_accepts_submission` filter.
 
 Since 0.37.2 both ways of sending the form (the `rsvp-form` REST endpoint and the
 post to `wp-comments-post.php`) give the same answer for every submission. A
-submission from an address that already has an RSVP for the event and date
+submission from an address that already has an RSVP for the event and occurrence
 saves nothing new and gets the same status, message and redirect as a first
 one. When the RSVP has no working link, because its link has expired or was
 never issued, the address gets the confirmation email again, with a new
@@ -559,7 +563,7 @@ address.
 
 ## When RSVPs open and close
 
-An event can open for RSVPs a while before it, or each of its dates, starts, and
+An event can open for RSVPs a while before it, or each of its occurrences, starts, and
 close a while before it too. `gatherpress_rsvp_opens_before` and
 `gatherpress_rsvp_closes_before` each hold an amount and a unit, both numbers,
 where the unit is its length in hours: `2*168` is 2 weeks. `Rsvp\Window_Offset`

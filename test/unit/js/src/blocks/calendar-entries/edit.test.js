@@ -44,7 +44,7 @@ const entry = ( day ) => ( {
 } );
 
 describe( 'Calendar Entries Edit', () => {
-	it( 'gives the editable entry and each preview the date it shows', () => {
+	it( 'gives the editable entry and each preview the occurrence it shows', () => {
 		const { getAllByTestId } = render(
 			<Edit
 				attributes={ {} }
@@ -77,7 +77,7 @@ describe( 'Calendar Entries Edit', () => {
 		] );
 	} );
 
-	it( 'gives an empty day\'s placeholder no event or date', () => {
+	it( 'gives an empty day\'s placeholder no event or occurrence', () => {
 		const { getAllByTestId } = render( <Edit attributes={ {} } clientId="entries" context={ {} } /> );
 
 		expect( getAllByTestId( 'entry' ).map( ( item ) => [ item.dataset.post, item.dataset.occurrence ] ) ).toEqual( [

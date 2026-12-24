@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use Exception;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 
 /**
  * Turns a `date_query` into the window of time an event has to touch.
@@ -326,30 +327,36 @@ final class Date_Query {
 	 * A condition that an event, or any of its dates, overlaps a window.
 	 *
 	 * The joined events table holds an event's dates, or, in a list of each
-	 * date, the date index under the events table's name. A list of each
-	 * event once, such as the admin's, has only a series' first date there,
-	 * so it asks the date index whether any of the event's dates overlaps.
+	 * occurrence, the occurrence index under the events table's name. A list
+	 * of each event once, such as the admin's, has only a series' first
+	 * occurrence there, so it asks the occurrence index whether any of the
+	 * event's occurrences overlaps.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $start_column `datetime_start` or `datetime_start_gmt`.
 	 * @param string $opens        Where the window opens, or '' for no bound.
 	 * @param string $closes       Where the window closes, or '' for no bound.
-	 * @param bool   $any_date     Whether to match an event by any of its dates in the index.
+	 * @param bool   $any_occurrence     Whether to match an event by any of its occurrences in the index.
 	 *
 	 * @return string The condition, starting with ` AND`, or '' with no bound.
 	 */
-	public static function overlap_sql( string $start_column, string $opens, string $closes, bool $any_date ): string {
+	public static function overlap_sql(
+		string $start_column,
+		string $opens,
+		string $closes,
+		bool $any_occurrence
+	): string {
 		global $wpdb;
 
-		$table     = $any_date ? Occurrence_Index::ALIAS : Event::table();
+		$table     = $any_occurrence ? Occurrence_Index::ALIAS : Event::table();
 		$condition = self::overlap_condition( $table, $start_column, $opens, $closes );
 
-		if ( ! $any_date || '' === $condition ) {
+		if ( ! $any_occurrence || '' === $condition ) {
 			return $condition;
 		}
 
-		$dates = $wpdb->prepare(
+		$occurrences = $wpdb->prepare(
 			'SELECT 1 FROM %i AS %i WHERE %i.post_id = %i.ID',
 			Occurrence_Index::table(),
 			Occurrence_Index::ALIAS,
@@ -357,11 +364,11 @@ final class Date_Query {
 			$wpdb->posts
 		);
 
-		return ' AND EXISTS ( ' . $dates . $condition . ' )';
+		return ' AND EXISTS ( ' . $occurrences . $condition . ' )';
 	}
 
 	/**
-	 * The condition that a table's dates overlap a window, without the date index's `EXISTS`.
+	 * The condition that a table's dates overlap a window, without the occurrence index's `EXISTS`.
 	 *
 	 * @since TBD
 	 *
@@ -395,145 +402,6 @@ final class Date_Query {
 	}
 
 	/**
-	 * Join the date each row of a one-row-per-event list shows, which also filters and orders the list.
-	 *
-	 * An event is upcoming while any of its dates is, and past once any of
-	 * them is, so a running series is in both lists. Each row joins the date
-	 * it shows, the event's next date in an upcoming list, its latest in a
-	 * past one, and its earliest within the month or window of a list of every
-	 * event, and the list orders by it, so the Event Date block shows that
-	 * date rather than a series' first. Events that share a date are ordered
-	 * by ID, so pages don't repeat or skip one.
-	 *
-	 * A `primary` list keeps every event, and joins the date the event shows
-	 * by default: its next date that hasn't ended, or its latest once all
-	 * have. An event without a date keeps its row, without one joined.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, string> $pieces  The query's SQL clauses.
-	 * @param string                $type    `upcoming`, `past`, `all` or `primary`.
-	 * @param string                $column  The index column to compare.
-	 * @param string                $current Now, in GMT.
-	 * @param string                $order   `ASC` or `DESC`.
-	 * @param string                $within  A condition on the date index the shown date also meets, such as a
-	 *                                       date window's.
-	 *
-	 * @return array<string, string> The clauses.
-	 */
-	public static function join_shown_date(
-		array $pieces,
-		string $type,
-		string $column,
-		string $current,
-		string $order,
-		string $within = ''
-	): array {
-		global $wpdb;
-
-		$alias = Occurrence_Index::ALIAS;
-		$shown = Occurrence_Index::SHOWN_ALIAS;
-
-		// A date's start, always 19 characters, then its key: sorts as the dates do, and names one row even when
-		// imported rules in two timezones give two dates one key.
-		$date = $wpdb->prepare( 'CONCAT( %i.datetime_start_gmt, %i.recurrence_id )', $alias, $alias );
-
-		// Each list's date condition, and the matching date it shows: the next upcoming, the latest past, for
-		// every event the earliest, which `$within` limits to its month or window, and for the primary date the
-		// next that hasn't ended, or else the latest.
-		$lists = array(
-			'upcoming' => array( $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ), "MIN( {$date} )" ),
-			'past'     => array( $wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ), "MAX( {$date} )" ),
-			'all'      => array( '', "MIN( {$date} )" ),
-			'primary'  => array(
-				'',
-				$wpdb->prepare( 'COALESCE( MIN( CASE WHEN %i.%i >= %s THEN ', $alias, $column, $current )
-					. "{$date} END ), MAX( {$date} ) )",
-			),
-		);
-
-		list( $condition, $pick ) = $lists[ $type ];
-
-		// Every event's date, picked in one pass over the index. A subquery per event instead runs again for each
-		// of the event's dates, which takes minutes on a site with long series.
-		$picked = $wpdb->prepare( 'SELECT %i.post_id, ', $alias ) . $pick
-			. $wpdb->prepare( ' AS picked_date FROM %i AS %i WHERE 1 = 1', Occurrence_Index::table(), $alias )
-			. $condition . $within
-			. $wpdb->prepare( ' GROUP BY %i.post_id', $alias );
-
-		// An event without a date in the list has no row to join, which a primary list keeps.
-		$join = 'primary' === $type ? ' LEFT JOIN' : ' JOIN';
-
-		// The picked date's row, by the index's whole primary key.
-		$pieces['join']  .= "{$join} ( {$picked} ) AS gatherpress_picked"
-			. $wpdb->prepare( ' ON gatherpress_picked.post_id = %i.ID', $wpdb->posts )
-			. $join
-			. $wpdb->prepare(
-				' %i AS %i ON %i.post_id = gatherpress_picked.post_id'
-				. ' AND %i.recurrence_id = SUBSTR( gatherpress_picked.picked_date, 20 )'
-				. ' AND %i.datetime_start_gmt = SUBSTR( gatherpress_picked.picked_date, 1, 19 )',
-				Occurrence_Index::table(),
-				$shown,
-				$shown,
-				$shown,
-				$shown
-			);
-		$pieces['fields'] = implode(
-			', ',
-			array_filter( array( $pieces['fields'], Current_Occurrence::select_columns( $shown ) ) )
-		);
-
-		/**
-		 * Escaped events table name.
-		 *
-		 * @var string $events esc_sql() only returns an array when it is handed one.
-		 */
-		$events = esc_sql( Event::table() );
-
-		if ( str_starts_with( $pieces['orderby'], $events . '.datetime_start_gmt' ) ) {
-			$pieces['orderby'] = sprintf(
-				'%1$s.datetime_start_gmt %2$s, %3$s.ID %2$s',
-				$shown,
-				in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC',
-				$wpdb->posts
-			);
-		}
-
-		return $pieces;
-	}
-
-	/**
-	 * Join each event's primary date to a list of every event that has no date joined yet.
-	 *
-	 * With no month or window to pick a date from, the admin list of every
-	 * event would otherwise describe a series' first date. Each row shows
-	 * the date the series shows by default instead, its next that hasn't
-	 * ended, as the front end does, and sorting by date follows it.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, string> $pieces   The query's SQL clauses.
-	 * @param string                $type     The list: `upcoming`, `past` or `all`.
-	 * @param bool                  $by_index Whether the list reads each event's dates from the date index.
-	 * @param mixed                 $order    The query's `order`, `ASC` or `DESC`.
-	 *
-	 * @return array<string, string> The clauses.
-	 */
-	public static function join_primary_date( array $pieces, string $type, bool $by_index, mixed $order ): array {
-		if ( 'all' !== $type || ! $by_index || str_contains( $pieces['join'], Occurrence_Index::SHOWN_ALIAS ) ) {
-			return $pieces;
-		}
-
-		return self::join_shown_date(
-			$pieces,
-			'primary',
-			'datetime_end_gmt',
-			gmdate( Event::DATETIME_FORMAT, time() ),
-			strtoupper( is_string( $order ) ? $order : '' )
-		);
-	}
-
-	/**
 	 * Where a `YYYYMM` month opens and closes, as local datetimes.
 	 *
 	 * @since TBD
@@ -559,7 +427,7 @@ final class Date_Query {
 	}
 
 	/**
-	 * The condition a query's date window puts on the date index, for the date a one-row list shows.
+	 * The condition a query's date window puts on the occurrence index, for the occurrence a one-row list shows.
 	 *
 	 * @since TBD
 	 *

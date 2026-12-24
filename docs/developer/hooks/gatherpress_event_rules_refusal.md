@@ -1,7 +1,8 @@
 # gatherpress_event_rules_refusal
 
 
-Filters why an event's repeat rules can't be saved, so what's bound to its dates can refuse to lose them.
+Filters why an event's repeat rules can't be saved, so what's bound to its occurrences can refuse to lose
+them.
 
 ## Auto-generated Example
 
@@ -33,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-rules.php:938](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-rules.php#L938)
+- [includes/core/classes/event/repeat/class-rules.php:947](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L947)
 ```php
 apply_filters( 'gatherpress_event_rules_refusal', $refusal, $post_id, $rows )
 ```

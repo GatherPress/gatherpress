@@ -91,7 +91,7 @@ describe( 'RsvpWindow component', () => {
 		useDispatch.mockReturnValue( { editPost: mockEditPost } );
 	} );
 
-	it( 'shows nothing where the window isn\'t stored, such as in one date\'s editor', () => {
+	it( 'shows nothing where the window isn\'t stored, such as in one occurrence\'s editor', () => {
 		mockEditor( { pattern: null }, {} );
 
 		const { container } = render( <RsvpWindow /> );
@@ -113,13 +113,13 @@ describe( 'RsvpWindow component', () => {
 		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ OPENS_BEFORE_META ]: '3*168' } } );
 	} );
 
-	it( 'shows each date of a repeating event opening at once as an empty field', () => {
+	it( 'shows each occurrence of a repeating event opening at once as an empty field', () => {
 		mockEditor( weekly, { [ OPENS_BEFORE_META ]: '' } );
 		render( <RsvpWindow /> );
 
 		expect( screen.getByLabelText( 'Opens' ) ).toHaveValue( null );
 		expect(
-			screen.getByText( 'Before each date starts. Leave empty to open as soon as the event is published.' ),
+			screen.getByText( 'Before each occurrence starts. Leave empty to open as soon as the event is published.' ),
 		).toBeInTheDocument();
 	} );
 

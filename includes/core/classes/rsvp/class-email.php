@@ -141,8 +141,8 @@ final class Email {
 	private function compose_confirmation_email( array $recipient, array $payload ): array {
 		$comment_id = (int) ( $payload['comment_id'] ?? 0 );
 
-		// With the RSVP's own date, for a repeating event.
-		return Occurrence_Link::get_instance()->with_date_of(
+		// With the RSVP's own occurrence, for a repeating event.
+		return Occurrence_Link::get_instance()->with_occurrence_of(
 			$comment_id,
 			fn(): array => $this->confirmation_email( $comment_id )
 		);

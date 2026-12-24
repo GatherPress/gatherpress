@@ -26,7 +26,7 @@ import { createBlock, getBlockTypes } from '@wordpress/blocks';
 import STANDARD_RSVP_FORM_TEMPLATE from './templates/standard-rsvp-form';
 import WindowDateHelp from '../../components/WindowDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
-import { getDateOverride } from '../../helpers/date-override';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
@@ -81,7 +81,7 @@ const DEFAULT_TEMPLATE = applyFilters(
  * tuple tree (`[ blockName, attributes, innerBlocks ]`).
  *
  * @since 0.27.0
- * @since TBD In a list of each date, reads the RSVP settings a date sets for itself.
+ * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
  *
  * @param {Array} patterns Default array containing the bundled
  *                         "Standard RSVP Form" pattern.
@@ -128,8 +128,8 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		.map( ( blockType ) => blockType.name )
 		.filter( ( name ) => 'gatherpress/rsvp-form' !== name );
 
-	// A row of a list of each date may have its own RSVP settings, in its date's override.
-	const ownMeta = getDateOverride( context, postId )?.meta;
+	// A row of a list of each occurrence may have its own RSVP settings, in its occurrence's override.
+	const ownMeta = getOccurrenceOverride( context, postId )?.meta;
 	const occurrence = context?.[ 'gatherpress/occurrence' ];
 
 	// Get event data - either from override postId or current post.

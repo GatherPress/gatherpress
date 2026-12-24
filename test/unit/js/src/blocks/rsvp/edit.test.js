@@ -63,7 +63,7 @@ jest.mock( '@src/components/PatternPicker', () => ( {
 	default: () => null,
 	PatternChooserModal: () => null,
 } ) );
-jest.mock( '@src/helpers/date-override', () => ( { getDateOverride: () => null } ) );
+jest.mock( '@src/helpers/occurrence-override', () => ( { getOccurrenceOverride: () => null } ) );
 jest.mock( '@src/helpers/editor', () => ( {
 	getEditorDocument: () => global.document,
 	isInFSETemplate: () => false,

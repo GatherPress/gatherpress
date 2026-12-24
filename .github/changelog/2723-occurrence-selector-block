@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+The new Occurrence Selector block lists the occurrences of a repeating event, so viewers can move between them. Start from a scrolling row, wrapping row, list or grid pattern, and design one occurrence to style them all. Group blocks also have a new Scrollable variation, a row that scrolls sideways when its blocks don't fit.

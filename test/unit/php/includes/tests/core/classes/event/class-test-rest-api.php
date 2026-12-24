@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Event\Date_Editor;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -201,8 +201,8 @@ class Test_Rest_Api extends Base {
 	 *
 	 * @covers ::get_event_routes
 	 * @covers ::email_recurrence_id_arg
-	 * @covers ::email_dates_route
-	 * @covers ::dates_route
+	 * @covers ::email_occurrences_route
+	 * @covers ::occurrences_route
 	 * @covers ::email_route
 	 * @covers ::nonce_route
 	 *
@@ -224,14 +224,14 @@ class Test_Rest_Api extends Base {
 			$routes[1]['args']['methods'],
 			'Failed to assert methods is POST.'
 		);
-		$this->assertSame( 'email-dates', $routes[2]['route'], 'Failed to assert route is email-dates.' );
+		$this->assertSame( 'email-occurrences', $routes[2]['route'], 'Failed to assert route is email-occurrences.' );
 		$this->assertSame( WP_REST_Server::READABLE, $routes[2]['args']['methods'] );
-		$this->assertSame( 'dates', $routes[3]['route'], 'Failed to assert route is dates.' );
+		$this->assertSame( 'occurrences', $routes[3]['route'], 'Failed to assert route is occurrences.' );
 		$this->assertSame( WP_REST_Server::READABLE, $routes[3]['args']['methods'] );
-		$this->assertSame( array( Date_Editor::get_instance(), 'dates' ), $routes[3]['args']['callback'] );
-		$this->assertSame( 'row-dates', $routes[4]['route'], 'Failed to assert route is row-dates.' );
+		$this->assertSame( array( Occurrence_Editor::get_instance(), 'occurrences' ), $routes[3]['args']['callback'] );
+		$this->assertSame( 'row-occurrences', $routes[4]['route'], 'Failed to assert route is row-occurrences.' );
 		$this->assertSame( 'row', $routes[5]['route'], 'Failed to assert route is row.' );
-		$this->assertSame( 'nearby-dates', $routes[6]['route'], 'Failed to assert route is nearby-dates.' );
+		$this->assertSame( 'nearby-occurrences', $routes[6]['route'], 'Failed to assert route is nearby-occurrences.' );
 		$this->assertCount( 7, $routes, 'The RSVP routes belong to Rsvp\\Rest_Api.' );
 	}
 

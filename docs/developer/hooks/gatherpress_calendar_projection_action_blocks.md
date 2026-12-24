@@ -1,7 +1,7 @@
 # gatherpress_calendar_projection_action_blocks
 
 
-Filters the blocks a calendar leaves out of a repeating event's date past the date index's horizon.
+Filters the blocks a calendar leaves out of a repeating event's date past the occurrence index's horizon.
 
 Such a date has no occurrence yet, so a calendar shows its details
 without anything to act on it with. Add a block of your own that

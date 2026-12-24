@@ -76,8 +76,8 @@ jest.mock( '@wordpress/components', () => {
 		DatePicker: ( { currentDate, isInvalidDate, onChange } ) => (
 			<input
 				type="date"
-				aria-label="Pick a date"
-				// The predicate itself, so a test can ask about any date.
+				aria-label="Pick an occurrence"
+				// The predicate itself, so a test can ask about any occurrence.
 				ref={ ( el ) => el && Object.assign( el, { isInvalidDate } ) }
 				data-past-invalid={ String( isInvalidDate( new Date( '2000-01-01T12:00:00' ) ) ) }
 				value={ currentDate }
@@ -152,7 +152,7 @@ jest.mock( '@wordpress/components', () => {
 
 const past = JSON.stringify( { dateTimeStart: '2020-01-06 19:00:00', timezone: 'UTC' } );
 const future = JSON.stringify( { dateTimeStart: '2099-01-05 19:00:00', timezone: 'UTC' } );
-// Only the date is faked, at a fixed moment, so a run across midnight can't move tomorrow.
+// Only the occurrence is faked, at a fixed moment, so a run across midnight can't move tomorrow.
 const FAKED_DATE_ONLY = {
 	now: new Date( '2026-12-06T12:00:00Z' ),
 	doNotFake: [
@@ -193,7 +193,8 @@ const weekly = {
  *
  * @since TBD
  *
- * @param {Object} state The saved and edited field, status, saved and edited JSON, dates, and saved and edited all-day flag.
+ * @param {Object} state The saved and edited field, status, saved and edited JSON, occurrences, and saved and edited
+ *                       all-day flag.
  *
  * @return {void}
  */
@@ -310,7 +311,7 @@ describe( 'RepeatSchedule component', () => {
 		expect( lastSaved() ).toEqual( { pattern: null } );
 	} );
 
-	it( 'previews an unsaved change, and nothing without one or with an end before the first date', () => {
+	it( 'previews an unsaved change, and nothing without one or with an end before the first occurrence', () => {
 		const edited = { pattern: { ...weekly, interval: 2 } };
 
 		mockEditor( { saved: { pattern: weekly, showable: true } } );
@@ -327,7 +328,7 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
 	} );
 
-	it( 'previews the saved pattern when only an unstarted series\' dates or all-day flag are edited', () => {
+	it( 'previews the saved pattern when only an unstarted series\' occurrences or all-day flag are edited', () => {
 		const saved = { pattern: weekly, showable: true };
 		const moved = JSON.stringify( { dateTimeStart: '2099-01-06 19:00:00', timezone: 'UTC' } );
 		const followed = JSON.stringify( { pattern: weekly } );
@@ -341,12 +342,12 @@ describe( 'RepeatSchedule component', () => {
 		rerender( <RepeatSchedule /> );
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( followed );
 
-		// The meta written back in another form, with the same dates, isn't an edit.
+		// The meta written back in another form, with the same occurrences, isn't an edit.
 		mockEditor( { saved, editedJson: JSON.stringify( { timezone: 'UTC', dateTimeStart: '2099-01-05 19:00:00' } ) } );
 		rerender( <RepeatSchedule /> );
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
 
-		// A started series' first date is fixed, and an ended or one-off event has no pattern to follow.
+		// A started series' first occurrence is fixed, and an ended or one-off event has no pattern to follow.
 		mockEditor( { saved, status: 'publish', json: past, editedJson: moved } );
 		rerender( <RepeatSchedule /> );
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
@@ -359,24 +360,24 @@ describe( 'RepeatSchedule component', () => {
 		rerender( <RepeatSchedule /> );
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
 
-		// Nor with an end before the first date.
+		// Nor with an end before the first occurrence.
 		mockEditor( { saved: { pattern: { ...weekly, ends_on: '2099-01-01' }, showable: true }, editedJson: moved } );
 		rerender( <RepeatSchedule /> );
 		expect( screen.getByTestId( 'repeat-preview' ) ).toHaveTextContent( 'null' );
 	} );
 
-	it( 'leaves a draft\'s pattern to the server when its dates change', () => {
+	it( 'leaves a draft\'s pattern to the server when its occurrences change', () => {
 		mockEditor( { saved: { pattern: weekly, showable: true } } );
 		const { rerender } = render( <RepeatSchedule /> );
 
 		mockEditor( { saved: { pattern: weekly, showable: true }, start: '2099-01-12 18:00:00' } );
 		rerender( <RepeatSchedule /> );
 
-		// The server moves a draft's rules with its dates, wherever the dates were edited.
+		// The server moves a draft's rules with its occurrences, wherever the occurrences were edited.
 		expect( mockEditPost ).not.toHaveBeenCalled();
 	} );
 
-	it( 'refuses an end date before the first date, saying so under the field', () => {
+	it( 'refuses an end date before the first occurrence, saying so under the field', () => {
 		const edited = { pattern: { ...weekly, ends_on: '2099-01-01' } };
 
 		mockEditor( { saved: { pattern: weekly, showable: true }, edited } );
@@ -421,7 +422,7 @@ describe( 'RepeatSchedule component', () => {
 		expect( speak ).not.toHaveBeenCalled();
 		unmount();
 
-		// A started series whose current dates differ on all day is read-only too.
+		// A started series whose current occurrences differ on all day is read-only too.
 		mockEditor( {
 			saved: { pattern: { ...weekly, is_all_day: true, times: [] }, showable: true },
 			edited: { ...early, from: tomorrow },
@@ -447,15 +448,15 @@ describe( 'RepeatSchedule component', () => {
 		const endDate = within( screen.getByRole( 'group', { name: 'End date' } ) );
 
 		expect( endDate.getByRole( 'button' ) ).toHaveTextContent( '2099' );
-		expect( endDate.getByLabelText( 'Pick a date' ) ).toHaveAttribute( 'data-past-invalid', 'true' );
+		expect( endDate.getByLabelText( 'Pick an occurrence' ) ).toHaveAttribute( 'data-past-invalid', 'true' );
 
-		// The first date and later stay selectable.
-		const endInvalid = endDate.getByLabelText( 'Pick a date' ).isInvalidDate;
+		// The first occurrence and later stay selectable.
+		const endInvalid = endDate.getByLabelText( 'Pick an occurrence' ).isInvalidDate;
 
 		expect( endInvalid( new Date( '2099-01-05T12:00:00' ) ) ).toBe( false );
 		expect( endInvalid( new Date( '2099-01-06T12:00:00' ) ) ).toBe( false );
 
-		fireEvent.change( endDate.getByLabelText( 'Pick a date' ), { target: { value: '2099-04-01' } } );
+		fireEvent.change( endDate.getByLabelText( 'Pick an occurrence' ), { target: { value: '2099-04-01' } } );
 		expect( lastSaved().pattern.ends_on ).toBe( '2099-04-01' );
 
 		fireEvent.click( screen.getByText( 'Never' ) );
@@ -501,10 +502,10 @@ describe( 'RepeatSchedule component', () => {
 		const applyFrom = within( screen.getByRole( 'group', { name: 'Changes apply from' } ) );
 
 		expect( screen.getByText( /Changes apply from a later date/ ) ).toBeInTheDocument();
-		expect( applyFrom.getByLabelText( 'Pick a date' ) ).toHaveValue( tomorrow );
+		expect( applyFrom.getByLabelText( 'Pick an occurrence' ) ).toHaveValue( tomorrow );
 
 		// Tomorrow and later stay selectable.
-		const fromInvalid = applyFrom.getByLabelText( 'Pick a date' ).isInvalidDate;
+		const fromInvalid = applyFrom.getByLabelText( 'Pick an occurrence' ).isInvalidDate;
 		const dayAfter = moment.utc( tomorrow ).add( 1, 'day' ).format( 'YYYY-MM-DD' );
 
 		expect( fromInvalid( new Date( `${ tomorrow }T12:00:00` ) ) ).toBe( false );
@@ -525,10 +526,10 @@ describe( 'RepeatSchedule component', () => {
 		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '600000' } } );
 		expect( lastSaved().pattern.duration ).toBe( 527040 );
 
-		fireEvent.change( applyFrom.getByLabelText( 'Pick a date' ), { target: { value: '2099-06-01' } } );
+		fireEvent.change( applyFrom.getByLabelText( 'Pick an occurrence' ), { target: { value: '2099-06-01' } } );
 		expect( lastSaved().from ).toBe( '2099-06-01' );
 
-		fireEvent.change( applyFrom.getByLabelText( 'Pick a date' ), { target: { value: '2000-01-01' } } );
+		fireEvent.change( applyFrom.getByLabelText( 'Pick an occurrence' ), { target: { value: '2000-01-01' } } );
 		expect( lastSaved().from ).toBe( tomorrow );
 	} );
 
@@ -539,7 +540,7 @@ describe( 'RepeatSchedule component', () => {
 		render( <RepeatSchedule /> );
 
 		expect(
-			within( screen.getByRole( 'group', { name: 'Changes apply from' } ) ).getByLabelText( 'Pick a date' ),
+			within( screen.getByRole( 'group', { name: 'Changes apply from' } ) ).getByLabelText( 'Pick an occurrence' ),
 		).toHaveValue( tomorrow );
 		expect( lastSaved().from ).toBe( tomorrow );
 	} );
@@ -558,7 +559,7 @@ describe( 'RepeatSchedule component', () => {
 		render( <RepeatSchedule /> );
 
 		expect(
-			within( screen.getByRole( 'group', { name: 'Changes apply from' } ) ).getByLabelText( 'Pick a date' ),
+			within( screen.getByRole( 'group', { name: 'Changes apply from' } ) ).getByLabelText( 'Pick an occurrence' ),
 		).toHaveValue( '2099-06-01' );
 		expect( screen.queryByLabelText( 'Time from then on' ) ).not.toBeInTheDocument();
 	} );
@@ -677,7 +678,7 @@ describe( 'RepeatSchedule component', () => {
 		expect( lastSaved() ).toEqual( { pattern: editable, from: tomorrow, scheduled: null } );
 	} );
 
-	it( 'doesn\'t save a schedule it can\'t show again when the dates change', () => {
+	it( 'doesn\'t save a schedule it can\'t show again when the occurrences change', () => {
 		mockEditor( { saved: { pattern: weekly, showable: false } } );
 		const { rerender } = render( <RepeatSchedule /> );
 
@@ -703,8 +704,8 @@ describe( 'RepeatSchedule component', () => {
 		} );
 	} );
 
-	it( 'explains that a series that never ends keeps adding dates', () => {
-		const help = 'Keeps repeating. New dates are added as time goes on.';
+	it( 'explains that a series that never ends keeps adding occurrences', () => {
+		const help = 'Keeps repeating. New occurrences are added as time goes on.';
 
 		mockEditor( { saved: { pattern: weekly, showable: true } } );
 		const { unmount } = render( <RepeatSchedule /> );
@@ -813,7 +814,7 @@ describe( 'RepeatSchedule component', () => {
 		expect( lastSaved().pattern ).not.toHaveProperty( 'duration' );
 	} );
 
-	it( 'leaves a started series alone when its current dates and first date differ on all day', () => {
+	it( 'leaves a started series alone when its current occurrences and first occurrence differ on all day', () => {
 		mockEditor( {
 			saved: { pattern: { ...weekly, is_all_day: true, times: [] }, showable: true },
 			status: 'publish',

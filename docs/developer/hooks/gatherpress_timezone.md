@@ -21,19 +21,19 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:1002](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1002)
+- [includes/core/classes/event/class-event.php:1004](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1004)
 ```php
 apply_filters( 'gatherpress_timezone', $data['timezone'] )
 ```
 
-- [includes/core/classes/event/class-occurrence.php:100](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L100)
-```php
-apply_filters( 'gatherpress_timezone', $zone->getName() )
-```
-
-- [includes/core/classes/event/class-current-occurrence.php:342](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-current-occurrence.php#L342)
+- [includes/core/classes/event/occurrence/class-current.php:343](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-current.php#L343)
 ```php
 apply_filters( 'gatherpress_timezone', $occurrence['timezone'] )
+```
+
+- [includes/core/classes/event/occurrence/class-occurrence.php:101](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L101)
+```php
+apply_filters( 'gatherpress_timezone', $zone->getName() )
 ```
 
 

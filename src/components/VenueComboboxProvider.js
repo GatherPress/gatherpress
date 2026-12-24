@@ -13,7 +13,7 @@ import { getEventPostType, usePostTypeSupports } from '../helpers/event';
 /**
  * Picks a venue term for an event, or a venue post for any other block context.
  *
- * @since TBD In one date's editor, picks the date's venue term.
+ * @since TBD In one occurrence's editor, picks the occurrence's venue term.
  *
  * @param {Object}   props           Properties of the 'gatherpress/venue'-block.
  * @param {string}   props.search    Current search string.
@@ -22,7 +22,7 @@ import { getEventPostType, usePostTypeSupports } from '../helpers/event';
  * @return {JSX.Element} The combobox.
  */
 export const VenueComboboxProvider = ( { search, setSearch, ...props } ) => {
-	// Without a block's context, that's the editor's event, which for one date is its repeating event.
+	// Without a block's context, that's the editor's event, which for one occurrence is its repeating event.
 	const postType = useSelect(
 		( select ) => props?.context?.postType || getEventPostType( select ),
 		[ props?.context?.postType ],

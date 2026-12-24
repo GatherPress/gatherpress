@@ -8,8 +8,8 @@
 
 namespace GatherPress\Tests\Core\Rsvp;
 
-use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Tests\Base;
@@ -25,7 +25,7 @@ use WP_Error;
 class Test_Occurrence_Link extends Base {
 
 	/**
-	 * Reset the current dates and the table's rows.
+	 * Reset the current occurrences and the table's rows.
 	 *
 	 * @since TBD
 	 *
@@ -97,12 +97,12 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
-	 * The IDs an RSVP query on one date finds.
+	 * The IDs an RSVP query on one occurrence finds.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id The event post ID.
-	 * @param string $date    The date's recurrence ID.
+	 * @param string $date    The occurrence's recurrence ID.
 	 *
 	 * @return int[] The comment IDs.
 	 */
@@ -160,7 +160,7 @@ class Test_Occurrence_Link extends Base {
 				),
 				array(
 					'type'     => 'filter',
-					'name'     => 'gatherpress_event_dates_carried',
+					'name'     => 'gatherpress_event_occurrences_carried',
 					'priority' => 10,
 					'callback' => array( $instance, 'carry' ),
 				),
@@ -168,7 +168,7 @@ class Test_Occurrence_Link extends Base {
 					'type'     => 'filter',
 					'name'     => 'gatherpress_event_rules_refusal',
 					'priority' => 10,
-					'callback' => array( $instance, 'refuse_merging_dates' ),
+					'callback' => array( $instance, 'refuse_merging_occurrences' ),
 				),
 			),
 			$instance
@@ -223,7 +223,7 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
-	 * Only repeating events of a post type supporting both RSVPs and event dates keep RSVPs per date.
+	 * Only repeating events of a post type supporting both RSVPs and event dates keep RSVPs per occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -264,13 +264,13 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
-	 * The date asked for if the event has it, else the date being shown, else the first.
+	 * The occurrence asked for if the event has it, else the occurrence being shown, else the first.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::resolve
-	 * @covers ::has_date
-	 * @covers ::first_date
+	 * @covers ::has_occurrence
+	 * @covers ::first_occurrence
 	 * @covers ::show
 	 * @covers ::context
 	 *
@@ -286,29 +286,29 @@ class Test_Occurrence_Link extends Base {
 			$instance->resolve( $one_off, '20990112T190000' ),
 			'Kept as asked, so storage refuses it.'
 		);
-		$this->assertFalse( $instance->has_date( $one_off, '20990112T190000' ) );
+		$this->assertFalse( $instance->has_occurrence( $one_off, '20990112T190000' ) );
 		$this->assertNull( $instance->resolve( $one_off ) );
 		$this->assertNull(
 			$instance->resolve( $this->factory()->post->create( array( 'post_type' => 'page' ) ), '20990112T190000' ),
 			'Without RSVPs.'
 		);
 		$this->assertSame( array( 'postId' => $one_off ), $instance->context( $one_off ) );
-		$this->assertSame( '20990105T190000', $instance->first_date( $series ) );
-		$this->assertSame( '', $instance->first_date( $one_off ), 'No saved date.' );
+		$this->assertSame( '20990105T190000', $instance->first_occurrence( $series ) );
+		$this->assertSame( '', $instance->first_occurrence( $one_off ), 'No saved date.' );
 
 		$this->assertSame( '20990112T190000', $instance->resolve( $series, '20990112T190000' ) );
 		$this->assertSame(
 			'20990113T190000',
 			$instance->resolve( $series, '20990113T190000' ),
-			'Not its date: kept as asked, so storage refuses it.'
+			'Not its occurrence: kept as asked, so storage refuses it.'
 		);
 		$this->assertSame( 'soon', $instance->resolve( $series, 'soon' ), 'Malformed: kept as asked.' );
 		$this->assertSame( '20990105T190000', $instance->resolve( $series ) );
-		$this->assertFalse( $instance->has_date( $series, '20990113T190000' ) );
+		$this->assertFalse( $instance->has_occurrence( $series, '20990113T190000' ) );
 
 		$this->assertFalse( $instance->show( $series, '20990113T190000' ) );
 		$this->assertTrue( $instance->show( $series, '20990119T190000' ) );
-		$this->assertSame( '20990119T190000', $instance->resolve( $series ), 'The date being shown.' );
+		$this->assertSame( '20990119T190000', $instance->resolve( $series ), 'The occurrence being shown.' );
 		$this->assertSame(
 			array(
 				'postId'       => $series,
@@ -319,15 +319,15 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
-	 * Linking, finding an RSVP's date, the dates with RSVPs, and unlinking.
+	 * Linking, finding an RSVP's occurrence, the occurrences with RSVPs, and unlinking.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::link
-	 * @covers ::date_of
-	 * @covers ::dates_with_rsvps
+	 * @covers ::occurrence_of
+	 * @covers ::occurrences_with_rsvps
 	 * @covers ::unlink
-	 * @covers ::link_to_shown_date
+	 * @covers ::link_to_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -340,23 +340,30 @@ class Test_Occurrence_Link extends Base {
 		$plain    = $this->rsvp( $one_off );
 
 		$this->assertTrue( $instance->link( $linked, $series, '20990112T190000' ) );
-		$this->assertSame( '20990112T190000', $instance->date_of( $linked ) );
-		$this->assertSame( '20990105T190000', $instance->date_of( $legacy ), 'Without a row, the first date.' );
-		$this->assertNull( $instance->date_of( $plain ) );
-		$this->assertSame( array( '20990105T190000', '20990112T190000' ), $instance->dates_with_rsvps( $series ) );
-		$this->assertSame( array(), $instance->dates_with_rsvps( $one_off ) );
+		$this->assertSame( '20990112T190000', $instance->occurrence_of( $linked ) );
+		$this->assertSame(
+			'20990105T190000',
+			$instance->occurrence_of( $legacy ),
+			'Without a row, the first occurrence.'
+		);
+		$this->assertNull( $instance->occurrence_of( $plain ) );
+		$this->assertSame(
+			array( '20990105T190000', '20990112T190000' ),
+			$instance->occurrences_with_rsvps( $series )
+		);
+		$this->assertSame( array(), $instance->occurrences_with_rsvps( $one_off ) );
 
 		$instance->show( $series, '20990119T190000' );
-		$instance->link_to_shown_date( $legacy );
-		$instance->link_to_shown_date( $plain );
+		$instance->link_to_shown_occurrence( $legacy );
+		$instance->link_to_shown_occurrence( $plain );
 
-		$this->assertSame( '20990119T190000', $instance->date_of( $legacy ) );
-		$this->assertNull( $instance->date_of( $plain ), 'Not linked.' );
+		$this->assertSame( '20990119T190000', $instance->occurrence_of( $legacy ) );
+		$this->assertNull( $instance->occurrence_of( $plain ), 'Not linked.' );
 
 		wp_delete_comment( $linked, true );
 		$this->assertSame(
 			array( '20990105T190000', '20990119T190000' ),
-			$instance->dates_with_rsvps( $series ),
+			$instance->occurrences_with_rsvps( $series ),
 			'Its row went with it.'
 		);
 
@@ -364,21 +371,21 @@ class Test_Occurrence_Link extends Base {
 		$instance->unlink( $legacy );
 		$instance->maybe_install();
 
-		$this->assertSame( '20990119T190000', $instance->date_of( $legacy ), 'Not unlinked without a table.' );
+		$this->assertSame( '20990119T190000', $instance->occurrence_of( $legacy ), 'Not unlinked without a table.' );
 	}
 
 	/**
-	 * Any comment on a repeating event has a date, whether or not its post type supports RSVPs.
+	 * Any comment on a repeating event has an occurrence, whether or not its post type supports RSVPs.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::has_dates
-	 * @covers ::linked_date
-	 * @covers ::linked_dates
+	 * @covers ::has_occurrences
+	 * @covers ::linked_occurrence
+	 * @covers ::linked_occurrences
 	 *
 	 * @return void
 	 */
-	public function test_linked_dates(): void {
+	public function test_linked_occurrences(): void {
 		$instance = Occurrence_Link::get_instance();
 		$series   = $this->series();
 		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
@@ -387,39 +394,43 @@ class Test_Occurrence_Link extends Base {
 
 		$instance->link( $linked, $series, '20990112T190000' );
 
-		$this->assertSame( '20990112T190000', $instance->linked_date( $linked, $series ) );
-		$this->assertSame( '20990105T190000', $instance->linked_date( $legacy, $series ), 'The first date.' );
+		$this->assertSame( '20990112T190000', $instance->linked_occurrence( $linked, $series ) );
+		$this->assertSame(
+			'20990105T190000',
+			$instance->linked_occurrence( $legacy, $series ),
+			'The first occurrence.'
+		);
 		$this->assertSame(
 			array( $linked => '20990112T190000' ),
-			$instance->linked_dates( array( $linked, $legacy ) ),
+			$instance->linked_occurrences( array( $linked, $legacy ) ),
 			'Only those with a row.'
 		);
 
-		$this->assertFalse( $instance->has_dates( $one_off ) );
+		$this->assertFalse( $instance->has_occurrences( $one_off ) );
 
 		remove_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
-		$without_rsvps = array( $instance->has_dates( $series ), $instance->applies_to( $series ) );
+		$without_rsvps = array( $instance->has_occurrences( $series ), $instance->applies_to( $series ) );
 		add_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
 
 		$this->assertSame( array( true, false ), $without_rsvps );
 
 		delete_option( Occurrence_Link::SCHEMA_OPTION );
-		$without_table = $instance->has_dates( $series );
+		$without_table = $instance->has_occurrences( $series );
 		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
 
 		$this->assertFalse( $without_table );
 	}
 
 	/**
-	 * A series can't stop repeating while a date after its first has RSVPs.
+	 * A series can't stop repeating while an occurrence after its first has RSVPs.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::refuse_merging_dates
+	 * @covers ::refuse_merging_occurrences
 	 *
 	 * @return void
 	 */
-	public function test_refuse_merging_dates(): void {
+	public function test_refuse_merging_occurrences(): void {
 		$instance = Occurrence_Link::get_instance();
 		$series   = $this->series();
 		$first    = $this->rsvp( $series );
@@ -428,17 +439,27 @@ class Test_Occurrence_Link extends Base {
 
 		$instance->link( $first, $series, '20990105T190000' );
 
-		$this->assertNull( $instance->refuse_merging_dates( null, $series, array() ), 'Only the first date.' );
+		$this->assertNull(
+			$instance->refuse_merging_occurrences( null, $series, array() ),
+			'Only the first occurrence.'
+		);
 
 		$instance->link( $later, $series, '20990112T190000' );
 
-		$this->assertSame( $other, $instance->refuse_merging_dates( $other, $series, array() ), 'Another refusal.' );
-		$this->assertNull( $instance->refuse_merging_dates( null, $series, array( array() ) ), 'Rules are kept.' );
+		$this->assertSame(
+			$other,
+			$instance->refuse_merging_occurrences( $other, $series, array() ),
+			'Another refusal.'
+		);
+		$this->assertNull(
+			$instance->refuse_merging_occurrences( null, $series, array( array() ) ),
+			'Rules are kept.'
+		);
 
 		$refusal = ( new Event( $series ) )->rules()->replace( array() );
 
 		$this->assertInstanceOf( WP_Error::class, $refusal );
-		$this->assertSame( 'gatherpress_rules_dated_rsvps', $refusal->get_error_code() );
+		$this->assertSame( 'gatherpress_rules_occurrence_rsvps', $refusal->get_error_code() );
 		$this->assertNotEmpty( ( new Event( $series ) )->rules()->all(), 'The rules stay.' );
 
 		wp_delete_comment( $later, true );
@@ -447,7 +468,7 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
-	 * Carrying dates leaves the rows alone without the table, or for a post type without event dates.
+	 * Carrying occurrences leaves the rows alone without the table, or for a post type without event dates.
 	 *
 	 * @since TBD
 	 *
@@ -468,22 +489,22 @@ class Test_Occurrence_Link extends Base {
 		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
 		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
 
-		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without the table.' );
+		$this->assertSame( '20990112T190000', $instance->occurrence_of( $rsvp ), 'Not moved without the table.' );
 
 		// For a post type without event dates.
 		remove_post_type_support( Event::POST_TYPE, Event::SUPPORT );
 		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
 		add_post_type_support( Event::POST_TYPE, Event::SUPPORT );
 
-		$this->assertSame( '20990112T190000', $instance->date_of( $rsvp ), 'Not moved without event dates.' );
+		$this->assertSame( '20990112T190000', $instance->occurrence_of( $rsvp ), 'Not moved without event dates.' );
 
 		$this->assertTrue( $instance->carry( true, $series, $map, null ) );
 
-		$this->assertSame( '20990112T200000', $instance->date_of( $rsvp ), 'Moved otherwise.' );
+		$this->assertSame( '20990112T200000', $instance->occurrence_of( $rsvp ), 'Moved otherwise.' );
 	}
 
 	/**
-	 * A query on one date finds its RSVPs, and the first date also the unlinked ones.
+	 * A query on one occurrence finds its RSVPs, and the first occurrence also the unlinked ones.
 	 *
 	 * @since TBD
 	 *
@@ -512,18 +533,18 @@ class Test_Occurrence_Link extends Base {
 		$query->query_vars = array( 'post_id' => $series );
 		$clauses           = array( 'where' => '' );
 
-		$this->assertSame( $clauses, $instance->scope_clauses( $clauses, $query ), 'No date.' );
+		$this->assertSame( $clauses, $instance->scope_clauses( $clauses, $query ), 'No occurrence.' );
 
 		$query->query_vars[ Occurrence_Link::QUERY_VAR ] = '20990112T190000';
 		$query->query_vars['cache_domain']               = 'core';
 		$instance->vary_cache_key( $query );
 
 		$this->assertSame(
-			'core:gatherpress_date_20990112T190000:20990105T190000',
+			'core:gatherpress_occurrence_20990112T190000:20990105T190000',
 			$query->query_vars['cache_domain']
 		);
 
-		// A schedule that moves the first date gives the same date a new key.
+		// A schedule that moves the first occurrence gives the same occurrence a new key.
 		( new Event( $series ) )->rules()->replace(
 			array(
 				array(
@@ -554,7 +575,7 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
-	 * A comment-form RSVP shows its posted date, and core's duplicate check is turned off for it.
+	 * A comment-form RSVP shows its posted occurrence, and core's duplicate check is turned off for it.
 	 *
 	 * @since TBD
 	 *
@@ -581,7 +602,7 @@ class Test_Occurrence_Link extends Base {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 		$instance->prepare_form_submission( $series );
 
-		$this->assertSame( '20990105T190000', $instance->resolve( $series ), 'No posted date: the first.' );
+		$this->assertSame( '20990105T190000', $instance->resolve( $series ), 'No posted occurrence: the first.' );
 		remove_filter( 'duplicate_comment_id', '__return_zero' );
 	}
 }

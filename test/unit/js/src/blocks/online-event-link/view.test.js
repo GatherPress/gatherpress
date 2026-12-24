@@ -211,7 +211,7 @@ describe( 'online-event-link updateOnlineEventLink', () => {
 		getContext.mockReset();
 	} );
 
-	it( 'keeps each date of a repeating event apart', () => {
+	it( 'keeps each occurrence of a repeating event apart', () => {
 		const text = `<span class="gatherpress-online-event__text">${ INITIALIZED_TOOLTIP_TEXT }</span>`;
 		const first = { postId: POST_ID, recurrenceId: '20990105T190000', linkText: TOOLTIP_TEXT };
 		const second = { postId: POST_ID, recurrenceId: '20990112T190000', linkText: TOOLTIP_TEXT };
@@ -230,7 +230,7 @@ describe( 'online-event-link updateOnlineEventLink', () => {
 		mockBlock( secondWrapper, second );
 		callbacks.updateOnlineEventLink();
 
-		// An RSVP to the first date gives only that date its link.
+		// An RSVP to the first occurrence gives only that occurrence its link.
 		state.posts[ postKey( first ) ].onlineEventLink = MEETING_URL;
 		mockBlock( firstWrapper, first );
 		callbacks.updateOnlineEventLink();

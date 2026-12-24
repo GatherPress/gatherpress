@@ -67,20 +67,20 @@ describe( 'useCalendarData', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
-	it( 'gives an event an entry for each date in the range once they load', async () => {
+	it( 'gives an event an entry for each occurrence in the range once they load', async () => {
 		const getEntityRecords = giveStore();
 		let resolve;
 		apiFetch.mockReturnValue( new Promise( ( yes ) => ( resolve = yes ) ) );
 
 		const { result } = renderHook( () => useCalendarData( { postType: 'gatherpress_event' }, DECEMBER ) );
 
-		// The stored records keep the event's own date; the range's dates come apart from them.
+		// The stored records keep the event's own occurrence; the range's occurrences come apart from them.
 		expect( getEntityRecords.mock.calls[ 0 ][ 2 ] ).not.toHaveProperty( '_fields' );
 		expect( result.current.posts ).toBe( RECORDS );
 
 		const path = apiFetch.mock.calls[ 0 ][ 0 ].path;
 		expect( path ).toContain( '/wp/v2/gatherpress_events?' );
-		expect( path ).toContain( '_fields=id%2Cgatherpress_dates' );
+		expect( path ).toContain( '_fields=id%2Cgatherpress_occurrences' );
 		expect( path ).toContain( 'start_date=2026-12-01' );
 		expect( path ).not.toContain( '_embed' );
 
@@ -88,7 +88,7 @@ describe( 'useCalendarData', () => {
 			resolve( [
 				{
 					id: 5,
-					gatherpress_dates: [
+					gatherpress_occurrences: [
 						{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', end: '2026-12-16 19:00:00' },
 						{ recurrence_id: '20261223T180000', start: '2026-12-23 18:00:00', end: '2026-12-23 19:00:00' },
 					],
@@ -104,7 +104,7 @@ describe( 'useCalendarData', () => {
 		expect( result.current.posts[ 1 ].gatherpress_recurrence_id ).toBe( '20261223T180000' );
 	} );
 
-	it( 'keeps each event as it is when the dates fail to load', async () => {
+	it( 'keeps each event as it is when the occurrences fail to load', async () => {
 		giveStore();
 		apiFetch.mockRejectedValue( new Error( 'rest_forbidden' ) );
 
@@ -115,7 +115,7 @@ describe( 'useCalendarData', () => {
 		expect( result.current.posts ).toEqual( RECORDS );
 	} );
 
-	it( 'fetches the dates again when an event is saved, and only then', async () => {
+	it( 'fetches the occurrences again when an event is saved, and only then', async () => {
 		const getEntityRecords = giveStore();
 		apiFetch.mockResolvedValue( [] );
 
@@ -138,7 +138,7 @@ describe( 'useCalendarData', () => {
 		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 	} );
 
-	it( 'asks for no dates for a post type that is not an event, or without a range', () => {
+	it( 'asks for no occurrences for a post type that is not an event, or without a range', () => {
 		giveStore( { rest_base: 'posts', supports: {} } );
 		renderHook( () => useCalendarData( { postType: 'post' }, DECEMBER ) );
 
