@@ -1,8 +1,8 @@
 const { test, expect } = require( '@playwright/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { setMailLog } = require( '../helpers/mail-log' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
 
-const MAIL_PLUGIN = 'gatherpress-e2e-mail-log/mail-log';
 const LOGGED_OUT = { cookies: [], origins: [] };
 
 /**
@@ -125,14 +125,11 @@ test.describe( 'RSVP flows', () => {
 		await expect( page.getByRole( 'dialog' ) ).toHaveCount( 0 );
 	};
 
-	const setMailPlugin = ( pluginStatus ) =>
-		requestUtils.rest( { path: `/wp/v2/plugins/${ MAIL_PLUGIN }`, method: 'PUT', data: { status: pluginStatus } } );
-
 	test.beforeAll( async ( { browser } ) => {
 		const { baseURL, storageState } = test.info().project.use;
 
 		requestUtils = await RequestUtils.setup( { baseURL, storageStatePath: storageState } );
-		await setMailPlugin( 'active' );
+		await setMailLog( requestUtils, true );
 
 		const context = await browser.newContext( { baseURL, storageState } );
 
@@ -167,7 +164,7 @@ test.describe( 'RSVP flows', () => {
 	} );
 
 	test.afterAll( async () => {
-		await setMailPlugin( 'inactive' );
+		await setMailLog( requestUtils, false );
 		await requestUtils.request.dispose();
 	} );
 
