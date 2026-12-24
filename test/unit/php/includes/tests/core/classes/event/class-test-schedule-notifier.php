@@ -672,7 +672,7 @@ class Test_Schedule_Notifier extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_draft_after_queueing_waits(): void {
+	public function test_draft_after_queuing_waits(): void {
 		$post_id = $this->series();
 		$status  = static fn( string $status ): int => wp_update_post(
 			array(
