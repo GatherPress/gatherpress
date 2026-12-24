@@ -156,6 +156,35 @@ class Test_Changes extends Base {
 	}
 
 	/**
+	 * A moved occurrence with RSVPs past the last one shown is still listed, and others past it aren't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_moved_beyond_with_rsvps(): void {
+		$post_id = $this->series();
+		$preview = fn(): array => $this->preview_data(
+			$post_id,
+			array( 'pattern' => $this->weekly() ),
+			$this->meta( '20:00:00', '21:00:00' )
+		);
+		$without = $preview()['moved'];
+
+		$this->rsvp( $post_id, '21000607T190000' );
+
+		$with = $preview()['moved'];
+		$last = end( $with['occurrences'] );
+
+		$this->assertSame( $without['total'] + 1, $with['total'] );
+		$this->assertSame( '21000607T190000', $last['from']['id'] );
+		$this->assertSame( 1, $last['from']['rsvps'] );
+		$this->assertSame( '21000607T200000', $last['to']['id'] );
+	}
+
+	/**
 	 * A series whose occurrences all fit in the comparison is compared in full.
 	 *
 	 * @since TBD

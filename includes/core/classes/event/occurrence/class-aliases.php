@@ -420,10 +420,12 @@ final class Aliases {
 		$old   = $by_id( $before );
 		$new   = $by_id( $after );
 		$left  = array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true );
-		// From `$beyond` on, the old list can't tell an added occurrence from one the old schedule has too.
+		// From `$beyond` on, the old list can't tell an added occurrence from one the old schedule has too. By local
+		// time, as IDs are, so a change of timezone doesn't let one through.
 		$added = array_filter(
 			array_diff_key( $new, $old ),
-			static fn( Occurrence $occurrence ): bool => ! $beyond || $occurrence->start < $beyond->start
+			static fn( Occurrence $occurrence ): bool =>
+				! $beyond || self::local_time( $occurrence ) < self::local_time( $beyond )
 		);
 		$map   = self::match_groups( $left, $added, array( self::class, 'day_number' ) );
 		$left  = array_diff_key( $left, $map );

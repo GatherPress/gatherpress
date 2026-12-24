@@ -1154,33 +1154,36 @@ class Test_Aliases extends Base {
 	 */
 	public function test_removed_times_carry_nowhere_past_the_cut(): void {
 		$hours = array_map( static fn( int $hour ): string => sprintf( '%02d:00', $hour ), range( 0, 23 ) );
-		$rule  = fn( array $times ): Rule => Rule::from_meta(
+		$rule  = fn( array $times, string $timezone = 'UTC' ): Rule => Rule::from_meta(
 			$this->row(
 				array(
 					'starts_on' => '2099-01-01',
 					'rrule'     => 'FREQ=DAILY',
 					'times'     => $times,
+					'timezone'  => $timezone,
 				)
 			)
 		);
 
 		foreach (
 			array(
-				array( $hours, array_slice( $hours, 16 ) ),
-				array( array( '09:00', '12:00', '15:00', '18:00' ), array( '09:00', '12:00', '15:00' ) ),
-			) as list( $before, $after )
+				array( $hours, array_slice( $hours, 16 ), 'UTC' ),
+				// The same local times, so the same IDs, but earlier moments.
+				array( $hours, array_slice( $hours, 16 ), 'Pacific/Auckland' ),
+				array( array( '09:00', '12:00', '15:00', '18:00' ), array( '09:00', '12:00', '15:00' ), 'UTC' ),
+			) as list( $before, $after, $timezone )
 		) {
 			$compared = Occurrence_Aliases::get_instance()->compare(
 				1,
 				array( $rule( $before ) ),
-				array( $rule( $after ) ),
+				array( $rule( $after, $timezone ) ),
 				'2099-01-01',
 				static fn( Occurrence $occurrence ): bool =>
 					! in_array( $occurrence->start->format( 'H:i' ), $after, true )
 			);
 
 			$this->assertCount( 1000, $compared['before'] );
-			$this->assertSame( array(), $compared['map'] );
+			$this->assertSame( array(), $compared['map'], $timezone );
 		}
 	}
 
