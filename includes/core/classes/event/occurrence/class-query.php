@@ -39,7 +39,8 @@ final class Query {
 	 * shows by default: its next that hasn't ended, or its latest once all
 	 * have. An event without one keeps its row, without one joined.
 	 *
-	 * A next or earliest occurrence prefers one that isn't canceled, as `Occurrences::primary()` does.
+	 * A next or earliest occurrence prefers one that isn't canceled, as `Occurrences::primary()` does. When the
+	 * index holds none, but one goes ahead past its horizon, an upcoming or primary list shows that one.
 	 *
 	 * @since TBD
 	 *
@@ -100,6 +101,16 @@ final class Query {
 
 		list( $condition, $pick ) = $lists[ $type ];
 
+		// A month or window shows only occurrences within it.
+		$past_horizon = '' !== $active && '' === $within && 'all' !== $type
+			? self::past_horizon( $active, $current )
+			: array();
+
+		if ( $past_horizon ) {
+			$condition .= $wpdb->prepare( ' AND %i.post_id NOT IN ( ', $alias )
+				. implode( ', ', array_keys( $past_horizon ) ) . ' )';
+		}
+
 		// Every event's occurrence, picked in one pass over the index. A subquery per event instead runs again for each
 		// of the event's occurrences, which takes minutes on a site with long series.
 		$picked = $wpdb->prepare( 'SELECT %i.post_id, ', $alias ) . $pick
@@ -111,19 +122,30 @@ final class Query {
 		$join = 'primary' === $type ? ' LEFT JOIN' : ' JOIN';
 
 		// The picked occurrence's row, by the index's whole primary key.
-		$pieces['join']  .= "{$join} ( {$picked} ) AS gatherpress_picked"
-			. $wpdb->prepare( ' ON gatherpress_picked.post_id = %i.ID', $wpdb->posts )
-			. $join
-			. $wpdb->prepare(
-				' %i AS %i ON %i.post_id = gatherpress_picked.post_id'
-				. ' AND %i.recurrence_id = SUBSTR( gatherpress_picked.picked_occurrence, 20 )'
-				. ' AND %i.datetime_start_gmt = SUBSTR( gatherpress_picked.picked_occurrence, 1, 19 )',
-				Index::table(),
-				$shown,
-				$shown,
-				$shown,
-				$shown
-			);
+		$row = $wpdb->prepare(
+			' %i AS %i ON %i.post_id = gatherpress_picked.post_id'
+			. ' AND %i.recurrence_id = SUBSTR( gatherpress_picked.picked_occurrence, 20 )'
+			. ' AND %i.datetime_start_gmt = SUBSTR( gatherpress_picked.picked_occurrence, 1, 19 )',
+			Index::table(),
+			$shown,
+			$shown,
+			$shown,
+			$shown
+		);
+
+		if ( $past_horizon ) {
+			// The rows the index has, and those it doesn't have yet, as one table.
+			$pieces['join'] .= "{$join} ( SELECT {$shown}.post_id, {$shown}."
+				. implode( ", {$shown}.", Current::FIELDS )
+				. " FROM ( {$picked} ) AS gatherpress_picked JOIN{$row} UNION ALL "
+				. implode( ' UNION ALL ', $past_horizon )
+				. $wpdb->prepare( ' ) AS %i ON %i.post_id = %i.ID', $shown, $shown, $wpdb->posts );
+		} else {
+			$pieces['join'] .= "{$join} ( {$picked} ) AS gatherpress_picked"
+				. $wpdb->prepare( ' ON gatherpress_picked.post_id = %i.ID', $wpdb->posts )
+				. $join . $row;
+		}
+
 		$pieces['fields'] = implode(
 			', ',
 			array_filter( array( $pieces['fields'], Current::select_columns( $shown ) ) )
@@ -146,6 +168,60 @@ final class Query {
 		}
 
 		return $pieces;
+	}
+
+	/**
+	 * The occurrences shown for events whose next one going ahead is past the index's horizon.
+	 *
+	 * Every upcoming occurrence the index holds for such an event is canceled, so
+	 * its rules say which one is next, as they do for the event's own link.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $active  The condition that leaves out canceled occurrences.
+	 * @param string $current Now, in GMT.
+	 *
+	 * @return array<int, string> By post ID, a `SELECT` of the occurrence, with the index's columns.
+	 */
+	private static function past_horizon( string $active, string $current ): array {
+		global $wpdb;
+
+		$alias = Index::ALIAS;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Read with a list query, which isn't cached either; $active is prepared by active_condition().
+		$post_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT %i.post_id FROM %i AS %i WHERE %i.datetime_end_gmt >= %s GROUP BY %i.post_id',
+				$alias,
+				Index::table(),
+				$alias,
+				$alias,
+				$current,
+				$alias
+			) . " HAVING MAX( CASE WHEN 1 = 1{$active} THEN 1 ELSE 0 END ) = 0"
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+
+		$selects = array();
+
+		foreach ( array_map( 'intval', $post_ids ) as $post_id ) {
+			$primary = ( new Event( $post_id ) )->occurrences()->primary();
+
+			// With nothing going ahead, the list shows the canceled one the index holds.
+			if ( ! $primary || $primary->is_canceled() ) {
+				continue;
+			}
+
+			$fields = array();
+
+			foreach ( Current::from_occurrence( $primary ) as $field => $value ) {
+				$fields[] = $wpdb->prepare( '%s AS %i', $value, $field );
+			}
+
+			$selects[ $post_id ] = $wpdb->prepare( 'SELECT %d AS post_id, ', $post_id ) . implode( ', ', $fields );
+		}
+
+		return $selects;
 	}
 
 	/**
