@@ -5236,7 +5236,11 @@ class Test_Query extends Base {
 
 		$this->assertSame(
 			'',
-			Utility::invoke_hidden_method( new Occurrence_Query(), 'active_condition', array( 'occurrences' ) )
+			Utility::invoke_hidden_method(
+				new Occurrence_Query(),
+				'active_condition',
+				array( 'occurrences', Occurrence_Status::canceled(), Occurrence_Status::kept() )
+			)
 		);
 		$this->assertTrue( Occurrence_Status::set( get_post( $overrides->save( $series, $next ) ), 'canceled' ) );
 
@@ -5249,7 +5253,11 @@ class Test_Query extends Base {
 		$this->assertNotSame( $next, $primary );
 		$this->assertStringContainsString(
 			"'{$series}:{$next}'",
-			Utility::invoke_hidden_method( new Occurrence_Query(), 'active_condition', array( 'occurrences' ) )
+			Utility::invoke_hidden_method(
+				new Occurrence_Query(),
+				'active_condition',
+				array( 'occurrences', Occurrence_Status::canceled(), Occurrence_Status::kept() )
+			)
 		);
 		$this->assertSame(
 			array( $primary ),
@@ -5591,12 +5599,16 @@ class Test_Query extends Base {
 		add_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
 
 		$query     = new Occurrence_Query();
-		$condition = Utility::invoke_hidden_method( $query, 'active_condition', array( Occurrence_Index::ALIAS ) );
+		$condition = Utility::invoke_hidden_method(
+			$query,
+			'active_condition',
+			array( Occurrence_Index::ALIAS, Occurrence_Status::canceled(), Occurrence_Status::kept() )
+		);
 
 		$selects = Utility::invoke_hidden_method(
 			$query,
 			'past_horizon',
-			array( $condition, gmdate( Event::DATETIME_FORMAT ) )
+			array( array( $series ), $condition, gmdate( Event::DATETIME_FORMAT ) )
 		);
 
 		$this->assertSame( array(), $selects );
@@ -5634,6 +5646,47 @@ class Test_Query extends Base {
 	}
 
 	/**
+	 * Only the events with an occurrence canceled or kept are read again, not every event's occurrences.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_past_horizon_reads_only_events_that_can_need_it(): void {
+		$canceled = $this->series_past_a_month_horizon()[0];
+		$active   = $this->series_past_a_month_horizon()[0];
+
+		list( $kept, $far ) = $this->series_past_a_month_horizon();
+
+		$this->cancel_indexed_occurrences( $canceled );
+		( new Event_Status( $kept ) )->set( 'canceled' );
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $kept, $far->recurrence_id ) ),
+			'scheduled'
+		);
+
+		$reads = array();
+
+		add_filter(
+			'query',
+			static function ( string $sql ) use ( &$reads ): string {
+				if ( str_contains( $sql, 'HAVING MAX(' ) ) {
+					$reads[] = $sql;
+				}
+
+				return $sql;
+			}
+		);
+		$this->upcoming_once( array( $canceled, $active, $kept ) );
+
+		$this->assertCount( 1, $reads );
+		$this->assertStringContainsString( ".post_id IN ( {$canceled}, {$kept} )", $reads[0] );
+	}
+
+	/**
 	 * The overrides of every event read from its rules are loaded in one query.
 	 *
 	 * @since TBD
@@ -5652,7 +5705,11 @@ class Test_Query extends Base {
 		array_map( array( $this, 'cancel_indexed_occurrences' ), $series );
 
 		$query     = new Occurrence_Query();
-		$condition = Utility::invoke_hidden_method( $query, 'active_condition', array( Occurrence_Index::ALIAS ) );
+		$condition = Utility::invoke_hidden_method(
+			$query,
+			'active_condition',
+			array( Occurrence_Index::ALIAS, Occurrence_Status::canceled(), Occurrence_Status::kept() )
+		);
 		$lookups   = 0;
 
 		add_filter(
@@ -5668,7 +5725,7 @@ class Test_Query extends Base {
 		$selects = Utility::invoke_hidden_method(
 			$query,
 			'past_horizon',
-			array( $condition, gmdate( Event::DATETIME_FORMAT ) )
+			array( $series, $condition, gmdate( Event::DATETIME_FORMAT ) )
 		);
 
 		$this->assertSameSets( $series, array_keys( $selects ) );
@@ -5695,11 +5752,15 @@ class Test_Query extends Base {
 		$this->cancel_indexed_occurrences( $ending );
 
 		$query     = new Occurrence_Query();
-		$condition = Utility::invoke_hidden_method( $query, 'active_condition', array( Occurrence_Index::ALIAS ) );
+		$condition = Utility::invoke_hidden_method(
+			$query,
+			'active_condition',
+			array( Occurrence_Index::ALIAS, Occurrence_Status::canceled(), Occurrence_Status::kept() )
+		);
 		$selects   = Utility::invoke_hidden_method(
 			$query,
 			'past_horizon',
-			array( $condition, gmdate( Event::DATETIME_FORMAT ) )
+			array( array( $passed, $ending, $active ), $condition, gmdate( Event::DATETIME_FORMAT ) )
 		);
 
 		$this->assertArrayHasKey( $passed, $selects );

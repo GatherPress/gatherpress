@@ -75,11 +75,13 @@ final class Query {
 		// every event the earliest, which `$within` limits to its month or window, and for the primary one the
 		// next that hasn't ended, or else the latest.
 		// A past list shows the latest, canceled or not, so it needs no query for the canceled ones.
-		$active = 'past' === $type ? '' : self::active_condition( $alias );
-		$first  = '' === $active
+		$canceled = 'past' === $type ? array() : Status::canceled();
+		$kept     = 'past' === $type ? array() : Status::kept();
+		$active   = self::active_condition( $alias, $canceled, $kept );
+		$first    = '' === $active
 			? "MIN( {$occurrence} )"
 			: "COALESCE( MIN( CASE WHEN 1 = 1{$active} THEN {$occurrence} END ), MIN( {$occurrence} ) )";
-		$lists  = array(
+		$lists    = array(
 			'upcoming' => array(
 				$wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ),
 				$first,
@@ -101,9 +103,13 @@ final class Query {
 
 		list( $condition, $pick ) = $lists[ $type ];
 
+		// Only an event with an occurrence canceled or kept can have none left in the index. Reading just those spares
+		// each list a second pass over every event's occurrences. A canceled one's key starts with its event's ID.
+		$candidates = array_unique( array_merge( array_map( 'intval', $canceled ), array_keys( $kept ) ) );
+
 		// A month or window shows only occurrences within it.
-		$past_horizon = '' !== $active && '' === $within && 'all' !== $type
-			? self::past_horizon( $active, $current, 'upcoming' === $type ? $column : '' )
+		$past_horizon = $candidates && '' === $within && 'all' !== $type
+			? self::past_horizon( $candidates, $active, $current, 'upcoming' === $type ? $column : '' )
 			: array();
 
 		if ( $past_horizon ) {
@@ -178,14 +184,20 @@ final class Query {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $active  The condition that leaves out canceled occurrences.
-	 * @param string $current Now, in GMT.
-	 * @param string $column  Optional. The date an upcoming list compares with now, or empty for a list without a date
-	 *                        condition.
+	 * @param int[]  $candidates The post IDs of the events with an occurrence canceled or kept, at least one.
+	 * @param string $active     The condition that leaves out canceled occurrences.
+	 * @param string $current    Now, in GMT.
+	 * @param string $column     Optional. The date an upcoming list compares with now, or empty for a list without a
+	 *                           date condition.
 	 *
 	 * @return array<int, string> By post ID, a `SELECT` of the occurrence, with the index's columns.
 	 */
-	private static function past_horizon( string $active, string $current, string $column = '' ): array {
+	private static function past_horizon(
+		array $candidates,
+		string $active,
+		string $current,
+		string $column = ''
+	): array {
 		global $wpdb;
 
 		$alias = Index::ALIAS;
@@ -193,14 +205,17 @@ final class Query {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Read with a list query, which isn't cached either; $active is prepared by active_condition().
 		$found = $wpdb->get_col(
 			$wpdb->prepare(
-				'SELECT %i.post_id FROM %i AS %i WHERE %i.datetime_end_gmt >= %s GROUP BY %i.post_id',
+				'SELECT %i.post_id FROM %i AS %i WHERE %i.datetime_end_gmt >= %s',
 				$alias,
 				Index::table(),
 				$alias,
 				$alias,
-				$current,
-				$alias
-			) . " HAVING MAX( CASE WHEN 1 = 1{$active} THEN 1 ELSE 0 END ) = 0"
+				$current
+			)
+			. $wpdb->prepare( ' AND %i.post_id IN ( ', $alias )
+			. implode( ', ', array_map( 'intval', $candidates ) )
+			. $wpdb->prepare( ' ) GROUP BY %i.post_id', $alias )
+			. " HAVING MAX( CASE WHEN 1 = 1{$active} THEN 1 ELSE 0 END ) = 0"
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 
@@ -241,15 +256,15 @@ final class Query {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $alias The occurrence index's alias in the query.
+	 * @param string               $alias    The occurrence index's alias in the query.
+	 * @param string[]             $canceled The canceled occurrences, from `Status::canceled()`.
+	 * @param array<int, string[]> $kept     The occurrences of canceled series that go ahead, from `Status::kept()`.
 	 *
 	 * @return string The condition, starting with `AND`, or an empty string when no occurrence is canceled.
 	 */
-	private static function active_condition( string $alias ): string {
+	private static function active_condition( string $alias, array $canceled, array $kept ): string {
 		global $wpdb;
 
-		$canceled  = Status::canceled();
-		$kept      = Status::kept();
 		$key       = $wpdb->prepare( "CONCAT( %i.post_id, ':', %i.recurrence_id )", $alias, $alias );
 		$quote     = static fn( array $keys ): string => implode(
 			', ',
