@@ -12,17 +12,18 @@ test/e2e/
 ├── storageState.json      The saved session every test reuses
 ├── admin-tests/           Admin screens load and the login works
 ├── event-tests/           Front-end event rendering, editor regressions
-├── rsvp-tests/            RSVP flows (needs a seeded event, see below)
-└── helpers/               Experimental event-creation helpers, not yet wired in
+├── rsvp-tests/            RSVP flows (some need a seeded event, see below)
+├── plugins/               WordPress plugins only the tests use
+└── helpers/               Seeding helpers, some experimental
 ```
 
-Every spec is a plain Playwright file. It requires `@playwright/test` and nothing else, and talks to the page directly:
+Every spec is a plain Playwright file that talks to the page directly. Most require only `@playwright/test`:
 
 ```javascript
 const { test, expect } = require( '@playwright/test' );
 ```
 
-There is no page-object layer and no fixture factory. If you are adding a test, you have everything you need after that one `require`.
+There is no page-object layer and no fixture factory. A spec that seeds a lot of data over REST can also use `RequestUtils` from `@wordpress/e2e-test-utils-playwright`, as `rsvp-tests/removed-occurrences.spec.js` does.
 
 ## Authentication
 
@@ -46,9 +47,11 @@ These are the canary tests. When they fail, it is usually the environment rather
 
 ### `rsvp-tests/`
 
+`removed-occurrences.spec.js` covers what happens to RSVPs when a schedule change removes their occurrences ([#2724](https://github.com/GatherPress/gatherpress/issues/2724)): moving them, canceling one occurrence's, keeping them by default, a full occurrence's waiting list, and occurrences that keep their week. It makes the choice in the editor, then checks the RSVPs screen and the emails. It seeds its own data with `helpers/repeating-event.js`, so it runs in CI.
+
 `rsvp-flows.spec.js` covers the RSVP surface: open RSVP by email while logged out, RSVP while logged in, status changes across attending / not attending / waiting list, the anonymous checkbox, guest counts, and the modal.
 
-The tests are written and complete, but they are **skipped in CI**, because they need an event with an RSVP block and nothing seeds one yet. Run them by hand against an event you publish yourself:
+The tests in `rsvp-flows.spec.js` are written and complete, but they are **skipped in CI**, because they need an event with an RSVP block and nothing seeds one yet. Run them by hand against an event you publish yourself:
 
 ```bash
 EVENT_URL=http://localhost:8889/event/your-event/ npm run test:e2e -- rsvp-tests/rsvp-flows.spec.js
@@ -57,6 +60,12 @@ EVENT_URL=http://localhost:8889/event/your-event/ npm run test:e2e -- rsvp-tests
 Without `EVENT_URL` the suite fails immediately with setup instructions rather than reporting a misleading failure.
 
 Getting them into CI means creating that event automatically. Three approaches are sketched in the spec's comments (a Playground blueprint importing WXR, driving the block editor with Playwright, or seeding directly with WP-CLI), and `helpers/` holds unfinished attempts at the second and third. None is wired into the suite.
+
+## Reading emails
+
+`plugins/mail-log/` keeps outgoing emails instead of sending them. `.wp-env.test.json` maps it into the test site as `gatherpress-e2e-mail-log`, inactive, because PHPUnit runs in the same site and tests real mail calls. A spec that needs it activates it in `beforeAll` and deactivates it in `afterAll`, which also deletes the emails.
+
+`GET /gatherpress-e2e/v1/mail?search=<text>` first runs the queued email jobs, since WP-Cron can't reach the site from inside its container, and then returns the emails with that text in them. Search for the event's unique title.
 
 ## Conventions
 
@@ -106,7 +115,7 @@ These are set in [`playwright.config.js`](../../playwright.config.js) and are de
 
 ## Still to do
 
-- [ ] Seed the RSVP event automatically so `rsvp-tests/` can run in CI
+- [ ] Seed the RSVP event automatically so `rsvp-flows.spec.js` can run in CI
 - [ ] Front-end coverage beyond event display
 - [ ] REST API tests
 - [ ] Accessibility assertions
