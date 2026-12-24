@@ -1,101 +1,59 @@
 const { test, expect } = require( '@playwright/test' );
+const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { createEvent } = require( '../helpers/rsvp-event' );
 
 /**
- * Basic Event Display Tests
- *
- * Simple tests to verify events display correctly on the frontend.
- *
- * Why we seed via `wp.apiFetch` from inside the page rather than wp-cli:
- * `npm run wp-env run` spins up a separate Docker compose run that
- * conflicts on port 8888 with the test environment that `pretest:e2e`
- * already started. Going through `wp.apiFetch` reuses the existing
- * authenticated browser context (cookies + WordPress nonce) and writes
- * to the same DB Playwright connects to.
+ * What a visitor sees of an event.
  */
-test.describe( 'Event Display', () => {
-	test( 'should load event page and display content', async ( { page } ) => {
-		// Land on a wp-admin page first so wp.apiFetch is available with
-		// the right nonce for authenticated REST writes.
-		await page.goto( '/wp-admin/' );
-		await page.waitForLoadState( 'load' );
+test.describe( 'Event display', () => {
+	let requestUtils;
+	let eventId;
 
-		// Seed an event via the REST API. 7 days in the future so it's
-		// upcoming when the frontend renders it. The `gatherpress_datetime`
-		// meta is the authoritative writable field — the individual
-		// `_start`, `_end`, and `_timezone` keys are derived from it on
-		// save.
-		const futureDate = new Date();
-		futureDate.setDate( futureDate.getDate() + 7 );
-		const startIso = futureDate.toISOString().slice( 0, 19 ).replace( 'T', ' ' );
-		const endDate = new Date( futureDate.getTime() + ( 2 * 60 * 60 * 1000 ) );
-		const endIso = endDate.toISOString().slice( 0, 19 ).replace( 'T', ' ' );
+	test.beforeAll( async () => {
+		const { baseURL, storageState } = test.info().project.use;
 
-		const eventTitle = 'E2E Event Display Test';
+		requestUtils = await RequestUtils.setup( { baseURL, storageStatePath: storageState } );
+	} );
 
-		const eventId = await page.evaluate(
-			async ( { title, dateTimeStart, dateTimeEnd } ) => {
-				const res = await window.wp.apiFetch( {
-					path: '/wp/v2/gatherpress_events',
-					method: 'POST',
-					data: {
-						title,
-						status: 'publish',
-						meta: {
-							gatherpress_datetime: JSON.stringify( {
-								dateTimeStart,
-								dateTimeEnd,
-								timezone: 'America/New_York',
-							} ),
-						},
-					},
-				} );
-				return res.id;
-			},
-			{
-				title: eventTitle,
-				dateTimeStart: startIso,
-				dateTimeEnd: endIso,
-			},
+	test.afterAll( async () => {
+		if ( eventId ) {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ eventId }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
+
+		await requestUtils.request.dispose();
+	} );
+
+	test( 'shows a visitor when the event is, and offers it for their calendar', async ( { browser } ) => {
+		eventId = await createEvent( requestUtils, {
+			title: `Event display ${ Date.now() }`,
+			content: '<!-- wp:gatherpress/event-date /-->',
+		} );
+
+		const context = await browser.newContext( {
+			baseURL: test.info().project.use.baseURL,
+			storageState: { cookies: [], origins: [] },
+		} );
+		const page = await context.newPage();
+		const day = new Date( Date.now() + ( 7 * 24 * 60 * 60 * 1000 ) ).toLocaleDateString( 'en-US', {
+			dateStyle: 'long',
+			timeZone: 'UTC',
+		} );
+
+		await page.goto( `/?p=${ eventId }` );
+		await expect( page.locator( '.wp-block-gatherpress-event-date' ) ).toHaveText(
+			new RegExp( `^\\s*${ day } 6:00 pm to 8:00 pm E[SD]T\\s*$` ),
 		);
 
-		expect(
-			eventId,
-			'event creation via REST returned an id',
-		).toBeTruthy();
+		const response = await context.request.get( new URL( 'ical/', page.url() ).href );
+		const calendar = await response.text();
 
-		try {
-			// Visit the event page using query-string format (works
-			// regardless of permalink settings).
-			await page.goto( `/?p=${ eventId }` );
-			await page.waitForLoadState( 'load' );
+		expect( response.headers()[ 'content-type' ] ).toContain( 'text/calendar' );
+		expect( calendar ).toMatch( /DTSTART[^\r\n]*T180000|DTSTART:\d{8}T2[23]0000Z/ );
 
-			// Check that page has a title.
-			const title = await page.title();
-			expect( title ).toBeTruthy();
-
-			// Verify the seeded event actually rendered on the frontend
-			// (not just any non-empty page like a 404).
-			await expect(
-				page.locator( 'body' ),
-			).toContainText( eventTitle );
-
-			// Verify no PHP errors or warnings are visible.
-			const hasError = await page
-				.locator(
-					'body:has-text("Fatal error"), body:has-text("Warning:"), body:has-text("Notice:")',
-				)
-				.count();
-			expect( hasError ).toBe( 0 );
-		} finally {
-			// Always clean up the seed event, even if assertions fail, so
-			// repeated local runs don't accumulate orphans in the test DB.
-			await page.goto( '/wp-admin/' );
-			await page.evaluate( async ( id ) => {
-				await window.wp.apiFetch( {
-					path: `/wp/v2/gatherpress_events/${ id }?force=true`,
-					method: 'DELETE',
-				} );
-			}, eventId );
-		}
+		await context.close();
 	} );
 } );
