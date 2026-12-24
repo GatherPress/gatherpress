@@ -330,7 +330,7 @@ test.describe( 'RSVP flows', () => {
 
 			const [ , href ] = /href="([^"]*gatherpress_rsvp_token=[^"]*)"/.exec( mails[ 0 ].message );
 
-			confirmUrl = href.replaceAll( '&amp;', '&' ).replaceAll( '&#038;', '&' );
+			confirmUrl = href.replace( /&(?:amp|#038);/g, '&' );
 		} );
 
 		await test.step( 'open the link, which confirms nothing by itself', async () => {
