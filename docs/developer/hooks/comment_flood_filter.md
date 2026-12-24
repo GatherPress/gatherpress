@@ -26,7 +26,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-form.php:920](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L920)
+- [includes/core/classes/rsvp/class-form.php:924](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L924)
 ```php
 apply_filters( 'comment_flood_filter', false, $last, $now )
 ```
