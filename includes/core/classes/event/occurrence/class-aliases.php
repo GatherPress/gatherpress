@@ -287,7 +287,7 @@ final class Aliases {
 		$last   = end( $occurrences );
 		$offset = sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS );
 
-		if ( $last && self::goes_on( $rules, $post_id, $last->start ) ) {
+		if ( $last && self::first_after( $rules, $post_id, $last->start ) ) {
 			$ends[] = $last->start;
 		}
 
@@ -297,7 +297,7 @@ final class Aliases {
 			$stops = array_filter( array( $cut[ $index ] ?? null, $until->setTimezone( $rule->timezone ) ) );
 
 			foreach ( $stops as $stop ) {
-				if ( self::goes_on( array( $rule ), $post_id, $stop ) ) {
+				if ( self::first_after( array( $rule ), $post_id, $stop ) ) {
 					$ends[] = $stop;
 				}
 			}
@@ -517,7 +517,8 @@ final class Aliases {
 	 * The weekday to start weeks on: Monday, unless weeks from another suit the change better.
 	 *
 	 * With weeks from Monday, an event that moves from Sundays to Mondays would move
-	 * six days earlier, not a day later. So another weekday is taken when it leaves
+	 * six days earlier, not a day later. So another weekday that matches as many
+	 * occurrences, or one fewer where the schedule ends, is taken when it leaves
 	 * fewer of the soonest occurrences without a match, for at most a day farther on
 	 * average, or as many and it moves occurrences both less far and less far earlier.
 	 *
@@ -538,8 +539,10 @@ final class Aliases {
 		$monday = $costs[0];
 		$better = array_filter(
 			$costs,
-			static fn( array $cost ): bool => ( $cost[0] < $monday[0] && $cost[1] <= $monday[1] + 1 )
+			static fn( array $cost ): bool => $cost[3] >= max( 1, $monday[3] - 1 ) && (
+				( $cost[0] < $monday[0] && $cost[1] <= $monday[1] + 1 )
 				|| ( $cost[0] === $monday[0] && $cost[1] < $monday[1] && $cost[2] < $monday[2] )
+			)
 		);
 
 		return $better ? (int) array_search( min( $better ), $better, true ) : 0;
@@ -554,8 +557,9 @@ final class Aliases {
 	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
 	 * @param int                       $start   The weekday, from 0 for Monday.
 	 *
-	 * @return array{int, float, float} How many of the first seven days' removed occurrences go without a match, and
-	 *                                  how many days the others move on average, in all and earlier.
+	 * @return array{int, float, float, int} How many of the first seven days' removed occurrences go without a match,
+	 *                                       how many days the matched ones move on average, in all and earlier, and
+	 *                                       how many are matched.
 	 */
 	protected static function week_cost( array $removed, array $added, int $start ): array {
 		$map     = self::match_groups( $removed, $added, self::week_from( $start ) );
@@ -578,6 +582,7 @@ final class Aliases {
 			count( array_filter( $days, static fn( int $day ): bool => $day < $soon ) ),
 			round( $far / $pairs, 1 ),
 			round( $earlier / $pairs, 1 ),
+			count( $map ),
 		);
 	}
 
@@ -790,7 +795,11 @@ final class Aliases {
 	}
 
 	/**
-	 * A schedule's first occurrence after a moment.
+	 * A schedule's first occurrence after a moment, however far off.
+	 *
+	 * A rule's occurrences can be further apart than `WINDOW`, such as every six
+	 * years, so a rule without one that soon is asked for its next date, which has
+	 * no such limit.
 	 *
 	 * @since TBD
 	 *
@@ -807,44 +816,24 @@ final class Aliases {
 		foreach ( $rules as $rule ) {
 			$until = $from->modify( self::WINDOW );
 			$found = $rule->starting( $from, $until, $post_id, Event_Status::STATUS_SCHEDULED, 1 )[0] ?? null;
+
+			if ( ! $found ) {
+				// The rule's dates are local ones at midnight UTC, so the day after the moment's local date.
+				$local = $after->setTimezone( $rule->timezone )->format( Rule::DATE_FORMAT );
+				$day   = ( new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) ) )->modify( '+1 day' );
+				$day   = $rule->next_date( $day );
+				$early = $day?->modify( sprintf( '-%d hours', Occurrences::MAX_UTC_OFFSET_HOURS ) );
+				$late  = $early?->modify( '+3 days' );
+				$found = $early && $late
+					? $rule->starting( $early, $late, $post_id, Event_Status::STATUS_SCHEDULED, 1 )
+					: array();
+				$found = $found[0] ?? null;
+			}
+
 			$first = $found && ( ! $first || $found->start < $first->start ) ? $found : $first;
 		}
 
 		return $first;
-	}
-
-	/**
-	 * Whether a schedule has an occurrence after a moment, however far off.
-	 *
-	 * `first_after()` looks only `WINDOW` ahead, which finds a later time on
-	 * the same occurrence but misses a schedule whose occurrences are further apart, such
-	 * as one that repeats every six years. So each rule is also asked for its
-	 * next occurrence, which has no such limit.
-	 *
-	 * @since TBD
-	 *
-	 * @param Rule[]            $rules   The schedule.
-	 * @param int               $post_id The event post ID.
-	 * @param DateTimeImmutable $after   The moment.
-	 *
-	 * @return bool True when the schedule goes on.
-	 */
-	protected static function goes_on( array $rules, int $post_id, DateTimeImmutable $after ): bool {
-		if ( self::first_after( $rules, $post_id, $after ) ) {
-			return true;
-		}
-
-		foreach ( $rules as $rule ) {
-			// The rule's occurrences are local ones at midnight UTC, so the day after the moment's local date.
-			$local = $after->setTimezone( $rule->timezone )->format( Rule::DATE_FORMAT );
-			$day   = ( new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) ) )->modify( '+1 day' );
-
-			if ( null !== $rule->next_date( $day ) ) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	/**

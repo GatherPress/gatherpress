@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence;
@@ -364,7 +365,7 @@ class Test_Aliases extends Base {
 	 *
 	 * @covers ::compare
 	 * @covers ::through
-	 * @covers ::goes_on
+	 * @covers ::first_after
 	 *
 	 * @return void
 	 */
@@ -381,19 +382,19 @@ class Test_Aliases extends Base {
 	}
 
 	/**
-	 * Whether a schedule goes on, called directly, since xdebug misses it when `through()` calls it.
+	 * A schedule's next occurrence, called directly, since xdebug misses it when `covered()` calls it.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::goes_on
+	 * @covers ::first_after
 	 *
 	 * @return void
 	 */
-	public function test_goes_on(): void {
+	public function test_first_after(): void {
 		$post_id = $this->series();
-		$goes_on = static fn( array $rows, string $after ): bool => Utility::invoke_hidden_method(
+		$goes_on = static fn( array $rows, string $after ): bool => null !== Utility::invoke_hidden_method(
 			Occurrence_Aliases::get_instance(),
-			'goes_on',
+			'first_after',
 			array(
 				array_map( array( Rule::class, 'from_meta' ), $rows ),
 				$post_id,
@@ -988,6 +989,87 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * Every other week, a week's occurrences stay in it when the change starts midweek.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::week_start
+	 * @covers ::week_cost
+	 *
+	 * @return void
+	 */
+	public function test_every_other_week_from_midweek(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-14',
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,SA',
+				)
+			)
+		);
+
+		$this->change(
+			$post_id,
+			'2099-01-15',
+			array(
+				'starts_on' => '2099-01-15',
+				'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH',
+			)
+		);
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990115T190000', $aliases->follow( $post_id, '20990117T190000' ) );
+		$this->assertSame( '20990127T190000', $aliases->follow( $post_id, '20990128T190000' ) );
+		$this->assertSame( '20990129T190000', $aliases->follow( $post_id, '20990131T190000' ) );
+	}
+
+	/**
+	 * An occurrence the old schedule has years past the ones compared is no target either.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::pair
+	 * @covers ::first_after
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_years_apart_are_no_target(): void {
+		$rule   = fn( string $starts_on, string $rrule = '' ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => $starts_on,
+					'rrule'     => $rrule,
+				)
+			)
+		);
+		$years  = 'FREQ=YEARLY;INTERVAL=12';
+		$before = array( $rule( '2099-01-05', $years ), $rule( '2111-01-06' ) );
+		$moment = new DateTimeImmutable( '2099-01-05 19:00', new DateTimeZone( 'UTC' ) );
+		$first  = static fn( array $rules ): ?Occurrence => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'first_after',
+			array( $rules, 1, $moment )
+		);
+
+		$this->assertSame( '21110105T190000', $first( $before )?->recurrence_id );
+		$this->assertNull( $first( array( $rule( '2099-01-05' ) ) ), 'A single date has no next one.' );
+
+		$this->assertSame(
+			array(),
+			Occurrence_Aliases::get_instance()->compare(
+				1,
+				$before,
+				array( $rule( '2099-01-05' ), $rule( '2111-01-05', $years ) ),
+				'2099-01-05',
+				static fn( Occurrence $occurrence ): bool => '21110106T190000' === $occurrence->recurrence_id
+			)['map']
+		);
+	}
+
+	/**
 	 * With only times removed, none is carried onto one the old schedule has past the end of its cut list.
 	 *
 	 * @since TBD
@@ -1136,12 +1218,12 @@ class Test_Aliases extends Base {
 		$this->assertSame( 0, $call( 'week_from', 0 )( current( $on( '1970-01-11' ) ) ) );
 		$this->assertSame( 1, $call( 'week_from', 6 )( current( $on( '1970-01-18' ) ) ) );
 		$this->assertSame( 0, $call( 'week_start', array(), array() ), 'Monday, unless another suits better.' );
-		$this->assertNotSame( 0, $call( 'week_start', $sunday, $monday ), 'Sundays to Mondays.' );
+		$this->assertSame( 1, $call( 'week_start', $sunday, $monday ), 'The first that suits Sundays to Mondays.' );
 		$this->assertSame( 0, $call( 'week_start', $on( '2099-01-19' ), $on( '2099-01-16', '2099-01-23' ) ) );
-		$this->assertSame( array( 0, 6.0, 6.0 ), $call( 'week_cost', $sunday, $monday, 0 ) );
-		$this->assertSame( array( 0, 1.0, 0.0 ), $call( 'week_cost', $sunday, $monday, 6 ) );
-		$this->assertSame( array( 1, 0.0, 0.0 ), $call( 'week_cost', $sunday, array(), 0 ) );
-		$this->assertSame( array( 0, 0.0, 0.0 ), $call( 'week_cost', array(), array(), 0 ) );
+		$this->assertSame( array( 0, 6.0, 6.0, 1 ), $call( 'week_cost', $sunday, $monday, 0 ) );
+		$this->assertSame( array( 0, 1.0, 0.0, 1 ), $call( 'week_cost', $sunday, $monday, 6 ) );
+		$this->assertSame( array( 1, 0.0, 0.0, 0 ), $call( 'week_cost', $sunday, array(), 0 ) );
+		$this->assertSame( array( 0, 0.0, 0.0, 0 ), $call( 'week_cost', array(), array(), 0 ) );
 
 		$this->assertSame( 12, $call( 'nearest', array( 8, 12, 20 ), 10, 5, 15 ), 'The later of two as near.' );
 		$this->assertNull( $call( 'nearest', array( 5, 15 ), 10, 5, 15 ), 'Only the days on either side.' );
