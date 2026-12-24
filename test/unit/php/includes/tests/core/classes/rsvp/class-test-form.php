@@ -5016,8 +5016,13 @@ class Test_Form extends Base {
 		$post_id   = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
 		$instance  = Form::get_instance();
 		$results   = array();
+		$checked   = array();
 		$redact_ip = static function (): string {
-			return '127.0.0.1';
+			// Not 127.0.0.1, which is also saved when a request has no valid IP.
+			return '0.0.0.0';
+		};
+		$record_ip = static function ( string $ip ) use ( &$checked ): void {
+			$checked[] = $ip;
 		};
 
 		( new Event( $post_id ) )->save_datetimes(
@@ -5029,6 +5034,7 @@ class Test_Form extends Base {
 		);
 
 		add_filter( 'pre_comment_user_ip', $redact_ip );
+		add_action( 'check_comment_flood', $record_ip );
 
 		$submissions = array(
 			'one@example.org'   => '203.0.113.14',
@@ -5048,15 +5054,21 @@ class Test_Form extends Base {
 		}
 
 		remove_filter( 'pre_comment_user_ip', $redact_ip );
+		remove_action( 'check_comment_flood', $record_ip );
 		unset( $_SERVER['REMOTE_ADDR'] );
 
 		$this->assertTrue( $results[0]['success'], 'Failed to assert the first submission is saved.' );
 		$this->assertTrue( $results[1]['success'], 'Failed to assert another IP does not wait.' );
 		$this->assertSame( 429, $results[2]['error_code'] ?? 0, 'Failed to assert the first IP still waits.' );
+		$this->assertSame(
+			array( '203.0.113.14', '203.0.113.15' ),
+			$checked,
+			'Failed to assert the flood check gets the real IPs. The refused submission never reaches it.'
+		);
 
 		foreach ( array( $results[0], $results[1] ) as $result ) {
 			$this->assertSame(
-				'127.0.0.1',
+				'0.0.0.0',
 				get_comment( $result['comment_id'] )->comment_author_IP,
 				'Failed to assert the redacted IP is saved.'
 			);
