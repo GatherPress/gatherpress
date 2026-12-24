@@ -1310,6 +1310,58 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * A time dropped from a day that stays doesn't move to another day, but a day that goes does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_a_dropped_time_stays_on_a_day_that_stays(): void {
+		$rule    = fn( string $from, string $to, array $times ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => $from,
+					'ends_on'   => $to,
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => $times,
+				)
+			)
+		);
+		$map     = static fn( array $before, array $after ): array => Occurrence_Aliases::get_instance()->compare(
+			1,
+			$before,
+			$after,
+			'2099-01-01',
+			static fn(): bool => true
+		)['map'];
+		$both    = array( '16:00', '17:00' );
+		$earlier = $rule( '2099-01-05', '2099-01-06', $both );
+		$before  = array( $earlier, $rule( '2099-01-07', '2099-01-07', $both ) );
+		$added   = $rule( '2099-02-10', '2099-02-10', $both );
+
+		$this->assertSame(
+			array(),
+			$map( $before, array( $earlier, $rule( '2099-01-07', '2099-01-07', array( '17:00' ) ), $added ) ),
+			'The last day keeps 17:00, so 16:00 has nowhere to go.'
+		);
+		$this->assertSame(
+			array(),
+			$map( $before, array( $earlier, $rule( '2099-01-07', '2099-01-07', array( '16:00' ) ), $added ) ),
+			'The last day keeps 16:00, so 17:00 has nowhere to go.'
+		);
+		$this->assertSame(
+			array(
+				'20990107T160000' => '20990210T160000',
+				'20990107T170000' => '20990210T170000',
+			),
+			$map( $before, array( $earlier, $added ) ),
+			'The last day is gone, so it moved.'
+		);
+	}
+
+	/**
 	 * A monthly event's several times move together to its new day, in their own month.
 	 *
 	 * @since TBD

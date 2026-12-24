@@ -384,11 +384,12 @@ final class Aliases {
 	 *
 	 * Those on the same local day go together first, then those in the same week
 	 * when both schedules go by the week, in order each time, so a week's
-	 * occurrences move together. Any left go to the nearest day with an added
-	 * occurrence, between the old schedule's days on either side. A removed
-	 * occurrence without one keeps its RSVPs. So a schedule with fewer or more
-	 * occurrences doesn't move RSVPs weeks away, and no occurrence is carried onto
-	 * one the old schedule had, even past the end of a list cut short.
+	 * occurrences move together. Any left on a day the new schedule lacks go to
+	 * the nearest day with an added occurrence, between the old schedule's days on
+	 * either side. A removed occurrence without one keeps its RSVPs. So a schedule
+	 * with fewer or more occurrences doesn't move RSVPs weeks away, and no
+	 * occurrence is carried onto one the old schedule had, even past the end of a
+	 * list cut short.
 	 *
 	 * @since TBD
 	 *
@@ -445,6 +446,12 @@ final class Aliases {
 		}
 
 		$days = array_map( array( self::class, 'day_number' ), array_values( $old ) );
+		// A day the new schedule still has didn't move, so times dropped from it have no other day to go to.
+		$kept = array_flip( array_map( array( self::class, 'day_number' ), array_values( $new ) ) );
+		$left = array_filter(
+			$left,
+			static fn( Occurrence $occurrence ): bool => ! isset( $kept[ self::day_number( $occurrence ) ] )
+		);
 
 		return $map + self::match_nearest_days( $left, $added, array_values( array_unique( $days ) ) );
 	}
