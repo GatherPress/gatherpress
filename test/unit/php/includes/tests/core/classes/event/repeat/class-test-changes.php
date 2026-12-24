@@ -16,6 +16,8 @@ use GatherPress\Core\Event\Repeat\Changes as Repeat_Changes;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
@@ -182,6 +184,19 @@ class Test_Changes extends Base {
 		$this->assertSame( '21000607T190000', $last['from']['id'] );
 		$this->assertSame( 1, $last['from']['rsvps'] );
 		$this->assertSame( '21000607T200000', $last['to']['id'] );
+
+		$this->rsvp( $post_id, '21000614T190000' );
+
+		$latest = Rsvp_Query::get_instance()->get_rsvps(
+			array(
+				'post_id'                  => $post_id,
+				Occurrence_Link::QUERY_VAR => '21000614T190000',
+			)
+		);
+
+		$this->assertCount( 1, $latest );
+		$this->assertTrue( wp_set_comment_status( $latest[0], 'hold' ) );
+		$this->assertSame( $without['total'] + 2, $preview()['moved']['total'], 'A pending RSVP counts too.' );
 	}
 
 	/**
