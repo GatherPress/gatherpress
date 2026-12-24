@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
+use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Rsvp;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -1575,7 +1576,7 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * The form's redirect drops a magic link's confirmation, so it shows once.
+	 * The form's redirect drops a magic link's confirmation, so it shows once, and closes an open dropdown.
 	 *
 	 * @since TBD
 	 *
@@ -1591,6 +1592,7 @@ class Test_Rsvp extends Base {
 				array(
 					'ref'                     => 'x',
 					Rsvp::CONFIRMED_QUERY_ARG => $post_id,
+					Dropdown::OPEN_QUERY_ARG  => $post_id . '-1',
 				),
 				get_permalink( $post_id )
 			)
@@ -1604,6 +1606,7 @@ class Test_Rsvp extends Base {
 
 		$this->assertStringContainsString( 'ref=x#anchor', $form, 'The redirect keeps the rest of the address.' );
 		$this->assertStringNotContainsString( Rsvp::CONFIRMED_QUERY_ARG, $form );
+		$this->assertStringNotContainsString( Dropdown::OPEN_QUERY_ARG, $form );
 	}
 
 	/**

@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Rsvp;
 
+use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -4629,6 +4630,7 @@ class Test_Form extends Base {
 				'page_id'                  => '7',
 				Form::RETURN_QUERY_ARG     => 'AAAAAAAAAAAAAAAAAAAA',
 				'gatherpress_rsvp_success' => 'true',
+				Dropdown::OPEN_QUERY_ARG   => '7-1',
 			),
 			home_url( '/' )
 		);
@@ -4650,6 +4652,7 @@ class Test_Form extends Base {
 
 		$this->assertSame( '7', $query['page_id'], 'The rest of the page URL should be kept.' );
 		$this->assertArrayNotHasKey( 'gatherpress_rsvp_success', $query, 'An earlier success should not be reported.' );
+		$this->assertArrayNotHasKey( Dropdown::OPEN_QUERY_ARG, $query, 'An open dropdown should close.' );
 		$this->assertNotSame(
 			'AAAAAAAAAAAAAAAAAAAA',
 			$query[ Form::RETURN_QUERY_ARG ],
@@ -4835,10 +4838,11 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Tests handle_rsvp_comment_redirect drops the token of an earlier rejection.
+	 * Tests handle_rsvp_comment_redirect drops the token of an earlier rejection, and an open dropdown.
 	 *
 	 * @since 0.37.0
 	 * @covers ::handle_rsvp_comment_redirect
+	 * @covers ::get_success_url
 	 *
 	 * @return void
 	 */
@@ -4852,7 +4856,16 @@ class Test_Form extends Base {
 		);
 		$event_url = get_permalink( $post_id );
 
-		$this->mock_submission( array(), add_query_arg( Form::RETURN_QUERY_ARG, 'abcdefghijABCDEFGHIJ', $event_url ) );
+		$this->mock_submission(
+			array(),
+			add_query_arg(
+				array(
+					Form::RETURN_QUERY_ARG   => 'abcdefghijABCDEFGHIJ',
+					Dropdown::OPEN_QUERY_ARG => $post_id . '-1',
+				),
+				$event_url
+			)
+		);
 
 		$this->assertSame(
 			add_query_arg( 'gatherpress_rsvp_success', 'true', $event_url ),
