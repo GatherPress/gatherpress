@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An old calendar link to an occurrence of a repeating event that moved goes to its new calendar link, rather than its page. The calendar links of an occurrence that was removed are a 404.

@@ -762,6 +762,120 @@ class Test_Pages extends Base {
 	}
 
 	/**
+	 * A moved occurrence's calendar links keep their endpoint and query args, with plain permalinks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::next_url
+	 * @covers ::path_vars
+	 *
+	 * @return void
+	 */
+	public function test_moved_occurrence_keeps_the_endpoint(): void {
+		$post_id = $this->series();
+		$plain   = get_permalink( $post_id );
+		$target  = Occurrence_Pages::url( $plain, '20261214T190000' );
+
+		foreach ( array( '20261214', '20261214T200000' ) as $key ) {
+			foreach ( array( 'ical', 'outlook', 'google-calendar', 'yahoo-calendar' ) as $slug ) {
+				$args = '&' . Calendar_Setup::QUERY_VAR . '=' . $slug . '&utm_source=mail';
+
+				$this->redirected = null;
+				$this->go_to( Occurrence_Pages::url( $plain, $key ) . $args );
+				Occurrence_Pages::get_instance()->resolve();
+
+				$this->assertSame( array( $target . $args, 302 ), $this->redirected, "{$key} {$slug}" );
+			}
+		}
+	}
+
+	/**
+	 * With pretty permalinks, a moved occurrence's calendar links keep their endpoint, and a removed one's are a 404.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::next_url
+	 * @covers ::not_found
+	 *
+	 * @return void
+	 */
+	public function test_calendar_links_with_pretty_permalinks(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$post_id  = $this->series();
+
+		$this->set_permalink_structure( '/%postname%/' );
+		// Registered while permalinks were plain, so the event type gets its pretty link now.
+		get_post_type_object( Event::POST_TYPE )->add_rewrite_rules();
+		$instance->add_rewrite_rules();
+		Calendar_Setup::get_instance()->init_events( Event::POST_TYPE );
+		$GLOBALS['wp_rewrite']->flush_rules( false );
+
+		$plain    = get_permalink( $post_id );
+		$requests = array(
+			'20261214T200000/ical/',
+			'20261214/ical/',
+			'20261214T200000/outlook/',
+			'20261214T200000/google-calendar/',
+			'20261214T200000/yahoo-calendar/',
+			'20261214T200000/feed/',
+			'20261214T200000/',
+			'20261208T190000/ical/',
+			'20200101T190000/ical/',
+		);
+		$results  = array();
+
+		foreach ( $requests as $request ) {
+			$this->redirected = null;
+			$this->go_to( $plain . $request );
+			$instance->resolve();
+
+			$results[ $request ] = array(
+				$this->redirected,
+				is_404(),
+				is_404() ? redirect_canonical( $plain . $request, false ) : null,
+			);
+
+			remove_filter( 'redirect_canonical', '__return_false' );
+		}
+
+		$GLOBALS['wp_rewrite']->remove_permastruct( Event::POST_TYPE );
+		$this->set_permalink_structure( '' );
+
+		foreach ( $requests as $request ) {
+			$moved    = str_starts_with( $request, '20261214' );
+			$endpoint = substr( $request, (int) strpos( $request, '/' ) + 1 );
+			$expected = $moved ? array( "{$plain}20261214T190000/{$endpoint}", 302 ) : null;
+
+			$this->assertSame( array( $expected, ! $moved, null ), $results[ $request ], $request );
+		}
+	}
+
+	/**
+	 * A removed occurrence's calendar link is a 404, since the next occurrence's download is a different one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::not_found
+	 *
+	 * @return void
+	 */
+	public function test_removed_occurrence_calendar_link(): void {
+		$post_id = $this->series();
+		$url     = Occurrence_Pages::url( get_permalink( $post_id ), '20261208T190000' )
+			. '&' . Calendar_Setup::QUERY_VAR . '=ical';
+
+		$this->go_to( $url );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertNull( $this->redirected );
+		$this->assertTrue( is_404() );
+		$this->assertNull( redirect_canonical( $url, false ), 'WordPress doesn\'t guess another page.' );
+	}
+
+	/**
 	 * An occurrence the series no longer has goes to the next occurrence, with the removed key for the notice.
 	 *
 	 * @since TBD

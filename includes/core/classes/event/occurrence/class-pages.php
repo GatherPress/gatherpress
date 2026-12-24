@@ -491,7 +491,9 @@ final class Pages {
 	}
 
 	/**
-	 * An occurrence's URL for a request to its event's plain URL, with the request's endpoint and query args.
+	 * The URL of the occurrence a request is redirected to, with the request's endpoint and query args.
+	 *
+	 * For a request to the event's plain URL, or to where the occurrence used to be.
 	 *
 	 * The args can matter to the page, such as an RSVP's token or the result
 	 * of a form, or to analytics.
@@ -697,6 +699,10 @@ final class Pages {
 	/**
 	 * Redirect a key the series doesn't have, or answer with a 404.
 	 *
+	 * A moved occurrence's calendar links go to its new ones. A removed
+	 * occurrence's are a 404, since a download can't show the notice that
+	 * another occurrence replaced it.
+	 *
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
@@ -705,24 +711,28 @@ final class Pages {
 	 * @return void
 	 */
 	protected function send_elsewhere( Event $event, string $key ): void {
-		$day       = $this->day_of( $key );
-		$permalink = (string) get_permalink( $event->post->ID ?? 0 );
-		$moved     = $this->moved_to( $event, $key );
+		$day   = $this->day_of( $key );
+		$moved = $this->moved_to( $event, $key );
 
-		if ( null !== $moved ) {
-			$this->redirect( self::url( $permalink, $moved->recurrence_id ), 302 );
+		if ( $event->post && $moved ) {
+			$this->redirect( $this->next_url( $event->post, $moved ), 302 );
 
 			return;
 		}
 
-		if ( ! $day || ! $this->within_dates( $event, $day ) ) {
+		if (
+			! $day
+			|| '' !== (string) get_query_var( Calendar_Setup::QUERY_VAR )
+			|| ! $this->within_dates( $event, $day )
+		) {
 			$this->not_found();
 
 			return;
 		}
 
-		$next   = $this->after_removed( $event, $day );
-		$target = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
+		$permalink = (string) get_permalink( $event->post->ID ?? 0 );
+		$next      = $this->after_removed( $event, $day );
+		$target    = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
 	}
@@ -981,5 +991,8 @@ final class Pages {
 		$wp_query->set_404();
 		status_header( 404 );
 		nocache_headers();
+
+		// WordPress would otherwise find the event by its slug, and redirect to it.
+		add_filter( 'redirect_canonical', '__return_false' );
 	}
 }

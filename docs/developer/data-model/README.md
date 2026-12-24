@@ -300,6 +300,7 @@ Each occurrence of a repeating event has a URL: the event's link plus the occurr
 - An ID the series has loads that occurrence, an all-day `<Ymd>` one included.
 - An ID the series doesn't have, whose day still has an occurrence, goes to that day's first occurrence with a 302, without a notice. That covers a `<Ymd>` URL for an occurrence with a time, and a full ID whose time moved on the same day. Not a 301, since browsers keep those and a time change can be undone.
 - Any other ID the series no longer has, within its occurrences, goes to the next occurrence after it with a 302. When none follows, it goes where the event's plain URL does: the series' next occurrence, or its last once all have ended. The `gatherpress_removed` arg makes the page say the bookmarked occurrence is no longer on the schedule.
+- A redirect to a moved occurrence keeps the request's endpoint and query args, so an old calendar link, such as `/event/<slug>/<Ymd\THis>/ical/`, goes to the same occurrence's new one. A removed occurrence's calendar links are a 404 instead, since the next occurrence's download would be a different one, with nothing to say so.
 - A malformed ID, or one outside the series' occurrences, is a 404.
 
 Nothing is stored for this, so the notice can't say when or why an occurrence was removed. Recorded aliases, the per-occurrence calendar endpoints, and listing a day's several showtimes are still to come.
