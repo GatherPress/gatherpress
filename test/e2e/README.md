@@ -40,6 +40,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too.
 
+`recurring-events.spec.js` covers what organizers do with a repeating event, and what viewers then see. Organizers make an event repeat until a date, change or cancel one occurrence, change the schedule, and set when RSVPs open. Viewers move between occurrences with the Occurrence Selector, find them in event lists and the Event Calendar, and RSVP to and comment on one occurrence without affecting the others. What a schedule change does to RSVPs, and its emails, are in `rsvp-tests/`.
+
 `datetime-picker-regression.spec.js` guards [#1607](https://github.com/GatherPress/gatherpress/issues/1607): stepping the year *down* in the datetime picker crashed the editor. The test exists because unit tests could not see it. The crash only happened in a real editor with a real picker.
 
 ### `rsvp-tests/`

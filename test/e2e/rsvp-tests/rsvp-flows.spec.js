@@ -1,9 +1,9 @@
 const { test, expect } = require( '@playwright/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
+const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/people' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
-
-const LOGGED_OUT = { cookies: [], origins: [] };
+const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 
 /**
  * RSVPs to an event, as members, visitors and organizers make and see them.
@@ -46,26 +46,15 @@ test.describe( 'RSVP flows', () => {
 	 * @return {Promise<Object>} Their page.
 	 */
 	const openAs = async ( browser, eventId, name = null ) => {
-		const { baseURL } = test.info().project.use;
-		const context = await browser.newContext( { baseURL, storageState: LOGGED_OUT } );
+		const person = name ? await createPerson( requestUtils, name ) : null;
 
-		contexts.push( context );
-
-		if ( name ) {
-			const username = `${ name.toLowerCase() }-${ Date.now() }`;
-			const { id } = await requestUtils.rest( {
-				path: '/wp/v2/users',
-				method: 'POST',
-				data: { username, name, email: `${ username }@example.test`, password: username },
-			} );
-
-			userIds.push( id );
-			await context.request.post( '/wp-login.php', { form: { log: username, pwd: username } } );
+		if ( person ) {
+			userIds.push( person.id );
 		}
 
-		const page = await context.newPage();
+		const page = await openPageAs( browser, test.info().project.use.baseURL, `/?p=${ eventId }`, person );
 
-		await page.goto( `/?p=${ eventId }` );
+		contexts.push( page.context() );
 
 		return page;
 	};
@@ -82,17 +71,10 @@ test.describe( 'RSVP flows', () => {
 		const emails = {};
 
 		for ( const name of names ) {
-			const username = `${ name.toLowerCase() }-${ Date.now() }`;
-
-			emails[ name ] = `${ username }@example.test`;
-
-			const { id } = await requestUtils.rest( {
-				path: '/wp/v2/users',
-				method: 'POST',
-				data: { username, name, email: emails[ name ], password: username },
-			} );
+			const { id, email } = await createPerson( requestUtils, name );
 
 			userIds.push( id );
+			emails[ name ] = email;
 
 			const { success } = await requestUtils.rest( {
 				path: '/gatherpress/v1/event/rsvp',
@@ -106,27 +88,7 @@ test.describe( 'RSVP flows', () => {
 		return emails;
 	};
 
-	const rsvpBlock = ( page ) => page.locator( '.wp-block-gatherpress-rsvp' );
-	// The block holds the markup of every status, and shows one.
-	const status = ( page, text ) =>
-		rsvpBlock( page ).getByText( text, { exact: true } ).filter( { visible: true } );
-	const attendees = ( page ) => page.locator( '.wp-block-gatherpress-rsvp-response' );
 	const rsvpForm = ( page ) => page.getByRole( 'form', { name: 'RSVP' } );
-
-	/**
-	 * RSVP from the RSVP block, and wait for its answer.
-	 *
-	 * @param {Object} page   The page.
-	 * @param {string} answer The heading of the modal that follows.
-	 */
-	const attend = async ( page, answer = 'You’re Attending' ) => {
-		await rsvpBlock( page ).getByRole( 'button', { name: 'RSVP', exact: true } ).click();
-		await page
-			.getByRole( 'dialog', { name: 'RSVP to this event' } )
-			.getByRole( 'button', { name: 'Attend', exact: true } )
-			.click();
-		await expect( page.getByRole( 'dialog', { name: answer } ) ).toBeVisible();
-	};
 
 	/**
 	 * RSVP with the RSVP Form, and wait for its answer.
@@ -166,11 +128,6 @@ test.describe( 'RSVP flows', () => {
 		[ 'A spot has opened up' ],
 	];
 
-	const closeModal = async ( page ) => {
-		await page.getByRole( 'dialog' ).getByRole( 'button', { name: 'Close' } ).click();
-		await expect( page.getByRole( 'dialog' ) ).toHaveCount( 0 );
-	};
-
 	test.beforeAll( async ( { browser } ) => {
 		const { baseURL, storageState } = test.info().project.use;
 
@@ -201,11 +158,7 @@ test.describe( 'RSVP flows', () => {
 		}
 
 		for ( const id of userIds ) {
-			await requestUtils.rest( {
-				path: `/wp/v2/users/${ id }`,
-				method: 'DELETE',
-				params: { force: true, reassign: false },
-			} );
+			await deletePerson( requestUtils, id );
 		}
 	} );
 

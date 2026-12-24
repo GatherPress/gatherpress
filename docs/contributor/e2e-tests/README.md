@@ -71,7 +71,7 @@ Tests live in [`test/e2e/`](../../../test/e2e/), grouped by what they exercise:
 
 | Directory | Covers |
 |---|---|
-| `event-tests/` | What a visitor sees of an event's date and time, plus a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
+| `event-tests/` | What a visitor sees of an event's date and time. Recurring events: making an event repeat, changing or canceling one occurrence, the Occurrence Selector, event lists and the calendar, RSVPs and comments for each occurrence, and old links after a schedule change. Also a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
 | `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. Also the RSVP flows: publishing an event that takes RSVPs, attending and changing to not attending, the waiting list, guests, anonymous attendees, and RSVPs by email from visitors without an account |
 
 Each spec is a plain Playwright file that talks to the page directly, and most require only `@playwright/test`. There is no page-object layer or fixture factory to learn before writing one.
