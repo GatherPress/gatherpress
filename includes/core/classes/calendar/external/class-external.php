@@ -177,10 +177,10 @@ final class External {
 
 		$params = array(
 			'action'   => 'TEMPLATE',
-			'text'     => sanitize_text_field( $this->get_title() ),
+			'text'     => self::decode( sanitize_text_field( $this->get_title() ) ),
 			'dates'    => sanitize_text_field( $datetime ),
 			'details'  => sanitize_text_field( $description ),
-			'location' => sanitize_text_field( $location ),
+			'location' => self::decode( sanitize_text_field( $location ) ),
 			'sprop'    => 'name:',
 		);
 
@@ -258,12 +258,12 @@ final class External {
 				'v'     => '60',
 				'view'  => 'd',
 				'type'  => '20',
-				'title' => sanitize_text_field( $this->get_title() ),
+				'title' => self::decode( sanitize_text_field( $this->get_title() ) ),
 			),
 			array_map( 'sanitize_text_field', $timing ),
 			array(
 				'desc'   => sanitize_text_field( $description ),
-				'in_loc' => sanitize_text_field( $location ),
+				'in_loc' => self::decode( sanitize_text_field( $location ) ),
 			)
 		);
 
@@ -329,9 +329,9 @@ final class External {
 		}
 
 		$permalink   = (string) get_permalink( $post );
-		$summary     = self::escape_ical_text( $this->get_title() );
+		$summary     = self::escape_ical_text( self::decode( $this->get_title() ) );
 		$description = self::escape_ical_text( $description );
-		$location    = self::escape_ical_text( $location );
+		$location    = self::escape_ical_text( self::decode( $location ) );
 
 		$args = array(
 			'BEGIN:VEVENT',
@@ -366,6 +366,23 @@ final class External {
 		$post = $this->event->post;
 
 		return $post ? Occurrence_Overrides::get_instance()->single_title( $post->post_title, $post ) : '';
+	}
+
+	/**
+	 * Turn the HTML entities WordPress stores in a name into the characters they stand for.
+	 *
+	 * A calendar shows plain text, so `Q&amp;A` would appear as written. Decode
+	 * after `sanitize_text_field()`, which encodes a lone `<` again, and before
+	 * `escape_ical_text()`, which escapes a line break that was an entity.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $text The text, as stored.
+	 *
+	 * @return string The plain text. Not safe to print in HTML.
+	 */
+	private static function decode( string $text ): string {
+		return html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 	}
 
 	/**

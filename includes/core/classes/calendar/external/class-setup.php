@@ -716,6 +716,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Escapes the site name and folds the header lines.
+	 * @since TBD    Ends the last line with a line break too, as RFC 5545 §3.1 requires of every line.
 	 *
 	 * @param string $calendar_data The events to be included in the iCal file.
 	 *
@@ -737,7 +738,7 @@ final class Setup {
 			'END:VCALENDAR',
 		);
 
-		return implode( "\r\n", $args );
+		return implode( "\r\n", $args ) . "\r\n";
 	}
 
 	/**

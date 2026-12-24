@@ -23,6 +23,8 @@ namespace GatherPress\Core\Calendar\External;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Traits\Singleton;
@@ -66,6 +68,9 @@ final class Cache {
 
 	/**
 	 * Option holding the GMT timestamp of the last calendar-relevant change.
+	 *
+	 * Has microseconds, so two changes in one second are two versions. A value
+	 * from before it did has whole seconds, and works until the next change.
 	 *
 	 * @since 0.36.0
 	 *
@@ -179,20 +184,14 @@ final class Cache {
 	 * has a stable validator to hand out, rather than one that moves on every
 	 * request and defeats the point.
 	 *
+	 * In whole seconds, since that is all an HTTP date can say.
+	 *
 	 * @since 0.36.0
 	 *
 	 * @return string Timestamp in `Y-m-d H:i:s` GMT.
 	 */
 	public function get_last_modified(): string {
-		$last_modified = (string) get_option( self::LAST_MODIFIED_OPTION, '' );
-
-		if ( '' === $last_modified ) {
-			$last_modified = current_time( 'mysql', true );
-
-			update_option( self::LAST_MODIFIED_OPTION, $last_modified, false );
-		}
-
-		return $last_modified;
+		return substr( $this->get_stamp(), 0, strlen( '0000-00-00 00:00:00' ) );
 	}
 
 	/**
@@ -206,7 +205,24 @@ final class Cache {
 	 * @return void
 	 */
 	public function mark_changed(): void {
-		update_option( self::LAST_MODIFIED_OPTION, current_time( 'mysql', true ), false );
+		$now = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+
+		update_option( self::LAST_MODIFIED_OPTION, $now->format( 'Y-m-d H:i:s.u' ), false );
+	}
+
+	/**
+	 * The stamp of the last change, seeded on the first read.
+	 *
+	 * @since TBD
+	 *
+	 * @return string Timestamp in GMT, with microseconds unless an older version stored it.
+	 */
+	private function get_stamp(): string {
+		if ( ! get_option( self::LAST_MODIFIED_OPTION ) ) {
+			$this->mark_changed();
+		}
+
+		return (string) get_option( self::LAST_MODIFIED_OPTION );
 	}
 
 	/**
@@ -343,7 +359,7 @@ final class Cache {
 	 * @return string Versioned transient name.
 	 */
 	public function get_versioned_key( string $key ): string {
-		return self::TRANSIENT_PREFIX . md5( $this->get_last_modified() . ':' . $key ); // NOSONAR.
+		return self::TRANSIENT_PREFIX . md5( $this->get_stamp() . ':' . $key ); // NOSONAR.
 	}
 
 	/**

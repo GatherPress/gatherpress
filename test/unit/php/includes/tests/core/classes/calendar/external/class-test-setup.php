@@ -906,7 +906,7 @@ class Test_Setup extends Base {
 
 		$this->assertStringStartsWith( "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", $wrapped );
 		$this->assertStringContainsString( 'PRODID:-//', $wrapped );
-		$this->assertStringEndsWith( 'END:VCALENDAR', $wrapped );
+		$this->assertStringEndsWith( "\r\nEND:VCALENDAR\r\n", $wrapped, 'The last line ends with a line break too.' );
 		$this->assertStringContainsString( "BEGIN:VEVENT\r\nEND:VEVENT", $wrapped );
 	}
 
@@ -1048,7 +1048,7 @@ class Test_Setup extends Base {
 
 		$this->assertStringStartsWith( 'BEGIN:VCALENDAR', $file );
 		$this->assertStringContainsString( 'SUMMARY:F Event', $file );
-		$this->assertStringEndsWith( 'END:VCALENDAR', $file );
+		$this->assertStringEndsWith( "END:VEVENT\r\nEND:VCALENDAR\r\n", $file );
 	}
 
 	/**
