@@ -25,7 +25,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-form.php:523](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L523)
+- [includes/core/classes/rsvp/class-form.php:524](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-form.php#L524)
 ```php
 do_action( 'set_comment_cookies', $comment, wp_get_current_user(), $consent )
 ```
