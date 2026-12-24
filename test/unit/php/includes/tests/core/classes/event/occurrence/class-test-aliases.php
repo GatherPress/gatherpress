@@ -989,6 +989,47 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * Saved after the old weekday, a move over the weekend goes to the nearer day, not almost a week later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::week_start
+	 * @covers ::suits_better
+	 *
+	 * @return void
+	 */
+	public function test_moves_over_a_weekend_from_midweek(): void {
+		$weekly  = static fn( string $starts_on, string $days ): array => array(
+			'starts_on' => $starts_on,
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=' . $days,
+		);
+		$aliases = Occurrence_Aliases::get_instance();
+		$cases   = array(
+			array( 'MO', $weekly( '2099-01-18', 'SU' ), '20990119', '20990118' ),
+			array( 'MO', $weekly( '2099-01-17', 'SA' ), '20990119', '20990117' ),
+			array( 'MO,TH', $weekly( '2099-01-15', 'TH,SU' ), '20990119', '20990118' ),
+			// Nearer by only a day, so in the same week.
+			array( 'MO', $weekly( '2099-01-16', 'FR' ), '20990119', '20990123' ),
+			// One would move earlier and one later, so both stay in their week.
+			array( 'MO,WE', $weekly( '2099-01-17', 'SA,SU' ), '20990119', '20990124' ),
+			array( 'MO,WE', $weekly( '2099-01-17', 'SA,SU' ), '20990121', '20990125' ),
+		);
+
+		foreach ( $cases as list( $days, $changes, $from, $to ) ) {
+			$post_id = $this->series_of( $this->row( array( 'rrule' => 'FREQ=WEEKLY;BYDAY=' . $days ) ) );
+
+			$this->change( $post_id, '2099-01-13', $changes );
+
+			$this->assertSame(
+				$to . 'T190000',
+				$aliases->follow( $post_id, $from . 'T190000' ),
+				$days . ' to ' . $changes['rrule']
+			);
+		}
+	}
+
+	/**
 	 * Every other week, a week's occurrences stay in it when the change starts midweek.
 	 *
 	 * @since TBD
@@ -1156,6 +1197,7 @@ class Test_Aliases extends Base {
 	 * @covers ::day_number
 	 * @covers ::week_from
 	 * @covers ::week_start
+	 * @covers ::suits_better
 	 * @covers ::week_cost
 	 * @covers ::match_groups
 	 * @covers ::match_nearest_days
@@ -1220,6 +1262,24 @@ class Test_Aliases extends Base {
 		$this->assertSame( 0, $call( 'week_start', array(), array() ), 'Monday, unless another suits better.' );
 		$this->assertSame( 1, $call( 'week_start', $sunday, $monday ), 'The first that suits Sundays to Mondays.' );
 		$this->assertSame( 0, $call( 'week_start', $on( '2099-01-19' ), $on( '2099-01-16', '2099-01-23' ) ) );
+		$monday_cost = array( 1, 4.0, 2.0, 10 );
+
+		foreach (
+			array(
+				'Two fewer matched'               => array( array( 0, 1.0, 0.0, 8 ), false ),
+				'More left behind'                => array( array( 2, 1.0, 0.0, 10 ), false ),
+				'Fewer left behind, a day more'   => array( array( 0, 5.0, 5.0, 9 ), true ),
+				'Fewer left behind, farther'      => array( array( 0, 5.1, 0.0, 10 ), false ),
+				'Less far, and less far earlier'  => array( array( 1, 3.9, 1.9, 10 ), true ),
+				'Less far, but as far earlier'    => array( array( 1, 3.0, 2.0, 10 ), false ),
+				'All earlier, two days less far'  => array( array( 1, 2.0, 2.0, 10 ), true ),
+				'All earlier, but only a day'     => array( array( 1, 3.0, 3.0, 10 ), false ),
+				'Two days less far, some earlier' => array( array( 1, 2.5, 2.0, 10 ), false ),
+			) as $label => list( $cost, $better )
+		) {
+			$this->assertSame( $better, $call( 'suits_better', $cost, $monday_cost ), $label );
+		}
+
 		$this->assertSame( array( 0, 6.0, 6.0, 1 ), $call( 'week_cost', $sunday, $monday, 0 ) );
 		$this->assertSame( array( 0, 1.0, 0.0, 1 ), $call( 'week_cost', $sunday, $monday, 6 ) );
 		$this->assertSame( array( 1, 0.0, 0.0, 0 ), $call( 'week_cost', $sunday, array(), 0 ) );

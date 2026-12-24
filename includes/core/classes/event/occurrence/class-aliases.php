@@ -517,10 +517,7 @@ final class Aliases {
 	 * The weekday to start weeks on: Monday, unless weeks from another suit the change better.
 	 *
 	 * With weeks from Monday, an event that moves from Sundays to Mondays would move
-	 * six days earlier, not a day later. So another weekday that matches as many
-	 * occurrences, or one fewer where the schedule ends, is taken when it leaves
-	 * fewer of the soonest occurrences without a match, for at most a day farther on
-	 * average, or as many and it moves occurrences both less far and less far earlier.
+	 * six days earlier, not a day later. `suits_better()` says when to take another.
 	 *
 	 * @since TBD
 	 *
@@ -537,15 +534,40 @@ final class Aliases {
 		}
 
 		$monday = $costs[0];
-		$better = array_filter(
-			$costs,
-			static fn( array $cost ): bool => $cost[3] >= max( 1, $monday[3] - 1 ) && (
-				( $cost[0] < $monday[0] && $cost[1] <= $monday[1] + 1 )
-				|| ( $cost[0] === $monday[0] && $cost[1] < $monday[1] && $cost[2] < $monday[2] )
-			)
-		);
+		$better = array_filter( $costs, static fn( array $cost ): bool => self::suits_better( $cost, $monday ) );
 
 		return $better ? (int) array_search( min( $better ), $better, true ) : 0;
+	}
+
+	/**
+	 * Whether weeks from another weekday suit a change better than weeks from Monday.
+	 *
+	 * Only when they match as many occurrences, or one fewer, since the first or last
+	 * week can be cut short. Then when they leave fewer of the soonest occurrences
+	 * without a match, for at most a day farther on average. Or, leaving as many, when
+	 * they move occurrences both less far and less far earlier, or move them all
+	 * earlier and at least two days less far on average.
+	 *
+	 * @since TBD
+	 *
+	 * @param array{int, float, float, int} $cost   The other weekday's cost, from `week_cost()`.
+	 * @param array{int, float, float, int} $monday Monday's cost.
+	 *
+	 * @return bool True when they do.
+	 */
+	protected static function suits_better( array $cost, array $monday ): bool {
+		list( $missed, $far, $earlier, $matched ) = $cost;
+
+		if ( $matched < max( 1, $monday[3] - 1 ) || $missed > $monday[0] ) {
+			return false;
+		}
+
+		if ( $missed < $monday[0] ) {
+			return $far <= $monday[1] + 1;
+		}
+
+		return ( $far < $monday[1] && $earlier < $monday[2] )
+			|| ( $far === $earlier && $far <= $monday[1] - 2 );
 	}
 
 	/**
