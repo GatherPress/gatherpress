@@ -73,11 +73,11 @@ Tests live in [`test/e2e/`](../../../test/e2e/), grouped by what they exercise:
 |---|---|
 | `admin-tests/` | That the shared login works, and that the events list, venues list, plugins screen and GatherPress admin menu all load |
 | `event-tests/` | That a published event renders on the front end, plus a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
-| `rsvp-tests/` | The RSVP flows: open RSVP by email while logged out, RSVP while logged in, status changes, the anonymous checkbox, guest counts and the modal |
+| `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. Also the RSVP flows: open RSVP by email while logged out, RSVP while logged in, status changes, the anonymous checkbox, guest counts and the modal |
 
-Each spec is a plain Playwright file that requires only `@playwright/test` and talks to the page directly. There is no page-object layer or fixture factory to learn before writing one.
+Each spec is a plain Playwright file that talks to the page directly, and most require only `@playwright/test`. There is no page-object layer or fixture factory to learn before writing one.
 
-### The RSVP tests need an event
+### The RSVP flow tests need an event
 
 `rsvp-tests/rsvp-flows.spec.js` is complete but does not run in CI, because it needs an event with an RSVP block and nothing creates one automatically yet. It fails fast with instructions if you run it without one.
 
@@ -125,7 +125,7 @@ DEBUG=pw:api npm run test:e2e
 | One selector never resolves | Markup changed | Update the selector, and prefer a role or label over a class |
 | Timeout on page load | Slow admin, not a bug | Raise `navigationTimeout` in the config |
 | Passes alone, fails in the suite | Leftover data from an earlier test | Clean up what the test created |
-| `EVENT_URL environment variable is required` | Running the RSVP specs without an event | See [above](#the-rsvp-tests-need-an-event) |
+| `EVENT_URL environment variable is required` | Running the RSVP specs without an event | See [above](#the-rsvp-flow-tests-need-an-event) |
 
 ## Writing a test
 
