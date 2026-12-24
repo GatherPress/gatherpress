@@ -184,9 +184,12 @@ final class Changes {
 		$after    = self::by_id( $compared['after'] );
 		$removed  = $this->removed( $before, $after, $map, $through, $gone );
 		$rsvps    = $this->rsvp_counts( array_merge( array_keys( $removed ), array_keys( $map ) ) );
-		$moved    = array_filter(
+		$held     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
+		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
+		$moved = array_filter(
 			self::moved( $before, $after, $map ),
 			static fn( array $pair ): bool => self::within( $pair[0], $through )
+				|| in_array( $pair[0]->recurrence_id, $held, true )
 		);
 
 		return array(
@@ -368,7 +371,7 @@ final class Changes {
 		}
 
 		$current = $this->event->occurrences();
-		$ids     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id );
+		$ids     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 
 		foreach ( array_diff( $ids, array_keys( $map ) ) as $id ) {
 			$occurrence = $current->find( $id );
@@ -426,7 +429,7 @@ final class Changes {
 		$counts      = array();
 		$occurrences = array_intersect(
 			$ids,
-			Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id )
+			Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false )
 		);
 
 		foreach ( $occurrences as $id ) {

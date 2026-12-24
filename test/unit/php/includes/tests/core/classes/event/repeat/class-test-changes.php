@@ -18,6 +18,9 @@ use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Query as Rsvp_Query;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
@@ -155,6 +158,52 @@ class Test_Changes extends Base {
 		$this->assertNotSame( '', $moved['occurrences'][1]['to']['label'] );
 		// The series goes on past the occurrences compared, so the preview says how far it compared.
 		$this->assertIsString( $data['through'] );
+	}
+
+	/**
+	 * A moved occurrence with RSVPs past the last one shown is still listed, and others past it aren't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_moved_beyond_with_rsvps(): void {
+		$post_id = $this->series();
+		$preview = fn(): array => $this->preview_data(
+			$post_id,
+			array( 'pattern' => $this->weekly() ),
+			$this->meta( '20:00:00', '21:00:00' )
+		);
+		$without = $preview()['moved'];
+
+		$this->rsvp( $post_id, '21000607T190000' );
+
+		$with = $preview()['moved'];
+		$last = end( $with['occurrences'] );
+
+		$this->assertSame( $without['total'] + 1, $with['total'] );
+		$this->assertSame( '21000607T190000', $last['from']['id'] );
+		$this->assertSame( 1, $last['from']['rsvps'] );
+		$this->assertSame( '21000607T200000', $last['to']['id'] );
+
+		$this->rsvp( $post_id, '21000614T190000' );
+
+		$latest = Rsvp_Query::get_instance()->get_rsvps(
+			array(
+				'post_id'                  => $post_id,
+				Occurrence_Link::QUERY_VAR => '21000614T190000',
+			)
+		);
+
+		$this->assertCount( 1, $latest );
+		$this->assertTrue( wp_set_comment_status( $latest[0], 'hold' ) );
+		$this->assertSame( $without['total'] + 2, $preview()['moved']['total'], 'A pending RSVP counts too.' );
+
+		// The record of an RSVP an earlier change canceled isn't one.
+		update_comment_meta( (int) $latest[0]->comment_ID, Schedule_Change::OUTCOME_META, Schedule_Change::CANCELED );
+		$this->assertSame( $without['total'] + 1, $preview()['moved']['total'] );
 	}
 
 	/**

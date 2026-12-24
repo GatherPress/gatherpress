@@ -949,4 +949,57 @@ class Test_Schedule_Change extends Base {
 			$this->assertSame( 4, $response->get_data()['gatherpress_repeat']['pattern']['interval'] );
 		}
 	}
+
+	/**
+	 * RSVPs end up where the preview says, both with an occurrence that moves within its week and with one left over.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 * @covers \GatherPress\Core\Event\Repeat\Changes::changes
+	 *
+	 * @return void
+	 */
+	public function test_save_matches_the_preview(): void {
+		$post_id = $this->series( array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,WE,FR' ) );
+		$rsvps   = array(
+			'20990114T190000' => $this->respond( $post_id, '14' ),
+			'20990116T190000' => $this->respond( $post_id, '16' ),
+		);
+		$value   = array(
+			'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'MO', 'TH' ) ) ),
+			'rsvps'   => array( 'default' => 'next' ),
+		);
+		$data    = $this->preview_data( $post_id, $value, $this->meta() );
+		$moved   = array();
+		$targets = array();
+
+		foreach ( $data['moved']['occurrences'] as $pair ) {
+			$moved[ $pair['from']['id'] ] = $pair['to']['id'];
+		}
+
+		foreach ( $data['removed']['occurrences'] as $entry ) {
+			$targets[ $entry['id'] ] = $entry['targets']['next']['id'] ?? null;
+		}
+
+		$moved   = array_intersect_key( $moved, $rsvps );
+		$targets = array_intersect_key( $targets, $rsvps );
+
+		$this->assertSame( array( '20990115T190000' ), array_values( $moved ) );
+		$this->assertCount( 1, $targets );
+
+		$request = new WP_REST_Request( 'POST', "/wp/v2/gatherpress_events/{$post_id}" );
+
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( (string) wp_json_encode( array( 'gatherpress_repeat' => $value ) ) );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+
+		$link = Occurrence_Link::get_instance();
+		$kept = $rsvps[ array_key_first( $moved ) ];
+		$left = $rsvps[ array_key_first( $targets ) ];
+
+		$this->assertSame( reset( $moved ), $link->occurrence_of( $kept ) );
+		$this->assertSame( '', Schedule_Change::label( $kept ), 'It moved with its occurrence.' );
+		$this->assertSame( reset( $targets ), $link->occurrence_of( $this->moved_to( $left ) ) );
+	}
 }
