@@ -1,8 +1,9 @@
 const { test, expect } = require( '@playwright/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
-const { attend, createRepeatingEvent, scheduleDay } = require( '../helpers/repeating-event' );
+const { expectEmails: expectMails, setMailLog } = require( '../helpers/mail-log' );
+const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
+const { openSchedule, repeatEveryFourWeeks, save, toggleWeekdays } = require( '../helpers/schedule-editor' );
 
-const MAIL_PLUGIN = 'gatherpress-e2e-mail-log/mail-log';
 const MOVED = 'Moved to another occurrence';
 const CANCELED = 'Canceled with its occurrence';
 
@@ -18,9 +19,7 @@ const CANCELED = 'Canceled with its occurrence';
  */
 test.describe( 'RSVPs to removed occurrences', () => {
 	let requestUtils;
-	let eventId;
-	let title;
-	let people;
+	let event;
 
 	const label = ( offset ) => scheduleDay( offset ).label;
 
@@ -31,59 +30,7 @@ test.describe( 'RSVPs to removed occurrences', () => {
 	 * @param {Object}  options Options for the event.
 	 */
 	const seed = async ( rsvps, options = {} ) => {
-		const run = Date.now();
-
-		title = `Book club ${ run }`;
-		eventId = await createRepeatingEvent( requestUtils, { title, ...options } );
-
-		for ( const [ name, offset ] of rsvps ) {
-			if ( ! people[ name ] ) {
-				const username = `${ name.toLowerCase() }-${ run }`;
-				const { id } = await requestUtils.rest( {
-					path: '/wp/v2/users',
-					method: 'POST',
-					data: {
-						username,
-						name,
-						email: `${ username }@example.test`,
-						password: `e2e-${ run }`,
-					},
-				} );
-
-				people[ name ] = { id, email: `${ username }@example.test` };
-			}
-
-			await attend( requestUtils, eventId, people[ name ].id, offset );
-		}
-	};
-
-	/**
-	 * Open the event in the editor, with its Repeat schedule panel open.
-	 *
-	 * @param {Object} page The page.
-	 */
-	const openSchedule = async ( page ) => {
-		await page.goto( `/wp-admin/post.php?post=${ eventId }&action=edit` );
-
-		const panel = page.getByRole( 'button', { name: 'Repeat schedule' } );
-
-		await expect( panel ).toBeVisible( { timeout: 30000 } );
-
-		if ( 'true' !== ( await panel.getAttribute( 'aria-expanded' ) ) ) {
-			await panel.click();
-		}
-	};
-
-	/**
-	 * Repeat every four weeks instead of every week.
-	 *
-	 * @param {Object} page The page.
-	 */
-	const repeatEveryFourWeeks = async ( page ) => {
-		const interval = page.getByRole( 'spinbutton', { name: 'Every how many weeks' } );
-
-		await interval.fill( '4' );
-		await interval.blur();
+		event = await seedEvent( requestUtils, 'Book club', rsvps, options );
 	};
 
 	/**
@@ -96,25 +43,13 @@ test.describe( 'RSVPs to removed occurrences', () => {
 	const choice = ( page ) => page.getByRole( 'combobox', { name: 'RSVPs to removed occurrences' } );
 
 	/**
-	 * Save the event, and wait until it is saved.
-	 *
-	 * @param {Object} page The page.
-	 */
-	const save = async ( page ) => {
-		await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
-		await expect( page.getByTestId( 'snackbar' ).filter( { hasText: /updated/i } ) ).toBeVisible( {
-			timeout: 30000,
-		} );
-	};
-
-	/**
 	 * Check every RSVP the RSVPs screen lists for the event.
 	 *
 	 * @param {Object}  page The page.
 	 * @param {Array[]} rows Each RSVP's attendee, day and response, in any order.
 	 */
 	const expectRsvps = async ( page, rows ) => {
-		await page.goto( `/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_rsvp&post_id=${ eventId }` );
+		await page.goto( `/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_rsvp&post_id=${ event.eventId }` );
 
 		const listed = page.locator( 'tr.gatherpress-rsvp' );
 
@@ -123,7 +58,7 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		for ( const [ name, offset, response ] of rows ) {
 			await expect(
 				listed
-					.filter( { hasText: people[ name ].email } )
+					.filter( { hasText: event.people[ name ].email } )
 					.filter( { hasText: label( offset ) } )
 					.filter( { hasText: response } ),
 				`${ name }, ${ label( offset ) }: ${ response }`,
@@ -135,68 +70,34 @@ test.describe( 'RSVPs to removed occurrences', () => {
 	 * Check who was emailed about the event, and what each email says.
 	 *
 	 * @param {Object} expected Each emailed attendee's name to the texts their one email has.
+	 * @param {string} subject  The emails' subject, before and after the title.
 	 */
-	const expectEmails = async ( expected ) => {
-		const mails = await requestUtils.rest( {
-			path: '/gatherpress-e2e/v1/mail',
-			params: { search: title },
-		} );
-
-		expect( mails.map( ( { to } ) => to ) ).toEqual(
-			Object.keys( expected ).map( ( name ) => people[ name ].email ).sort(),
+	const expectEmails = ( expected, subject = 'Your RSVP for %s changed' ) =>
+		expectMails(
+			requestUtils,
+			event.title,
+			Object.entries( expected ).map( ( [ name, texts ] ) => [
+				event.people[ name ].email,
+				subject.replace( '%s', event.title ),
+				texts,
+			] ),
 		);
-
-		for ( const [ name, texts ] of Object.entries( expected ) ) {
-			const { subject, message } = mails.find( ( { to } ) => to === people[ name ].email );
-
-			expect( subject ).toBe( `Your RSVP for ${ title } changed` );
-
-			for ( const text of texts ) {
-				expect( message, `The email to ${ name }` ).toContain( text );
-			}
-		}
-	};
 
 	test.beforeAll( async () => {
 		const { baseURL, storageState } = test.info().project.use;
 
 		requestUtils = await RequestUtils.setup( { baseURL, storageStatePath: storageState } );
-		await requestUtils.rest( {
-			path: `/wp/v2/plugins/${ MAIL_PLUGIN }`,
-			method: 'PUT',
-			data: { status: 'active' },
-		} );
+		await setMailLog( requestUtils, true );
 	} );
 
 	test.beforeEach( () => {
-		eventId = null;
-		people = {};
+		event = null;
 	} );
 
-	test.afterEach( async () => {
-		if ( eventId ) {
-			await requestUtils.rest( {
-				path: `/wp/v2/gatherpress_events/${ eventId }`,
-				method: 'DELETE',
-				params: { force: true },
-			} );
-		}
-
-		for ( const { id } of Object.values( people ) ) {
-			await requestUtils.rest( {
-				path: `/wp/v2/users/${ id }`,
-				method: 'DELETE',
-				params: { force: true, reassign: false },
-			} );
-		}
-	} );
+	test.afterEach( () => deleteEvent( requestUtils, event ) );
 
 	test.afterAll( async () => {
-		await requestUtils.rest( {
-			path: `/wp/v2/plugins/${ MAIL_PLUGIN }`,
-			method: 'PUT',
-			data: { status: 'inactive' },
-		} );
+		await setMailLog( requestUtils, false );
 		await requestUtils.request.dispose();
 	} );
 
@@ -211,7 +112,7 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		);
 
 		await test.step( 'choose in the Repeat schedule panel', async () => {
-			await openSchedule( page );
+			await openSchedule( page, event.eventId );
 			await repeatEveryFourWeeks( page );
 			await choice( page ).selectOption( 'Move to the next occurrence' );
 
@@ -249,11 +150,11 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		);
 	} );
 
-	test( 'should keep RSVPs and email nobody unless the organizer chooses', async ( { page } ) => {
+	test( 'should keep RSVPs, and say their date was removed, unless the organizer chooses', async ( { page } ) => {
 		await test.step( 'seed the event', () => seed( [ [ 'Dan', 7 ] ] ) );
 
 		await test.step( 'save without choosing', async () => {
-			await openSchedule( page );
+			await openSchedule( page, event.eventId );
 			await repeatEveryFourWeeks( page );
 
 			await expect( choice( page ).locator( 'option:checked' ) ).toHaveText( 'Keep as they are' );
@@ -265,7 +166,9 @@ test.describe( 'RSVPs to removed occurrences', () => {
 			expectRsvps( page, [ [ 'Dan', 7, 'Attending' ] ] ),
 		);
 
-		await test.step( 'check the emails', () => expectEmails( {} ) );
+		await test.step( 'check the emails', () =>
+			expectEmails( { Dan: [ `${ label( 7 ) } 7:00 pm is no longer on the schedule.` ] }, 'Your date for %s was removed' ),
+		);
 	} );
 
 	test( 'should put moved RSVPs on the waiting list once the new occurrence is full', async ( { page } ) => {
@@ -281,7 +184,7 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		);
 
 		await test.step( 'choose in the Repeat schedule panel', async () => {
-			await openSchedule( page );
+			await openSchedule( page, event.eventId );
 			await repeatEveryFourWeeks( page );
 			await choice( page ).selectOption( 'Move to the next occurrence' );
 			await save( page );
@@ -319,12 +222,9 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		);
 
 		await test.step( 'change Wednesday and Friday to Thursday', async () => {
-			await openSchedule( page );
+			await openSchedule( page, event.eventId );
 
-			for ( const day of [ 'Wednesday', 'Friday', 'Thursday' ] ) {
-				await page.getByRole( 'button', { name: day, exact: true } ).click();
-			}
-
+			await toggleWeekdays( page, [ 'Wednesday', 'Friday', 'Thursday' ] );
 			await choice( page ).selectOption( 'Move to the next occurrence' );
 			await save( page );
 		} );
@@ -339,7 +239,18 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		);
 
 		await test.step( 'check the emails', () =>
-			expectEmails( { Ivy: [ label( 11 ), `Your RSVP is now for ${ label( 14 ) }` ] } ),
+			expectMails( requestUtils, event.title, [
+				[
+					event.people.Hal.email,
+					`New date for your RSVP to ${ event.title }`,
+					[ `${ label( 9 ) } 7:00 pm moved to ${ label( 10 ) } 7:00 pm.` ],
+				],
+				[
+					event.people.Ivy.email,
+					`Your RSVP for ${ event.title } changed`,
+					[ label( 11 ), `Your RSVP is now for ${ label( 14 ) }` ],
+				],
+			] ),
 		);
 	} );
 } );

@@ -15,6 +15,7 @@ namespace GatherPress\Tests\E2E\Mail_Log;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit;
 
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Mailer;
 use WP_REST_Request;
 
@@ -55,6 +56,8 @@ add_filter( 'pre_wp_mail', __NAMESPACE__ . '\keep', 10, 2 );
 /**
  * Run the queued email jobs, and those they queue for the next batch.
  *
+ * Without the wait before a schedule change's emails, whose own job queues them.
+ *
  * @since TBD
  *
  * @return void
@@ -64,6 +67,12 @@ function run_jobs(): void {
 		$ran = false;
 
 		foreach ( _get_cron_array() as $time => $hooks ) {
+			foreach ( $hooks[ Schedule_Notifier::JOB_HOOK ] ?? array() as $job ) {
+				wp_unschedule_event( $time, Schedule_Notifier::JOB_HOOK, $job['args'] );
+				Schedule_Notifier::get_instance()->notify( ...$job['args'] );
+				$ran = true;
+			}
+
 			foreach ( $hooks[ Mailer::JOB_HOOK ] ?? array() as $job ) {
 				wp_unschedule_event( $time, Mailer::JOB_HOOK, $job['args'] );
 				Mailer::get_instance()->process_job( ...$job['args'] );
