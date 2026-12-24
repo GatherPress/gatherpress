@@ -18,7 +18,7 @@ add_filter(
     function(
         GatherPress\string[] $keys,
         GatherPress\string[] $found,
-        int $post_id
+        int
     ) {
         // Your code here.
         return $keys;
@@ -32,11 +32,11 @@ add_filter(
 
 - *`GatherPress\string[]`* `$keys` The changes since the last message that count: `datetime_start`,
 - *`GatherPress\string[]`* `$found` Every value that changed since the last message, including
-- *`int`* `$post_id` The event post ID.
+- `int` $post_id The event post ID, or an occurrence's override, a child of the event. Other variable names: `$post_id`
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:745](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L745)
+- [includes/core/classes/event/class-change.php:785](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L785)
 ```php
 apply_filters( 'gatherpress_event_logistics_change_fields', $keys, $found, $post_id )
 ```

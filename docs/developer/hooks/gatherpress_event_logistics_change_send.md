@@ -16,7 +16,7 @@ add_filter(
     function(
         bool $send,
         GatherPress\string[] $keys,
-        int $post_id
+        int
     ) {
         // Your code here.
         return $send;
@@ -30,11 +30,11 @@ add_filter(
 
 - *`bool`* `$send` Whether to send now. Default false.
 - *`GatherPress\string[]`* `$keys` What changed.
-- *`int`* `$post_id` The event post ID.
+- `int` $post_id The event post ID, or an occurrence's override, a child of the event. Other variable names: `$post_id`
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:823](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L823)
+- [includes/core/classes/event/class-change.php:863](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L863)
 ```php
 apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id )
 ```

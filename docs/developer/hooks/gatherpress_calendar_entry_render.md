@@ -38,7 +38,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/blocks/class-calendar-entries.php:659](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-entries.php#L659)
+- [includes/core/classes/blocks/class-calendar-entries.php:670](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-entries.php#L670)
 ```php
 do_action( 'gatherpress_calendar_entry_render', $post_id, $post_type, $inner_blocks, $span_data )
 ```
