@@ -2791,7 +2791,7 @@ class Test_Overrides extends Base {
 		$series = $this->series();
 		$ids    = array();
 
-		for ( $i = 0; $i <= Occurrence_Overrides::DELETE_BATCH; $i++ ) {
+		for ( $i = 0; $i <= Occurrence_Overrides::BATCH_SIZE; $i++ ) {
 			$ids[] = $this->raw_override( $series, 'date-' . $i );
 		}
 
@@ -3245,6 +3245,42 @@ class Test_Overrides extends Base {
 			array( strtolower( self::SECOND ) => $override ),
 			wp_list_pluck( $instance->published( $series ), 'ID' )
 		);
+	}
+
+	/**
+	 * Every override is found when there are more than one query reads.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::lookup
+	 *
+	 * @return void
+	 */
+	public function test_lookup_reads_every_batch(): void {
+		$series = $this->series();
+		$other  = $this->series();
+		$count  = Occurrence_Overrides::BATCH_SIZE + 1;
+
+		for ( $i = 0; $i < $count; $i++ ) {
+			$this->factory()->post->create(
+				array(
+					'post_type'   => Occurrence_Overrides::POST_TYPE,
+					'post_status' => Occurrence_Overrides::STATUS,
+					'post_parent' => $series,
+					'post_name'   => 'occurrence-' . $i,
+				)
+			);
+		}
+
+		$last   = $this->override( $other, self::SECOND );
+		$lookup = Utility::invoke_hidden_method(
+			Occurrence_Overrides::get_instance(),
+			'lookup',
+			array( array( $series, $other ) )
+		);
+
+		$this->assertCount( $count, $lookup[ $series ] );
+		$this->assertSame( array( strtolower( self::SECOND ) => $last ), $lookup[ $other ] );
 	}
 
 	/**

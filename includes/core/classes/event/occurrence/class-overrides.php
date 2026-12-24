@@ -86,12 +86,12 @@ final class Overrides {
 	const CACHE_GROUP = 'gatherpress_occurrence_overrides';
 
 	/**
-	 * How many overrides deleting a series removes per query.
+	 * How many overrides to read per query.
 	 *
 	 * @since TBD
 	 * @var int
 	 */
-	const DELETE_BATCH = 100;
+	const BATCH_SIZE = 100;
 
 	/**
 	 * The most words the Excerpt block shows, so a list row's excerpt made from content has enough for it.
@@ -570,8 +570,8 @@ final class Overrides {
 	 * Look up series' overrides in the database, by the slug of each, which is its occurrence's recurrence ID in
 	 * lowercase.
 	 *
-	 * One query for every series, each of which has few overrides however many
-	 * occurrences it has. The first created wins should two ever name the same
+	 * One query for every series, unless they have more than a batch of overrides
+	 * between them. The first created wins should two ever name the same
 	 * occurrence. Filters are suppressed, as `get_posts()` does by default, so a
 	 * plugin's query filters can't hide an override and lead `save()` to
 	 * create a second.
@@ -583,22 +583,31 @@ final class Overrides {
 	 * @return array<int, array<string, int>> For each event, its overrides' post IDs by slug.
 	 */
 	protected function lookup( array $series_ids ): array {
-		$overrides = get_posts(
-			array(
-				'post_type'       => self::POST_TYPE,
-				'post_status'     => array( self::STATUS, self::DRAFT ),
-				'post_parent__in' => $series_ids,
-				'posts_per_page'  => -1,
-				'orderby'         => 'ID',
-				'order'           => 'ASC',
-				'no_found_rows'   => true,
-			)
-		);
-		$lookup    = array_fill_keys( $series_ids, array() );
+		$lookup = array_fill_keys( $series_ids, array() );
+		$page   = 1;
 
-		foreach ( $overrides as $override ) {
-			$lookup[ $override->post_parent ][ $override->post_name ] ??= $override->ID;
-		}
+		// Every override is needed, since one left out would show its occurrence without its changes.
+		do {
+			$overrides = get_posts(
+				array(
+					'post_type'       => self::POST_TYPE,
+					'post_status'     => array( self::STATUS, self::DRAFT ),
+					'post_parent__in' => $series_ids,
+					'posts_per_page'  => self::BATCH_SIZE,
+					'paged'           => $page,
+					'orderby'         => 'ID',
+					'order'           => 'ASC',
+					'no_found_rows'   => true,
+				)
+			);
+			$is_full   = self::BATCH_SIZE === count( $overrides );
+
+			foreach ( $overrides as $override ) {
+				$lookup[ $override->post_parent ][ $override->post_name ] ??= $override->ID;
+			}
+
+			++$page;
+		} while ( $is_full );
 
 		return $lookup;
 	}
@@ -812,7 +821,7 @@ final class Overrides {
 					'post_type'      => self::POST_TYPE,
 					'post_status'    => array( self::STATUS, self::DRAFT ),
 					'post_parent'    => $post_id,
-					'posts_per_page' => self::DELETE_BATCH,
+					'posts_per_page' => self::BATCH_SIZE,
 					'fields'         => 'ids',
 					'no_found_rows'  => true,
 				)
