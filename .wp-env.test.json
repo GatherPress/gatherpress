@@ -13,6 +13,7 @@
 		"SCRIPT_DEBUG": false
 	},
 	"mappings": {
-		"wp-content/plugins/gatherpress": "."
+		"wp-content/plugins/gatherpress": ".",
+		"wp-content/plugins/gatherpress-e2e-mail-log": "./test/e2e/plugins/mail-log"
 	}
 }
