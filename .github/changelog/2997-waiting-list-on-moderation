@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+When an attendee's RSVP is unapproved, marked as spam or deleted, the next person on the waiting list now moves up.

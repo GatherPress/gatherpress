@@ -48,7 +48,7 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `schedule-change-emails.spec.js` covers the emails people get when a schedule change moves or removes their date ([#3023](https://github.com/GatherPress/gatherpress/issues/3023)): one email with all of a person's dates, no second email about an RSVP the organizer canceled, and none when the change is put back or the setting is off. It seeds its own data the same way, and it runs in CI.
 
-`rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, sees who an anonymous attendee is, and approves a visitor's RSVP. Members attend, change their mind, bring guests, and move up from the waiting list. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
+`rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, sees who an anonymous attendee is, approves a visitor's RSVP, and takes attendees off a full event, which moves up and emails the next in line ([#2997](https://github.com/GatherPress/gatherpress/issues/2997)). Members attend, change their mind, bring guests, and move up from the waiting list. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
 
 The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test has the same one, so a test that sends the form may wait for the one before it.
 
