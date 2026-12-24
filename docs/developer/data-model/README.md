@@ -76,6 +76,8 @@ RSVPs are comments of type `gatherpress_rsvp`. Their extras live in comment meta
 | `gatherpress_rsvp_anonymous` | `1` when the person is hidden from the public list |
 | `gatherpress_rsvp_external_id` | The ID of a person from a provider with `EXTERNAL_ID` identities. [Looked up through a table](#rsvp-external-ids) |
 | `gatherpress_event_updates_opt_in` | Whether this response wants event email |
+| `_gatherpress_schedule_heard` | The occurrence the attendee last heard of, after a schedule change moved or removed it. Dropped when the email about it is queued |
+| `_gatherpress_schedule_moved` | What that queued email says about this RSVP. Dropped once it's sent |
 
 Custom field answers are covered in [the RSVP docs](../rsvp/README.md#custom-fields-and-the-form-schema), including the schema they are validated against and how a companion plugin supplies one.
 

@@ -66,6 +66,23 @@ const keepsEveryOccurrence = ( through ) =>
 		: __( 'Saving this change keeps every upcoming occurrence.', 'gatherpress' );
 
 /**
+ * Whether anyone is emailed about a change, in words.
+ *
+ * @since TBD
+ *
+ * @param {Object}  changes          The preview's groups.
+ * @param {boolean} changes.notifies Whether a save emails any attendee.
+ *
+ * @return {string} The sentence, or nothing when nobody is emailed.
+ */
+export const emailNote = ( { notifies } ) => notifies
+	? __(
+		'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.',
+		'gatherpress',
+	)
+	: '';
+
+/**
  * What saving a change would do, for a screen reader to announce.
  *
  * @since TBD
@@ -206,7 +223,7 @@ const Preview = ( { value, choices, onChoose } ) => {
 					if ( current ) {
 						setResult( { changes } );
 						setPending( false );
-						speak( changeSummary( changes ) );
+						speak( [ changeSummary( changes ), emailNote( changes ) ].filter( Boolean ).join( ' ' ) );
 					}
 				} )
 				.catch( ( error ) => {
@@ -266,6 +283,7 @@ const Preview = ( { value, choices, onChoose } ) => {
 			rsvps && ( ! targets || kept || 'keep' === choiceFor( choices, id ) ),
 	);
 	const changed = removed?.total || moved?.total || added?.total;
+	const note = emailNote( result.changes );
 
 	return (
 		<VStack spacing={ 3 } aria-busy={ pending }>
@@ -284,6 +302,7 @@ const Preview = ( { value, choices, onChoose } ) => {
 					) }
 				</Notice>
 			) }
+			{ note && <Text>{ note }</Text> }
 			<OccurrenceGroup
 				title={ __( 'Remove these occurrences', 'gatherpress' ) }
 				group={ removed }

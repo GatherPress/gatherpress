@@ -89,4 +89,71 @@ async function attend( requestUtils, eventId, userId, offset ) {
 	}
 }
 
-module.exports = { attend, createRepeatingEvent, scheduleDay };
+/**
+ * Creates a published event that repeats weekly, with RSVPs from people made for it.
+ *
+ * @since TBD
+ *
+ * @param {Object}  requestUtils The REST utilities, logged in as an administrator.
+ * @param {string}  name         The event's name, which a number is added to, so no other event has its title.
+ * @param {Array[]} rsvps        Each RSVP's attendee and day, such as `[ 'Ann', 7 ]`.
+ * @param {Object}  options      Options for the event, as `createRepeatingEvent()` takes them.
+ *
+ * @return {Promise<Object>} The event's `eventId` and `title`, and `people`, each one's `id` and `email` by name.
+ */
+async function seedEvent( requestUtils, name, rsvps, options = {} ) {
+	const run = Date.now();
+	const title = `${ name } ${ run }`;
+	const eventId = await createRepeatingEvent( requestUtils, { title, ...options } );
+	const people = {};
+
+	for ( const [ person, offset ] of rsvps ) {
+		if ( ! people[ person ] ) {
+			const username = `${ person.toLowerCase() }-${ run }`;
+			const email = `${ username }@example.test`;
+			const { id } = await requestUtils.rest( {
+				path: '/wp/v2/users',
+				method: 'POST',
+				data: { username, name: person, email, password: `e2e-${ run }` },
+			} );
+
+			people[ person ] = { id, email };
+		}
+
+		await attend( requestUtils, eventId, people[ person ].id, offset );
+	}
+
+	return { eventId, title, people };
+}
+
+/**
+ * Deletes a seeded event and its people.
+ *
+ * @since TBD
+ *
+ * @param {Object}      requestUtils The REST utilities, logged in as an administrator.
+ * @param {Object|null} event        What `seedEvent()` gave, or null when it made nothing.
+ *
+ * @return {Promise<void>}
+ */
+async function deleteEvent( requestUtils, event ) {
+	if ( ! event ) {
+		return;
+	}
+
+	await requestUtils.rest( {
+		path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+		method: 'DELETE',
+		params: { force: true },
+	} );
+
+	for ( const { id } of Object.values( event.people ) ) {
+		await requestUtils.rest( {
+			path: `/wp/v2/users/${ id }`,
+			method: 'DELETE',
+			params: { force: true, reassign: false },
+		} );
+	}
+}
+
+module.exports = { deleteEvent, scheduleDay, seedEvent };

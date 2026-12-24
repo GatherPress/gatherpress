@@ -754,6 +754,8 @@ final class Change {
 			return array();
 		}
 
+		$this->leave_emailed_dates( $post_id, $after );
+
 		$request_changed = ! empty( $this->snapshots[ $post_id ]->changed_keys( $after ) );
 
 		$before = $this->baselines[ $post_id ];
@@ -811,6 +813,32 @@ final class Change {
 		update_post_meta( $post_id, self::META_KEY, $change->to_meta() );
 
 		return $request_changed ? $keys : array();
+	}
+
+	/**
+	 * Leave a repeating event's new dates out of the comparison when its attendees are emailed about them.
+	 *
+	 * `Schedule_Notifier` emails each attendee their own old and new date, so the
+	 * new dates count as told, in this save and later ones. A change of only
+	 * the length moves nobody's date, so it's left in.
+	 *
+	 * @since TBD
+	 *
+	 * @param int       $post_id The event post ID.
+	 * @param Logistics $after   The event's values now.
+	 *
+	 * @return void
+	 */
+	private function leave_emailed_dates( int $post_id, Logistics $after ): void {
+		$snapshot = $this->snapshots[ $post_id ];
+
+		if (
+			Schedule_Notifier::get_instance()->take_recorded( $post_id )
+			&& array_intersect( array( 'datetime_start', 'timezone' ), $snapshot->changed_keys( $after ) )
+		) {
+			$this->snapshots[ $post_id ] = $snapshot->with_dates( $after );
+			$this->baselines[ $post_id ] = $this->baselines[ $post_id ]->with_dates( $after );
+		}
 	}
 
 	/**

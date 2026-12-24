@@ -31,7 +31,7 @@ When a schedule change moves an occurrence, its RSVPs and comments move with it,
 
 When a change removes occurrences that people are attending, or on the waiting list of, choose what happens to those RSVPs under **RSVPs to removed occurrences**, below the list of what the change does. The choice covers every removed occurrence, and each one with RSVPs has its own select to choose differently for it:
 
-* **Keep as they are** leaves the RSVPs with the removed occurrence and tells nobody. This is what happens until you choose something else.
+* **Keep as they are** leaves the RSVPs with the removed occurrence. Attendees get the [schedule change email](./emails.md), which says that their date was removed, unless it's turned off. This is what happens until you choose something else.
 * **Move within the same month** moves them to the nearest occurrence in the same month, which can be an earlier one.
 * **Move to the next occurrence** moves them to the first occurrence after the removed one.
 * **Cancel** cancels them.
@@ -112,7 +112,8 @@ Each occurrence has its own comments, so a conversation about one week's event d
 
 * **Reminders** go out before each occurrence, to that occurrence's attendees.
 * **Emails to attendees** are about one occurrence. In the email dialog, choose the occurrence under **Occurrence**. A message to All Members needs no occurrence.
-* **Changes to the event**, such as a new time or venue, prompt a notice offering to tell attendees. That message goes to the people with an RSVP to any occurrence still to come, each once.
+* **Schedule changes** that move or remove someone's date email them by themselves, a few minutes after you save. The email has their old and new date, or says that their date was removed. It is on by default, and can be turned off under **Settings → RSVP → Notifications**.
+* **Other changes to the event**, such as a new venue, prompt a notice offering to tell attendees. With schedule change emails turned off, the notice covers a new date or time too. That message goes to the people with an RSVP to any occurrence still to come, each once.
 
 See [Emails](./emails.md).
 
