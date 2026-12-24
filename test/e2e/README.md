@@ -13,7 +13,7 @@ test/e2e/
 ├── event-tests/           What visitors see of an event, editor regressions
 ├── rsvp-tests/            RSVPs, as attendees and organizers make and see them
 ├── plugins/               WordPress plugins only the tests use
-└── helpers/               Seeding helpers, some experimental
+└── helpers/               Seeding and editor steps the specs share
 ```
 
 Every spec is a plain Playwright file that talks to the page directly. Most require only `@playwright/test`:
