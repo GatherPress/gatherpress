@@ -89,6 +89,45 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * The occurrences that moved from a day are found by the day alone, each once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::follow_day
+	 *
+	 * @return void
+	 */
+	public function test_follow_day(): void {
+		$post_id = $this->series();
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( array(), $aliases->follow_day( $post_id, '20990119' ), 'Nothing has moved.' );
+
+		update_post_meta(
+			$post_id,
+			Occurrence_Aliases::META_KEY,
+			array(
+				'20990119T190000' => '20990120T200000',
+				'20990119T200000' => '20990120T200000',
+				'20990126T190000' => '20990127T190000',
+				'20990126T210000' => '20990128T210000',
+				'20990202'        => '20990203',
+				'20990209T190000' => 5,
+			)
+		);
+
+		$this->assertSame( array( '20990120T200000' ), $aliases->follow_day( $post_id, '20990119' ), 'Moved twice.' );
+		$this->assertSame(
+			array( '20990127T190000', '20990128T210000' ),
+			$aliases->follow_day( $post_id, '20990126' ),
+			'Two moved apart.'
+		);
+		$this->assertSame( array(), $aliases->follow_day( $post_id, '20990202' ), 'An all-day ID is for follow().' );
+		$this->assertSame( array(), $aliases->follow_day( $post_id, '20990209' ), 'Not an ID.' );
+		$this->assertSame( array(), $aliases->follow_day( $post_id, '20990112' ), 'Nothing moved from this day.' );
+	}
+
+	/**
 	 * Schedules compared from an occurrence list their occurrences from that occurrence on, and pair an occurrence with
 	 * its new time.
 	 *

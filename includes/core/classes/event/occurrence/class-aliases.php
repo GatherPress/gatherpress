@@ -322,6 +322,31 @@ final class Aliases {
 	}
 
 	/**
+	 * The current IDs of the occurrences schedule changes moved from a day, for a URL that names just the day.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $day     The day, as `Ymd`.
+	 *
+	 * @return string[] The current IDs, each once. One can be gone from the schedule since.
+	 */
+	public function follow_day( int $post_id, string $day ): array {
+		$aliases = get_post_meta( $post_id, self::META_KEY, true );
+		$targets = array();
+
+		// An all-day ID is a numeric key, which PHP makes an int.
+		foreach ( is_array( $aliases ) ? $aliases : array() as $key => $to ) {
+			if ( is_string( $to ) && str_starts_with( (string) $key, $day . 'T' ) ) {
+				$targets[] = $to;
+			}
+		}
+
+		// Two aliases can have one target, when an occurrence moved more than once.
+		return array_values( array_unique( $targets ) );
+	}
+
+	/**
 	 * Save a change's mapping with the event's earlier aliases, so each points at a current ID.
 	 *
 	 * @since TBD
