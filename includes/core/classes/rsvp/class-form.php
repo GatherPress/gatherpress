@@ -15,6 +15,7 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -471,12 +472,12 @@ final class Form {
 		}
 
 		// A submission that succeeds after being sent back carries the earlier
-		// token, which has nothing left to show.
+		// token, which has nothing left to show. An open dropdown closes.
 		$redirect_url = add_query_arg(
 			array(
 				'gatherpress_rsvp_success' => 'true',
 			),
-			remove_query_arg( self::RETURN_QUERY_ARG, $referer )
+			remove_query_arg( array( self::RETURN_QUERY_ARG, Dropdown::OPEN_QUERY_ARG ), $referer )
 		);
 
 		if ( ! empty( $form_id ) ) {
@@ -605,7 +606,10 @@ final class Form {
 		return add_query_arg(
 			self::RETURN_QUERY_ARG,
 			$token,
-			remove_query_arg( array( self::RETURN_QUERY_ARG, 'gatherpress_rsvp_success' ), $referer )
+			remove_query_arg(
+				array( self::RETURN_QUERY_ARG, 'gatherpress_rsvp_success', Dropdown::OPEN_QUERY_ARG ),
+				$referer
+			)
 		);
 	}
 

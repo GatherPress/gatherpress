@@ -9,8 +9,10 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Blocks\Dropdown;
+use GatherPress\Core\Blocks\Rsvp;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_HTML_Tag_Processor;
 
 /**
  * Class Test_Dropdown.
@@ -53,9 +55,287 @@ class Test_Dropdown extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'generate_block_styles' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => $render_block_hook,
+				'priority' => 11,
+				'callback' => array( $instance, 'open_dropdown_without_javascript' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * Forget the dropdowns counted by a test, since the instance outlives it.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Dropdown::get_instance(), 'render_counts', array() );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Load an event's page with a `ref` and a failed RSVP's query args, and reset the dropdown keys.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $request What the URL asks to open, with `%d` for the post ID. Empty to ask for nothing.
+	 *
+	 * @return int The post ID.
+	 */
+	private function set_up_page( string $request = '' ): int {
+		$post_id = $this->factory->post->create();
+		$args    = array(
+			'ref'                     => 'x',
+			Rsvp::ERROR_QUERY_ARG     => $post_id,
+			Rsvp::CONFIRMED_QUERY_ARG => $post_id,
+		);
+
+		if ( '' !== $request ) {
+			$request = sprintf( $request, $post_id );
+
+			$args[ Dropdown::OPEN_QUERY_ARG ] = rawurlencode( $request );
+
+			$this->set_url_params( array( Dropdown::OPEN_QUERY_ARG => $request ) );
+		}
+
+		$this->go_to( add_query_arg( $args, get_permalink( $post_id ) ) );
+
+		Utility::set_and_get_hidden_property( Dropdown::get_instance(), 'render_counts', array() );
+
+		return $post_id;
+	}
+
+	/**
+	 * Render a saved dropdown with one item.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $attributes The block's attributes as JSON.
+	 * @param string $href       The trigger's saved `href`.
+	 *
+	 * @return string The rendered block.
+	 */
+	private function render_dropdown( string $attributes = '{"dropdownId":"menu"}', string $href = '#' ): string {
+		return do_blocks(
+			'<!-- wp:gatherpress/dropdown ' . $attributes . ' --><div class="wp-block-gatherpress-dropdown">'
+			. '<a href="' . $href . '" class="wp-block-gatherpress-dropdown__trigger">Menu</a>'
+			. '<div class="wp-block-gatherpress-dropdown__menu"><!-- wp:gatherpress/dropdown-item -->'
+			. '<div class="wp-block-gatherpress-dropdown-item"><a href="https://example.org/ical">iCal</a></div>'
+			. '<!-- /wp:gatherpress/dropdown-item --></div></div><!-- /wp:gatherpress/dropdown -->'
+		);
+	}
+
+	/**
+	 * Get the attributes of a rendered dropdown's trigger, and its menu's classes.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $html The rendered block.
+	 *
+	 * @return array<string, string|true|null> The attributes, with the menu's classes as `menu`.
+	 */
+	private function read_dropdown( string $html ): array {
+		$tag    = new WP_HTML_Tag_Processor( $html );
+		$result = array();
+
+		$tag->next_tag( array( 'class_name' => 'wp-block-gatherpress-dropdown__trigger' ) );
+
+		foreach ( array( 'href', 'id', 'rel', 'aria-expanded', 'data-wp-init' ) as $name ) {
+			$result[ $name ] = $tag->get_attribute( $name );
+		}
+
+		$tag->next_tag( array( 'class_name' => 'wp-block-gatherpress-dropdown__menu' ) );
+
+		$result['menu'] = $tag->get_attribute( 'class' );
+
+		return $result;
+	}
+
+	/**
+	 * A closed dropdown's trigger loads the page again with that dropdown open, and lands on the trigger.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 * @covers ::get_dropdown_key
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_closed(): void {
+		$post_id  = $this->set_up_page();
+		$page_url = add_query_arg( 'ref', 'x', get_permalink( $post_id ) );
+		$expected = static fn( int $position ): array => array(
+			'href'          => sprintf(
+				'%1$s&gatherpress_dropdown=%2$d-%3$d#gatherpress-dropdown-%2$d-%3$d',
+				$page_url,
+				$post_id,
+				$position
+			),
+			'id'            => sprintf( 'gatherpress-dropdown-%d-%d', $post_id, $position ),
+			'rel'           => 'nofollow',
+			'aria-expanded' => 'false',
+			'data-wp-init'  => null,
+			'menu'          => 'wp-block-gatherpress-dropdown__menu',
+		);
+
+		$this->assertSame(
+			$expected( 1 ),
+			$this->read_dropdown( $this->render_dropdown() ),
+			'The link keeps the other query args and drops the ones of an earlier RSVP.'
+		);
+		$this->assertSame(
+			$expected( 2 ),
+			$this->read_dropdown( $this->render_dropdown() ),
+			'The same dropdown shown again gets its own key and id.'
+		);
+	}
+
+	/**
+	 * The dropdown the URL asks for renders open, and only that one.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_open(): void {
+		$post_id  = $this->set_up_page( '%d-2' );
+		$page_url = add_query_arg( 'ref', 'x', get_permalink( $post_id ) );
+		$first    = $this->read_dropdown( $this->render_dropdown() );
+		$second   = $this->read_dropdown( $this->render_dropdown() );
+
+		$this->assertSame( 'false', $first['aria-expanded'], 'The other dropdown stays closed.' );
+		$this->assertSame( 'wp-block-gatherpress-dropdown__menu', $first['menu'], 'Its menu stays hidden.' );
+		$this->assertSame(
+			sprintf( '%1$s&gatherpress_dropdown=%2$d-1#gatherpress-dropdown-%2$d-1', $page_url, $post_id ),
+			$first['href'],
+			'Its trigger opens it in place of the open one.'
+		);
+		$this->assertSame(
+			array(
+				'href'          => sprintf( '%s#gatherpress-dropdown-%d-2', $page_url, $post_id ),
+				'id'            => sprintf( 'gatherpress-dropdown-%d-2', $post_id ),
+				'rel'           => 'nofollow',
+				'aria-expanded' => 'true',
+				'data-wp-init'  => 'callbacks.takeOverOpenedDropdown',
+				'menu'          => 'wp-block-gatherpress-dropdown__menu gatherpress--is-visible',
+			),
+			$second,
+			'The requested dropdown is open, and its trigger closes it.'
+		);
+	}
+
+	/**
+	 * The same saved dropdown shown for two posts, as in a Query Loop, opens for the requested post only.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 * @covers ::get_dropdown_key
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_opens_for_one_post(): void {
+		$post_id  = $this->set_up_page( '%d-1' );
+		$other_id = $this->factory->post->create();
+		$other    = $this->read_dropdown(
+			$this->render_dropdown( sprintf( '{"dropdownId":"menu","postId":%d}', $other_id ) )
+		);
+		$asked    = $this->read_dropdown(
+			$this->render_dropdown( sprintf( '{"dropdownId":"menu","postId":%d}', $post_id ) )
+		);
+
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $other_id ),
+			$other['id'],
+			'The key names the post the dropdown is for.'
+		);
+		$this->assertSame( 'false', $other['aria-expanded'], 'The other post\'s dropdown stays closed.' );
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $post_id ),
+			$asked['id'],
+			'Each post counts its own dropdowns.'
+		);
+		$this->assertSame( 'true', $asked['aria-expanded'], 'The requested post\'s dropdown is open.' );
+	}
+
+	/**
+	 * A dropdown opened by hover works the same way, for a keyboard and a touch screen.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_hover(): void {
+		$this->set_up_page( '%d-1' );
+
+		$dropdown = $this->read_dropdown( $this->render_dropdown( '{"dropdownId":"menu","openOn":"hover"}' ) );
+
+		$this->assertSame( 'true', $dropdown['aria-expanded'], 'The trigger says the menu is open.' );
+		$this->assertStringContainsString( 'gatherpress--is-visible', $dropdown['menu'], 'The menu shows.' );
+	}
+
+	/**
+	 * What the URL asks to open is only compared, never printed.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_does_not_print_the_request(): void {
+		$this->set_up_page( '%d-1"onfocus="probe' );
+
+		$html     = $this->render_dropdown();
+		$dropdown = $this->read_dropdown( $html );
+
+		$this->assertSame( 'false', $dropdown['aria-expanded'], 'An unknown key opens nothing.' );
+		$this->assertStringNotContainsString( 'probe', $html, 'The value in the URL is not printed.' );
+	}
+
+	/**
+	 * A select, a trigger with its own link, missing markup and a request without a page are left alone.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_leaves_others_alone(): void {
+		$post_id  = $this->set_up_page( '%d-1' );
+		$instance = Dropdown::get_instance();
+		$select   = $this->read_dropdown( $this->render_dropdown( '{"dropdownId":"menu","actAsSelect":true}' ) );
+		$linked   = $this->read_dropdown(
+			$this->render_dropdown( '{"dropdownId":"menu"}', 'https://example.org/own' )
+		);
+
+		$this->assertSame( '#', $select['href'], 'A select needs JavaScript, so its trigger stays as it is.' );
+		$this->assertNull( $select['id'], 'A select gets no id.' );
+		$this->assertSame( 'false', $select['aria-expanded'], 'A select stays closed.' );
+		$this->assertSame( 'https://example.org/own', $linked['href'], 'A trigger with its own link keeps it.' );
+		$this->assertNull( $linked['rel'], 'A trigger with its own link gets no rel.' );
+		$this->assertSame(
+			'<p>No trigger</p>',
+			$instance->open_dropdown_without_javascript( '<p>No trigger</p>', array() ),
+			'Markup without a trigger is left alone.'
+		);
+
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		$ajax = $this->read_dropdown( $this->render_dropdown() );
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+
+		$this->assertSame( '#', $ajax['href'], 'An Ajax request has no page to load again.' );
+
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $post_id ),
+			$this->read_dropdown( $this->render_dropdown() )['id'],
+			'The dropdowns left alone take no position.'
+		);
 	}
 
 	/**

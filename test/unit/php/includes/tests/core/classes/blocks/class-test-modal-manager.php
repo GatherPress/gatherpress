@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
+use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Modal_Manager;
 use GatherPress\Core\Blocks\Rsvp;
 use GatherPress\Tests\Base;
@@ -622,6 +623,7 @@ class Test_Modal_Manager extends Base {
 	 * Loads a post's page with a `ref` query arg and a failed RSVP's error, and resets the modal keys.
 	 *
 	 * @since 0.37.0
+	 * @since TBD The page also has an open dropdown.
 	 *
 	 * @param bool $open Whether the request asks for the post's first modal manager to open.
 	 *
@@ -637,6 +639,7 @@ class Test_Modal_Manager extends Base {
 					'ref'                     => 'x',
 					Rsvp::ERROR_QUERY_ARG     => $post_id,
 					Rsvp::CONFIRMED_QUERY_ARG => $post_id,
+					Dropdown::OPEN_QUERY_ARG  => $key,
 				),
 				get_permalink( $post_id )
 			)
