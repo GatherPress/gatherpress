@@ -698,6 +698,325 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * Occurrences on several days a week, or at several times a day, move with their own week and day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::match_groups
+	 * @covers ::match_in_order
+	 * @covers ::week_start
+	 *
+	 * @dataProvider data_week_changes
+	 *
+	 * @param string                     $days    The old weekdays.
+	 * @param string[]                   $times   The old times.
+	 * @param array<string, mixed>       $changes The new rule's fields.
+	 * @param array<string, string|null> $moves   Old IDs to the new ones expected, null for one that isn't carried.
+	 *
+	 * @return void
+	 */
+	public function test_week_changes( string $days, array $times, array $changes, array $moves ): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'rrule' => 'FREQ=WEEKLY;BYDAY=' . $days,
+					'times' => $times,
+				)
+			)
+		);
+
+		$this->change( $post_id, '2099-01-12', $changes );
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		foreach ( $moves as $from => $to ) {
+			$this->assertSame( $to, $aliases->follow( $post_id, $from ), $from );
+		}
+	}
+
+	/**
+	 * Schedule changes from Monday, January 12, 2099, and where the occurrences go.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, string[], array<string, mixed>, array<string, string|null>}>
+	 */
+	public function data_week_changes(): array {
+		$weekly = static fn( string $starts_on, string $days, string ...$times ): array => array(
+			'starts_on' => $starts_on,
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=' . $days,
+			'times'     => $times ? $times : array( '19:00' ),
+		);
+		$one    = array( '19:00' );
+		$two    = array( '19:00', '21:00' );
+
+		return array(
+			'Two days to two later ones'               => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-15', 'TH,FR' ),
+				array(
+					'20990112T190000' => '20990115T190000',
+					'20990114T190000' => '20990116T190000',
+					'20990119T190000' => '20990122T190000',
+					'20990121T190000' => '20990123T190000',
+				),
+			),
+			'Two days running to two later ones'       => array(
+				'MO,TU',
+				$one,
+				$weekly( '2099-01-15', 'TH,FR' ),
+				array(
+					'20990119T190000' => '20990122T190000',
+					'20990120T190000' => '20990123T190000',
+				),
+			),
+			'One day past one that stays'              => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-14', 'WE,FR' ),
+				array(
+					'20990119T190000' => '20990123T190000',
+					'20990121T190000' => null,
+				),
+			),
+			'Each to the next day'                     => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-13', 'TU,TH' ),
+				array(
+					'20990119T190000' => '20990120T190000',
+					'20990121T190000' => '20990122T190000',
+				),
+			),
+			'A day kept at a new time'                 => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-14', 'WE,FR', '20:00' ),
+				array(
+					'20990119T190000' => '20990123T200000',
+					'20990121T190000' => '20990121T200000',
+				),
+			),
+			'Sundays to Mondays'                       => array(
+				'SU',
+				$one,
+				$weekly( '2099-01-12', 'MO' ),
+				array( '20990118T190000' => '20990119T190000' ),
+			),
+			'Mondays to Sundays'                       => array(
+				'MO',
+				$one,
+				$weekly( '2099-01-18', 'SU' ),
+				array( '20990119T190000' => '20990118T190000' ),
+			),
+			'A weekend a day later'                    => array(
+				'SA,SU',
+				$one,
+				$weekly( '2099-01-12', 'SU,MO' ),
+				array(
+					'20990117T190000' => '20990119T190000',
+					'20990118T190000' => null,
+				),
+			),
+			'A time past one that stays'               => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '21:00', '22:00' ),
+				array(
+					'20990112T190000' => '20990112T220000',
+					'20990119T190000' => '20990119T220000',
+					'20990119T210000' => null,
+				),
+			),
+			'A time before one that stays'             => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '17:00', '19:00' ),
+				array(
+					'20990119T190000' => null,
+					'20990119T210000' => '20990119T170000',
+				),
+			),
+			'Both times later'                         => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '22:00', '23:00' ),
+				array(
+					'20990119T190000' => '20990119T220000',
+					'20990119T210000' => '20990119T230000',
+				),
+			),
+			'Both times to another day'                => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-13', 'TU', '19:00', '21:00' ),
+				array(
+					'20990119T190000' => '20990120T190000',
+					'20990119T210000' => '20990120T210000',
+				),
+			),
+			'Two times to one, nearer the second'      => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '20:30' ),
+				array(
+					'20990119T190000' => null,
+					'20990119T210000' => '20990119T203000',
+				),
+			),
+			'One time to two, nearer the second'       => array(
+				'MO',
+				$one,
+				$weekly( '2099-01-12', 'MO', '09:00', '20:00' ),
+				array( '20990119T190000' => '20990119T200000' ),
+			),
+			'Every other week, to a later day of each' => array(
+				'MO,WE',
+				$one,
+				array(
+					'starts_on' => '2099-01-15',
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH,FR',
+				),
+				array(
+					'20990112T190000' => '20990115T190000',
+					'20990114T190000' => '20990116T190000',
+					'20990119T190000' => null,
+					'20990121T190000' => null,
+					'20990126T190000' => '20990129T190000',
+				),
+			),
+		);
+	}
+
+	/**
+	 * A monthly event's several times move together to its new day, in their own month.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::match_nearest_days
+	 * @covers ::is_weekly
+	 *
+	 * @return void
+	 */
+	public function test_monthly_times_move_together(): void {
+		$times   = array( 'times' => array( '19:00', '21:00' ) );
+		$monthly = array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=MONTHLY;BYDAY=1MO',
+		);
+		$post_id = $this->series_of( $this->row( $monthly + $times ) );
+
+		// The first Monday to the first Thursday: February 2 to February 5.
+		$this->change(
+			$post_id,
+			'2099-02-01',
+			array(
+				'starts_on' => '2099-02-05',
+				'rrule'     => 'FREQ=MONTHLY;BYDAY=1TH',
+			) + $times
+		);
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990205T190000', $aliases->follow( $post_id, '20990202T190000' ) );
+		$this->assertSame( '20990205T210000', $aliases->follow( $post_id, '20990202T210000' ) );
+	}
+
+	/**
+	 * The pairing's helpers, called directly, since xdebug misses them when `pair()` calls them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_weekly
+	 * @covers ::day_number
+	 * @covers ::week_start
+	 * @covers ::match_groups
+	 * @covers ::match_nearest_days
+	 * @covers ::match_in_order
+	 * @covers ::nearest
+	 *
+	 * @return void
+	 */
+	public function test_pairing_helpers(): void {
+		$call  = static fn( string $method, mixed ...$args ): mixed => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			$method,
+			$args
+		);
+		$on    = static function ( string ...$starts ): array {
+			$occurrences = array();
+
+			foreach ( $starts as $start ) {
+				$moment = new DateTimeImmutable( $start );
+				$id     = $moment->format( 'Ymd\THis' );
+
+				$occurrences[ $id ] = new Occurrence( 1, $id, $moment, $moment->modify( '+1 hour' ), false );
+			}
+
+			return $occurrences;
+		};
+		$rule  = fn( array $changes ): Rule => Rule::from_meta( $this->row( $changes ) );
+		$start = new DateTimeImmutable( '2099-06-01' );
+		$month = array( 'rrule' => 'FREQ=MONTHLY' );
+		$day   = static fn( string $start ): int => $call( 'day_number', current( $on( $start ) ) );
+
+		$this->assertTrue( $call( 'is_weekly', array( $rule( array() ) ), array(), $start ) );
+		$this->assertFalse( $call( 'is_weekly', array( $rule( array() ) ), array( $rule( $month ) ), $start ) );
+		$this->assertTrue(
+			$call( 'is_weekly', array( $rule( $month + array( 'ends_on' => '2099-05-05' ) ) ), array(), $start ),
+			'A monthly rule that has ended.'
+		);
+
+		$this->assertSame( 0, $day( '1970-01-05 23:00' ) );
+		$this->assertSame( -1, $day( '1970-01-04 01:00' ) );
+		$this->assertSame( 7, $day( '1970-01-12 00:00' ) );
+
+		$this->assertSame( 0, $call( 'week_start', array() ) );
+		$this->assertSame( 0, $call( 'week_start', $on( '2099-01-12', '2099-01-14', '2099-01-16' ) ), 'Mo, We, Fr.' );
+		$this->assertSame( 6, $call( 'week_start', $on( '2099-01-12', '2099-01-18' ) ), 'Monday and Sunday.' );
+		$this->assertSame( 0, $call( 'week_start', $on( '1969-12-29' ) ), 'A Monday before 1970.' );
+
+		$this->assertSame( 12, $call( 'nearest', array( 8, 12, 20 ), 10, 5, 15 ), 'The later of two as near.' );
+		$this->assertNull( $call( 'nearest', array( 5, 15 ), 10, 5, 15 ), 'Only the days on either side.' );
+		$this->assertSame( 8, $call( 'nearest', array( 8, 20 ), 10, null, null ) );
+
+		$old = $on( '2099-01-12 19:00', '2099-01-12 21:00', '2099-02-12 19:00' );
+		$new = $on( '2099-01-13 19:00', '2099-01-13 21:00' );
+
+		$this->assertSame(
+			array(
+				'20990112T190000' => '20990113T190000',
+				'20990112T210000' => '20990113T210000',
+			),
+			$call( 'match_nearest_days', $old, $new, array( $day( '2099-01-12' ), $day( '2099-02-12' ) ) )
+		);
+		$this->assertSame(
+			array( '20990112T210000' => '20990112T220000' ),
+			$call(
+				'match_groups',
+				$old,
+				$on( '2099-01-12 22:00' ),
+				static fn( Occurrence $occurrence ): string => $occurrence->start->format( 'Ymd' )
+			)
+		);
+		$this->assertSame(
+			array(
+				'20990112T190000' => '20990113T190000',
+				'20990112T210000' => '20990113T210000',
+			),
+			$call( 'match_in_order', array_values( array_slice( $old, 0, 2 ) ), array_values( $new ) )
+		);
+		$this->assertSame(
+			array( '20990112T190000' => '20990113T190000' ),
+			$call( 'match_in_order', array_values( array_slice( $old, 0, 1 ) ), array_values( $new ) ),
+			'The nearer, with one left over after it.'
+		);
+	}
+
+	/**
 	 * Occurrences both schedules have keep their IDs, and dropped ones carry over only to added ones.
 	 *
 	 * @since TBD

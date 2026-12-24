@@ -23,10 +23,11 @@ use GatherPress\Core\Traits\Singleton;
  *
  * An occurrence's ID is its local start, so a schedule change gives its occurrences new
  * IDs. After a change, occurrences both schedules have keep their IDs, and each
- * occurrence only the old schedule had carries over, in order, to the next occurrence
- * only the new schedule has. The old ID is kept as an alias of the new one,
- * so a bookmarked occurrence's page still finds it, and the mapping is announced
- * so whatever is bound to an occurrence, such as its RSVPs, can follow it.
+ * occurrence only the old schedule had carries over to one only the new schedule
+ * has: on the same day, or else in the same week, or else the nearest day. The
+ * old ID is kept as an alias of the new one, so a bookmarked occurrence's page
+ * still finds it, and the mapping is announced so whatever is bound to an
+ * occurrence, such as its RSVPs, can follow it.
  *
  * @since TBD
  *
@@ -198,7 +199,7 @@ final class Aliases {
 		return array(
 			'before'  => $before,
 			'after'   => $after,
-			'map'     => self::pair( $before, $after, $beyond, $gone ),
+			'map'     => self::pair( $before, $after, $beyond, $gone, self::is_weekly( $previous, $next, $start ) ),
 			'through' => self::through(
 				array_merge( $before, $after ),
 				array_filter(
@@ -381,12 +382,13 @@ final class Aliases {
 	/**
 	 * Pair the occurrences only the old schedule has with those only the new one has.
 	 *
-	 * Each removed occurrence carries over to the nearest added occurrence that falls
-	 * between the old schedule's occurrences on either side of it and that no other
-	 * removed occurrence took; a removed occurrence without one keeps its RSVPs. So a
-	 * schedule with fewer or more occurrences doesn't move RSVPs weeks away, and no
-	 * occurrence is carried onto one the old schedule had, even past the end of a
-	 * list cut short.
+	 * Those on the same local day go together first, then those in the same week
+	 * when both schedules go by the week, in order each time, so a week's
+	 * occurrences move together. Any left go to the nearest day with an added occurrence, between
+	 * the old schedule's days on either side. A removed occurrence without one keeps its
+	 * RSVPs. So a schedule with fewer or more occurrences doesn't move RSVPs weeks
+	 * away, and no occurrence is carried onto one the old schedule had, even past the end
+	 * of a list cut short.
 	 *
 	 * @since TBD
 	 *
@@ -394,6 +396,7 @@ final class Aliases {
 	 * @param Occurrence[]    $after  The new schedule's occurrences, in start order.
 	 * @param Occurrence|null $beyond The old schedule's first occurrence after `$before`, if it has one.
 	 * @param callable|null   $gone   Whether an occurrence missing from `$after` is gone from the new schedule too.
+	 * @param bool            $weekly Whether both schedules go by the week.
 	 *
 	 * @return array<string, string> Old IDs to new ones.
 	 */
@@ -401,9 +404,10 @@ final class Aliases {
 		array $before,
 		array $after,
 		?Occurrence $beyond = null,
-		?callable $gone = null
+		?callable $gone = null,
+		bool $weekly = true
 	): array {
-		$by_id       = static function ( array $occurrences ): array {
+		$by_id = static function ( array $occurrences ): array {
 			$ids = array();
 
 			// Each ID once, at its first occurrence, in start order.
@@ -413,24 +417,184 @@ final class Aliases {
 
 			return $ids;
 		};
-		$old         = $by_id( $before );
-		$new         = $by_id( $after );
-		$occurrences = array_values( $old );
-		$position    = array_flip( array_keys( $old ) );
-		$old_only    = array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true );
-		$new_only    = array_values( array_diff_key( $new, $old ) );
-		$map         = array();
-		$taken       = array();
+		$old   = $by_id( $before );
+		$new   = $by_id( $after );
+		$left  = array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true );
+		$added = array_diff_key( $new, $old );
+		$map   = self::match_groups( $left, $added, array( self::class, 'day_number' ) );
 
-		foreach ( $old_only as $removed ) {
-			$at    = $position[ $removed->recurrence_id ];
-			$prior = $occurrences[ $at - 1 ] ?? null;
-			$next  = $occurrences[ $at + 1 ] ?? $beyond;
-			$match = self::nearest( $new_only, $taken, $removed, $prior, $next );
+		if ( $weekly ) {
+			$start = self::week_start( array_merge( $before, $after ) );
+			$week  = static fn( Occurrence $occurrence ): int =>
+				(int) floor( ( self::day_number( $occurrence ) - $start ) / 7 );
+			$map  += self::match_groups(
+				array_diff_key( $left, $map ),
+				array_diff_key( $added, array_flip( $map ) ),
+				$week
+			);
+		}
+
+		$days = array_map( array( self::class, 'day_number' ), array_values( $old ) );
+
+		if ( $beyond ) {
+			$days[] = self::day_number( $beyond );
+		}
+
+		return $map + self::match_nearest_days(
+			array_diff_key( $left, $map ),
+			array_diff_key( $added, array_flip( $map ) ),
+			array_values( array_unique( $days ) )
+		);
+	}
+
+	/**
+	 * Whether two schedules go by the week, so a week's occurrences belong together.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule[]            $previous The schedule before the change.
+	 * @param Rule[]            $next     The schedule after the change.
+	 * @param DateTimeImmutable $start    The earliest start compared. A rule that ended before it doesn't count.
+	 *
+	 * @return bool True without a monthly or yearly rule in either.
+	 */
+	protected static function is_weekly( array $previous, array $next, DateTimeImmutable $start ): bool {
+		$day = $start->format( Rule::DATE_FORMAT );
+
+		foreach ( array_merge( $previous, $next ) as $rule ) {
+			$ended = $rule->ends_on && $rule->ends_on->format( Rule::DATE_FORMAT ) < $day;
+
+			if ( ! $ended && in_array( $rule->frequency, array( 'MONTHLY', 'YEARLY' ), true ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * An occurrence's local day, as a number of days, so days can be compared and put in weeks.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The occurrence.
+	 *
+	 * @return int The days since Monday, January 5, 1970, so a multiple of 7 is a Monday.
+	 */
+	protected static function day_number( Occurrence $occurrence ): int {
+		$day   = new DateTimeImmutable( $occurrence->start->format( Rule::DATE_FORMAT ), new DateTimeZone( 'UTC' ) );
+		$first = new DateTimeImmutable( '1970-01-05', new DateTimeZone( 'UTC' ) );
+
+		return (int) $first->diff( $day )->format( '%r%a' );
+	}
+
+	/**
+	 * The weekday a week starts on, for keeping a week's occurrences together.
+	 *
+	 * The one after the longest break between the weekdays the occurrences are on. So
+	 * an event that moves from Sundays to Mondays moves a day later, not six
+	 * days earlier.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[] $occurrences Both schedules' occurrences.
+	 *
+	 * @return int The weekday, from 0 for Monday. Monday when breaks are as long.
+	 */
+	protected static function week_start( array $occurrences ): int {
+		$used    = array();
+		$start   = 0;
+		$longest = 0;
+
+		foreach ( $occurrences as $occurrence ) {
+			$used[ ( self::day_number( $occurrence ) % 7 + 7 ) % 7 ] = true;
+		}
+
+		ksort( $used );
+
+		$weekdays = array_keys( $used );
+		$previous = (int) end( $weekdays ) - 7;
+
+		foreach ( $weekdays as $weekday ) {
+			if ( $weekday - $previous > $longest ) {
+				$longest = $weekday - $previous;
+				$start   = $weekday;
+			}
+
+			$previous = $weekday;
+		}
+
+		return $start;
+	}
+
+	/**
+	 * Pair the removed and added occurrences of each group, such as a day or a week.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 * @param callable                  $key     An occurrence's group, given the occurrence.
+	 *
+	 * @return array<string, string> Old IDs to new ones.
+	 */
+	protected static function match_groups( array $removed, array $added, callable $key ): array {
+		$map    = array();
+		$groups = array();
+
+		foreach ( $added as $occurrence ) {
+			$groups[ $key( $occurrence ) ][] = $occurrence;
+		}
+
+		$sets = array();
+
+		foreach ( $removed as $occurrence ) {
+			$sets[ $key( $occurrence ) ][] = $occurrence;
+		}
+
+		foreach ( array_intersect_key( $sets, $groups ) as $group => $set ) {
+			$map += self::match_in_order( $set, $groups[ $group ] );
+		}
+
+		return $map;
+	}
+
+	/**
+	 * Pair the days left with removed occurrences with the nearest days left with added ones.
+	 *
+	 * Only a day strictly between the old schedule's days on either side, that no other day took.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 * @param int[]                     $days    The old schedule's days, in order, from `day_number()`.
+	 * @phpstan-param list<int>         $days
+	 *
+	 * @return array<string, string> Old IDs to new ones.
+	 */
+	protected static function match_nearest_days( array $removed, array $added, array $days ): array {
+		$map      = array();
+		$from     = array();
+		$to       = array();
+		$position = array_flip( $days );
+
+		foreach ( $removed as $occurrence ) {
+			$from[ self::day_number( $occurrence ) ][] = $occurrence;
+		}
+
+		foreach ( $added as $occurrence ) {
+			$to[ self::day_number( $occurrence ) ][] = $occurrence;
+		}
+
+		foreach ( $from as $day => $occurrences ) {
+			$at    = $position[ $day ];
+			$match = self::nearest( array_keys( $to ), $day, $days[ $at - 1 ] ?? null, $days[ $at + 1 ] ?? null );
 
 			if ( null !== $match ) {
-				$taken[ $match ]                = true;
-				$map[ $removed->recurrence_id ] = $new_only[ $match ]->recurrence_id;
+				$map += self::match_in_order( $occurrences, $to[ $match ] );
+
+				unset( $to[ $match ] );
 			}
 		}
 
@@ -438,48 +602,87 @@ final class Aliases {
 	}
 
 	/**
-	 * The added occurrence nearest a removed one, strictly between the removed occurrence's old neighbors.
+	 * The day nearest another, strictly between the days on either side of that one.
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence[]     $added   The added occurrences, in start order.
-	 * @param array<int, true> $taken   The added occurrences already carried onto, by index.
-	 * @param Occurrence       $removed The removed occurrence.
-	 * @param Occurrence|null  $prior   The old schedule's occurrence before it, if any.
-	 * @param Occurrence|null  $next    The old schedule's occurrence after it, if any.
-	 * @phpstan-param list<Occurrence> $added
+	 * @param int[]    $days  The days to pick from, in order.
+	 * @param int      $day   The day.
+	 * @param int|null $prior The day before it, if any.
+	 * @param int|null $next  The day after it, if any.
 	 *
-	 * @return int|null The added occurrence's index, or null when none fits.
+	 * @return int|null The nearest day, the later of two as near, or null when none fits.
 	 */
-	protected static function nearest(
-		array $added,
-		array $taken,
-		Occurrence $removed,
-		?Occurrence $prior,
-		?Occurrence $next
-	): ?int {
+	protected static function nearest( array $days, int $day, ?int $prior, ?int $next ): ?int {
 		$match = null;
-		$gap   = PHP_INT_MAX;
 
-		foreach ( $added as $index => $occurrence ) {
-			// In start order, so every later occurrence is past the next old one too.
-			if ( $next && $occurrence->start >= $next->start ) {
+		foreach ( $days as $candidate ) {
+			// In order, so every later day is past the next one too.
+			if ( null !== $next && $candidate >= $next ) {
 				break;
 			}
 
-			$distance = abs( $occurrence->start->getTimestamp() - $removed->start->getTimestamp() );
-
 			if (
-				! isset( $taken[ $index ] )
-				&& ( ! $prior || $occurrence->start > $prior->start )
-				&& $distance < $gap
+				( null === $prior || $candidate > $prior )
+				&& ( null === $match || abs( $candidate - $day ) <= abs( $match - $day ) )
 			) {
-				$match = $index;
-				$gap   = $distance;
+				$match = $candidate;
 			}
 		}
 
 		return $match;
+	}
+
+	/**
+	 * Pair two lists of occurrences in order, as many as both have, with the least time between them in all.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[] $removed The removed occurrences, in start order.
+	 * @param Occurrence[] $added   The added occurrences, in start order.
+	 * @phpstan-param list<Occurrence> $removed
+	 * @phpstan-param list<Occurrence> $added
+	 *
+	 * @return array<string, string> Old IDs to new ones.
+	 */
+	protected static function match_in_order( array $removed, array $added ): array {
+		$swap  = count( $removed ) > count( $added );
+		$short = $swap ? $added : $removed;
+		$long  = $swap ? $removed : $added;
+		$last  = count( $long );
+		$least = array( array_fill( 0, $last + 1, 0 ) );
+
+		// The least time for the first so many of the short list, among the first so many of the long one.
+		foreach ( $short as $row => $occurrence ) {
+			$least[ $row + 1 ] = array( $row => PHP_INT_MAX );
+
+			for ( $column = $row; $column < $last; $column++ ) {
+				$gap = abs( $occurrence->start->getTimestamp() - $long[ $column ]->start->getTimestamp() );
+
+				$least[ $row + 1 ][ $column + 1 ] = min(
+					$least[ $row + 1 ][ $column ],
+					$least[ $row ][ $column ] + $gap
+				);
+			}
+		}
+
+		$map    = array();
+		$column = $last;
+
+		// Back from the end, each to the earliest that keeps the least time.
+		for ( $row = count( $short ); $row > 0; $row-- ) {
+			while ( $least[ $row ][ $column - 1 ] === $least[ $row ][ $column ] ) {
+				--$column;
+			}
+
+			--$column;
+
+			$pair = array( $short[ $row - 1 ]->recurrence_id, $long[ $column ]->recurrence_id );
+
+			$map[ $pair[ (int) $swap ] ] = $pair[ (int) ! $swap ];
+		}
+
+		return array_reverse( $map, true );
 	}
 
 	/**
