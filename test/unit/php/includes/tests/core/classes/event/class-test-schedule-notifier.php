@@ -108,6 +108,12 @@ class Test_Schedule_Notifier extends Base {
 				),
 				array(
 					'type'     => 'action',
+					'name'     => 'set_object_terms',
+					'priority' => 10,
+					'callback' => array( $instance, 'resume_reinstated' ),
+				),
+				array(
+					'type'     => 'action',
 					'name'     => Schedule_Notifier::JOB_HOOK,
 					'priority' => 10,
 					'callback' => array( $instance, 'notify' ),
@@ -132,6 +138,8 @@ class Test_Schedule_Notifier extends Base {
 	 * @covers ::occurrences_of
 	 * @covers ::changed
 	 * @covers ::notify
+	 * @covers ::queue_changes
+	 * @covers ::occurrences_now
 	 * @covers ::compare
 	 * @covers ::moment
 	 * @covers ::label
@@ -434,7 +442,7 @@ class Test_Schedule_Notifier extends Base {
 	}
 
 	/**
-	 * What there is to tell about an RSVP, called directly, since xdebug misses it when `notify()` calls it.
+	 * What there is to tell about an RSVP, called directly, since xdebug misses it when `queue_changes()` calls it.
 	 *
 	 * @since TBD
 	 *
@@ -445,6 +453,7 @@ class Test_Schedule_Notifier extends Base {
 	public function test_compare(): void {
 		$post_id    = $this->series();
 		$comment_id = $this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$now        = ( new Event( $post_id ) )->occurrences()->find( '20990119T190000' );
 		$heard      = array(
 			'id'       => '20990118T190000',
 			'start'    => (int) strtotime( '2099-01-18 19:00:00 UTC' ),
@@ -452,19 +461,328 @@ class Test_Schedule_Notifier extends Base {
 			'timezone' => 'UTC',
 			'all_day'  => false,
 		);
-		$compare    = static fn( array $changes = array() ): ?array => Utility::invoke_hidden_method(
-			Schedule_Notifier::get_instance(),
-			'compare',
-			array( $post_id, $comment_id, array_merge( $heard, $changes ) )
-		);
+		$compare    = static function ( array $changes = array() ) use ( $comment_id, $now, $heard ): ?array {
+			update_comment_meta( $comment_id, Schedule_Notifier::HEARD_META_KEY, array_merge( $heard, $changes ) );
+
+			return Utility::invoke_hidden_method(
+				Schedule_Notifier::get_instance(),
+				'compare',
+				array( $comment_id, $now )
+			);
+		};
 
 		$this->assertSame( '20990119T190000', $compare()['to']['id'] );
 		$this->assertNull( $compare( array( 'start' => $heard['start'] + DAY_IN_SECONDS ) ), 'It\'s back.' );
 		$this->assertNull( $compare( array( 'end' => 1 ) ), 'It ended.' );
 
-		( new Status( $post_id ) )->set( Status::STATUS_CANCELED );
+		// An earlier email that isn't out yet is replaced, so this one starts where that one did.
+		$unsent = array(
+			'job'  => 'earlier',
+			'from' => array( 'start' => $heard['start'] - DAY_IN_SECONDS ) + $heard,
+			'to'   => $heard,
+		);
 
-		$this->assertNull( $compare(), 'Its new date is canceled.' );
+		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, $unsent );
+		$this->assertSame( $unsent['from'], $compare()['from'] );
+
+		$unsent['from']['start'] = $now->start->getTimestamp();
+
+		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, $unsent );
+		$this->assertSame( $heard, $compare()['from'], 'Back where that email started.' );
+	}
+
+	/**
+	 * A canceled event's new dates are told once it's back on, and so are a canceled occurrence's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::notify
+	 * @covers ::queue_changes
+	 * @covers ::resume_reinstated
+	 *
+	 * @return void
+	 */
+	public function test_canceled_waits_until_reinstated(): void {
+		$post_id = $this->series();
+		$pending = static fn(): bool => false !== wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
+
+		$this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		( new Status( $post_id ) )->set( Status::STATUS_CANCELED );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		$this->deliver( $post_id );
+		$this->assertSame( array(), $this->sent );
+		$this->assertFalse( $pending() );
+
+		wp_set_object_terms( $post_id, array(), 'category' );
+		$this->assertFalse( $pending(), 'Not the status.' );
+
+		( new Status( $post_id ) )->set( Status::STATUS_SCHEDULED );
+		$this->assertTrue( $pending() );
+
+		$override = get_post( Overrides::get_instance()->save( $post_id, '20990120T190000' ) );
+
+		Occurrence_Status::set( $override, Status::STATUS_CANCELED );
+		$this->deliver( $post_id );
+		$this->assertSame( array(), $this->sent, 'Their new date is canceled.' );
+
+		Occurrence_Status::set( $override, Status::STATUS_SCHEDULED );
+		$this->assertTrue( $pending() );
+		$this->deliver( $post_id );
+		$this->assertSame( array( 'one@example.test' ), $this->recipients() );
+	}
+
+	/**
+	 * Records outlast an email that couldn't be queued, and are dropped once the setting is off.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::notify
+	 * @covers ::queue_changes
+	 *
+	 * @return void
+	 */
+	public function test_failed_queue_keeps_records(): void {
+		$post_id    = $this->series();
+		$comment_id = $this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$kept       = static fn(): bool => metadata_exists( 'comment', $comment_id, Schedule_Notifier::HEARD_META_KEY );
+		$refuse     = static fn( $pre, object $event ) => Mailer::JOB_HOOK === $event->hook ? false : $pre;
+
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		add_filter( 'pre_schedule_event', $refuse, 10, 2 );
+		$this->deliver( $post_id );
+		remove_filter( 'pre_schedule_event', $refuse );
+
+		$this->assertTrue( $kept() );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ), 'Tried again.' );
+
+		Settings::get_instance()->set( Schedule_Notifier::SETTING, false );
+		$this->deliver( $post_id );
+		$this->assertFalse( $kept() );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	/**
+	 * A cron event that can't be booked at first is tried again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::schedule
+	 *
+	 * @return void
+	 */
+	public function test_schedule_tries_again(): void {
+		$post_id = $this->series();
+		$tries   = 0;
+		$fail    = static function ( $pre ) use ( &$tries ) {
+			++$tries;
+
+			return 1 === $tries ? false : $pre;
+		};
+
+		add_filter( 'pre_schedule_event', $fail );
+		Utility::invoke_hidden_method( Schedule_Notifier::get_instance(), 'schedule', array( $post_id ) );
+		remove_filter( 'pre_schedule_event', $fail );
+
+		$this->assertSame( 2, $tries );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+	}
+
+	/**
+	 * An event taken back to draft after its email was queued tells nobody until it's published again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::people
+	 * @covers ::forget_sent
+	 *
+	 * @return void
+	 */
+	public function test_draft_after_queueing_waits(): void {
+		$post_id = $this->series();
+		$status  = static fn( string $status ): int => wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => $status,
+			)
+		);
+
+		$this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		Schedule_Notifier::get_instance()->notify( $post_id );
+		$status( 'draft' );
+		$this->send_mail();
+		$this->assertSame( array(), $this->sent );
+
+		$status( 'publish' );
+		$this->deliver( $post_id );
+		$this->assertSame( array( 'one@example.test' ), $this->recipients() );
+		$this->assertStringContainsString( 'January 19, 2099 7:00 pm moved to', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * Someone already emailed isn't emailed again by a later batch of the same email.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compose
+	 * @covers ::people
+	 *
+	 * @return void
+	 */
+	public function test_emailed_once_across_batches(): void {
+		$post_id  = $this->series();
+		$notifier = Schedule_Notifier::get_instance();
+		$payload  = array();
+		$listen   = static function ( string $type, array $queued ) use ( &$payload ): void {
+			$payload = $queued;
+		};
+
+		$this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+
+		add_action( 'gatherpress_email_queued', $listen, 10, 2 );
+		$notifier->notify( $post_id );
+		remove_action( 'gatherpress_email_queued', $listen );
+
+		$rows = Utility::invoke_hidden_method( $notifier, 'recipients', array( $payload ) );
+
+		$this->assertCount( 1, $rows );
+		Utility::invoke_hidden_method( $notifier, 'compose', array( $rows[0], $payload ) );
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( $notifier, 'recipients', array( $payload ) ),
+			'Not even for their other date.'
+		);
+	}
+
+	/**
+	 * Someone a site adds to the email gets every change, each once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compose
+	 *
+	 * @return void
+	 */
+	public function test_added_recipient_gets_every_change(): void {
+		$post_id = $this->series();
+		$add     = static function ( array $rows ): array {
+			$copy = array(
+				'comment_id' => 0,
+				'email'      => 'organizer@example.test',
+			);
+
+			return $rows ? array( ...$rows, $copy + $rows[0] ) : $rows;
+		};
+
+		$this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$this->rsvp( $post_id, '20990119T190000', 'two@example.test' );
+		$this->rsvp( $post_id, '20990126T190000', 'three@example.test' );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+
+		add_filter( 'gatherpress_email_recipients', $add );
+		$this->deliver( $post_id );
+		remove_filter( 'gatherpress_email_recipients', $add );
+
+		$copy = $this->sent[ array_search( 'organizer@example.test', $this->recipients(), true ) ]['message'];
+
+		$this->assertSame( 1, substr_count( $copy, 'January 19, 2099 7:00 pm moved to' ) );
+		$this->assertSame( 1, substr_count( $copy, 'January 26, 2099 7:00 pm moved to' ) );
+	}
+
+	/**
+	 * Whether a change would email anyone, for the preview.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::would_email
+	 *
+	 * @return void
+	 */
+	public function test_would_email(): void {
+		$post_id  = $this->series();
+		$notifier = Schedule_Notifier::get_instance();
+		$previous = ( new Event( $post_id ) )->rules()->all();
+
+		$this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$this->rsvp( $post_id, '20990126T190000', 'two@example.test', 'not_attending' );
+
+		$this->assertTrue( $notifier->would_email( $post_id, $previous, array( '20990119T190000' ) ) );
+		$this->assertFalse( $notifier->would_email( $post_id, $previous, array( '20990126T190000' ) ), 'Not going.' );
+		$this->assertFalse( $notifier->would_email( $post_id, $previous, array() ) );
+		$this->assertFalse( $notifier->would_email( $post_id, array(), array( '20990119T190000' ) ) );
+	}
+
+	/**
+	 * A date change is told once when an event starts or stops repeating with another change still untold.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::take_recorded
+	 * @covers \GatherPress\Core\Event\Change::store
+	 * @covers \GatherPress\Core\Event\Change::leave_emailed_dates
+	 * @covers \GatherPress\Core\Event\Logistics::with_dates
+	 *
+	 * @return void
+	 */
+	public function test_notice_follows_who_was_emailed(): void {
+		$venue = static fn( int $id, string $name ) => wp_set_object_terms( $id, $name, '_gatherpress_venue' );
+		$save  = static function ( int $post_id, callable $write ): ?array {
+			$change = Change::get_instance();
+
+			$change->finish();
+			$change->snapshot_before_update( $post_id );
+			$write();
+			$change->finish();
+
+			return $change->get( $post_id )?->keys;
+		};
+
+		$series = $this->series();
+
+		$this->assertSame( array( 'venue' ), $save( $series, static fn() => $venue( $series, '_hall' ) ) );
+		$this->assertSame(
+			array( 'venue' ),
+			$save( $series, fn() => $this->replace( $series, array( 'starts_on' => '2099-01-06' ) ) ),
+			'Emailed.'
+		);
+		$this->assertSame(
+			array( 'datetime_end', 'venue' ),
+			$save(
+				$series,
+				fn() => $this->replace(
+					$series,
+					array(
+						'starts_on' => '2099-01-06',
+						'duration'  => 90,
+					)
+				)
+			),
+			'A new length after an emailed move, which moves nobody\'s date.'
+		);
+		$this->assertSame(
+			array( 'venue' ),
+			$save( $series, fn() => $this->replace( $series, array( 'starts_on' => '2099-01-06' ) ) )
+		);
+		$this->assertSame(
+			array( 'venue' ),
+			$save( $series, static fn() => ( new Event( $series ) )->rules()->replace( array() ) )
+		);
+		$this->assertSame(
+			array( 'datetime_start', 'datetime_end', 'venue' ),
+			$save(
+				$series,
+				static fn() => ( new Event( $series ) )->save_datetimes(
+					array(
+						'datetime_start' => '2099-01-08 19:00:00',
+						'datetime_end'   => '2099-01-08 20:00:00',
+						'timezone'       => 'UTC',
+					)
+				)
+			),
+			'It no longer repeats, so only the notice tells them.'
+		);
 	}
 
 	/**
@@ -572,7 +890,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Change::store
-	 * @covers \GatherPress\Core\Event\Logistics::from_post
+	 * @covers \GatherPress\Core\Event\Change::leave_emailed_dates
 	 *
 	 * @return void
 	 */
@@ -716,7 +1034,17 @@ class Test_Schedule_Notifier extends Base {
 	private function deliver( int $post_id ): void {
 		wp_clear_scheduled_hook( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
 		Schedule_Notifier::get_instance()->notify( $post_id );
+		$this->send_mail();
+	}
 
+	/**
+	 * Run the queued mail jobs of schedule changes, as cron would.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	private function send_mail(): void {
 		foreach ( _get_cron_array() as $hooks ) {
 			foreach ( $hooks[ Mailer::JOB_HOOK ] ?? array() as $job ) {
 				if ( Schedule_Notifier::MAIL_TYPE === $job['args'][0] ) {

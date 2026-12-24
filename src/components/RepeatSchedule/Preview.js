@@ -95,25 +95,16 @@ const keepsEveryOccurrence = ( through ) =>
  * @since TBD
  *
  * @param {Object}  changes          The preview's groups.
- * @param {Object}  changes.removed  The removed occurrences.
- * @param {Object}  changes.moved    The moved occurrences.
- * @param {boolean} changes.notifies Whether a save emails the attendees it affects.
+ * @param {boolean} changes.notifies Whether a save emails any attendee.
  *
- * @return {string} The sentence, or nothing when no listed occurrence with RSVPs is removed or moved.
+ * @return {string} The sentence, or nothing when nobody is emailed.
  */
-export const emailNote = ( { removed, moved, notifies } ) => {
-	const affected = [
-		...( removed?.occurrences ?? [] ),
-		...( moved?.occurrences ?? [] ).map( ( { from } ) => from ),
-	].some( ( { rsvps } ) => rsvps );
-
-	return notifies && affected
-		? __(
-			'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.',
-			'gatherpress',
-		)
-		: '';
-};
+export const emailNote = ( { notifies } ) => notifies
+	? __(
+		'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.',
+		'gatherpress',
+	)
+	: '';
 
 /**
  * What saving a change would do, for a screen reader to announce.

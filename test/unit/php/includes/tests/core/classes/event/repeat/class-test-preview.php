@@ -150,7 +150,7 @@ class Test_Preview extends Base {
 		);
 
 		$this->assertSame( array( 'removed', 'moved', 'added', 'through', 'notifies' ), array_keys( $data ) );
-		$this->assertTrue( $data['notifies'], 'A published event emails the attendees it affects.' );
+		$this->assertFalse( $data['notifies'], 'Nobody\'s date moves.' );
 		$this->assertSame( '20990108T190000', $data['added']['occurrences'][0]['id'] );
 	}
 }

@@ -66,17 +66,10 @@ const settle = async () => {
 describe( 'emailNote', () => {
 	const sentence = 'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.';
 	const withRsvps = { id: 'a', label: 'A', rsvps: 2 };
-	const without = { id: 'b', label: 'B', rsvps: 0 };
 
-	it( 'says who is emailed when a removed or moved occurrence has RSVPs', () => {
-		expect( emailNote( { notifies: true, removed: { occurrences: [ without, withRsvps ] } } ) ).toBe( sentence );
-		expect( emailNote( { notifies: true, moved: { occurrences: [ { from: withRsvps, to: without } ] } } ) ).toBe( sentence );
-	} );
-
-	it( 'says nothing when nobody is emailed', () => {
-		expect( emailNote( { notifies: false, removed: { occurrences: [ withRsvps ] } } ) ).toBe( '' );
-		expect( emailNote( { notifies: true, removed: { occurrences: [ without ] }, moved: none } ) ).toBe( '' );
-		expect( emailNote( { notifies: true } ) ).toBe( '' );
+	it( 'says who is emailed only when somebody is', () => {
+		expect( emailNote( { notifies: true } ) ).toBe( sentence );
+		expect( emailNote( { notifies: false } ) ).toBe( '' );
 	} );
 
 	it( 'is shown and announced with the preview', async () => {

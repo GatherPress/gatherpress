@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Mailer;
@@ -118,6 +119,15 @@ final class Schedule_Notifier {
 	private array $batch = array();
 
 	/**
+	 * Events whose latest schedule change this class has taken on, until `Change` asks.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, bool>
+	 */
+	private array $recorded = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -147,6 +157,7 @@ final class Schedule_Notifier {
 		// Before `Occurrence\Aliases` moves RSVPs at 10, while each is still on the occurrence it was for.
 		add_filter( 'gatherpress_event_rules_written', array( $this, 'record' ), 9, 3 );
 		add_action( 'transition_post_status', array( $this, 'resume' ), 10, 3 );
+		add_action( 'set_object_terms', array( $this, 'resume_reinstated' ), 10, 4 );
 		add_action( self::JOB_HOOK, array( $this, 'notify' ) );
 		add_action( 'gatherpress_email_completed', array( $this, 'forget_sent' ), 10, 2 );
 	}
@@ -184,7 +195,8 @@ final class Schedule_Notifier {
 	 * Hooked to `gatherpress_event_rules_written`, so it's part of the write and
 	 * undone with it. An RSVP that already has a record keeps it, since that's what
 	 * its attendee last heard. An event that didn't repeat before has the notice
-	 * that offers to tell attendees, see `Change`.
+	 * that offers to tell attendees, see `Change`, which leaves out the dates of a
+	 * change taken on here.
 	 *
 	 * @since TBD
 	 *
@@ -195,6 +207,8 @@ final class Schedule_Notifier {
 	 * @return mixed What was passed, since a failure here is no reason to refuse the change.
 	 */
 	public function record( mixed $carried, int $post_id, array $previous ): mixed {
+		unset( $this->recorded[ $post_id ] );
+
 		if (
 			false === $carried
 			|| is_wp_error( $carried )
@@ -204,6 +218,8 @@ final class Schedule_Notifier {
 		) {
 			return $carried;
 		}
+
+		$this->recorded[ $post_id ] = true;
 
 		$occurrences = $this->occurrences_of( $post_id, $previous );
 		$changed     = $this->changed( $post_id, $previous, array_unique( $occurrences ) );
@@ -230,6 +246,41 @@ final class Schedule_Notifier {
 	}
 
 	/**
+	 * Whether this class took on an event's latest schedule change, asked once per change.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True when the attendees it affects are emailed.
+	 */
+	public function take_recorded( int $post_id ): bool {
+		$recorded = isset( $this->recorded[ $post_id ] );
+
+		unset( $this->recorded[ $post_id ] );
+
+		return $recorded;
+	}
+
+	/**
+	 * Whether any attendee would be emailed about some occurrences, before a change is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id        The event post ID.
+	 * @param Rule[]   $previous       The event's rules, before the change.
+	 * @param string[] $recurrence_ids The occurrences the change would move or remove.
+	 *
+	 * @return bool True when someone is attending one of them or on its waiting list.
+	 */
+	public function would_email( int $post_id, array $previous, array $recurrence_ids ): bool {
+		return $previous
+			&& $recurrence_ids
+			&& $this->notifies( $post_id )
+			&& array_intersect( $this->occurrences_of( $post_id, $previous ), $recurrence_ids );
+	}
+
+	/**
 	 * Schedule the email for an event published again, whose schedule may have changed as a draft.
 	 *
 	 * @since TBD
@@ -252,11 +303,45 @@ final class Schedule_Notifier {
 	}
 
 	/**
+	 * Schedule the email for an event, or an occurrence, that is no longer canceled.
+	 *
+	 * Hooked to `set_object_terms`. Records are kept while the event or the RSVP's new
+	 * occurrence is canceled, since a new date means nothing until it's back on.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $object_id The object whose terms were set.
+	 * @param array  $terms     The terms, unused.
+	 * @param array  $tt_ids    The term taxonomy IDs, unused.
+	 * @param string $taxonomy  The taxonomy.
+	 * @phpstan-param array<int|string> $terms
+	 * @phpstan-param int[] $tt_ids
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @return void
+	 */
+	public function resume_reinstated( int $object_id, array $terms, array $tt_ids, string $taxonomy ): void {
+		if ( Event::TAXONOMY_STATUS !== $taxonomy ) {
+			return;
+		}
+
+		// An occurrence's status is on its override, a child of the event.
+		$post_id = Overrides::POST_TYPE === get_post_type( $object_id )
+			? (int) wp_get_post_parent_id( $object_id )
+			: $object_id;
+
+		if ( $this->notifies( $post_id ) && $this->with_meta( $post_id, self::HEARD_META_KEY ) ) {
+			$this->schedule( $post_id );
+		}
+	}
+
+	/**
 	 * Compare an event's records with where its RSVPs are now, and queue the email for those that changed.
 	 *
-	 * An event taken back to draft keeps its records until it's published again.
-	 * Each record is used up here, so a change made while the email is being
-	 * sent starts from what this email says.
+	 * An event taken back to draft keeps its records until it's published again,
+	 * and a canceled one until it isn't. Holds the event's rules lock, so a
+	 * save at the same moment is compared whole, and its record isn't dropped.
 	 *
 	 * @since TBD
 	 *
@@ -265,44 +350,105 @@ final class Schedule_Notifier {
 	 * @return void
 	 */
 	public function notify( int $post_id ): void {
-		if ( 'publish' !== get_post_status( $post_id ) ) {
+		if ( 'publish' !== get_post_status( $post_id ) || ( $this->is_enabled() && ! $this->notifies( $post_id ) ) ) {
 			return;
 		}
 
-		$notifies = $this->notifies( $post_id );
-		$job      = wp_generate_uuid4();
-		$queued   = false;
+		$done = ( new Event( $post_id ) )->rules()->locked( fn(): bool => $this->queue_changes( $post_id ) );
 
-		foreach ( $this->with_meta( $post_id, self::HEARD_META_KEY ) as $comment_id ) {
-			/**
-			 * The occurrence the attendee last heard of.
-			 *
-			 * @var Moment|string $heard Empty if another request just used it up.
-			 */
-			$heard = get_comment_meta( $comment_id, self::HEARD_META_KEY, true );
-			$moved = $notifies && is_array( $heard ) ? $this->compare( $post_id, $comment_id, $heard ) : null;
-
-			delete_comment_meta( $comment_id, self::HEARD_META_KEY );
-
-			if ( null !== $moved ) {
-				$queued = true;
-				update_comment_meta( $comment_id, self::MOVED_META_KEY, array( 'job' => $job ) + $moved );
-			}
-		}
-
-		if ( $queued ) {
-			Mailer::get_instance()->queue(
-				self::MAIL_TYPE,
-				array(
-					'post_id' => $post_id,
-					'job'     => $job,
-				)
-			);
+		// Another save held the lock, or the email couldn't be queued, so the records are still there.
+		if ( true !== $done ) {
+			$this->schedule( $post_id );
 		}
 	}
 
 	/**
-	 * Drop what a finished email said, once every batch is sent.
+	 * Turn an event's records into a queued email.
+	 *
+	 * A record is used up once the email is queued, so a later change starts from
+	 * what this email says.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool False when the email couldn't be queued.
+	 */
+	protected function queue_changes( int $post_id ): bool {
+		$ids   = $this->with_meta( $post_id, self::HEARD_META_KEY );
+		$job   = wp_generate_uuid4();
+		$moved = array();
+		$done  = array();
+
+		// Turned off since, so nobody is told.
+		$now = $ids && $this->is_enabled() ? $this->occurrences_now( $post_id, $ids ) : array();
+
+		foreach ( $ids as $comment_id ) {
+			$occurrence = $now[ $comment_id ] ?? null;
+
+			// Told once it's back on, see `resume_reinstated()`.
+			if ( $occurrence?->is_canceled() ) {
+				continue;
+			}
+
+			$done[] = $comment_id;
+			$change = $this->is_enabled() ? $this->compare( $comment_id, $occurrence ) : null;
+
+			if ( null !== $change ) {
+				$moved[ $comment_id ] = array( 'job' => $job ) + $change;
+			}
+		}
+
+		foreach ( $moved as $comment_id => $change ) {
+			update_comment_meta( $comment_id, self::MOVED_META_KEY, $change );
+		}
+
+		$payload = array(
+			'post_id' => $post_id,
+			'job'     => $job,
+		);
+
+		if ( $moved && ! Mailer::get_instance()->queue( self::MAIL_TYPE, $payload ) ) {
+			return false;
+		}
+
+		foreach ( $done as $comment_id ) {
+			delete_comment_meta( $comment_id, self::HEARD_META_KEY );
+		}
+
+		return true;
+	}
+
+	/**
+	 * The occurrence each of some RSVPs is for now.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id The event post ID.
+	 * @param int[] $ids     The RSVPs' comment IDs, at least one.
+	 *
+	 * @return array<int, Occurrence|null> The occurrences, by comment ID, null for one no longer on the schedule.
+	 */
+	protected function occurrences_now( int $post_id, array $ids ): array {
+		$links       = Occurrence_Link::get_instance();
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$linked      = $links->linked_occurrences( $ids )
+			+ array_fill_keys( $ids, $links->first_occurrence( $post_id ) );
+		$found       = array();
+
+		// Many RSVPs share an occurrence, so each is found once.
+		foreach ( array_unique( $linked ) as $recurrence_id ) {
+			$found[ $recurrence_id ] = $occurrences->find( $recurrence_id );
+		}
+
+		return array_map( static fn( string $recurrence_id ): ?Occurrence => $found[ $recurrence_id ], $linked );
+	}
+
+	/**
+	 * Drop what a finished email said about anyone it didn't go to, such as someone who canceled their RSVP.
+	 *
+	 * An event taken back to draft or canceled before the email went out gets those
+	 * records back, so they're told once it's published or back on.
 	 *
 	 * @since TBD
 	 *
@@ -316,8 +462,15 @@ final class Schedule_Notifier {
 			return;
 		}
 
-		foreach ( array_keys( $this->moved_in( $payload ) ) as $comment_id ) {
-			delete_comment_meta( $comment_id, self::MOVED_META_KEY );
+		$waits = $this->is_enabled() && ! $this->notifies( (int) ( $payload['post_id'] ?? 0 ) );
+
+		foreach ( $this->moved_in( $payload ) as $comment_id => $change ) {
+			if ( $waits ) {
+				// Starts from what they last heard, even if a later change left a record too.
+				update_comment_meta( $comment_id, self::HEARD_META_KEY, $change['from'] );
+			}
+
+			delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change );
 		}
 	}
 
@@ -331,8 +484,15 @@ final class Schedule_Notifier {
 	 * @return void
 	 */
 	protected function schedule( int $post_id ): void {
+		$time = time() + self::DELAY;
+
+		// Cleared first, since WordPress refuses a second one within ten minutes.
 		wp_clear_scheduled_hook( self::JOB_HOOK, array( $post_id ) );
-		wp_schedule_single_event( time() + self::DELAY, self::JOB_HOOK, array( $post_id ) );
+
+		// WP-Cron can fail transiently, so try once more, as `Mailer` does.
+		if ( ! wp_schedule_single_event( $time, self::JOB_HOOK, array( $post_id ) ) ) {
+			wp_schedule_single_event( $time, self::JOB_HOOK, array( $post_id ) );
+		}
 	}
 
 	/**
@@ -416,24 +576,37 @@ final class Schedule_Notifier {
 	 *
 	 * @since TBD
 	 *
-	 * @param int                  $post_id    The event post ID.
-	 * @param int                  $comment_id The RSVP's comment ID.
-	 * @param array<string, mixed> $heard      The occurrence the attendee last heard of.
-	 * @phpstan-param Moment $heard
+	 * @param int             $comment_id The RSVP's comment ID.
+	 * @param Occurrence|null $now        The occurrence it's for now, or null when that's no longer on the schedule.
 	 *
 	 * @return array<string, mixed>|null The occurrence it was, `from`, and the one it is, `to`, null for a removed
 	 *                                   one. Null when there is nothing to tell.
 	 * @phpstan-return array{from: Moment, to: Moment|null}|null
 	 */
-	protected function compare( int $post_id, int $comment_id, array $heard ): ?array {
-		$now  = ( new Event( $post_id ) )->occurrences()->find(
-			Occurrence_Link::get_instance()->linked_occurrence( $comment_id, $post_id )
-		);
-		$same = $now?->start->getTimestamp() === $heard['start'];
+	protected function compare( int $comment_id, ?Occurrence $now ): ?array {
+		/**
+		 * The occurrence the attendee last heard of.
+		 *
+		 * @var Moment $heard
+		 */
+		$heard = get_comment_meta( $comment_id, self::HEARD_META_KEY, true );
+		$start = $now?->start->getTimestamp();
 
-		// Someone whose occurrence ended or is canceled has nowhere to be.
-		return $same || $now?->is_canceled() || $heard['end'] <= time() ? null : array(
-			'from' => $heard,
+		// Someone whose occurrence ended has nowhere to be.
+		if ( $start === $heard['start'] || $heard['end'] <= time() ) {
+			return null;
+		}
+
+		/**
+		 * What an earlier email says about the RSVP, if it's still being sent.
+		 *
+		 * @var Moved|string $unsent
+		 */
+		$unsent = get_comment_meta( $comment_id, self::MOVED_META_KEY, true );
+
+		// This email replaces that one, so it starts from the same occurrence.
+		return array(
+			'from' => is_array( $unsent ) && $unsent['from']['start'] !== $start ? $unsent['from'] : $heard,
 			'to'   => $now ? self::moment( $now ) : null,
 		);
 	}
@@ -595,6 +768,8 @@ final class Schedule_Notifier {
 	/**
 	 * The people a queued email goes to, each with what changed for them.
 	 *
+	 * Nobody, if the event was taken back to draft or canceled, or the setting turned off, since it was queued.
+	 *
 	 * @since TBD
 	 *
 	 * @param array $payload The email's payload.
@@ -605,7 +780,7 @@ final class Schedule_Notifier {
 	 */
 	protected function people( array $payload ): array {
 		$post_id = (int) ( $payload['post_id'] ?? 0 );
-		$moved   = $this->moved_in( $payload );
+		$moved   = $this->notifies( $post_id ) ? $this->moved_in( $payload ) : array();
 
 		if ( ! $moved ) {
 			return array();
@@ -623,8 +798,8 @@ final class Schedule_Notifier {
 			$key            = Email::recipient_key( $row );
 			$keys[ $key ] ??= $row['comment_id'];
 
-			$people[ $keys[ $key ] ]['recipient'] ??= $row;
-			$people[ $keys[ $key ] ]['changes'][]   = $moved[ $row['comment_id'] ];
+			$people[ $keys[ $key ] ]['recipient']                   ??= $row;
+			$people[ $keys[ $key ] ]['changes'][ $row['comment_id'] ] = $moved[ $row['comment_id'] ];
 		}
 
 		return $people;
@@ -632,6 +807,8 @@ final class Schedule_Notifier {
 
 	/**
 	 * Build the email for one person, in their language and timezone.
+	 *
+	 * Uses up what it says, so a later batch, or a batch that runs again, doesn't tell them twice.
 	 *
 	 * @since TBD
 	 *
@@ -645,7 +822,15 @@ final class Schedule_Notifier {
 	protected function compose( array $recipient, array $payload ): array {
 		$post_id = (int) ( $payload['post_id'] ?? 0 );
 		$people  = $this->batch[ $payload['job'] ?? '' ] ?? $this->people( $payload );
-		$changes = $people[ $recipient['comment_id'] ]['changes'] ?? array();
+
+		foreach ( $people[ $recipient['comment_id'] ]['changes'] ?? array() as $comment_id => $change ) {
+			// Only this email's, since a later one can have replaced it.
+			delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change );
+		}
+
+		// Someone a site adds to the email has no RSVP it's about, so they get every change.
+		$changes = $people[ $recipient['comment_id'] ]['changes']
+			?? array_values( array_unique( array_merge( ...array_column( $people, 'changes' ) ), SORT_REGULAR ) );
 		$moved   = array_filter( array_column( $changes, 'to' ) );
 		$title   = get_the_title( $post_id );
 

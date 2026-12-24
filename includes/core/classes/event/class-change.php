@@ -754,22 +754,17 @@ final class Change {
 			return array();
 		}
 
+		$this->leave_emailed_dates( $post_id, $after );
+
 		$request_changed = ! empty( $this->snapshots[ $post_id ]->changed_keys( $after ) );
 
 		$before = $this->baselines[ $post_id ];
 		$found  = $before->changed_keys( $after );
 
-		// Attendees of a repeating event whose date moved are emailed their own old and new date.
-		$emailed = $before->repeats
-			&& array_intersect( array( 'datetime_start', 'timezone' ), $found )
-			&& Schedule_Notifier::get_instance()->is_enabled()
-				? Stored_Change::DATETIME_KEYS
-				: array();
-
 		// A status change counts only when the new status affects attendance.
 		$keys = array_values(
 			array_filter(
-				array_diff( $found, $emailed ),
+				$found,
 				static fn( string $key ): bool => 'status' !== $key
 					|| in_array( $after->status[0] ?? '', self::NOTIFY_STATUSES, true )
 			)
@@ -786,8 +781,7 @@ final class Change {
 		 * @param string[] $keys    The changes since the last message that count: `datetime_start`,
 		 *                          `datetime_end`, `timezone`, `venue`, `status`.
 		 * @param string[] $found   Every value that changed since the last message, including
-		 *                          a status change that does not count by default, and the dates of a
-		 *                          repeating event, whose attendees `Schedule_Notifier` emails.
+		 *                          a status change that does not count by default.
 		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
 		$keys = (array) apply_filters( 'gatherpress_event_logistics_change_fields', $keys, $found, $post_id );
@@ -819,6 +813,32 @@ final class Change {
 		update_post_meta( $post_id, self::META_KEY, $change->to_meta() );
 
 		return $request_changed ? $keys : array();
+	}
+
+	/**
+	 * Leave a repeating event's new dates out of the comparison when its attendees are emailed about them.
+	 *
+	 * `Schedule_Notifier` emails each attendee their own old and new date, so the
+	 * new dates count as told, in this save and later ones. A change of only
+	 * the length moves nobody's date, so it's left in.
+	 *
+	 * @since TBD
+	 *
+	 * @param int       $post_id The event post ID.
+	 * @param Logistics $after   The event's values now.
+	 *
+	 * @return void
+	 */
+	private function leave_emailed_dates( int $post_id, Logistics $after ): void {
+		$snapshot = $this->snapshots[ $post_id ];
+
+		if (
+			Schedule_Notifier::get_instance()->take_recorded( $post_id )
+			&& array_intersect( array( 'datetime_start', 'timezone' ), $snapshot->changed_keys( $after ) )
+		) {
+			$this->snapshots[ $post_id ] = $snapshot->with_dates( $after );
+			$this->baselines[ $post_id ] = $this->baselines[ $post_id ]->with_dates( $after );
+		}
 	}
 
 	/**

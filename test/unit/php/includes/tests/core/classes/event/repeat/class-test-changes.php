@@ -889,6 +889,38 @@ class Test_Changes extends Base {
 	}
 
 	/**
+	 * A change says that people are emailed only when someone is going to a date it moves, by its moment too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get
+	 * @covers ::to_tell
+	 *
+	 * @return void
+	 */
+	public function test_notifies(): void {
+		$post_id  = $this->series();
+		$later    = $this->meta( '20:00:00', '21:00:00' );
+		$eastern  = array(
+			'gatherpress_datetime' => str_replace(
+				'UTC',
+				'America\/New_York',
+				$this->meta()['gatherpress_datetime']
+			),
+		);
+		$notifies = fn( array $meta ): bool
+			=> $this->preview_data( $post_id, array( 'pattern' => $this->weekly() ), $meta )['notifies'];
+
+		$this->assertFalse( $notifies( $later ), 'Nobody is going.' );
+
+		$this->rsvp( $post_id, '20990112T190000' );
+
+		$this->assertTrue( $notifies( $later ) );
+		$this->assertTrue( $notifies( $eastern ), 'The same date and time, in another timezone.' );
+		$this->assertFalse( $notifies( $this->meta() ), 'Nothing changes.' );
+	}
+
+	/**
 	 * An event's change, as a request describes it.
 	 *
 	 * @since TBD

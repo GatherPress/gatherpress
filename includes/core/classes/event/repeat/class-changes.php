@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -149,7 +150,7 @@ final class Changes {
 	 *
 	 * @return array<string, mixed> The `removed`, `moved` and `added` groups, each with its `total` and `occurrences`,
 	 *                              `through`, the last occurrence compared in full, or null when every occurrence
-	 *                              was, and `notifies`, whether a save emails the attendees it affects.
+	 *                              was, and `notifies`, whether a save emails any attendee.
 	 * @phpstan-return PreviewChanges
 	 */
 	protected function changes( array $plan, array $next ): array {
@@ -192,7 +193,11 @@ final class Changes {
 			'added'    => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
 			'through'  => $through?->label(),
 			// An event that starts to repeat with this change has the notice that offers to tell attendees instead.
-			'notifies' => $previous && Schedule_Notifier::get_instance()->notifies( $this->post_id ),
+			'notifies' => Schedule_Notifier::get_instance()->would_email(
+				$this->post_id,
+				$previous,
+				$this->to_tell( $before, $after, $removed, $map )
+			),
 		);
 	}
 
@@ -225,6 +230,33 @@ final class Changes {
 		);
 
 		return $compared + $this->removed_beyond( $through, $gone, $map );
+	}
+
+	/**
+	 * The occurrences whose attendees have something to hear: removed, moved, or at another moment on the same date.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by ID.
+	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by ID.
+	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
+	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
+	 *
+	 * @return string[] Their recurrence IDs, without those canceled on their own.
+	 */
+	protected function to_tell( array $before, array $after, array $removed, array $map ): array {
+		// A change of timezone keeps an occurrence's ID, but not its moment.
+		$retimed  = array_filter(
+			array_intersect_key( $before, $after ),
+			static fn( Occurrence $was ): bool => $was->start->getTimestamp()
+				!== $after[ $was->recurrence_id ]->start->getTimestamp()
+		);
+		$statuses = Occurrence_Status::of_occurrences( $this->post_id );
+
+		return array_filter(
+			array_map( 'strval', array_keys( $removed + $map + $retimed ) ),
+			static fn( string $id ): bool => Status::STATUS_CANCELED !== ( $statuses[ strtolower( $id ) ] ?? '' )
+		);
 	}
 
 	/**

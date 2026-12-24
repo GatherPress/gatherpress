@@ -97,8 +97,8 @@ Each occurrence has its own comments, so a conversation about one week's event d
 
 * **Reminders** go out before each occurrence, to that occurrence's attendees.
 * **Emails to attendees** are about one occurrence. In the email dialog, choose the occurrence under **Occurrence**. A message to All Members needs no occurrence.
-* **Schedule changes** that move or remove someone's date email them by themselves, a few minutes after you save. The email has their old and new date, or says that their date was removed.
-* **Other changes to the event**, such as a new venue, prompt a notice offering to tell attendees. That message goes to the people with an RSVP to any occurrence still to come, each once.
+* **Schedule changes** that move or remove someone's date email them by themselves, a few minutes after you save. The email has their old and new date, or says that their date was removed. It is on by default, and can be turned off under **Settings → RSVP → Notifications**.
+* **Other changes to the event**, such as a new venue, prompt a notice offering to tell attendees. With schedule change emails turned off, the notice covers a new date or time too. That message goes to the people with an RSVP to any occurrence still to come, each once.
 
 See [Emails](./emails.md).
 
