@@ -71,6 +71,7 @@ final class Setup {
 		Feed_Placeholder::get_instance();
 		Feed_Token::get_instance();
 		Private_Feed::get_instance();
+		Query_String_Feed::get_instance();
 
 		$this->setup_hooks();
 	}
@@ -98,62 +99,6 @@ final class Setup {
 		// PHP_INT_MIN so the calendar redirect runs before redirect_canonical() and any theme's own handler.
 		add_action( 'template_redirect', array( $this, 'maybe_handle_content_negotiation' ), PHP_INT_MIN );
 		add_filter( 'wp_headers', array( $this, 'filter_wp_headers' ) );
-		add_filter( 'request', array( $this, 'set_venue_feed_post_type' ) );
-		add_filter( 'post_comments_feed_link', array( $this, 'fix_query_string_feed_link' ) );
-	}
-
-	/**
-	 * Lets a venue's `?feed=ical&p=ID` link find the venue.
-	 *
-	 * With plain permalinks, core links a post's comment feed that way, and the
-	 * query then looks for the post type `post` only.
-	 *
-	 * @since TBD
-	 *
-	 * @param array<string, mixed> $query_vars The parsed request's query variables.
-	 *
-	 * @return array<string, mixed> The query variables, with the post type of a venue feed's post.
-	 */
-	public function set_venue_feed_post_type( array $query_vars ): array {
-		if (
-			self::ICAL_SLUG !== ( $query_vars['feed'] ?? '' )
-			|| empty( $query_vars['p'] )
-			|| ! empty( $query_vars['post_type'] )
-		) {
-			return $query_vars;
-		}
-
-		$post_type = (string) get_post_type( (int) $query_vars['p'] );
-
-		if ( $this->is_tax_like_type_for_event_supporting_types( $post_type ) ) {
-			$query_vars['post_type'] = $post_type;
-		}
-
-		return $query_vars;
-	}
-
-	/**
-	 * Turns a comment feed link that WordPress built as a path in a query string into a query string feed link.
-	 *
-	 * A post type with rewrites disabled has a query string permalink, so core
-	 * appends `/feed/ical/` to it, such as `/?my_venue=slug/feed/ical/`, which
-	 * is no feed. The feed query arg is what WordPress understands there.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $url The comment feed link.
-	 *
-	 * @return string The link with `feed=ical` as a query arg, or the link as it is.
-	 */
-	public function fix_query_string_feed_link( string $url ): string {
-		$suffix  = '/feed/' . self::ICAL_SLUG;
-		$trimmed = untrailingslashit( $url );
-
-		if ( ! str_contains( $url, '?' ) || ! str_ends_with( $trimmed, $suffix ) ) {
-			return $url;
-		}
-
-		return add_query_arg( 'feed', self::ICAL_SLUG, substr( $trimmed, 0, -strlen( $suffix ) ) );
 	}
 
 	/**
