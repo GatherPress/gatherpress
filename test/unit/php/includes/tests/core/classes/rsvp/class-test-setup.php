@@ -819,6 +819,45 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * For a repeating event, the page that says RSVPs closed links to the RSVP's own occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refuse_after_closing
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_links_a_closed_occurrence_to_its_own_page(): void {
+		$first      = time() + DAY_IN_SECONDS;
+		$second     = gmdate( 'Ymd', $first + DAY_IN_SECONDS ) . 'T190000';
+		$post_id    = $this->create_repeating_event( gmdate( 'Y-m-d', $first ), 'FREQ=DAILY' );
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '0' );
+		$token      = new Token( $comment_id );
+		$link_url   = '';
+
+		Occurrence_Link::get_instance()->link( $comment_id, $post_id, $second );
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '7*24' );
+		$token->generate_token();
+		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
+
+		add_filter(
+			'wp_die_handler',
+			static function () use ( &$link_url ): callable {
+				return static function ( string $message, string $title, array $args ) use ( &$link_url ): void {
+					$link_url = $args['link_url'];
+
+					throw new WPDieException( esc_html( $message ) );
+				};
+			},
+			20
+		);
+
+		$this->assertStringStartsWith( 'RSVPs for this occurrence closed on ', $this->run_token_handler() );
+		$this->assertStringContainsString( $second, $link_url, 'Failed to assert the link opens the occurrence.' );
+		$this->assertStringNotContainsString( Rsvp_Block::CONFIRMED_QUERY_ARG, $link_url );
+	}
+
+	/**
 	 * The link of a confirmed RSVP opens the session without asking again.
 	 *
 	 * @since 0.37.2
@@ -2687,34 +2726,9 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_get_token_landing_url_goes_to_the_occurrence_of_the_rsvp(): void {
-		Occurrence_Link::get_instance()->maybe_install();
-
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type'   => Event::POST_TYPE,
-				'post_status' => 'draft',
-			)
-		);
-
-		( new Event( $post_id ) )->rules()->replace(
-			array(
-				array(
-					'starts_on' => '2099-01-05',
-					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
-					'times'     => array( '19:00' ),
-					'timezone'  => 'UTC',
-					'duration'  => 60,
-				),
-			)
-		);
-		wp_update_post(
-			array(
-				'ID'          => $post_id,
-				'post_status' => 'publish',
-			)
-		);
-
+		$post_id    = $this->create_repeating_event( '2099-01-05', 'FREQ=WEEKLY;BYDAY=MO' );
 		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
 		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
 
 		$landing = Utility::invoke_hidden_method(
@@ -2801,6 +2815,47 @@ class Test_Setup extends Base {
 		update_post_meta( $post_id, 'gatherpress_capacity', $capacity );
 
 		$this->create_rsvp( $post_id, Status::ATTENDING, '1', $this->factory->user->create() );
+
+		return $post_id;
+	}
+
+	/**
+	 * Creates a published event that repeats at 19:00 UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $starts_on The first day, as Y-m-d.
+	 * @param string $rrule     The recurrence rule.
+	 *
+	 * @return int The event post ID.
+	 */
+	private function create_repeating_event( string $starts_on, string $rrule ): int {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $starts_on,
+					'rrule'     => $rrule,
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
 
 		return $post_id;
 	}
