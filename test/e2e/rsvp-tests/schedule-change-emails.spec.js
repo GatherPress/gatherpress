@@ -100,7 +100,7 @@ test.describe( 'Schedule change emails', () => {
 			const { message } = mails.find( ( { to } ) => to === event.people.Bob.email );
 			const id = `${ scheduleDay( 10 ).iso.replaceAll( '-', '' ) }T190000`;
 			const [ , url ] = new RegExp( `href="([^"]*${ id }[^"]*)"` ).exec( message );
-			const response = await page.goto( url.replaceAll( '&#038;', '&' ).replaceAll( '&amp;', '&' ) );
+			const response = await page.goto( url.replace( /&(?:amp|#038);/g, '&' ) );
 
 			expect( response.status() ).toBe( 200 );
 			await expect( page.getByRole( 'heading', { name: event.title } ).first() ).toBeVisible();
