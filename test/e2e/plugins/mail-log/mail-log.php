@@ -15,6 +15,7 @@ namespace GatherPress\Tests\E2E\Mail_Log;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit;
 
+use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Mailer;
 use WP_REST_Request;
@@ -83,16 +84,33 @@ function run_jobs(): void {
 }
 
 /**
+ * Run the hourly check for reminders now, if GatherPress has it scheduled.
+ *
+ * @since TBD
+ *
+ * @return void
+ */
+function run_reminders(): void {
+	if ( wp_next_scheduled( Reminder::SWEEP_ACTION ) ) {
+		Reminder::get_instance()->sweep();
+	}
+}
+
+/**
  * The kept emails whose text or subject has a string in it.
  *
  * @since TBD
  *
- * @param WP_REST_Request $request The request, with the string in `search`.
+ * @param WP_REST_Request $request The request, with the string in `search`, and `reminders` to check for those first.
  *
  * @return array<int, array<string, string>> Each email's `to`, `subject` and `message`, in recipient order.
  */
 function read( WP_REST_Request $request ): array {
 	global $wpdb;
+
+	if ( $request->get_param( 'reminders' ) ) {
+		run_reminders();
+	}
 
 	run_jobs();
 
