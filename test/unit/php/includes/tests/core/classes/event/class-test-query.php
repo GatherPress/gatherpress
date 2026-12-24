@@ -5569,7 +5569,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * Only lists of each event once show the occurrence stored past the horizon.
+	 * Only lists of each event once, and the admin list's picker, show the occurrence stored past the horizon.
 	 *
 	 * @since TBD
 	 *
@@ -5605,7 +5605,7 @@ class Test_Query extends Base {
 
 		$this->assertNotEmpty( $every->posts );
 		$this->assertNotContains( $far->recurrence_id, $this->shown_keys( $every ), 'A list of each occurrence.' );
-		$this->assertNotContains(
+		$this->assertContains(
 			$far->recurrence_id,
 			array_column(
 				Utility::invoke_hidden_method(
@@ -5615,7 +5615,7 @@ class Test_Query extends Base {
 				),
 				'recurrence_id'
 			),
-			"The admin list's occurrence choices."
+			"The admin list's picker offers it, as its row shows it."
 		);
 
 		// A month later still, so no occurrence within the horizon shares its month.

@@ -379,6 +379,95 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
+	 * A rebuild and the daily run write every row's status, including those they leave in place.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::rebuild_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::extend_rows
+	 *
+	 * @return void
+	 */
+	public function test_rebuild_and_daily_run_correct_statuses(): void {
+		global $wpdb;
+
+		$series   = $this->series();
+		$index    = Occurrence_Index::get_instance();
+		$expected = $this->statuses( $series );
+		$last     = array_key_last( $expected );
+		$spoil    = static fn() => $wpdb->update( // phpcs:ignore WordPress.DB
+			Occurrence_Index::table(),
+			array( 'status' => 'removed' ),
+			array( 'post_id' => $series )
+		);
+
+		$this->assertLessThan( gmdate( 'Ymd' ), array_key_first( $expected ), 'It has a past row, which is kept.' );
+
+		$spoil();
+		$index->rebuild( $series );
+		$this->assertSame( $expected, $this->statuses( $series ), 'A rebuild.' );
+
+		// As if a status changed between reading the last occurrence and storing it.
+		$outdated = static fn( array $occurrences ): array => array_map(
+			static fn( $occurrence ) => $occurrence->with_status( 'canceled' ),
+			$occurrences
+		);
+
+		$spoil();
+		Occurrence_Index_Rows::delete( $series, new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
+		add_filter( 'gatherpress_event_occurrences', $outdated );
+		$index->extend();
+		remove_filter( 'gatherpress_event_occurrences', $outdated );
+		$this->assertSame( $expected, $this->statuses( $series ), 'The daily run.' );
+	}
+
+	/**
+	 * Of two statuses with the same priority, a build and an event's own status pick the same one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write_all
+	 * @covers \GatherPress\Core\Event\Status::get_all
+	 *
+	 * @return void
+	 */
+	public function test_equal_priorities(): void {
+		$tied = static function ( array $statuses ): array {
+			// The names sort the other way around from the slugs, as terms come back by name.
+			$statuses['aa-tied'] = array(
+				'label'    => 'Zulu',
+				'priority' => 60,
+			);
+			$statuses['zz-tied'] = array(
+				'label'    => 'Alpha',
+				'priority' => 60,
+			);
+
+			return $statuses;
+		};
+
+		add_filter( 'gatherpress_event_statuses', $tied );
+
+		foreach (
+			array(
+				'aa-tied' => 'Zulu',
+				'zz-tied' => 'Alpha',
+			) as $slug => $name
+		) {
+			wp_insert_term( $name, Event::TAXONOMY_STATUS, array( 'slug' => $slug ) );
+		}
+
+		$series = $this->series();
+
+		wp_set_object_terms( $series, array( 'zz-tied', 'aa-tied' ), Event::TAXONOMY_STATUS );
+
+		$this->assertSame( array( 'aa-tied', 'zz-tied' ), ( new Event_Status( $series ) )->get_all() );
+		$this->assertSame( array( 'aa-tied' ), array_values( array_unique( $this->statuses( $series ) ) ) );
+		$this->assertTrue( Occurrence_Index_Status::write_all() );
+		$this->assertSame( array( 'aa-tied' ), array_values( array_unique( $this->statuses( $series ) ) ), 'A build.' );
+	}
+
+	/**
 	 * A failed write has the index built again.
 	 *
 	 * @since TBD

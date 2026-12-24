@@ -800,6 +800,8 @@ final class Index {
 		if ( $first ) {
 			$end     = $this->rows_end( $data );
 			$written = $this->insert( $event, max( $first, $from ?? $first ), $end ) && $written;
+			// Rows kept from before `$from` too, as a plugin can change which statuses there are.
+			$written = Index_Status::write( $post_id ) && $written;
 			$written = Index_Rows::insert_past_horizon( $event, $end ) && $written;
 		}
 
@@ -825,8 +827,7 @@ final class Index {
 		}
 
 		$event   = new Event( $post_id );
-		$written = Index_Status::write( $post_id )
-			&& ( ! $event->rules()->all() || $this->extend_rows( $post_id ) );
+		$written = $event->rules()->all() ? $this->extend_rows( $post_id ) : Index_Status::write( $post_id );
 
 		if ( ! $written ) {
 			$this->invalidate();
@@ -1020,8 +1021,9 @@ final class Index {
 	 * Add an event's occurrences from its last row up to the horizon.
 	 *
 	 * Rows past the horizon, left by a longer one, are deleted, and the one
-	 * for the next occurrence going ahead is stored again if still needed. An
-	 * event without rows is rebuilt.
+	 * for the next occurrence going ahead is stored again if still needed. The
+	 * statuses are written again, which corrects any that two changes at once
+	 * left out of date. An event without rows is rebuilt.
 	 *
 	 * @since TBD
 	 *
@@ -1047,6 +1049,7 @@ final class Index {
 		return Index_Rows::delete_past_horizon( $post_id )
 			&& Index_Rows::delete( $post_id, $end )
 			&& ( ! $ahead || $this->insert( $event, $next, $end ) )
+			&& Index_Status::write( $post_id )
 			&& Index_Rows::insert_past_horizon( $event, $end );
 	}
 

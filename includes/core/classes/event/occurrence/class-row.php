@@ -438,6 +438,8 @@ final class Row {
 	/**
 	 * Every occurrence the index holds for an event, in occurrence order.
 	 *
+	 * With the one past the horizon, if it has one, as that is the one its row shows.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
@@ -451,7 +453,7 @@ final class Row {
 		$occurrences = $wpdb->get_results(
 			$wpdb->prepare(
 				'SELECT recurrence_id, datetime_start, datetime_start_gmt, datetime_end, datetime_end_gmt, timezone'
-				. ' FROM %i WHERE post_id = %d AND past_horizon = 0 ORDER BY datetime_start_gmt, recurrence_id',
+				. ' FROM %i WHERE post_id = %d ORDER BY datetime_start_gmt, recurrence_id',
 				Index::table(),
 				$post_id
 			),

@@ -259,10 +259,11 @@ final class Index_Status {
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
 			$slugs = Event_Status::slugs( $post_type );
 
-			// An event with several shows the one with the highest priority, so that one is written last.
+			// An event with several shows the first `Event_Status::get_all()` lists, so they are written in reverse.
 			usort(
 				$slugs,
-				static fn( string $a, string $b ): int => Event_Status::priority( $a ) <=> Event_Status::priority( $b )
+				static fn( string $a, string $b ): int => array( Event_Status::priority( $a ), $b )
+					<=> array( Event_Status::priority( $b ), $a )
 			);
 
 			// Every event of the type first, as one without a status shows the default.

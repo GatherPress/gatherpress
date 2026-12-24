@@ -415,7 +415,8 @@ final class Status {
 		usort(
 			$valid_statuses,
 			static function ( string $a, string $b ): int {
-				return self::priority( $b ) <=> self::priority( $a );
+				// The slug settles a tie, so `Occurrence\Index_Status::write_all()` can pick the same one.
+				return array( self::priority( $b ), $a ) <=> array( self::priority( $a ), $b );
 			}
 		);
 
