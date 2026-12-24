@@ -35,7 +35,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:475](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L475)
+- [includes/core/classes/class-mailer.php:476](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L476)
 ```php
 do_action( 'gatherpress_email_delivery_failed', $type, $payload, $recipient, $exception )
 ```

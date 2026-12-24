@@ -184,6 +184,24 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Give a comment a status `wp_set_comment_status()` doesn't know.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The comment ID.
+	 * @param string $status     The `comment_approved` value.
+	 *
+	 * @return void
+	 */
+	public function set_comment_status( int $comment_id, string $status ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One row, with its cache cleared.
+		$wpdb->update( $wpdb->comments, array( 'comment_approved' => $status ), array( 'comment_ID' => $comment_id ) );
+		clean_comment_cache( $comment_id );
+	}
+
+	/**
 	 * Run every queued Mailer job, including the batches they queue, as cron would.
 	 *
 	 * @since 0.37.0

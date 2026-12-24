@@ -303,6 +303,10 @@ describe( 'repeat helpers', () => {
 		const timed = { frequency: 'DAILY', times: [ '20:00' ], duration: 60 };
 
 		expect( toRequest( null ) ).toEqual( { pattern: null } );
+		expect( toRequest( null, { rsvps: { default: 'next' } } ) ).toEqual( {
+			pattern: null,
+			rsvps: { default: 'next' },
+		} );
 		expect( toRequest( timed ) ).toEqual( { pattern: { frequency: 'DAILY' } } );
 		expect( toRequest( timed, { from: '2027-01-01' } ) ).toEqual( { pattern: timed, from: '2027-01-01' } );
 		expect( toRequest( timed, { from: '2027-01-01', cancel: true } ) ).toEqual( {

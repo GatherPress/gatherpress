@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -669,6 +670,41 @@ class Test_Schedule_Notifier extends Base {
 
 		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::HEARD_META_KEY ) );
 		$this->assertSame( array(), $this->sent );
+	}
+
+	/**
+	 * An RSVP the organizer canceled with its occurrence has an email of its own, and a kept one gets this one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_changes
+	 * @covers ::people
+	 * @covers ::attending
+	 *
+	 * @return void
+	 */
+	public function test_rsvps_the_organizer_chose_for_are_left_out(): void {
+		$post_id  = $this->series();
+		$canceled = $this->rsvp( $post_id, '20990112T190000', 'canceled@example.test' );
+		$previous = ( new Event( $post_id ) )->rules()->all();
+
+		$this->rsvp( $post_id, '20990126T190000', 'kept@example.test' );
+		$this->replace( $post_id, array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=4' ) );
+
+		$this->assertSame(
+			array( $canceled ),
+			( new Schedule_Change( $post_id ) )->handle(
+				$previous,
+				array( 'occurrences' => array( '20990112T190000' => 'cancel' ) )
+			)
+		);
+
+		$this->deliver( $post_id );
+
+		$this->assertSame( array( 'kept@example.test' ), $this->recipients() );
+		$this->assertStringContainsString( 'January 26, 2099 7:00 pm is no longer', $this->sent[0]['message'] );
+		$this->assertFalse( metadata_exists( 'comment', $canceled, Schedule_Notifier::HEARD_META_KEY ) );
+		$this->assertFalse( metadata_exists( 'comment', $canceled, Schedule_Notifier::MOVED_META_KEY ) );
 	}
 
 	/**

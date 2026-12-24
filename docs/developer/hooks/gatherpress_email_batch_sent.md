@@ -38,7 +38,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:693](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L693)
+- [includes/core/classes/class-mailer.php:696](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L696)
 ```php
 do_action( 'gatherpress_email_batch_sent', $type, $payload, $sent, $cursor )
 ```

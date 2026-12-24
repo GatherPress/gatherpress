@@ -194,6 +194,8 @@ const RepeatSchedule = () => {
 	const pattern = isEdited ? edited?.pattern ?? null : editablePattern( saved?.ended ? null : saved?.pattern );
 	// A scheduled change canceled in this edit stays canceled through later edits.
 	const canceled = isEdited && null === edited?.scheduled;
+	// So do the choices for the RSVPs of removed occurrences.
+	const rsvps = isEdited ? edited?.rsvps : null;
 	// A change to a started series begins on its change date, so its end comes after that.
 	const baseDate = started ? from : dateTimeStart;
 	const firstDate = baseDate.slice( 0, 10 );
@@ -203,6 +205,10 @@ const RepeatSchedule = () => {
 	const readOnly = mixedAllDay || false === saved?.showable;
 	// An end before the first occurrence would be refused, so it can't be saved while the controls show.
 	const endTooEarly = ! readOnly && Boolean( pattern?.ends_on && pattern.ends_on < firstDate );
+	// A choice doesn't change which occurrences the schedule has, so the preview isn't asked again for one.
+	const asked = previewValue( { isEdited, edited, datesEdited, followed, endTooEarly } );
+	const askedJson = JSON.stringify( asked ? { ...asked, rsvps: undefined } : null );
+	const previewed = useMemo( () => JSON.parse( askedJson ), [ askedJson ] );
 	const endError = started
 		? sprintf(
 			/* translators: %s: A date. */
@@ -229,7 +235,22 @@ const RepeatSchedule = () => {
 	 */
 	const update = ( next, { from: nextFrom = from, cancel = canceled } = {} ) => {
 		editPost( {
-			[ REPEAT_FIELD ]: toRequest( next, { from: started ? nextFrom : null, cancel } ),
+			[ REPEAT_FIELD ]: toRequest( next, { from: started ? nextFrom : null, cancel, rsvps } ),
+		} );
+	};
+
+	/**
+	 * Save what happens to the RSVPs of removed occurrences with the change that removes them.
+	 *
+	 * @since TBD
+	 *
+	 * @param {Object} choices The choices, as the field's `rsvps`.
+	 *
+	 * @return {void}
+	 */
+	const choose = ( choices ) => {
+		editPost( {
+			[ REPEAT_FIELD ]: toRequest( pattern, { from: started ? from : null, cancel: canceled, rsvps: choices } ),
 		} );
 	};
 
@@ -250,10 +271,10 @@ const RepeatSchedule = () => {
 	useEffect( () => {
 		if ( started && editedFrom && editedFrom < tomorrow ) {
 			editPost( {
-				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: canceled } ),
+				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: canceled, rsvps } ),
 			} );
 		}
-	}, [ started, editedFrom, tomorrow, edited, canceled, editPost ] );
+	}, [ started, editedFrom, tomorrow, edited, canceled, rsvps, editPost ] );
 
 	if ( mixedAllDay ) {
 		return (
@@ -495,7 +516,7 @@ const RepeatSchedule = () => {
 			<Text weight={ 500 } aria-live="polite">
 				{ summarize( pattern ) }
 			</Text>
-			<Preview value={ previewValue( { isEdited, edited, datesEdited, followed, endTooEarly } ) } />
+			<Preview value={ previewed } choices={ rsvps } onChoose={ choose } />
 			{ showScheduled && (
 				<VStack spacing={ 1 }>
 					<Text variant="muted">

@@ -268,6 +268,67 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * No one moves up when the event, or its occurrence, is canceled while the fill waits for the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote_waiting_list
+	 * @covers ::fresh_is_canceled
+	 *
+	 * @return void
+	 */
+	public function test_waiting_list_reads_the_cancellation_under_the_lock(): void {
+		global $wpdb;
+
+		$this->extend_index_horizon();
+		Event_Status::ensure_term( 'canceled' );
+
+		$canceled = get_term_by( 'slug', 'canceled', Event::TAXONOMY_STATUS );
+		$single   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$series   = $this->repeating_event();
+		$date     = '20990112T190000';
+		$override = Occurrence_Overrides::get_instance()->save( $series, $date );
+
+		$this->assertIsInt( $override );
+
+		// Each is the RSVPs' event and occurrence, then the post that is canceled.
+		foreach (
+			array(
+				'event'                    => array( $single, null, $single ),
+				'occurrence'               => array( $series, $date, $override ),
+				'occurrence of its series' => array( $series, '20990119T190000', $series ),
+			) as $name => list( $post_id, $recurrence_id, $canceled_id )
+		) {
+			update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+
+			foreach ( $this->factory()->user->create_many( 2 ) as $user_id ) {
+				( new Rsvp( $post_id, $recurrence_id ) )->save( $user_id, 'attending' );
+			}
+
+			update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+
+			$rsvp = new Rsvp( $post_id, $recurrence_id );
+
+			$this->assertFalse( $rsvp->is_canceled(), "Failed to assert the {$name} starts out not canceled." );
+
+			// Another request cancels it; this one's cache still says it isn't.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->replace(
+				$wpdb->term_relationships,
+				array(
+					'object_id'        => $canceled_id,
+					'term_taxonomy_id' => $canceled->term_taxonomy_id,
+				)
+			);
+
+			$this->assertFalse( $rsvp->is_canceled(), "Failed to assert the {$name} is cached." );
+			$this->assertSame( 0, $rsvp->check_waiting_list(), "Failed to assert the {$name} moves no one up." );
+			$this->assertTrue( Utility::invoke_hidden_method( $rsvp, 'fresh_is_canceled' ) );
+			$this->assertSame( 1, $rsvp->responses()['waiting_list']['count'] );
+		}
+	}
+
+	/**
 	 * Removing an attendee moves the next person up in the same request.
 	 *
 	 * @since TBD

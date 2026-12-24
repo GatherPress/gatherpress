@@ -26,7 +26,7 @@ use PMC\Unit_Test\Utility;
 /**
  * Class Test_Waiting_List.
  *
- * Publishing an occurrence's draft is tested with the occurrence's editor, in Test_Editor.
+ * Publishing and unpublishing an occurrence's override is tested with the occurrence's editor, in Test_Editor.
  *
  * @coversDefaultClass \GatherPress\Core\Rsvp\Waiting_List
  */
@@ -162,7 +162,7 @@ class Test_Waiting_List extends Base {
 		$instance = Waiting_List::get_instance();
 		$hooks    = array(
 			array( 'wp_after_insert_post', 'process' ),
-			array( 'wp_after_insert_post', 'process_on_publish' ),
+			array( 'wp_after_insert_post', 'process_on_status_change' ),
 			array( 'set_object_terms', 'process_on_restore' ),
 			array( Waiting_List::RETRY_ACTION, 'process' ),
 		);

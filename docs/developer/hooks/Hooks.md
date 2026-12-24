@@ -203,6 +203,10 @@
 
 - [`gatherpress_static_map_delete_unused_delay`](gatherpress_static_map_delete_unused_delay.md) Filters how long a replaced static map PNG stays on disk.
 
+## class-schedule-change.php
+
+- [`gatherpress_rsvp_schedule_changed`](gatherpress_rsvp_schedule_changed.md) Fires after a schedule change moved or canceled an RSVP, because it removed the RSVP's occurrence.
+
 ## class-scheduler.php
 
 - [`gatherpress_event_end_cache_keys`](gatherpress_event_end_cache_keys.md) Filters cache keys to invalidate when an event ends.

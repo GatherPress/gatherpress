@@ -791,8 +791,9 @@ final class Email {
 		 *
 		 * Covers the update an editor sends from an event, the confirmation an
 		 * attendee gets when they move off the waiting list, the reminder
-		 * attendees get before an event starts, and the email they get when a
-		 * schedule change moves or removes their date. Lets a site brand or reword the
+		 * attendees get before an event starts, the email they get when a
+		 * schedule change moves or removes their date, and the one about an RSVP
+		 * the organizer moved or canceled with it. Lets a site brand or reword the
 		 * subject, for example with a site prefix.
 		 *
 		 * @since 0.36.0
@@ -916,7 +917,7 @@ final class Email {
 				continue;
 			}
 
-			$recipient = $this->build_comment_recipient( $comment );
+			$recipient = self::build_comment_recipient( $comment );
 
 			if ( null !== $recipient ) {
 				$recipients[] = $recipient;
@@ -1081,7 +1082,7 @@ final class Email {
 	 *
 	 * @return Recipient|null Recipient row, or null when the RSVP has no provider.
 	 */
-	private function build_comment_recipient( WP_Comment $comment ): ?array {
+	public static function build_comment_recipient( WP_Comment $comment ): ?array {
 		$provider = Provider_Registry::get_instance()->for_comment( $comment );
 
 		if ( null === $provider ) {
