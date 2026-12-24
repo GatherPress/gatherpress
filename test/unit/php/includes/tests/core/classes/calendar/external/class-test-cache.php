@@ -187,13 +187,14 @@ class Test_Cache extends Base {
 		$cat_id   = $this->factory->category->create();
 		$term_id  = $this->factory->term->create( array( 'taxonomy' => Topic::TAXONOMY ) );
 
-		$this->go_to( get_term_feed_link( $cat_id, 'category', Setup::ICAL_SLUG ) );
+		// Term feed links come HTML-escaped (&amp;) with plain permalinks, and go_to() needs a raw URL.
+		$this->go_to( html_entity_decode( get_term_feed_link( $cat_id, 'category', Setup::ICAL_SLUG ) ) );
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A category feed is left alone.' );
 
 		$this->go_to( get_search_feed_link( 'a', Setup::ICAL_SLUG ) );
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A search feed is left alone.' );
 
-		$this->go_to( get_term_feed_link( $term_id, Topic::TAXONOMY, Setup::ICAL_SLUG ) );
+		$this->go_to( html_entity_decode( get_term_feed_link( $term_id, Topic::TAXONOMY, Setup::ICAL_SLUG ) ) );
 		$this->assertSame(
 			$stamp,
 			$instance->filter_last_post_modified( false, 'gmt' ),
