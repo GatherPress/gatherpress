@@ -37,12 +37,13 @@ use WP_Post_Type;
  * - A key the series no longer has, within its occurrences, redirects: to the same
  *   day's date when only the time moved, or to the next occurrence, with a notice
  *   saying the bookmarked occurrence is no longer on the schedule.
+ * - A calendar link goes to a moved occurrence's own download. A removed occurrence's is a 404.
  * - A malformed key, or one outside the series' occurrences, is a 404.
  * - An occurrence that has ended is `noindex`, so search shows the occurrences still to come, except the
  *   last one of a series that is over, so search still finds the series.
  *
- * Nothing is stored for this. Recording why an occurrence was removed, and when,
- * comes with the exceptions table.
+ * `Aliases` records where a schedule change moved an occurrence. Nothing is stored
+ * about a removed one, so the notice can't say when or why it was.
  *
  * @since TBD
  */
@@ -693,7 +694,7 @@ final class Pages {
 			return;
 		}
 
-		$this->send_elsewhere( $event, $key );
+		$this->send_elsewhere( $post, $event, $key );
 	}
 
 	/**
@@ -705,36 +706,84 @@ final class Pages {
 	 *
 	 * @since TBD
 	 *
-	 * @param Event  $event The event.
-	 * @param string $key   The key from the URL.
+	 * @param WP_Post $post  The event's post.
+	 * @param Event   $event The event.
+	 * @param string  $key   The key from the URL.
 	 *
 	 * @return void
 	 */
-	protected function send_elsewhere( Event $event, string $key ): void {
-		$day   = $this->day_of( $key );
-		$moved = $this->moved_to( $event, $key );
+	protected function send_elsewhere( WP_Post $post, Event $event, string $key ): void {
+		$day      = $this->day_of( $key );
+		$moved    = $this->moved_to( $event, $key );
+		$calendar = $this->is_calendar_request();
 
-		if ( $event->post && $moved ) {
-			$this->redirect( $this->next_url( $event->post, $moved ), 302 );
+		if ( $moved && ( ! $calendar || $this->is_replaced( $event, $key ) ) ) {
+			$this->redirect( $this->next_url( $post, $moved ), 302 );
 
 			return;
 		}
 
-		if (
-			! $day
-			|| '' !== (string) get_query_var( Calendar_Setup::QUERY_VAR )
-			|| ! $this->within_dates( $event, $day )
-		) {
+		if ( $calendar || ! $day || ! $this->within_dates( $event, $day ) ) {
 			$this->not_found();
 
 			return;
 		}
 
-		$permalink = (string) get_permalink( $event->post->ID ?? 0 );
+		$permalink = (string) get_permalink( $post );
 		$next      = $this->after_removed( $event, $day );
 		$target    = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
+	}
+
+	/**
+	 * Whether the request is for a calendar download, by its URL or its `Accept` header.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a calendar endpoint, or a client that prefers `text/calendar`.
+	 */
+	protected function is_calendar_request(): bool {
+		return ! empty( get_query_var( Calendar_Setup::QUERY_VAR ) )
+			|| Calendar_Setup::get_instance()->is_calendar_negotiated();
+	}
+
+	/**
+	 * Whether the occurrence from `moved_to()` is known to be the key's own, rather than another one that day.
+	 *
+	 * On a day with several occurrences, a time that isn't one of them can be
+	 * a removed one's. A page shows which occurrence it's for, but a download
+	 * can't say it's a different one.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $key   The key from the URL, which `moved_to()` found an occurrence for.
+	 *
+	 * @return bool True for a key that names just the day, a recorded move, or a day with one occurrence.
+	 */
+	protected function is_replaced( Event $event, string $key ): bool {
+		$day = $this->day_of( $key );
+
+		return 8 === strlen( $key )
+			|| null !== $this->carried_to( $event, $key )
+			|| ( $day && 1 === count( $this->all_on( $event, $day ) ) );
+	}
+
+	/**
+	 * The occurrence a schedule change gave a key's occurrence as its new date or time.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $key   The occurrence's old key.
+	 *
+	 * @return Occurrence|null The occurrence, or null without a recorded move or when it's gone since.
+	 */
+	protected function carried_to( Event $event, string $key ): ?Occurrence {
+		$carried = Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
+
+		return null === $carried ? null : $event->occurrences()->find( $carried );
 	}
 
 	/**
@@ -752,11 +801,9 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if it's gone.
 	 */
 	protected function moved_to( Event $event, string $key ): ?Occurrence {
-		$day     = $this->day_of( $key );
-		$carried = Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
+		$day = $this->day_of( $key );
 
-		return ( null === $carried ? null : $event->occurrences()->find( $carried ) )
-			?? ( $day ? $this->first_on( $event, $day ) : null );
+		return $this->carried_to( $event, $key ) ?? ( $day ? $this->first_on( $event, $day ) : null );
 	}
 
 	/**
@@ -881,16 +928,30 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if the day has none.
 	 */
 	protected function first_on( Event $event, DateTimeImmutable $day ): ?Occurrence {
+		return $this->all_on( $event, $day )[0] ?? null;
+	}
+
+	/**
+	 * The event's occurrences on a local day.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $day   The day, at midnight UTC.
+	 *
+	 * @return Occurrence[] The occurrences, by start.
+	 */
+	protected function all_on( Event $event, DateTimeImmutable $day ): array {
 		// A day's local dates start within a day either side of it in UTC.
 		$candidates = $event->occurrences()->starting_in( $day->modify( '-1 day' ), $day->modify( '+2 days' ) );
 
-		foreach ( $candidates as $occurrence ) {
-			if ( $occurrence->start->format( 'Ymd' ) === $day->format( 'Ymd' ) ) {
-				return $occurrence;
-			}
-		}
-
-		return null;
+		return array_values(
+			array_filter(
+				$candidates,
+				static fn( Occurrence $occurrence ): bool =>
+					$occurrence->start->format( 'Ymd' ) === $day->format( 'Ymd' )
+			)
+		);
 	}
 
 	/**

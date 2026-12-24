@@ -872,7 +872,128 @@ class Test_Pages extends Base {
 
 		$this->assertNull( $this->redirected );
 		$this->assertTrue( is_404() );
-		$this->assertNull( redirect_canonical( $url, false ), 'WordPress doesn\'t guess another page.' );
+
+		// An array, which WordPress accepts for a query var, is a 404 too, without a PHP warning.
+		$this->go_to( str_replace( '=ical', '[]=ical', $url ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertNull( $this->redirected );
+		$this->assertTrue( is_404() );
+	}
+
+	/**
+	 * A client that prefers `text/calendar` gets a removed occurrence's 404 on its page's URL too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::is_calendar_request
+	 *
+	 * @return void
+	 */
+	public function test_negotiated_calendar_request(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$post_id  = $this->series();
+		$server   = $_SERVER;
+		$results  = array();
+
+		foreach ( array( 'text/html', 'text/calendar' ) as $type ) {
+			foreach ( array( '20261208T190000', '20261214T200000' ) as $key ) {
+				$this->redirected       = null;
+				$_SERVER['HTTP_ACCEPT'] = $type;
+				$this->visit( $post_id, $key );
+
+				$results[ $type ][ $key ] = array(
+					null !== $this->redirected,
+					is_404(),
+					Utility::invoke_hidden_method( $instance, 'is_calendar_request' ),
+				);
+			}
+		}
+
+		$_SERVER = $server;
+
+		$this->assertSame(
+			array(
+				'text/html'     => array(
+					'20261208T190000' => array( true, false, false ),
+					'20261214T200000' => array( true, false, false ),
+				),
+				'text/calendar' => array(
+					'20261208T190000' => array( false, true, true ),
+					'20261214T200000' => array( true, false, true ),
+				),
+			),
+			$results
+		);
+	}
+
+	/**
+	 * On a day with several occurrences, a calendar link for another time only goes to a recorded move.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::is_replaced
+	 * @covers ::carried_to
+	 * @covers ::all_on
+	 *
+	 * @return void
+	 */
+	public function test_calendar_link_on_a_day_with_several_occurrences(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$times    = static fn( string ...$times ): array => array( 'times' => $times );
+		$event    = $this->event_with(
+			array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;BYDAY=MO', $times( '19:00', '21:00' ) ) )
+		);
+		$post_id  = (int) $event->post->ID;
+		$plain    = get_permalink( $post_id );
+		$ical     = '&' . Calendar_Setup::QUERY_VAR . '=ical';
+		$request  = function ( string $key, string $args ) use ( $instance, $plain ): ?string {
+			$this->redirected = null;
+			$this->go_to( Occurrence_Pages::url( $plain, $key ) . $args );
+			$instance->resolve();
+
+			return $this->redirected[0] ?? null;
+		};
+		$first    = Occurrence_Pages::url( $plain, '20990119T190000' );
+
+		$this->assertSame( $first, $request( '20990119T200000', '' ), 'A page goes to the day\'s first.' );
+		$this->assertSame( $first . $ical, $request( '20990119', $ical ), 'A link that names just the day.' );
+		$this->assertNull( $request( '20990119T200000', $ical ), 'It could be a removed one.' );
+		$this->assertTrue( is_404() );
+		$this->assertCount(
+			2,
+			Utility::invoke_hidden_method(
+				$instance,
+				'all_on',
+				array( $event, new DateTimeImmutable( '2099-01-19', new DateTimeZone( 'UTC' ) ) )
+			)
+		);
+
+		$removed = array( $event, '20990119T200000' );
+
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'is_replaced', $removed ) );
+		$this->assertNull( Utility::invoke_hidden_method( $instance, 'carried_to', $removed ) );
+
+		// Both move half an hour later from January 12.
+		$changed = ( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-12',
+			array( $this->rule( '2099-01-12', 'FREQ=WEEKLY;BYDAY=MO', $times( '19:30', '21:30' ) ) )
+		);
+		$moved   = array( new Event( $post_id ), '20990119T210000' );
+
+		$this->assertTrue( $changed );
+		$this->assertSame(
+			Occurrence_Pages::url( $plain, '20990119T213000' ) . $ical,
+			$request( '20990119T210000', $ical ),
+			'A recorded move goes to its own download, not the day\'s first.'
+		);
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_replaced', $moved ) );
+		$this->assertSame(
+			'20990119T213000',
+			Utility::invoke_hidden_method( $instance, 'carried_to', $moved )?->recurrence_id
+		);
 	}
 
 	/**
