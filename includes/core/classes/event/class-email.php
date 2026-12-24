@@ -481,7 +481,7 @@ final class Email {
 	 *
 	 * @return string The key.
 	 */
-	private static function recipient_key( array $row ): string {
+	public static function recipient_key( array $row ): string {
 		if ( is_email( $row['email'] ) ) {
 			return strtolower( $row['email'] );
 		}
@@ -766,7 +766,7 @@ final class Email {
 	 *
 	 * @return array{subject: string, body: string, headers: array<int, string>} Composed email.
 	 */
-	private function build_event_email(
+	public function build_event_email(
 		int $post_id,
 		string $message,
 		string $subject,
@@ -787,7 +787,8 @@ final class Email {
 		 * Filters the subject of an event email.
 		 *
 		 * Covers the update an editor sends from an event, the confirmation an
-		 * attendee gets when they move off the waiting list, and the reminder
+		 * attendee gets when they move off the waiting list, the message about
+		 * an RSVP a schedule change moved or canceled, and the reminder
 		 * attendees get before an event starts. Lets a site brand or reword the
 		 * subject, for example with a site prefix.
 		 *
@@ -899,7 +900,7 @@ final class Email {
 				continue;
 			}
 
-			$recipient = $this->build_comment_recipient( $comment );
+			$recipient = self::build_comment_recipient( $comment );
 
 			if ( null !== $recipient ) {
 				$recipients[] = $recipient;
@@ -1064,7 +1065,7 @@ final class Email {
 	 *
 	 * @return Recipient|null Recipient row, or null when the RSVP has no provider.
 	 */
-	private function build_comment_recipient( WP_Comment $comment ): ?array {
+	public static function build_comment_recipient( WP_Comment $comment ): ?array {
 		$provider = Provider_Registry::get_instance()->for_comment( $comment );
 
 		if ( null === $provider ) {

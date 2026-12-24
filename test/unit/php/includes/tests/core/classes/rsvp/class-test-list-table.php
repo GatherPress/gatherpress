@@ -21,6 +21,7 @@ use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Tests\Base;
@@ -463,6 +464,29 @@ class Test_List_Table extends Base {
 			$this->list_table->column_default( $row, 'response' ),
 			'Failed to assert response column shows Not Attending.'
 		);
+	}
+
+	/**
+	 * An RSVP a schedule change moved or canceled says so in the response column.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::column_default
+	 *
+	 * @return void
+	 */
+	public function test_column_default_response_schedule_change(): void {
+		$comment_id = $this->make_user_rsvp( Status::ATTENDING );
+		$column     = fn(): string => $this->list_table->column_default( $this->with_state( $comment_id ), 'response' );
+
+		wp_delete_object_term_relationships( $comment_id, Status::TAXONOMY );
+		$this->assertSame( '-', $column() );
+
+		update_comment_meta( $comment_id, Schedule_Change::OUTCOME_META, Schedule_Change::MOVED );
+		$this->assertSame( 'Moved to another occurrence', $column() );
+
+		update_comment_meta( $comment_id, Schedule_Change::OUTCOME_META, Schedule_Change::CANCELED );
+		$this->assertSame( 'Canceled with its occurrence', $column() );
 	}
 
 	/**

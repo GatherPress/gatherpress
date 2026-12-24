@@ -27,6 +27,7 @@ use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Rest_Api;
+use GatherPress\Core\Rsvp\Schedule_Change_Email;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
@@ -137,6 +138,11 @@ class Test_Setup extends Base {
 				Email::CONFIRMATION_TYPE,
 				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
 				'Rsvp\\Email must be instantiated so its mail type registers.'
+			);
+			$this->assertArrayHasKey(
+				Schedule_Change_Email::TYPE,
+				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
+				'Rsvp\\Schedule_Change_Email must be instantiated so its mail type registers.'
 			);
 		} finally {
 			// Put back every singleton the plugin booted, even after a failed assertion.

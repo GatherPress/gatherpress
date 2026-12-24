@@ -1,0 +1,162 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Repeat\Rsvp_Targets and Rsvp_Choice.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event\Repeat;
+
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Repeat\Rsvp_Choice;
+use GatherPress\Core\Event\Repeat\Rsvp_Targets;
+use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+
+/**
+ * Class Test_Rsvp_Targets.
+ *
+ * @since TBD
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Repeat\Rsvp_Targets
+ */
+class Test_Rsvp_Targets extends Base {
+
+	/**
+	 * The series the tests need.
+	 */
+	use Repeat_Preview_Fixture;
+
+	/**
+	 * A rule at 19:00 UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $starts_on The first date.
+	 * @param string $rrule     The recurrence rule.
+	 *
+	 * @return Rule The rule.
+	 */
+	protected function rule( string $starts_on, string $rrule ): Rule {
+		$rule = Rule::from_meta(
+			array(
+				'starts_on' => $starts_on,
+				'rrule'     => $rrule,
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			)
+		);
+
+		$this->assertInstanceOf( Rule::class, $rule );
+
+		return $rule;
+	}
+
+	/**
+	 * The next occurrence and the same month's nearest, on either side, for a removed one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::find
+	 * @covers ::next
+	 * @covers ::same_month
+	 * @covers ::open_between
+	 *
+	 * @return void
+	 */
+	public function test_find(): void {
+		$this->extend_index_horizon();
+
+		$post_id = $this->series();
+		$removed = ( new Event( $post_id ) )->occurrences()->find( '20990119T190000' );
+		// Every three weeks: January 5 and 26, February 16 and so on.
+		$rules   = array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;INTERVAL=3' ) );
+		$targets = new Rsvp_Targets( $post_id, $rules );
+
+		$this->assertSame( '20990126T190000', $targets->find( Rsvp_Choice::NEXT, $removed )?->recurrence_id );
+		$this->assertSame( '20990126T190000', $targets->find( Rsvp_Choice::SAME_MONTH, $removed )?->recurrence_id );
+		$this->assertNull( $targets->find( Rsvp_Choice::KEEP, $removed ) );
+		$this->assertNull( $targets->find( Rsvp_Choice::CANCEL, $removed ) );
+
+		// Canceling the nearest one leaves the others.
+		$override = get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990126T190000' ) );
+
+		$this->assertTrue( Occurrence_Status::set( $override, 'canceled' ) );
+		$targets = new Rsvp_Targets( $post_id, $rules );
+
+		$this->assertSame( '20990216T190000', $targets->find( Rsvp_Choice::NEXT, $removed )?->recurrence_id );
+		$this->assertSame( '20990105T190000', $targets->find( Rsvp_Choice::SAME_MONTH, $removed )?->recurrence_id );
+
+		$targets = new Rsvp_Targets( $post_id, array( $this->rule( '2099-02-03', 'FREQ=MONTHLY' ) ) );
+
+		$this->assertNull( $targets->find( Rsvp_Choice::SAME_MONTH, $removed ), 'January has none.' );
+	}
+
+	/**
+	 * Past the horizon only the series' first occurrence takes RSVPs, and a schedule can have none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::open_between
+	 *
+	 * @return void
+	 */
+	public function test_past_the_horizon(): void {
+		$post_id = $this->series();
+		$removed = ( new Event( $post_id ) )->occurrences()->find( '20990119T190000' );
+		$later   = new Rsvp_Targets( $post_id, array( $this->rule( '2099-01-27', 'FREQ=WEEKLY' ) ) );
+		$before  = new Rsvp_Targets( $post_id, array( $this->rule( '2099-01-06', 'FREQ=WEEKLY' ) ) );
+		$none    = new Rsvp_Targets( $post_id, array() );
+
+		$this->assertSame( '20990127T190000', $later->find( Rsvp_Choice::NEXT, $removed )?->recurrence_id );
+		$this->assertSame( '20990127T190000', $later->find( Rsvp_Choice::SAME_MONTH, $removed )?->recurrence_id );
+		$this->assertNull( $before->find( Rsvp_Choice::NEXT, $removed ) );
+		$this->assertSame( '20990106T190000', $before->find( Rsvp_Choice::SAME_MONTH, $removed )?->recurrence_id );
+		$this->assertNull( $none->find( Rsvp_Choice::NEXT, $removed ) );
+
+		$from = $removed->start->modify( '-1 month' );
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( $later, 'open_between', array( $from, $removed->start ) ),
+			'The first occurrence is after the range.'
+		);
+	}
+
+	/**
+	 * An occurrence's own choice comes first, then the default, then keeping its RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Rsvp_Choice::for_occurrence
+	 * @covers \GatherPress\Core\Event\Repeat\Rsvp_Choice::schema
+	 *
+	 * @return void
+	 */
+	public function test_choice(): void {
+		$choices = array(
+			'default'     => 'next',
+			'occurrences' => array( 'A' => 'cancel' ),
+		);
+
+		$this->assertSame( Rsvp_Choice::CANCEL, Rsvp_Choice::for_occurrence( $choices, 'A' ) );
+		$this->assertSame( Rsvp_Choice::NEXT, Rsvp_Choice::for_occurrence( $choices, 'B' ) );
+		$this->assertSame( Rsvp_Choice::KEEP, Rsvp_Choice::for_occurrence( array(), 'A' ) );
+		$this->assertSame( Rsvp_Choice::KEEP, Rsvp_Choice::for_occurrence( array( 'default' => 1 ), 'A' ) );
+
+		$schema = Rsvp_Choice::schema();
+
+		$this->assertTrue( rest_validate_value_from_schema( $choices, $schema ) );
+		$this->assertTrue( rest_validate_value_from_schema( null, $schema ) );
+		$this->assertWPError( rest_validate_value_from_schema( array( 'default' => 'other' ), $schema ) );
+		$this->assertWPError(
+			rest_validate_value_from_schema( array( 'occurrences' => array( 'A' => 'other' ) ), $schema )
+		);
+	}
+}

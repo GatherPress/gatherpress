@@ -20,6 +20,7 @@ use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use WP_Error;
 use WP_REST_Request;
 
@@ -31,12 +32,19 @@ use WP_REST_Request;
  * does, with `Planner`, and compares the two schedules the way
  * `Occurrence_Aliases` does after the write, so an occurrence shown as moved is one
  * whose RSVPs would follow it. A removed occurrence says how many RSVPs it has,
- * since they stay with an occurrence the series no longer has. `Preview`
- * answers its route with this.
+ * and where they could move, since they stay with an occurrence the series no
+ * longer has unless the organizer chooses otherwise. `Preview` answers its
+ * route with this.
  *
  * @since TBD
  *
- * @phpstan-type PreviewOccurrence array{id: string, label: string, rsvps: int}
+ * @phpstan-type PreviewTarget array{id: string, label: string}
+ * @phpstan-type PreviewOccurrence array{
+ *     id: string,
+ *     label: string,
+ *     rsvps: int,
+ *     targets?: array{next: ?PreviewTarget, same_month: ?PreviewTarget}
+ * }
  * @phpstan-type PreviewGroup array{total: int, occurrences: array<int, mixed>}
  * @phpstan-type PreviewChanges array{
  *     removed: PreviewGroup,
@@ -181,7 +189,7 @@ final class Changes {
 		);
 
 		return array(
-			'removed' => $this->group( array_values( $removed ), $rsvps ),
+			'removed' => $this->with_targets( $this->group( array_values( $removed ), $rsvps ), $removed, $next ),
 			'moved'   => $this->moved_group( array_values( $moved ), $rsvps ),
 			'added'   => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
 			'through' => $through?->label(),
@@ -424,6 +432,8 @@ final class Changes {
 					'status'                   => 'approve',
 					'count'                    => true,
 					Occurrence_Link::QUERY_VAR => $id,
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One occurrence's RSVPs.
+					'meta_query'               => array( Schedule_Change::exclusion() ),
 				)
 			);
 
@@ -459,6 +469,53 @@ final class Changes {
 			'total'       => count( $occurrences ),
 			'occurrences' => $listed,
 		);
+	}
+
+	/**
+	 * A group of removed occurrences, with where the RSVPs of each could move.
+	 *
+	 * Only an occurrence someone is attending, or on the waiting list of, has
+	 * RSVPs to move or cancel. A schedule that stops repeating has no other
+	 * occurrence to choose.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed>      $group   The group.
+	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
+	 * @param Rule[]                    $next    The rules the plan would leave.
+	 * @phpstan-param PreviewGroup $group
+	 *
+	 * @return array<string, mixed> The group, with `targets` on each occurrence whose RSVPs need a choice.
+	 * @phpstan-return PreviewGroup
+	 */
+	protected function with_targets( array $group, array $removed, array $next ): array {
+		$targets = $next ? new Rsvp_Targets( $this->post_id, $next ) : null;
+		$change  = new Schedule_Change( $this->post_id );
+		$now     = time();
+
+		foreach ( $group['occurrences'] as $index => $entry ) {
+			$occurrence = $removed[ $entry['id'] ];
+
+			if (
+				! $targets
+				|| ! $entry['rsvps']
+				|| $occurrence->start->getTimestamp() <= $now
+				|| ! $change->count_affected( $entry['id'] )
+			) {
+				continue;
+			}
+
+			foreach ( array( Rsvp_Choice::NEXT, Rsvp_Choice::SAME_MONTH ) as $choice ) {
+				$target = $targets->find( $choice, $occurrence );
+
+				$group['occurrences'][ $index ]['targets'][ $choice->value ] = $target ? array(
+					'id'    => $target->recurrence_id,
+					'label' => $target->label(),
+				) : null;
+			}
+		}
+
+		return $group;
 	}
 
 	/**

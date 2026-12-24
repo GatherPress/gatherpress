@@ -776,7 +776,9 @@ final class List_Table extends WP_List_Table {
 				// The status doesn't depend on whose RSVP it is, so one without a state still has it.
 				$state  = $item['state'] ?? null;
 				$status = $state instanceof State ? $state->data->status : Storage::get_status( $comment_id );
-				$output = Status::NO_STATUS !== $status ? $status->label() : '-';
+				// A schedule change takes the status of an RSVP it moves or cancels.
+				$label  = Status::NO_STATUS !== $status ? $status->label() : Schedule_Change::label( $comment_id );
+				$output = '' !== $label ? $label : '-';
 				break;
 			case 'event':
 				$event_title = is_scalar( $item['event_title'] ?? null ) ? (string) $item['event_title'] : '';

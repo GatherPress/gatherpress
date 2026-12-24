@@ -18,6 +18,7 @@ import { speak } from '@wordpress/a11y';
  * Internal dependencies
  */
 import { EVENT_REST_API } from '../../helpers/namespace';
+import RsvpChoices, { choiceFor, occurrenceWithRsvps } from './RsvpChoices';
 
 /**
  * How long the preview waits after the last edit before it asks the server, in milliseconds.
@@ -27,31 +28,6 @@ import { EVENT_REST_API } from '../../helpers/namespace';
  * @type {number}
  */
 export const PREVIEW_DELAY = 400;
-
-/**
- * An occurrence's label, with how many RSVPs it has when it has any.
- *
- * @since TBD
- *
- * @param {Object} occurrence       An occurrence from the preview.
- * @param {string} occurrence.label The occurrence's date, as people read it.
- * @param {number} occurrence.rsvps How many RSVPs it has.
- *
- * @return {string} Such as "December 18, 2026 7:00 pm (3 RSVPs)".
- */
-export const occurrenceWithRsvps = ( { label, rsvps } ) =>
-	rsvps
-		? sprintf(
-			/* translators: 1: The occurrence's date. 2: How many RSVPs it has, such as "3 RSVPs". */
-			__( '%1$s (%2$s)', 'gatherpress' ),
-			label,
-			sprintf(
-				/* translators: %d: A number of RSVPs. */
-				_n( '%d RSVP', '%d RSVPs', rsvps, 'gatherpress' ),
-				rsvps,
-			),
-		)
-		: label;
 
 /**
  * How far the preview compared, when it couldn't compare every occurrence.
@@ -174,16 +150,20 @@ const OccurrenceGroup = ( { title, group, renderOccurrence, isFlagged } ) => {
  * Asks the server, which plans the change as a save does, so the list
  * matches what saving would do. A moved occurrence is one whose RSVPs follow it
  * to its new date. A removed occurrence's RSVPs stay with an occurrence the series no
- * longer has, so a removed occurrence with RSVPs is flagged.
+ * longer has, unless the organizer chooses to move or cancel them, so a removed
+ * occurrence with RSVPs is flagged.
  *
  * @since TBD
  *
- * @param {Object}      props       Component props.
- * @param {Object|null} props.value The `gatherpress_repeat` value a save would send, or null to show nothing.
+ * @param {Object}      props          Component props.
+ * @param {Object|null} props.value    The `gatherpress_repeat` value a save would send, without its RSVP choices,
+ *                                     or null to show nothing.
+ * @param {Object|null} props.choices  What happens to the RSVPs of removed occurrences, as the field's `rsvps`.
+ * @param {Function}    props.onChoose Called with the changed choices.
  *
  * @return {JSX.Element|null} The preview, or nothing without a change to preview.
  */
-const Preview = ( { value } ) => {
+const Preview = ( { value, choices, onChoose } ) => {
 	const { postId, datetime, isAllDay } = useSelect( ( select ) => {
 		const editor = select( 'core/editor' );
 		const meta = editor.getEditedPostAttribute( 'meta' );
@@ -279,7 +259,11 @@ const Preview = ( { value } ) => {
 	}
 
 	const { removed, moved, added, through } = result.changes;
-	const flagged = removed?.occurrences?.some( ( occurrence ) => occurrence.rsvps );
+	const movable = removed?.occurrences?.filter( ( { targets } ) => targets ) ?? [];
+	// RSVPs that can't move, such as from people who aren't attending, stay too.
+	const flagged = removed?.occurrences?.some(
+		( { id, rsvps, targets } ) => rsvps && ( ! targets || 'keep' === choiceFor( choices, id ) ),
+	);
 	const changed = removed?.total || moved?.total || added?.total;
 
 	return (
@@ -305,6 +289,9 @@ const Preview = ( { value } ) => {
 				renderOccurrence={ occurrenceWithRsvps }
 				isFlagged={ ( occurrence ) => Boolean( occurrence.rsvps ) }
 			/>
+			{ 0 < movable.length && (
+				<RsvpChoices occurrences={ movable } choices={ choices } onChange={ onChoose } />
+			) }
 			<OccurrenceGroup
 				title={ __( 'Move these occurrences, with their RSVPs', 'gatherpress' ) }
 				group={ moved }

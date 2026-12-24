@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 /**
@@ -15,7 +15,8 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import Preview, { PREVIEW_DELAY, changeSummary, coverage, occurrenceWithRsvps } from '@src/components/RepeatSchedule/Preview';
+import Preview, { PREVIEW_DELAY, changeSummary, coverage } from '@src/components/RepeatSchedule/Preview';
+import { choiceFor, occurrenceWithRsvps } from '@src/components/RepeatSchedule/RsvpChoices';
 
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
@@ -23,6 +24,16 @@ jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
 jest.mock( '@wordpress/components', () => ( {
 	Notice: ( { children } ) => <div role="note">{ children }</div>,
+	SelectControl: ( { label, help, value: selected, options, onChange } ) => (
+		<div>
+			<select aria-label={ label } value={ selected } onChange={ ( e ) => onChange( e.target.value ) }>
+				{ options.map( ( option ) => (
+					<option key={ option.value } value={ option.value }>{ option.label }</option>
+				) ) }
+			</select>
+			<span>{ help }</span>
+		</div>
+	),
 	__experimentalText: ( { children, isDestructive } ) => (
 		<p data-destructive={ isDestructive ? 'true' : undefined }>{ children }</p>
 	),
@@ -389,6 +400,74 @@ describe( 'RepeatSchedule Preview', () => {
 	} );
 } );
 
+describe( 'RSVP choices', () => {
+	const first = {
+		id: '20990112T190000',
+		label: 'January 12',
+		rsvps: 3,
+		targets: { next: { id: '20990201T190000', label: 'February 1' }, same_month: null },
+	};
+	const second = { ...first, id: '20990119T190000', label: 'January 19', rsvps: 1 };
+	const show = async ( occurrences, choices ) => {
+		const onChoose = jest.fn();
+
+		apiFetch.mockResolvedValue( { removed: { total: occurrences.length, occurrences }, moved: none, added: none } );
+		render( <Preview value={ value } choices={ choices } onChoose={ onChoose } /> );
+		await settle();
+
+		return onChoose;
+	};
+
+	beforeEach( () => {
+		jest.useFakeTimers();
+		jest.clearAllMocks();
+		mockEditor( {} );
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it( 'keeps RSVPs until a choice is made, and offers one for the change and each occurrence', async () => {
+		const onChoose = await show( [ first, second ], null );
+
+		expect( screen.getByRole( 'note' ) ).toBeInTheDocument();
+		expect( screen.getAllByText( 'RSVPs stay with this removed occurrence.' ) ).toHaveLength( 2 );
+		expect( screen.queryByText( /get an email/ ) ).not.toBeInTheDocument();
+
+		const selects = screen.getAllByRole( 'combobox' );
+
+		expect( selects.map( ( select ) => select.value ) ).toEqual( [ 'keep', '', '' ] );
+
+		fireEvent.change( selects[ 0 ], { target: { value: 'next' } } );
+		expect( onChoose ).toHaveBeenLastCalledWith( { default: 'next' } );
+
+		fireEvent.change( selects[ 1 ], { target: { value: 'cancel' } } );
+		expect( onChoose ).toHaveBeenLastCalledWith( { occurrences: { [ first.id ]: 'cancel' } } );
+	} );
+
+	it( 'says where RSVPs go, that people are emailed, and drops the warning once none stay', async () => {
+		const choices = { default: 'next', occurrences: { [ second.id ]: 'same_month' } };
+		const onChoose = await show( [ first, second ], choices );
+
+		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'RSVPs move to February 1.' ) ).toBeInTheDocument();
+		expect( screen.getByText( /no occurrence to move to/ ) ).toBeInTheDocument();
+		expect( screen.getByText( /get an email/ ) ).toBeInTheDocument();
+
+		fireEvent.change( screen.getAllByRole( 'combobox' )[ 2 ], { target: { value: '' } } );
+		expect( onChoose ).toHaveBeenLastCalledWith( { default: 'next', occurrences: {} } );
+	} );
+
+	it( 'offers nothing for RSVPs that can\'t move, which still warn', async () => {
+		await show( [ first, { ...second, targets: undefined } ], { default: 'cancel' } );
+
+		expect( screen.getByText( 'RSVPs are canceled.' ) ).toBeInTheDocument();
+		expect( screen.getAllByRole( 'combobox' ) ).toHaveLength( 2 );
+		expect( screen.getByRole( 'note' ) ).toBeInTheDocument();
+	} );
+} );
+
 describe( 'changeSummary', () => {
 	it( 'counts each kind of occurrence, and says when every occurrence stays', () => {
 		expect( changeSummary( { removed: { total: 1 }, moved: { total: 2 }, added: { total: 0 } } ) ).toBe(
@@ -412,5 +491,17 @@ describe( 'occurrenceWithRsvps', () => {
 	it( 'adds an occurrence\'s RSVPs only when it has some', () => {
 		expect( occurrenceWithRsvps( { label: 'June 1', rsvps: 0 } ) ).toBe( 'June 1' );
 		expect( occurrenceWithRsvps( { label: 'June 1', rsvps: 2 } ) ).toBe( 'June 1 (2 RSVPs)' );
+	} );
+} );
+
+describe( 'choiceFor', () => {
+	it( 'prefers the occurrence\'s own choice, then the whole change\'s, then keeping', () => {
+		const choices = { default: 'next', occurrences: { A: 'cancel' } };
+
+		expect( choiceFor( choices, 'A' ) ).toBe( 'cancel' );
+		expect( choiceFor( choices, 'B' ) ).toBe( 'next' );
+		expect( choiceFor( { default: 'next' }, 'A' ) ).toBe( 'next' );
+		expect( choiceFor( {}, 'A' ) ).toBe( 'keep' );
+		expect( choiceFor( null, 'A' ) ).toBe( 'keep' );
 	} );
 } );

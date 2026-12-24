@@ -270,8 +270,14 @@ final class Storage {
 		// Held RSVPs would bypass the approved status.
 		unset( $args['include_unapproved'] );
 
-		// This storage's scope wins over the caller's args.
-		$args = array_merge( $args, $this->query_args() );
+		// This storage's scope wins over the caller's args, and its meta query joins the caller's.
+		$scope = $this->query_args();
+
+		if ( ! empty( $args['meta_query'] ) && isset( $scope['meta_query'] ) ) {
+			$scope['meta_query'][] = $args['meta_query'];
+		}
+
+		$args = array_merge( $args, $scope );
 
 		$states = array();
 
@@ -367,6 +373,9 @@ final class Storage {
 
 		if ( null !== $this->recurrence_id ) {
 			$args[ Occurrence_Link::QUERY_VAR ] = $this->recurrence_id;
+			// An RSVP a schedule change moved or canceled is a record, even once its occurrence is back.
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One occurrence's RSVPs.
+			$args['meta_query'] = array( Schedule_Change::exclusion() );
 		}
 
 		return $args;

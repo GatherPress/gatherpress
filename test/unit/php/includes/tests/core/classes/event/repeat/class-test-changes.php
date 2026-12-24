@@ -16,6 +16,8 @@ use GatherPress\Core\Event\Repeat\Changes as Repeat_Changes;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Rsvp;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
@@ -866,5 +868,61 @@ class Test_Changes extends Base {
 		}
 
 		return new Repeat_Changes( $post_id, $request, new Repeat_Planner() );
+	}
+
+	/**
+	 * A removed occurrence that people are attending says where their RSVPs could move.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::with_targets
+	 *
+	 * @return void
+	 */
+	public function test_removed_occurrences_have_targets(): void {
+		$post_id = $this->series();
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 1200 );
+		$this->rsvp( $post_id, '20990112T190000' );
+		( new Rsvp( $post_id, '20990126T190000' ) )->save( $this->factory()->user->create(), 'not_attending' );
+
+		$value    = array( 'pattern' => array_merge( $this->weekly(), array( 'interval' => 4 ) ) );
+		$listed   = $this->preview_data( $post_id, $value, $this->meta() )['removed']['occurrences'];
+		$entries  = array_column( $listed, null, 'id' );
+		$expected = array(
+			'next'       => '20990202T190000',
+			'same_month' => '20990105T190000',
+		);
+
+		$this->assertSame(
+			$expected,
+			array_map( static fn( array $target ): string => $target['id'], $entries['20990112T190000']['targets'] )
+		);
+		$this->assertNotSame( '', $entries['20990112T190000']['targets']['next']['label'] );
+		$this->assertArrayNotHasKey( 'targets', $entries['20990119T190000'], 'It has no RSVPs.' );
+		$this->assertArrayNotHasKey( 'targets', $entries['20990126T190000'], 'Nobody is attending it.' );
+
+		// Without a schedule, there is nothing to choose.
+		$changes = $this->changes( $post_id, $value, $this->meta() );
+		$removed = array(
+			'20990112T190000' => ( new Event( $post_id ) )->occurrences()->find( '20990112T190000' ),
+		);
+		$group   = array(
+			'total'       => 1,
+			'occurrences' => array( array_diff_key( $entries['20990112T190000'], array( 'targets' => 1 ) ) ),
+		);
+
+		$this->assertSame(
+			$group,
+			Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $removed, array() ) )
+		);
+
+		// An ended schedule leaves nowhere to move to.
+		$ended = ( new Event( $post_id ) )->rules()->all()[0]->to_meta();
+		$rule  = Rule::from_meta( array_merge( $ended, array( 'ends_on' => '2099-01-05' ) ) );
+		$found = Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $removed, array( $rule ) ) );
+
+		$this->assertNull( $found['occurrences'][0]['targets']['next'] );
 	}
 }

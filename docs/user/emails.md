@@ -36,6 +36,10 @@ It covers different needs:
     * When spots open up on a full event, people on the waiting list move to attending, and each one gets an email confirming their spot.
     * Because it is about their own RSVP, it goes out even if they turned event updates off.
     * It is on by default, and can be turned off under **Settings → RSVP → Notifications**.
+* RSVPs changed by a new schedule
+    * When a schedule change to a recurring event removes occurrences and the organizer moves or cancels their RSVPs, each person affected gets one email saying what happened to each of their RSVPs.
+    * Because it is about their own RSVP, it goes out even if they turned event updates off.
+    * Nobody is emailed when the RSVPs are kept. See [RSVPs to removed occurrences](./recurring-events.md#rsvps-to-removed-occurrences).
 * Event reminders
     * Attendees get an email a day before an event starts by default, and can also get one an hour before. Reminders are on by default. The timings can be changed, or the reminders turned off, under **Settings → RSVP → Notifications**.
     * When more than one reminder is due at once, for example for an event published an hour before it starts, attendees get one email.

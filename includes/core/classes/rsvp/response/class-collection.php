@@ -73,7 +73,9 @@ final class Collection {
 		usort(
 			$waiting_list,
 			fn( State $a, State $b )
-				=> $a->data->timestamp <=> $b->data->timestamp
+				// RSVPs moved together by a schedule change share a second, so the ID keeps their order.
+				=> array( $a->data->timestamp, (int) $a->comment->comment_ID )
+					<=> array( $b->data->timestamp, (int) $b->comment->comment_ID )
 		);
 
 		return $waiting_list;

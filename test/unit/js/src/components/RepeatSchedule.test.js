@@ -35,8 +35,12 @@ jest.mock( '@wordpress/data', () => {
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
 // The preview asks the server, and has tests of its own; here only what it's given matters.
-jest.mock( '@src/components/RepeatSchedule/Preview', () => ( { value } ) => (
-	<output data-testid="repeat-preview">{ JSON.stringify( value ) }</output>
+jest.mock( '@src/components/RepeatSchedule/Preview', () => ( { value, choices, onChoose } ) => (
+	<>
+		<output data-testid="repeat-preview">{ JSON.stringify( value ) }</output>
+		<output data-testid="repeat-choices">{ JSON.stringify( choices ) }</output>
+		<button type="button" onClick={ () => onChoose( { default: 'next' } ) }>Choose next</button>
+	</>
 ) );
 
 jest.mock( '@wordpress/components', () => {
@@ -531,6 +535,36 @@ describe( 'RepeatSchedule component', () => {
 
 		fireEvent.change( applyFrom.getByLabelText( 'Pick an occurrence' ), { target: { value: '2000-01-01' } } );
 		expect( lastSaved().from ).toBe( tomorrow );
+	} );
+
+	it( 'saves a choice for removed RSVPs with the change, without asking the preview about it', () => {
+		const rsvps = { default: 'cancel' };
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited: { pattern: weekly, rsvps } } );
+		const { unmount } = render( <RepeatSchedule /> );
+
+		expect( JSON.parse( screen.getByTestId( 'repeat-preview' ).textContent ) ).toEqual( { pattern: weekly } );
+		expect( screen.getByTestId( 'repeat-choices' ) ).toHaveTextContent( JSON.stringify( rsvps ) );
+
+		// A later edit keeps the choice.
+		fireEvent.click( screen.getByRole( 'button', { name: 'Friday' } ) );
+		expect( lastSaved().rsvps ).toEqual( rsvps );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Choose next' } ) );
+		expect( lastSaved().rsvps ).toEqual( { default: 'next' } );
+		expect( lastSaved().from ).toBeUndefined();
+		unmount();
+
+		// A started series keeps its change date.
+		mockEditor( {
+			saved: { pattern: weekly, showable: true },
+			edited: { pattern: weekly, from: '2099-06-01' },
+			status: 'publish',
+			json: past,
+		} );
+		render( <RepeatSchedule /> );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Choose next' } ) );
+		expect( lastSaved() ).toEqual( expect.objectContaining( { from: '2099-06-01', rsvps: { default: 'next' } } ) );
 	} );
 
 	it( 'moves a change date left from before midnight to tomorrow', () => {
