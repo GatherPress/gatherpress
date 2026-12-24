@@ -136,6 +136,21 @@ describe( 'OccurrenceSearch', () => {
 		apiFetch.mockReset();
 	} );
 
+	it( 'shows the status an occurrence sets for itself', async () => {
+		editing( saved );
+		apiFetch.mockResolvedValue( {
+			occurrences: [
+				{ ...date( 5, 'publish' ), status_label: 'Canceled' },
+				{ ...date( 12, 'publish' ), status_label: 'Postponed' },
+			],
+		} );
+
+		await renderSearch();
+
+		expect( screen.getByRole( 'button', { name: 'January 5, 2099 7:00 pm (Canceled)' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: 'January 12, 2099 7:00 pm (Postponed)' } ) ).toBeInTheDocument();
+	} );
+
 	it( 'offers the next occurrences, marking the edited and draft ones, until one is picked', async () => {
 		editing( saved );
 		apiFetch.mockResolvedValue( { occurrences: [ date( 5 ), date( 12, 'publish' ), date( 19, 'draft' ) ] } );
@@ -157,7 +172,7 @@ describe( 'OccurrenceSearch', () => {
 		const { unmount } = await renderSearch();
 
 		expect( screen.getByRole( 'group', { name: 'Edit an occurrence' } ) ).toHaveAccessibleDescription(
-			'Give one occurrence its own title, description, image, venue or RSVP settings. The other occurrences follow the event.',
+			'Give one occurrence its own title, description, image, venue, status or RSVP settings. The other occurrences follow the event.',
 		);
 
 		unmount();

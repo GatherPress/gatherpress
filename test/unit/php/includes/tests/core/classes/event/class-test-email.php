@@ -13,6 +13,8 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Email;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
@@ -221,6 +223,7 @@ class Test_Email extends Base {
 	 * Check that a change message queues attending and waiting list apart from not attending.
 	 *
 	 * @covers ::send_change_emails
+	 * @covers ::change_payload
 	 *
 	 * @return void
 	 */
@@ -2753,6 +2756,49 @@ class Test_Email extends Base {
 			'20990105T190000',
 			$email['body'],
 			"Its RSVP link is the first occurrence's."
+		);
+
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
+			'canceled'
+		);
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				'get_reminder_attendees',
+				array(
+					array(
+						'post_id' => $post_id,
+						'start'   => '2099-01-05 19:00:00',
+					),
+				)
+			),
+			'The first occurrence is canceled on its own.'
+		);
+
+		// The other way around: the event canceled, and this occurrence kept.
+		( new Event_Status( $post_id ) )->set( 'canceled' );
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
+			'scheduled'
+		);
+
+		$this->assertCount(
+			1,
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				'get_reminder_attendees',
+				array(
+					array(
+						'post_id'       => $post_id,
+						'start'         => '2099-01-05 19:00:00',
+						'recurrence_id' => '20990105T190000',
+					),
+				)
+			),
+			'An occurrence that goes ahead is reminded.'
 		);
 	}
 

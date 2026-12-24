@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
-use GatherPress\Core\Event\Status;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Utility;
 
@@ -45,7 +45,7 @@ final class Occurrence {
 		public readonly DateTimeImmutable $start,
 		public readonly DateTimeImmutable $end,
 		public readonly bool $is_all_day = false,
-		public readonly string $status = Status::STATUS_SCHEDULED
+		public readonly string $status = Event_Status::STATUS_SCHEDULED
 	) {}
 
 	/**
@@ -56,7 +56,27 @@ final class Occurrence {
 	 * @return bool True when the occurrence is canceled.
 	 */
 	public function is_canceled(): bool {
-		return Status::STATUS_CANCELED === $this->status;
+		return Event_Status::STATUS_CANCELED === $this->status;
+	}
+
+	/**
+	 * The occurrence with a status.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $status The status, one of the event status slugs.
+	 *
+	 * @return self The occurrence itself when it has the status, or a copy that does.
+	 */
+	public function with_status( string $status ): self {
+		return $status === $this->status ? $this : new self(
+			$this->series_post_id,
+			$this->recurrence_id,
+			$this->start,
+			$this->end,
+			$this->is_all_day,
+			$status
+		);
 	}
 
 	/**

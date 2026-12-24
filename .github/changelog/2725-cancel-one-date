@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Give a single occurrence of a repeating event its own status, such as Canceled for a holiday week or Postponed, without changing the schedule or the other occurrences. An occurrence's own status wins over the event's, so you can cancel the whole event and keep one occurrence. It works as it does for a one-off event, and the editor offers to tell that occurrence's attendees.

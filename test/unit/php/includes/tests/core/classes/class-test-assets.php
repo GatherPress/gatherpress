@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -361,6 +362,17 @@ class Test_Assets extends Base {
 			'<div id="gatherpress-event-communication-modal"></div>',
 			$output,
 			'Failed to assert event_communication_modal output div.'
+		);
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- An override has no page to go to.
+		$GLOBALS['post'] = $this->factory->post->create_and_get(
+			array( 'post_type' => Occurrence_Overrides::POST_TYPE )
+		);
+
+		$this->assertSame(
+			'<div id="gatherpress-event-communication-modal"></div>',
+			Utility::buffer_and_return( array( $instance, 'event_communication_modal' ) ),
+			"Failed to assert one occurrence's editor has the modal."
 		);
 	}
 

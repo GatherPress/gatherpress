@@ -8,6 +8,7 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import { createMomentWithTimezone } from '../../helpers/datetime';
 import { findEventPostById } from '../../helpers/event';
+import { getOccurrenceStatus } from '../../helpers/event-status';
 import { REPEAT_FIELD } from '../../helpers/repeat';
 import { getViewerTimeLabel } from './viewer-time';
 
@@ -94,7 +95,7 @@ export function showsRepeatByDefault( select, clientId ) {
 }
 
 /**
- * Gives an Event Date the occurrence of the row it is in, in a list with a row for each occurrence.
+ * Gives an Event Date the occurrence, and its status, of the row it is in, in a list with a row for each occurrence.
  *
  * @since TBD
  *
@@ -115,6 +116,7 @@ export function withOccurrence( data, occurrence, postId ) {
 		dateTimeEnd: occurrence.end,
 		isAllDay: Boolean( occurrence.is_all_day ),
 		timezone: occurrence.timezone ?? data.timezone,
+		status: getOccurrenceStatus( occurrence.status, data.status ),
 	};
 }
 

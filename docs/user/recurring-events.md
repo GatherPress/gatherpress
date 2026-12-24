@@ -48,13 +48,31 @@ Give one occurrence its own title, description, excerpt, featured image, venue, 
 
 An occurrence's changes start as a draft. Until you publish them, the occurrence's page shows the event's details. To take an occurrence's changes down without losing them, click **Switch to draft**.
 
-Only what you change is saved for the occurrence. Anything you leave as it is keeps following the event, so a later change to the event still reaches this occurrence. In the occurrence search, an occurrence with published changes is marked **(edited)**, and one with a draft is marked **(draft)**.
+Only what you change is saved for the occurrence. Anything you leave as it is keeps following the event, so a later change to the event still reaches this occurrence. In the occurrence search, an occurrence with published changes is marked **(edited)**, one with a draft **(draft)**, and one with its own status shows that instead, such as **(Canceled)**.
 
 To go back to the event's details, open the occurrence and, in the **Occurrence** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every occurrence, click **Edit all occurrences**.
 
 An occurrence with no venue of its own shows the event's, so removing an occurrence's venue brings back the event's, and so does removing all of its topics. To make one occurrence online, turn on **This is an online event** in its **Venue settings** and add its link.
 
 An occurrence's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the event under its own venue and topics.
+
+## Change the status of one occurrence
+
+An occurrence has the event's status until you give it its own, such as **Canceled** for a holiday week. Its own status always wins, so you can also cancel the whole event and keep one occurrence **Scheduled**. The schedule and the other occurrences don't change.
+
+1. Open the occurrence in the editor, as in [Edit one occurrence](#edit-one-occurrence).
+2. In the **Occurrence** panel, set **Occurrence status**.
+3. Click **Publish**, or **Save** if it already has published changes.
+
+Each status works as it does for an event that doesn't repeat. The occurrence keeps its page and stays in event lists, the Occurrence Selector and the calendar. The date of a canceled or postponed one is struck through.
+
+A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
+
+Use **Postponed** when you don't have a new date yet. Once you do, add it as an event of its own.
+
+After a change that affects who can attend, the editor offers to tell the occurrence's attendees, for example "The status of January 12, 2027 7:00 pm changed to Canceled. Tell 12 attendees?". **Compose Message** opens the email, and nothing is sent until you send it. See [Emails](./emails.md).
+
+To follow the event again, set **Occurrence status** to **Same as the event** and save.
 
 ## RSVPs for each occurrence
 

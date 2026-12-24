@@ -17,7 +17,7 @@ use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
-use GatherPress\Core\Event\Status;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
@@ -926,7 +926,13 @@ final class Pages {
 		// By start from the local day, so a long occurrence before it isn't picked. Two days, as a clock change can
 		// move the day's date past midnight.
 		$from        = new DateTimeImmutable( $date->format( 'Y-m-d' ), $rule->timezone );
-		$occurrences = $rule->starting( $from, $from->modify( '+2 days' ), $post_id, Status::STATUS_SCHEDULED, 1 );
+		$occurrences = $rule->starting(
+			$from,
+			$from->modify( '+2 days' ),
+			$post_id,
+			Event_Status::STATUS_SCHEDULED,
+			1
+		);
 
 		return $occurrences[0] ?? null;
 	}

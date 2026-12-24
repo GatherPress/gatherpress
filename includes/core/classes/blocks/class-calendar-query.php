@@ -22,6 +22,7 @@ use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -205,6 +206,7 @@ final class Calendar_Query {
 		$from        = $first->modify( sprintf( '-%d seconds', $offset ) );
 		$to          = $last->modify( sprintf( '+%d seconds', $offset + 1 ) );
 		$occurrences = ( new Event( $post->ID ) )->occurrences()->in_range( $from, $to );
+		$statuses    = Occurrence_Status::of_occurrences( $post->ID );
 		$rows        = array();
 
 		foreach ( $occurrences as $occurrence ) {
@@ -214,7 +216,7 @@ final class Calendar_Query {
 				'end'           => $occurrence->end->format( 'Y-m-d H:i:s' ),
 				'is_all_day'    => $occurrence->is_all_day,
 				'timezone'      => $occurrence->start->getTimezone()->getName(),
-			);
+			) + array_filter( array( 'status' => $statuses[ strtolower( $occurrence->recurrence_id ) ] ?? null ) );
 
 			$override = Occurrence_Rest_Fields::get_instance()->rest_fields(
 				self::occurrence_row( $post, $occurrence ),

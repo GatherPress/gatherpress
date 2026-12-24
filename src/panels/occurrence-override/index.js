@@ -22,13 +22,14 @@ import { PluginDocumentSettingPanel } from '@wordpress/editor';
 /**
  * Internal dependencies
  */
+import EventStatus from '../../components/EventStatus';
 import { OVERRIDE_POST_TYPE } from '../../helpers/event';
 
 /**
  * The Occurrence panel.
  *
  * Shown while editing one occurrence of a repeating event: which occurrence it is,
- * whether its changes are published yet, links to the event and to the
+ * whether its changes are published yet, its status, such as canceled, links to the event and to the
  * occurrence's page, and a button that removes the occurrence's own details so it
  * follows the event again.
  *
@@ -119,6 +120,7 @@ export const OccurrenceOverridePanel = () => {
 						) }
 					</Notice>
 				) }
+				<EventStatus />
 				<ExternalLink href={ series.url }>
 					{ __( 'View Occurrence', 'gatherpress' ) }
 				</ExternalLink>
@@ -172,7 +174,7 @@ export const OccurrenceOverridePanel = () => {
 				{ sprintf(
 					/* translators: 1: Singular post type label, e.g. "event". */
 					__(
-						"This occurrence's own title, content, excerpt, featured image, venue, online %1$s link and RSVP settings are removed, and it shows those of the %1$s again.",
+						"This occurrence's own title, content, excerpt, featured image, venue, online %1$s link, status and RSVP settings are removed, and it shows those of the %1$s again.",
 						'gatherpress',
 					),
 					type,

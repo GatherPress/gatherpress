@@ -15,7 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
-use GatherPress\Core\Event\Status;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -486,7 +486,7 @@ final class Aliases {
 			// From the rule's own start when that's later, so a schedule years ahead is still compared.
 			$from        = max( $start, $rule->starts_on->modify( $offset ) );
 			$until       = $from->modify( self::WINDOW );
-			$found       = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, self::LIMIT );
+			$found       = $rule->starting( $from, $until, $post_id, Event_Status::STATUS_SCHEDULED, self::LIMIT );
 			$occurrences = array_merge( $occurrences, array_filter( $found, $keep ) );
 
 			if ( self::LIMIT <= count( $found ) ) {
@@ -516,7 +516,7 @@ final class Aliases {
 
 		foreach ( $rules as $rule ) {
 			$until = $from->modify( self::WINDOW );
-			$found = $rule->starting( $from, $until, $post_id, Status::STATUS_SCHEDULED, 1 )[0] ?? null;
+			$found = $rule->starting( $from, $until, $post_id, Event_Status::STATUS_SCHEDULED, 1 )[0] ?? null;
 			$first = $found && ( ! $first || $found->start < $first->start ) ? $found : $first;
 		}
 
@@ -571,7 +571,7 @@ final class Aliases {
 		$first = null;
 
 		foreach ( $rules as $rule ) {
-			$occurrence = $rule->first_occurrence( $post_id, Status::STATUS_SCHEDULED );
+			$occurrence = $rule->first_occurrence( $post_id, Event_Status::STATUS_SCHEDULED );
 			$first      = null === $first || $occurrence->start < $first->start ? $occurrence : $first;
 		}
 

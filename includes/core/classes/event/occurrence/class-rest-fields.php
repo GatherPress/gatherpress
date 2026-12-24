@@ -102,8 +102,8 @@ final class Rest_Fields {
 	 * @param WP_REST_Request $request The request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return array<string, mixed> The event's title, content, excerpt, featured image, meta and terms, by
-	 *                              response field.
+	 * @return array<string, mixed> The event's title, content, excerpt, featured image, meta, status and
+	 *                              terms, by response field.
 	 */
 	public function own_rest_fields( WP_Post $post, WP_REST_Request $request ): array {
 		$controller = get_post_type_object( $post->post_type )?->get_rest_controller();
@@ -118,7 +118,7 @@ final class Rest_Fields {
 			unset( $event->{Current::PROPERTY_PREFIX . $field} );
 		}
 
-		$keys = array( 'title', 'content', 'excerpt', 'featured_media', 'meta' );
+		$keys = array( 'title', 'content', 'excerpt', 'featured_media', 'meta', 'gatherpress_status' );
 
 		foreach ( get_object_taxonomies( $post->post_type, 'objects' ) as $taxonomy ) {
 			$base   = $taxonomy->rest_base;

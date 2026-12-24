@@ -15,11 +15,13 @@ use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event\Email as Event_Email;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Email;
@@ -880,6 +882,31 @@ class Test_Rsvp_Occurrences extends Base {
 		$this->expectExceptionMessage( 'no longer on the schedule' );
 
 		Occurrence_Link::get_instance()->prepare_form_submission( $series );
+	}
+
+	/**
+	 * The RSVP form posted without JavaScript reads the status of its own occurrence, so a canceled one is refused.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::prepare_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_form_refuses_a_canceled_occurrence(): void {
+		$series = $this->series();
+
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $series, '20990112T190000' ) ),
+			'canceled'
+		);
+		$this->set_post_params( array( Occurrence_Link::FORM_FIELD => '20990112T190000' ) );
+		Occurrence_Link::get_instance()->prepare_form_submission( $series );
+
+		$this->assertTrue(
+			( new Event_Status( $series ) )->is_canceled(),
+			'The posted occurrence is shown before the form checks the status.'
+		);
 	}
 
 	/**
@@ -2841,5 +2868,76 @@ class Test_Rsvp_Occurrences extends Base {
 		return (int) $wpdb->get_var(
 			$wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE series_post_id = %d', Occurrence_Link::table(), $post_id )
 		);
+	}
+
+	/**
+	 * A canceled occurrence takes no RSVPs, and the event's other ones still do.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::update_rsvp
+	 * @covers \GatherPress\Core\Event\Occurrence\Overrides::terms
+	 *
+	 * @return void
+	 */
+	public function test_a_canceled_occurrence_takes_no_rsvps(): void {
+		$series    = $this->series();
+		$overrides = Occurrence_Overrides::get_instance();
+
+		Occurrence_Status::set( get_post( $overrides->save( $series, '20990112T190000' ) ), 'canceled' );
+		wp_set_current_user( $this->factory()->user->create() );
+
+		$respond = function ( string $date ) use ( $series ): bool {
+			$this->forget_shown_occurrences();
+
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'post_id', $series );
+			$request->set_param( 'status', 'attending' );
+			$request->set_param( 'recurrence_id', $date );
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'];
+		};
+
+		$this->assertFalse( $respond( '20990112T190000' ), 'The canceled occurrence.' );
+		$this->assertTrue( $respond( '20990119T190000' ), 'Another occurrence.' );
+	}
+
+	/**
+	 * A request that names no occurrence is refused when the first one, which its RSVP would go to, is canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::is_canceled
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::takes_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_a_canceled_first_occurrence_takes_no_unnamed_rsvp(): void {
+		$series = $this->series();
+		$first  = Occurrence_Link::get_instance()->first_occurrence( $series );
+
+		wp_set_current_user( $this->factory()->user->create() );
+
+		$respond = function () use ( $series ): bool {
+			$this->forget_shown_occurrences();
+
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'post_id', $series );
+			$request->set_param( 'status', 'attending' );
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'];
+		};
+
+		$this->assertTrue( $respond() );
+		$this->assertFalse( ( new Rsvp( $series ) )->is_canceled() );
+
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $series, $first ) ),
+			'canceled'
+		);
+
+		$this->assertFalse( $respond() );
+		$this->assertTrue( ( new Rsvp( $series ) )->is_canceled() );
+		$this->assertFalse( ( new Rsvp( $series, '20990119T190000' ) )->is_canceled(), 'Another occurrence.' );
 	}
 }

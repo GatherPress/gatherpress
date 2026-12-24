@@ -3783,9 +3783,9 @@ class Test_Rest_Api extends Base {
 		$rsvp     = new Rsvp( $event_id );
 		$instance = Rest_Api::get_instance();
 
-		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( 0, $event_id, $rsvp, false ) );
-		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( $user_id, $event_id, $rsvp, false ) );
-		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( $user_id, $event_id, $rsvp, true ) );
+		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( 0, $rsvp, false ) );
+		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( $user_id, $rsvp, false ) );
+		Utility::invoke_hidden_method( $instance, 'maybe_join_site', array( $user_id, $rsvp, true ) );
 
 		$this->assertSame( array( 'subscriber' ), get_userdata( $user_id )->roles );
 	}
@@ -3814,7 +3814,7 @@ class Test_Rest_Api extends Base {
 		Utility::invoke_hidden_method(
 			Rest_Api::get_instance(),
 			'maybe_join_site',
-			array( $user_id, $post_id, new Rsvp( $post_id ), false )
+			array( $user_id, new Rsvp( $post_id ), false )
 		);
 
 		$this->assertTrue( is_user_member_of_blog( $user_id, $site_2_id ) );
@@ -3856,7 +3856,7 @@ class Test_Rest_Api extends Base {
 		Utility::invoke_hidden_method(
 			Rest_Api::get_instance(),
 			'maybe_join_site',
-			array( $user_id, $post_id, new Rsvp( $post_id, '20990112T190000' ), false )
+			array( $user_id, new Rsvp( $post_id, '20990112T190000' ), false )
 		);
 
 		$this->assertFalse(
@@ -4372,7 +4372,7 @@ class Test_Rest_Api extends Base {
 		$takes    = static fn( int $event_id, string|int $identifier ): bool => Utility::invoke_hidden_method(
 			$instance,
 			'takes_rsvp',
-			array( new Rsvp( $event_id ), new Event( $event_id ), $event_id, $identifier, false )
+			array( new Rsvp( $event_id ), new Event( $event_id ), $identifier, false )
 		);
 
 		$this->assertTrue( $takes( $post_id, $user_id ), 'A member can RSVP to an upcoming event.' );
@@ -4411,7 +4411,7 @@ class Test_Rest_Api extends Base {
 		$takes    = static fn( string $email, bool $has_session ): bool => Utility::invoke_hidden_method(
 			$instance,
 			'takes_rsvp',
-			array( new Rsvp( $post_id ), new Event( $post_id ), $post_id, $email, $has_session )
+			array( new Rsvp( $post_id ), new Event( $post_id ), $email, $has_session )
 		);
 
 		( new Rsvp( $post_id ) )->save( 'has-rsvp@example.com', 'attending', 0, 0 );
@@ -5031,7 +5031,7 @@ class Test_Rest_Api extends Base {
 		Utility::invoke_hidden_method(
 			Rest_Api::get_instance(),
 			'maybe_join_site',
-			array( $user_id, $post_id, new Rsvp( $post_id, '20990105T190000' ), false )
+			array( $user_id, new Rsvp( $post_id, '20990105T190000' ), false )
 		);
 
 		$is_member = is_user_member_of_blog( $user_id, $site_2_id );

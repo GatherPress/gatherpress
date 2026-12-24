@@ -125,15 +125,22 @@ const OccurrenceSearch = () => {
 	const offered = selected && ! occurrences.some( ( occurrence ) => occurrence.recurrence_id === selected.recurrence_id )
 		? [ selected, ...occurrences ]
 		: occurrences;
-	// An occurrence with its own details says so, and whether they're published or still a draft.
+	// An occurrence with its own status shows it. One with other details of its own says so, and whether they're
+	// published or still a draft.
 	const suffixes = {
 		publish: __( '(edited)', 'gatherpress' ),
 		draft: __( '(draft)', 'gatherpress' ),
 	};
-	const options = offered.map( ( occurrence ) => ( {
-		value: occurrence.recurrence_id,
-		label: suffixes[ occurrence.override ] ? `${ occurrence.date } ${ suffixes[ occurrence.override ] }` : occurrence.date,
-	} ) );
+	const options = offered.map( ( occurrence ) => {
+		const suffix = occurrence.status_label
+			? `(${ occurrence.status_label })`
+			: suffixes[ occurrence.override ];
+
+		return {
+			value: occurrence.recurrence_id,
+			label: suffix ? `${ occurrence.date } ${ suffix }` : occurrence.date,
+		};
+	} );
 
 	return (
 		<VStack
@@ -150,7 +157,7 @@ const OccurrenceSearch = () => {
 				{ sprintf(
 					/* translators: %s: Singular post type label, e.g. "event". */
 					__(
-						'Give one occurrence its own title, description, image, venue or RSVP settings. The other occurrences follow the %s.',
+						'Give one occurrence its own title, description, image, venue, status or RSVP settings. The other occurrences follow the %s.',
 						'gatherpress',
 					),
 					singular.toLowerCase(),

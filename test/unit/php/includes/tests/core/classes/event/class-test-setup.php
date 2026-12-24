@@ -2649,4 +2649,31 @@ class Test_Setup extends Base {
 		$unchanged    = $instance->filter_event_status_term( $unknown_term, Event::TAXONOMY_STATUS );
 		$this->assertSame( 'Scheduled', $unchanged->name );
 	}
+
+	/**
+	 * One occurrence's editor offers its event's statuses.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_offers_a_date_its_events_statuses(): void {
+		$series   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override = $this->factory()->post->create(
+			array(
+				'post_type'   => Occurrence_Overrides::POST_TYPE,
+				'post_parent' => $series,
+			)
+		);
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- An override has no page to go to.
+		$GLOBALS['post'] = get_post( $override );
+
+		$settings = Setup::get_instance()->add_editor_settings( array() );
+
+		// Offered only to a post type that supports online events, which an override's own doesn't.
+		$this->assertArrayHasKey( 'moved-online', $settings['gatherpress']['config']['eventStatuses'] );
+	}
 }

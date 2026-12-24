@@ -20,7 +20,6 @@ use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Rest_Api as Event_Rest_Api;
-use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Serializer;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -601,7 +600,7 @@ final class Rest_Api {
 			$rsvp->as_organizer();
 		}
 
-		$this->maybe_join_site( $user_id, $post_id, $rsvp, $is_managing_other );
+		$this->maybe_join_site( $user_id, $rsvp, $is_managing_other );
 
 		$user_identifier = $user_id;
 
@@ -613,7 +612,7 @@ final class Rest_Api {
 			$user_identifier = $rsvp_token->get_email();
 		}
 
-		if ( $this->takes_rsvp( $rsvp, $event, $post_id, $user_identifier, null !== $rsvp_token ) ) {
+		if ( $this->takes_rsvp( $rsvp, $event, $user_identifier, null !== $rsvp_token ) ) {
 			if ( 'attending' !== $status ) {
 				$guests = 0;
 			}
@@ -868,7 +867,7 @@ final class Rest_Api {
 			|| ! Rsvp_Form::accepts_submission( (int) $data['post_id'], $signature )
 		) {
 			$bail = array( __( 'Open RSVP is disabled for this event.', 'gatherpress' ), 403 );
-		} elseif ( ( new Event_Status( (int) $data['post_id'] ) )->is_canceled() ) {
+		} elseif ( $rsvp->is_canceled() ) {
 			$singular = strtolower(
 				Utility::post_type_label( 'singular_name', (string) get_post_type( (int) $data['post_id'] ) )
 			);
@@ -1035,7 +1034,6 @@ final class Rest_Api {
 	 *
 	 * @param Rsvp       $rsvp        The RSVPs of the event, or of the occurrence asked for.
 	 * @param Event      $event       The event.
-	 * @param int        $post_id     The event post ID.
 	 * @param string|int $identifier  The user ID or email address the RSVP is for.
 	 * @param bool       $has_session Whether the identifier comes from an RSVP session.
 	 *
@@ -1044,7 +1042,6 @@ final class Rest_Api {
 	private function takes_rsvp(
 		Rsvp $rsvp,
 		Event $event,
-		int $post_id,
 		string|int $identifier,
 		bool $has_session
 	): bool {
@@ -1054,7 +1051,7 @@ final class Rest_Api {
 
 		return $this->is_valid_rsvp_identifier( $identifier )
 			&& ! $is_closed_to_session
-			&& ! ( new Event_Status( $post_id ) )->is_canceled()
+			&& ! $rsvp->is_canceled()
 			&& ! $event->has_event_past();
 	}
 
@@ -1097,18 +1094,17 @@ final class Rest_Api {
 	 * @since TBD
 	 *
 	 * @param int  $user_id           The user the RSVP is for, or 0 for none.
-	 * @param int  $post_id           The event post ID.
 	 * @param Rsvp $rsvp              The RSVPs of the event, or of the occurrence asked for.
 	 * @param bool $is_managing_other Whether the current user is responding for someone else.
 	 *
 	 * @return void
 	 */
-	private function maybe_join_site( int $user_id, int $post_id, Rsvp $rsvp, bool $is_managing_other ): void {
+	private function maybe_join_site( int $user_id, Rsvp $rsvp, bool $is_managing_other ): void {
 		if (
 			$user_id
 			&& $rsvp->is_enabled()
 			&& $rsvp->is_open_to( $user_id )
-			&& ! ( new Event_Status( $post_id ) )->is_canceled()
+			&& ! $rsvp->is_canceled()
 			&& ! is_user_member_of_blog( $user_id )
 			&& ( ! $is_managing_other || ( current_user_can( 'promote_users' ) && get_userdata( $user_id ) ) )
 		) {

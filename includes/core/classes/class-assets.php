@@ -12,6 +12,7 @@ namespace GatherPress\Core;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Error;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -594,7 +595,10 @@ final class Assets {
 	 * @return void
 	 */
 	public function event_communication_modal(): void {
-		if ( post_type_supports( (string) get_post_type(), Event::SUPPORT ) ) {
+		$post_type = (string) get_post_type();
+
+		// One occurrence's editor offers to tell its attendees about a change to its status.
+		if ( post_type_supports( $post_type, Event::SUPPORT ) || Occurrence_Overrides::POST_TYPE === $post_type ) {
 			echo '<div id="gatherpress-event-communication-modal"></div>';
 		}
 	}

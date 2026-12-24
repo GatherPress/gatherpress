@@ -12,7 +12,11 @@ use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup;
@@ -5212,5 +5216,125 @@ class Test_Query extends Base {
 
 		// The series started three weeks ago, before the one occurrence, but shows its next occurrence, after it.
 		$this->assertSame( array( $one_date, $series ), wp_list_pluck( $query->posts, 'ID' ) );
+	}
+
+	/**
+	 * Lists of each event once pass a canceled occurrence, as the event's primary one does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::active_condition
+	 *
+	 * @return void
+	 */
+	public function test_lists_of_each_event_once_pass_a_canceled_occurrence(): void {
+		$series    = $this->series_started_weeks_ago();
+		$overrides = Occurrence_Overrides::get_instance();
+		$next      = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+
+		$this->assertSame(
+			'',
+			Utility::invoke_hidden_method( new Occurrence_Query(), 'active_condition', array( 'occurrences' ) )
+		);
+		$this->assertTrue( Occurrence_Status::set( get_post( $overrides->save( $series, $next ) ), 'canceled' ) );
+
+		$primary = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+		$shown   = static fn( WP_Query $query ): array => array_map(
+			static fn( \WP_Post $post ): ?string => Current_Occurrence::from_post( $post )['recurrence_id'] ?? null,
+			$query->posts
+		);
+
+		$this->assertNotSame( $next, $primary );
+		$this->assertStringContainsString(
+			"'{$series}:{$next}'",
+			Utility::invoke_hidden_method( new Occurrence_Query(), 'active_condition', array( 'occurrences' ) )
+		);
+		$this->assertSame(
+			array( $primary ),
+			$shown( $this->admin_list_of_every_event( array( 'post__in' => array( $series ) ) ) ),
+			'The admin list.'
+		);
+
+		$list = array(
+			'post_type'              => Event::POST_TYPE,
+			'post__in'               => array( $series ),
+			'posts_per_page'         => -1,
+			Query::EVENT_QUERY_PARAM => 'upcoming',
+		);
+
+		$this->assertSame(
+			array( $primary ),
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			'An upcoming list of each event once.'
+		);
+		$this->assertContains(
+			$next,
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => true ) ) ),
+			'A list of each occurrence keeps the canceled one.'
+		);
+
+		global $wpdb;
+
+		// Every event, in a window that starts on the canceled occurrence, and past ones, which show the latest.
+		$within = $wpdb->prepare(
+			' AND %i.post_id = %d AND %i.recurrence_id >= %s',
+			Occurrence_Index::ALIAS,
+			$series,
+			Occurrence_Index::ALIAS,
+			$next
+		);
+		$pieces = array(
+			'join'    => '',
+			'fields'  => '',
+			'orderby' => '',
+		);
+		$now    = gmdate( Event::DATETIME_FORMAT );
+		$window = Occurrence_Query::join_shown_occurrence( $pieces, 'all', 'datetime_end_gmt', $now, 'ASC', $within );
+		$past   = Occurrence_Query::join_shown_occurrence( $pieces, 'past', 'datetime_end_gmt', $now, 'ASC' );
+
+		// phpcs:disable WordPress.DB -- Running the clauses under test.
+		$this->assertSame(
+			$primary,
+			$wpdb->get_var(
+				'SELECT ' . Occurrence_Index::SHOWN_ALIAS . ".recurrence_id FROM {$wpdb->posts}{$window['join']}"
+			),
+			'A month or window of every event.'
+		);
+		// phpcs:enable WordPress.DB
+		$this->assertStringNotContainsString( 'NOT IN', $past['join'] );
+
+		// The whole series canceled, but for one.
+		$later = $wpdb->get_var( // phpcs:ignore WordPress.DB
+			$wpdb->prepare(
+				'SELECT MAX( recurrence_id ) FROM %i WHERE post_id = %d',
+				Occurrence_Index::table(),
+				$series
+			)
+		);
+
+		( new Event_Status( $series ) )->set( 'canceled' );
+		Occurrence_Status::set( get_post( $overrides->save( $series, $later ) ), 'scheduled' );
+
+		$this->assertSame( $later, ( new Event( $series ) )->occurrences()->primary()->recurrence_id );
+		$this->assertSame(
+			array( $later ),
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			'The one that goes ahead.'
+		);
+
+		// Another series, with one canceled on its own.
+		$other = $this->series_started_weeks_ago();
+		$first = ( new Event( $other ) )->occurrences()->primary()->recurrence_id;
+
+		Occurrence_Status::set( get_post( $overrides->save( $other, $first ) ), 'canceled' );
+
+		$list['post__in'] = array( $series, $other );
+
+		$this->assertEqualsCanonicalizing(
+			array( $later, ( new Event( $other ) )->occurrences()->primary()->recurrence_id ),
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			'Both rules in one list.'
+		);
 	}
 }

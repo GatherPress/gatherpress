@@ -615,6 +615,7 @@ class Test_Editor extends Base {
 				'post_type'      => Event::POST_TYPE,
 				'title'          => 'Weekly Huddle',
 				'singular_name'  => 'Event',
+				'status'         => 'scheduled',
 				'featured_media' => 42,
 				'edit_link'      => (string) get_edit_post_link( $series, 'raw' ),
 				'recurrence_id'  => self::FIRST,
@@ -723,6 +724,7 @@ class Test_Editor extends Base {
 				'url'           => Occurrence_Pages::url( (string) get_permalink( $series ), self::FIRST ),
 				'edit_link'     => Occurrence_Editor::link( $series, self::FIRST ),
 				'override'      => null,
+				'status_label'  => null,
 			),
 			$data['occurrences'][0]
 		);
@@ -3171,5 +3173,97 @@ class Test_Editor extends Base {
 
 			return $locked;
 		};
+	}
+
+	/**
+	 * The editor cancels an occurrence through the REST API, and reads its status and its event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_status
+	 * @covers ::update_status
+	 * @covers ::register_rest_field
+	 * @covers ::describe
+	 * @covers ::occurrences
+	 *
+	 * @return void
+	 */
+	public function test_status(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		rest_get_server();
+
+		$instance = Occurrence_Editor::get_instance();
+		$instance->register_rest_field();
+
+		$series   = $this->series();
+		$override = $this->override( $series );
+		$request  = new WP_REST_Request( 'POST', '/wp/v2/' . Occurrence_Overrides::POST_TYPE . '/' . $override );
+
+		$this->assertSame( '', $instance->get_status( array( 'id' => $override ) ), 'It follows its event.' );
+
+		$request->set_body_params( array( 'gatherpress_status' => 'canceled' ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'canceled', $response->get_data()['gatherpress_status'] );
+		$this->assertSame( 'scheduled', $instance->describe( array( 'id' => $override ) )['status'] );
+		$this->assertWPError( $instance->update_status( 'unknown', get_post( $override ) ) );
+
+		$list = new WP_REST_Request( 'GET', '/gatherpress/v1/event/occurrences' );
+		$list->set_param( 'post_id', $series );
+		$list->set_param( 'search', '' );
+
+		$this->assertSame(
+			array( 'Canceled', null ),
+			array_slice(
+				array_column( $instance->occurrences( $list )->get_data()['occurrences'], 'status_label' ),
+				0,
+				2
+			)
+		);
+
+		$request->set_body_params( array( 'gatherpress_status' => 'postponed' ) );
+		rest_get_server()->dispatch( $request );
+
+		$this->assertSame(
+			'Postponed',
+			$instance->occurrences( $list )->get_data()['occurrences'][0]['status_label'],
+			'Any status shows, not only a canceled one.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$request->set_body_params( array( 'gatherpress_status' => 'scheduled' ) );
+
+		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
+	}
+
+	/**
+	 * An occurrence can be set to a status only its event's post type has, or back to following the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_status
+	 * @covers ::update_status
+	 *
+	 * @return void
+	 */
+	public function test_status_of_a_post_type_with_its_own(): void {
+		add_filter(
+			'gatherpress_event_statuses',
+			static fn( array $statuses, string $post_type ): array => Event::POST_TYPE === $post_type
+				? array( 'tentative' => array( 'label' => 'Tentative' ) ) + $statuses
+				: $statuses,
+			10,
+			2
+		);
+
+		$instance = Occurrence_Editor::get_instance();
+		$override = $this->override( $this->series() );
+
+		foreach ( array( '', 'tentative', 'scheduled', '' ) as $status ) {
+			$this->assertTrue( $instance->update_status( $status, get_post( $override ) ) );
+			$this->assertSame( $status, $instance->get_status( array( 'id' => $override ) ) );
+		}
 	}
 }

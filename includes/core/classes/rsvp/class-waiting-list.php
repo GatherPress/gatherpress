@@ -16,9 +16,11 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
+use WP_Term;
 
 /**
  * Class Waiting_List.
@@ -79,6 +81,7 @@ final class Waiting_List {
 	protected function setup_hooks(): void {
 		add_action( 'wp_after_insert_post', array( $this, 'process' ) );
 		add_action( 'wp_after_insert_post', array( $this, 'process_on_publish' ), 10, 4 );
+		add_action( 'set_object_terms', array( $this, 'process_on_restore' ), 10, 6 );
 		add_action( self::RETRY_ACTION, array( $this, 'process' ), 10, 3 );
 	}
 
@@ -139,7 +142,7 @@ final class Waiting_List {
 	 * @param int         $post_id       The event's post ID.
 	 * @param string|null $recurrence_id Optional. The recurrence ID of the occurrence to check.
 	 *
-	 * @return bool True for a published or private event, on an occurrence that hasn't ended.
+	 * @return bool True for a published or private event, on an occurrence that hasn't ended and isn't canceled.
 	 */
 	public function can_fill( int $post_id, ?string $recurrence_id = null ): bool {
 		return $this->has_open_status( $post_id ) && array() !== $this->occurrences_to_process(
@@ -204,10 +207,48 @@ final class Waiting_List {
 	}
 
 	/**
+	 * Fill the free spots of an event from its waiting list once it's no longer canceled.
+	 *
+	 * Hooked to `set_object_terms`. Nothing fills while it's canceled, so
+	 * spots freed in the meantime are filled here. `Occurrence\Status::set()`
+	 * does the same for one occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @param int               $object_id  The event's post ID.
+	 * @param array<int|string> $terms      The terms as they were passed.
+	 * @param array<int|string> $tt_ids     The term taxonomy IDs now set.
+	 * @param string            $taxonomy   The taxonomy.
+	 * @param bool              $append     Whether the terms were added to the ones already set.
+	 * @param array<int|string> $old_tt_ids The term taxonomy IDs set before.
+	 *
+	 * @return void
+	 */
+	public function process_on_restore(
+		int $object_id,
+		array $terms,
+		array $tt_ids,
+		string $taxonomy,
+		bool $append,
+		array $old_tt_ids
+	): void {
+		$removed  = array_diff( array_map( 'intval', $old_tt_ids ), array_map( 'intval', $tt_ids ) );
+		$canceled = Event::TAXONOMY_STATUS === $taxonomy && $removed
+			? get_term_by( 'slug', Event_Status::STATUS_CANCELED, $taxonomy )
+			: false;
+
+		if ( $canceled instanceof WP_Term && in_array( $canceled->term_taxonomy_id, $removed, true ) ) {
+			$this->process( $object_id );
+		}
+	}
+
+	/**
 	 * The occurrences whose waiting lists may fill their free spots.
 	 *
-	 * An occurrence that has ended, or that the schedule no longer has, keeps its
-	 * waiting list, as does an event that doesn't repeat once it has ended.
+	 * An occurrence that has ended or is canceled, or that the schedule no longer
+	 * has, keeps its waiting list, as does an event that doesn't repeat.
 	 *
 	 * @since TBD
 	 *
@@ -229,13 +270,15 @@ final class Waiting_List {
 			$occurrence = $occurrences->primary();
 
 			// An event without an occurrence can't have ended.
-			return null === $occurrence || $occurrence->end > $now ? array( null ) : array();
+			return null === $occurrence || ( $occurrence->end > $now && ! $occurrence->is_canceled() )
+				? array( null )
+				: array();
 		}
 
 		$is_open = static function ( string $id ) use ( $occurrences, $now ): bool {
 			$occurrence = $occurrences->find( $id );
 
-			return $occurrence && $occurrence->end > $now;
+			return $occurrence && $occurrence->end > $now && ! $occurrence->is_canceled();
 		};
 
 		return array_values( array_filter( $recurrence_ids, $is_open ) );
