@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -45,13 +46,16 @@ final class Logistics {
 	 * @param string                $timezone       The time zone of the start and the end.
 	 * @param array<string, string> $venue          Venue term names keyed by slug, sorted by slug.
 	 * @param string[]              $status         Status slugs, highest priority first.
+	 * @param bool                  $repeats        Whether the event repeats. Not compared: what it changes is how
+	 *                                              attendees hear of the other values.
 	 */
 	public function __construct(
 		public readonly string $datetime_start,
 		public readonly string $datetime_end,
 		public readonly string $timezone,
 		public readonly array $venue,
-		public readonly array $status
+		public readonly array $status,
+		public readonly bool $repeats = false
 	) {}
 
 	/**
@@ -91,7 +95,8 @@ final class Logistics {
 			(string) get_post_meta( $post_id, 'gatherpress_datetime_end', true ),
 			(string) get_post_meta( $post_id, 'gatherpress_timezone', true ),
 			$venue,
-			( new Status( $post_id ) )->get_all()
+			( new Status( $post_id ) )->get_all(),
+			array() !== ( new Event( $post_id ) )->rules()->all()
 		);
 	}
 
@@ -110,7 +115,8 @@ final class Logistics {
 			(string) ( $values['datetime_end'] ?? '' ),
 			(string) ( $values['timezone'] ?? '' ),
 			array_map( 'strval', (array) ( $values['venue'] ?? array() ) ),
-			array_values( array_map( 'strval', (array) ( $values['status'] ?? array() ) ) )
+			array_values( array_map( 'strval', (array) ( $values['status'] ?? array() ) ) ),
+			! empty( $values['repeats'] )
 		);
 	}
 
@@ -124,8 +130,9 @@ final class Logistics {
 	 *     datetime_end: string,
 	 *     timezone: string,
 	 *     venue: array<string, string>,
-	 *     status: string[]
-	 * } The values, keyed as in `KEYS`.
+	 *     status: string[],
+	 *     repeats: bool
+	 * } The values, keyed as in `KEYS`, and whether the event repeats.
 	 */
 	public function to_array(): array {
 		return array(
@@ -134,6 +141,7 @@ final class Logistics {
 			'timezone'       => $this->timezone,
 			'venue'          => $this->venue,
 			'status'         => $this->status,
+			'repeats'        => $this->repeats,
 		);
 	}
 
@@ -149,7 +157,14 @@ final class Logistics {
 	public function with_venue( array $venue ): self {
 		ksort( $venue );
 
-		return new self( $this->datetime_start, $this->datetime_end, $this->timezone, $venue, $this->status );
+		return new self(
+			$this->datetime_start,
+			$this->datetime_end,
+			$this->timezone,
+			$venue,
+			$this->status,
+			$this->repeats
+		);
 	}
 
 	/**
@@ -162,7 +177,14 @@ final class Logistics {
 	 * @return self The copy.
 	 */
 	public function with_status( array $status ): self {
-		return new self( $this->datetime_start, $this->datetime_end, $this->timezone, $this->venue, $status );
+		return new self(
+			$this->datetime_start,
+			$this->datetime_end,
+			$this->timezone,
+			$this->venue,
+			$status,
+			$this->repeats
+		);
 	}
 
 	/**

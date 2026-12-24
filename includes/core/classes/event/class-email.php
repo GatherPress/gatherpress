@@ -481,7 +481,7 @@ final class Email {
 	 *
 	 * @return string The key.
 	 */
-	private static function recipient_key( array $row ): string {
+	public static function recipient_key( array $row ): string {
 		if ( is_email( $row['email'] ) ) {
 			return strtolower( $row['email'] );
 		}
@@ -756,8 +756,11 @@ final class Email {
 	 * @param string $subject          Optional subject line. Empty falls back to the default template.
 	 * @param bool   $show_rsvp_button Whether the body offers the RSVP button. Default true.
 	 * @param array  $sections         Optional. More of the template to show: `show_online_link`,
-	 *                                 `show_calendar_links` and `rsvp_button_label`.
+	 *                                 `show_calendar_links`, `rsvp_button_label` and `changes`, or to leave out:
+	 *                                 `show_date`.
 	 * @phpstan-param array{
+	 *     show_date?: bool,
+	 *     changes?: array<int, array{text: string, url: string}>,
 	 *     show_online_link?: bool,
 	 *     show_calendar_links?: bool,
 	 *     rsvp_button_label?: string,
@@ -766,7 +769,7 @@ final class Email {
 	 *
 	 * @return array{subject: string, body: string, headers: array<int, string>} Composed email.
 	 */
-	private function build_event_email(
+	public function build_event_email(
 		int $post_id,
 		string $message,
 		string $subject,
@@ -787,8 +790,9 @@ final class Email {
 		 * Filters the subject of an event email.
 		 *
 		 * Covers the update an editor sends from an event, the confirmation an
-		 * attendee gets when they move off the waiting list, and the reminder
-		 * attendees get before an event starts. Lets a site brand or reword the
+		 * attendee gets when they move off the waiting list, the reminder
+		 * attendees get before an event starts, and the email they get when a
+		 * schedule change moves or removes their date. Lets a site brand or reword the
 		 * subject, for example with a site prefix.
 		 *
 		 * @since 0.36.0
@@ -873,8 +877,21 @@ final class Email {
 	 * @return array<int, Recipient> Recipient rows, one per RSVP whose provider resolves.
 	 */
 	private function get_rsvp_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
-		$recipients  = array();
-		$comment_ids = $this->rsvp_comment_ids( $send, $post_id, $recurrence_id );
+		return $this->recipients_of( $post_id, $this->rsvp_comment_ids( $send, $post_id, $recurrence_id ) );
+	}
+
+	/**
+	 * Get recipient rows for some of an event's RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id     The event post ID.
+	 * @param int[] $comment_ids The RSVPs' comment IDs.
+	 *
+	 * @return array<int, Recipient> Recipient rows, one per approved RSVP whose provider resolves.
+	 */
+	public function recipients_of( int $post_id, array $comment_ids ): array {
+		$recipients = array();
 
 		if ( empty( $comment_ids ) ) {
 			return $recipients;

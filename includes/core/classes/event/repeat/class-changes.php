@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
@@ -42,7 +43,8 @@ use WP_REST_Request;
  *     removed: PreviewGroup,
  *     moved: PreviewGroup,
  *     added: PreviewGroup,
- *     through: ?string
+ *     through: ?string,
+ *     notifies: bool
  * }
  */
 final class Changes {
@@ -146,8 +148,8 @@ final class Changes {
 	 * @param Rule[]               $next The rules the plan would leave.
 	 *
 	 * @return array<string, mixed> The `removed`, `moved` and `added` groups, each with its `total` and `occurrences`,
-	 *                              and `through`, the last occurrence compared in full, or null when every occurrence
-	 *                              was.
+	 *                              `through`, the last occurrence compared in full, or null when every occurrence
+	 *                              was, and `notifies`, whether a save emails the attendees it affects.
 	 * @phpstan-return PreviewChanges
 	 */
 	protected function changes( array $plan, array $next ): array {
@@ -158,10 +160,11 @@ final class Changes {
 
 		if ( 'none' === $plan['action'] ) {
 			return array(
-				'removed' => $empty,
-				'moved'   => $empty,
-				'added'   => $empty,
-				'through' => null,
+				'removed'  => $empty,
+				'moved'    => $empty,
+				'added'    => $empty,
+				'through'  => null,
+				'notifies' => false,
 			);
 		}
 
@@ -184,10 +187,12 @@ final class Changes {
 		);
 
 		return array(
-			'removed' => $this->group( array_values( $removed ), $rsvps ),
-			'moved'   => $this->moved_group( array_values( $moved ), $rsvps ),
-			'added'   => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
-			'through' => $through?->label(),
+			'removed'  => $this->group( array_values( $removed ), $rsvps ),
+			'moved'    => $this->moved_group( array_values( $moved ), $rsvps ),
+			'added'    => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
+			'through'  => $through?->label(),
+			// An event that starts to repeat with this change has the notice that offers to tell attendees instead.
+			'notifies' => $previous && Schedule_Notifier::get_instance()->notifies( $this->post_id ),
 		);
 	}
 

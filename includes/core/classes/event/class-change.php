@@ -759,10 +759,17 @@ final class Change {
 		$before = $this->baselines[ $post_id ];
 		$found  = $before->changed_keys( $after );
 
+		// Attendees of a repeating event whose date moved are emailed their own old and new date.
+		$emailed = $before->repeats
+			&& array_intersect( array( 'datetime_start', 'timezone' ), $found )
+			&& Schedule_Notifier::get_instance()->is_enabled()
+				? Stored_Change::DATETIME_KEYS
+				: array();
+
 		// A status change counts only when the new status affects attendance.
 		$keys = array_values(
 			array_filter(
-				$found,
+				array_diff( $found, $emailed ),
 				static fn( string $key ): bool => 'status' !== $key
 					|| in_array( $after->status[0] ?? '', self::NOTIFY_STATUSES, true )
 			)
@@ -779,7 +786,8 @@ final class Change {
 		 * @param string[] $keys    The changes since the last message that count: `datetime_start`,
 		 *                          `datetime_end`, `timezone`, `venue`, `status`.
 		 * @param string[] $found   Every value that changed since the last message, including
-		 *                          a status change that does not count by default.
+		 *                          a status change that does not count by default, and the dates of a
+		 *                          repeating event, whose attendees `Schedule_Notifier` emails.
 		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
 		$keys = (array) apply_filters( 'gatherpress_event_logistics_change_fields', $keys, $found, $post_id );

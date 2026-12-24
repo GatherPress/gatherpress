@@ -129,6 +129,7 @@ final class Setup {
 		Repeat_Field::get_instance();
 		Repeat_Preview::get_instance();
 		Rest_Api::get_instance();
+		Schedule_Notifier::get_instance();
 		Scheduler::get_instance();
 	}
 

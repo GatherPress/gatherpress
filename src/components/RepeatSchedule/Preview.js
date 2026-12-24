@@ -90,6 +90,32 @@ const keepsEveryOccurrence = ( through ) =>
 		: __( 'Saving this change keeps every upcoming occurrence.', 'gatherpress' );
 
 /**
+ * Whether anyone is emailed about a change, in words.
+ *
+ * @since TBD
+ *
+ * @param {Object}  changes          The preview's groups.
+ * @param {Object}  changes.removed  The removed occurrences.
+ * @param {Object}  changes.moved    The moved occurrences.
+ * @param {boolean} changes.notifies Whether a save emails the attendees it affects.
+ *
+ * @return {string} The sentence, or nothing when no listed occurrence with RSVPs is removed or moved.
+ */
+export const emailNote = ( { removed, moved, notifies } ) => {
+	const affected = [
+		...( removed?.occurrences ?? [] ),
+		...( moved?.occurrences ?? [] ).map( ( { from } ) => from ),
+	].some( ( { rsvps } ) => rsvps );
+
+	return notifies && affected
+		? __(
+			'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.',
+			'gatherpress',
+		)
+		: '';
+};
+
+/**
  * What saving a change would do, for a screen reader to announce.
  *
  * @since TBD
@@ -226,7 +252,7 @@ const Preview = ( { value } ) => {
 					if ( current ) {
 						setResult( { changes } );
 						setPending( false );
-						speak( changeSummary( changes ) );
+						speak( [ changeSummary( changes ), emailNote( changes ) ].filter( Boolean ).join( ' ' ) );
 					}
 				} )
 				.catch( ( error ) => {
@@ -281,6 +307,7 @@ const Preview = ( { value } ) => {
 	const { removed, moved, added, through } = result.changes;
 	const flagged = removed?.occurrences?.some( ( occurrence ) => occurrence.rsvps );
 	const changed = removed?.total || moved?.total || added?.total;
+	const note = emailNote( result.changes );
 
 	return (
 		<VStack spacing={ 3 } aria-busy={ pending }>
@@ -299,6 +326,7 @@ const Preview = ( { value } ) => {
 					) }
 				</Notice>
 			) }
+			{ note && <Text>{ note }</Text> }
 			<OccurrenceGroup
 				title={ __( 'Remove these occurrences', 'gatherpress' ) }
 				group={ removed }

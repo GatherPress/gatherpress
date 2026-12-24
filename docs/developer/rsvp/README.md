@@ -147,6 +147,7 @@ A `Notification` carries:
   | `Email::EVENT_TYPE` | `event` | A message an organizer sends to attendees. |
   | `Email::CHANGE_TYPE` | `event_change` | A change to the date, venue or status, to attending and waiting list. |
   | `Email::PROMOTION_TYPE` | `waiting_list_promotion` | A promotion off the waiting list. |
+  | `Schedule_Notifier::MAIL_TYPE` | `event_schedule_change` | A schedule change that moved or removed the attendee's occurrence, to attending and waiting list. |
   | `Email::REMINDER_TYPE` | `event_reminder` | A reminder before the event starts. |
 
   When a change to the occurrence also offers to tell people who aren't
@@ -169,8 +170,8 @@ provider skips is not counted as delivered.
 opted out and when it only counts recipients. Then it checks the
 attendee's opt-in for the kinds of mail that need one:
 `event` follows the event updates opt-in, and `event_reminder` follows it
-too for an attendee without an account. `event_change` and
-`waiting_list_promotion` are about the attendee's own RSVP, so they skip
+too for an attendee without an account. `event_change`,
+`event_schedule_change` and `waiting_list_promotion` are about the attendee's own RSVP, so they skip
 it. For an RSVP without a user account the opt-in is the
 `gatherpress_event_updates_opt_in` comment meta, and a missing value means
 opted in, the same as an open RSVP saved without the checkbox. The site's
