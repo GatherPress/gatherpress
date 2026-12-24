@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence;
@@ -364,7 +365,7 @@ class Test_Aliases extends Base {
 	 *
 	 * @covers ::compare
 	 * @covers ::through
-	 * @covers ::goes_on
+	 * @covers ::first_after
 	 *
 	 * @return void
 	 */
@@ -381,19 +382,19 @@ class Test_Aliases extends Base {
 	}
 
 	/**
-	 * Whether a schedule goes on, called directly, since xdebug misses it when `through()` calls it.
+	 * A schedule's next occurrence, called directly, since xdebug misses it when `covered()` calls it.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::goes_on
+	 * @covers ::first_after
 	 *
 	 * @return void
 	 */
-	public function test_goes_on(): void {
+	public function test_first_after(): void {
 		$post_id = $this->series();
-		$goes_on = static fn( array $rows, string $after ): bool => Utility::invoke_hidden_method(
+		$goes_on = static fn( array $rows, string $after ): bool => null !== Utility::invoke_hidden_method(
 			Occurrence_Aliases::get_instance(),
-			'goes_on',
+			'first_after',
 			array(
 				array_map( array( Rule::class, 'from_meta' ), $rows ),
 				$post_id,
@@ -695,6 +696,944 @@ class Test_Aliases extends Base {
 		$this->assertSame( '20990119T200000', $aliases->follow( $two, '20990119T190000' ) );
 		$this->assertNull( $aliases->follow( $two, '20990121T190000' ), 'A Wednesday dropped.' );
 		$this->assertSame( '20990126T200000', $aliases->follow( $two, '20990126T190000' ) );
+	}
+
+	/**
+	 * Occurrences on several days a week, or at several times a day, move with their own week and day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::match_groups
+	 * @covers ::match_in_order
+	 * @covers ::week_start
+	 *
+	 * @dataProvider data_week_changes
+	 *
+	 * @param string                     $days    The old weekdays.
+	 * @param string[]                   $times   The old times.
+	 * @param array<string, mixed>       $changes The new rule's fields.
+	 * @param array<string, string|null> $moves   Old IDs to the new ones expected, null for one that isn't carried.
+	 *
+	 * @return void
+	 */
+	public function test_week_changes( string $days, array $times, array $changes, array $moves ): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'rrule' => 'FREQ=WEEKLY;BYDAY=' . $days,
+					'times' => $times,
+				)
+			)
+		);
+
+		$this->change( $post_id, '2099-01-12', $changes );
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		foreach ( $moves as $from => $to ) {
+			$this->assertSame( $to, $aliases->follow( $post_id, $from ), $from );
+		}
+	}
+
+	/**
+	 * Schedule changes from Monday, January 12, 2099, and where the occurrences go.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, string[], array<string, mixed>, array<string, string|null>}>
+	 */
+	public function data_week_changes(): array {
+		$weekly = static fn( string $starts_on, string $days, string ...$times ): array => array(
+			'starts_on' => $starts_on,
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=' . $days,
+			'times'     => $times ? $times : array( '19:00' ),
+		);
+		$one    = array( '19:00' );
+		$two    = array( '19:00', '21:00' );
+
+		return array(
+			'Two days to two later ones'               => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-15', 'TH,FR' ),
+				array(
+					'20990112T190000' => '20990115T190000',
+					'20990114T190000' => '20990116T190000',
+					'20990119T190000' => '20990122T190000',
+					'20990121T190000' => '20990123T190000',
+				),
+			),
+			'Two days running to two later ones'       => array(
+				'MO,TU',
+				$one,
+				$weekly( '2099-01-15', 'TH,FR' ),
+				array(
+					'20990119T190000' => '20990122T190000',
+					'20990120T190000' => '20990123T190000',
+				),
+			),
+			'One day past one that stays'              => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-14', 'WE,FR' ),
+				array(
+					'20990119T190000' => '20990123T190000',
+					'20990121T190000' => null,
+				),
+			),
+			'Each to the next day'                     => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-13', 'TU,TH' ),
+				array(
+					'20990119T190000' => '20990120T190000',
+					'20990121T190000' => '20990122T190000',
+				),
+			),
+			'A day kept at a new time'                 => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-14', 'WE,FR', '20:00' ),
+				array(
+					'20990119T190000' => '20990123T200000',
+					'20990121T190000' => '20990121T200000',
+				),
+			),
+			'Sundays to Mondays'                       => array(
+				'SU',
+				$one,
+				$weekly( '2099-01-12', 'MO' ),
+				array( '20990118T190000' => '20990119T190000' ),
+			),
+			'Mondays to Sundays'                       => array(
+				'MO',
+				$one,
+				$weekly( '2099-01-18', 'SU' ),
+				array(
+					'20990112T190000' => '20990118T190000',
+					'20990119T190000' => '20990125T190000',
+				),
+			),
+			'Mondays to Fridays'                       => array(
+				'MO',
+				$one,
+				$weekly( '2099-01-16', 'FR' ),
+				array(
+					'20990112T190000' => '20990116T190000',
+					'20990119T190000' => '20990123T190000',
+				),
+			),
+			'One day past the weekend, one stays'      => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-12', 'MO,SA' ),
+				array(
+					'20990114T190000' => '20990117T190000',
+					'20990121T190000' => '20990124T190000',
+				),
+			),
+			'Each a day later, over a weekend'         => array(
+				'WE,SU',
+				$one,
+				$weekly( '2099-01-12', 'MO,TH' ),
+				array(
+					'20990114T190000' => '20990115T190000',
+					'20990118T190000' => '20990119T190000',
+				),
+			),
+			'A weekend a day later'                    => array(
+				'SA,SU',
+				$one,
+				$weekly( '2099-01-12', 'SU,MO' ),
+				array(
+					'20990117T190000' => '20990119T190000',
+					'20990118T190000' => null,
+				),
+			),
+			'A time past one that stays'               => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '21:00', '22:00' ),
+				array(
+					'20990112T190000' => '20990112T220000',
+					'20990119T190000' => '20990119T220000',
+					'20990119T210000' => null,
+				),
+			),
+			'A time before one that stays'             => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '17:00', '19:00' ),
+				array(
+					'20990119T190000' => null,
+					'20990119T210000' => '20990119T170000',
+				),
+			),
+			'Both times later'                         => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '22:00', '23:00' ),
+				array(
+					'20990119T190000' => '20990119T220000',
+					'20990119T210000' => '20990119T230000',
+				),
+			),
+			'Both times to another day'                => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-13', 'TU', '19:00', '21:00' ),
+				array(
+					'20990119T190000' => '20990120T190000',
+					'20990119T210000' => '20990120T210000',
+				),
+			),
+			'Two times to one, nearer the second'      => array(
+				'MO',
+				$two,
+				$weekly( '2099-01-12', 'MO', '20:30' ),
+				array(
+					'20990119T190000' => null,
+					'20990119T210000' => '20990119T203000',
+				),
+			),
+			'One time to two, nearer the second'       => array(
+				'MO',
+				$one,
+				$weekly( '2099-01-12', 'MO', '09:00', '20:00' ),
+				array( '20990119T190000' => '20990119T200000' ),
+			),
+			'Every other week, to a later day of each' => array(
+				'MO,WE',
+				$one,
+				array(
+					'starts_on' => '2099-01-15',
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH,FR',
+				),
+				array(
+					'20990112T190000' => '20990115T190000',
+					'20990114T190000' => '20990116T190000',
+					'20990119T190000' => null,
+					'20990121T190000' => null,
+					'20990126T190000' => '20990129T190000',
+				),
+			),
+		);
+	}
+
+	/**
+	 * A later rule, or one that ended just before, doesn't change how a week's occurrences move.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::pair
+	 * @covers ::is_weekly
+	 *
+	 * @return void
+	 */
+	public function test_other_rules_leave_weeks_alone(): void {
+		$rule   = fn( string $rrule, string $starts_on, ?string $ends_on = null ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'rrule'     => $rrule,
+					'starts_on' => $starts_on,
+					'ends_on'   => $ends_on,
+				)
+			)
+		);
+		$cases  = array(
+			'A later weekend rule' => array( $rule( 'FREQ=WEEKLY;BYDAY=SA,SU', '2099-06-06' ), '2099-06-05' ),
+			'A later monthly rule' => array( $rule( 'FREQ=MONTHLY', '2099-07-01' ), '2099-06-30' ),
+			'An ended monthly one' => array( $rule( 'FREQ=MONTHLY', '2098-11-11', '2099-01-11' ), '2099-12-31' ),
+		);
+		$always = static fn(): bool => true;
+
+		foreach ( $cases as $label => list( $other, $ends_on ) ) {
+			$map = Occurrence_Aliases::get_instance()->compare(
+				1,
+				array( $rule( 'FREQ=WEEKLY;BYDAY=MO,WE', '2099-01-12', $ends_on ), $other ),
+				array( $rule( 'FREQ=WEEKLY;BYDAY=TH,FR', '2099-01-15', $ends_on ), $other ),
+				'2099-01-12',
+				$always
+			)['map'];
+
+			$this->assertSame( '20990115T190000', $map['20990112T190000'] ?? null, $label );
+			$this->assertSame( '20990122T190000', $map['20990119T190000'] ?? null, $label );
+			$this->assertSame( '20990123T190000', $map['20990121T190000'] ?? null, $label );
+		}
+	}
+
+	/**
+	 * Every other day moved a day later moves each occurrence a day, not by the week.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::is_weekly
+	 *
+	 * @return void
+	 */
+	public function test_every_other_day_moves_a_day(): void {
+		$rrule   = array( 'rrule' => 'FREQ=DAILY;INTERVAL=2' );
+		$post_id = $this->series_of( $this->row( array( 'starts_on' => '2099-01-12' ) + $rrule ) );
+
+		$this->change( $post_id, '2099-01-12', array( 'starts_on' => '2099-01-13' ) + $rrule );
+
+		foreach ( array( 12, 14, 16, 18, 20, 22, 24 ) as $day ) {
+			$this->assertSame(
+				sprintf( '209901%dT190000', $day + 1 ),
+				Occurrence_Aliases::get_instance()->follow( $post_id, sprintf( '209901%dT190000', $day ) )
+			);
+		}
+	}
+
+	/**
+	 * Saved after the old weekday, a move over the weekend goes to the nearer day, not almost a week later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::week_start
+	 * @covers ::suits_better
+	 *
+	 * @return void
+	 */
+	public function test_moves_over_a_weekend_from_midweek(): void {
+		$weekly  = static fn( string $starts_on, string $days ): array => array(
+			'starts_on' => $starts_on,
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=' . $days,
+		);
+		$aliases = Occurrence_Aliases::get_instance();
+		$cases   = array(
+			array( 'MO', $weekly( '2099-01-18', 'SU' ), '20990119', '20990118' ),
+			array( 'MO', $weekly( '2099-01-17', 'SA' ), '20990119', '20990117' ),
+			array( 'MO,TH', $weekly( '2099-01-15', 'TH,SU' ), '20990119', '20990118' ),
+			// Nearer by only a day, so in the same week.
+			array( 'MO', $weekly( '2099-01-16', 'FR' ), '20990119', '20990123' ),
+			// One would move earlier and one later, so both stay in their week.
+			array( 'MO,WE', $weekly( '2099-01-17', 'SA,SU' ), '20990119', '20990124' ),
+			array( 'MO,WE', $weekly( '2099-01-17', 'SA,SU' ), '20990121', '20990125' ),
+		);
+
+		foreach ( $cases as list( $days, $changes, $from, $to ) ) {
+			$post_id = $this->series_of( $this->row( array( 'rrule' => 'FREQ=WEEKLY;BYDAY=' . $days ) ) );
+
+			$this->change( $post_id, '2099-01-13', $changes );
+
+			$this->assertSame(
+				$to . 'T190000',
+				$aliases->follow( $post_id, $from . 'T190000' ),
+				$days . ' to ' . $changes['rrule']
+			);
+		}
+	}
+
+	/**
+	 * A week's occurrences go to the same days whether or not the schedule ends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::suits_better
+	 * @covers ::week_cost
+	 *
+	 * @return void
+	 */
+	public function test_an_end_date_leaves_weeks_alone(): void {
+		foreach ( array( null, '2099-03-15' ) as $ends_on ) {
+			$post_id = $this->series_of( $this->row( array( 'ends_on' => $ends_on ) ) );
+
+			$this->change(
+				$post_id,
+				'2099-01-12',
+				array(
+					'starts_on' => '2099-01-17',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=SA,SU',
+					'ends_on'   => $ends_on,
+				)
+			);
+
+			$aliases = Occurrence_Aliases::get_instance();
+
+			$this->assertSame( '20990117T190000', $aliases->follow( $post_id, '20990112T190000' ) );
+			$this->assertSame( '20990124T190000', $aliases->follow( $post_id, '20990119T190000' ) );
+		}
+	}
+
+	/**
+	 * Every other week, a week's occurrences stay in it when the change starts midweek.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::week_start
+	 * @covers ::week_cost
+	 *
+	 * @return void
+	 */
+	public function test_every_other_week_from_midweek(): void {
+		$post_id = $this->series_of(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-14',
+					'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,SA',
+				)
+			)
+		);
+
+		$this->change(
+			$post_id,
+			'2099-01-15',
+			array(
+				'starts_on' => '2099-01-15',
+				'rrule'     => 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH',
+			)
+		);
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990115T190000', $aliases->follow( $post_id, '20990117T190000' ) );
+		$this->assertSame( '20990127T190000', $aliases->follow( $post_id, '20990128T190000' ) );
+		$this->assertSame( '20990129T190000', $aliases->follow( $post_id, '20990131T190000' ) );
+	}
+
+	/**
+	 * An occurrence the old schedule has years past the ones compared is no target either.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::pair
+	 * @covers ::first_after
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_years_apart_are_no_target(): void {
+		$rule   = fn( string $starts_on, string $rrule = '' ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => $starts_on,
+					'rrule'     => $rrule,
+				)
+			)
+		);
+		$years  = 'FREQ=YEARLY;INTERVAL=12';
+		$before = array( $rule( '2099-01-05', $years ), $rule( '2111-01-06' ) );
+		$moment = new DateTimeImmutable( '2099-01-05 19:00', new DateTimeZone( 'UTC' ) );
+		$first  = static fn( array $rules ): ?Occurrence => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'first_after',
+			array( $rules, 1, $moment )
+		);
+
+		$this->assertSame( '21110105T190000', $first( $before )?->recurrence_id );
+		$this->assertNull( $first( array( $rule( '2099-01-05' ) ) ), 'A single date has no next one.' );
+
+		$this->assertSame(
+			array(),
+			Occurrence_Aliases::get_instance()->compare(
+				1,
+				$before,
+				array( $rule( '2099-01-05' ), $rule( '2111-01-05', $years ) ),
+				'2099-01-05',
+				static fn( Occurrence $occurrence ): bool => '21110106T190000' === $occurrence->recurrence_id
+			)['map']
+		);
+	}
+
+	/**
+	 * With only times removed, none is carried onto one the old schedule has past the end of its cut list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_removed_times_carry_nowhere_past_the_cut(): void {
+		$hours = array_map( static fn( int $hour ): string => sprintf( '%02d:00', $hour ), range( 0, 23 ) );
+		$rule  = fn( array $times, string $timezone = 'UTC' ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => $times,
+					'timezone'  => $timezone,
+				)
+			)
+		);
+
+		foreach (
+			array(
+				array( $hours, array_slice( $hours, 16 ), 'UTC' ),
+				// The same local times, so the same IDs, but earlier moments.
+				array( $hours, array_slice( $hours, 16 ), 'Pacific/Auckland' ),
+				array( array( '09:00', '12:00', '15:00', '18:00' ), array( '09:00', '12:00', '15:00' ), 'UTC' ),
+			) as list( $before, $after, $timezone )
+		) {
+			$compared = Occurrence_Aliases::get_instance()->compare(
+				1,
+				array( $rule( $before ) ),
+				array( $rule( $after, $timezone ) ),
+				'2099-01-01',
+				static fn( Occurrence $occurrence ): bool =>
+					! in_array( $occurrence->start->format( 'H:i' ), $after, true )
+			);
+
+			$this->assertCount( 1000, $compared['before'] );
+			$this->assertSame( array(), $compared['map'], $timezone );
+		}
+	}
+
+	/**
+	 * A later rule in another timezone doesn't let removed times carry onto one the old schedule has past its cut list.
+	 *
+	 * The later rule's date is the first the list lacks, but the daily rule's
+	 * last 23:00, which it lacks too, has an earlier local time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::first_unlisted
+	 *
+	 * @return void
+	 */
+	public function test_removed_times_carry_nowhere_past_a_cut_between_timezones(): void {
+		$daily  = fn( array $times ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'ends_on'   => '2099-05-23',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => $times,
+					'timezone'  => '-05:00',
+				)
+			)
+		);
+		$single = Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-05-24',
+					'ends_on'   => '2099-05-24',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '00:30' ),
+					'timezone'  => '-03:00',
+				)
+			)
+		);
+		$times  = array( '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00' );
+		$rules  = array( $daily( $times ), $single );
+
+		$compared = Occurrence_Aliases::get_instance()->compare(
+			1,
+			$rules,
+			array( $daily( array( '23:00' ) ) ),
+			'2099-01-01',
+			static fn( Occurrence $occurrence ): bool => '23:00' !== $occurrence->start->format( 'H:i' )
+		);
+
+		$this->assertCount( 1000, $compared['before'] );
+		$this->assertSame( '20990523T220000', end( $compared['before'] )->recurrence_id );
+		$this->assertSame( array(), $compared['map'] );
+
+		// Called directly, since xdebug misses it when `compare()` calls it.
+		$first = static fn( array $rules, string $after ): ?string => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'first_unlisted',
+			array( $rules, 1, new DateTimeImmutable( $after ) )
+		)?->recurrence_id;
+		$cut   = '2099-05-23 22:00:00 -05:00';
+
+		$this->assertSame( '20990523T230000', $first( $rules, $cut ) );
+		$this->assertSame( '20990523T230000', $first( array_reverse( $rules ), $cut ) );
+		$this->assertNull( $first( $rules, '2099-05-25 00:00:00' ), 'Past the schedule\'s end.' );
+	}
+
+	/**
+	 * Days are in local order, even when a later rule's timezone starts its date before the day ahead of it.
+	 *
+	 * March 16 at 00:30 in +14:00 starts before March 15 at 18:00 in -12:00.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::match_nearest_days
+	 *
+	 * @return void
+	 */
+	public function test_days_between_distant_timezones_are_in_local_order(): void {
+		$monthly = fn( string $day ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-' . $day,
+					'ends_on'   => '2099-03-' . $day,
+					'rrule'     => 'FREQ=MONTHLY;BYMONTHDAY=' . $day,
+					'times'     => array( '18:00' ),
+					'timezone'  => '-12:00',
+				)
+			)
+		);
+		$single  = Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-03-16',
+					'ends_on'   => '2099-03-16',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '00:30' ),
+					'timezone'  => '+14:00',
+				)
+			)
+		);
+
+		$compared = Occurrence_Aliases::get_instance()->compare(
+			1,
+			array( $monthly( '15' ), $single ),
+			array( $monthly( '14' ), $single ),
+			'2099-01-01',
+			static fn(): bool => true
+		);
+
+		$this->assertSame(
+			array( '20990115T180000', '20990215T180000', '20990316T003000', '20990315T180000' ),
+			array_column( $compared['before'], 'recurrence_id' )
+		);
+		$this->assertSame(
+			array(
+				'20990115T180000' => '20990114T180000',
+				'20990215T180000' => '20990214T180000',
+				'20990315T180000' => '20990314T180000',
+			),
+			$compared['map']
+		);
+	}
+
+	/**
+	 * A time dropped from a day that stays doesn't move to another day, but a day that goes does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_a_dropped_time_stays_on_a_day_that_stays(): void {
+		$rule    = fn( string $from, string $to, array $times ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => $from,
+					'ends_on'   => $to,
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => $times,
+				)
+			)
+		);
+		$map     = static fn( array $before, array $after ): array => Occurrence_Aliases::get_instance()->compare(
+			1,
+			$before,
+			$after,
+			'2099-01-01',
+			static fn(): bool => true
+		)['map'];
+		$both    = array( '16:00', '17:00' );
+		$earlier = $rule( '2099-01-05', '2099-01-06', $both );
+		$before  = array( $earlier, $rule( '2099-01-07', '2099-01-07', $both ) );
+		$added   = $rule( '2099-02-10', '2099-02-10', $both );
+
+		$this->assertSame(
+			array(),
+			$map( $before, array( $earlier, $rule( '2099-01-07', '2099-01-07', array( '17:00' ) ), $added ) ),
+			'The last day keeps 17:00, so 16:00 has nowhere to go.'
+		);
+		$this->assertSame(
+			array(),
+			$map( $before, array( $earlier, $rule( '2099-01-07', '2099-01-07', array( '16:00' ) ), $added ) ),
+			'The last day keeps 16:00, so 17:00 has nowhere to go.'
+		);
+		$this->assertSame(
+			array(
+				'20990107T160000' => '20990210T160000',
+				'20990107T170000' => '20990210T170000',
+			),
+			$map( $before, array( $earlier, $added ) ),
+			'The last day is gone, so it moved.'
+		);
+	}
+
+	/**
+	 * When a day's times all change, one the day has no room for goes to a new day nearby.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_times_spread_over_more_days(): void {
+		$rule = fn( array $row ): Rule => Rule::from_meta( $this->row( $row ) );
+		$map  = static fn( Rule $before, Rule $after, callable $gone ): array => Occurrence_Aliases::get_instance()
+			->compare( 1, array( $before ), array( $after ), '2099-01-01', $gone )['map'];
+		$gone = static fn(): bool => true;
+
+		$this->assertSame(
+			array(
+				'20990105T100000' => '20990105T120000',
+				'20990105T140000' => '20990106T120000',
+				'20990107T100000' => '20990107T120000',
+				'20990107T140000' => '20990108T120000',
+			),
+			self::sorted(
+				$map(
+					$rule(
+						array(
+							'starts_on' => '2099-01-05',
+							'ends_on'   => '2099-01-08',
+							'rrule'     => 'FREQ=DAILY;INTERVAL=2',
+							'times'     => array( '10:00', '14:00' ),
+						)
+					),
+					$rule(
+						array(
+							'starts_on' => '2099-01-05',
+							'ends_on'   => '2099-01-08',
+							'rrule'     => 'FREQ=DAILY',
+							'times'     => array( '12:00' ),
+						)
+					),
+					$gone
+				)
+			),
+			'Every other day twice to every day once.'
+		);
+
+		// The new list is cut at 1,000 occurrences, before the old one, and a day past the cut keeps its 10:00.
+		$kept = $map(
+			$rule(
+				array(
+					'starts_on' => '2099-01-08',
+					'rrule'     => 'FREQ=DAILY;INTERVAL=3',
+					'times'     => array( '10:00', '11:00', '15:00' ),
+				)
+			),
+			$rule(
+				array(
+					'starts_on' => '2099-01-08',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '10:00', '14:00' ),
+				)
+			),
+			static fn( Occurrence $occurrence ): bool => '10:00' !== $occurrence->start->format( 'H:i' )
+		);
+
+		$this->assertNotEmpty( $kept );
+
+		foreach ( $kept as $from => $to ) {
+			$this->assertSame( substr( $from, 0, 8 ), substr( $to, 0, 8 ), 'Only within a day that stays.' );
+		}
+	}
+
+	/**
+	 * A map in order of its old IDs, so two can be compared whatever order they were matched in.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $map Old IDs to new ones.
+	 *
+	 * @return array<string, string> The same map, by old ID.
+	 */
+	protected static function sorted( array $map ): array {
+		ksort( $map );
+
+		return $map;
+	}
+
+	/**
+	 * A monthly event's several times move together to its new day, in their own month.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::match_nearest_days
+	 * @covers ::is_weekly
+	 *
+	 * @return void
+	 */
+	public function test_monthly_times_move_together(): void {
+		$times   = array( 'times' => array( '19:00', '21:00' ) );
+		$monthly = array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=MONTHLY;BYDAY=1MO',
+		);
+		$post_id = $this->series_of( $this->row( $monthly + $times ) );
+
+		// The first Monday to the first Thursday: February 2 to February 5.
+		$this->change(
+			$post_id,
+			'2099-02-01',
+			array(
+				'starts_on' => '2099-02-05',
+				'rrule'     => 'FREQ=MONTHLY;BYDAY=1TH',
+			) + $times
+		);
+
+		$aliases = Occurrence_Aliases::get_instance();
+
+		$this->assertSame( '20990205T190000', $aliases->follow( $post_id, '20990202T190000' ) );
+		$this->assertSame( '20990205T210000', $aliases->follow( $post_id, '20990202T210000' ) );
+	}
+
+	/**
+	 * The pairing's helpers, called directly, since xdebug misses them when `pair()` calls them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_weekly
+	 * @covers ::local_time
+	 * @covers ::day_number
+	 * @covers ::week_from
+	 * @covers ::week_start
+	 * @covers ::suits_better
+	 * @covers ::week_cost
+	 * @covers ::match_groups
+	 * @covers ::match_nearest_days
+	 * @covers ::match_in_order
+	 * @covers ::nearest
+	 *
+	 * @return void
+	 */
+	public function test_pairing_helpers(): void {
+		$call  = static fn( string $method, mixed ...$args ): mixed => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			$method,
+			$args
+		);
+		$on    = static function ( string ...$starts ): array {
+			$occurrences = array();
+
+			foreach ( $starts as $start ) {
+				$moment = new DateTimeImmutable( $start );
+				$id     = $moment->format( 'Ymd\THis' );
+
+				$occurrences[ $id ] = new Occurrence( 1, $id, $moment, $moment->modify( '+1 hour' ), false );
+			}
+
+			return $occurrences;
+		};
+		$rule  = fn( array $changes ): Rule => Rule::from_meta( $this->row( $changes ) );
+		$june  = $on( '2099-06-01', '2099-06-08' );
+		$month = array( 'rrule' => 'FREQ=MONTHLY' );
+		$day   = static fn( string $start ): int => $call( 'day_number', current( $on( $start ) ) );
+
+		$week  = $rule( array() );
+		$ends  = static fn( string $day ): array => $month + array( 'ends_on' => $day );
+		$every = static fn( int $days ): array => array( 'rrule' => 'FREQ=DAILY;INTERVAL=' . $days );
+
+		$this->assertTrue( $call( 'is_weekly', array( $week, $rule( $month ) ), array() ), 'Nothing differs.' );
+		$this->assertTrue( $call( 'is_weekly', array( $week ), $june ) );
+		$this->assertFalse( $call( 'is_weekly', array( $week, $rule( $month ) ), $june ) );
+		$this->assertTrue(
+			$call( 'is_weekly', array( $rule( $ends( '2099-05-31' ) ) ), $june ),
+			'A monthly rule that ended the day before.'
+		);
+		$this->assertFalse( $call( 'is_weekly', array( $rule( $ends( '2099-06-01' ) ) ), $june ) );
+		$this->assertTrue(
+			$call( 'is_weekly', array( $rule( array( 'starts_on' => '2099-06-09' ) + $month ) ), $june ),
+			'A monthly rule that starts the day after.'
+		);
+		$this->assertTrue( $call( 'is_weekly', array( $rule( $every( 1 ) ) ), $june ) );
+		$this->assertFalse( $call( 'is_weekly', array( $rule( $every( 2 ) ) ), $june ) );
+		$this->assertTrue( $call( 'is_weekly', array( $rule( array( 'rrule' => '' ) ) ), $june ), 'A single date.' );
+
+		$this->assertSame( 72000, $call( 'local_time', current( $on( '1970-01-01 20:00 America/New_York' ) ) ) );
+		$this->assertSame( 0, $day( '1970-01-05 23:00' ) );
+		$this->assertSame( -1, $day( '1970-01-04 01:00' ) );
+		$this->assertSame( 7, $day( '1970-01-12 00:00' ) );
+
+		$sunday = $on( '2099-01-18' );
+		$monday = $on( '2099-01-12', '2099-01-19' );
+
+		$this->assertSame( 0, $call( 'week_from', 0 )( current( $on( '1970-01-11' ) ) ) );
+		$this->assertSame( 1, $call( 'week_from', 6 )( current( $on( '1970-01-18' ) ) ) );
+		$this->assertSame( 0, $call( 'week_start', array(), array() ), 'Monday, unless another suits better.' );
+		$this->assertSame( 1, $call( 'week_start', $sunday, $monday ), 'The first that suits Sundays to Mondays.' );
+		$this->assertSame( 0, $call( 'week_start', $on( '2099-01-19' ), $on( '2099-01-16', '2099-01-23' ) ) );
+		$monday_cost = array( 1, 4.0, 2.0, 10, 5 );
+
+		foreach (
+			array(
+				'Two fewer matched'                => array( array( 0, 1.0, 0.0, 8, 8 ), false ),
+				'More left behind'                 => array( array( 2, 1.0, 0.0, 10, 10 ), false ),
+				'Fewer left behind, a day more'    => array( array( 0, 5.0, 5.0, 9, 0 ), true ),
+				'Fewer left behind, farther'       => array( array( 0, 5.1, 0.0, 10, 10 ), false ),
+				'Less far, and less far earlier'   => array( array( 1, 3.9, 1.9, 10, 5 ), true ),
+				'Less far, but as far earlier'     => array( array( 1, 3.0, 2.0, 10, 5 ), false ),
+				'All earlier, two days less far'   => array( array( 1, 2.0, 2.0, 10, 0 ), true ),
+				'All earlier, but only a day'      => array( array( 1, 3.0, 3.0, 10, 0 ), false ),
+				'Two days less far, but one later' => array( array( 1, 2.0, 2.0, 10, 1 ), false ),
+			) as $label => list( $cost, $better )
+		) {
+			$this->assertSame( $better, $call( 'suits_better', $cost, $monday_cost ), $label );
+		}
+
+		$this->assertSame( array( 0, 6.0, 6.0, 1, 0 ), $call( 'week_cost', $sunday, $monday, 0 ) );
+		$this->assertSame( array( 0, 1.0, 0.0, 1, 1 ), $call( 'week_cost', $sunday, $monday, 6 ) );
+		$this->assertSame( array( 1, 0.0, 0.0, 0, 0 ), $call( 'week_cost', $sunday, array(), 0 ) );
+		$this->assertSame( array( 0, 0.0, 0.0, 0, 0 ), $call( 'week_cost', array(), array(), 0 ) );
+
+		$this->assertSame( 12, $call( 'nearest', array( 8, 12, 20 ), 10, 5, 15 ), 'The later of two as near.' );
+		$this->assertNull( $call( 'nearest', array( 5, 15 ), 10, 5, 15 ), 'Only the days on either side.' );
+		$this->assertSame( 8, $call( 'nearest', array( 8, 20 ), 10, null, null ) );
+
+		$old = $on( '2099-01-12 19:00', '2099-01-12 21:00', '2099-02-12 19:00' );
+		$new = $on( '2099-01-13 19:00', '2099-01-13 21:00' );
+
+		$this->assertSame(
+			array(
+				'20990112T190000' => '20990113T190000',
+				'20990112T210000' => '20990113T210000',
+			),
+			$call( 'match_nearest_days', $old, $new, array( $day( '2099-01-12' ), $day( '2099-02-12' ) ) )
+		);
+		$this->assertSame(
+			array( '20990112T210000' => '20990112T220000' ),
+			$call(
+				'match_groups',
+				$old,
+				$on( '2099-01-12 22:00' ),
+				static fn( Occurrence $occurrence ): string => $occurrence->start->format( 'Ymd' )
+			)
+		);
+		$this->assertSame(
+			array(
+				'20990112T190000' => '20990113T190000',
+				'20990112T210000' => '20990113T210000',
+			),
+			$call( 'match_in_order', array_values( array_slice( $old, 0, 2 ) ), array_values( $new ) )
+		);
+		$this->assertSame(
+			array( '20990112T190000' => '20990113T190000' ),
+			$call( 'match_in_order', array_values( array_slice( $old, 0, 1 ) ), array_values( $new ) ),
+			'The nearer, with one left over after it.'
+		);
+		$this->assertSame(
+			array( '20990112T190000' => '20990112T200000' ),
+			$call(
+				'match_in_order',
+				array( $old['20990112T190000'] ),
+				array_values( $on( '2099-01-12 18:00', '2099-01-12 20:00' ) )
+			),
+			'The later of two as near.'
+		);
+		$this->assertSame(
+			array( '20990112T190000' => '20990112T200000' ),
+			$call(
+				'match_in_order',
+				array_values( array_slice( $old, 0, 2 ) ),
+				array_values( $on( '2099-01-12 20:00' ) )
+			),
+			'The one that moves later, of two as near.'
+		);
 	}
 
 	/**

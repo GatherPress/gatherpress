@@ -175,9 +175,12 @@ final class Changes {
 		$after    = self::by_id( $compared['after'] );
 		$removed  = $this->removed( $before, $after, $map, $through, $gone );
 		$rsvps    = $this->rsvp_counts( array_merge( array_keys( $removed ), array_keys( $map ) ) );
-		$moved    = array_filter(
+		$held     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id );
+		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
+		$moved = array_filter(
 			self::moved( $before, $after, $map ),
 			static fn( array $pair ): bool => self::within( $pair[0], $through )
+				|| in_array( $pair[0]->recurrence_id, $held, true )
 		);
 
 		return array(
