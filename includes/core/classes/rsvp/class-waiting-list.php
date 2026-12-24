@@ -1,6 +1,6 @@
 <?php
 /**
- * Fills free spots from the waiting list when an event or one of its occurrences is saved.
+ * Fills free spots from the waiting list when an event is saved or an attendee is moderated.
  *
  * @package GatherPress\Core\Rsvp
  * @since TBD
@@ -18,7 +18,9 @@ use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Traits\Singleton;
+use WP_Comment;
 use WP_Post;
 use WP_Term;
 
@@ -63,6 +65,16 @@ final class Waiting_List {
 	private const OPEN_STATUSES = array( 'publish', 'private' );
 
 	/**
+	 * Where moderation freed spots during this request, keyed by site ID, event post ID and recurrence ID.
+	 *
+	 * The recurrence ID is empty for an event whose RSVPs aren't kept per occurrence.
+	 *
+	 * @since TBD
+	 * @var array<int, array<int, array<int|string, true>>>
+	 */
+	private array $freed = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -72,7 +84,7 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Register the saves that can free spots, and the retry.
+	 * Register the saves and the moderation that can free spots, and the retry.
 	 *
 	 * @since TBD
 	 *
@@ -82,6 +94,10 @@ final class Waiting_List {
 		add_action( 'wp_after_insert_post', array( $this, 'process' ) );
 		add_action( 'wp_after_insert_post', array( $this, 'process_on_status_change' ), 10, 4 );
 		add_action( 'set_object_terms', array( $this, 'process_on_restore' ), 10, 6 );
+		add_action( 'transition_comment_status', array( $this, 'note_status_change' ), 10, 3 );
+		add_action( 'delete_comment', array( $this, 'note_deletion' ), 10, 2 );
+		// Before core flushes the response, so the RSVPs screen shows who moved up when it loads again.
+		add_action( 'shutdown', array( $this, 'fill_freed_spots' ), 0 );
 		add_action( self::RETRY_ACTION, array( $this, 'process' ), 10, 3 );
 	}
 
@@ -250,6 +266,110 @@ final class Waiting_List {
 		if ( $canceled instanceof WP_Term && in_array( $canceled->term_taxonomy_id, $removed, true ) ) {
 			$this->process( $object_id );
 		}
+	}
+
+	/**
+	 * Note the spot an RSVP frees when it is unapproved, marked as spam or trashed.
+	 *
+	 * Hooked to `transition_comment_status`, so it covers the RSVPs screen, the
+	 * comments screen, and any code that changes a comment's status.
+	 *
+	 * @since TBD
+	 *
+	 * @param string     $new_status The new comment status.
+	 * @param string     $old_status The old comment status.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @return void
+	 */
+	public function note_status_change( string $new_status, string $old_status, WP_Comment $comment ): void {
+		// A deletion reaches this hook too, but by then the RSVP's response and occurrence are gone.
+		if ( 'approved' === $old_status && 'delete' !== $new_status ) {
+			$this->note_freed_spot( $comment );
+		}
+	}
+
+	/**
+	 * Note the spot an approved RSVP frees when it is deleted for good.
+	 *
+	 * Hooked to `delete_comment`, which fires while the RSVP's response and
+	 * occurrence can still be read.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|string $comment_id The comment ID.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's delete_comment hook signature.
+	 *
+	 * @return void
+	 */
+	public function note_deletion( $comment_id, WP_Comment $comment ): void {
+		if ( '1' === (string) $comment->comment_approved ) {
+			$this->note_freed_spot( $comment );
+		}
+	}
+
+	/**
+	 * Fill the spots that moderation freed during this request.
+	 *
+	 * Hooked to `shutdown`, so an action on many RSVPs fills once, after its last
+	 * change. No one moves up who is then removed by the same action, and
+	 * deleting an event, which deletes its RSVPs first, moves no one up.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function fill_freed_spots(): void {
+		$freed       = $this->freed;
+		$this->freed = array();
+		$current     = get_current_blog_id();
+
+		foreach ( $freed as $site_id => $events ) {
+			// The RSVP may have been moderated inside switch_to_blog().
+			$switched = $site_id !== $current;
+
+			if ( $switched ) {
+				switch_to_blog( $site_id );
+			}
+
+			foreach ( $events as $post_id => $occurrences ) {
+				// An all-day occurrence's ID is only digits, which PHP turns into an integer key.
+				foreach ( array_map( 'strval', array_keys( $occurrences ) ) as $recurrence_id ) {
+					$this->process( $post_id, '' === $recurrence_id ? null : $recurrence_id );
+				}
+			}
+
+			if ( $switched ) {
+				restore_current_blog();
+			}
+		}
+	}
+
+	/**
+	 * Note where an RSVP frees its spot, when it holds one.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $comment The approved RSVP that is about to go, or has just gone.
+	 *
+	 * @return void
+	 */
+	private function note_freed_spot( WP_Comment $comment ): void {
+		$comment_id = (int) $comment->comment_ID;
+
+		if (
+			! Rsvp::is_comment_type( $comment )
+			|| true !== is_object_in_term( $comment_id, Status::TAXONOMY, Status::ATTENDING->value )
+		) {
+			return;
+		}
+
+		$post_id       = (int) $comment->comment_post_ID;
+		$recurrence_id = (string) Occurrence_Link::get_instance()->occurrence_of( $comment_id );
+
+		$this->freed[ get_current_blog_id() ][ $post_id ][ $recurrence_id ] = true;
 	}
 
 	/**

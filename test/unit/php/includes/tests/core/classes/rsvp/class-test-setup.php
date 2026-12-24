@@ -83,6 +83,8 @@ class Test_Setup extends Base {
 
 		// Resolve RSVP defaults a test queued for shutdown, so the shared instance is left clean.
 		Setup::get_instance()->resolve_pending_rsvp_defaults();
+		// The same for spots a test freed by moderating an attendee.
+		Utility::set_and_get_hidden_property( Waiting_List::get_instance(), 'freed', array() );
 
 		parent::tear_down();
 	}
