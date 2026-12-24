@@ -801,12 +801,10 @@ final class Form {
 		// keep backslashes.
 		$comment_data = wp_slash( $this->prepare_comment_data( $post_id, $author, $email ) );
 
-		// Run WordPress-native comment filters so sites can honor
-		// pre_comment_user_ip, pre_comment_user_agent, etc. for privacy.
-		$comment_data = wp_filter_comment( $comment_data );
-
 		// The comment form's 15-second limit. It comes before the repeat
-		// check, so a repeat submission and its email wait too.
+		// check, so a repeat submission and its email wait too, and before
+		// the filters below, as in core, so everyone on a site that redacts
+		// IP addresses isn't limited as one person.
 		if ( $this->is_flood( $comment_data ) ) {
 			return array(
 				'success'    => false,
@@ -818,6 +816,10 @@ final class Form {
 				'error_code' => 429,
 			);
 		}
+
+		// Run WordPress-native comment filters so sites can honor
+		// pre_comment_user_ip, pre_comment_user_agent, etc. for privacy.
+		$comment_data = wp_filter_comment( $comment_data );
 
 		// A repeat submission gets the same answer as a first one, and the
 		// address gets an email with a link to the RSVP it already has.
@@ -844,7 +846,7 @@ final class Form {
 	 *
 	 * @since 0.37.2
 	 *
-	 * @param array<string, mixed> $comment_data The filtered comment data, slashed as wp_allow_comment() gets it.
+	 * @param array<string, mixed> $comment_data The unfiltered comment data, slashed as wp_allow_comment() gets it.
 	 *
 	 * @return bool True when the submission comes too soon after the last one.
 	 */

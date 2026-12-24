@@ -5004,6 +5004,66 @@ class Test_Form extends Base {
 	}
 
 	/**
+	 * The limit goes by each person's own IP when a site redacts the saved one.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::is_flood
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_limits_by_ip_before_it_is_redacted(): void {
+		$post_id   = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$instance  = Form::get_instance();
+		$results   = array();
+		$redact_ip = static function (): string {
+			return '127.0.0.1';
+		};
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		add_filter( 'pre_comment_user_ip', $redact_ip );
+
+		$submissions = array(
+			'one@example.org'   => '203.0.113.14',
+			'two@example.org'   => '203.0.113.15',
+			'three@example.org' => '203.0.113.14',
+		);
+
+		foreach ( $submissions as $email => $ip ) {
+			$_SERVER['REMOTE_ADDR'] = $ip;
+			$results[]              = $instance->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Sam',
+					'email'   => $email,
+				)
+			);
+		}
+
+		remove_filter( 'pre_comment_user_ip', $redact_ip );
+		unset( $_SERVER['REMOTE_ADDR'] );
+
+		$this->assertTrue( $results[0]['success'], 'Failed to assert the first submission is saved.' );
+		$this->assertTrue( $results[1]['success'], 'Failed to assert another IP does not wait.' );
+		$this->assertSame( 429, $results[2]['error_code'] ?? 0, 'Failed to assert the first IP still waits.' );
+
+		foreach ( array( $results[0], $results[1] ) as $result ) {
+			$this->assertSame(
+				'127.0.0.1',
+				get_comment( $result['comment_id'] )->comment_author_IP,
+				'Failed to assert the redacted IP is saved.'
+			);
+		}
+	}
+
+	/**
 	 * A form-encoded REST submission is limited once, not refused by its own record.
 	 *
 	 * Its POST fields make initialize_rsvp_form_handling() attach the comment
