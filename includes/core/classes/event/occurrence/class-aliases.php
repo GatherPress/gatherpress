@@ -193,18 +193,18 @@ final class Aliases {
 		);
 		$before = self::upcoming( $previous, $post_id, $start, $keep, $cut['before'] );
 		$after  = self::upcoming( $next, $post_id, $start, $keep, $cut['after'] );
-		$last   = end( $before );
-		$beyond = $last ? self::first_after( $previous, $post_id, $last->start ) : null;
+		$whole  = self::covered( $before, $previous, $post_id, $start, $cut['before'] );
+		$beyond = $whole ? self::first_after( $previous, $post_id, $whole ) : null;
 
 		return array(
 			'before'  => $before,
 			'after'   => $after,
-			'map'     => self::pair( $before, $after, $beyond, $gone, self::is_weekly( $previous, $next, $start ) ),
+			'map'     => self::pair( $before, $after, $beyond, $gone, array_merge( $previous, $next ) ),
 			'through' => self::through(
 				array_merge( $before, $after ),
 				array_filter(
 					array(
-						self::covered( $before, $previous, $post_id, $start, $cut['before'] ),
+						$whole,
 						self::covered( $after, $next, $post_id, $start, $cut['after'] ),
 					)
 				),
@@ -384,19 +384,19 @@ final class Aliases {
 	 *
 	 * Those on the same local day go together first, then those in the same week
 	 * when both schedules go by the week, in order each time, so a week's
-	 * occurrences move together. Any left go to the nearest day with an added occurrence, between
-	 * the old schedule's days on either side. A removed occurrence without one keeps its
-	 * RSVPs. So a schedule with fewer or more occurrences doesn't move RSVPs weeks
-	 * away, and no occurrence is carried onto one the old schedule had, even past the end
-	 * of a list cut short.
+	 * occurrences move together. Any left go to the nearest day with an added
+	 * occurrence, between the old schedule's days on either side. A removed
+	 * occurrence without one keeps its RSVPs. So a schedule with fewer or more
+	 * occurrences doesn't move RSVPs weeks away, and no occurrence is carried onto
+	 * one the old schedule had, even past the end of a list cut short.
 	 *
 	 * @since TBD
 	 *
 	 * @param Occurrence[]    $before The old schedule's occurrences, in start order.
 	 * @param Occurrence[]    $after  The new schedule's occurrences, in start order.
-	 * @param Occurrence|null $beyond The old schedule's first occurrence after `$before`, if it has one.
+	 * @param Occurrence|null $beyond The old schedule's first occurrence `$before` lacks, if it was cut short.
 	 * @param callable|null   $gone   Whether an occurrence missing from `$after` is gone from the new schedule too.
-	 * @param bool            $weekly Whether both schedules go by the week.
+	 * @param Rule[]          $rules  Both schedules' rules.
 	 *
 	 * @return array<string, string> Old IDs to new ones.
 	 */
@@ -405,7 +405,7 @@ final class Aliases {
 		array $after,
 		?Occurrence $beyond = null,
 		?callable $gone = null,
-		bool $weekly = true
+		array $rules = array()
 	): array {
 		$by_id = static function ( array $occurrences ): array {
 			$ids = array();
@@ -420,56 +420,70 @@ final class Aliases {
 		$old   = $by_id( $before );
 		$new   = $by_id( $after );
 		$left  = array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true );
-		$added = array_diff_key( $new, $old );
+		// From `$beyond` on, the old list can't tell an added occurrence from one the old schedule has too.
+		$added = array_filter(
+			array_diff_key( $new, $old ),
+			static fn( Occurrence $occurrence ): bool => ! $beyond || $occurrence->start < $beyond->start
+		);
 		$map   = self::match_groups( $left, $added, array( self::class, 'day_number' ) );
+		$left  = array_diff_key( $left, $map );
+		$added = array_diff_key( $added, array_flip( $map ) );
 
-		if ( $weekly ) {
-			$start = self::week_start( array_merge( $before, $after ) );
-			$week  = static fn( Occurrence $occurrence ): int =>
-				(int) floor( ( self::day_number( $occurrence ) - $start ) / 7 );
-			$map  += self::match_groups(
-				array_diff_key( $left, $map ),
-				array_diff_key( $added, array_flip( $map ) ),
-				$week
-			);
+		if ( $left && $added && self::is_weekly( $rules, $left + $added ) ) {
+			$weeks = self::match_groups( $left, $added, self::week_from( self::week_start( $left, $added ) ) );
+			$map  += $weeks;
+			$left  = array_diff_key( $left, $weeks );
+			$added = array_diff_key( $added, array_flip( $weeks ) );
 		}
 
 		$days = array_map( array( self::class, 'day_number' ), array_values( $old ) );
 
-		if ( $beyond ) {
-			$days[] = self::day_number( $beyond );
-		}
-
-		return $map + self::match_nearest_days(
-			array_diff_key( $left, $map ),
-			array_diff_key( $added, array_flip( $map ) ),
-			array_values( array_unique( $days ) )
-		);
+		return $map + self::match_nearest_days( $left, $added, array_values( array_unique( $days ) ) );
 	}
 
 	/**
-	 * Whether two schedules go by the week, so a week's occurrences belong together.
+	 * Whether the schedules go by the week where they differ, so a week's occurrences belong together.
 	 *
 	 * @since TBD
 	 *
-	 * @param Rule[]            $previous The schedule before the change.
-	 * @param Rule[]            $next     The schedule after the change.
-	 * @param DateTimeImmutable $start    The earliest start compared. A rule that ended before it doesn't count.
+	 * @param Rule[]       $rules       Both schedules' rules.
+	 * @param Occurrence[] $occurrences The occurrences only one schedule has. A rule that ended before them all, or
+	 *                                  starts after them all, doesn't count.
 	 *
-	 * @return bool True without a monthly or yearly rule in either.
+	 * @return bool True when each rule that counts is weekly, daily without a gap, or a single date.
 	 */
-	protected static function is_weekly( array $previous, array $next, DateTimeImmutable $start ): bool {
-		$day = $start->format( Rule::DATE_FORMAT );
+	protected static function is_weekly( array $rules, array $occurrences ): bool {
+		$days = array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->start->format( Rule::DATE_FORMAT ),
+			$occurrences
+		);
 
-		foreach ( array_merge( $previous, $next ) as $rule ) {
-			$ended = $rule->ends_on && $rule->ends_on->format( Rule::DATE_FORMAT ) < $day;
+		foreach ( $rules as $rule ) {
+			$counts = $days
+				&& $rule->starts_on->format( Rule::DATE_FORMAT ) <= max( $days )
+				&& ( ! $rule->ends_on || $rule->ends_on->format( Rule::DATE_FORMAT ) >= min( $days ) );
+			$weekly = in_array( $rule->frequency, array( null, 'WEEKLY' ), true )
+				|| ( 'DAILY' === $rule->frequency && 1 === $rule->interval );
 
-			if ( ! $ended && in_array( $rule->frequency, array( 'MONTHLY', 'YEARLY' ), true ) ) {
+			if ( $counts && ! $weekly ) {
 				return false;
 			}
 		}
 
 		return true;
+	}
+
+	/**
+	 * An occurrence's local date and time, as seconds, so two can be compared whatever their timezones.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The occurrence.
+	 *
+	 * @return int The seconds from January 1, 1970 to that date and time, both local.
+	 */
+	protected static function local_time( Occurrence $occurrence ): int {
+		return $occurrence->start->getTimestamp() + $occurrence->start->getOffset();
 	}
 
 	/**
@@ -482,49 +496,89 @@ final class Aliases {
 	 * @return int The days since Monday, January 5, 1970, so a multiple of 7 is a Monday.
 	 */
 	protected static function day_number( Occurrence $occurrence ): int {
-		$day   = new DateTimeImmutable( $occurrence->start->format( Rule::DATE_FORMAT ), new DateTimeZone( 'UTC' ) );
-		$first = new DateTimeImmutable( '1970-01-05', new DateTimeZone( 'UTC' ) );
-
-		return (int) $first->diff( $day )->format( '%r%a' );
+		return (int) floor( self::local_time( $occurrence ) / DAY_IN_SECONDS ) - 4;
 	}
 
 	/**
-	 * The weekday a week starts on, for keeping a week's occurrences together.
-	 *
-	 * The one after the longest break between the weekdays the occurrences are on. So
-	 * an event that moves from Sundays to Mondays moves a day later, not six
-	 * days earlier.
+	 * What tells an occurrence's week, for weeks that start on a weekday.
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence[] $occurrences Both schedules' occurrences.
+	 * @param int $start The weekday, from 0 for Monday.
 	 *
-	 * @return int The weekday, from 0 for Monday. Monday when breaks are as long.
+	 * @return callable The week's number, given the occurrence.
 	 */
-	protected static function week_start( array $occurrences ): int {
-		$used    = array();
-		$start   = 0;
-		$longest = 0;
+	protected static function week_from( int $start ): callable {
+		return static fn( Occurrence $occurrence ): int =>
+			(int) floor( ( self::day_number( $occurrence ) - $start ) / 7 );
+	}
 
-		foreach ( $occurrences as $occurrence ) {
-			$used[ ( self::day_number( $occurrence ) % 7 + 7 ) % 7 ] = true;
+	/**
+	 * The weekday to start weeks on: Monday, unless weeks from another suit the change better.
+	 *
+	 * With weeks from Monday, an event that moves from Sundays to Mondays would move
+	 * six days earlier, not a day later. So another weekday is taken when it leaves
+	 * fewer of the soonest occurrences without a match, for at most a day farther on
+	 * average, or as many and it moves occurrences both less far and less far earlier.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 *
+	 * @return int The weekday, from 0 for Monday.
+	 */
+	protected static function week_start( array $removed, array $added ): int {
+		$costs = array();
+
+		foreach ( range( 0, 6 ) as $start ) {
+			$costs[ $start ] = self::week_cost( $removed, $added, $start );
 		}
 
-		ksort( $used );
+		$monday = $costs[0];
+		$better = array_filter(
+			$costs,
+			static fn( array $cost ): bool => ( $cost[0] < $monday[0] && $cost[1] <= $monday[1] + 1 )
+				|| ( $cost[0] === $monday[0] && $cost[1] < $monday[1] && $cost[2] < $monday[2] )
+		);
 
-		$weekdays = array_keys( $used );
-		$previous = (int) end( $weekdays ) - 7;
+		return $better ? (int) array_search( min( $better ), $better, true ) : 0;
+	}
 
-		foreach ( $weekdays as $weekday ) {
-			if ( $weekday - $previous > $longest ) {
-				$longest = $weekday - $previous;
-				$start   = $weekday;
-			}
+	/**
+	 * How badly weeks that start on a weekday suit a change.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 * @param int                       $start   The weekday, from 0 for Monday.
+	 *
+	 * @return array{int, float, float} How many of the first seven days' removed occurrences go without a match, and
+	 *                                  how many days the others move on average, in all and earlier.
+	 */
+	protected static function week_cost( array $removed, array $added, int $start ): array {
+		$map     = self::match_groups( $removed, $added, self::week_from( $start ) );
+		$pairs   = max( 1, count( $map ) );
+		$far     = 0;
+		$earlier = 0;
 
-			$previous = $weekday;
+		foreach ( $map as $from => $to ) {
+			$days = self::day_number( $added[ $to ] ) - self::day_number( $removed[ $from ] );
+
+			$far     += abs( $days );
+			$earlier += max( 0, -$days );
 		}
 
-		return $start;
+		$days = array_map( array( self::class, 'day_number' ), array_diff_key( $removed, $map ) );
+		$soon = $removed ? self::day_number( current( $removed ) ) + 7 : 0;
+
+		// Rounded, so a week cut short at either end doesn't decide between two that suit as well.
+		return array(
+			count( array_filter( $days, static fn( int $day ): bool => $day < $soon ) ),
+			round( $far / $pairs, 1 ),
+			round( $earlier / $pairs, 1 ),
+		);
 	}
 
 	/**
@@ -636,6 +690,9 @@ final class Aliases {
 	/**
 	 * Pair two lists of occurrences in order, as many as both have, with the least time between them in all.
 	 *
+	 * By local time, since a day's or week's occurrences are grouped by it. Of two
+	 * ways with as little, the one that moves an occurrence later.
+	 *
 	 * @since TBD
 	 *
 	 * @param Occurrence[] $removed The removed occurrences, in start order.
@@ -651,17 +708,17 @@ final class Aliases {
 		$long  = $swap ? $removed : $added;
 		$last  = count( $long );
 		$least = array( array_fill( 0, $last + 1, 0 ) );
+		$gap   = static fn( int $row, int $column ): int =>
+			abs( self::local_time( $short[ $row ] ) - self::local_time( $long[ $column ] ) );
 
 		// The least time for the first so many of the short list, among the first so many of the long one.
-		foreach ( $short as $row => $occurrence ) {
+		foreach ( array_keys( $short ) as $row ) {
 			$least[ $row + 1 ] = array( $row => PHP_INT_MAX );
 
 			for ( $column = $row; $column < $last; $column++ ) {
-				$gap = abs( $occurrence->start->getTimestamp() - $long[ $column ]->start->getTimestamp() );
-
 				$least[ $row + 1 ][ $column + 1 ] = min(
 					$least[ $row + 1 ][ $column ],
-					$least[ $row ][ $column ] + $gap
+					$least[ $row ][ $column ] + $gap( $row, $column )
 				);
 			}
 		}
@@ -669,9 +726,14 @@ final class Aliases {
 		$map    = array();
 		$column = $last;
 
-		// Back from the end, each to the earliest that keeps the least time.
+		// Back from the end, each to the latest added one, or from the earliest removed one, that keeps the least time.
 		for ( $row = count( $short ); $row > 0; $row-- ) {
-			while ( $least[ $row ][ $column - 1 ] === $least[ $row ][ $column ] ) {
+			$total = $least[ $row ][ $column ];
+
+			while (
+				$least[ $row ][ $column - 1 ] === $total
+				&& ( $swap || $least[ $row - 1 ][ $column - 1 ] + $gap( $row - 1, $column - 1 ) !== $total )
+			) {
 				--$column;
 			}
 

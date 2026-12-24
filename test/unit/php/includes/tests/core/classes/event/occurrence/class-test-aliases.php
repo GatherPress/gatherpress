@@ -809,7 +809,37 @@ class Test_Aliases extends Base {
 				'MO',
 				$one,
 				$weekly( '2099-01-18', 'SU' ),
-				array( '20990119T190000' => '20990118T190000' ),
+				array(
+					'20990112T190000' => '20990118T190000',
+					'20990119T190000' => '20990125T190000',
+				),
+			),
+			'Mondays to Fridays'                       => array(
+				'MO',
+				$one,
+				$weekly( '2099-01-16', 'FR' ),
+				array(
+					'20990112T190000' => '20990116T190000',
+					'20990119T190000' => '20990123T190000',
+				),
+			),
+			'One day past the weekend, one stays'      => array(
+				'MO,WE',
+				$one,
+				$weekly( '2099-01-12', 'MO,SA' ),
+				array(
+					'20990114T190000' => '20990117T190000',
+					'20990121T190000' => '20990124T190000',
+				),
+			),
+			'Each a day later, over a weekend'         => array(
+				'WE,SU',
+				$one,
+				$weekly( '2099-01-12', 'MO,TH' ),
+				array(
+					'20990114T190000' => '20990115T190000',
+					'20990118T190000' => '20990119T190000',
+				),
 			),
 			'A weekend a day later'                    => array(
 				'SA,SU',
@@ -891,6 +921,115 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * A later rule, or one that ended just before, doesn't change how a week's occurrences move.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::pair
+	 * @covers ::is_weekly
+	 *
+	 * @return void
+	 */
+	public function test_other_rules_leave_weeks_alone(): void {
+		$rule   = fn( string $rrule, string $starts_on, ?string $ends_on = null ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'rrule'     => $rrule,
+					'starts_on' => $starts_on,
+					'ends_on'   => $ends_on,
+				)
+			)
+		);
+		$cases  = array(
+			'A later weekend rule' => array( $rule( 'FREQ=WEEKLY;BYDAY=SA,SU', '2099-06-06' ), '2099-06-05' ),
+			'A later monthly rule' => array( $rule( 'FREQ=MONTHLY', '2099-07-01' ), '2099-06-30' ),
+			'An ended monthly one' => array( $rule( 'FREQ=MONTHLY', '2098-11-11', '2099-01-11' ), '2099-12-31' ),
+		);
+		$always = static fn(): bool => true;
+
+		foreach ( $cases as $label => list( $other, $ends_on ) ) {
+			$map = Occurrence_Aliases::get_instance()->compare(
+				1,
+				array( $rule( 'FREQ=WEEKLY;BYDAY=MO,WE', '2099-01-12', $ends_on ), $other ),
+				array( $rule( 'FREQ=WEEKLY;BYDAY=TH,FR', '2099-01-15', $ends_on ), $other ),
+				'2099-01-12',
+				$always
+			)['map'];
+
+			$this->assertSame( '20990115T190000', $map['20990112T190000'] ?? null, $label );
+			$this->assertSame( '20990122T190000', $map['20990119T190000'] ?? null, $label );
+			$this->assertSame( '20990123T190000', $map['20990121T190000'] ?? null, $label );
+		}
+	}
+
+	/**
+	 * Every other day moved a day later moves each occurrence a day, not by the week.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::is_weekly
+	 *
+	 * @return void
+	 */
+	public function test_every_other_day_moves_a_day(): void {
+		$rrule   = array( 'rrule' => 'FREQ=DAILY;INTERVAL=2' );
+		$post_id = $this->series_of( $this->row( array( 'starts_on' => '2099-01-12' ) + $rrule ) );
+
+		$this->change( $post_id, '2099-01-12', array( 'starts_on' => '2099-01-13' ) + $rrule );
+
+		foreach ( array( 12, 14, 16, 18, 20, 22, 24 ) as $day ) {
+			$this->assertSame(
+				sprintf( '209901%dT190000', $day + 1 ),
+				Occurrence_Aliases::get_instance()->follow( $post_id, sprintf( '209901%dT190000', $day ) )
+			);
+		}
+	}
+
+	/**
+	 * With only times removed, none is carried onto one the old schedule has past the end of its cut list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_removed_times_carry_nowhere_past_the_cut(): void {
+		$hours = array_map( static fn( int $hour ): string => sprintf( '%02d:00', $hour ), range( 0, 23 ) );
+		$rule  = fn( array $times ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => $times,
+				)
+			)
+		);
+
+		foreach (
+			array(
+				array( $hours, array_slice( $hours, 16 ) ),
+				array( array( '09:00', '12:00', '15:00', '18:00' ), array( '09:00', '12:00', '15:00' ) ),
+			) as list( $before, $after )
+		) {
+			$compared = Occurrence_Aliases::get_instance()->compare(
+				1,
+				array( $rule( $before ) ),
+				array( $rule( $after ) ),
+				'2099-01-01',
+				static fn( Occurrence $occurrence ): bool =>
+					! in_array( $occurrence->start->format( 'H:i' ), $after, true )
+			);
+
+			$this->assertCount( 1000, $compared['before'] );
+			$this->assertSame( array(), $compared['map'] );
+		}
+	}
+
+	/**
 	 * A monthly event's several times move together to its new day, in their own month.
 	 *
 	 * @since TBD
@@ -931,8 +1070,11 @@ class Test_Aliases extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::is_weekly
+	 * @covers ::local_time
 	 * @covers ::day_number
+	 * @covers ::week_from
 	 * @covers ::week_start
+	 * @covers ::week_cost
 	 * @covers ::match_groups
 	 * @covers ::match_nearest_days
 	 * @covers ::match_in_order
@@ -959,25 +1101,47 @@ class Test_Aliases extends Base {
 			return $occurrences;
 		};
 		$rule  = fn( array $changes ): Rule => Rule::from_meta( $this->row( $changes ) );
-		$start = new DateTimeImmutable( '2099-06-01' );
+		$june  = $on( '2099-06-01', '2099-06-08' );
 		$month = array( 'rrule' => 'FREQ=MONTHLY' );
 		$day   = static fn( string $start ): int => $call( 'day_number', current( $on( $start ) ) );
 
-		$this->assertTrue( $call( 'is_weekly', array( $rule( array() ) ), array(), $start ) );
-		$this->assertFalse( $call( 'is_weekly', array( $rule( array() ) ), array( $rule( $month ) ), $start ) );
-		$this->assertTrue(
-			$call( 'is_weekly', array( $rule( $month + array( 'ends_on' => '2099-05-05' ) ) ), array(), $start ),
-			'A monthly rule that has ended.'
-		);
+		$week  = $rule( array() );
+		$ends  = static fn( string $day ): array => $month + array( 'ends_on' => $day );
+		$every = static fn( int $days ): array => array( 'rrule' => 'FREQ=DAILY;INTERVAL=' . $days );
 
+		$this->assertTrue( $call( 'is_weekly', array( $week, $rule( $month ) ), array() ), 'Nothing differs.' );
+		$this->assertTrue( $call( 'is_weekly', array( $week ), $june ) );
+		$this->assertFalse( $call( 'is_weekly', array( $week, $rule( $month ) ), $june ) );
+		$this->assertTrue(
+			$call( 'is_weekly', array( $rule( $ends( '2099-05-31' ) ) ), $june ),
+			'A monthly rule that ended the day before.'
+		);
+		$this->assertFalse( $call( 'is_weekly', array( $rule( $ends( '2099-06-01' ) ) ), $june ) );
+		$this->assertTrue(
+			$call( 'is_weekly', array( $rule( array( 'starts_on' => '2099-06-09' ) + $month ) ), $june ),
+			'A monthly rule that starts the day after.'
+		);
+		$this->assertTrue( $call( 'is_weekly', array( $rule( $every( 1 ) ) ), $june ) );
+		$this->assertFalse( $call( 'is_weekly', array( $rule( $every( 2 ) ) ), $june ) );
+		$this->assertTrue( $call( 'is_weekly', array( $rule( array( 'rrule' => '' ) ) ), $june ), 'A single date.' );
+
+		$this->assertSame( 72000, $call( 'local_time', current( $on( '1970-01-01 20:00 America/New_York' ) ) ) );
 		$this->assertSame( 0, $day( '1970-01-05 23:00' ) );
 		$this->assertSame( -1, $day( '1970-01-04 01:00' ) );
 		$this->assertSame( 7, $day( '1970-01-12 00:00' ) );
 
-		$this->assertSame( 0, $call( 'week_start', array() ) );
-		$this->assertSame( 0, $call( 'week_start', $on( '2099-01-12', '2099-01-14', '2099-01-16' ) ), 'Mo, We, Fr.' );
-		$this->assertSame( 6, $call( 'week_start', $on( '2099-01-12', '2099-01-18' ) ), 'Monday and Sunday.' );
-		$this->assertSame( 0, $call( 'week_start', $on( '1969-12-29' ) ), 'A Monday before 1970.' );
+		$sunday = $on( '2099-01-18' );
+		$monday = $on( '2099-01-12', '2099-01-19' );
+
+		$this->assertSame( 0, $call( 'week_from', 0 )( current( $on( '1970-01-11' ) ) ) );
+		$this->assertSame( 1, $call( 'week_from', 6 )( current( $on( '1970-01-18' ) ) ) );
+		$this->assertSame( 0, $call( 'week_start', array(), array() ), 'Monday, unless another suits better.' );
+		$this->assertNotSame( 0, $call( 'week_start', $sunday, $monday ), 'Sundays to Mondays.' );
+		$this->assertSame( 0, $call( 'week_start', $on( '2099-01-19' ), $on( '2099-01-16', '2099-01-23' ) ) );
+		$this->assertSame( array( 0, 6.0, 6.0 ), $call( 'week_cost', $sunday, $monday, 0 ) );
+		$this->assertSame( array( 0, 1.0, 0.0 ), $call( 'week_cost', $sunday, $monday, 6 ) );
+		$this->assertSame( array( 1, 0.0, 0.0 ), $call( 'week_cost', $sunday, array(), 0 ) );
+		$this->assertSame( array( 0, 0.0, 0.0 ), $call( 'week_cost', array(), array(), 0 ) );
 
 		$this->assertSame( 12, $call( 'nearest', array( 8, 12, 20 ), 10, 5, 15 ), 'The later of two as near.' );
 		$this->assertNull( $call( 'nearest', array( 5, 15 ), 10, 5, 15 ), 'Only the days on either side.' );
@@ -1013,6 +1177,24 @@ class Test_Aliases extends Base {
 			array( '20990112T190000' => '20990113T190000' ),
 			$call( 'match_in_order', array_values( array_slice( $old, 0, 1 ) ), array_values( $new ) ),
 			'The nearer, with one left over after it.'
+		);
+		$this->assertSame(
+			array( '20990112T190000' => '20990112T200000' ),
+			$call(
+				'match_in_order',
+				array( $old['20990112T190000'] ),
+				array_values( $on( '2099-01-12 18:00', '2099-01-12 20:00' ) )
+			),
+			'The later of two as near.'
+		);
+		$this->assertSame(
+			array( '20990112T190000' => '20990112T200000' ),
+			$call(
+				'match_in_order',
+				array_values( array_slice( $old, 0, 2 ) ),
+				array_values( $on( '2099-01-12 20:00' ) )
+			),
+			'The one that moves later, of two as near.'
 		);
 	}
 
