@@ -67,6 +67,19 @@ class Test_Dropdown extends Base {
 	}
 
 	/**
+	 * Forget the dropdowns counted by a test, since the instance outlives it.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Dropdown::get_instance(), 'render_counts', array() );
+
+		parent::tear_down();
+	}
+
+	/**
 	 * Load an event's page with a `ref` and a failed RSVP's query args, and reset the dropdown keys.
 	 *
 	 * @since TBD
@@ -215,6 +228,39 @@ class Test_Dropdown extends Base {
 			$second,
 			'The requested dropdown is open, and its trigger closes it.'
 		);
+	}
+
+	/**
+	 * The same saved dropdown shown for two posts, as in a Query Loop, opens for the requested post only.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 * @covers ::get_dropdown_key
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_opens_for_one_post(): void {
+		$post_id  = $this->set_up_page( '%d-1' );
+		$other_id = $this->factory->post->create();
+		$other    = $this->read_dropdown(
+			$this->render_dropdown( sprintf( '{"dropdownId":"menu","postId":%d}', $other_id ) )
+		);
+		$asked    = $this->read_dropdown(
+			$this->render_dropdown( sprintf( '{"dropdownId":"menu","postId":%d}', $post_id ) )
+		);
+
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $other_id ),
+			$other['id'],
+			'The key names the post the dropdown is for.'
+		);
+		$this->assertSame( 'false', $other['aria-expanded'], 'The other post\'s dropdown stays closed.' );
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $post_id ),
+			$asked['id'],
+			'Each post counts its own dropdowns.'
+		);
+		$this->assertSame( 'true', $asked['aria-expanded'], 'The requested post\'s dropdown is open.' );
 	}
 
 	/**
