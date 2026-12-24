@@ -27,6 +27,21 @@ Once the first occurrence has started, a change applies from a later date, and t
 
 When a schedule change moves an occurrence, its RSVPs and comments move with it, and a bookmarked link to it leads to its new occurrence.
 
+### RSVPs to removed occurrences
+
+When a change removes occurrences that people are attending, or on the waiting list of, choose what happens to those RSVPs under **RSVPs to removed occurrences**, below the list of what the change does. The choice covers every removed occurrence, and each one with RSVPs has its own select to choose differently for it:
+
+* **Keep as they are** leaves the RSVPs with the removed occurrence. Attendees get the [schedule change email](./emails.md), which says that their date was removed, unless it's turned off. This is what happens until you choose something else.
+* **Move within the same month** moves them to the nearest occurrence in the same month, which can be an earlier one.
+* **Move to the next occurrence** moves them to the first occurrence after the removed one.
+* **Cancel** cancels them.
+
+Under each occurrence, the panel says where its RSVPs will go. Occurrences that are canceled or have RSVPs turned off are passed over. When there is no occurrence to move to, they are canceled. Choose before you save: RSVPs kept with a removed occurrence can't be moved or canceled this way later.
+
+RSVPs move or are canceled when you save. Each person gets one email about all of their RSVPs that changed, even if they turned event updates off. Moved RSVPs follow the new occurrence's attendee limit, so when it's full they go on its waiting list, with people who were attending first. Someone who already has an RSVP to that occurrence keeps the one they have. An anonymous RSVP is canceled if the new occurrence doesn't allow anonymous RSVPs.
+
+RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
+
 ## Where each occurrence shows
 
 * **A page for each occurrence.** Each occurrence has its own link, the event's link followed by its date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next occurrence.
@@ -97,7 +112,8 @@ Each occurrence has its own comments, so a conversation about one week's event d
 
 * **Reminders** go out before each occurrence, to that occurrence's attendees.
 * **Emails to attendees** are about one occurrence. In the email dialog, choose the occurrence under **Occurrence**. A message to All Members needs no occurrence.
-* **Changes to the event**, such as a new time or venue, prompt a notice offering to tell attendees. That message goes to the people with an RSVP to any occurrence still to come, each once.
+* **Schedule changes** that move or remove someone's date email them by themselves, a few minutes after you save. The email has their old and new date, or says that their date was removed. It is on by default, and can be turned off under **Settings → RSVP → Notifications**.
+* **Other changes to the event**, such as a new venue, prompt a notice offering to tell attendees. With schedule change emails turned off, the notice covers a new date or time too. That message goes to the people with an RSVP to any occurrence still to come, each once.
 
 See [Emails](./emails.md).
 

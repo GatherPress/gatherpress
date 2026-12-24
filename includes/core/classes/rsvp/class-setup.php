@@ -107,6 +107,7 @@ final class Setup {
 	 * @since 0.37.3 Instantiates Comment_Access.
 	 * @since TBD    Instantiates Rest_Api.
 	 * @since TBD    Instantiates External_Id.
+	 * @since TBD    Instantiates Schedule_Change_Email.
 	 *
 	 * @return void
 	 */
@@ -124,6 +125,7 @@ final class Setup {
 		Query::get_instance();
 		Provider_Registry::get_instance();
 		Rest_Api::get_instance();
+		Schedule_Change_Email::get_instance();
 		Waiting_List::get_instance();
 	}
 
@@ -155,6 +157,8 @@ final class Setup {
 		add_action( 'init', array( $this, 'handle_rsvp_token' ) );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
+		// Before the capacity check at 10, so nothing it does reads the old list.
+		add_action( 'transition_comment_status', array( $this, 'clear_responses_cache' ), 9, 3 );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
 		add_action( 'transition_comment_status', array( $this, 'track_unapproval' ), 10, 3 );
 		add_action( 'transition_comment_status', array( $this, 'clear_attendee_list' ), 10, 3 );
@@ -360,6 +364,28 @@ final class Setup {
 		$comment_count = get_comment_count( $post_id );
 
 		return $comment_count['approved'];
+	}
+
+	/**
+	 * Clears an event's stored attendee list when the status of one of its RSVPs changes.
+	 *
+	 * Covers a moderator approving, unapproving, trashing or deleting an RSVP,
+	 * or marking it as spam, on any screen or in code.
+	 *
+	 * @since TBD
+	 *
+	 * @param string     $new_status The new comment status, or `delete` for a deleted comment.
+	 * @param string     $old_status The old comment status.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's transition_comment_status hook signature.
+	 *
+	 * @return void
+	 */
+	public function clear_responses_cache( string $new_status, string $old_status, WP_Comment $comment ): void {
+		if ( Rsvp::is_comment_type( $comment ) ) {
+			Cache::delete( (int) $comment->comment_post_ID );
+		}
 	}
 
 	/**

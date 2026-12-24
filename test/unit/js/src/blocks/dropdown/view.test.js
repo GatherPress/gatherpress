@@ -33,6 +33,10 @@ jest.mock(
 			},
 			getElement: jest.fn(),
 			getContext: jest.fn(),
+			withSyncEvent: jest.fn( ( fn ) => {
+				fn.sync = true;
+				return fn;
+			} ),
 		};
 	},
 	{ virtual: true },
@@ -329,6 +333,106 @@ describe( 'dropdown toggleDropdown as a disclosure', () => {
 		actions.toggleDropdown();
 
 		expect( trigger.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
+	} );
+} );
+
+describe( 'dropdown without JavaScript (#3006)', () => {
+	let actions;
+	let callbacks;
+
+	/**
+	 * Builds a dropdown the server rendered open.
+	 *
+	 * @since TBD
+	 *
+	 * @return {Object} What `setupDom()` returns, with the panel open.
+	 */
+	function setupOpenedDom() {
+		const dom = setupDom();
+
+		dom.trigger.setAttribute( 'aria-expanded', 'true' );
+		dom.menu.classList.add( 'gatherpress--is-visible' );
+
+		return dom;
+	}
+
+	beforeEach( () => {
+		( { actions, callbacks } = store( 'gatherpress' ) );
+		window.history.replaceState( null, '', '/event/?gatherpress_dropdown=42-1&ref=x#gatherpress-dropdown-42-1' );
+	} );
+
+	afterEach( () => {
+		const trigger = document.querySelector( '.wp-block-gatherpress-dropdown__trigger' );
+
+		trigger.cleanupFocusOut?.();
+		trigger.cleanupCloseHandlers?.();
+		window.history.replaceState( null, '', '/' );
+	} );
+
+	it( 'toggles synchronously, so preventDefault() keeps the link from loading the page', () => {
+		setupDom();
+
+		const click = new MouseEvent( 'click', { cancelable: true } );
+
+		actions.toggleDropdown( click );
+
+		expect( actions.toggleDropdown.sync ).toBe( true );
+		expect( click.defaultPrevented ).toBe( true );
+	} );
+
+	it( 'keeps a panel the server opened open, leaves focus alone and drops the query arg', () => {
+		const { trigger, menu, after } = setupOpenedDom();
+
+		after.focus();
+		callbacks.takeOverOpenedDropdown();
+
+		expect( menu.classList.contains( 'gatherpress--is-visible' ) ).toBe( true );
+		expect( trigger.getAttribute( 'aria-expanded' ) ).toBe( 'true' );
+		expect( document.activeElement ).toBe( after );
+		expect( window.location.search ).toBe( '?ref=x' );
+		expect( window.location.hash ).toBe( '#gatherpress-dropdown-42-1' );
+	} );
+
+	it( 'closes a panel the server opened on the first click', () => {
+		const { trigger, menu } = setupOpenedDom();
+
+		callbacks.takeOverOpenedDropdown();
+		actions.toggleDropdown( new MouseEvent( 'click' ) );
+
+		expect( menu.classList.contains( 'gatherpress--is-visible' ) ).toBe( false );
+		expect( trigger.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
+	} );
+
+	it( 'closes a panel the server opened on Escape', () => {
+		const { trigger, menu } = setupOpenedDom();
+
+		callbacks.takeOverOpenedDropdown();
+		document.dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Escape' } ) );
+
+		expect( menu.classList.contains( 'gatherpress--is-visible' ) ).toBe( false );
+		expect( document.activeElement ).toBe( trigger );
+	} );
+
+	it( 'closes a panel the server opened on an outside click', () => {
+		const { menu, after } = setupOpenedDom();
+
+		callbacks.takeOverOpenedDropdown();
+
+		// A mouse press moves focus before the click event. The panel never had it.
+		after.focus();
+		after.click();
+
+		expect( menu.classList.contains( 'gatherpress--is-visible' ) ).toBe( false );
+		expect( document.activeElement ).toBe( after );
+	} );
+
+	it( 'does not fail without a panel', () => {
+		const { trigger, menu } = setupOpenedDom();
+
+		menu.remove();
+		callbacks.takeOverOpenedDropdown();
+
+		expect( trigger.cleanupCloseHandlers ).toBeUndefined();
 	} );
 } );
 

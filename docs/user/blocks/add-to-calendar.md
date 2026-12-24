@@ -10,6 +10,8 @@ Gives visitors a way to put the event into their own calendar. It renders as a d
 
 Google and Yahoo open in a new tab. iCal and Outlook download a file the visitor's calendar application opens. People without an account, and logged-out viewers, see the first four choices only.
 
+If JavaScript is turned off or fails to load, the button still opens and closes the menu, by reloading the page at the same spot.
+
 ## Settings
 
 There are none, and that is deliberate. The block reads the event's date, time, time zone, title, description and venue and builds each link itself, so there is nothing to keep in sync by hand. Move it, style it, or remove it.

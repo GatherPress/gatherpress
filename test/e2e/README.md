@@ -10,19 +10,19 @@ This file covers the suite's internals. For getting it running (installing, star
 test/e2e/
 ├── global-setup.js        Logs in once over REST, writes storageState.json
 ├── storageState.json      The saved session every test reuses
-├── admin-tests/           Admin screens load and the login works
-├── event-tests/           Front-end event rendering, editor regressions
-├── rsvp-tests/            RSVP flows (needs a seeded event, see below)
-└── helpers/               Experimental event-creation helpers, not yet wired in
+├── event-tests/           What visitors see of an event, editor regressions
+├── rsvp-tests/            RSVPs, as attendees and organizers make and see them
+├── plugins/               WordPress plugins only the tests use
+└── helpers/               Seeding and editor steps the specs share
 ```
 
-Every spec is a plain Playwright file. It requires `@playwright/test` and nothing else, and talks to the page directly:
+Every spec is a plain Playwright file that talks to the page directly. Most require only `@playwright/test`:
 
 ```javascript
 const { test, expect } = require( '@playwright/test' );
 ```
 
-There is no page-object layer and no fixture factory. If you are adding a test, you have everything you need after that one `require`.
+There is no page-object layer and no fixture factory. A spec that seeds a lot of data over REST can also use `RequestUtils` from `@wordpress/e2e-test-utils-playwright`, as `rsvp-tests/removed-occurrences.spec.js` does.
 
 ## Authentication
 
@@ -30,33 +30,33 @@ There is no page-object layer and no fixture factory. If you are adding a test, 
 
 If authentication fails for every test at once, delete `storageState.json` and run again. Global setup rebuilds it.
 
+## What belongs here
+
+Test what GatherPress does for the people who use it: attendees, visitors and organizers. Don't test WordPress core or the browser, such as whether the login works, an admin screen loads, or an email field refuses an invalid address. If a test would still pass with GatherPress's code broken, it doesn't belong here.
+
 ## The suites
-
-### `admin-tests/`
-
-`gatherpress-auth-test.spec.js` confirms the shared session actually works and that the GatherPress admin pages are reachable. `gatherpress-basic.spec.js` checks the events list, the venues list, the plugin's presence on the plugins screen, and the admin menu.
-
-These are the canary tests. When they fail, it is usually the environment rather than the plugin.
 
 ### `event-tests/`
 
-`event-display.spec.js` publishes an event and checks it renders on the front end.
+`event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too.
 
 `datetime-picker-regression.spec.js` guards [#1607](https://github.com/GatherPress/gatherpress/issues/1607): stepping the year *down* in the datetime picker crashed the editor. The test exists because unit tests could not see it. The crash only happened in a real editor with a real picker.
 
 ### `rsvp-tests/`
 
-`rsvp-flows.spec.js` covers the RSVP surface: open RSVP by email while logged out, RSVP while logged in, status changes across attending / not attending / waiting list, the anonymous checkbox, guest counts, and the modal.
+`removed-occurrences.spec.js` covers what happens to RSVPs when a schedule change removes their occurrences ([#2724](https://github.com/GatherPress/gatherpress/issues/2724)): moving them, canceling one occurrence's, keeping them by default, a full occurrence's waiting list, and occurrences that keep their week. It makes the choice in the editor, then checks the RSVPs screen and the emails. It seeds its own data with `helpers/repeating-event.js`, so it runs in CI.
 
-The tests are written and complete, but they are **skipped in CI**, because they need an event with an RSVP block and nothing seeds one yet. Run them by hand against an event you publish yourself:
+`schedule-change-emails.spec.js` covers the emails people get when a schedule change moves or removes their date ([#3023](https://github.com/GatherPress/gatherpress/issues/3023)): one email with all of a person's dates, no second email about an RSVP the organizer canceled, and none when the change is put back or the setting is off. It seeds its own data the same way, and it runs in CI.
 
-```bash
-EVENT_URL=http://localhost:8889/event/your-event/ npm run test:e2e -- rsvp-tests/rsvp-flows.spec.js
-```
+`rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, sees who an anonymous attendee is, and approves a visitor's RSVP. Members attend, change their mind, bring guests, and move up from the waiting list. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
 
-Without `EVENT_URL` the suite fails immediately with setup instructions rather than reporting a misleading failure.
+The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test has the same one, so a test that sends the form may wait for the one before it.
 
-Getting them into CI means creating that event automatically. Three approaches are sketched in the spec's comments (a Playground blueprint importing WXR, driving the block editor with Playwright, or seeding directly with WP-CLI), and `helpers/` holds unfinished attempts at the second and third. None is wired into the suite.
+## Reading emails
+
+`plugins/mail-log/` keeps outgoing emails instead of sending them. `.wp-env.test.json` maps it into the test site as `gatherpress-e2e-mail-log`, inactive, because PHPUnit runs in the same site and tests real mail calls. A spec that needs it activates it in `beforeAll` and deactivates it in `afterAll`, with `setMailLog()` from `helpers/mail-log.js`, which also deletes the emails.
+
+`GET /gatherpress-e2e/v1/mail?search=<text>` first runs the queued email jobs, since WP-Cron can't reach the site from inside its container, and then returns the emails with that text in them. It doesn't wait for a job's time, so emails about a schedule change, sent minutes after it, are there right away. Search for the event's unique title.
 
 ## Conventions
 
@@ -106,8 +106,7 @@ These are set in [`playwright.config.js`](../../playwright.config.js) and are de
 
 ## Still to do
 
-- [ ] Seed the RSVP event automatically so `rsvp-tests/` can run in CI
-- [ ] Front-end coverage beyond event display
+- [ ] Front-end coverage of venues and event lists
 - [ ] REST API tests
 - [ ] Accessibility assertions
 - [ ] Visual regression testing

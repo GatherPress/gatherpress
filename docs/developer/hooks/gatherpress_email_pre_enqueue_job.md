@@ -41,7 +41,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:936](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L936)
+- [includes/core/classes/class-mailer.php:953](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L953)
 ```php
 apply_filters( 'gatherpress_email_pre_enqueue_job', null, $hook, $args )
 ```

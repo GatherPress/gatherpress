@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
@@ -334,6 +335,28 @@ final class Rsvp extends Base {
 							'field'       => array(
 								'label'   => __(
 									'Email attendees when they move off the waiting list.',
+									'gatherpress'
+								),
+								'type'    => 'checkbox',
+								'options' => array(
+									'default' => true,
+								),
+							),
+							'show_if'     => array(
+								'rsvp_mode' => array( 'not' => 'disabled' ),
+							),
+						),
+						Schedule_Notifier::SETTING   => array(
+							'labels'      => array(
+								'name' => __( 'Schedule Change Emails', 'gatherpress' ),
+							),
+							'description' => __(
+								'Sent a few minutes after a change to the schedule of a recurring event.',
+								'gatherpress'
+							),
+							'field'       => array(
+								'label'   => __(
+									'Email attendees when a schedule change moves or removes their date.',
 									'gatherpress'
 								),
 								'type'    => 'checkbox',

@@ -28,6 +28,7 @@ use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Rest_Api;
+use GatherPress\Core\Rsvp\Schedule_Change_Email;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
@@ -119,6 +120,18 @@ class Test_Setup extends Base {
 			$property->setValue( null, null );
 		}
 
+		// So is its mail type, which another test or plugin boot registered.
+		$mail_email = new ReflectionProperty( Schedule_Change_Email::class, 'instance' );
+		$mail_built = $mail_email->getValue();
+		$types      = Utility::get_hidden_property( Mailer::get_instance(), 'types' );
+
+		$mail_email->setValue( null, null );
+		Utility::set_and_get_hidden_property(
+			Mailer::get_instance(),
+			'types',
+			array_diff_key( $types, array( Schedule_Change_Email::TYPE => true ) )
+		);
+
 		try {
 			Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
 
@@ -139,7 +152,15 @@ class Test_Setup extends Base {
 				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
 				'Rsvp\\Email must be instantiated so its mail type registers.'
 			);
+			$this->assertArrayHasKey(
+				Schedule_Change_Email::TYPE,
+				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
+				'Rsvp\\Schedule_Change_Email must be instantiated so its mail type registers.'
+			);
 		} finally {
+			$mail_email->setValue( null, $mail_built );
+			Utility::set_and_get_hidden_property( Mailer::get_instance(), 'types', $types );
+
 			// Put back every singleton the plugin booted, even after a failed assertion.
 			foreach ( $originals as $class_name => $original ) {
 				$replacement = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
@@ -202,6 +223,12 @@ class Test_Setup extends Base {
 				'name'     => 'init',
 				'priority' => 11,
 				'callback' => array( $instance, 'maybe_disable_rsvp' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'transition_comment_status',
+				'priority' => 9,
+				'callback' => array( $instance, 'clear_responses_cache' ),
 			),
 			array(
 				'type'     => 'action',
@@ -998,6 +1025,56 @@ class Test_Setup extends Base {
 			( new Token( $comment_id ) )->is_moderated(),
 			'Failed to assert the link works again once a moderator approves the RSVP.'
 		);
+	}
+
+	/**
+	 * The stored attendee list follows what a moderator does with an RSVP.
+	 *
+	 * Each count is read as a visitor, whose list is the stored one.
+	 *
+	 * @since TBD
+	 * @covers ::clear_responses_cache
+	 *
+	 * @return void
+	 */
+	public function test_clear_responses_cache(): void {
+		wp_set_current_user( 0 );
+
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory->user->create();
+		$rsvp_id = (int) ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
+		$count   = static fn(): int => ( new Rsvp( $post_id ) )->responses()['attending']['count'];
+
+		$this->assertSame( 1, $count(), 'Failed to assert the attendee is listed.' );
+
+		foreach ( array( 'hold', 'spam', 'trash' ) as $status ) {
+			wp_set_comment_status( $rsvp_id, $status );
+			$this->assertSame( 0, $count(), "Failed to assert {$status} takes the attendee off the list." );
+
+			wp_set_comment_status( $rsvp_id, 'approve' );
+			$this->assertSame( 1, $count(), "Failed to assert approving after {$status} lists the attendee." );
+		}
+
+		wp_delete_comment( $rsvp_id, true );
+		$this->assertSame( 0, $count(), 'Failed to assert deleting the RSVP takes the attendee off the list.' );
+	}
+
+	/**
+	 * A comment that is no RSVP leaves the stored attendee list alone.
+	 *
+	 * @since TBD
+	 * @covers ::clear_responses_cache
+	 *
+	 * @return void
+	 */
+	public function test_clear_responses_cache_skips_other_comments(): void {
+		$post_id    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->factory->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$generation = Cache::generation( $post_id );
+
+		wp_set_comment_status( $comment_id, 'spam' );
+
+		$this->assertSame( $generation, Cache::generation( $post_id ), 'Failed to assert the list is kept.' );
 	}
 
 	/**

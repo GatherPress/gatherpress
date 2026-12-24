@@ -14,6 +14,8 @@
  * @param bool   $show_online_link    Optional. Whether to show an online event's link. Defaults to false.
  * @param bool   $show_calendar_links Optional. Whether to show add to calendar links. Defaults to false.
  * @param string $rsvp_button_label   Optional. The RSVP button's text. Defaults to "RSVP Now".
+ * @param bool   $show_date           Optional. Whether to show the event's date and time. Defaults to true.
+ * @param array  $changes             Optional. Changes to the recipient's dates, each with its `text` and `url`.
  */
 
 // Exit if accessed directly.
@@ -60,6 +62,20 @@ $gatherpress_calendars   = ! empty( $show_calendar_links ) ? $gatherpress_event-
 				<?php echo wp_kses( nl2br( $message ), array( 'br' => array() ) ); ?>
 			</p>
 		<?php endif; ?>
+		<?php if ( ! empty( $changes ) ) : ?>
+			<!-- Changes to the recipient's dates -->
+			<ul style="margin-bottom: 16px;">
+				<?php foreach ( $changes as $gatherpress_change ) : ?>
+					<li>
+						<?php if ( '' !== $gatherpress_change['url'] ) : ?>
+							<a href="<?php echo esc_url( $gatherpress_change['url'] ); ?>"><?php echo esc_html( $gatherpress_change['text'] ); ?></a>
+						<?php else : ?>
+							<?php echo esc_html( $gatherpress_change['text'] ); ?>
+						<?php endif; ?>
+					</li>
+				<?php endforeach; ?>
+			</ul>
+		<?php endif; ?>
 		<?php if ( $gatherpress_event_image ) : ?>
 			<!-- Featured Image -->
 			<?php
@@ -86,12 +102,14 @@ $gatherpress_calendars   = ! empty( $show_calendar_links ) ? $gatherpress_event-
 		<h1 style="text-align: center;"><?php echo wp_kses_post( get_the_title( $event_id ) ); ?></h1>
 
 		<!-- Date & Time -->
-		<p style="text-align: center;">
-			<?php
-			/* translators: %s: gatherpress_event date and time. */
-			printf( esc_html__( 'Date: %s', 'gatherpress' ), esc_html( $gatherpress_event->get_display_datetime() ) );
-			?>
-		</p>
+		<?php if ( $show_date ?? true ) : ?>
+			<p style="text-align: center;">
+				<?php
+				/* translators: %s: gatherpress_event date and time. */
+				printf( esc_html__( 'Date: %s', 'gatherpress' ), esc_html( $gatherpress_event->get_display_datetime() ) );
+				?>
+			</p>
+		<?php endif; ?>
 
 		<!-- Venue -->
 		<?php if ( ! empty( $gatherpress_venue ) ) : ?>

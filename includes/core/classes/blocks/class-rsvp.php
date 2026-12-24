@@ -672,9 +672,9 @@ final class Rsvp {
 	/**
 	 * Builds the hidden form the RSVP block posts to the RSVP REST endpoint.
 	 *
-	 * The endpoint redirects back to the block's id, with the modal closed.
-	 * A logged-in visitor sends the REST nonce; a magic-link session is
-	 * authorized by its cookie, as it is with JavaScript.
+	 * The endpoint redirects back to the block's id, with the modal and any
+	 * dropdown closed. A logged-in visitor sends the REST nonce; a magic-link
+	 * session is authorized by its cookie, as it is with JavaScript.
 	 *
 	 * @since 0.37.0
 	 * @since TBD    Carries the occurrence of a repeating event.
@@ -690,7 +690,12 @@ final class Rsvp {
 		$fields = array(
 			'post_id'              => (string) $post_id,
 			'gatherpress_redirect' => Utility::get_current_url(
-				array( Modal_Manager::OPEN_QUERY_ARG, self::ERROR_QUERY_ARG, self::CONFIRMED_QUERY_ARG )
+				array(
+					Modal_Manager::OPEN_QUERY_ARG,
+					Dropdown::OPEN_QUERY_ARG,
+					self::ERROR_QUERY_ARG,
+					self::CONFIRMED_QUERY_ARG,
+				)
 			) . '#' . $anchor,
 		);
 

@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
 use WeakMap;
@@ -44,6 +45,8 @@ use WP_REST_Request;
  *   occurrence earlier ends the current rule there.
  * - A change already scheduled for a later date is kept unless the request
  *   sets `scheduled` to null.
+ * - RSVPs to an occurrence the save removes stay with it unless `rsvps`
+ *   says to move or cancel them, which happens once the rules are written.
  *
  * A schedule the editor can't show as one pattern, such as three live
  * rules, is refused, since a save could only drop the rules it can't
@@ -197,7 +200,7 @@ final class Field {
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 *
-	 * @param mixed           $value   The field's value. Read from the plan.
+	 * @param mixed           $value   The field's value. The schedule is read from the plan.
 	 * @param WP_Post         $post    The saved post.
 	 * @param string          $field   The field name. Required by the callback's signature.
 	 * @param WP_REST_Request $request The request.
@@ -215,7 +218,9 @@ final class Field {
 
 		unset( $this->plans[ $request ] );
 
-		return is_wp_error( $plan ) ? $plan : $this->apply( $post->ID, $plan );
+		$choices = is_array( $value ) ? (array) ( $value['rsvps'] ?? array() ) : array();
+
+		return is_wp_error( $plan ) ? $plan : $this->apply( $post->ID, $plan, $choices );
 	}
 
 	/**
@@ -280,6 +285,7 @@ final class Field {
 					'description' => __( 'The first date a change to a started event applies.', 'gatherpress' ),
 					'type'        => array( 'string', 'null' ),
 				),
+				'rsvps'     => Rsvp_Choice::schema(),
 				'ended'     => array(
 					'description' => __( 'Whether every rule has ended.', 'gatherpress' ),
 					'type'        => 'boolean',
@@ -467,17 +473,30 @@ final class Field {
 	 *
 	 * @param int                  $post_id The event's post ID.
 	 * @param array<string, mixed> $plan    The plan.
+	 * @param array<string, mixed> $choices What happens to the RSVPs of occurrences it removes.
 	 *
 	 * @return bool|WP_Error True once written, or why it couldn't be.
 	 */
-	protected function apply( int $post_id, array $plan ): bool|WP_Error {
+	protected function apply( int $post_id, array $plan, array $choices = array() ): bool|WP_Error {
 		$rules = ( new Event( $post_id ) )->rules();
 
 		// A save that changes no rules writes nothing another save could undo. Any other is checked and
 		// written under the rules lock, so no other save changes the rules in between.
 		$result = 'none' === $plan['action']
 			? $rules->keep_saved_dates()
-			: $rules->locked( fn(): bool|WP_Error => $this->write_plan( $rules, $plan ) );
+			: $rules->locked(
+				function () use ( $rules, $plan, $choices, $post_id ): bool|WP_Error {
+					$previous = $rules->all();
+					$written  = $this->write_plan( $rules, $plan );
+
+					// Once the schedule is saved, so an RSVP that can't move doesn't undo it.
+					if ( true === $written ) {
+						( new Schedule_Change( $post_id ) )->handle( $previous, $choices );
+					}
+
+					return $written;
+				}
+			);
 
 		return is_wp_error( $result ) ? $this->with_status( $result ) : $result;
 	}

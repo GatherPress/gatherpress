@@ -690,10 +690,11 @@ export function hasStarted( status, savedJson ) {
  * @param {Object}      options        Options.
  * @param {string}      options.from   The date a change to a started series applies, if any.
  * @param {boolean}     options.cancel Whether to cancel a scheduled change.
+ * @param {Object|null} options.rsvps  What happens to the RSVPs of occurrences the change removes, if chosen.
  *
  * @return {Object} The value.
  */
-export function toRequest( pattern, { from = null, cancel = false } = {} ) {
+export function toRequest( pattern, { from = null, cancel = false, rsvps = null } = {} ) {
 	let next = pattern;
 
 	if ( pattern && ! from ) {
@@ -706,6 +707,7 @@ export function toRequest( pattern, { from = null, cancel = false } = {} ) {
 		pattern: next,
 		...( from ? { from } : {} ),
 		...( cancel ? { scheduled: null } : {} ),
+		...( rsvps ? { rsvps } : {} ),
 	};
 }
 

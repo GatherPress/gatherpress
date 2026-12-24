@@ -38,6 +38,7 @@ use WP_User_Query;
  *     is_user: bool,
  *     user_id: int,
  *     comment_id: int,
+ *     page_id?: int,
  *     email: string,
  *     name: string,
  *     provider?: string
@@ -510,6 +511,8 @@ final class Mailer {
 	 *     @type callable $recipients Optional. Receives the payload, returns recipient rows to email after the
 	 *                                users, for people a user query cannot reach. Each row needs a unique
 	 *                                `comment_id` above 0, which the job pages through the rows by.
+	 *                                A row whose `comment_id` can change between batches needs a
+	 *                                `page_id` that can't, to page by instead.
 	 * }
 	 * @phpstan-param MailType $definition
 	 *
@@ -747,10 +750,10 @@ final class Mailer {
 			$after = 'list' === $cursor['source'] ? $cursor['last_id'] : 0;
 			$rest  = array_filter(
 				isset( $definition['recipients'] ) ? $definition['recipients']( $payload ) : array(),
-				static fn( array $row ): bool => $row['comment_id'] > $after
+				static fn( array $row ): bool => self::page_id( $row ) > $after
 			);
 
-			usort( $rest, static fn( array $a, array $b ): int => $a['comment_id'] <=> $b['comment_id'] );
+			usort( $rest, static fn( array $a, array $b ): int => self::page_id( $a ) <=> self::page_id( $b ) );
 
 			$rows  = array_slice( $rest, 0, $size );
 			$batch = array(
@@ -758,7 +761,7 @@ final class Mailer {
 				'next'       => count( $rest ) > $size
 					? array(
 						'source'  => 'list',
-						'last_id' => $rows[ $size - 1 ]['comment_id'],
+						'last_id' => self::page_id( $rows[ $size - 1 ] ),
 					)
 					: null,
 			);
@@ -790,6 +793,20 @@ final class Mailer {
 		);
 
 		return $batch;
+	}
+
+	/**
+	 * The ID a recipient list pages a row by.
+	 *
+	 * @since TBD
+	 *
+	 * @param array $row The recipient row.
+	 * @phpstan-param Recipient $row
+	 *
+	 * @return int The row's `page_id`, or else its comment ID.
+	 */
+	private static function page_id( array $row ): int {
+		return $row['page_id'] ?? $row['comment_id'];
 	}
 
 	/**

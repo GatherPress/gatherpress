@@ -26,7 +26,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:705](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L705)
+- [includes/core/classes/class-mailer.php:708](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L708)
 ```php
 do_action( 'gatherpress_email_completed', $type, $payload )
 ```

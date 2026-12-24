@@ -24,6 +24,7 @@ use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Embed as Occurrence_Embed;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
@@ -124,11 +125,13 @@ final class Setup {
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();
+		Occurrence_Index_Status::get_instance();
 		Query::get_instance();
 		Reminder::get_instance();
 		Repeat_Field::get_instance();
 		Repeat_Preview::get_instance();
 		Rest_Api::get_instance();
+		Schedule_Notifier::get_instance();
 		Scheduler::get_instance();
 	}
 

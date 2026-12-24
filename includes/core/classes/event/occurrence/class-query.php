@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Status as Event_Status;
 
 /**
  * Joins the occurrence index to lists that show each event once.
@@ -39,7 +40,8 @@ final class Query {
 	 * shows by default: its next that hasn't ended, or its latest once all
 	 * have. An event without one keeps its row, without one joined.
 	 *
-	 * A next or earliest occurrence prefers one that isn't canceled, as `Occurrences::primary()` does.
+	 * A next or earliest occurrence prefers one that isn't canceled, as `Occurrences::primary()` does. When the
+	 * index holds none within its horizon, an upcoming or primary list shows the one stored past it, if any goes ahead.
 	 *
 	 * @since TBD
 	 *
@@ -73,11 +75,8 @@ final class Query {
 		// Each list's date condition, and the matching occurrence it shows: the next upcoming, the latest past, for
 		// every event the earliest, which `$within` limits to its month or window, and for the primary one the
 		// next that hasn't ended, or else the latest.
-		// A past list shows the latest, canceled or not, so it needs no query for the canceled ones.
-		$active = 'past' === $type ? '' : self::active_condition( $alias );
-		$first  = '' === $active
-			? "MIN( {$occurrence} )"
-			: "COALESCE( MIN( CASE WHEN 1 = 1{$active} THEN {$occurrence} END ), MIN( {$occurrence} ) )";
+		$active = $wpdb->prepare( 'CASE WHEN %i.status <> %s', $alias, Event_Status::STATUS_CANCELED );
+		$first  = "COALESCE( MIN( {$active} THEN {$occurrence} END ), MIN( {$occurrence} ) )";
 		$lists  = array(
 			'upcoming' => array(
 				$wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ),
@@ -90,15 +89,20 @@ final class Query {
 			'all'      => array( '', $first ),
 			'primary'  => array(
 				'',
-				'COALESCE( '
-					. ( '' === $active ? '' : $wpdb->prepare( 'MIN( CASE WHEN %i.%i >= %s', $alias, $column, $current )
-						. "{$active} THEN {$occurrence} END ), " )
+				"COALESCE( MIN( {$active}"
+					. $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current )
+					. " THEN {$occurrence} END ), "
 					. $wpdb->prepare( 'MIN( CASE WHEN %i.%i >= %s THEN ', $alias, $column, $current )
 					. "{$occurrence} END ), MAX( {$occurrence} ) )",
 			),
 		);
 
 		list( $condition, $pick ) = $lists[ $type ];
+
+		// A month or window shows only occurrences within it.
+		if ( '' !== $within || ! in_array( $type, array( 'upcoming', 'primary' ), true ) ) {
+			$condition .= $wpdb->prepare( ' AND %i.past_horizon = 0', $alias );
+		}
 
 		// Every event's occurrence, picked in one pass over the index. A subquery per event instead runs again for each
 		// of the event's occurrences, which takes minutes on a site with long series.
@@ -146,39 +150,6 @@ final class Query {
 		}
 
 		return $pieces;
-	}
-
-	/**
-	 * The condition that leaves out canceled occurrences.
-	 *
-	 * Those canceled on their own, and those of a canceled series that has one going
-	 * ahead. The occurrences of any other canceled series are all alike.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $alias The occurrence index's alias in the query.
-	 *
-	 * @return string The condition, starting with `AND`, or an empty string when no occurrence is canceled.
-	 */
-	private static function active_condition( string $alias ): string {
-		global $wpdb;
-
-		$canceled  = Status::canceled();
-		$kept      = Status::kept();
-		$key       = $wpdb->prepare( "CONCAT( %i.post_id, ':', %i.recurrence_id )", $alias, $alias );
-		$quote     = static fn( array $keys ): string => implode(
-			', ',
-			array_map( static fn( string $value ): string => $wpdb->prepare( '%s', $value ), $keys )
-		);
-		$condition = $canceled ? " AND {$key} NOT IN ( " . $quote( $canceled ) . ' )' : '';
-
-		if ( $kept ) {
-			$condition .= $wpdb->prepare( ' AND ( %i.post_id NOT IN ( ', $alias )
-				. implode( ', ', array_map( 'intval', array_keys( $kept ) ) )
-				. " ) OR {$key} IN ( " . $quote( array_merge( ...array_values( $kept ) ) ) . ' ) )';
-		}
-
-		return $condition;
 	}
 
 	/**

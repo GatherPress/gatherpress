@@ -11,7 +11,7 @@ GatherPress includes a growing list of features to help communities organize and
 - **Open RSVP support**: Allow non-logged-in users to RSVP to events, with a sitewide on/off control.
 - **Guest support**: Allow attendees to include additional guests.
 - **Anonymous RSVPs**: Optionally list attendees as anonymous (only visible to admins).
-- **Works without JavaScript**: When JavaScript is off or fails to load, the RSVP button still opens its modal by reloading the page, and RSVPs, guests and the anonymous option still save.
+- **Works without JavaScript**: When JavaScript is off or fails to load, the RSVP button still opens its modal by reloading the page, and RSVPs, guests and the anonymous option still save. The Add to Calendar menu opens the same way.
 - **Email notifications**: Send emails to all members, event attendees, non-attendees, or those on the waitlist.
 - **Event reminders**: Email attendees a reminder a day before an event starts, an hour before, or both. Users can opt out in their profile.
 - **Site-wide member email**: Send a message to every member of the site from a dedicated GatherPress settings page, without going through an event. Members who turned event updates off in their profile are skipped.

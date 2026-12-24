@@ -32,7 +32,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:807](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L807)
+- [includes/core/classes/event/class-change.php:809](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L809)
 ```php
 apply_filters( 'gatherpress_event_logistics_change_show_notice', true, $keys, $post_id )
 ```

@@ -314,6 +314,22 @@ final class Occurrences {
 	}
 
 	/**
+	 * The series' first occurrence going ahead that hasn't ended by a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $from The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if every one left is canceled, or the event doesn't repeat.
+	 */
+	public function next_active_from( DateTimeImmutable $from ): ?Occurrence {
+		$active = array_map( fn( Rule $rule ): ?Occurrence => $this->next_active( $rule, $from ), $this->rules() );
+		$active = self::merge( array_filter( $active ) );
+
+		return $this->with_own_statuses( array_slice( $active, 0, 1 ) )[0] ?? null;
+	}
+
+	/**
 	 * The first of the event's occurrences that starts on a date.
 	 *
 	 * @since TBD
