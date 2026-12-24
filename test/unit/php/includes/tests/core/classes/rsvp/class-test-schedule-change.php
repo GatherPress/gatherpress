@@ -550,32 +550,6 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
-	 * Deleting a record between two others keeps the first one's line to the last.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::relink
-	 *
-	 * @return void
-	 */
-	public function test_relink(): void {
-		$post_id = $this->series();
-		$first   = $this->respond( $post_id, '05' );
-		$second  = $this->respond( $post_id, '12' );
-		$last    = $this->respond( $post_id, '19' );
-
-		update_comment_meta( $first, Schedule_Change::MOVED_TO_META, $second );
-		update_comment_meta( $second, Schedule_Change::MOVED_TO_META, $last );
-
-		wp_delete_comment( $second, true );
-		$this->assertSame( $last, Schedule_Change::replacement( $first ) );
-
-		// Without a replacement of its own, a deleted RSVP leaves the line ending at it.
-		wp_delete_comment( $last, true );
-		$this->assertSame( $last, Schedule_Change::replacement( $first ) );
-	}
-
-	/**
 	 * An RSVP a moderator holds while the ones before it are moved is left as it is.
 	 *
 	 * @since TBD

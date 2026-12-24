@@ -153,7 +153,6 @@ final class Setup {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_taxonomy' ) );
-		add_action( 'delete_comment', array( Schedule_Change::class, 'relink' ) );
 		add_action( 'deleted_comment', array( $this, 'delete_terms' ), 10, 2 );
 		add_action( 'init', array( $this, 'handle_rsvp_token' ) );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.

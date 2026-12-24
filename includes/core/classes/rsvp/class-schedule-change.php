@@ -206,45 +206,6 @@ final class Schedule_Change {
 	}
 
 	/**
-	 * Point the RSVPs moved to one that is about to be deleted at the one that replaced it.
-	 *
-	 * Hooked to `delete_comment`. Its own link is deleted with it.
-	 *
-	 * @since TBD
-	 *
-	 * @param int|string $comment_id The comment ID.
-	 *
-	 * @return void
-	 */
-	public static function relink( $comment_id ): void {
-		$next = (int) get_comment_meta( (int) $comment_id, self::MOVED_TO_META, true );
-
-		if ( ! $next ) {
-			return;
-		}
-
-		// phpcs:disable WordPress.DB.SlowDBQuery -- Only as a moved RSVP is deleted, on its own event's RSVPs.
-		$earlier = Query::get_instance()->get_rsvps(
-			array(
-				'post_id'    => (int) get_comment( (int) $comment_id )?->comment_post_ID,
-				'status'     => 'any',
-				'fields'     => 'ids',
-				'meta_query' => array(
-					array(
-						'key'   => self::MOVED_TO_META,
-						'value' => (string) (int) $comment_id,
-					),
-				),
-			)
-		);
-		// phpcs:enable WordPress.DB.SlowDBQuery
-
-		foreach ( (array) $earlier as $id ) {
-			update_comment_meta( (int) $id, self::MOVED_TO_META, $next );
-		}
-	}
-
-	/**
 	 * A comment meta query that leaves out moved and canceled RSVPs.
 	 *
 	 * @since TBD
