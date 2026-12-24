@@ -1214,17 +1214,27 @@ final class Rsvp {
 	 */
 	private function fresh_is_canceled(): bool {
 		$post_id  = $this->post->ID ?? 0;
-		$group    = Event::TAXONOMY_STATUS . '_relationships';
 		$override = null === $this->recurrence_id
 			? null
 			: Occurrence_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
 
-		wp_cache_delete( $post_id, $group );
-
 		if ( $override ) {
-			// Its post status too, since only a published override counts.
+			// Only a published override counts, so its post status is read again too.
 			wp_cache_delete( $override->ID, 'posts' );
-			wp_cache_delete( $override->ID, $group );
+		}
+
+		foreach ( array_filter( array( $post_id, $override?->ID ) ) as $object_id ) {
+			// WordPress caches the query as well as its result, so forgetting the result alone isn't enough.
+			$term_ids = wp_get_object_terms(
+				$object_id,
+				Event::TAXONOMY_STATUS,
+				array(
+					'fields'        => 'ids',
+					'cache_results' => false,
+				)
+			);
+
+			wp_cache_set( $object_id, $term_ids, Event::TAXONOMY_STATUS . '_relationships' );
 		}
 
 		return $this->is_canceled();
