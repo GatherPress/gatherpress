@@ -138,6 +138,19 @@ final class Logistics {
 	}
 
 	/**
+	 * Get a copy with the date, time and timezone of other logistics.
+	 *
+	 * @since TBD
+	 *
+	 * @param self $other The logistics to take the dates from.
+	 *
+	 * @return self The copy.
+	 */
+	public function with_dates( self $other ): self {
+		return new self( $other->datetime_start, $other->datetime_end, $other->timezone, $this->venue, $this->status );
+	}
+
+	/**
 	 * Get a copy with other venue terms.
 	 *
 	 * @since TBD

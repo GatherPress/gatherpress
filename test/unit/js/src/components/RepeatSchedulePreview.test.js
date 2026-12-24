@@ -15,7 +15,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import Preview, { PREVIEW_DELAY, changeSummary, coverage } from '@src/components/RepeatSchedule/Preview';
+import Preview, { PREVIEW_DELAY, changeSummary, coverage, emailNote } from '@src/components/RepeatSchedule/Preview';
 import { choiceFor, occurrenceWithRsvps } from '@src/components/RepeatSchedule/RsvpChoices';
 
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
@@ -73,6 +73,38 @@ const settle = async () => {
 		jest.advanceTimersByTime( PREVIEW_DELAY );
 	} );
 };
+
+describe( 'emailNote', () => {
+	const sentence = 'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.';
+	const withRsvps = { id: 'a', label: 'A', rsvps: 2 };
+
+	it( 'says who is emailed only when somebody is', () => {
+		expect( emailNote( { notifies: true } ) ).toBe( sentence );
+		expect( emailNote( { notifies: false } ) ).toBe( '' );
+	} );
+
+	it( 'is shown and announced with the preview', async () => {
+		jest.useFakeTimers();
+		speak.mockClear();
+		mockEditor( {} );
+		apiFetch.mockResolvedValue( {
+			removed: { total: 1, occurrences: [ withRsvps ] },
+			moved: none,
+			added: none,
+			through: null,
+			notifies: true,
+		} );
+
+		render( <Preview value={ value } /> );
+		await settle();
+
+		expect( screen.getByText( sentence ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenCalledWith(
+			`Saving this change removes 1 occurrence, moves 0 occurrences and adds 0 occurrences. ${ sentence }`,
+		);
+		jest.useRealTimers();
+	} );
+} );
 
 describe( 'RepeatSchedule Preview', () => {
 	beforeEach( () => {

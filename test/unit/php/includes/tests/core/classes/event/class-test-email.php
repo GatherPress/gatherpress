@@ -720,6 +720,7 @@ class Test_Email extends Base {
 	 * called by short delegation.
 	 *
 	 * @covers ::get_rsvp_recipients
+	 * @covers ::recipients_of
 	 *
 	 * @return void
 	 */
@@ -745,6 +746,7 @@ class Test_Email extends Base {
 	 * called by short delegation.
 	 *
 	 * @covers ::get_rsvp_recipients
+	 * @covers ::recipients_of
 	 *
 	 * @return void
 	 */

@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+When a change to a recurring event's schedule moves or removes a date, the people attending it or on its waiting list get an email with their old and new date, or that their date was removed. It is sent a few minutes after the last change, so a quick correction doesn't send a second email, and the schedule preview says so before saving. It can be turned off under Settings, RSVP, Notifications.
