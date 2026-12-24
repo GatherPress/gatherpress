@@ -317,6 +317,68 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
+	 * Deleting a series doesn't refresh its rows for each override deleted with it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refresh
+	 *
+	 * @return void
+	 */
+	public function test_deleting_a_series_skips_its_overrides(): void {
+		$series = $this->series();
+		$keys   = array_slice( array_keys( $this->statuses( $series ) ), 0, 5 );
+		$writes = 0;
+
+		foreach ( $keys as $key ) {
+			$this->override( $series, $key, 'canceled' );
+		}
+
+		add_filter(
+			'query',
+			static function ( string $query ) use ( &$writes ): string {
+				$writes += str_starts_with( $query, 'UPDATE `' . Occurrence_Index::table() ) ? 1 : 0;
+
+				return $query;
+			}
+		);
+		wp_delete_post( $series, true );
+
+		$this->assertLessThanOrEqual( 1, $writes, "At most the series' own status being removed." );
+		$this->assertSame( array(), $this->statuses( $series ) );
+		$this->assertSame( array(), $this->statuses( $series, 1 ) );
+	}
+
+	/**
+	 * A status change adds the occurrences the horizon has reached since the last daily run.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::refresh_statuses
+	 *
+	 * @return void
+	 */
+	public function test_status_change_brings_rows_up_to_the_horizon(): void {
+		$series = $this->series();
+		$all    = array_keys( $this->statuses( $series ) );
+		$last   = end( $all );
+
+		// As if the daily run hadn't reached the last one yet.
+		Occurrence_Index_Rows::delete( $series, new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
+		$this->assertNotContains( $last, array_keys( $this->statuses( $series ) ) );
+
+		foreach ( array_slice( $all, 0, -1 ) as $key ) {
+			if ( $key > gmdate( 'Ymd\THis' ) ) {
+				$this->override( $series, $key, 'canceled' );
+			}
+		}
+
+		$this->assertSame( $last, ( new Event( $series ) )->occurrences()->primary()->recurrence_id );
+		$this->assertSame( 'scheduled', $this->statuses( $series )[ $last ] ?? null, 'Its own row, not a later one.' );
+		$this->assertArrayNotHasKey( $last, $this->statuses( $series, 1 ) );
+	}
+
+	/**
 	 * A failed write has the index built again.
 	 *
 	 * @since TBD

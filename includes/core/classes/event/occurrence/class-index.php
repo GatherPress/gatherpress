@@ -809,6 +809,10 @@ final class Index {
 	/**
 	 * Write the status each of an event's occurrences shows, after one of them may have changed.
 	 *
+	 * A repeating event's rows are brought up to the horizon too. They end where
+	 * the last daily run left them, and an occurrence since then would be passed
+	 * when the next one going ahead past the horizon is stored.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event's post ID.
@@ -822,8 +826,7 @@ final class Index {
 
 		$event   = new Event( $post_id );
 		$written = Index_Status::write( $post_id )
-			&& Index_Rows::delete_past_horizon( $post_id )
-			&& Index_Rows::insert_past_horizon( $event, $this->rows_end( $event->get_saved_datetime() ) );
+			&& ( ! $event->rules()->all() || $this->extend_rows( $post_id ) );
 
 		if ( ! $written ) {
 			$this->invalidate();

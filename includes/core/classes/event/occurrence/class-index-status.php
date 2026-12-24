@@ -157,6 +157,9 @@ final class Index_Status {
 	/**
 	 * Update the index for an event, or for an override's event.
 	 *
+	 * Not while `Overrides::delete_for_series()` deletes a series' overrides, as
+	 * the series' rows are deleted with it.
+	 *
 	 * @since TBD
 	 *
 	 * @param WP_Post|null $post The event or the override.
@@ -164,7 +167,11 @@ final class Index_Status {
 	 * @return void
 	 */
 	protected function refresh( ?WP_Post $post ): void {
-		$event_id = Overrides::POST_TYPE === $post?->post_type ? $post->post_parent : ( $post->ID ?? 0 );
+		if ( ! $post || doing_action( 'before_delete_post' ) ) {
+			return;
+		}
+
+		$event_id = Overrides::POST_TYPE === $post->post_type ? $post->post_parent : $post->ID;
 
 		if ( post_type_supports( (string) get_post_type( $event_id ), Event::SUPPORT ) ) {
 			Index::get_instance()->refresh_statuses( $event_id );
