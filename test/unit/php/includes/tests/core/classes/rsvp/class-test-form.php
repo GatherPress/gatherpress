@@ -4394,7 +4394,7 @@ class Test_Form extends Base {
 		$this->assertFalse( $this->is_confirmation_queued( (int) $comment->comment_ID ), 'No email should wait.' );
 
 		$this->move_back_a_minute( (int) $comment->comment_ID );
-		set_transient( 'gatherpress_rsvp_last_' . md5( '127.0.0.1' ), time() - MINUTE_IN_SECONDS, HOUR_IN_SECONDS );
+		set_transient( 'gatherpress_rsvp_last_' . wp_hash( '127.0.0.1' ), time() - MINUTE_IN_SECONDS, HOUR_IN_SECONDS );
 		$cookies = array_slice( $cookies, 0, 1 );
 
 		list( $repeat, $result ) = $submit( 'pat@example.com' );
@@ -5140,7 +5140,7 @@ class Test_Form extends Base {
 
 		$this->assertTrue( $instance->limit_by_ip( true, '203.0.113.11' ), 'Core found a flood.' );
 		$this->assertFalse(
-			get_transient( 'gatherpress_rsvp_last_' . md5( '203.0.113.11' ) ),
+			get_transient( 'gatherpress_rsvp_last_' . wp_hash( '203.0.113.11' ) ),
 			'Core refused it, so the wait does not start again.'
 		);
 		$this->assertFalse( $instance->limit_by_ip( false, '203.0.113.11' ), 'The first submission.' );

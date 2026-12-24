@@ -57,7 +57,7 @@ add_filter( 'pre_comment_user_agent', static function () {
 
 Drop the snippet into a must-use plugin, a site-specific plugin, or your theme's `functions.php`. It applies to all RSVP paths: form submissions, REST/AJAX submissions, and waiting-list promotions.
 
-The snippet does not cover the RSVP Form's 15-second limit between submissions. To enforce it, GatherPress keeps a hash of the submitter's IP address, apart from the RSVP. It expires after an hour, though WordPress may take about a day to delete it.
+The snippet does not cover the RSVP Form's 15-second limit between submissions. To enforce it, GatherPress keeps a salted hash of the submitter's IP address, not the address itself, apart from the RSVP. It expires after an hour, though WordPress may take about a day to delete it.
 
 The same mechanism exposes the rest of WordPress's comment-data filters to RSVPs, should you want to sanitize or override them:
 

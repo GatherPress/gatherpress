@@ -912,7 +912,8 @@ final class Form {
 			return false;
 		}
 
-		$key  = 'gatherpress_rsvp_last_' . md5( $ip );
+		// Salted, since a plain hash of an IP address is easily reversed.
+		$key  = 'gatherpress_rsvp_last_' . wp_hash( $ip );
 		$last = (int) get_transient( $key );
 		$now  = time();
 

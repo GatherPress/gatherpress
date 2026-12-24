@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-On a site that redacts RSVP IP addresses, one person submitting the RSVP Form no longer makes everyone else wait 15 seconds to submit it.
+On a site that redacts RSVP IP addresses, one person submitting the RSVP Form no longer makes everyone else wait 15 seconds to submit it. The hash of the IP address kept for that limit is now salted.
