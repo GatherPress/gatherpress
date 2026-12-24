@@ -1362,6 +1362,93 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * When a day's times all change, one the day has no room for goes to a new day nearby.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 *
+	 * @return void
+	 */
+	public function test_times_spread_over_more_days(): void {
+		$rule = fn( array $row ): Rule => Rule::from_meta( $this->row( $row ) );
+		$map  = static fn( Rule $before, Rule $after, callable $gone ): array => Occurrence_Aliases::get_instance()
+			->compare( 1, array( $before ), array( $after ), '2099-01-01', $gone )['map'];
+		$gone = static fn(): bool => true;
+
+		$this->assertSame(
+			array(
+				'20990105T100000' => '20990105T120000',
+				'20990105T140000' => '20990106T120000',
+				'20990107T100000' => '20990107T120000',
+				'20990107T140000' => '20990108T120000',
+			),
+			self::sorted(
+				$map(
+					$rule(
+						array(
+							'starts_on' => '2099-01-05',
+							'ends_on'   => '2099-01-08',
+							'rrule'     => 'FREQ=DAILY;INTERVAL=2',
+							'times'     => array( '10:00', '14:00' ),
+						)
+					),
+					$rule(
+						array(
+							'starts_on' => '2099-01-05',
+							'ends_on'   => '2099-01-08',
+							'rrule'     => 'FREQ=DAILY',
+							'times'     => array( '12:00' ),
+						)
+					),
+					$gone
+				)
+			),
+			'Every other day twice to every day once.'
+		);
+
+		// The new list is cut at 1,000 occurrences, before the old one, and a day past the cut keeps its 10:00.
+		$kept = $map(
+			$rule(
+				array(
+					'starts_on' => '2099-01-08',
+					'rrule'     => 'FREQ=DAILY;INTERVAL=3',
+					'times'     => array( '10:00', '11:00', '15:00' ),
+				)
+			),
+			$rule(
+				array(
+					'starts_on' => '2099-01-08',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '10:00', '14:00' ),
+				)
+			),
+			static fn( Occurrence $occurrence ): bool => '10:00' !== $occurrence->start->format( 'H:i' )
+		);
+
+		$this->assertNotEmpty( $kept );
+
+		foreach ( $kept as $from => $to ) {
+			$this->assertSame( substr( $from, 0, 8 ), substr( $to, 0, 8 ), 'Only within a day that stays.' );
+		}
+	}
+
+	/**
+	 * A map in order of its old IDs, so two can be compared whatever order they were matched in.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $map Old IDs to new ones.
+	 *
+	 * @return array<string, string> The same map, by old ID.
+	 */
+	protected static function sorted( array $map ): array {
+		ksort( $map );
+
+		return $map;
+	}
+
+	/**
 	 * A monthly event's several times move together to its new day, in their own month.
 	 *
 	 * @since TBD

@@ -384,9 +384,9 @@ final class Aliases {
 	 *
 	 * Those on the same local day go together first, then those in the same week
 	 * when both schedules go by the week, in order each time, so a week's
-	 * occurrences move together. Any left on a day the new schedule lacks go to
-	 * the nearest day with an added occurrence, between the old schedule's days on
-	 * either side. A removed occurrence without one keeps its RSVPs. So a schedule
+	 * occurrences move together. Any left on a day that keeps none of its
+	 * occurrences go to the nearest day with an added one, between the old
+	 * schedule's days on either side. A removed occurrence without one keeps its RSVPs. So a schedule
 	 * with fewer or more occurrences doesn't move RSVPs weeks away, and no
 	 * occurrence is carried onto one the old schedule had, even past the end of a
 	 * list cut short.
@@ -427,6 +427,7 @@ final class Aliases {
 		$old   = $by_id( $before );
 		$new   = $by_id( $after );
 		$left  = array_filter( array_diff_key( $old, $new ), $gone ?? static fn(): bool => true );
+		$kept  = array_diff_key( $old, $left );
 		// From `$beyond` on, the old list can't tell an added occurrence from one the old schedule has too. By local
 		// time, as IDs are, so a change of timezone doesn't let one through.
 		$added = array_filter(
@@ -446,8 +447,8 @@ final class Aliases {
 		}
 
 		$days = array_map( array( self::class, 'day_number' ), array_values( $old ) );
-		// A day the new schedule still has didn't move, so times dropped from it have no other day to go to.
-		$kept = array_flip( array_map( array( self::class, 'day_number' ), array_values( $new ) ) );
+		// A day that keeps one of its occurrences didn't move, so times dropped from it have no other day to go to.
+		$kept = array_flip( array_map( array( self::class, 'day_number' ), array_values( $kept ) ) );
 		$left = array_filter(
 			$left,
 			static fn( Occurrence $occurrence ): bool => ! isset( $kept[ self::day_number( $occurrence ) ] )
