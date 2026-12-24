@@ -443,6 +443,14 @@ class Test_Index_Status extends Base {
 				'priority' => 60,
 			);
 
+			// PHP compares these as numbers unless told otherwise, and slugs are text.
+			foreach ( array( '2', '10' ) as $slug ) {
+				$statuses[ $slug ] = array(
+					'label'    => 'Tied ' . $slug,
+					'priority' => 70,
+				);
+			}
+
 			return $statuses;
 		};
 
@@ -452,9 +460,11 @@ class Test_Index_Status extends Base {
 			array(
 				'aa-tied' => 'Zulu',
 				'zz-tied' => 'Alpha',
+				'2'       => 'Tied 2',
+				'10'      => 'Tied 10',
 			) as $slug => $name
 		) {
-			wp_insert_term( $name, Event::TAXONOMY_STATUS, array( 'slug' => $slug ) );
+			wp_insert_term( $name, Event::TAXONOMY_STATUS, array( 'slug' => (string) $slug ) );
 		}
 
 		$series = $this->series();
@@ -465,6 +475,12 @@ class Test_Index_Status extends Base {
 		$this->assertSame( array( 'aa-tied' ), array_values( array_unique( $this->statuses( $series ) ) ) );
 		$this->assertTrue( Occurrence_Index_Status::write_all() );
 		$this->assertSame( array( 'aa-tied' ), array_values( array_unique( $this->statuses( $series ) ) ), 'A build.' );
+
+		wp_set_object_terms( $series, array( '2', '10' ), Event::TAXONOMY_STATUS );
+
+		$this->assertSame( array( '10', '2' ), ( new Event_Status( $series ) )->get_all() );
+		$this->assertTrue( Occurrence_Index_Status::write_all() );
+		$this->assertSame( array( '10' ), array_values( array_unique( $this->statuses( $series ) ) ), 'As text.' );
 	}
 
 	/**

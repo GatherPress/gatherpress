@@ -262,8 +262,8 @@ final class Index_Status {
 			// An event with several shows the first `Event_Status::get_all()` lists, so they are written in reverse.
 			usort(
 				$slugs,
-				static fn( string $a, string $b ): int => array( Event_Status::priority( $a ), $b )
-					<=> array( Event_Status::priority( $b ), $a )
+				static fn( string $a, string $b ): int => array( Event_Status::priority( $a ), strcmp( $b, $a ) )
+					<=> array( Event_Status::priority( $b ), 0 )
 			);
 
 			// Every event of the type first, as one without a status shows the default.
