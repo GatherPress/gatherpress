@@ -700,9 +700,9 @@ final class Pages {
 	/**
 	 * Redirect a key the series doesn't have, or answer with a 404.
 	 *
-	 * A moved occurrence's calendar links go to its new ones. A removed
-	 * occurrence's are a 404, since a download can't show the notice that
-	 * another occurrence replaced it.
+	 * A moved occurrence's calendar links go to its new ones. Other calendar
+	 * links are a 404, since a download can't say it's for a different
+	 * occurrence. So one with a time only follows a recorded move, not the day.
 	 *
 	 * @since TBD
 	 *
@@ -714,10 +714,12 @@ final class Pages {
 	 */
 	protected function send_elsewhere( WP_Post $post, Event $event, string $key ): void {
 		$day      = $this->day_of( $key );
-		$moved    = $this->moved_to( $event, $key );
 		$calendar = $this->is_calendar_request();
+		$moved    = $calendar && 8 !== strlen( $key )
+			? $this->carried_to( $event, $key )
+			: $this->moved_to( $event, $key );
 
-		if ( $moved && ( ! $calendar || $this->is_replaced( $event, $key ) ) ) {
+		if ( $moved ) {
 			$this->redirect( $this->next_url( $post, $moved ), 302 );
 
 			return;
@@ -749,28 +751,6 @@ final class Pages {
 	}
 
 	/**
-	 * Whether the occurrence from `moved_to()` is known to be the key's own, rather than another one that day.
-	 *
-	 * On a day with several occurrences, a time that isn't one of them can be
-	 * a removed one's. A page shows which occurrence it's for, but a download
-	 * can't say it's a different one.
-	 *
-	 * @since TBD
-	 *
-	 * @param Event  $event The event.
-	 * @param string $key   The key from the URL, which `moved_to()` found an occurrence for.
-	 *
-	 * @return bool True for a key that names just the day, a recorded move, or a day with one occurrence.
-	 */
-	protected function is_replaced( Event $event, string $key ): bool {
-		$day = $this->day_of( $key );
-
-		return 8 === strlen( $key )
-			|| null !== $this->carried_to( $event, $key )
-			|| ( $day && 1 === count( $this->all_on( $event, $day ) ) );
-	}
-
-	/**
 	 * The occurrence a schedule change gave a key's occurrence as its new date or time.
 	 *
 	 * @since TBD
@@ -787,11 +767,27 @@ final class Pages {
 	}
 
 	/**
+	 * The occurrence a schedule change moved from a day to another one.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $day   The day it was on, as `Ymd`.
+	 *
+	 * @return Occurrence|null The occurrence, or null without a recorded move, with several, or when it's gone since.
+	 */
+	protected function carried_from( Event $event, string $day ): ?Occurrence {
+		$carried = Aliases::get_instance()->follow_day( (int) ( $event->post->ID ?? 0 ), $day );
+
+		return null === $carried ? null : $event->occurrences()->find( $carried );
+	}
+
+	/**
 	 * The occurrence a key the series doesn't have became.
 	 *
 	 * The same occurrence, which a schedule change gave a new date or time,
 	 * or else the same day's date: only the time moved, or the URL named just
-	 * the day.
+	 * the day. For a day without one, the occurrence that moved from it.
 	 *
 	 * @since TBD
 	 *
@@ -803,7 +799,9 @@ final class Pages {
 	protected function moved_to( Event $event, string $key ): ?Occurrence {
 		$day = $this->day_of( $key );
 
-		return $this->carried_to( $event, $key ) ?? ( $day ? $this->first_on( $event, $day ) : null );
+		return $this->carried_to( $event, $key )
+			?? ( $day ? $this->first_on( $event, $day ) : null )
+			?? ( 8 === strlen( $key ) ? $this->carried_from( $event, $key ) : null );
 	}
 
 	/**
@@ -928,30 +926,16 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if the day has none.
 	 */
 	protected function first_on( Event $event, DateTimeImmutable $day ): ?Occurrence {
-		return $this->all_on( $event, $day )[0] ?? null;
-	}
-
-	/**
-	 * The event's occurrences on a local day.
-	 *
-	 * @since TBD
-	 *
-	 * @param Event             $event The event.
-	 * @param DateTimeImmutable $day   The day, at midnight UTC.
-	 *
-	 * @return Occurrence[] The occurrences, by start.
-	 */
-	protected function all_on( Event $event, DateTimeImmutable $day ): array {
 		// A day's local dates start within a day either side of it in UTC.
 		$candidates = $event->occurrences()->starting_in( $day->modify( '-1 day' ), $day->modify( '+2 days' ) );
 
-		return array_values(
-			array_filter(
-				$candidates,
-				static fn( Occurrence $occurrence ): bool =>
-					$occurrence->start->format( 'Ymd' ) === $day->format( 'Ymd' )
-			)
-		);
+		foreach ( $candidates as $occurrence ) {
+			if ( $occurrence->start->format( 'Ymd' ) === $day->format( 'Ymd' ) ) {
+				return $occurrence;
+			}
+		}
+
+		return null;
 	}
 
 	/**
