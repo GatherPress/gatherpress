@@ -83,7 +83,7 @@ final class Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const SCHEMA_VERSION = '2';
+	const SCHEMA_VERSION = '1';
 
 	/**
 	 * Option used as a lock while a site builds its index.
