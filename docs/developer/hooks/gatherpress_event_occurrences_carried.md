@@ -40,7 +40,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/occurrence/class-aliases.php:145](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-aliases.php#L145)
+- [includes/core/classes/event/occurrence/class-aliases.php:146](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-aliases.php#L146)
 ```php
 apply_filters(
 			'gatherpress_event_occurrences_carried',
