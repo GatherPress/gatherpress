@@ -108,6 +108,12 @@ class Test_Schedule_Notifier extends Base {
 				),
 				array(
 					'type'     => 'action',
+					'name'     => 'deleted_post',
+					'priority' => 10,
+					'callback' => array( $instance, 'resume_deleted' ),
+				),
+				array(
+					'type'     => 'action',
 					'name'     => 'set_object_terms',
 					'priority' => 10,
 					'callback' => array( $instance, 'resume_reinstated' ),
@@ -475,6 +481,17 @@ class Test_Schedule_Notifier extends Base {
 		$this->assertNull( $compare( array( 'start' => $heard['start'] + DAY_IN_SECONDS ) ), 'It\'s back.' );
 		$this->assertNull( $compare( array( 'end' => 1 ) ), 'It ended.' );
 
+		$ended = ( new Event( $this->series( array( 'starts_on' => '2020-01-06' ) ) ) )->occurrences();
+
+		$this->assertNull(
+			Utility::invoke_hidden_method(
+				Schedule_Notifier::get_instance(),
+				'compare',
+				array( $comment_id, $ended->find( '20200106T190000' ) )
+			),
+			'The new one ended.'
+		);
+
 		// An earlier email that isn't out yet is replaced, so this one starts where that one did.
 		$unsent = array(
 			'job'  => 'earlier',
@@ -488,7 +505,8 @@ class Test_Schedule_Notifier extends Base {
 		$unsent['from']['start'] = $now->start->getTimestamp();
 
 		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, $unsent );
-		$this->assertSame( $heard, $compare()['from'], 'Back where that email started.' );
+		$this->assertNull( $compare(), 'Back where that email started, so there is nothing to tell.' );
+		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::MOVED_META_KEY ) );
 	}
 
 	/**
@@ -559,6 +577,63 @@ class Test_Schedule_Notifier extends Base {
 		$this->deliver( $post_id );
 		$this->assertFalse( $kept() );
 		$this->assertSame( array(), $this->sent );
+	}
+
+	/**
+	 * A canceled new date is told once its override is deleted or unpublished, and forgotten once it has passed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_changes
+	 * @covers ::resume
+	 * @covers ::resume_deleted
+	 * @covers ::resume_event
+	 *
+	 * @return void
+	 */
+	public function test_canceled_date_without_its_override(): void {
+		$post_id    = $this->series();
+		$comment_id = $this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$pending    = static fn(): bool
+			=> false !== wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
+		$cancel     = static function () use ( $post_id ): int {
+			$override = Overrides::get_instance()->save( $post_id, '20990120T190000' );
+
+			Occurrence_Status::set( get_post( $override ), Status::STATUS_CANCELED );
+			Schedule_Notifier::get_instance()->notify( $post_id );
+			wp_clear_scheduled_hook( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
+
+			return $override;
+		};
+
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+
+		$override = $cancel();
+
+		$this->assertFalse( $pending() );
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => Overrides::DRAFT,
+			)
+		);
+		$this->assertTrue( $pending(), 'Unpublished.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => Overrides::STATUS,
+			)
+		);
+		$cancel();
+		wp_delete_post( $this->factory()->post->create(), true );
+		$this->assertFalse( $pending(), 'Another post.' );
+		wp_delete_post( $override, true );
+		$this->assertTrue( $pending(), 'Deleted.' );
+
+		$this->deliver( $post_id );
+		$this->assertSame( array( 'one@example.test' ), $this->recipients() );
+		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::HEARD_META_KEY ) );
 	}
 
 	/**
@@ -782,6 +857,26 @@ class Test_Schedule_Notifier extends Base {
 				)
 			),
 			'It no longer repeats, so only the notice tells them.'
+		);
+
+		$series = $this->series();
+
+		$this->assertSame(
+			array( 'datetime_start', 'datetime_end' ),
+			$save(
+				$series,
+				static function () use ( $series ): void {
+					( new Event( $series ) )->rules()->replace( array() );
+					( new Event( $series ) )->save_datetimes(
+						array(
+							'datetime_start' => '2099-01-08 19:00:00',
+							'datetime_end'   => '2099-01-08 20:00:00',
+							'timezone'       => 'UTC',
+						)
+					);
+				}
+			),
+			'It stops repeating and moves in one save.'
 		);
 	}
 

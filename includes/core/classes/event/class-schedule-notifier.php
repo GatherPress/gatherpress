@@ -157,6 +157,7 @@ final class Schedule_Notifier {
 		// Before `Occurrence\Aliases` moves RSVPs at 10, while each is still on the occurrence it was for.
 		add_filter( 'gatherpress_event_rules_written', array( $this, 'record' ), 9, 3 );
 		add_action( 'transition_post_status', array( $this, 'resume' ), 10, 3 );
+		add_action( 'deleted_post', array( $this, 'resume_deleted' ), 10, 2 );
 		add_action( 'set_object_terms', array( $this, 'resume_reinstated' ), 10, 4 );
 		add_action( self::JOB_HOOK, array( $this, 'notify' ) );
 		add_action( 'gatherpress_email_completed', array( $this, 'forget_sent' ), 10, 2 );
@@ -194,9 +195,9 @@ final class Schedule_Notifier {
 	 *
 	 * Hooked to `gatherpress_event_rules_written`, so it's part of the write and
 	 * undone with it. An RSVP that already has a record keeps it, since that's what
-	 * its attendee last heard. An event that didn't repeat before has the notice
-	 * that offers to tell attendees, see `Change`, which leaves out the dates of a
-	 * change taken on here.
+	 * its attendee last heard. An event that didn't repeat before, or no longer does,
+	 * has the notice that offers to tell attendees, see `Change`, which leaves out
+	 * the dates of a change taken on here.
 	 *
 	 * @since TBD
 	 *
@@ -215,6 +216,7 @@ final class Schedule_Notifier {
 			|| ! $previous
 			|| ! $this->is_enabled()
 			|| ! Occurrence_Link::get_instance()->is_ready()
+			|| ! ( new Event( $post_id ) )->rules()->all()
 		) {
 			return $carried;
 		}
@@ -283,6 +285,9 @@ final class Schedule_Notifier {
 	/**
 	 * Schedule the email for an event published again, whose schedule may have changed as a draft.
 	 *
+	 * Also when an occurrence's override is published or unpublished, since the
+	 * occurrence can have been canceled by it.
+	 *
 	 * @since TBD
 	 *
 	 * @param string  $new_status The post's new status.
@@ -292,13 +297,32 @@ final class Schedule_Notifier {
 	 * @return void
 	 */
 	public function resume( string $new_status, string $old_status, WP_Post $post ): void {
-		if (
-			'publish' === $new_status
-			&& 'publish' !== $old_status
-			&& post_type_supports( $post->post_type, Rsvp::SUPPORT )
-			&& $this->with_meta( $post->ID, self::HEARD_META_KEY )
-		) {
-			$this->schedule( $post->ID );
+		if ( $new_status === $old_status ) {
+			return;
+		}
+
+		if ( Overrides::POST_TYPE === $post->post_type ) {
+			$this->resume_event( $post->post_parent );
+		} elseif ( 'publish' === $new_status ) {
+			$this->resume_event( $post->ID );
+		}
+	}
+
+	/**
+	 * Schedule the email for an event when an occurrence's override, which can have canceled it, is deleted.
+	 *
+	 * @since TBD
+	 *
+	 * @param int     $post_id The deleted post's ID, unused, but part of the action's signature.
+	 * @param WP_Post $post    The deleted post.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @return void
+	 */
+	public function resume_deleted( int $post_id, WP_Post $post ): void {
+		if ( Overrides::POST_TYPE === $post->post_type ) {
+			$this->resume_event( $post->post_parent );
 		}
 	}
 
@@ -327,10 +351,23 @@ final class Schedule_Notifier {
 		}
 
 		// An occurrence's status is on its override, a child of the event.
-		$post_id = Overrides::POST_TYPE === get_post_type( $object_id )
-			? (int) wp_get_post_parent_id( $object_id )
-			: $object_id;
+		$this->resume_event(
+			Overrides::POST_TYPE === get_post_type( $object_id )
+				? (int) wp_get_post_parent_id( $object_id )
+				: $object_id
+		);
+	}
 
+	/**
+	 * Schedule an event's comparison if it has records waiting and its attendees can be told.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return void
+	 */
+	protected function resume_event( int $post_id ): void {
 		if ( $this->notifies( $post_id ) && $this->with_meta( $post_id, self::HEARD_META_KEY ) ) {
 			$this->schedule( $post_id );
 		}
@@ -386,8 +423,8 @@ final class Schedule_Notifier {
 		foreach ( $ids as $comment_id ) {
 			$occurrence = $now[ $comment_id ] ?? null;
 
-			// Told once it's back on, see `resume_reinstated()`.
-			if ( $occurrence?->is_canceled() ) {
+			// Told once it's back on, see `resume_event()`, unless it has passed by now.
+			if ( $occurrence?->is_canceled() && $occurrence->end->getTimestamp() > time() ) {
 				continue;
 			}
 
@@ -592,8 +629,10 @@ final class Schedule_Notifier {
 		$heard = get_comment_meta( $comment_id, self::HEARD_META_KEY, true );
 		$start = $now?->start->getTimestamp();
 
+		$ends = min( $heard['end'], $now?->end->getTimestamp() ?? $heard['end'] );
+
 		// Someone whose occurrence ended has nowhere to be.
-		if ( $start === $heard['start'] || $heard['end'] <= time() ) {
+		if ( $start === $heard['start'] || $ends <= time() ) {
 			return null;
 		}
 
@@ -605,8 +644,17 @@ final class Schedule_Notifier {
 		$unsent = get_comment_meta( $comment_id, self::MOVED_META_KEY, true );
 
 		// This email replaces that one, so it starts from the same occurrence.
+		$from = is_array( $unsent ) ? $unsent['from'] : $heard;
+
+		// Back to what they know, so that email has nothing left to say either.
+		if ( $start === $from['start'] ) {
+			delete_comment_meta( $comment_id, self::MOVED_META_KEY );
+
+			return null;
+		}
+
 		return array(
-			'from' => is_array( $unsent ) && $unsent['from']['start'] !== $start ? $unsent['from'] : $heard,
+			'from' => $from,
 			'to'   => $now ? self::moment( $now ) : null,
 		);
 	}
