@@ -67,29 +67,36 @@ final class Rsvp_Targets {
 		array $moved = array()
 	) {
 		$this->status    = Occurrence_Status::of_series( $post_id );
-		$this->overrides = self::carried( Overrides::get_instance()->published( $post_id ), $moved );
+		$this->overrides = $this->carried( $moved );
 	}
 
 	/**
-	 * Overrides by the occurrences a change would leave them on, as `Overrides::carry()` does on a save.
+	 * The published overrides by the occurrences a change would leave them on, as `Overrides::carry()` does on a save.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, WP_Post> $overrides The overrides, by recurrence ID in lowercase.
-	 * @param array<string, string>  $moved     Each moved occurrence's old ID to its new one.
+	 * @param array<string, string> $moved Each moved occurrence's old ID to its new one.
 	 *
 	 * @return array<string, WP_Post> The overrides, by the new IDs in lowercase.
 	 */
-	protected static function carried( array $overrides, array $moved ): array {
-		$moved   = array_map( 'strtolower', array_change_key_case( $moved ) );
-		$carried = array_diff_key( $overrides, $moved );
+	protected function carried( array $moved ): array {
+		$overrides = Overrides::get_instance();
+		$moved     = array_map( 'strtolower', array_change_key_case( $moved ) );
+		$carried   = array_diff_key( $overrides->published( $this->post_id ), $moved );
 
-		// Last, so one that moves takes the place of one a removed occurrence kept.
-		foreach ( array_intersect_key( $overrides, $moved ) as $from => $override ) {
-			$carried[ $moved[ $from ] ] = $override;
+		// Last, so one that moves takes the place of one a removed occurrence kept, even when it's a draft.
+		foreach ( $moved as $from => $to ) {
+			$override = $overrides->find( $this->post_id, $from );
+
+			if ( $override ) {
+				$carried[ $to ] = $override;
+			}
 		}
 
-		return $carried;
+		return array_filter(
+			$carried,
+			static fn( WP_Post $override ): bool => Overrides::STATUS === $override->post_status
+		);
 	}
 
 	/**

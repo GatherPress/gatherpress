@@ -27,6 +27,7 @@ use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Rest_Api;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Rsvp\Schedule_Change_Email;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
@@ -204,6 +205,12 @@ class Test_Setup extends Base {
 				'name'     => 'init',
 				'priority' => 10,
 				'callback' => array( $instance, 'register_taxonomy' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'delete_comment',
+				'priority' => 10,
+				'callback' => array( Schedule_Change::class, 'relink' ),
 			),
 			array(
 				'type'     => 'action',

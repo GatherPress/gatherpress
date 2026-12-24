@@ -550,6 +550,112 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
+	 * Deleting a record between two others keeps the first one's line to the last.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::relink
+	 *
+	 * @return void
+	 */
+	public function test_relink(): void {
+		$post_id = $this->series();
+		$first   = $this->respond( $post_id, '05' );
+		$second  = $this->respond( $post_id, '12' );
+		$last    = $this->respond( $post_id, '19' );
+
+		update_comment_meta( $first, Schedule_Change::MOVED_TO_META, $second );
+		update_comment_meta( $second, Schedule_Change::MOVED_TO_META, $last );
+
+		wp_delete_comment( $second, true );
+		$this->assertSame( $last, Schedule_Change::replacement( $first ) );
+
+		// Without a replacement of its own, a deleted RSVP leaves the line ending at it.
+		wp_delete_comment( $last, true );
+		$this->assertSame( $last, Schedule_Change::replacement( $first ) );
+	}
+
+	/**
+	 * An RSVP a moderator holds while the ones before it are moved is left as it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply
+	 *
+	 * @return void
+	 */
+	public function test_held_meanwhile(): void {
+		$post_id = $this->series();
+		$first   = $this->respond( $post_id, '12' );
+		$held    = $this->respond( $post_id, '12' );
+		$hold    = static fn(): bool => wp_set_comment_status( $held, 'hold' );
+
+		add_action( 'gatherpress_rsvp_schedule_changed', $hold );
+
+		$this->assertSame( array( $first ), $this->change( $post_id, array( 'default' => 'next' ) ) );
+		$this->assertSame( '', Schedule_Change::label( $held ) );
+		$this->assertSame( 0, $this->moved_to( $held ) );
+	}
+
+	/**
+	 * Someone already emailed isn't emailed again when their first RSVP is deleted between batches.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipients
+	 * @covers \GatherPress\Core\Mailer::get_batch
+	 * @covers \GatherPress\Core\Mailer::page_id
+	 *
+	 * @return void
+	 */
+	public function test_batches_email_each_person_once(): void {
+		$post_id = $this->series();
+		$first   = $this->respond( $post_id, '12', 'ann@example.test' );
+
+		$this->respond( $post_id, '12', 'bob@example.test' );
+		$this->respond( $post_id, '19', 'ann@example.test' );
+
+		add_filter( 'gatherpress_email_batch_size', static fn(): int => 1 );
+		add_action(
+			'gatherpress_email_batch_sent',
+			static function () use ( $first ): void {
+				wp_delete_comment( $first, true );
+			}
+		);
+
+		$this->change( $post_id, array( 'default' => 'cancel' ) );
+		$this->run_mail_jobs();
+
+		$this->assertSame( array( 'ann@example.test', 'bob@example.test' ), array_column( $this->sent, 'to' ) );
+	}
+
+	/**
+	 * The email doesn't offer an occurrence a later change removed too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_email_leaves_out_a_removed_target(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->change( $post_id, array( 'default' => 'next' ) );
+
+		$rules = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array( array_merge( $rules->all()[0]->to_meta(), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=8;BYDAY=MO' ) ) )
+		);
+		$this->run_mail_jobs();
+
+		$this->assertStringContainsString( 'your RSVP for it was canceled', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'February 2', $this->sent[0]['message'] );
+	}
+
+	/**
 	 * An anonymous RSVP keeps its stored name hidden, and is canceled where it can't stay anonymous.
 	 *
 	 * @since TBD

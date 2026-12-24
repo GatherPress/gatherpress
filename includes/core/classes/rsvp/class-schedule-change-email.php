@@ -11,6 +11,7 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event;
 use GatherPress\Core\Event\Email as Event_Email;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -111,7 +112,8 @@ final class Schedule_Change_Email {
 			$found = array_filter( array_map( array( $this, 'recipient' ), array_keys( (array) $theirs ) ) );
 
 			if ( $found ) {
-				$rows[] = reset( $found );
+				// Paged by an ID that stays the same when the RSVP found is deleted between batches.
+				$rows[] = reset( $found ) + array( 'page_id' => (int) array_key_first( $theirs ) );
 			}
 		}
 
@@ -158,6 +160,8 @@ final class Schedule_Change_Email {
 		$moved_to = null;
 		$changed  = array();
 
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+
 		foreach ( (array) ( $payload['rsvps'] ?? array() ) as $theirs ) {
 			$changed = isset( $theirs[ $recipient['comment_id'] ] ) ? $theirs : $changed;
 		}
@@ -179,6 +183,8 @@ final class Schedule_Change_Email {
 				&& in_array( $approval, array( 'approved', 'unapproved' ), true )
 			) {
 				$new = $link->linked_occurrence( $new_id, $post_id );
+				// A later change can remove that occurrence too, and keep its RSVPs.
+				$new = $occurrences->find( $new ) ? $new : null;
 			}
 
 			$lines[]    = $this->line( $post_id, $old, $new, $status, 'unapproved' === $approval );

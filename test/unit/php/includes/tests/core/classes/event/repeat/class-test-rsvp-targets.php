@@ -233,6 +233,26 @@ class Test_Rsvp_Targets extends Base {
 
 		$this->assertSame( '20990114T190000', $next( array() ) );
 		$this->assertSame( '20990121T190000', $next( array( '20990119T190000' => '20990114T190000' ) ) );
+
+		// A draft that moves there takes the canceled one's place, as on a save, and has no say itself.
+		$draft = Occurrence_Overrides::get_instance()->save( $post_id, '20990126T190000' );
+
+		$this->assertTrue(
+			Occurrence_Overrides::get_instance()->carry(
+				true,
+				$post_id,
+				array( '20990119T190000' => '20990114T190000' )
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame( '20990121T190000', $next( array() ) );
+		$this->assertSame( '20990114T190000', $next( array( '20990126T190000' => '20990114T190000' ) ) );
 	}
 
 	/**

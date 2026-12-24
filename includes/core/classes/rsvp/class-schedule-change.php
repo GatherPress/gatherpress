@@ -206,6 +206,45 @@ final class Schedule_Change {
 	}
 
 	/**
+	 * Point the RSVPs moved to one that is about to be deleted at the one that replaced it.
+	 *
+	 * Hooked to `delete_comment`. Its own link is deleted with it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|string $comment_id The comment ID.
+	 *
+	 * @return void
+	 */
+	public static function relink( $comment_id ): void {
+		$next = (int) get_comment_meta( (int) $comment_id, self::MOVED_TO_META, true );
+
+		if ( ! $next ) {
+			return;
+		}
+
+		// phpcs:disable WordPress.DB.SlowDBQuery -- Only as a moved RSVP is deleted, on its own event's RSVPs.
+		$earlier = Query::get_instance()->get_rsvps(
+			array(
+				'post_id'    => (int) get_comment( (int) $comment_id )?->comment_post_ID,
+				'status'     => 'any',
+				'fields'     => 'ids',
+				'meta_query' => array(
+					array(
+						'key'   => self::MOVED_TO_META,
+						'value' => (string) (int) $comment_id,
+					),
+				),
+			)
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+
+		foreach ( (array) $earlier as $id ) {
+			update_comment_meta( (int) $id, self::MOVED_TO_META, $next );
+		}
+	}
+
+	/**
 	 * A comment meta query that leaves out moved and canceled RSVPs.
 	 *
 	 * @since TBD
@@ -315,14 +354,23 @@ final class Schedule_Change {
 	 * @param State           $state  The RSVP.
 	 * @param Occurrence|null $target The occurrence to move it to, or null to cancel it.
 	 *
-	 * @return int|null The comment ID of the RSVP that replaces it, 0 when it was canceled, or null when the new RSVP
-	 *                  couldn't be saved and the old one was left as it was.
+	 * @return int|null The comment ID of the RSVP that replaces it, 0 when it was canceled, or null when the old one
+	 *                  was left as it was: it's no longer approved, or the new one couldn't be saved.
 	 */
 	protected function apply( State $state, ?Occurrence $target ): ?int {
+		$comment_id = (int) $state->comment->comment_ID;
+
+		// Read again, since a moderator can hold or trash an RSVP while the ones before it are moved.
+		clean_comment_cache( $comment_id );
+
+		if ( 'approved' !== wp_get_comment_status( $comment_id ) ) {
+			return null;
+		}
+
 		$moved_to = $target ? $this->move( $state, $target ) : 0;
 
 		if ( null !== $moved_to ) {
-			$this->mark( (int) $state->comment->comment_ID, $moved_to );
+			$this->mark( $comment_id, $moved_to );
 		}
 
 		return $moved_to;
