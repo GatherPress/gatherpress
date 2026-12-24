@@ -5574,6 +5574,38 @@ class Test_Query extends Base {
 	}
 
 	/**
+	 * A series without a primary occurrence keeps the canceled one the index holds.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_past_horizon_skips_a_series_without_a_primary_occurrence(): void {
+		$series = $this->series_past_a_month_horizon()[0];
+		$next   = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+
+		$this->cancel_indexed_occurrences( $series );
+		add_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+
+		$query     = new Occurrence_Query();
+		$condition = Utility::invoke_hidden_method( $query, 'active_condition', array( Occurrence_Index::ALIAS ) );
+
+		$selects = Utility::invoke_hidden_method(
+			$query,
+			'past_horizon',
+			array( $condition, gmdate( Event::DATETIME_FORMAT ) )
+		);
+
+		$this->assertSame( array(), $selects );
+
+		$upcoming = $this->upcoming_once( array( $series ) );
+
+		$this->assertSame( array( $next ), $this->shown_keys( $upcoming ) );
+	}
+
+	/**
 	 * Only events whose next occurrence going ahead has no row yet are read from their rules.
 	 *
 	 * @since TBD
