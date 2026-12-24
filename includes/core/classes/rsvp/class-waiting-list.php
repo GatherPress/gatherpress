@@ -80,7 +80,7 @@ final class Waiting_List {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'wp_after_insert_post', array( $this, 'process' ) );
-		add_action( 'wp_after_insert_post', array( $this, 'process_on_publish' ), 10, 4 );
+		add_action( 'wp_after_insert_post', array( $this, 'process_on_status_change' ), 10, 4 );
 		add_action( 'set_object_terms', array( $this, 'process_on_restore' ), 10, 6 );
 		add_action( self::RETRY_ACTION, array( $this, 'process' ), 10, 3 );
 	}
@@ -170,16 +170,18 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Fill an occurrence's free spots from its waiting list once its override is published.
+	 * Fill an occurrence's free spots from its waiting list once its override is published or unpublished.
 	 *
 	 * Hooked to `wp_after_insert_post`, which a REST save fires after it
 	 * writes the meta, so the fill reads the capacity the save leaves. A
 	 * draft's capacity isn't shown, so the write that saved it filled
 	 * nothing, and the editor's Publish sends no capacity it left unchanged.
-	 * Only an existing override that changes to the published status,
-	 * `inherit`, fills. A new override, or one moved with its occurrence by
-	 * `Occurrence_Overrides::carry()`, changes no capacity the occurrence shows, and
-	 * switching to a draft moves no one down.
+	 * Switching to a draft makes the occurrence follow its event again, so it
+	 * may no longer be canceled, or may have the event's larger capacity. It
+	 * moves no one down. Only an existing override that changes to or from the
+	 * published status, `inherit`, fills. A new override, or one moved with its
+	 * occurrence by `Occurrence_Overrides::carry()`, changes nothing the
+	 * occurrence shows.
 	 *
 	 * @since TBD
 	 *
@@ -192,11 +194,17 @@ final class Waiting_List {
 	 *
 	 * @return void
 	 */
-	public function process_on_publish( int $post_id, WP_Post $post, bool $update, ?WP_Post $post_before ): void {
-		$is_published = $post_before
-			&& Occurrence_Overrides::STATUS !== $post_before->post_status
-			&& Occurrence_Overrides::STATUS === $post->post_status;
-		$series       = $is_published ? Occurrence_Editor::series_of( $post ) : null;
+	public function process_on_status_change(
+		int $post_id,
+		WP_Post $post,
+		bool $update,
+		?WP_Post $post_before
+	): void {
+		$was_published = Occurrence_Overrides::STATUS === $post_before?->post_status;
+		$is_published  = Occurrence_Overrides::STATUS === $post->post_status;
+		$series        = $post_before && $was_published !== $is_published
+			? Occurrence_Editor::series_of( $post )
+			: null;
 
 		if ( ! $series ) {
 			return;
