@@ -5322,5 +5322,19 @@ class Test_Query extends Base {
 			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
 			'The one that goes ahead.'
 		);
+
+		// Another series, with one canceled on its own.
+		$other = $this->series_started_weeks_ago();
+		$first = ( new Event( $other ) )->occurrences()->primary()->recurrence_id;
+
+		Occurrence_Status::set( get_post( $overrides->save( $other, $first ) ), 'canceled' );
+
+		$list['post__in'] = array( $series, $other );
+
+		$this->assertEqualsCanonicalizing(
+			array( $later, ( new Event( $other ) )->occurrences()->primary()->recurrence_id ),
+			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			'Both rules in one list.'
+		);
 	}
 }

@@ -1,5 +1,5 @@
+// By the block's own class, since a page or list around it can show another occurrence.
 // Only the date and time: how the event repeats still holds when one occurrence is canceled.
-.gatherpress-event-status--is-struck .wp-block-gatherpress-event-date,
 .wp-block-gatherpress-event-date.gatherpress-event-date--is-struck {
 	.gatherpress-event-date__datetime {
 		text-decoration: line-through;

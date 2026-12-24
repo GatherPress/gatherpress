@@ -13,6 +13,9 @@ use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Status;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -1017,6 +1020,56 @@ class Test_Calendar_Entries extends Base {
 		$this->assertSame( '2026-10-21 10:00:00', $seen, 'The entry renders its own occurrence.' );
 		$this->assertStringContainsString( 'datetime="2026-10-21T10:00:00', $output, 'Event Date shows it.' );
 		$this->assertStringNotContainsString( '2026-10-14', $output, 'Not the saved first occurrence.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The occurrence is cleared after.' );
+	}
+
+	/**
+	 * An entry's wrapper has the status of its own occurrence, not its event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry
+	 *
+	 * @return void
+	 */
+	public function test_entry_has_the_status_of_its_occurrence(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$override = get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990112T190000' ) );
+		$render   = fn( string $key ): string => $this->render_entries(
+			'<!-- wp:post-title /-->',
+			array(
+				array(
+					'id'         => $post_id,
+					'occurrence' => Current_Occurrence::from_occurrence(
+						( new Event( $post_id ) )->occurrences()->find( $key )
+					),
+				),
+			)
+		);
+
+		Occurrence_Status::set( $override, 'canceled' );
+
+		$this->assertStringContainsString( 'gatherpress-event-status--is-struck', $render( '20990112T190000' ) );
+		$this->assertStringNotContainsString( 'gatherpress-event-status--is-struck', $render( '20990119T190000' ) );
+
+		( new Status( $post_id ) )->set( 'canceled' );
+		Occurrence_Status::set( $override, 'scheduled' );
+
+		$this->assertStringNotContainsString( 'gatherpress-event-status--is-struck', $render( '20990112T190000' ) );
+		$this->assertStringContainsString( 'gatherpress-event-status--is-struck', $render( '20990119T190000' ) );
 		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The occurrence is cleared after.' );
 	}
 
