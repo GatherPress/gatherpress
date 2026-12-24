@@ -341,6 +341,7 @@ class Test_Schedule_Notifier extends Base {
 	 *
 	 * @covers ::record
 	 * @covers ::is_enabled
+	 * @covers ::occurrences_of
 	 *
 	 * @return void
 	 */
@@ -534,6 +535,7 @@ class Test_Schedule_Notifier extends Base {
 	 *
 	 * @covers ::forget_sent
 	 * @covers ::moved_in
+	 * @covers ::people
 	 *
 	 * @return void
 	 */
@@ -557,6 +559,11 @@ class Test_Schedule_Notifier extends Base {
 
 		$notifier->forget_sent( Schedule_Notifier::MAIL_TYPE, $payload );
 		$this->assertFalse( $kept() );
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method( $notifier, 'people', array( $payload ) ),
+			'A batch that runs again has nobody left to email.'
+		);
 	}
 
 	/**
