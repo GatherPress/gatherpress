@@ -66,6 +66,7 @@ class Template extends Endpoint_Type {
 	 * Activate Endpoint_Type by hooking into relevant parts.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Holds back what other code prints on `template_include`.
 	 *
 	 * @param Endpoint|null $endpoint Class for custom rewrite endpoints and their query handling in GatherPress.
 	 *
@@ -79,8 +80,33 @@ class Template extends Endpoint_Type {
 			// Hook into WordPress' feed handling to load the custom feed template.
 			add_action( sprintf( 'do_feed_%s', $feed_slug ), array( $this, 'load_feed_template' ) );
 		} else {
+			// After the other callbacks, so a buffer that one of them opens, such as a page cache's, isn't discarded.
+			add_action( 'template_redirect', array( Output_Capture::get_instance(), 'start' ), PHP_INT_MAX );
+
 			// Filters the path of the current template before including it.
 			add_filter( 'template_include', array( $this, 'template_include' ) );
+
+			// After other callbacks, and before WordPress opens its own output buffer at 1000.
+			add_action( 'wp_before_include_template', array( $this, 'discard_output' ), 999 );
+		}
+	}
+
+	/**
+	 * Discard what other code printed, right before this endpoint's template runs.
+	 *
+	 * So a theme's own template starts clean too, whether or not it calls
+	 * `Setup::send_ics_file()`. Any other template keeps the output, since it
+	 * may be the page itself.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $template The real path of the template WordPress is about to include.
+	 *
+	 * @return void
+	 */
+	public function discard_output( string $template ): void {
+		if ( realpath( $this->template_include() ) === $template ) {
+			Output_Capture::get_instance()->discard();
 		}
 	}
 

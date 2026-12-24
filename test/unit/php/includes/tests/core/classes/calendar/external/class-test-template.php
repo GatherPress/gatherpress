@@ -8,6 +8,8 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use GatherPress\Core\Calendar\External\Output_Capture;
+use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Calendar\External\Template;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -19,6 +21,32 @@ use PMC\Unit_Test\Utility;
  * @group              endpoints
  */
 class Test_Template extends Base {
+
+	/**
+	 * Remove WordPress' own template_redirect callbacks, one of which could redirect and end the run.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		remove_all_actions( 'template_redirect' );
+	}
+
+	/**
+	 * Close an output capture that a test left open.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Output_Capture::get_instance()->discard();
+
+		parent::tear_down();
+	}
 
 	/**
 	 * Coverage for __construct method.
@@ -84,6 +112,129 @@ class Test_Template extends Base {
 			has_filter( 'template_include', array( $instance, 'template_include' ) ) > 0,
 			'activate() without an endpoint should hook template_include.'
 		);
+		$this->assertSame(
+			PHP_INT_MAX,
+			has_action( 'template_redirect', array( Output_Capture::get_instance(), 'start' ) ),
+			'activate() without an endpoint should start the capture after the other callbacks.'
+		);
+		$this->assertSame(
+			999,
+			has_action( 'wp_before_include_template', array( $instance, 'discard_output' ) ),
+			'activate() without an endpoint should clear the output before WordPress opens its own buffer at 1000.'
+		);
+	}
+
+	/**
+	 * What a theme or plugin prints on template_include stays out of the
+	 * download, and the download template runs with the buffers it had before.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::activate
+	 * @covers ::discard_output
+	 *
+	 * @return void
+	 */
+	public function test_output_printed_on_template_include_stays_out_of_a_download(): void {
+		$instance = new Template( 'ical', array( Setup::get_instance(), 'get_ical_file_template' ) );
+
+		ob_start();
+		$level = ob_get_level();
+
+		$instance->activate();
+
+		$template = $this->include_template_with_output();
+		$buffers  = ob_get_level();
+		$output   = ob_get_clean();
+
+		$this->assertSame(
+			realpath( GATHERPRESS_CORE_PATH . '/includes/templates/calendar/external/ical-download.php' ),
+			$template,
+			'The download template should still be the one that is included.'
+		);
+		$this->assertSame( '', $output, 'Nothing should be in front of the calendar.' );
+		$this->assertSame( $level, $buffers, 'The capture should be over when the template runs.' );
+	}
+
+	/**
+	 * A buffer that another plugin opens on template_redirect, such as a page cache's, stays open for the download.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::activate
+	 * @covers ::discard_output
+	 *
+	 * @return void
+	 */
+	public function test_a_buffer_opened_on_template_redirect_stays_open(): void {
+		$instance = new Template( 'ical', array( Setup::get_instance(), 'get_ical_file_template' ) );
+		$level    = ob_get_level();
+
+		$instance->activate();
+		add_action( 'template_redirect', static fn() => ob_start(), 20 );
+		$this->include_template_with_output();
+
+		$this->assertSame( $level + 1, ob_get_level(), 'Only the capture should be over.' );
+		$this->assertSame( '', ob_get_clean(), 'Nothing should be in front of the calendar.' );
+	}
+
+	/**
+	 * When another plugin puts its own template in place of the download, that page keeps all of its output.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::activate
+	 * @covers ::discard_output
+	 *
+	 * @return void
+	 */
+	public function test_output_stays_when_another_template_replaces_the_download(): void {
+		$instance = new Template( 'ical', array( Setup::get_instance(), 'get_ical_file_template' ) );
+		$other    = static function () {
+			return __FILE__;
+		};
+
+		$instance->activate();
+		add_filter( 'template_include', $other, 20 );
+
+		$template = $this->include_template_with_output();
+		$output   = ob_get_contents();
+
+		$this->assertSame( realpath( __FILE__ ), $template );
+		$this->assertSame( '<!-- hello -->', $output, 'The other page should keep what was printed.' );
+	}
+
+	/**
+	 * Go through the template hooks as WordPress' template loader does, with a callback that prints.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The real path of the template to include.
+	 */
+	protected function include_template_with_output(): string {
+		add_filter(
+			'template_include',
+			static function ( $template ) {
+				echo '<!-- hello -->';
+
+				return $template;
+			},
+			PHP_INT_MAX
+		);
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+		do_action( 'template_redirect' );
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+		$template = (string) realpath( apply_filters( 'template_include', '/default/template.php' ) );
+
+		// WordPress can open its own buffer here, which nothing in a test would close.
+		remove_all_actions( 'wp_before_include_template', 1000 );
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, not a GatherPress one.
+		do_action( 'wp_before_include_template', $template );
+
+		return $template;
 	}
 
 	/**
@@ -114,6 +265,11 @@ class Test_Template extends Base {
 		remove_all_actions( 'do_feed_ical' );
 
 		$instance->activate( $endpoint );
+
+		$this->assertFalse(
+			has_action( 'template_redirect', array( Output_Capture::get_instance(), 'start' ) ),
+			'A feed runs no template_include, so it needs no capture.'
+		);
 
 		$this->assertTrue(
 			has_action( 'do_feed_ical', array( $instance, 'load_feed_template' ) ) > 0,

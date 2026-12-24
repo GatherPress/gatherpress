@@ -1125,6 +1125,7 @@ final class Setup {
 	 * Called from the iCal templates after the endpoint resolves.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves out what other code printed on `template_include`.
 	 *
 	 * @return void
 	 */
@@ -1136,6 +1137,9 @@ final class Setup {
 		// straight (ob_start, headers, body, echo, exit).
 		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar -- PHPUnit annotation.
 		// @codeCoverageIgnoreStart
+		$capture = Output_Capture::get_instance();
+		$capture->discard();
+
 		ob_start();
 
 		list( $ics_content, $not_modified ) = $this->prepare_ics_response();
@@ -1149,11 +1153,11 @@ final class Setup {
 			exit();
 		}
 
-		// Send the file size in the header.
-		header( 'Content-Length: ' . strlen( $ics_content ) );
-
 		// End output buffering and clean up.
 		ob_end_clean();
+
+		// Send the file size in the header.
+		$capture->send_length( $ics_content );
 
 		// Output the iCalendar content.
 		echo $ics_content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
