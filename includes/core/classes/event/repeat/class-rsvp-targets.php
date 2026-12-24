@@ -16,15 +16,17 @@ use DateTimeZone;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Settings;
 
 /**
  * Class Rsvp_Targets.
  *
  * Works from a list of rules, so the editor's preview, whose rules aren't
  * saved, and the save itself find the same occurrences. Only an upcoming
- * occurrence that takes RSVPs counts: one that isn't canceled, and that
- * starts before the occurrence index's horizon or is the series' first.
+ * occurrence that takes RSVPs counts: one that isn't canceled, that doesn't
+ * have RSVPs turned off, and that starts before the occurrence index's horizon or is the series' first.
  *
  * @since TBD
  */
@@ -173,10 +175,40 @@ final class Rsvp_Targets {
 		return array_values(
 			array_filter(
 				$found,
-				fn( Occurrence $occurrence ): bool => ! $occurrence->with_status(
+				fn( Occurrence $occurrence ): bool => $this->takes_rsvps( $occurrence ) && ! $occurrence->with_status(
 					$this->own_statuses[ strtolower( $occurrence->recurrence_id ) ] ?? $this->status
 				)->is_canceled()
 			)
 		);
+	}
+
+	/**
+	 * Whether RSVPs are on for an occurrence, by its own setting or else the event's.
+	 *
+	 * `Rsvp::is_enabled()` reads the schedule as saved, which doesn't have the occurrences of one being previewed.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The occurrence.
+	 *
+	 * @return bool True when it takes RSVPs.
+	 */
+	protected function takes_rsvps( Occurrence $occurrence ): bool {
+		$mode     = Settings::get_instance()->get( 'rsvp_mode' );
+		$override = Overrides::get_instance()->published( $this->post_id )[ strtolower( $occurrence->recurrence_id ) ]
+			?? null;
+		$enabled  = 'per_event_disabled' !== $mode;
+
+		if ( ! in_array( $mode, array( 'per_event_enabled', 'per_event_disabled' ), true ) ) {
+			return 'disabled' !== $mode;
+		}
+
+		foreach ( array( $this->post_id, (int) $override?->ID ) as $id ) {
+			if ( $id && metadata_exists( 'post', $id, 'gatherpress_enable_rsvp' ) ) {
+				$enabled = '0' !== (string) get_post_meta( $id, 'gatherpress_enable_rsvp', true );
+			}
+		}
+
+		return $enabled;
 	}
 }

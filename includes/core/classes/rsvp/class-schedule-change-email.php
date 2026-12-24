@@ -66,28 +66,35 @@ final class Schedule_Change_Email {
 	 *
 	 * @since TBD
 	 *
-	 * @param int   $post_id     The event post ID.
-	 * @param int[] $comment_ids The RSVPs the change moved or canceled.
+	 * @param int                $post_id The event post ID.
+	 * @param array<int, string> $changed The removed occurrence each RSVP the change moved or canceled was for, by
+	 *                                    the RSVP's comment ID.
 	 *
 	 * @return bool True when the email is queued.
 	 */
-	public function queue( int $post_id, array $comment_ids ): bool {
+	public function queue( int $post_id, array $changed ): bool {
 		$people = array();
 
-		foreach ( $comment_ids as $comment_id ) {
+		foreach ( $changed as $comment_id => $recurrence_id ) {
 			$row = $this->recipient( $comment_id );
 
 			if ( $row ) {
-				$people[ Event_Email::recipient_key( $row ) ][] = $comment_id;
+				$people[ Event_Email::recipient_key( $row ) ][ $comment_id ] = $recurrence_id;
 			}
 		}
 
-		return $people && Mailer::get_instance()->queue(
+		$rsvps = array();
+
+		// Each person's RSVPs, by the first of them, which stands for the person.
+		foreach ( $people as $theirs ) {
+			$rsvps[ (int) array_key_first( $theirs ) ] = $theirs;
+		}
+
+		return $rsvps && Mailer::get_instance()->queue(
 			self::TYPE,
 			array(
 				'post_id' => $post_id,
-				// Each person's RSVPs, by the first of them, which stands for the person.
-				'rsvps'   => array_combine( array_map( 'min', $people ), array_values( $people ) ),
+				'rsvps'   => $rsvps,
 			)
 		);
 	}
@@ -141,24 +148,33 @@ final class Schedule_Change_Email {
 	 * @return array{subject: string, body: string, headers: array<int, string>} The email.
 	 */
 	private function compose( array $recipient, array $payload ): array {
-		$post_id     = (int) ( $payload['post_id'] ?? 0 );
-		$comment_ids = array_map( 'intval', (array) ( $payload['rsvps'][ $recipient['comment_id'] ] ?? array() ) );
-		$link        = Occurrence_Link::get_instance();
-		$lines       = array();
-		$removed     = null;
-		$moved_to    = null;
+		$post_id  = (int) ( $payload['post_id'] ?? 0 );
+		$changed  = (array) ( $payload['rsvps'][ $recipient['comment_id'] ] ?? array() );
+		$link     = Occurrence_Link::get_instance();
+		$lines    = array();
+		$removed  = null;
+		$moved_to = null;
 
-		foreach ( $comment_ids as $comment_id ) {
-			$new_id = (int) get_comment_meta( $comment_id, Schedule_Change::MOVED_TO_META, true );
-			$status = $new_id ? Storage::get_status( $new_id ) : Status::NO_STATUS;
-			$old    = $link->linked_occurrence( $comment_id, $post_id );
-			$new    = null;
+		foreach ( $changed as $comment_id => $old ) {
+			// One deleted since doesn't say where it moved.
+			if ( '' === Schedule_Change::label( (int) $comment_id ) ) {
+				continue;
+			}
 
-			if ( in_array( $status, Schedule_Change::AFFECTED_STATUSES, true ) ) {
+			$old      = (string) $old;
+			$new_id   = (int) get_comment_meta( (int) $comment_id, Schedule_Change::MOVED_TO_META, true );
+			$status   = $new_id ? Storage::get_status( $new_id ) : Status::NO_STATUS;
+			$approval = $new_id ? wp_get_comment_status( $new_id ) : false;
+			$new      = null;
+
+			if (
+				in_array( $status, Schedule_Change::AFFECTED_STATUSES, true )
+				&& in_array( $approval, array( 'approved', 'unapproved' ), true )
+			) {
 				$new = $link->linked_occurrence( $new_id, $post_id );
 			}
 
-			$lines[]    = $this->line( $post_id, $old, $new, $status );
+			$lines[]    = $this->line( $post_id, $old, $new, $status, 'unapproved' === $approval );
 			$removed  ??= $old;
 			$moved_to ??= $new;
 		}
@@ -197,10 +213,11 @@ final class Schedule_Change_Email {
 	 * @param string      $old     The removed occurrence's recurrence ID.
 	 * @param string|null $current The recurrence ID of the occurrence the RSVP is for now, or null for none.
 	 * @param Status      $status  The status of the RSVP there.
+	 * @param bool        $held    Whether the RSVP there waits for approval.
 	 *
 	 * @return string The sentence.
 	 */
-	private function line( int $post_id, string $old, ?string $current, Status $status ): string {
+	private function line( int $post_id, string $old, ?string $current, Status $status, bool $held ): string {
 		$link      = Occurrence_Link::get_instance();
 		$old_label = $link->occurrence_for( $post_id, $old )?->label() ?? $old;
 
@@ -212,11 +229,22 @@ final class Schedule_Change_Email {
 			);
 		}
 
-		$message = Status::WAITING_LIST === $status
+		if ( $held ) {
 			/* translators: 1: The date of an occurrence that was removed. 2: The date of the one that replaces it. */
-			? __( '%1$s is no longer on the schedule. You are on the waiting list for %2$s instead.', 'gatherpress' )
+			$message = __(
+				'%1$s is no longer on the schedule. Your RSVP for %2$s is still waiting to be confirmed.',
+				'gatherpress'
+			);
+		} elseif ( Status::WAITING_LIST === $status ) {
 			/* translators: 1: The date of an occurrence that was removed. 2: The date of the one that replaces it. */
-			: __( '%1$s is no longer on the schedule. Your RSVP is now for %2$s.', 'gatherpress' );
+			$message = __(
+				'%1$s is no longer on the schedule. You are on the waiting list for %2$s instead.',
+				'gatherpress'
+			);
+		} else {
+			/* translators: 1: The date of an occurrence that was removed. 2: The date of the one that replaces it. */
+			$message = __( '%1$s is no longer on the schedule. Your RSVP is now for %2$s.', 'gatherpress' );
+		}
 
 		return sprintf( $message, $old_label, $link->occurrence_label( $post_id, $current ) );
 	}

@@ -24,6 +24,7 @@ use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use GatherPress\Tests\Core\Event\Repeat\Repeat_Preview_Fixture;
 use PMC\Unit_Test\Utility;
+use RuntimeException;
 use WP_REST_Request;
 
 /**
@@ -361,13 +362,120 @@ class Test_Schedule_Change extends Base {
 
 		$this->change( $post_id, array( 'default' => 'next' ) );
 
-		$this->assertSame( $existing, $this->moved_to( $old ) );
+		$this->assertSame( 0, $this->moved_to( $old ) );
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
 		$this->assertSame( Status::NOT_ATTENDING, Storage::get_status( $existing ) );
 
 		// They aren't told they have an RSVP there, since they said they aren't going.
 		$this->run_mail_jobs();
 		$this->assertCount( 1, $this->sent );
 		$this->assertStringContainsString( 'your RSVP for it was canceled', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * An RSVP to the new occurrence that isn't approved is neither doubled nor approved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::move
+	 * @covers ::holds_place
+	 * @covers \GatherPress\Core\Rsvp\Storage::get
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_unapproved_response_on_the_target(): void {
+		$expected = array(
+			'hold' => 'waiting to be confirmed',
+			'spam' => 'your RSVP for it was canceled',
+		);
+
+		foreach ( $expected as $approval => $message ) {
+			$this->sent = array();
+			$post_id    = $this->series();
+			$old        = $this->respond( $post_id, '12', 'ann@example.test' );
+			$existing   = $this->respond( $post_id, '20990202T190000', 'ann@example.test' );
+
+			wp_set_comment_status( $existing, $approval );
+			$this->change( $post_id, array( 'default' => 'next' ) );
+			$this->run_mail_jobs();
+
+			$this->assertSame( 'hold' === $approval ? $existing : 0, $this->moved_to( $old ) );
+			$this->assertSame( array(), ( new Storage( $post_id, '20990202T190000' ) )->all(), 'No second RSVP.' );
+			$this->assertStringContainsString( $message, $this->sent[0]['message'] );
+		}
+	}
+
+	/**
+	 * Once its RSVPs are canceled an event can stop repeating, and they aren't responses to it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::refuse_merging_occurrences
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrences_with_rsvps
+	 * @covers \GatherPress\Core\Rsvp\Storage::query_args
+	 * @covers \GatherPress\Core\Rsvp\Form::get_existing_rsvp_id
+	 *
+	 * @return void
+	 */
+	public function test_stops_repeating_after_canceling(): void {
+		$post_id = $this->series();
+		$old     = $this->respond( $post_id, '12', 'ann@example.test' );
+
+		$this->change( $post_id, array( 'default' => 'cancel' ) );
+
+		$this->assertContains( '20990112T190000', Occurrence_Link::get_instance()->occurrences_with_rsvps( $post_id ) );
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array() ) );
+		$this->assertSame( array(), ( new Storage( $post_id ) )->all() );
+		$this->assertFalse( Form::get_instance()->has_duplicate_rsvp( $post_id, 'ann@example.test' ) );
+
+		$rsvp = new Rsvp( $post_id );
+
+		$rsvp->save( 'ann@example.test', 'attending' );
+		$this->assertNotSame( $old, (int) $rsvp->get( 'ann@example.test' )['comment_id'] );
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
+	}
+
+	/**
+	 * When something fails partway, the people already changed are still told, and a deleted RSVP is left out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_failure_partway_still_emails(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+
+		$second = $this->respond( $post_id, '19', 'ann@example.test' );
+
+		$this->respond( $post_id, '26', 'bob@example.test' );
+
+		$calls = 0;
+		$throw = static function () use ( &$calls ): void {
+			if ( 3 === ++$calls ) {
+				throw new RuntimeException( 'Stop.' );
+			}
+		};
+
+		add_action( 'gatherpress_rsvp_schedule_changed', $throw );
+
+		try {
+			$this->change( $post_id, array( 'default' => 'cancel' ) );
+			$this->fail( 'The callback throws.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertSame( 'Stop.', $exception->getMessage() );
+		}
+
+		wp_delete_comment( $second, true );
+		$this->run_mail_jobs();
+
+		$this->assertSame( array( 'ann@example.test' ), array_column( $this->sent, 'to' ) );
+		$this->assertSame( 1, substr_count( $this->sent[0]['message'], 'your RSVP for it was canceled' ) );
 	}
 
 	/**
@@ -403,7 +511,7 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
-	 * An occurrence that takes no RSVPs can't be moved to, so they are canceled.
+	 * An event with RSVPs turned off has no occurrence to move to, so they are canceled.
 	 *
 	 * @since TBD
 	 *
@@ -419,6 +527,14 @@ class Test_Schedule_Change extends Base {
 		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
 		update_post_meta( $post_id, 'gatherpress_enable_rsvp', '0' );
 
+		$state  = array_values( Storage::hydrate_many( array( get_comment( $old ) ) ) )[0];
+		$target = ( new Event( $post_id ) )->occurrences()->find( '20990202T190000' );
+
+		$this->assertSame(
+			0,
+			Utility::invoke_hidden_method( new Schedule_Change( $post_id ), 'move', array( $state, $target ) ),
+			'Turned off after the target was found.'
+		);
 		$this->assertSame( array( $old ), $this->change( $post_id, array( 'default' => 'next' ) ) );
 		$this->assertSame( 0, $this->moved_to( $old ) );
 		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
@@ -586,18 +702,27 @@ class Test_Schedule_Change extends Base {
 	public function test_email_edges(): void {
 		$email   = Schedule_Change_Email::get_instance();
 		$post_id = $this->series();
-		$line    = static fn( string $old, ?string $current, Status $status ): string => Utility::invoke_hidden_method(
+		$line    = static fn(
+			string $old,
+			?string $current,
+			Status $status,
+			bool $held = false
+		): string => Utility::invoke_hidden_method(
 			$email,
 			'line',
-			array( $post_id, $old, $current, $status )
+			array( $post_id, $old, $current, $status, $held )
 		);
 
 		$this->assertStringContainsString(
 			'on the waiting list for',
 			$line( '20990112T190000', '20990202T190000', Status::WAITING_LIST )
 		);
+		$this->assertStringContainsString(
+			'waiting to be confirmed',
+			$line( '20990112T190000', '20990202T190000', Status::ATTENDING, true )
+		);
 		$this->assertStringContainsString( 'canceled', $line( 'gone', null, Status::NO_STATUS ) );
-		$this->assertFalse( $email->queue( $post_id, array( 0, 999999 ) ) );
+		$this->assertFalse( $email->queue( $post_id, array( 999999 => '20990112T190000' ) ) );
 		$this->assertNull( Utility::invoke_hidden_method( $email, 'recipient', array( 0 ) ) );
 		$this->assertSame( array(), Utility::invoke_hidden_method( $email, 'recipients', array( array() ) ) );
 

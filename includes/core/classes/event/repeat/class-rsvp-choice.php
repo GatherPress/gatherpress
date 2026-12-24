@@ -72,7 +72,9 @@ enum Rsvp_Choice: string {
 	 * @return self The occurrence's own choice, or else the default, or else to keep its RSVPs.
 	 */
 	public static function for_occurrence( array $choices, string $recurrence_id ): self {
-		$own    = ( (array) ( $choices['occurrences'] ?? array() ) )[ $recurrence_id ] ?? null;
+		// Recurrence IDs match in any case, as in URLs.
+		$owns   = array_change_key_case( (array) ( $choices['occurrences'] ?? array() ) );
+		$own    = $owns[ strtolower( $recurrence_id ) ] ?? null;
 		$choice = $own ?? $choices['default'] ?? null;
 
 		return self::tryFrom( is_string( $choice ) ? $choice : '' ) ?? self::KEEP;

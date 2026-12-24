@@ -1030,22 +1030,18 @@ final class Form {
 		$existing_user = get_user_by( 'email', $email );
 		$link          = Occurrence_Link::get_instance();
 		$recurrence_id = $link->resolve( $post_id );
-		$scope         = array(
+		$scope         = null === $recurrence_id ? array(
 			'join'  => '',
 			'where' => '',
+		) : $link->scope_sql( $post_id, $recurrence_id );
+
+		// One a schedule change moved or canceled is a record, so it doesn't stop a new RSVP.
+		$scope['where'] .= $wpdb->prepare(
+			' AND NOT EXISTS ( SELECT 1 FROM %i AS m WHERE m.comment_id = %i.comment_ID AND m.meta_key = %s )',
+			$wpdb->commentmeta,
+			$wpdb->comments,
+			Schedule_Change::OUTCOME_META
 		);
-
-		if ( null !== $recurrence_id ) {
-			$scope = $link->scope_sql( $post_id, $recurrence_id );
-
-			// One a schedule change moved or canceled doesn't stop a new RSVP once its occurrence is back.
-			$scope['where'] .= $wpdb->prepare(
-				' AND NOT EXISTS ( SELECT 1 FROM %i AS m WHERE m.comment_id = %i.comment_ID AND m.meta_key = %s )',
-				$wpdb->commentmeta,
-				$wpdb->comments,
-				Schedule_Change::OUTCOME_META
-			);
-		}
 
 		if ( $existing_user instanceof WP_User ) {
 			$query          = "SELECT {$wpdb->comments}.comment_ID FROM {$wpdb->comments}{$scope['join']}

@@ -36,7 +36,7 @@ When a change removes occurrences that people are attending, or on the waiting l
 * **Move to the next occurrence** moves them to the first occurrence after the removed one.
 * **Cancel** cancels them.
 
-Under each occurrence, the panel says where its RSVPs will go. When there is no occurrence to move to, they are canceled.
+Under each occurrence, the panel says where its RSVPs will go. Occurrences that are canceled or have RSVPs turned off are passed over. When there is no occurrence to move to, they are canceled. Choose before you save: RSVPs kept with a removed occurrence can't be moved or canceled this way later.
 
 RSVPs move or are canceled when you save. Each person gets one email about all of their RSVPs that changed, even if they turned event updates off. Moved RSVPs follow the new occurrence's attendee limit, so when it's full they go on its waiting list, with people who were attending first. Someone who already has an RSVP to that occurrence keeps the one they have. An anonymous RSVP is canceled if the new occurrence doesn't allow anonymous RSVPs.
 

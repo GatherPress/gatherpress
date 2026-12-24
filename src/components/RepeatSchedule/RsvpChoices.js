@@ -117,7 +117,11 @@ const RsvpChoices = ( { occurrences, choices, onChange } ) => {
 	};
 
 	return (
-		<VStack spacing={ 3 }>
+		<VStack
+			spacing={ 3 }
+			role="group"
+			aria-label={ __( 'RSVPs to removed occurrences', 'gatherpress' ) }
+		>
 			<SelectControl
 				label={ __( 'RSVPs to removed occurrences', 'gatherpress' ) }
 				value={ choices?.default ?? 'keep' }

@@ -118,27 +118,30 @@ final class Schedule_Change {
 		$targets = new Rsvp_Targets( $this->post_id, ( new Event( $this->post_id ) )->rules()->all() );
 		$changed = array();
 
-		foreach ( $this->removed( $previous ) as $occurrence ) {
-			$choice = Rsvp_Choice::for_occurrence( $choices, $occurrence->recurrence_id );
+		try {
+			foreach ( $this->removed( $previous ) as $occurrence ) {
+				$choice = Rsvp_Choice::for_occurrence( $choices, $occurrence->recurrence_id );
 
-			if ( Rsvp_Choice::KEEP === $choice ) {
-				continue;
-			}
+				if ( Rsvp_Choice::KEEP === $choice ) {
+					continue;
+				}
 
-			$target = $targets->find( $choice, $occurrence );
+				$target = $targets->find( $choice, $occurrence );
 
-			foreach ( $this->affected( $occurrence->recurrence_id ) as $state ) {
-				if ( $this->apply( $state, $target ) ) {
-					$changed[] = (int) $state->comment->comment_ID;
+				foreach ( $this->affected( $occurrence->recurrence_id ) as $state ) {
+					if ( $this->apply( $state, $target ) ) {
+						$changed[ (int) $state->comment->comment_ID ] = $occurrence->recurrence_id;
+					}
 				}
 			}
+		} finally {
+			// Even when a callback throws partway, the people already moved or canceled are told.
+			if ( $changed ) {
+				Schedule_Change_Email::get_instance()->queue( $this->post_id, $changed );
+			}
 		}
 
-		if ( $changed ) {
-			Schedule_Change_Email::get_instance()->queue( $this->post_id, $changed );
-		}
-
-		return $changed;
+		return array_keys( $changed );
 	}
 
 	/**
@@ -307,19 +310,19 @@ final class Schedule_Change {
 	 * @param State      $state  The RSVP.
 	 * @param Occurrence $target The occurrence.
 	 *
-	 * @return int|null The comment ID of the attendee's RSVP to the occurrence, 0 when the occurrence can't take
-	 *                  it, or null when it couldn't be saved.
+	 * @return int|null The comment ID of the attendee's RSVP to the occurrence, 0 when they get none there, or
+	 *                  null when it couldn't be saved.
 	 */
 	protected function move( State $state, Occurrence $target ): ?int {
 		return ( new Rsvp( $this->post_id, $target->recurrence_id ) )->as_organizer()->locked(
 			function ( Rsvp $rsvp ) use ( $state, $target ): ?int {
 				$identity = $this->stored_identity( $state );
 				$existing = ( new Storage( $this->post_id, $target->recurrence_id ) )
-					->get( $identity, $state->provider );
+					->get( $identity, $state->provider, 'any' );
 
-				// What they answered for that occurrence stands, whether or not they're attending it.
+				// What they answered for that occurrence stands, even one that waits for approval or was refused.
 				if ( $existing ) {
-					return (int) $existing->comment->comment_ID;
+					return $this->holds_place( $existing ) ? (int) $existing->comment->comment_ID : 0;
 				}
 
 				if ( ! $this->can_take( $rsvp, $state, $target ) ) {
@@ -338,6 +341,20 @@ final class Schedule_Change {
 				return (int) $saved->comment->comment_ID;
 			}
 		);
+	}
+
+	/**
+	 * Whether an RSVP has a place, or will have one once it's approved.
+	 *
+	 * @since TBD
+	 *
+	 * @param State $state The RSVP.
+	 *
+	 * @return bool True for one attending or on the waiting list that is neither spam nor in the trash.
+	 */
+	protected function holds_place( State $state ): bool {
+		return in_array( $state->data->status, self::AFFECTED_STATUSES, true )
+			&& in_array( (string) $state->comment->comment_approved, array( '0', '1' ), true );
 	}
 
 	/**

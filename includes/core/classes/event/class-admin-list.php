@@ -22,6 +22,7 @@ use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -933,7 +934,11 @@ final class Admin_List {
 
 			// A repeating event's RSVPs are the shown occurrence's, in the counts and in the RSVPs screen they link to.
 			$query_date = null === $recurrence_id ? array() : array( Occurrence_Link::QUERY_VAR => $recurrence_id );
-			$link_date  = null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
+
+			// RSVPs a schedule change moved or canceled are records, not responses.
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One event's RSVPs.
+			$query_date['meta_query'] = array( Schedule_Change::exclusion() );
+			$link_date                = null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
 
 			// Get approved RSVPs (standard display).
 			$approved_rsvps = $rsvp_query->get_rsvps(

@@ -99,15 +99,17 @@ final class Storage {
 	 * @param Identity      $identity The identity of the RSVP response.
 	 * @param Provider|null $provider Optional. The provider that issued the RSVP response. Needed to find an
 	 *                                external ID, which another provider can have too.
+	 * @param string        $approval Optional. The comment status to look for, as `WP_Comment_Query` takes it.
+	 *                                Defaults to approved RSVPs only.
 	 *
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
-	public function get( Identity $identity, ?Provider $provider = null ): ?State {
+	public function get( Identity $identity, ?Provider $provider = null, string $approval = 'approve' ): ?State {
 		if ( ! $this->has_occurrence() ) {
 			return null;
 		}
 
-		$args = $this->query_args();
+		$args = array_merge( $this->query_args(), array( 'status' => $approval ) );
 
 		// Add the identity of the RSVP response.
 		$args = wp_parse_args( $this->get_identity_query_args( $identity, $provider ), $args );
@@ -273,23 +275,11 @@ final class Storage {
 		// This storage's scope wins over the caller's args, and its meta query joins the caller's.
 		$scope = $this->query_args();
 
-		if ( ! empty( $args['meta_query'] ) && isset( $scope['meta_query'] ) ) {
+		if ( ! empty( $args['meta_query'] ) ) {
 			$scope['meta_query'][] = $args['meta_query'];
 		}
 
-		$args = array_merge( $args, $scope );
-
-		$states = array();
-
-		foreach ( $this->rsvp_query->get_rsvps( $args ) as $comment ) {
-			$state = self::hydrate( $comment );
-
-			if ( $state ) {
-				$states[] = $state;
-			}
-		}
-
-		return $states;
+		return array_values( self::hydrate_many( $this->rsvp_query->get_rsvps( array_merge( $args, $scope ) ) ) );
 	}
 
 	/**
@@ -367,15 +357,16 @@ final class Storage {
 	 */
 	private function query_args(): array {
 		$args = array(
-			'post_id' => $this->post_id,
-			'status'  => 'approve',
+			'post_id'    => $this->post_id,
+			'status'     => 'approve',
+			// An RSVP a schedule change moved or canceled is a record, even once its occurrence is back or the
+			// event has stopped repeating.
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One event's RSVPs.
+			'meta_query' => array( Schedule_Change::exclusion() ),
 		);
 
 		if ( null !== $this->recurrence_id ) {
 			$args[ Occurrence_Link::QUERY_VAR ] = $this->recurrence_id;
-			// An RSVP a schedule change moved or canceled is a record, even once its occurrence is back.
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One occurrence's RSVPs.
-			$args['meta_query'] = array( Schedule_Change::exclusion() );
 		}
 
 		return $args;

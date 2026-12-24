@@ -480,7 +480,11 @@ final class Occurrence_Link {
 			return $refusal;
 		}
 
-		$later = array_diff( $this->occurrences_with_rsvps( $post_id ), array( $this->first_occurrence( $post_id ) ) );
+		// RSVPs a schedule change moved or canceled are records, so they can't merge into the one occurrence left.
+		$later = array_diff(
+			$this->occurrences_with_rsvps( $post_id, false ),
+			array( $this->first_occurrence( $post_id ) )
+		);
 
 		return array() === $later ? null : new WP_Error(
 			'gatherpress_rules_occurrence_rsvps',
@@ -602,11 +606,12 @@ final class Occurrence_Link {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int  $post_id The event post ID.
+	 * @param bool $records Whether to count RSVPs a schedule change moved or canceled.
 	 *
 	 * @return string[] The recurrence IDs, or none for an event whose RSVPs aren't kept per occurrence.
 	 */
-	public function occurrences_with_rsvps( int $post_id ): array {
+	public function occurrences_with_rsvps( int $post_id, bool $records = true ): array {
 		global $wpdb;
 
 		// By the rows stored, so it holds while RSVPs are turned off.
@@ -620,11 +625,15 @@ final class Occurrence_Link {
 			$wpdb->prepare(
 				'SELECT DISTINCT l.recurrence_id FROM %i AS l
 				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_type = %s
-				WHERE l.series_post_id = %d',
+				LEFT JOIN %i AS m ON m.comment_id = l.comment_id AND m.meta_key = %s
+				WHERE l.series_post_id = %d AND ( 1 = %d OR m.meta_id IS NULL )',
 				self::table(),
 				$wpdb->comments,
 				Rsvp::COMMENT_TYPE,
-				$post_id
+				$wpdb->commentmeta,
+				Schedule_Change::OUTCOME_META,
+				$post_id,
+				(int) $records
 			)
 		);
 

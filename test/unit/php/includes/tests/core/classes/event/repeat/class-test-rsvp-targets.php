@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rsvp_Choice;
 use GatherPress\Core\Event\Repeat\Rsvp_Targets;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -130,6 +131,54 @@ class Test_Rsvp_Targets extends Base {
 	}
 
 	/**
+	 * Occurrences with RSVPs turned off are passed over.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::takes_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_takes_rsvps(): void {
+		$this->extend_index_horizon();
+
+		$post_id = $this->series();
+		$events  = ( new Event( $post_id ) )->occurrences();
+		$takes   = static fn( string $id ): bool => Utility::invoke_hidden_method(
+			new Rsvp_Targets( $post_id, array() ),
+			'takes_rsvps',
+			array( $events->find( $id ) )
+		);
+
+		delete_post_meta( $post_id, 'gatherpress_enable_rsvp' );
+
+		$modes = array(
+			'enabled'            => true,
+			'disabled'           => false,
+			'per_event_enabled'  => true,
+			'per_event_disabled' => false,
+		);
+
+		foreach ( $modes as $mode => $expected ) {
+			Settings::get_instance()->set( 'rsvp_mode', $mode );
+			$this->assertSame( $expected, $takes( '20990126T190000' ), $mode );
+		}
+
+		$override = Occurrence_Overrides::get_instance()->save( $post_id, '20990126T190000' );
+
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', '1' );
+		update_post_meta( $override, 'gatherpress_enable_rsvp', '0' );
+
+		$this->assertFalse( $takes( '20990126T190000' ), 'Its own setting.' );
+		$this->assertTrue( $takes( '20990119T190000' ), 'The event\'s setting.' );
+
+		$targets = new Rsvp_Targets( $post_id, array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;INTERVAL=3' ) ) );
+		$found   = $targets->find( Rsvp_Choice::NEXT, $events->find( '20990119T190000' ) );
+
+		$this->assertSame( '20990216T190000', $found?->recurrence_id );
+	}
+
+	/**
 	 * An occurrence's own choice comes first, then the default, then keeping its RSVPs.
 	 *
 	 * @since TBD
@@ -147,6 +196,12 @@ class Test_Rsvp_Targets extends Base {
 
 		$this->assertSame( Rsvp_Choice::CANCEL, Rsvp_Choice::for_occurrence( $choices, 'A' ) );
 		$this->assertSame( Rsvp_Choice::NEXT, Rsvp_Choice::for_occurrence( $choices, 'B' ) );
+		$this->assertSame( Rsvp_Choice::CANCEL, Rsvp_Choice::for_occurrence( $choices, 'a' ) );
+		// An all-day ID is a number, so PHP makes it an integer key.
+		$this->assertSame(
+			Rsvp_Choice::NEXT,
+			Rsvp_Choice::for_occurrence( array( 'occurrences' => array( '20990112' => 'next' ) ), '20990112' )
+		);
 		$this->assertSame( Rsvp_Choice::KEEP, Rsvp_Choice::for_occurrence( array(), 'A' ) );
 		$this->assertSame( Rsvp_Choice::KEEP, Rsvp_Choice::for_occurrence( array( 'default' => 1 ), 'A' ) );
 
