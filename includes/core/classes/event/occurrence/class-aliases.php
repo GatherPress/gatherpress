@@ -194,7 +194,7 @@ final class Aliases {
 		$before = self::upcoming( $previous, $post_id, $start, $keep, $cut['before'] );
 		$after  = self::upcoming( $next, $post_id, $start, $keep, $cut['after'] );
 		$whole  = self::covered( $before, $previous, $post_id, $start, $cut['before'] );
-		$beyond = $whole ? self::first_after( $previous, $post_id, $whole ) : null;
+		$beyond = $whole ? self::first_unlisted( $previous, $post_id, $whole ) : null;
 
 		return array(
 			'before'  => $before,
@@ -394,7 +394,7 @@ final class Aliases {
 	 *
 	 * @param Occurrence[]    $before The old schedule's occurrences, in start order.
 	 * @param Occurrence[]    $after  The new schedule's occurrences, in start order.
-	 * @param Occurrence|null $beyond The old schedule's first occurrence `$before` lacks, if it was cut short.
+	 * @param Occurrence|null $beyond The old schedule's first occurrence `$before` lacks, by local time, if cut short.
 	 * @param callable|null   $gone   Whether an occurrence missing from `$after` is gone from the new schedule too.
 	 * @param Rule[]          $rules  Both schedules' rules.
 	 *
@@ -858,6 +858,34 @@ final class Aliases {
 			}
 
 			$first = $found && ( ! $first || $found->start < $first->start ) ? $found : $first;
+		}
+
+		return $first;
+	}
+
+	/**
+	 * The occurrence with the earliest local time among each rule's first one after a moment.
+	 *
+	 * Rules can have different timezones, so the first of a schedule's occurrences
+	 * after a moment isn't always the one with the earliest local time.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule[]            $rules   The schedule.
+	 * @param int               $post_id The event post ID.
+	 * @param DateTimeImmutable $after   The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null when the schedule has none later.
+	 */
+	protected static function first_unlisted( array $rules, int $post_id, DateTimeImmutable $after ): ?Occurrence {
+		$first = null;
+
+		foreach ( $rules as $rule ) {
+			$found = self::first_after( array( $rule ), $post_id, $after );
+
+			if ( $found && ( ! $first || self::local_time( $found ) < self::local_time( $first ) ) ) {
+				$first = $found;
+			}
 		}
 
 		return $first;

@@ -1188,6 +1188,70 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * A later rule in another timezone doesn't let removed times carry onto one the old schedule has past its cut list.
+	 *
+	 * The later rule's date is the first the list lacks, but the daily rule's
+	 * last 23:00, which it lacks too, has an earlier local time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::first_unlisted
+	 *
+	 * @return void
+	 */
+	public function test_removed_times_carry_nowhere_past_a_cut_between_timezones(): void {
+		$daily  = fn( array $times ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-01',
+					'ends_on'   => '2099-05-23',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => $times,
+					'timezone'  => '-05:00',
+				)
+			)
+		);
+		$single = Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-05-24',
+					'ends_on'   => '2099-05-24',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '00:30' ),
+					'timezone'  => '-03:00',
+				)
+			)
+		);
+		$times  = array( '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00' );
+		$rules  = array( $daily( $times ), $single );
+
+		$compared = Occurrence_Aliases::get_instance()->compare(
+			1,
+			$rules,
+			array( $daily( array( '23:00' ) ) ),
+			'2099-01-01',
+			static fn( Occurrence $occurrence ): bool => '23:00' !== $occurrence->start->format( 'H:i' )
+		);
+
+		$this->assertCount( 1000, $compared['before'] );
+		$this->assertSame( '20990523T220000', end( $compared['before'] )->recurrence_id );
+		$this->assertSame( array(), $compared['map'] );
+
+		// Called directly, since xdebug misses it when `compare()` calls it.
+		$first = static fn( array $rules, string $after ): ?string => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'first_unlisted',
+			array( $rules, 1, new DateTimeImmutable( $after ) )
+		)?->recurrence_id;
+		$cut   = '2099-05-23 22:00:00 -05:00';
+
+		$this->assertSame( '20990523T230000', $first( $rules, $cut ) );
+		$this->assertSame( '20990523T230000', $first( array_reverse( $rules ), $cut ) );
+		$this->assertNull( $first( $rules, '2099-05-25 00:00:00' ), 'Past the schedule\'s end.' );
+	}
+
+	/**
 	 * A monthly event's several times move together to its new day, in their own month.
 	 *
 	 * @since TBD
