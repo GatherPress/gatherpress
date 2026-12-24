@@ -38,7 +38,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:785](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L785)
+- [includes/core/classes/class-mailer.php:788](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L788)
 ```php
 apply_filters(
 			'gatherpress_email_recipients',

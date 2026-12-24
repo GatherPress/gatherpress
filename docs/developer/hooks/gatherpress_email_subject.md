@@ -4,7 +4,8 @@
 Filters the subject of an event email.
 
 Covers the update an editor sends from an event, the confirmation an
-attendee gets when they move off the waiting list, and the reminder
+attendee gets when they move off the waiting list, the message about
+an RSVP a schedule change moved or canceled, and the reminder
 attendees get before an event starts. Lets a site brand or reword the
 subject, for example with a site prefix.
 
@@ -36,7 +37,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-email.php:801](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-email.php#L801)
+- [includes/core/classes/event/class-email.php:802](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-email.php#L802)
 ```php
 apply_filters( 'gatherpress_email_subject', $subject, $post_id )
 ```
