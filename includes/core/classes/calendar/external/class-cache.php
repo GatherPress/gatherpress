@@ -142,9 +142,11 @@ final class Cache {
 		global $wp;
 
 		$query_vars = $wp instanceof WP ? $wp->query_vars : array();
-		// A `?feed=ical` request leaves the calendar query var empty.
+		// A `?feed=ical` request leaves the calendar query var empty. Only a scope an iCal
+		// endpoint serves gets the stamp, so another one still reaches its 404.
 		$is_ical = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
-			&& in_array( $query_vars[ Setup::QUERY_VAR ] ?? '', array( '', Setup::ICAL_SLUG ), true );
+			&& in_array( $query_vars[ Setup::QUERY_VAR ] ?? '', array( '', Setup::ICAL_SLUG ), true )
+			&& ( ( ! is_archive() && ! is_search() ) || is_tax() || is_post_type_archive() );
 
 		return $is_ical && 'gmt' === strtolower( $timezone ) ? $this->get_last_modified() : $last_modified;
 	}

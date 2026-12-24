@@ -1,6 +1,6 @@
 <?php
 /**
- * iCal feeds requested with a query string.
+ * Handles iCal feeds requested with a query string.
  *
  * This file defines the `Query_String_Feed` class, which lets the `?feed=ical`
  * links WordPress builds reach their calendar endpoint.
