@@ -116,22 +116,32 @@ final class Schedule_Change {
 		}
 
 		$targets = new Rsvp_Targets( $this->post_id, ( new Event( $this->post_id ) )->rules()->all() );
+		$moves   = array();
 		$changed = array();
 
+		foreach ( $this->removed( $previous ) as $occurrence ) {
+			$choice = Rsvp_Choice::for_occurrence( $choices, $occurrence->recurrence_id );
+			$states = Rsvp_Choice::KEEP === $choice ? array() : $this->affected( $occurrence->recurrence_id );
+			$target = $states ? $targets->find( $choice, $occurrence ) : null;
+
+			foreach ( $states as $state ) {
+				$moves[] = array( $state, $target, $occurrence->recurrence_id );
+			}
+		}
+
+		// Several occurrences can move to one, so everyone attending goes before anyone waiting. The sort is stable.
+		usort( $moves, static fn( array $a, array $b ): int => $a[0]->is_waiting_list() <=> $b[0]->is_waiting_list() );
+
 		try {
-			foreach ( $this->removed( $previous ) as $occurrence ) {
-				$choice = Rsvp_Choice::for_occurrence( $choices, $occurrence->recurrence_id );
+			foreach ( $moves as list( $state, $target, $recurrence_id ) ) {
+				$comment_id = (int) $state->comment->comment_ID;
+				$moved_to   = $this->apply( $state, $target );
 
-				if ( Rsvp_Choice::KEEP === $choice ) {
-					continue;
-				}
+				if ( null !== $moved_to ) {
+					// Before any callback runs, so one that throws doesn't leave its attendee untold.
+					$changed[ $comment_id ] = $recurrence_id;
 
-				$target = $targets->find( $choice, $occurrence );
-
-				foreach ( $this->affected( $occurrence->recurrence_id ) as $state ) {
-					if ( $this->apply( $state, $target ) ) {
-						$changed[ (int) $state->comment->comment_ID ] = $occurrence->recurrence_id;
-					}
+					$this->announce( $comment_id, $moved_to );
 				}
 			}
 		} finally {
@@ -172,6 +182,27 @@ final class Schedule_Change {
 			self::CANCELED => __( 'Canceled with its occurrence', 'gatherpress' ),
 			default        => '',
 		};
+	}
+
+	/**
+	 * The RSVP a moved one was replaced by in the end, since a later change can move the replacement too.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The moved RSVP's comment ID.
+	 *
+	 * @return int The comment ID of the last RSVP in line, or 0 for one that wasn't moved.
+	 */
+	public static function replacement( int $comment_id ): int {
+		$seen = array();
+		$next = (int) get_comment_meta( $comment_id, self::MOVED_TO_META, true );
+
+		while ( $next && ! isset( $seen[ $next ] ) ) {
+			$seen[ $next ] = true;
+			$next          = (int) get_comment_meta( $next, self::MOVED_TO_META, true );
+		}
+
+		return (int) array_key_last( $seen );
 	}
 
 	/**
@@ -284,18 +315,17 @@ final class Schedule_Change {
 	 * @param State           $state  The RSVP.
 	 * @param Occurrence|null $target The occurrence to move it to, or null to cancel it.
 	 *
-	 * @return bool True once done, false when the new RSVP couldn't be saved and the old one was left as it was.
+	 * @return int|null The comment ID of the RSVP that replaces it, 0 when it was canceled, or null when the new RSVP
+	 *                  couldn't be saved and the old one was left as it was.
 	 */
-	protected function apply( State $state, ?Occurrence $target ): bool {
+	protected function apply( State $state, ?Occurrence $target ): ?int {
 		$moved_to = $target ? $this->move( $state, $target ) : 0;
 
-		if ( null === $moved_to ) {
-			return false;
+		if ( null !== $moved_to ) {
+			$this->mark( (int) $state->comment->comment_ID, $moved_to );
 		}
 
-		$this->mark( (int) $state->comment->comment_ID, $moved_to );
-
-		return true;
+		return $moved_to;
 	}
 
 	/**
@@ -437,9 +467,7 @@ final class Schedule_Change {
 	 * @return void
 	 */
 	protected function mark( int $comment_id, int $moved_to ): void {
-		$outcome = $moved_to ? self::MOVED : self::CANCELED;
-
-		update_comment_meta( $comment_id, self::OUTCOME_META, $outcome );
+		update_comment_meta( $comment_id, self::OUTCOME_META, $moved_to ? self::MOVED : self::CANCELED );
 
 		if ( $moved_to ) {
 			update_comment_meta( $comment_id, self::MOVED_TO_META, $moved_to );
@@ -448,6 +476,20 @@ final class Schedule_Change {
 		wp_delete_object_term_relationships( $comment_id, Status::TAXONOMY );
 		clean_comment_cache( $comment_id );
 		Cache::delete( $this->post_id );
+	}
+
+	/**
+	 * Tell other code an RSVP was moved or canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 * @param int $moved_to   The comment ID of the RSVP that replaces it, or 0 for none.
+	 *
+	 * @return void
+	 */
+	protected function announce( int $comment_id, int $moved_to ): void {
+		$outcome = $moved_to ? self::MOVED : self::CANCELED;
 
 		/**
 		 * Fires after a schedule change moved or canceled an RSVP, because it removed the RSVP's occurrence.

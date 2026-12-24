@@ -804,11 +804,16 @@ final class Admin_List {
 			' LEFT JOIN %i AS rsvp_sort_comments'
 			. ' ON %i.%i = rsvp_sort_comments.comment_post_ID'
 			. ' AND rsvp_sort_comments.comment_type = %s'
-			. " AND rsvp_sort_comments.comment_approved = '1'",
+			. " AND rsvp_sort_comments.comment_approved = '1'"
+			// RSVPs a schedule change moved or canceled are records, so the column doesn't count them either.
+			. ' AND NOT EXISTS ( SELECT 1 FROM %i AS rsvp_sort_meta'
+			. ' WHERE rsvp_sort_meta.comment_id = rsvp_sort_comments.comment_ID AND rsvp_sort_meta.meta_key = %s )',
 			$wpdb->comments,
 			$wpdb->posts,
 			'ID',
-			Rsvp::COMMENT_TYPE
+			Rsvp::COMMENT_TYPE,
+			$wpdb->commentmeta,
+			Schedule_Change::OUTCOME_META
 		);
 
 		return $join;

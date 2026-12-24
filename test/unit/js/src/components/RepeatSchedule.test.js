@@ -35,8 +35,11 @@ jest.mock( '@wordpress/data', () => {
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
 // The preview asks the server, and has tests of its own; here only what it's given matters.
+const mockPreviewed = jest.fn();
+
 jest.mock( '@src/components/RepeatSchedule/Preview', () => ( { value, choices, onChoose } ) => (
 	<>
+		{ void mockPreviewed( value ) }
 		<output data-testid="repeat-preview">{ JSON.stringify( value ) }</output>
 		<output data-testid="repeat-choices">{ JSON.stringify( choices ) }</output>
 		<button type="button" onClick={ () => onChoose( { default: 'next' } ) }>Choose next</button>
@@ -565,6 +568,32 @@ describe( 'RepeatSchedule component', () => {
 		render( <RepeatSchedule /> );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Choose next' } ) );
 		expect( lastSaved() ).toEqual( expect.objectContaining( { from: '2099-06-01', rsvps: { default: 'next' } } ) );
+	} );
+
+	it( 'gives the preview the same value when only a choice changes, so it doesn\'t ask again', () => {
+		const saved = { pattern: weekly, showable: true };
+
+		mockPreviewed.mockClear();
+		mockEditor( { saved, edited: { pattern: weekly } } );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		mockEditor( { saved, edited: { pattern: weekly, rsvps: { default: 'next' } } } );
+		rerender( <RepeatSchedule /> );
+
+		expect( screen.getByTestId( 'repeat-choices' ) ).toHaveTextContent( 'next' );
+		expect( mockPreviewed.mock.calls.length ).toBeGreaterThan( 1 );
+		expect( new Set( mockPreviewed.mock.calls.map( ( [ value ] ) => value ) ).size ).toBe( 1 );
+	} );
+
+	it( 'keeps the choices and a canceled scheduled change when the change date moves to tomorrow', () => {
+		const edited = { pattern: weekly, from: '2000-01-01', scheduled: null, rsvps: { default: 'next' } };
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
+		render( <RepeatSchedule /> );
+
+		expect( lastSaved() ).toEqual(
+			expect.objectContaining( { from: tomorrow, scheduled: null, rsvps: { default: 'next' } } ),
+		);
 	} );
 
 	it( 'moves a change date left from before midnight to tomorrow', () => {

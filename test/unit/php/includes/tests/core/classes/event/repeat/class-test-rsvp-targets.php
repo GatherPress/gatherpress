@@ -179,6 +179,63 @@ class Test_Rsvp_Targets extends Base {
 	}
 
 	/**
+	 * The search goes on past many occurrences without RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next
+	 *
+	 * @return void
+	 */
+	public function test_next_searches_to_the_horizon(): void {
+		$this->extend_index_horizon();
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_disabled' );
+
+		$post_id = $this->series( array( 'rrule' => 'FREQ=DAILY' ) );
+
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', '0' );
+
+		$rules    = ( new Event( $post_id ) )->rules()->all();
+		$removed  = ( new Event( $post_id ) )->occurrences()->find( '20990106T190000' );
+		$override = Occurrence_Overrides::get_instance()->save( $post_id, '20990601T190000' );
+
+		$this->assertNull( ( new Rsvp_Targets( $post_id, $rules ) )->find( Rsvp_Choice::SAME_MONTH, $removed ) );
+
+		update_post_meta( $override, 'gatherpress_enable_rsvp', '1' );
+
+		$found = ( new Rsvp_Targets( $post_id, $rules ) )->find( Rsvp_Choice::NEXT, $removed );
+
+		$this->assertSame( '20990601T190000', $found?->recurrence_id );
+	}
+
+	/**
+	 * A change not saved yet reads an override on the occurrence it would move to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::carried
+	 * @covers ::is_canceled
+	 *
+	 * @return void
+	 */
+	public function test_moved_overrides(): void {
+		$this->extend_index_horizon();
+
+		$post_id  = $this->series();
+		$removed  = ( new Event( $post_id ) )->occurrences()->find( '20990112T190000' );
+		$rules    = array( $this->rule( '2099-01-07', 'FREQ=WEEKLY' ) );
+		$override = Occurrence_Overrides::get_instance()->save( $post_id, '20990119T190000' );
+		$next     = static fn( array $moved ): ?string => ( new Rsvp_Targets( $post_id, $rules, $moved ) )
+			->find( Rsvp_Choice::NEXT, $removed )?->recurrence_id;
+
+		Occurrence_Status::set( get_post( $override ), 'canceled' );
+
+		$this->assertSame( '20990114T190000', $next( array() ) );
+		$this->assertSame( '20990121T190000', $next( array( '20990119T190000' => '20990114T190000' ) ) );
+	}
+
+	/**
 	 * An occurrence's own choice comes first, then the default, then keeping its RSVPs.
 	 *
 	 * @since TBD

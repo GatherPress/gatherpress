@@ -260,9 +260,10 @@ const Preview = ( { value, choices, onChoose } ) => {
 
 	const { removed, moved, added, through } = result.changes;
 	const movable = removed?.occurrences?.filter( ( { targets } ) => targets ) ?? [];
-	// RSVPs that can't move, such as from people who aren't attending, stay too.
+	// RSVPs that can't move, such as from people who aren't attending, stay whatever is chosen.
 	const flagged = removed?.occurrences?.some(
-		( { id, rsvps, targets } ) => rsvps && ( ! targets || 'keep' === choiceFor( choices, id ) ),
+		( { id, rsvps, targets, kept } ) =>
+			rsvps && ( ! targets || kept || 'keep' === choiceFor( choices, id ) ),
 	);
 	const changed = removed?.total || moved?.total || added?.total;
 

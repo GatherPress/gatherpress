@@ -900,6 +900,7 @@ class Test_Changes extends Base {
 			array_map( static fn( array $target ): string => $target['id'], $entries['20990112T190000']['targets'] )
 		);
 		$this->assertNotSame( '', $entries['20990112T190000']['targets']['next']['label'] );
+		$this->assertSame( 0, $entries['20990112T190000']['kept'] );
 		$this->assertArrayNotHasKey( 'targets', $entries['20990119T190000'], 'It has no RSVPs.' );
 		$this->assertArrayNotHasKey( 'targets', $entries['20990126T190000'], 'Nobody is attending it.' );
 
@@ -910,12 +911,24 @@ class Test_Changes extends Base {
 		);
 		$group   = array(
 			'total'       => 1,
-			'occurrences' => array( array_diff_key( $entries['20990112T190000'], array( 'targets' => 1 ) ) ),
+			'occurrences' => array(
+				array_diff_key( $entries['20990112T190000'], array_flip( array( 'targets', 'kept' ) ) ),
+			),
 		);
 
 		$this->assertSame(
 			$group,
 			Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $removed, array() ) )
+		);
+
+		// Nor for one that has passed.
+		$rules = ( new Event( $post_id ) )->rules()->all();
+		$past  = Rule::from_meta( array_merge( $rules[0]->to_meta(), array( 'starts_on' => '2020-01-06' ) ) );
+		$gone  = array( '20990112T190000' => $past->find( '20200113T190000', $post_id, 'scheduled' ) );
+
+		$this->assertSame(
+			$group,
+			Utility::invoke_hidden_method( $changes, 'with_targets', array( $group, $gone, $rules ) )
 		);
 
 		// An ended schedule leaves nowhere to move to.

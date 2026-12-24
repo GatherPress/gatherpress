@@ -459,6 +459,12 @@ describe( 'RSVP choices', () => {
 		expect( onChoose ).toHaveBeenLastCalledWith( { default: 'next', occurrences: {} } );
 	} );
 
+	it( 'keeps warning when some of an occurrence\'s RSVPs stay whatever is chosen', async () => {
+		await show( [ { ...first, kept: 1 } ], { default: 'cancel' } );
+
+		expect( screen.getByRole( 'note' ) ).toBeInTheDocument();
+	} );
+
 	it( 'offers nothing for RSVPs that can\'t move, which still warn', async () => {
 		await show( [ first, { ...second, targets: undefined } ], { default: 'cancel' } );
 

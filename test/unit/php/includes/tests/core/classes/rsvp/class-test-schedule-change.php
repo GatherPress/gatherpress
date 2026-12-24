@@ -452,8 +452,7 @@ class Test_Schedule_Change extends Base {
 		$this->respond( $post_id, '12', 'ann@example.test' );
 
 		$second = $this->respond( $post_id, '19', 'ann@example.test' );
-
-		$this->respond( $post_id, '26', 'bob@example.test' );
+		$third  = $this->respond( $post_id, '26', 'bob@example.test' );
 
 		$calls = 0;
 		$throw = static function () use ( &$calls ): void {
@@ -474,8 +473,80 @@ class Test_Schedule_Change extends Base {
 		wp_delete_comment( $second, true );
 		$this->run_mail_jobs();
 
-		$this->assertSame( array( 'ann@example.test' ), array_column( $this->sent, 'to' ) );
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $third ) );
+		$this->assertSame( array( 'ann@example.test', 'bob@example.test' ), array_column( $this->sent, 'to' ) );
 		$this->assertSame( 1, substr_count( $this->sent[0]['message'], 'your RSVP for it was canceled' ) );
+	}
+
+	/**
+	 * Everyone attending any removed occurrence gets a spot before anyone waiting for one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 *
+	 * @return void
+	 */
+	public function test_attendees_go_first_across_occurrences(): void {
+		$post_id = $this->series();
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+
+		$early = array( $this->respond( $post_id, '12' ), $this->respond( $post_id, '12' ) );
+		$waits = $this->respond( $post_id, '12' );
+		$later = $this->respond( $post_id, '19' );
+
+		$this->assertSame(
+			array( ...$early, $later, $waits ),
+			$this->change( $post_id, array( 'default' => 'next' ) )
+		);
+	}
+
+	/**
+	 * The email reads what holds when it goes out: a second move, a declined RSVP, and a deleted record.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replacement
+	 * @covers ::announce
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipients
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_email_follows_later_changes(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12', 'ann@example.test' );
+		$bob     = $this->respond( $post_id, '12', 'bob@example.test' );
+
+		$this->respond( $post_id, '19', 'ann@example.test' );
+		$this->change( $post_id, array( 'default' => 'next' ) );
+
+		// Ann's new RSVP moves again, Bob declines the new one, and Ann's first record is deleted.
+		$again = $this->respond( $post_id, '20990302T190000', 'ann@example.test' );
+		$moved = $this->moved_to( $ann );
+
+		update_comment_meta( $moved, Schedule_Change::MOVED_TO_META, $again );
+		wp_delete_object_term_relationships( $moved, Status::TAXONOMY );
+		( new Rsvp( $post_id, '20990202T190000' ) )->save( 'bob@example.test', 'not_attending' );
+
+		$this->assertSame( $again, Schedule_Change::replacement( $ann ) );
+		$this->assertSame( 0, Schedule_Change::replacement( $again ) );
+
+		// A line that leads back to itself still ends.
+		update_comment_meta( $again, Schedule_Change::MOVED_TO_META, $moved );
+		$this->assertSame( $again, Schedule_Change::replacement( $ann ) );
+		delete_comment_meta( $again, Schedule_Change::MOVED_TO_META );
+
+		wp_delete_comment( $ann, true );
+		$this->run_mail_jobs();
+
+		$messages = array_column( $this->sent, 'message', 'to' );
+
+		$this->assertNotSame( 0, $this->moved_to( $bob ) );
+		$this->assertStringContainsString( 'Your RSVP is now for March 2, 2099', $messages['ann@example.test'] );
+		$this->assertStringContainsString( 'your RSVP for it was canceled', $messages['bob@example.test'] );
+		$this->assertStringNotContainsString( 'View or change your RSVP', $messages['bob@example.test'] );
 	}
 
 	/**
@@ -727,7 +798,12 @@ class Test_Schedule_Change extends Base {
 		$this->assertSame( array(), Utility::invoke_hidden_method( $email, 'recipients', array( array() ) ) );
 
 		// One is still there, and one was deleted after the email was queued.
-		$payload = array( 'rsvps' => array_fill_keys( array( $this->respond( $post_id, '12' ), 999999 ), array() ) );
+		$payload = array(
+			'rsvps' => array(
+				array( $this->respond( $post_id, '12' ) => '20990112T190000' ),
+				array( 999999 => '20990112T190000' ),
+			),
+		);
 
 		$this->assertCount( 1, Utility::invoke_hidden_method( $email, 'recipients', array( $payload ) ) );
 	}

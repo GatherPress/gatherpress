@@ -17,6 +17,8 @@ use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Topic;
+use GatherPress\Core\Rsvp\Query as Rsvp_Query;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use stdClass;
@@ -2709,6 +2711,23 @@ class Test_Admin_List extends Base {
 		$this->dated_rsvp( $busy, 1, '20990112T190000' );
 		$this->dated_rsvp( $busy, 1, '20990112T190000' );
 		$this->dated_rsvp( $quiet, 1 );
+
+		// Its next occurrence had two that a schedule change canceled, before the occurrence came back.
+		$this->dated_rsvp( $busy, 1, '20990105T190000' );
+		$this->dated_rsvp( $busy, 1, '20990105T190000' );
+
+		$records = Rsvp_Query::get_instance()->get_rsvps(
+			array(
+				'post_id'                  => $busy,
+				Occurrence_Link::QUERY_VAR => '20990105T190000',
+			)
+		);
+
+		$this->assertCount( 2, $records );
+
+		foreach ( $records as $record ) {
+			update_comment_meta( (int) $record->comment_ID, Schedule_Change::OUTCOME_META, Schedule_Change::CANCELED );
+		}
 
 		$this->mock->user( true, 'admin' );
 		set_current_screen( 'edit-gatherpress_event' );

@@ -83,18 +83,12 @@ final class Schedule_Change_Email {
 			}
 		}
 
-		$rsvps = array();
-
-		// Each person's RSVPs, by the first of them, which stands for the person.
-		foreach ( $people as $theirs ) {
-			$rsvps[ (int) array_key_first( $theirs ) ] = $theirs;
-		}
-
-		return $rsvps && Mailer::get_instance()->queue(
+		return $people && Mailer::get_instance()->queue(
 			self::TYPE,
 			array(
 				'post_id' => $post_id,
-				'rsvps'   => $rsvps,
+				// One entry per person, with all of their RSVPs.
+				'rsvps'   => array_values( $people ),
 			)
 		);
 	}
@@ -110,9 +104,18 @@ final class Schedule_Change_Email {
 	 * @return array<int, Recipient> Recipient rows.
 	 */
 	private function recipients( array $payload ): array {
-		$comment_ids = array_map( 'intval', array_keys( (array) ( $payload['rsvps'] ?? array() ) ) );
+		$rows = array();
 
-		return array_values( array_filter( array_map( array( $this, 'recipient' ), $comment_ids ) ) );
+		// Found through the first of a person's RSVPs that still exists.
+		foreach ( (array) ( $payload['rsvps'] ?? array() ) as $theirs ) {
+			$found = array_filter( array_map( array( $this, 'recipient' ), array_keys( (array) $theirs ) ) );
+
+			if ( $found ) {
+				$rows[] = reset( $found );
+			}
+		}
+
+		return $rows;
 	}
 
 	/**
@@ -149,11 +152,15 @@ final class Schedule_Change_Email {
 	 */
 	private function compose( array $recipient, array $payload ): array {
 		$post_id  = (int) ( $payload['post_id'] ?? 0 );
-		$changed  = (array) ( $payload['rsvps'][ $recipient['comment_id'] ] ?? array() );
 		$link     = Occurrence_Link::get_instance();
 		$lines    = array();
 		$removed  = null;
 		$moved_to = null;
+		$changed  = array();
+
+		foreach ( (array) ( $payload['rsvps'] ?? array() ) as $theirs ) {
+			$changed = isset( $theirs[ $recipient['comment_id'] ] ) ? $theirs : $changed;
+		}
 
 		foreach ( $changed as $comment_id => $old ) {
 			// One deleted since doesn't say where it moved.
@@ -162,7 +169,7 @@ final class Schedule_Change_Email {
 			}
 
 			$old      = (string) $old;
-			$new_id   = (int) get_comment_meta( (int) $comment_id, Schedule_Change::MOVED_TO_META, true );
+			$new_id   = Schedule_Change::replacement( (int) $comment_id );
 			$status   = $new_id ? Storage::get_status( $new_id ) : Status::NO_STATUS;
 			$approval = $new_id ? wp_get_comment_status( $new_id ) : false;
 			$new      = null;

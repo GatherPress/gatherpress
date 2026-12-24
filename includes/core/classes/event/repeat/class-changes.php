@@ -43,7 +43,8 @@ use WP_REST_Request;
  *     id: string,
  *     label: string,
  *     rsvps: int,
- *     targets?: array{next: ?PreviewTarget, same_month: ?PreviewTarget}
+ *     targets?: array{next: ?PreviewTarget, same_month: ?PreviewTarget},
+ *     kept?: int
  * }
  * @phpstan-type PreviewGroup array{total: int, occurrences: array<int, mixed>}
  * @phpstan-type PreviewChanges array{
@@ -189,7 +190,12 @@ final class Changes {
 		);
 
 		return array(
-			'removed' => $this->with_targets( $this->group( array_values( $removed ), $rsvps ), $removed, $next ),
+			'removed' => $this->with_targets(
+				$this->group( array_values( $removed ), $rsvps ),
+				$removed,
+				$next,
+				$map
+			),
 			'moved'   => $this->moved_group( array_values( $moved ), $rsvps ),
 			'added'   => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
 			'through' => $through?->label(),
@@ -483,27 +489,32 @@ final class Changes {
 	 * @param array<string, mixed>      $group   The group.
 	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
 	 * @param Rule[]                    $next    The rules the plan would leave.
+	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
 	 * @phpstan-param PreviewGroup $group
 	 *
-	 * @return array<string, mixed> The group, with `targets` on each occurrence whose RSVPs need a choice.
+	 * @return array<string, mixed> The group. Each occurrence whose RSVPs need a choice has `targets`, and in `kept`
+	 *                              how many of its RSVPs stay whatever is chosen.
 	 * @phpstan-return PreviewGroup
 	 */
-	protected function with_targets( array $group, array $removed, array $next ): array {
-		$targets = $next ? new Rsvp_Targets( $this->post_id, $next ) : null;
+	protected function with_targets( array $group, array $removed, array $next, array $map = array() ): array {
+		$targets = $next ? new Rsvp_Targets( $this->post_id, $next, $map ) : null;
 		$change  = new Schedule_Change( $this->post_id );
 		$now     = time();
 
 		foreach ( $group['occurrences'] as $index => $entry ) {
 			$occurrence = $removed[ $entry['id'] ];
 
-			if (
-				! $targets
-				|| ! $entry['rsvps']
-				|| $occurrence->start->getTimestamp() <= $now
-				|| ! $change->count_affected( $entry['id'] )
-			) {
+			if ( ! $targets || ! $entry['rsvps'] || $occurrence->start->getTimestamp() <= $now ) {
 				continue;
 			}
+
+			$affected = $change->count_affected( $entry['id'] );
+
+			if ( ! $affected ) {
+				continue;
+			}
+
+			$group['occurrences'][ $index ]['kept'] = $entry['rsvps'] - $affected;
 
 			foreach ( array( Rsvp_Choice::NEXT, Rsvp_Choice::SAME_MONTH ) as $choice ) {
 				$target = $targets->find( $choice, $occurrence );

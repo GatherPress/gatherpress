@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Settings;
+use WP_Post;
 
 /**
  * Class Rsvp_Targets.
@@ -33,22 +34,13 @@ use GatherPress\Core\Settings;
 final class Rsvp_Targets {
 
 	/**
-	 * The most occurrences of each rule looked through for the next one that isn't canceled.
+	 * The event's published overrides, by the recurrence ID in lowercase each has after the change.
 	 *
 	 * @since TBD
 	 *
-	 * @var int
+	 * @var array<string, WP_Post>
 	 */
-	const LIMIT = 100;
-
-	/**
-	 * The status of each occurrence that has its own, by its recurrence ID in lowercase.
-	 *
-	 * @since TBD
-	 *
-	 * @var array<string, string>
-	 */
-	protected readonly array $own_statuses;
+	protected readonly array $overrides;
 
 	/**
 	 * The event's status, which its other occurrences have.
@@ -64,12 +56,40 @@ final class Rsvp_Targets {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id The event post ID.
-	 * @param Rule[] $rules   The schedule after the change.
+	 * @param int                   $post_id The event post ID.
+	 * @param Rule[]                $rules   The schedule after the change.
+	 * @param array<string, string> $moved   For a change that isn't saved, each moved occurrence's ID now to its ID
+	 *                                       after the change, since its override moves with it.
 	 */
-	public function __construct( protected readonly int $post_id, protected readonly array $rules ) {
-		$this->own_statuses = Occurrence_Status::of_occurrences( $post_id );
-		$this->status       = Occurrence_Status::of_series( $post_id );
+	public function __construct(
+		protected readonly int $post_id,
+		protected readonly array $rules,
+		array $moved = array()
+	) {
+		$this->status    = Occurrence_Status::of_series( $post_id );
+		$this->overrides = self::carried( Overrides::get_instance()->published( $post_id ), $moved );
+	}
+
+	/**
+	 * Overrides by the occurrences a change would leave them on, as `Overrides::carry()` does on a save.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, WP_Post> $overrides The overrides, by recurrence ID in lowercase.
+	 * @param array<string, string>  $moved     Each moved occurrence's old ID to its new one.
+	 *
+	 * @return array<string, WP_Post> The overrides, by the new IDs in lowercase.
+	 */
+	protected static function carried( array $overrides, array $moved ): array {
+		$moved   = array_map( 'strtolower', array_change_key_case( $moved ) );
+		$carried = array_diff_key( $overrides, $moved );
+
+		// Last, so one that moves takes the place of one a removed occurrence kept.
+		foreach ( array_intersect_key( $overrides, $moved ) as $from => $override ) {
+			$carried[ $moved[ $from ] ] = $override;
+		}
+
+		return $carried;
 	}
 
 	/**
@@ -100,9 +120,19 @@ final class Rsvp_Targets {
 	 * @return Occurrence|null The occurrence, or null when none follows.
 	 */
 	protected function next( Occurrence $removed ): ?Occurrence {
-		$from = $removed->start->modify( '+1 second' );
+		$from    = $removed->start->modify( '+1 second' );
+		$horizon = Occurrence_Index::get_instance()->horizon();
+		$found   = array();
 
-		return $this->open_between( $from, null, self::LIMIT )[0] ?? null;
+		// A month at a time, since the next one that takes RSVPs is usually near.
+		while ( ! $found && $from < $horizon ) {
+			$to    = $from->modify( '+1 month' );
+			$found = $this->open_between( $from, $to );
+			$from  = $to;
+		}
+
+		// Past the horizon, only the series' first occurrence takes RSVPs.
+		return $found[0] ?? $this->open_between( $from, null )[0] ?? null;
 	}
 
 	/**
@@ -136,17 +166,12 @@ final class Rsvp_Targets {
 	 *
 	 * @since TBD
 	 *
-	 * @param DateTimeImmutable      $from  Start of the range. An occurrence that has started isn't included.
-	 * @param DateTimeImmutable|null $to    End of the range, exclusive, or null for no end.
-	 * @param int                    $limit The most occurrences of each rule to read.
+	 * @param DateTimeImmutable      $from Start of the range. An occurrence that has started isn't included.
+	 * @param DateTimeImmutable|null $to   End of the range, exclusive, or null for no end.
 	 *
 	 * @return Occurrence[] The occurrences.
 	 */
-	protected function open_between(
-		DateTimeImmutable $from,
-		?DateTimeImmutable $to,
-		int $limit = PHP_INT_MAX
-	): array {
+	protected function open_between( DateTimeImmutable $from, ?DateTimeImmutable $to ): array {
 		$from    = max( $from, new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) );
 		$horizon = Occurrence_Index::get_instance()->horizon();
 		$until   = $to ? min( $to, $horizon ) : $horizon;
@@ -157,7 +182,7 @@ final class Rsvp_Targets {
 			$firsts[] = $rule->first_occurrence( $this->post_id, $this->status );
 			$found    = array_merge(
 				$found,
-				$from < $until ? $rule->starting( $from, $until, $this->post_id, $this->status, $limit ) : array()
+				$from < $until ? $rule->starting( $from, $until, $this->post_id, $this->status ) : array()
 			);
 		}
 
@@ -175,11 +200,25 @@ final class Rsvp_Targets {
 		return array_values(
 			array_filter(
 				$found,
-				fn( Occurrence $occurrence ): bool => $this->takes_rsvps( $occurrence ) && ! $occurrence->with_status(
-					$this->own_statuses[ strtolower( $occurrence->recurrence_id ) ] ?? $this->status
-				)->is_canceled()
+				fn( Occurrence $occurrence ): bool => $this->takes_rsvps( $occurrence )
+					&& ! $this->is_canceled( $occurrence )
 			)
 		);
+	}
+
+	/**
+	 * Whether an occurrence is canceled, by its own status or else the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The occurrence.
+	 *
+	 * @return bool True when it's canceled.
+	 */
+	protected function is_canceled( Occurrence $occurrence ): bool {
+		$own = Occurrence_Status::own( $this->overrides[ strtolower( $occurrence->recurrence_id ) ] ?? null );
+
+		return $occurrence->with_status( '' === $own ? $this->status : $own )->is_canceled();
 	}
 
 	/**
@@ -195,8 +234,7 @@ final class Rsvp_Targets {
 	 */
 	protected function takes_rsvps( Occurrence $occurrence ): bool {
 		$mode     = Settings::get_instance()->get( 'rsvp_mode' );
-		$override = Overrides::get_instance()->published( $this->post_id )[ strtolower( $occurrence->recurrence_id ) ]
-			?? null;
+		$override = $this->overrides[ strtolower( $occurrence->recurrence_id ) ] ?? null;
 		$enabled  = 'per_event_disabled' !== $mode;
 
 		if ( ! in_array( $mode, array( 'per_event_enabled', 'per_event_disabled' ), true ) ) {
