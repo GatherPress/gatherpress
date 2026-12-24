@@ -609,8 +609,8 @@ final class Rsvp {
 		$responses = new Collection( $states );
 		$post_id   = $this->post instanceof WP_Post ? $this->post->ID : 0;
 
-		// If no RSVP responses are on the waiting list, quit.
-		if ( ! $responses->has_waiting_list() ) {
+		// Quit if no one is waiting, or if the event was canceled while this waited for the lock.
+		if ( ! $responses->has_waiting_list() || $this->fresh_is_canceled() ) {
 			return 0;
 		}
 
@@ -1201,6 +1201,33 @@ final class Rsvp {
 		}
 
 		return (int) $this->occurrence_meta( 'gatherpress_capacity' );
+	}
+
+	/**
+	 * Whether the event is canceled as saved now, on these RSVPs' occurrence, read past any cached status.
+	 *
+	 * Call it after `fresh_capacity()`, which forgets the cached overrides and their meta.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the occurrence or the whole event is canceled.
+	 */
+	private function fresh_is_canceled(): bool {
+		$post_id  = $this->post->ID ?? 0;
+		$group    = Event::TAXONOMY_STATUS . '_relationships';
+		$override = null === $this->recurrence_id
+			? null
+			: Occurrence_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
+
+		wp_cache_delete( $post_id, $group );
+
+		if ( $override ) {
+			// Its post status too, since only a published override counts.
+			wp_cache_delete( $override->ID, 'posts' );
+			wp_cache_delete( $override->ID, $group );
+		}
+
+		return $this->is_canceled();
 	}
 
 	/**
