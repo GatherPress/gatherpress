@@ -27,6 +27,7 @@ use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Rest_Api;
+use GatherPress\Core\Rsvp\Schedule_Change_Email;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
@@ -118,6 +119,18 @@ class Test_Setup extends Base {
 			$property->setValue( null, null );
 		}
 
+		// So is its mail type, which another test or plugin boot registered.
+		$mail_email = new ReflectionProperty( Schedule_Change_Email::class, 'instance' );
+		$mail_built = $mail_email->getValue();
+		$types      = Utility::get_hidden_property( Mailer::get_instance(), 'types' );
+
+		$mail_email->setValue( null, null );
+		Utility::set_and_get_hidden_property(
+			Mailer::get_instance(),
+			'types',
+			array_diff_key( $types, array( Schedule_Change_Email::TYPE => true ) )
+		);
+
 		try {
 			Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
 
@@ -138,7 +151,15 @@ class Test_Setup extends Base {
 				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
 				'Rsvp\\Email must be instantiated so its mail type registers.'
 			);
+			$this->assertArrayHasKey(
+				Schedule_Change_Email::TYPE,
+				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
+				'Rsvp\\Schedule_Change_Email must be instantiated so its mail type registers.'
+			);
 		} finally {
+			$mail_email->setValue( null, $mail_built );
+			Utility::set_and_get_hidden_property( Mailer::get_instance(), 'types', $types );
+
 			// Put back every singleton the plugin booted, even after a failed assertion.
 			foreach ( $originals as $class_name => $original ) {
 				$replacement = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();

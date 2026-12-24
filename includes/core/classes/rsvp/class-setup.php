@@ -107,6 +107,7 @@ final class Setup {
 	 * @since 0.37.3 Instantiates Comment_Access.
 	 * @since TBD    Instantiates Rest_Api.
 	 * @since TBD    Instantiates External_Id.
+	 * @since TBD    Instantiates Schedule_Change_Email.
 	 *
 	 * @return void
 	 */
@@ -124,6 +125,7 @@ final class Setup {
 		Query::get_instance();
 		Provider_Registry::get_instance();
 		Rest_Api::get_instance();
+		Schedule_Change_Email::get_instance();
 		Waiting_List::get_instance();
 	}
 

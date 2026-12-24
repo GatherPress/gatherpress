@@ -36,6 +36,16 @@ use WP_List_Table;
 final class List_Table extends WP_List_Table {
 
 	/**
+	 * What the screen lists without a status filter: approved and pending RSVPs, and those a schedule change moved or
+	 * canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @var string[]
+	 */
+	private const ALL_STATUSES = array( 'approve', 'hold', ...Schedule_Change::RECORDS );
+
+	/**
 	 * Default number of RSVPs to display per page in the admin list table.
 	 *
 	 * @var int
@@ -612,7 +622,7 @@ final class List_Table extends WP_List_Table {
 		$args = array(
 			'number'    => $per_page,
 			'offset'    => $offset,
-			'status'    => 'all',
+			'status'    => self::ALL_STATUSES,
 			'post_type' => $this->post_type,
 		);
 
@@ -704,7 +714,7 @@ final class List_Table extends WP_List_Table {
 		$rsvp_query = Query::get_instance();
 		$args       = array(
 			'count'     => true,
-			'status'    => 'all',
+			'status'    => self::ALL_STATUSES,
 			'post_type' => $this->post_type,
 		);
 
@@ -776,7 +786,9 @@ final class List_Table extends WP_List_Table {
 				// The status doesn't depend on whose RSVP it is, so one without a state still has it.
 				$state  = $item['state'] ?? null;
 				$status = $state instanceof State ? $state->data->status : Storage::get_status( $comment_id );
-				$output = Status::NO_STATUS !== $status ? $status->label() : '-';
+				// A schedule change takes the status of an RSVP it moves or cancels.
+				$label  = Status::NO_STATUS !== $status ? $status->label() : Schedule_Change::label( $comment_id );
+				$output = '' !== $label ? $label : '-';
 				break;
 			case 'event':
 				$event_title = is_scalar( $item['event_title'] ?? null ) ? (string) $item['event_title'] : '';
@@ -937,10 +949,12 @@ final class List_Table extends WP_List_Table {
 		$actions     = array();
 		$is_approved = ( '1' === $item['comment_approved'] );
 		$is_spam     = ( 'spam' === $item['comment_approved'] );
+		// One a schedule change moved or canceled is only a record, which nothing brings back.
+		$is_record = in_array( $item['comment_approved'], Schedule_Change::RECORDS, true );
 
 		$action_definitions = array(
 			'approve'   => array(
-				'condition' => ! $is_approved && ! $is_spam,
+				'condition' => ! $is_approved && ! $is_spam && ! $is_record,
 				'label'     => __( 'Approve', 'gatherpress' ),
 				'action'    => 'approve',
 			),
@@ -950,7 +964,7 @@ final class List_Table extends WP_List_Table {
 				'action'    => 'unapprove',
 			),
 			'spam'      => array(
-				'condition' => ! $is_spam,
+				'condition' => ! $is_spam && ! $is_record,
 				'label'     => __( 'Spam', 'gatherpress' ),
 				'action'    => 'spam',
 			),
@@ -1083,6 +1097,8 @@ final class List_Table extends WP_List_Table {
 			$status = 'approved';
 		} elseif ( 'spam' === $item['comment_approved'] ) {
 			$status = 'spam';
+		} elseif ( in_array( $item['comment_approved'], Schedule_Change::RECORDS, true ) ) {
+			$status = $item['comment_approved'];
 		} else {
 			$status = 'unapproved';
 		}
@@ -1228,7 +1244,8 @@ final class List_Table extends WP_List_Table {
 			foreach ( $rsvp_ids as $rsvp_id ) {
 				// Core clones the comment before it checks that it exists, so
 				// a missing RSVP would stop the request with a fatal error.
-				if ( get_comment( $rsvp_id ) ) {
+				// One a schedule change moved or canceled stays a record.
+				if ( get_comment( $rsvp_id ) && '' === Schedule_Change::label( $rsvp_id ) ) {
 					wp_set_comment_status( $rsvp_id, $status );
 				}
 
@@ -1480,7 +1497,7 @@ final class List_Table extends WP_List_Table {
 		$all_count      = $rsvp_query->get_rsvps(
 			array_merge(
 				$count_base_args,
-				array( 'status' => 'all' )
+				array( 'status' => self::ALL_STATUSES )
 			)
 		);
 		$approved_count = $rsvp_query->get_rsvps(
@@ -1505,7 +1522,7 @@ final class List_Table extends WP_List_Table {
 			array_merge(
 				$count_base_args,
 				array(
-					'status'  => 'all',
+					'status'  => self::ALL_STATUSES,
 					'user_id' => get_current_user_id(),
 				)
 			)

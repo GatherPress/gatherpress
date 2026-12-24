@@ -903,12 +903,13 @@ final class Rsvp {
 	 * @return bool True if the 'attending' limit has been reached, false otherwise.
 	 */
 	public function attending_limit_reached( ?State $current_response, int $guests = 0 ): bool {
-		$responses  = $this->responses();
-		$user_count = 1;
-
+		// Without a limit there is no need to read everyone's responses.
 		if ( empty( $this->capacity ) ) {
 			return false;
 		}
+
+		$responses  = $this->responses();
+		$user_count = 1;
 
 		// If the user record was previously attending adjust numbers to figure out new limit.
 		if ( $current_response && Status::ATTENDING === $current_response->data->status ) {

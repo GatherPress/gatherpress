@@ -220,7 +220,11 @@ final class Token {
 	 */
 	public function is_moderated(): bool {
 		return ! $this->comment
-			|| ! in_array( (string) $this->comment->comment_approved, array( '0', '1' ), true )
+			|| ! in_array(
+				(string) $this->comment->comment_approved,
+				array( '0', '1', ...Schedule_Change::RECORDS ),
+				true
+			)
 			|| '' !== (string) get_comment_meta( (int) $this->comment->comment_ID, self::UNAPPROVED_META_KEY, true );
 	}
 
@@ -467,7 +471,8 @@ final class Token {
 	 *
 	 * The session lasts only while the RSVP is approved. The cookie is set
 	 * once the RSVP is confirmed, so one that is no longer approved was taken
-	 * off the list by a moderator.
+	 * off the list by a moderator. One a schedule change moved or canceled still
+	 * says whose session it is.
 	 *
 	 * @since 0.37.0
 	 * @since 0.37.3 Returns nothing once the RSVP is no longer approved.
@@ -483,7 +488,7 @@ final class Token {
 
 		// A cookie only vouches for the event it was set for.
 		return $token?->get_post()?->ID === $post_id
-			&& '1' === (string) $token->get_comment()?->comment_approved
+			&& in_array( $token->get_comment()?->comment_approved, array( '1', ...Schedule_Change::RECORDS ), true )
 			? $token
 			: null;
 	}

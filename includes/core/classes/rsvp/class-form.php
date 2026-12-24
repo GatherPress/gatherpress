@@ -1035,6 +1035,13 @@ final class Form {
 			'where' => '',
 		) : $link->scope_sql( $post_id, $recurrence_id );
 
+		// One a schedule change moved or canceled is a record, so it doesn't stop a new RSVP.
+		$scope['where'] .= $wpdb->prepare(
+			' AND comment_approved NOT IN ( %s, %s )',
+			Schedule_Change::MOVED,
+			Schedule_Change::CANCELED
+		);
+
 		if ( $existing_user instanceof WP_User ) {
 			$query          = "SELECT {$wpdb->comments}.comment_ID FROM {$wpdb->comments}{$scope['join']}
 				WHERE comment_post_ID = %d AND comment_type = %s
