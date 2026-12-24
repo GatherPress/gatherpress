@@ -139,6 +139,7 @@ class Test_Query_String_Feed extends Base {
 				'post_type' => 'page',
 			),
 			'no post'             => array( 'feed' => 'ical' ),
+			'no feed'             => array( 'p' => (string) $venue_id ),
 			'a post that is gone' => array(
 				'feed' => 'ical',
 				'p'    => '999999',
