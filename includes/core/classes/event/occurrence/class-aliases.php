@@ -410,10 +410,16 @@ final class Aliases {
 		$by_id = static function ( array $occurrences ): array {
 			$ids = array();
 
-			// Each ID once, at its first occurrence, in start order.
+			// Each ID once, at its first occurrence.
 			foreach ( $occurrences as $occurrence ) {
 				$ids[ $occurrence->recurrence_id ] ??= $occurrence;
 			}
+
+			// In local order, as days are, since rules in distant timezones can start in another order.
+			uasort(
+				$ids,
+				static fn( Occurrence $a, Occurrence $b ): int => self::local_time( $a ) <=> self::local_time( $b )
+			);
 
 			return $ids;
 		};

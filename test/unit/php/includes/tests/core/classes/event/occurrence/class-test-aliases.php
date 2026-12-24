@@ -1252,6 +1252,64 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * Days are in local order, even when a later rule's timezone starts its date before the day ahead of it.
+	 *
+	 * March 16 at 00:30 in +14:00 starts before March 15 at 18:00 in -12:00.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pair
+	 * @covers ::match_nearest_days
+	 *
+	 * @return void
+	 */
+	public function test_days_between_distant_timezones_are_in_local_order(): void {
+		$monthly = fn( string $day ): Rule => Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-01-' . $day,
+					'ends_on'   => '2099-03-' . $day,
+					'rrule'     => 'FREQ=MONTHLY;BYMONTHDAY=' . $day,
+					'times'     => array( '18:00' ),
+					'timezone'  => '-12:00',
+				)
+			)
+		);
+		$single  = Rule::from_meta(
+			$this->row(
+				array(
+					'starts_on' => '2099-03-16',
+					'ends_on'   => '2099-03-16',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '00:30' ),
+					'timezone'  => '+14:00',
+				)
+			)
+		);
+
+		$compared = Occurrence_Aliases::get_instance()->compare(
+			1,
+			array( $monthly( '15' ), $single ),
+			array( $monthly( '14' ), $single ),
+			'2099-01-01',
+			static fn(): bool => true
+		);
+
+		$this->assertSame(
+			array( '20990115T180000', '20990215T180000', '20990316T003000', '20990315T180000' ),
+			array_column( $compared['before'], 'recurrence_id' )
+		);
+		$this->assertSame(
+			array(
+				'20990115T180000' => '20990114T180000',
+				'20990215T180000' => '20990214T180000',
+				'20990315T180000' => '20990314T180000',
+			),
+			$compared['map']
+		);
+	}
+
+	/**
 	 * A monthly event's several times move together to its new day, in their own month.
 	 *
 	 * @since TBD
