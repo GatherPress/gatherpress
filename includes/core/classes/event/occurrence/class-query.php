@@ -103,7 +103,7 @@ final class Query {
 
 		// A month or window shows only occurrences within it.
 		$past_horizon = '' !== $active && '' === $within && 'all' !== $type
-			? self::past_horizon( $active, $current )
+			? self::past_horizon( $active, $current, 'upcoming' === $type ? $column : '' )
 			: array();
 
 		if ( $past_horizon ) {
@@ -180,16 +180,18 @@ final class Query {
 	 *
 	 * @param string $active  The condition that leaves out canceled occurrences.
 	 * @param string $current Now, in GMT.
+	 * @param string $column  Optional. The date an upcoming list compares with now, or empty for a list without a date
+	 *                        condition.
 	 *
 	 * @return array<int, string> By post ID, a `SELECT` of the occurrence, with the index's columns.
 	 */
-	private static function past_horizon( string $active, string $current ): array {
+	private static function past_horizon( string $active, string $current, string $column = '' ): array {
 		global $wpdb;
 
 		$alias = Index::ALIAS;
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Read with a list query, which isn't cached either; $active is prepared by active_condition().
-		$post_ids = $wpdb->get_col(
+		$found = $wpdb->get_col(
 			$wpdb->prepare(
 				'SELECT %i.post_id FROM %i AS %i WHERE %i.datetime_end_gmt >= %s GROUP BY %i.post_id',
 				$alias,
@@ -202,19 +204,26 @@ final class Query {
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 
-		$selects = array();
+		$post_ids = array_map( 'intval', $found );
+		$selects  = array();
 
-		foreach ( array_map( 'intval', $post_ids ) as $post_id ) {
+		// Load the events and their overrides together, rather than with queries for each event.
+		_prime_post_caches( $post_ids );
+		Overrides::get_instance()->prime( array_map( 'get_post', $post_ids ) );
+
+		foreach ( $post_ids as $post_id ) {
 			$primary = ( new Event( $post_id ) )->occurrences()->primary();
+			$shown   = $primary && ! $primary->is_canceled() ? Current::from_occurrence( $primary ) : array();
 
-			// With nothing going ahead, the list shows the canceled one the index holds.
-			if ( ! $primary || $primary->is_canceled() ) {
+			// With nothing going ahead that the list's own date condition lets in, such as when a plugin picks an
+			// occurrence that has started, the list shows the canceled one the index holds.
+			if ( ! $shown || ( '' !== $column && $shown[ $column ] < $current ) ) {
 				continue;
 			}
 
 			$fields = array();
 
-			foreach ( Current::from_occurrence( $primary ) as $field => $value ) {
+			foreach ( $shown as $field => $value ) {
 				$fields[] = $wpdb->prepare( '%s AS %i', $value, $field );
 			}
 

@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTime;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
@@ -5603,6 +5604,75 @@ class Test_Query extends Base {
 		$upcoming = $this->upcoming_once( array( $series ) );
 
 		$this->assertSame( array( $next ), $this->shown_keys( $upcoming ) );
+	}
+
+	/**
+	 * An upcoming list without unfinished events shows no occurrence that has started, whatever a plugin picks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_past_horizon_follows_the_date_condition_of_the_list(): void {
+		$series  = $this->series_past_a_month_horizon()[0];
+		$next    = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+		$start   = new \DateTimeImmutable( '-10 minutes', new \DateTimeZone( 'UTC' ) );
+		$running = new Occurrence( $series, $start->format( 'Ymd\THis' ), $start, $start->modify( '+1 hour' ) );
+
+		$this->cancel_indexed_occurrences( $series );
+		add_filter( 'gatherpress_event_primary_occurrence', static fn(): Occurrence => $running );
+
+		$not_started = $this->upcoming_once( array( $series ), array( 'include_unfinished' => 0 ) );
+		$unfinished  = $this->upcoming_once( array( $series ), array( 'include_unfinished' => 1 ) );
+
+		$this->assertSame( array( $next ), $this->shown_keys( $not_started ), 'It has started.' );
+		$this->assertStringNotContainsString( 'UNION', $not_started->request );
+		$this->assertSame( array( $running->recurrence_id ), $this->shown_keys( $unfinished ), 'It has not ended.' );
+	}
+
+	/**
+	 * The overrides of every event read from its rules are loaded in one query.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_past_horizon_loads_overrides_together(): void {
+		$series = array(
+			$this->series_past_a_month_horizon()[0],
+			$this->series_past_a_month_horizon()[0],
+			$this->series_past_a_month_horizon()[0],
+		);
+
+		array_map( array( $this, 'cancel_indexed_occurrences' ), $series );
+
+		$query     = new Occurrence_Query();
+		$condition = Utility::invoke_hidden_method( $query, 'active_condition', array( Occurrence_Index::ALIAS ) );
+		$lookups   = 0;
+
+		add_filter(
+			'query',
+			static function ( string $sql ) use ( &$lookups ): string {
+				$lookups += (int) str_contains( $sql, 'post_parent IN' );
+
+				return $sql;
+			}
+		);
+		wp_cache_flush();
+
+		$selects = Utility::invoke_hidden_method(
+			$query,
+			'past_horizon',
+			array( $condition, gmdate( Event::DATETIME_FORMAT ) )
+		);
+
+		$this->assertSameSets( $series, array_keys( $selects ) );
+		$this->assertSame( 1, $lookups );
 	}
 
 	/**
