@@ -580,7 +580,7 @@ class Test_Schedule_Notifier extends Base {
 	}
 
 	/**
-	 * A canceled new date is told once its override is deleted or unpublished, and forgotten once it has passed.
+	 * A canceled new date is told once its override is deleted or unpublished.
 	 *
 	 * @since TBD
 	 *
@@ -634,6 +634,41 @@ class Test_Schedule_Notifier extends Base {
 		$this->deliver( $post_id );
 		$this->assertSame( array( 'one@example.test' ), $this->recipients() );
 		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::HEARD_META_KEY ) );
+	}
+
+	/**
+	 * A canceled new date that has passed is forgotten, with nobody told.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::queue_changes
+	 *
+	 * @return void
+	 */
+	public function test_canceled_date_that_passed_is_forgotten(): void {
+		$post_id    = $this->series( array( 'starts_on' => '2020-01-06' ) );
+		$comment_id = $this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$override   = Overrides::get_instance()->save( $post_id, '20200106T190000' );
+
+		$this->assertTrue( Occurrence_Status::set( get_post( $override ), Status::STATUS_CANCELED ) );
+
+		// Without a link, an RSVP is for the first occurrence, which has ended.
+		Occurrence_Link::get_instance()->unlink( $comment_id );
+		update_comment_meta(
+			$comment_id,
+			Schedule_Notifier::HEARD_META_KEY,
+			array(
+				'start'    => strtotime( '2099-01-19 19:00 UTC' ),
+				'end'      => strtotime( '2099-01-19 20:00 UTC' ),
+				'timezone' => 'UTC',
+				'all_day'  => false,
+			)
+		);
+
+		$this->deliver( $post_id );
+
+		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::HEARD_META_KEY ) );
+		$this->assertSame( array(), $this->sent );
 	}
 
 	/**
