@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Switching an event to a draft while a free spot is being filled no longer moves someone up from its waiting list.

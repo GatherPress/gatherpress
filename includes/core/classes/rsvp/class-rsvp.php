@@ -609,8 +609,8 @@ final class Rsvp {
 		$responses = new Collection( $states );
 		$post_id   = $this->post instanceof WP_Post ? $this->post->ID : 0;
 
-		// Quit if no one is waiting, or if the event was canceled while this waited for the lock.
-		if ( ! $responses->has_waiting_list() || $this->fresh_is_canceled() ) {
+		// Quit if no one is waiting, or if the event was unpublished or canceled while this waited for the lock.
+		if ( ! $responses->has_waiting_list() || ! $this->fresh_has_open_status() || $this->fresh_is_canceled() ) {
 			return 0;
 		}
 
@@ -1202,6 +1202,24 @@ final class Rsvp {
 		}
 
 		return (int) $this->occurrence_meta( 'gatherpress_capacity' );
+	}
+
+	/**
+	 * Whether the event's status lets it fill its waiting list, as saved now.
+	 *
+	 * Another request may have switched it to a draft while this one waited
+	 * for the lock, so the cached post is not enough.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a published or private event.
+	 */
+	private function fresh_has_open_status(): bool {
+		$post_id = $this->post->ID ?? 0;
+
+		wp_cache_delete( $post_id, 'posts' );
+
+		return Waiting_List::get_instance()->has_open_status( $post_id );
 	}
 
 	/**
