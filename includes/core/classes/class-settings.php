@@ -1338,13 +1338,16 @@ class Settings {
 	 * It checks if the provided submenu name is empty and, if so, determines whether to select the 'General' subpage
 	 * based on the current page. This helps maintain consistent menu selection across GatherPress settings pages.
 	 *
+	 * On every other admin page the value is returned unchanged. WordPress passes null when nothing overrides the
+	 * highlighted item, and only falls back to matching the current page while the value is still null.
+	 *
 	 * @since 0.27.0
 	 *
-	 * @param string $submenu The name of the sub menu page.
+	 * @param string|null $submenu The name of the sub menu page.
 	 *
-	 * @return string The selected submenu name, either the provided one or 'general'.
+	 * @return string|null The main settings page slug on GatherPress settings pages, otherwise unchanged.
 	 */
-	public function select_menu( $submenu ): string {
+	public function select_menu( ?string $submenu ): ?string {
 		if ( empty( $submenu ) ) {
 			$sub_pages = $this->get_sub_pages();
 
@@ -1357,7 +1360,7 @@ class Settings {
 			}
 		}
 
-		return (string) $submenu;
+		return $submenu;
 	}
 
 	/**
