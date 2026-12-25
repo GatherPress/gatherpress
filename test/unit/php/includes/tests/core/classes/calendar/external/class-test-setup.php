@@ -2584,6 +2584,28 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * With plain permalinks, a topic page negotiates to the topic's feed, not to one that lost its topic.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_get_calendar_url_for_request_topic_with_plain_permalinks(): void {
+		$this->set_permalink_structure( '' );
+
+		$term = $this->factory->term->create_and_get( array( 'taxonomy' => Topic::TAXONOMY ) );
+
+		$this->go_to( home_url( '/?' . Topic::TAXONOMY . '=' . $term->slug ) );
+
+		$this->assertSame(
+			home_url( '/?feed=ical&' . Topic::TAXONOMY . '=' . $term->slug ),
+			Setup::get_instance()->get_calendar_url_for_request()
+		);
+	}
+
+	/**
 	 * Coverage for get_calendar_url_for_request across archive contexts.
 	 *
 	 * @covers ::get_calendar_url_for_request

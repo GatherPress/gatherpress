@@ -16,6 +16,7 @@ use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Query_String_Feed.
@@ -152,6 +153,139 @@ class Test_Query_String_Feed extends Base {
 				$instance->set_venue_feed_post_type( $query_vars ),
 				sprintf( 'The query of %s should stay as it is.', $label )
 			);
+		}
+	}
+
+	/**
+	 * A venue post type that isn't publicly queryable stays out of reach.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set_venue_feed_post_type
+	 *
+	 * @return void
+	 */
+	public function test_set_venue_feed_post_type_leaves_out_a_type_that_is_not_viewable(): void {
+		register_post_type(
+			'gp_test_venue',
+			array(
+				'public'             => true,
+				'publicly_queryable' => false,
+				'supports'           => array( 'title', Shadow_Source::SUPPORT ),
+			)
+		);
+		register_taxonomy( '_gp_test_venue', Event::POST_TYPE, array( 'public' => false ) );
+
+		try {
+			$query_vars = array(
+				'feed' => 'ical',
+				'p'    => (string) $this->factory->post->create( array( 'post_type' => 'gp_test_venue' ) ),
+			);
+
+			$this->assertTrue(
+				Setup::get_instance()->is_tax_like_type_for_event_supporting_types( 'gp_test_venue' ),
+				'The post type should be a venue source.'
+			);
+			$this->assertSame(
+				$query_vars,
+				Query_String_Feed::get_instance()->set_venue_feed_post_type( $query_vars )
+			);
+		} finally {
+			unregister_taxonomy( '_gp_test_venue' );
+			unregister_post_type( 'gp_test_venue' );
+		}
+	}
+
+	/**
+	 * Only the scopes that have an iCal feed endpoint count as served.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_served_scope
+	 *
+	 * @return void
+	 */
+	public function test_is_served_scope(): void {
+		$this->set_permalink_structure( '' );
+
+		register_post_type(
+			'gp_test_book',
+			array(
+				'public'      => true,
+				'has_archive' => true,
+			)
+		);
+		register_taxonomy( 'gp_test_genre', 'gp_test_book', array( 'public' => true ) );
+
+		try {
+			$venue_id = $this->factory->post->create( array( 'post_type' => Venue::POST_TYPE ) );
+			$draft_id = $this->factory->post->create(
+				array(
+					'post_type'   => Venue::POST_TYPE,
+					'post_status' => 'draft',
+				)
+			);
+			$topic    = $this->factory->term->create_and_get( array( 'taxonomy' => Topic::TAXONOMY ) );
+			$genre    = $this->factory->term->create_and_get( array( 'taxonomy' => 'gp_test_genre' ) );
+			$cases    = array(
+				'the whole site'    => array( '', true ),
+				'a venue'           => array( '&p=' . $venue_id, true ),
+				'a draft venue'     => array( '&p=' . $draft_id, false ),
+				'a post'            => array( '&p=' . $this->factory->post->create(), false ),
+				'the event archive' => array( '&post_type=' . Event::POST_TYPE, true ),
+				'another archive'   => array( '&post_type=gp_test_book', false ),
+				'a topic'           => array( '&' . Topic::TAXONOMY . '=' . $topic->slug, true ),
+				'another taxonomy'  => array( '&gp_test_genre=' . $genre->slug, false ),
+				'a category'        => array( '&cat=' . $this->factory->category->create(), false ),
+				'a search'          => array( '&s=a', false ),
+			);
+
+			foreach ( $cases as $label => list( $query, $expected ) ) {
+				$this->go_to( home_url( '/?feed=ical' . $query ) );
+
+				$this->assertSame(
+					$expected,
+					Query_String_Feed::get_instance()->is_served_scope(),
+					sprintf( 'Unexpected result for %s.', $label )
+				);
+			}
+		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
+			unregister_post_type( 'gp_test_book' );
+		}
+	}
+
+	/**
+	 * Only a taxonomy with rewrites on an event post type has term feeds.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_term_feed
+	 *
+	 * @return void
+	 */
+	public function test_has_term_feed(): void {
+		$instance = Query_String_Feed::get_instance();
+
+		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+
+		try {
+			$cases = array(
+				Topic::TAXONOMY => true,
+				'category'      => false,
+				'gp_test_genre' => false,
+				'gp_test_none'  => false,
+			);
+
+			foreach ( $cases as $taxonomy => $expected ) {
+				$this->assertSame(
+					$expected,
+					Utility::invoke_hidden_method( $instance, 'has_term_feed', array( $taxonomy ) ),
+					sprintf( 'Unexpected result for %s.', $taxonomy )
+				);
+			}
+		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
 		}
 	}
 

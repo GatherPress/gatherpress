@@ -194,6 +194,9 @@ class Test_Cache extends Base {
 		$this->go_to( get_search_feed_link( 'a', Setup::ICAL_SLUG ) );
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A search feed is left alone.' );
 
+		$this->go_to( home_url( '/?feed=ical&p=' . $this->factory->post->create() ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A post\'s feed is left alone.' );
+
 		$this->go_to( html_entity_decode( get_term_feed_link( $term_id, Topic::TAXONOMY, Setup::ICAL_SLUG ) ) );
 		$this->assertSame(
 			$stamp,

@@ -14,7 +14,11 @@ namespace GatherPress\Core\Calendar\External;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event;
 use GatherPress\Core\Traits\Singleton;
+use WP_Post;
+use WP_Taxonomy;
+use WP_Term;
 
 /**
  * Lets iCal feed links built with a query string reach their endpoint.
@@ -53,7 +57,8 @@ final class Query_String_Feed {
 	 * Lets a venue's `?feed=ical&p=ID` link find the venue.
 	 *
 	 * With plain permalinks, core links a post's comment feed that way, and the
-	 * query then looks for the post type `post` only.
+	 * query then looks for the post type `post` only. A post type that isn't
+	 * viewable is left out, as core leaves it out of a request that names it.
 	 *
 	 * @since TBD
 	 *
@@ -72,7 +77,10 @@ final class Query_String_Feed {
 
 		$post_type = (string) get_post_type( (int) $query_vars['p'] );
 
-		if ( Setup::get_instance()->is_tax_like_type_for_event_supporting_types( $post_type ) ) {
+		if (
+			is_post_type_viewable( $post_type )
+			&& Setup::get_instance()->is_tax_like_type_for_event_supporting_types( $post_type )
+		) {
 			$query_vars['post_type'] = $post_type;
 		}
 
@@ -101,5 +109,51 @@ final class Query_String_Feed {
 		}
 
 		return add_query_arg( 'feed', Setup::ICAL_SLUG, substr( $trimmed, 0, -strlen( $suffix ) ) );
+	}
+
+	/**
+	 * Checks if an iCal feed endpoint serves what the current query is for.
+	 *
+	 * Mirrors the endpoints `Setup::register_endpoints()` registers, for code
+	 * that runs before they answer on `template_redirect`.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a venue, an event archive, a term of an event taxonomy, or the whole site.
+	 */
+	public function is_served_scope(): bool {
+		$queried = get_queried_object();
+
+		if ( is_singular() ) {
+			return $queried instanceof WP_Post
+				&& Setup::get_instance()->is_tax_like_type_for_event_supporting_types( $queried->post_type );
+		}
+
+		if ( is_tax() || is_post_type_archive() ) {
+			return is_post_type_archive( get_post_types_by_support( Event::SUPPORT ) )
+				|| ( $queried instanceof WP_Term && $this->has_term_feed( $queried->taxonomy ) );
+		}
+
+		// A link to a post the viewer can't see, such as a draft venue, is a 404 and not the whole site.
+		return ! is_404() && ! is_archive() && ! is_search();
+	}
+
+	/**
+	 * Checks if the terms of a taxonomy have a feed endpoint.
+	 *
+	 * `Setup::init_taxonomies()` registers none for a taxonomy without rewrites.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $taxonomy The taxonomy's name.
+	 *
+	 * @return bool True if the taxonomy's terms have a feed.
+	 */
+	private function has_term_feed( string $taxonomy ): bool {
+		$taxonomy_object = get_taxonomy( $taxonomy );
+
+		return $taxonomy_object instanceof WP_Taxonomy
+			&& false !== $taxonomy_object->rewrite
+			&& Setup::get_instance()->has_post_type_for_taxonomy( $taxonomy );
 	}
 }
