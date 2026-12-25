@@ -256,7 +256,7 @@ class Test_Query_String_Feed extends Base {
 	}
 
 	/**
-	 * Only a taxonomy with rewrites on an event post type has term feeds.
+	 * Only a public, viewable taxonomy with rewrites on an event post type has term feeds.
 	 *
 	 * @since TBD
 	 *
@@ -268,13 +268,24 @@ class Test_Query_String_Feed extends Base {
 		$instance = Query_String_Feed::get_instance();
 
 		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+		register_taxonomy( 'gp_test_unviewable', Event::POST_TYPE, array( 'publicly_queryable' => false ) );
+		register_taxonomy(
+			'gp_test_hidden',
+			Event::POST_TYPE,
+			array(
+				'public'             => false,
+				'publicly_queryable' => true,
+			)
+		);
 
 		try {
 			$cases = array(
-				Topic::TAXONOMY => true,
-				'category'      => false,
-				'gp_test_genre' => false,
-				'gp_test_none'  => false,
+				Topic::TAXONOMY      => true,
+				'category'           => false,
+				'gp_test_genre'      => false,
+				'gp_test_unviewable' => false,
+				'gp_test_hidden'     => false,
+				'gp_test_none'       => false,
 			);
 
 			foreach ( $cases as $taxonomy => $expected ) {
@@ -285,6 +296,8 @@ class Test_Query_String_Feed extends Base {
 				);
 			}
 		} finally {
+			unregister_taxonomy( 'gp_test_hidden' );
+			unregister_taxonomy( 'gp_test_unviewable' );
 			unregister_taxonomy( 'gp_test_genre' );
 		}
 	}

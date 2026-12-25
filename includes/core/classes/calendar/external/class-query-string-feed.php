@@ -141,7 +141,8 @@ final class Query_String_Feed {
 	/**
 	 * Checks if the terms of a taxonomy have a feed endpoint.
 	 *
-	 * `Setup::init_taxonomies()` registers none for a taxonomy without rewrites.
+	 * `Setup` registers one for a public, viewable taxonomy with rewrites on an
+	 * event post type.
 	 *
 	 * @since TBD
 	 *
@@ -153,6 +154,8 @@ final class Query_String_Feed {
 		$taxonomy_object = get_taxonomy( $taxonomy );
 
 		return $taxonomy_object instanceof WP_Taxonomy
+			&& $taxonomy_object->public
+			&& is_taxonomy_viewable( $taxonomy_object )
 			&& false !== $taxonomy_object->rewrite
 			&& Setup::get_instance()->has_post_type_for_taxonomy( $taxonomy );
 	}
