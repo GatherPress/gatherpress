@@ -25,16 +25,18 @@ async function setMailLog( requestUtils, active ) {
  *
  * @since TBD
  *
- * @param {Object}  requestUtils The REST utilities, logged in as an administrator.
- * @param {string}  title        The event's title, which no other event has.
- * @param {Array[]} rows         Each email's address, subject and the texts it has, in any order.
+ * @param {Object}  requestUtils      The REST utilities, logged in as an administrator.
+ * @param {string}  title             The event's title, which no other event has.
+ * @param {Array[]} rows              Each email's address, subject and the texts it has, in any order.
+ * @param {Object}  options           Options.
+ * @param {boolean} options.reminders Whether to run the hourly check for reminders first.
  *
  * @return {Promise<Object[]>} The emails, each with its `to`, `subject` and `message`.
  */
-async function expectEmails( requestUtils, title, rows ) {
+async function expectEmails( requestUtils, title, rows, { reminders = false } = {} ) {
 	const mails = await requestUtils.rest( {
 		path: '/gatherpress-e2e/v1/mail',
-		params: { search: title },
+		params: { search: title, ...( reminders && { reminders: 1 } ) },
 	} );
 	const key = ( to, subject ) => `${ to }: ${ subject }`;
 
