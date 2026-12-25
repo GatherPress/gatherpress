@@ -146,7 +146,7 @@ final class Cache {
 		// endpoint serves gets the stamp, so another one still reaches its 404.
 		$is_ical = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
 			&& in_array( $query_vars[ Setup::QUERY_VAR ] ?? '', array( '', Setup::ICAL_SLUG ), true )
-			&& Query_String_Feed::get_instance()->is_served_scope();
+			&& Feed_Request::get_instance()->is_served_scope();
 
 		return $is_ical && 'gmt' === strtolower( $timezone ) ? $this->get_last_modified() : $last_modified;
 	}

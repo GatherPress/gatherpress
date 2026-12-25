@@ -1,9 +1,10 @@
 <?php
 /**
- * Handles iCal feeds requested with a query string.
+ * Works out what an iCal feed request is for.
  *
- * This file defines the `Query_String_Feed` class, which lets the `?feed=ical`
- * links WordPress builds reach their calendar endpoint.
+ * This file defines the `Feed_Request` class, which lets the `?feed=ical`
+ * links WordPress builds reach their calendar endpoint, and tells whether an
+ * endpoint serves the current request.
  *
  * @package GatherPress\Core\Calendar\External
  * @since TBD
@@ -21,11 +22,14 @@ use WP_Taxonomy;
 use WP_Term;
 
 /**
- * Lets iCal feed links built with a query string reach their endpoint.
+ * Matches iCal feed requests to the endpoints that serve them.
+ *
+ * Links built with a query string reach their endpoint through this class, and
+ * code that runs before the endpoints answer can ask it if one will.
  *
  * @since TBD
  */
-final class Query_String_Feed {
+final class Feed_Request {
 
 	/**
 	 * Enforces a single instance of this class.

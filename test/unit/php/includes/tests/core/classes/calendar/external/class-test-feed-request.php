@@ -1,6 +1,6 @@
 <?php
 /**
- * Class handles unit tests for GatherPress\Core\Calendar\External\Query_String_Feed.
+ * Class handles unit tests for GatherPress\Core\Calendar\External\Feed_Request.
  *
  * @package GatherPress\Core\Calendar\External
  * @since TBD
@@ -9,7 +9,7 @@
 namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External;
-use GatherPress\Core\Calendar\External\Query_String_Feed;
+use GatherPress\Core\Calendar\External\Feed_Request;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Shadow_Source;
@@ -19,12 +19,12 @@ use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
 /**
- * Class Test_Query_String_Feed.
+ * Class Test_Feed_Request.
  *
- * @coversDefaultClass \GatherPress\Core\Calendar\External\Query_String_Feed
+ * @coversDefaultClass \GatherPress\Core\Calendar\External\Feed_Request
  * @group              endpoints
  */
-class Test_Query_String_Feed extends Base {
+class Test_Feed_Request extends Base {
 
 	/**
 	 * Permalink structure before the test.
@@ -72,7 +72,7 @@ class Test_Query_String_Feed extends Base {
 	 * @return void
 	 */
 	public function test_setup_hooks(): void {
-		$instance = Query_String_Feed::get_instance();
+		$instance = Feed_Request::get_instance();
 		$hooks    = array(
 			array(
 				'type'     => 'filter',
@@ -101,7 +101,7 @@ class Test_Query_String_Feed extends Base {
 	 * @return void
 	 */
 	public function test_set_venue_feed_post_type(): void {
-		$instance = Query_String_Feed::get_instance();
+		$instance = Feed_Request::get_instance();
 		$venue_id = $this->factory->post->create( array( 'post_type' => Venue::POST_TYPE ) );
 		$post_id  = $this->factory->post->create();
 		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
@@ -188,7 +188,7 @@ class Test_Query_String_Feed extends Base {
 			);
 			$this->assertSame(
 				$query_vars,
-				Query_String_Feed::get_instance()->set_venue_feed_post_type( $query_vars )
+				Feed_Request::get_instance()->set_venue_feed_post_type( $query_vars )
 			);
 		} finally {
 			unregister_taxonomy( '_gp_test_venue' );
@@ -245,7 +245,7 @@ class Test_Query_String_Feed extends Base {
 
 				$this->assertSame(
 					$expected,
-					Query_String_Feed::get_instance()->is_served_scope(),
+					Feed_Request::get_instance()->is_served_scope(),
 					sprintf( 'Unexpected result for %s.', $label )
 				);
 			}
@@ -265,7 +265,7 @@ class Test_Query_String_Feed extends Base {
 	 * @return void
 	 */
 	public function test_has_term_feed(): void {
-		$instance = Query_String_Feed::get_instance();
+		$instance = Feed_Request::get_instance();
 
 		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
 		register_taxonomy( 'gp_test_unviewable', Event::POST_TYPE, array( 'publicly_queryable' => false ) );
@@ -312,7 +312,7 @@ class Test_Query_String_Feed extends Base {
 	 * @return void
 	 */
 	public function test_fix_query_string_feed_link(): void {
-		$instance = Query_String_Feed::get_instance();
+		$instance = Feed_Request::get_instance();
 
 		$this->assertSame(
 			'http://example.org/?my_venue=slug&feed=ical',

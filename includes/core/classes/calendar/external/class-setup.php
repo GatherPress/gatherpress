@@ -69,9 +69,9 @@ final class Setup {
 	public function __construct() {
 		Cache::get_instance();
 		Feed_Placeholder::get_instance();
+		Feed_Request::get_instance();
 		Feed_Token::get_instance();
 		Private_Feed::get_instance();
-		Query_String_Feed::get_instance();
 
 		$this->setup_hooks();
 	}
