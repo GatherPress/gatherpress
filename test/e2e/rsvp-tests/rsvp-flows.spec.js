@@ -66,10 +66,11 @@ test.describe( 'RSVP flows', () => {
 	 *
 	 * @param {number}   eventId The event's post ID.
 	 * @param {string[]} names   Their names.
+	 * @param {number}   guests  How many guests each brings.
 	 *
 	 * @return {Promise<Object>} Each one's email address, by name.
 	 */
-	const seedRsvps = async ( eventId, names ) => {
+	const seedRsvps = async ( eventId, names, guests = 0 ) => {
 		const emails = {};
 
 		for ( const name of names ) {
@@ -81,7 +82,7 @@ test.describe( 'RSVP flows', () => {
 			const { success } = await requestUtils.rest( {
 				path: '/gatherpress/v1/event/rsvp',
 				method: 'POST',
-				data: { post_id: eventId, user_id: id, status: 'attending' },
+				data: { post_id: eventId, user_id: id, status: 'attending', guests },
 			} );
 
 			expect( success, `The RSVP of ${ name }` ).toBe( true );
@@ -296,6 +297,49 @@ test.describe( 'RSVP flows', () => {
 		await openRsvpsScreen( page, eventId );
 		await expect( page.locator( 'tr.gatherpress-rsvp' ) ).toContainText( 'Quinn' );
 	} );
+
+	for ( const [ list, change ] of [
+		[ 'the list', ( blocks ) => blocks ],
+		[
+			'a list without its filter',
+			( blocks ) => blocks.replace( /<!-- wp:gatherpress\/dropdown .*?<!-- \/wp:gatherpress\/dropdown -->/gs, '' ),
+		],
+	] ) {
+		test( `a visitor can show every attendee when ${ list } shows only some`, async ( { browser } ) => {
+			const limited = change( content ).replace(
+				'<!-- wp:gatherpress/rsvp-response {',
+				'<!-- wp:gatherpress/rsvp-response {"rsvpLimitEnabled":true,"rsvpLimit":2,',
+			);
+
+			title = `RSVP flows ${ Date.now() }`;
+
+			const eventId = await createEvent( requestUtils, {
+				title,
+				content: limited,
+				meta: { gatherpress_guest_limit: 5 },
+			} );
+
+			eventIds.push( eventId );
+			await seedRsvps( eventId, [ 'Rae' ], 3 );
+
+			const visitor = await openAs( browser, eventId );
+			const shown = attendees( visitor ).locator( '[data-id]' ).filter( { visible: true } );
+			const showAll = attendees( visitor ).getByRole( 'button', { name: 'Show all' } );
+
+			// Guests aren't listed, so there's nothing more to show.
+			await expect( shown ).toHaveCount( 1 );
+			await expect( showAll ).toBeHidden();
+
+			await seedRsvps( eventId, [ 'Sol', 'Tam' ] );
+			await visitor.reload();
+			await expect( shown ).toHaveCount( 2 );
+			await showAll.click();
+			await expect( shown ).toHaveCount( 3 );
+
+			await attendees( visitor ).getByRole( 'button', { name: 'Show fewer' } ).click();
+			await expect( shown ).toHaveCount( 2 );
+		} );
+	}
 
 	test( 'a visitor is asked to log in, and comes back to the event', async ( { browser } ) => {
 		const page = await openAs( browser, await seedEvent() );
