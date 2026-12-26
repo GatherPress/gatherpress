@@ -191,6 +191,31 @@ class Test_Date_Format extends Base {
 	}
 
 	/**
+	 * A timezone in brackets goes the same way whatever characters are around it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::time
+	 *
+	 * @return void
+	 */
+	public function test_time_with_unusual_characters(): void {
+		foreach ( array( "\u{85}", "\u{FEFF}", "\u{180E}" ) as $space ) {
+			$this->assertSame(
+				'H:i',
+				( new Date_Format( "H:i{$space}(T)" ) )->time(),
+				'The same characters are spaces as in JavaScript.'
+			);
+		}
+
+		$this->assertSame(
+			"H:i \\(\\h\\\xff\\)",
+			( new Date_Format( "H:i \\(T\\h\\\xff\\)" ) )->time(),
+			'Brackets around text that is not valid UTF-8 stay.'
+		);
+	}
+
+	/**
 	 * A run of escaped characters becomes a token for each, and nothing else changes.
 	 *
 	 * @since TBD

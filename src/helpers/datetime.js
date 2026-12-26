@@ -881,7 +881,7 @@ function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
 
 		if ( isTime && isDate ) {
 			// The space before it goes too, so 'a T,' leaves 'a,'.
-			if ( '' === last?.tokens.at( -1 ).value.trim() ) {
+			if ( last && isBlank( last.tokens.at( -1 ) ) ) {
 				last.tokens.pop();
 			}
 
@@ -937,8 +937,16 @@ function dropBracketedTimezones( tokens, timezoneChars ) {
 	);
 
 	split.forEach( ( token ) => {
+		const opening = BRACKETS[ token.value ];
+
+		// Only a closing bracket needs a look back, which a long format would make slow for each character.
+		if ( ! opening ) {
+			kept.push( token );
+			return;
+		}
+
 		const values = kept.map( ( { value } ) => value );
-		const start = values.lastIndexOf( BRACKETS[ token.value ] );
+		const start = values.lastIndexOf( opening );
 		const inside = values.slice( start + 1 );
 		const other = inside.filter( ( value ) => ! timezoneChars.includes( value ) );
 
@@ -948,7 +956,7 @@ function dropBracketedTimezones( tokens, timezoneChars ) {
 			return;
 		}
 
-		kept = kept.slice( 0, '' === values[ start - 1 ]?.trim() ? start - 1 : start );
+		kept = kept.slice( 0, 0 < start && isBlank( kept[ start - 1 ] ) ? start - 1 : start );
 	} );
 
 	return kept;
@@ -1006,6 +1014,19 @@ function joinPieces( pieces, kind ) {
 }
 
 /**
+ * Whether a token is only spaces.
+ *
+ * U+0085 and U+180E are spaces in PHP, but not in JavaScript.
+ *
+ * @since TBD
+ *
+ * @param {{value: string}} token - The format token.
+ *
+ * @return {boolean} True for spaces.
+ */
+const isBlank = ( { value } ) => /^[\s\u0085\u180E]*$/.test( value );
+
+/**
  * Whether a token separates the parts of a format.
  *
  * @since TBD
@@ -1014,7 +1035,7 @@ function joinPieces( pieces, kind ) {
  *
  * @return {boolean} True for a space or punctuation.
  */
-const isSeparator = ( { value } ) => /^[\s:,\-/.]$/.test( value );
+const isSeparator = ( { value } ) => /^[\s\u0085\u180E:,\-/.]$/.test( value );
 
 /**
  * Whether a separator is punctuation, rather than a space.
@@ -1025,7 +1046,7 @@ const isSeparator = ( { value } ) => /^[\s:,\-/.]$/.test( value );
  *
  * @return {boolean} True for punctuation.
  */
-const isMark = ( { value } ) => '' !== value.trim();
+const isMark = ( token ) => ! isBlank( token );
 
 /**
  * The separators that format tokens end with.
@@ -1056,7 +1077,7 @@ function trailingSeparators( tokens ) {
  */
 function dropLeadIn( tokens ) {
 	const end = tokens.findLastIndex(
-		( { type, value } ) => 'char' === type && '' !== value.trim(),
+		( token ) => 'char' === token.type && ! isBlank( token ),
 	);
 
 	return tokens.slice( 0, end + 1 );

@@ -34,11 +34,13 @@ final class Date_Format {
 	/**
 	 * Matches a character that separates the parts of a format.
 	 *
+	 * U+FEFF is a space in JavaScript, but not in PHP.
+	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
-	private const SEPARATOR = '/^[\s:,\-\/.]$/u';
+	private const SEPARATOR = '/^[\s\x{FEFF}:,\-\/.]$/u';
 
 	/**
 	 * Matches text that is only spaces, non-breaking ones included.
@@ -47,7 +49,7 @@ final class Date_Format {
 	 *
 	 * @var string
 	 */
-	private const BLANK = '/^\s*$/u';
+	private const BLANK = '/^[\s\x{FEFF}]*$/u';
 
 	/**
 	 * The opening bracket for each closing one. A format can have them escaped.
@@ -184,9 +186,16 @@ final class Date_Format {
 		$kept = array();
 
 		foreach ( self::split_escapes( $tokens ) as $token ) {
-			$kept[] = $token;
+			$kept[]  = $token;
+			$opening = self::BRACKETS[ $token['value'] ] ?? null;
+
+			// Only a closing bracket needs a look back, which a long format would make slow for each character.
+			if ( null === $opening ) {
+				continue;
+			}
+
 			$values = array_column( $kept, 'value' );
-			$opened = array_keys( $values, self::BRACKETS[ $token['value'] ] ?? null, true );
+			$opened = array_keys( $values, $opening, true );
 
 			if ( ! $opened ) {
 				continue;
@@ -196,8 +205,9 @@ final class Date_Format {
 			$inside = array_slice( $values, $start + 1, -1 );
 			$other  = array_diff( $inside, $timezone_chars );
 
-			// Letters, digits, escaped text and other brackets are worth keeping these for.
-			if ( $other === $inside || preg_match( '/[\p{L}\p{N}\\\\()[\]]/u', implode( '', $other ) ) ) {
+			// Letters, digits, escaped text and other brackets are worth keeping these for, and so is text that is
+			// not valid UTF-8, which fails to match.
+			if ( $other === $inside || 0 !== preg_match( '/[\p{L}\p{N}\\\\()[\]]/u', implode( '', $other ) ) ) {
 				continue;
 			}
 
