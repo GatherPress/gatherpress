@@ -15,6 +15,7 @@ import { RichText } from '@wordpress/block-editor';
 import {
 	getInputStyles,
 	getLabelStyles,
+	getLabelText,
 	getLabelWrapperStyles,
 	getOptionUpdates,
 	getWrapperClasses,
@@ -263,7 +264,8 @@ export default function SelectField( {
 								onKeyDown={ ( event ) =>
 									handleKeyDown( event, index )
 								}
-								allowedFormats={ [ 'gatherpress/tooltip' ] }
+								// An option in a select can only be text.
+								allowedFormats={ [] }
 								identifier={ `select-option-${ index }` }
 							/>
 						</div>
@@ -285,7 +287,7 @@ export default function SelectField( {
 					) }
 					{ radioOptions.map( ( option ) => (
 						<option key={ option.id } value={ option.value }>
-							{ option.label }
+							{ getLabelText( option.label ) }
 						</option>
 					) ) }
 				</select>
