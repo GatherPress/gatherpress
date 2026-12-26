@@ -202,7 +202,7 @@ class Test_Abilities extends Base {
 		$post     = $this->mock->post(
 			array(
 				'post_type'   => 'gatherpress_event',
-				'post_title'  => 'Unit Test Meetup',
+				'post_title'  => 'Q&A Meetup',
 				'post_status' => 'publish',
 			)
 		)->get();
@@ -221,7 +221,11 @@ class Test_Abilities extends Base {
 
 		$this->assertCount( 1, $events, 'Failed to assert that one upcoming event is returned.' );
 		$this->assertSame( $post->ID, $events[0]['id'], 'Failed to assert the event ID.' );
-		$this->assertSame( 'Unit Test Meetup', $events[0]['title'], 'Failed to assert the event title.' );
+		$this->assertSame(
+			'Q&A Meetup',
+			$events[0]['title'],
+			'Failed to assert the event title is plain text, without HTML entities.'
+		);
 		$this->assertSame(
 			get_permalink( $post ),
 			$events[0]['url'],

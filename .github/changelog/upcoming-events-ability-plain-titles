@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The upcoming events ability returns event titles as plain text, without HTML entities such as `&#038;`.
