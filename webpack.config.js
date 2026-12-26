@@ -47,6 +47,25 @@ function getVariationEntries() {
 	return entries;
 }
 
+// Counts the lines that run, for the E2E coverage report. Before the other loaders,
+// so it counts the lines of `src/` as they are written.
+const coverageRules = process.env.E2E_COVERAGE
+	? [
+		{
+			test: /\.js$/,
+			include: path.resolve( process.cwd(), 'src' ),
+			enforce: 'pre',
+			loader: 'babel-loader',
+			options: {
+				babelrc: false,
+				configFile: false,
+				parserOpts: { plugins: [ 'jsx' ] },
+				plugins: [ 'babel-plugin-istanbul' ],
+			},
+		},
+	]
+	: [];
+
 module.exports = [
 	// The scripts (classic) config, with the project's extra entries. This
 	// replaces defaultConfig[ 0 ] rather than being appended alongside it —
@@ -114,6 +133,7 @@ module.exports = [
 		module: {
 			...defaultConfig[ 0 ].module,
 			rules: [
+				...coverageRules,
 				...defaultConfig[ 0 ].module.rules.filter(
 					( rule ) =>
 						! /\\\.\(bmp\|png\|jpe\?g\|gif\|webp\)\$/i.test(
@@ -154,6 +174,10 @@ module.exports = [
 	// A distinct chunk filename keeps the two chunk namespaces apart.
 	{
 		...defaultConfig[ 1 ],
+		module: {
+			...defaultConfig[ 1 ].module,
+			rules: [ ...coverageRules, ...defaultConfig[ 1 ].module.rules ],
+		},
 		output: {
 			...defaultConfig[ 1 ].output,
 			chunkFilename: '[id].module.js',

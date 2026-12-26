@@ -11,6 +11,8 @@ import FieldValue, {
 	getLabelStyles,
 	getLabelWrapperStyles,
 	getOptionStyles,
+	getLabelHtml,
+	getLabelText,
 	getOptionUpdates,
 	getWrapperClasses,
 } from '@src/blocks/form-field/helpers';
@@ -634,5 +636,30 @@ describe( 'getOptionUpdates', () => {
 		// Every character is stripped by the slug rules, and an option with an
 		// empty value could never be selected, so the label stands in for it.
 		expect( updates.radioOptions[ 0 ].value ).toBe( '!!!' );
+	} );
+
+	it( 'makes the value from the label\'s text, not its HTML', () => {
+		const valueOf = ( label ) =>
+			getOptionUpdates( {
+				options: [ { label: '', value: '', id: 'a' } ],
+				index: 0,
+				field: 'label',
+				value: label,
+				fieldValue: '',
+			} ).radioOptions[ 0 ].value;
+
+		expect( valueOf( 'Fish &amp; chips' ) ).toBe( 'fish-chips' );
+		expect( valueOf( 'Vegan <span class="gatherpress-tooltip">menu</span>' ) ).toBe( 'vegan-menu' );
+		// A label without Latin letters or digits is its own value.
+		expect( valueOf( '魚 &amp; 米' ) ).toBe( '魚 & 米' );
+	} );
+} );
+
+describe( 'the text and HTML of a label', () => {
+	it( 'keep every character, and lose only the tags', () => {
+		expect( getLabelText( 'Fish &amp; <em>chips</em> ' ) ).toBe( 'Fish & chips ' );
+		expect( getLabelText( undefined ) ).toBe( '' );
+		expect( getLabelHtml( 'Under <18 & over 65' ) ).toBe( 'Under &lt;18 &amp; over 65' );
+		expect( getLabelText( getLabelHtml( '1 < 2 &amp; 3' ) ) ).toBe( '1 < 2 &amp; 3' );
 	} );
 } );

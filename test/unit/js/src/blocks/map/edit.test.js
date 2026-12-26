@@ -1069,6 +1069,19 @@ describe( 'map Edit inside a Query Loop', () => {
 		expect( wrapper.childNodes ).toHaveLength( 0 );
 	} );
 
+	it( 'fetches for a plain Query Loop, which has no namespace', async () => {
+		apiFetch.mockResolvedValue( [] );
+		mockSelect = ( store ) =>
+			'core/block-editor' === store
+				? { ...querySelect( store ), getBlockAttributes: () => ( { query: loop.query } ) }
+				: querySelect( store );
+		renderInLoop();
+		runFetch();
+		await act( async () => jest.advanceTimersByTime( 300 ) );
+
+		expect( apiFetch.mock.lastCall[ 0 ].data ).toEqual( { query: loop.query, queryId: 0, namespace: '' } );
+	} );
+
 	it( 'keeps the map from taking clicks in the post editor, so a click selects the block', async () => {
 		const select = querySelect;
 		mockSelect = ( storeName ) => ( 'core/edit-post' === storeName ? {} : select( storeName ) );
