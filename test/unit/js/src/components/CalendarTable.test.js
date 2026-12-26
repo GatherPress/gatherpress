@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it, jest } from '@jest/globals';
 
 /**
@@ -66,5 +66,39 @@ describe( 'CalendarTable', () => {
 			'0',
 			'0',
 		] );
+	} );
+
+	it( 'names each table and its days', () => {
+		const { container } = render(
+			<CalendarTable
+				showWeekdays
+				captions={ [ 'December 2026' ] }
+				calendar={ { units: [ { dayNames: [ 'Mon', 'Tue' ], weeks }, { dayNames: [], weeks: [] } ] } }
+			/>,
+		);
+
+		expect( screen.getByRole( 'table', { name: 'December 2026' } ) ).toBeTruthy();
+		expect( container.querySelectorAll( 'caption' ) ).toHaveLength( 1 );
+		expect( screen.getAllByRole( 'columnheader' ).map( ( header ) => header.textContent ) ).toEqual( [ 'Mon', 'Tue' ] );
+		expect( container.querySelector( 'thead' ).className ).toBe( '' );
+	} );
+
+	it( 'keeps the days for screen readers when they are not shown', () => {
+		const { container } = render( <CalendarTable calendar={ { dayNames: [ 'Mon' ], weeks: [] } } /> );
+
+		expect( container.querySelector( 'thead' ).className ).toBe( 'gatherpress--screen-reader-text' );
+	} );
+
+	it( 'has headers for the hours and the week numbers when it shows them', () => {
+		const { container } = render(
+			<CalendarTable
+				calendar={ { units: [ { dayNames: [ 'Mon' ], weeks, weekNumbers: [ 50 ] } ] } }
+				timeGridConfig={ { enabled: true } }
+			/>,
+		);
+
+		expect( container.querySelector( 'table' ).className ).toContain( 'gatherpress--has-time-grid' );
+		expect( container.querySelectorAll( '.gatherpress-calendar__time-gutter-header' ) ).toHaveLength( 1 );
+		expect( Array.from( container.querySelectorAll( 'th' ), ( header ) => header.textContent ) ).toEqual( [ '', 'Week', 'Mon' ] );
 	} );
 } );
