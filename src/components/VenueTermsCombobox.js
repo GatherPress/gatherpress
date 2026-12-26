@@ -126,7 +126,7 @@ export const VenueTermsCombobox = ( { search, setSearch, ...props } ) => {
 				save = [ value ];
 			}
 			// Preserve online-event term if it was set.
-			if ( hasOnlineEventTerm && onlineEventTermId ) {
+			if ( hasOnlineEventTerm ) {
 				save = [ ...save, onlineEventTermId ];
 			}
 			updateVenueTaxonomyIds( save );

@@ -216,6 +216,59 @@ test( "In a page's Query Loop, a new venue goes to the Venue block's attributes"
 	expect( editPost ).not.toHaveBeenCalled();
 } );
 
+test( "stays open with an error when a new venue for a block's attributes can't be created", async () => {
+	const goTo = jest.fn();
+	const setAttributes = jest.fn();
+
+	useNavigator.mockReturnValue( { goTo } );
+	apiFetch.mockRejectedValueOnce( new Error( 'Network down' ) );
+
+	const { container } = render( <CreateVenueForm search="Hall" attributes={ {} } setAttributes={ setAttributes } /> );
+
+	await act( async () => {
+		fireEvent.click( container.querySelector( 'button.is-primary' ) );
+	} );
+
+	expect( container.querySelector( '.form-error' ) ).toHaveTextContent( 'Network down' );
+	expect( goTo ).not.toHaveBeenCalled();
+	expect( setAttributes ).not.toHaveBeenCalled();
+} );
+
+test( 'A venue needs a name of at least two characters', () => {
+	const { container, getByLabelText } = render( <CreateVenueForm /> );
+	const type = ( value ) => {
+		fireEvent.change( getByLabelText( 'Venue name' ), { target: { value } } );
+
+		return container.textContent;
+	};
+
+	expect( container.querySelector( 'button.is-primary' ) ).toBeDisabled();
+	expect( type( 'H' ) ).toContain( 'Venue name must be at least 2 characters.' );
+	expect( container.querySelector( 'button.is-primary' ) ).toBeDisabled();
+	expect( type( ' ' ) ).toContain( 'Venue name is required.' );
+	expect( type( 'Hall' ) ).not.toContain( 'Venue name ' );
+	expect( container.querySelector( 'button.is-primary' ) ).not.toBeDisabled();
+} );
+
+test( 'Requests go to the default route before the venue post type loads', async () => {
+	useSelect.mockImplementation( ( selector ) =>
+		selector( () => ( {
+			getPostType: () => undefined,
+			getLastEntitySaveError: () => null,
+			isSavingEntityRecord: () => false,
+		} ) ),
+	);
+	apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } );
+
+	const { container } = render( <CreateVenueForm search="Hall" /> );
+
+	await act( async () => {
+		fireEvent.click( container.querySelector( 'button.is-primary' ) );
+	} );
+
+	expect( apiFetch ).toHaveBeenCalledWith( expect.objectContaining( { path: '/wp/v2/gatherpress_venues' } ) );
+} );
+
 describe( "Assigning a new venue to an occurrence's event as a term", () => {
 	let editPost;
 	let goTo;

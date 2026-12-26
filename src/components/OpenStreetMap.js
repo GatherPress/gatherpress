@@ -47,7 +47,6 @@ const OpenStreetMap = ( props ) => {
 	const [ tilesFailed, setTilesFailed ] = useState( false );
 	const mapId = `map-${ uuidv4() }`;
 	const mapRef = useRef( null );
-	const mapInstanceRef = useRef( null );
 	// Fill the parent — the map wrapper sizes itself via CSS
 	// aspect-ratio / inline width+height, and the Leaflet container must
 	// match so marker placement stays centered on the visible viewport
@@ -95,13 +94,6 @@ const OpenStreetMap = ( props ) => {
 			return;
 		}
 
-		// Clean up previous map instance if it exists.
-		if ( mapInstanceRef.current ) {
-			mapInstanceRef.current.remove();
-			mapInstanceRef.current = null;
-		}
-
-		// Create new map instance.
 		const map = Leaflet.map( mapRef.current, {
 			gestureHandling: true,
 			gestureHandlingOptions: {
@@ -119,7 +111,6 @@ const OpenStreetMap = ( props ) => {
 				},
 			},
 		} ).setView( [ latitude, longitude ], zoom );
-		mapInstanceRef.current = map;
 
 		Leaflet.Icon.Default.imagePath =
 			( pluginUrl || getFromConfig( 'pluginUrl' ) ) +
@@ -193,35 +184,18 @@ const OpenStreetMap = ( props ) => {
 		// computed center drifts. invalidateSize() tells Leaflet to re-read
 		// the container and re-center — once after the next frame for the
 		// initial layout, and again whenever the container's box changes.
-		requestAnimationFrame( () => {
-			if ( mapInstanceRef.current ) {
-				mapInstanceRef.current.invalidateSize();
-				mapInstanceRef.current.setView( [ latitude, longitude ], zoom );
-			}
-		} );
-
-		let resizeObserver = null;
-		if ( 'undefined' !== typeof ResizeObserver ) {
-			resizeObserver = new ResizeObserver( () => {
-				if ( mapInstanceRef.current ) {
-					mapInstanceRef.current.invalidateSize();
-					mapInstanceRef.current.setView(
-						[ latitude, longitude ],
-						zoom,
-					);
-				}
-			} );
-			resizeObserver.observe( mapRef.current );
-		}
+		const fitContainer = () => {
+			map.invalidateSize();
+			map.setView( [ latitude, longitude ], zoom );
+		};
+		const frame = requestAnimationFrame( fitContainer );
+		const resizeObserver = new ResizeObserver( fitContainer );
+		resizeObserver.observe( mapRef.current );
 
 		return () => {
-			if ( resizeObserver ) {
-				resizeObserver.disconnect();
-			}
-			if ( mapInstanceRef.current ) {
-				mapInstanceRef.current.remove();
-				mapInstanceRef.current = null;
-			}
+			cancelAnimationFrame( frame );
+			resizeObserver.disconnect();
+			map.remove();
 		};
 	}, [ Leaflet, latitude, location, longitude, markerLabel, pluginUrl, zoom ] );
 

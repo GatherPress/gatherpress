@@ -26,7 +26,7 @@ import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor'
  *
  * @return {Component} A Navigator component to be rendered.
  */
-export default function VenueNavigator( props = null ) {
+export default function VenueNavigator( props ) {
 	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	// This is necessary because VenueNavigator can be rendered from slotfill.js without any props.
 	// In one occurrence's editor, that's its repeating event's post type.
@@ -98,16 +98,12 @@ export default function VenueNavigator( props = null ) {
 	// Handler for popular venue selection.
 	const handlePopularVenueSelect = useCallback(
 		( venueId ) => {
-			if ( isEventContext && updateVenueTaxonomyIds ) {
-				let save = [ venueId ];
-				// Preserve online-event term if it was set.
-				if ( hasOnlineEventTerm && onlineEventTermId ) {
-					save = [ ...save, onlineEventTermId ];
-				}
-				updateVenueTaxonomyIds( save );
-			}
+			// Preserve online-event term if it was set.
+			updateVenueTaxonomyIds(
+				hasOnlineEventTerm ? [ venueId, onlineEventTermId ] : [ venueId ],
+			);
 		},
-		[ isEventContext, updateVenueTaxonomyIds, hasOnlineEventTerm, onlineEventTermId ],
+		[ updateVenueTaxonomyIds, hasOnlineEventTerm, onlineEventTermId ],
 	);
 
 	return (
@@ -131,7 +127,9 @@ export default function VenueNavigator( props = null ) {
 				{ isEventContext && (
 					<PopularVenues
 						onSelect={ handlePopularVenueSelect }
-						currentId={ venueTaxonomyIds?.[ 0 ] }
+						currentId={ venueTaxonomyIds?.find(
+							( id ) => String( id ) !== String( onlineEventTermId ),
+						) }
 						venuePostType={ venuePostType }
 					/>
 				) }
