@@ -198,6 +198,35 @@ class Test_Sitewide_Feed extends Base {
 	}
 
 	/**
+	 * A feed requested with a query string is valid, unless it is an archive or a search.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_is_valid_with_a_query_string(): void {
+		$instance = new Sitewide_Feed(
+			array( new Template( 'ical', '__return_empty_array' ) ),
+			Setup::QUERY_VAR
+		);
+		$term_id  = $this->factory->term->create( array( 'taxonomy' => 'category' ) );
+
+		$this->go_to( home_url( '/?feed=ical' ) );
+
+		$this->assertTrue( $instance->is_valid(), 'Failed to assert that ?feed=ical is valid.' );
+
+		$this->go_to( home_url( '/?cat=' . $term_id . '&feed=ical' ) );
+
+		$this->assertFalse( $instance->is_valid(), 'Failed to assert that a category feed is not valid.' );
+
+		$this->go_to( home_url( '/?s=x&feed=ical' ) );
+
+		$this->assertFalse( $instance->is_valid(), 'Failed to assert that a search feed is not valid.' );
+	}
+
+	/**
 	 * Coverage for get_rewrite_atts method.
 	 *
 	 * @covers ::get_rewrite_atts

@@ -462,6 +462,7 @@ class Endpoint {
 	 * - Loading a custom template if the endpoint defines one.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Also answers a feed requested as `?feed=ical`.
 	 *
 	 * @see https://developer.wordpress.org/reference/hooks/template_redirect/
 	 *
@@ -477,7 +478,7 @@ class Endpoint {
 			wp_list_filter(
 				$this->types,
 				array(
-					'slug' => get_query_var( $this->query_var ),
+					'slug' => $this->get_requested_slug(),
 				)
 			)
 		);
@@ -515,14 +516,43 @@ class Endpoint {
 	 *
 	 * This method uses the validation callback provided during construction
 	 * to ensure that the query is valid. It also checks if the custom query
-	 * variable is populated.
+	 * variable is populated, or the request is the endpoint's feed as `?feed=ical`.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    A feed requested with a query string is valid too.
 	 *
 	 * @return bool True if the query is valid, false otherwise.
 	 */
 	public function is_valid_query(): bool {
-		return ( $this->validation_callback )() && ! empty( get_query_var( $this->query_var ) );
+		return ( $this->validation_callback )() && '' !== $this->get_requested_slug();
+	}
+
+	/**
+	 * Gets the endpoint slug the request asks for.
+	 *
+	 * Rewrite rules set the endpoint's query var. A link WordPress builds with a
+	 * query string, such as `?feed=ical`, only sets `feed`, so a feed endpoint
+	 * takes its own feed slug from it.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The slug, or an empty string if the request is not for this endpoint.
+	 */
+	private function get_requested_slug(): string {
+		$slug = get_query_var( $this->query_var );
+
+		if ( ! is_string( $slug ) ) {
+			// An array or other junk is not a request for this endpoint.
+			return '';
+		}
+
+		if ( '' !== $slug ) {
+			return $slug;
+		}
+
+		$feed = $this->has_feed();
+
+		return ( '' !== $feed && get_query_var( 'feed' ) === $feed ) ? $feed : '';
 	}
 
 	/**

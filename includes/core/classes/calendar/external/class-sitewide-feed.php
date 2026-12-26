@@ -88,11 +88,12 @@ final class Sitewide_Feed extends Endpoint {
 	 * Determines whether the current request is valid.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves out every archive and search, as `?cat=1&feed=ical` is one.
 	 *
 	 * @return bool True if this is a valid feed request.
 	 */
 	public function is_valid(): bool {
-		return is_feed() && ! is_singular() && ! is_tax() && ! is_post_type_archive();
+		return is_feed() && ! is_singular() && ! is_archive() && ! is_search();
 	}
 
 	/**

@@ -436,6 +436,71 @@ class Test_Endpoint extends Base {
 	}
 
 	/**
+	 * A feed endpoint answers `?feed=ical` without its query var, and nothing else does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_valid_query
+	 * @covers ::get_requested_slug
+	 * @covers ::template_redirect
+	 *
+	 * @return void
+	 */
+	public function test_feed_requested_with_a_query_string(): void {
+		$cases = array(
+			'a feed endpoint'             => array( 'reg_ex/feed/', array( 'feed' => 'ical' ), true ),
+			'another feed'                => array( 'reg_ex/feed/', array( 'feed' => 'rss2' ), false ),
+			'a single endpoint'           => array( 'reg_ex', array( 'feed' => 'ical' ), false ),
+			'a feed endpoint, junk slug'  => array(
+				'reg_ex/feed/',
+				array(
+					'feed'                 => 'ical',
+					'gatherpress_calendar' => 'junk',
+				),
+				false,
+			),
+			'a feed endpoint, array slug' => array(
+				'reg_ex/feed/',
+				array(
+					'feed'                 => 'ical',
+					'gatherpress_calendar' => array( 'x' ),
+				),
+				false,
+			),
+		);
+
+		foreach ( $cases as $label => list( $reg_ex, $query_vars, $activates ) ) {
+			$template       = $this->getMockBuilder( Template::class )
+				->disableOriginalConstructor()
+				->onlyMethods( array( 'activate' ) )
+				->getMock();
+			$template->slug = 'ical';
+			$template->expects( $activates ? $this->once() : $this->never() )->method( 'activate' );
+
+			$instance = new Endpoint(
+				'gatherpress_calendar',
+				'gatherpress_event',
+				'__return_true',
+				array( $template ),
+				$reg_ex
+			);
+
+			$this->mock->wp( array( 'query_vars' => $query_vars ) );
+
+			// Only a feed with no slug of its own is valid; junk is valid and finds no type.
+			$this->assertSame(
+				'junk' === ( $query_vars['gatherpress_calendar'] ?? '' ) || $activates,
+				$instance->is_valid_query(),
+				sprintf( 'Failed to assert the query of %s.', $label )
+			);
+
+			$instance->template_redirect();
+
+			$this->mock->wp()->reset();
+		}
+	}
+
+	/**
 	 * Coverage for get_slugs method.
 	 *
 	 * @covers ::get_slugs
