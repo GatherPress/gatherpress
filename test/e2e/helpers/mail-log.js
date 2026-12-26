@@ -44,11 +44,21 @@ async function expectEmails( requestUtils, title, rows, { reminders = false } = 
 		rows.map( ( [ to, subject ] ) => key( to, subject ) ).sort(),
 	);
 
+	// One person can get two emails with the same subject, such as a reminder
+	// before and after the event moves. Each row takes an email no other row
+	// took, preferring one that has all its texts, so that two rows are never
+	// checked against the same email.
+	const unmatched = [ ...mails ];
+
 	for ( const [ to, subject, texts ] of rows ) {
-		const { message } = mails.find( ( mail ) => key( mail.to, mail.subject ) === key( to, subject ) );
+		const candidates = unmatched.filter( ( mail ) => key( mail.to, mail.subject ) === key( to, subject ) );
+		const mail = candidates.find( ( { message } ) => texts.every( ( text ) => message.includes( text ) ) ) ??
+			candidates[ 0 ];
+
+		unmatched.splice( unmatched.indexOf( mail ), 1 );
 
 		for ( const text of texts ) {
-			expect( message, `The email to ${ to }` ).toContain( text );
+			expect( mail.message, `The email to ${ to }` ).toContain( text );
 		}
 	}
 

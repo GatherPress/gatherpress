@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+Comment: Fix an end-to-end test helper that checked two emails with the same subject against the same email. No user-facing change.
+
