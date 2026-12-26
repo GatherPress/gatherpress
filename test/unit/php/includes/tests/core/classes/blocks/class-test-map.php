@@ -604,7 +604,12 @@ class Test_Map extends Base {
 		);
 		$this->assertSame( 'https://example.org/saved', $link( 'custom' ) );
 		$this->assertSame( '', $link( 'none' ) );
-		$this->assertSame( '', $link( 'google', '' ), 'A venue without coordinates has no map to link to.' );
+		$this->assertSame( '', $link( 'google', '' ), 'A venue without a latitude has no map to link to.' );
+		$this->assertSame(
+			'',
+			Map::get_link( array( 'linkDestination' => 'google' ), '1', '' ),
+			'A venue without a longitude has no map to link to.'
+		);
 		$this->assertSame( '', Map::get_link( array(), '1', '2' ) );
 		$this->assertSame( '', Map::get_link( array( 'linkDestination' => 'custom' ), '1', '2' ) );
 	}
