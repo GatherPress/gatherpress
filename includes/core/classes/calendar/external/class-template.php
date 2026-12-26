@@ -42,6 +42,15 @@ class Template extends Endpoint_Type {
 	protected readonly string $plugin_template_dir;
 
 	/**
+	 * Path of the template chosen for the current request, or '' when there is none.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	protected string $resolved = '';
+
+	/**
 	 * Class constructor.
 	 *
 	 * Initializes the `Template` object by setting the slug, callback, and
@@ -66,6 +75,7 @@ class Template extends Endpoint_Type {
 	 * Activate Endpoint_Type by hooking into relevant parts.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Holds back what other code prints on `template_include`.
 	 *
 	 * @param Endpoint|null $endpoint Class for custom rewrite endpoints and their query handling in GatherPress.
 	 *
@@ -79,8 +89,36 @@ class Template extends Endpoint_Type {
 			// Hook into WordPress' feed handling to load the custom feed template.
 			add_action( sprintf( 'do_feed_%s', $feed_slug ), array( $this, 'load_feed_template' ) );
 		} else {
+			// After the other callbacks, so a buffer that one of them opens, such as a page cache's, isn't discarded.
+			add_action( 'template_redirect', array( Output_Capture::get_instance(), 'start' ), PHP_INT_MAX );
+
 			// Filters the path of the current template before including it.
 			add_filter( 'template_include', array( $this, 'template_include' ) );
+
+			// After other callbacks, and before WordPress opens its own output buffer at 1000.
+			add_action( 'wp_before_include_template', array( $this, 'discard_output' ), 999 );
+		}
+	}
+
+	/**
+	 * Discard what other code printed, right before this endpoint's template runs.
+	 *
+	 * So a theme's own template starts clean too, whether or not it calls
+	 * `Setup::send_ics_file()`. Any other template keeps the output, since it
+	 * may be the page itself.
+	 *
+	 * Compares with the path chosen on `template_include`. Choosing it again
+	 * could load a block template over the one WordPress is about to render.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $template The real path of the template WordPress is about to include.
+	 *
+	 * @return void
+	 */
+	public function discard_output( string $template ): void {
+		if ( '' !== $this->resolved && realpath( $this->resolved ) === $template ) {
+			Output_Capture::get_instance()->discard();
 		}
 	}
 
@@ -124,6 +162,7 @@ class Template extends Endpoint_Type {
 	 * template loader can keep looking.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Remembers the path for `discard_output()`.
 	 *
 	 * @param string $template The path of the default template to include,
 	 *                         defaults to '' so that the template loader keeps looking for templates.
@@ -133,6 +172,10 @@ class Template extends Endpoint_Type {
 		$presets  = $this->get_template_presets();
 		$dir_path = $presets['dir_path'] ?? $this->plugin_template_dir;
 		$resolved = Utility::locate_template( $presets['file_name'], $dir_path );
+
+		// Every block template has the same path, so it can't tell this one from
+		// another page. It renders a page rather than a file, so its output can stay.
+		$this->resolved = 'template-canvas.php' === basename( $resolved ) ? '' : $resolved;
 
 		return $resolved ? $resolved : $template;
 	}
