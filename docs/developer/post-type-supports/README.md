@@ -186,13 +186,16 @@ Enables online event functionality for a post type. This includes:
 - Online Event block rendering (icon and link)
 - Association with the `online-event` term in the `_gatherpress_venue` taxonomy
 
-Declare it together with `gatherpress-event-date`, which makes the post type an event, and `gatherpress-rsvp`, which it needs to have attendees. Without both, only people who can edit the event get the link.
+Declare it together with:
+
+- `gatherpress-event-date`, which makes the post type an event, and `gatherpress-rsvp`, which it needs to have attendees. Without both, only people who can edit the event get the link
+- `gatherpress-venue`, which attaches the taxonomy with the `online-event` term. Without it, an event can't be marked online
 
 #### Usage for gatherpress-online-event
 
 ```php
 register_post_type( 'my_custom_event', array(
-    'supports' => array( 'title', 'editor', 'gatherpress-event-date', 'gatherpress-rsvp', 'gatherpress-online-event' ),
+    'supports' => array( 'title', 'editor', 'gatherpress-event-date', 'gatherpress-rsvp', 'gatherpress-venue', 'gatherpress-online-event' ),
     // ... other args
 ) );
 ```
