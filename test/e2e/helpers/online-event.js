@@ -52,13 +52,14 @@ const joinLink = ( page ) =>
  *
  * @since TBD
  *
- * @param {Object} page    The event's page, as that person.
- * @param {number} eventId The event's post ID.
- * @param {string} link    The link.
+ * @param {Object} page       The event's page, as that person.
+ * @param {number} eventId    The event's post ID.
+ * @param {string} link       The link.
+ * @param {string} [restBase] The event post type's REST base.
  *
  * @return {Promise<void>}
  */
-async function expectNoJoinLink( page, eventId, link ) {
+async function expectNoJoinLink( page, eventId, link, restBase = 'gatherpress_events' ) {
 	await expect( page.locator( '.wp-block-gatherpress-online-event' ) ).toContainText( 'Online event' );
 	await expect( joinLink( page ) ).toHaveCount( 0 );
 
@@ -70,7 +71,7 @@ async function expectNoJoinLink( page, eventId, link ) {
 
 	for ( const address of [
 		page.url(),
-		`/wp-json/wp/v2/gatherpress_events/${ eventId }`,
+		`/wp-json/wp/v2/${ restBase }/${ eventId }`,
 		`${ origin }${ pathname }ical/`,
 	] ) {
 		const response = await page.request.get( address, { headers } );

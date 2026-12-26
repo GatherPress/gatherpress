@@ -132,6 +132,7 @@ Enables the comment-based RSVP system for a post type. This includes:
 - Comment count adjustment to reflect RSVP activity
 - The RSVPs column (and its sortable header) on the admin list table, replacing the standard comments column to avoid confusion with RSVP submissions
 - The "RSVP settings" panel in the block editor sidebar (guest limit, max attendance, anonymous RSVP, per-event toggle)
+- Registration of the post meta that panel saves, each `show_in_rest`: `gatherpress_enable_rsvp`, `gatherpress_enable_open_rsvp`, `gatherpress_enable_anonymous_rsvp`, `gatherpress_guest_limit`, `gatherpress_capacity`, `gatherpress_rsvp_opens_before` and `gatherpress_rsvp_closes_before`. A post that doesn't set its capacity, guest limit or anonymous RSVP uses the site's default from the RSVP settings
 - The notice that offers to email attendees after a save changes the event's date, venue, or status (`Event\Change`)
 
 A post type that declares `gatherpress-event-date` without `gatherpress-rsvp` (e.g. a "production" post type that just wants a premiere date) keeps the datetime column and Event settings sidebar but gets none of the RSVP UI above.
@@ -181,14 +182,20 @@ add_filter( 'gatherpress_venue_post_type', function( $post_type, $event_post_typ
 Enables online event functionality for a post type. This includes:
 
 - Online event toggle and link field in the block editor inspector
+- Registration of the `gatherpress_online_event_link` post meta. The REST API gives its value only to people who can edit the event, and to its attendees until the event ends
 - Online Event block rendering (icon and link)
 - Association with the `online-event` term in the `_gatherpress_venue` taxonomy
+
+Declare it together with:
+
+- `gatherpress-event-date`, which makes the post type an event, and `gatherpress-rsvp`, which it needs to have attendees. Without both, only people who can edit the event get the link
+- `gatherpress-venue`, which attaches the taxonomy with the `online-event` term. Without it, an event can't be marked online
 
 #### Usage for gatherpress-online-event
 
 ```php
 register_post_type( 'my_custom_event', array(
-    'supports' => array( 'title', 'editor', 'gatherpress-event-date', 'gatherpress-online-event' ),
+    'supports' => array( 'title', 'editor', 'gatherpress-event-date', 'gatherpress-rsvp', 'gatherpress-venue', 'gatherpress-online-event' ),
     // ... other args
 ) );
 ```

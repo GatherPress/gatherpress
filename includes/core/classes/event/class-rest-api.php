@@ -18,6 +18,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -73,7 +74,6 @@ final class Rest_Api {
 	protected function setup_hooks(): void {
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
 		add_action( 'rest_api_init', array( $this, 'register_status_field' ) );
-		add_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $this, 'prepare_event_data' ), 10, 2 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'refuse_jsonp' ), 10, 3 );
 	}
 
@@ -547,7 +547,8 @@ final class Rest_Api {
 	 *
 	 * This method prepares and enhances the event data for the response object.
 	 * It retrieves additional meta information, such as the online event link, based on specific conditions.
-	 * The enhanced data is then added to the response.
+	 * The enhanced data is then added to the response. `Meta::register_online_event_meta()` hooks it for each post
+	 * type with an online event link.
 	 *
 	 * @since 0.34.0
 	 * @since 0.35.4 Added the `$post` parameter.
@@ -576,18 +577,25 @@ final class Rest_Api {
 		// - The code is not in an admin context.
 		$online_event_link = $event->maybe_get_online_event_link();
 
-		$response->data['meta']['online_event_link'] = $online_event_link;
-
 		// The link's own meta key is registered with `show_in_rest`, and core
 		// hands a registered value to everyone who can read the post, since
 		// `auth_callback` gates writes rather than reads. Give that key the
 		// same answer, so a viewer gets the link on the terms the event sets
-		// while the editor still loads what it has to save.
-		if (
-			array_key_exists( 'gatherpress_online_event_link', $response->data['meta'] ?? array() )
-			&& ! current_user_can( Event::edit_capability(), $post_id )
-		) {
-			$response->data['meta']['gatherpress_online_event_link'] = $online_event_link;
+		// while the editor still loads what it has to save. A plugin can
+		// register the key under another name in the REST API, even
+		// `online_event_link`, so its value is read before that one is set.
+		$name   = Rest_Fields::rest_names(
+			(string) get_post_type( $post_id ),
+			array( 'gatherpress_online_event_link' )
+		)[0];
+		$stored = $response->data['meta'][ $name ] ?? null;
+
+		$response->data['meta']['online_event_link'] = $online_event_link;
+
+		if ( null !== $stored ) {
+			$response->data['meta'][ $name ] = current_user_can( Event::edit_capability(), $post_id )
+				? $stored
+				: $online_event_link;
 		}
 
 		return $response;
