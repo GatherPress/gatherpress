@@ -21,17 +21,17 @@ add_filter(
 
 ## Files
 
+- [includes/core/classes/rsvp/class-window.php:170](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-window.php#L170)
+```php
+apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
+```
+
 - [includes/core/classes/event/class-event.php:314](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L314)
 ```php
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```
 
 - [includes/core/classes/event/occurrence/class-occurrence.php:100](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L100)
-```php
-apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
-```
-
-- [includes/core/classes/rsvp/class-window.php:170](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-window.php#L170)
 ```php
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```
