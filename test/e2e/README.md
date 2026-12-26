@@ -41,7 +41,7 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 ### `event-tests/`
 
-`event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too. It also checks that a custom date format with the time zone in brackets leaves none empty, in the editor and on the event's page.
+`event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too. It also checks that a custom date format with the time zone in brackets leaves none empty, in the editor and on the event's page. On a site that shows event dates instead of publish dates, a list on a page shows them in both places.
 
 `add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)), and what a visitor's calendar gets ([#3005](https://github.com/GatherPress/gatherpress/issues/3005)): names as the site shows them, and a feed with every change. An author writes those events, since WordPress stores an author's `&` and `>` as HTML entities. It also downloads the iCal and Outlook files while another plugin prints text, which has to stay out of them ([#3004](https://github.com/GatherPress/gatherpress/issues/3004)). `plugins/print-output/` prints that text. It's mapped into the test site the same way as the mail log below, and the spec activates it only for those tests.
 

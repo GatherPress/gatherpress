@@ -1090,6 +1090,72 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A Date block showing when an event was last modified keeps that date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_event_post_date_block
+	 *
+	 * @dataProvider data_modified_date_attributes
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 *
+	 * @return void
+	 */
+	public function test_render_event_post_date_block_keeps_modified_date( array $attributes ): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2025-06-15 10:00:00',
+				'datetime_end'   => '2025-06-15 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_option( 'gatherpress_settings', array( 'use_event_date_for_publish' => '1' ) );
+
+		$content = '<div><time datetime="2025-03-26T12:00:00+00:00">March 26, 2025</time></div>';
+		$block   = array(
+			'blockName' => 'core/post-date',
+			'attrs'     => $attributes,
+		);
+
+		$this->assertSame(
+			$content,
+			Setup::get_instance()->render_event_post_date_block(
+				$content,
+				$block,
+				new WP_Block( $block, array( 'postId' => $post_id ) )
+			)
+		);
+	}
+
+	/**
+	 * How a Date block says it shows the modified date.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, array<string, mixed>>> The attributes.
+	 */
+	public static function data_modified_date_attributes(): array {
+		return array(
+			'its display type' => array( array( 'displayType' => 'modified' ) ),
+			'its binding'      => array(
+				array(
+					'metadata' => array(
+						'bindings' => array(
+							'datetime' => array(
+								'source' => 'core/post-data',
+								'args'   => array( 'field' => 'modified' ),
+							),
+						),
+					),
+				),
+			),
+		);
+	}
+
+	/**
 	 * Coverage for render_event_post_date_block method with a date that starts with a digit.
 	 *
 	 * @covers ::render_event_post_date_block
