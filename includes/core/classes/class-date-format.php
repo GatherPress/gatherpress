@@ -183,7 +183,7 @@ final class Date_Format {
 	private static function drop_bracketed_timezones( array $tokens, array $timezone_chars ): array {
 		$kept = array();
 
-		foreach ( $tokens as $token ) {
+		foreach ( self::split_escapes( $tokens ) as $token ) {
 			$kept[] = $token;
 			$values = array_column( $kept, 'value' );
 			$opened = array_keys( $values, self::BRACKETS[ $token['value'] ] ?? null, true );
@@ -196,8 +196,8 @@ final class Date_Format {
 			$inside = array_slice( $values, $start + 1, -1 );
 			$other  = array_diff( $inside, $timezone_chars );
 
-			// Letters, digits and escaped text are worth keeping the brackets for.
-			if ( $other === $inside || preg_match( '/[\p{L}\p{N}\\\\]/u', implode( '', $other ) ) ) {
+			// Letters, digits, escaped text and other brackets are worth keeping these for.
+			if ( $other === $inside || preg_match( '/[\p{L}\p{N}\\\\()[\]]/u', implode( '', $other ) ) ) {
 				continue;
 			}
 
@@ -206,6 +206,32 @@ final class Date_Format {
 		}
 
 		return $kept;
+	}
+
+	/**
+	 * Split each run of escaped characters, so a bracket in one can be found.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, FormatToken> $tokens The format tokens.
+	 *
+	 * @return array<int, FormatToken> The tokens, with one for each escaped character.
+	 */
+	private static function split_escapes( array $tokens ): array {
+		$split = array();
+
+		foreach ( $tokens as $token ) {
+			preg_match_all( 'literal' === $token['type'] ? '/\\\\.?/su' : '/.+/su', $token['value'], $matches );
+
+			foreach ( $matches[0] as $value ) {
+				$split[] = array(
+					'type'  => $token['type'],
+					'value' => $value,
+				);
+			}
+		}
+
+		return $split;
 	}
 
 	/**

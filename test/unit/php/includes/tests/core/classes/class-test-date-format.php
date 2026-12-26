@@ -178,14 +178,39 @@ class Test_Date_Format extends Base {
 		$this->assertSame( 'g:i a', $drop( 'g:i a (T | P)' ) );
 		$this->assertSame( '', $drop( '(T)' ) );
 		$this->assertSame( 'g:i a', $drop( 'g:i a \(T\)' ), 'Escaped brackets are brackets too.' );
+		$this->assertSame( 'g:i a\h', $drop( 'g:i a \(T\)\h' ), 'Also in a run of escaped text.' );
 		$this->assertSame( 'g:i a', $drop( "g:i a (T\u{85}\u{FEFF})" ), 'Any space goes, as in JavaScript.' );
 		$this->assertSame( 'g:i a ()', $drop( 'g:i a ()' ), 'Brackets without a timezone stay.' );
 		$this->assertSame( 'g:i a (---)', $drop( 'g:i a (---)' ) );
 		$this->assertSame( '(g:i a T)', $drop( '(g:i a T)' ) );
 		$this->assertSame( 'g:i a (\U\T\C P)', $drop( 'g:i a (\U\T\C P)' ) );
+		$this->assertSame( 'g:i a (T[)', $drop( 'g:i a (T[)' ), 'So do those with one left open in them.' );
 		$this->assertSame( 'g:i a (T', $drop( 'g:i a (T' ), 'Brackets left open stay.' );
 		$this->assertSame( 'g:i a (T]', $drop( 'g:i a (T]' ), 'The brackets must match.' );
 		$this->assertSame( ') H:i', $drop( ') H:i' ), 'A closing bracket with nothing before it stays.' );
+	}
+
+	/**
+	 * A run of escaped characters becomes a token for each, and nothing else changes.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::split_escapes
+	 *
+	 * @return void
+	 */
+	public function test_split_escapes(): void {
+		$tokens = Utility::invoke_hidden_static_method(
+			Date_Format::class,
+			'split_escapes',
+			array( Core_Utility::tokenize_date_format( "H\n\日\)\\" ) )
+		);
+
+		$this->assertSame( array( 'H', "\n", '\日', '\)', '\\' ), array_column( $tokens, 'value' ) );
+		$this->assertSame(
+			array( 'char', 'char', 'literal', 'literal', 'literal' ),
+			array_column( $tokens, 'type' )
+		);
 	}
 
 	/**

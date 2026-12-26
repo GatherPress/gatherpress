@@ -962,6 +962,7 @@ describe( 'removeNonTimePHPFormatChars', () => {
 		[ 'at the start', '(T) g:i a', 'g:i a' ],
 		[ 'text after them', 'F j, Y H:i (T) \\U\\h\\r', 'H:i \\U\\h\\r' ],
 		[ 'escaped brackets', 'F j, Y g:i a \\(T\\)', 'g:i a' ],
+		[ 'escaped brackets by escaped text', 'F j, Y g:i a \\(T\\)\\h', 'g:i a\\h' ],
 		[ 'any space, as in PHP', 'F j, Y g:i a (T\u0085\uFEFF)', 'g:i a' ],
 	] )( 'drops the brackets around a timezone: %s', ( name, format, expected ) => {
 		expect( removeNonTimePHPFormatChars( format ) ).toBe( expected );
@@ -973,6 +974,7 @@ describe( 'removeNonTimePHPFormatChars', () => {
 		[ 'without a timezone', 'H:i ()', 'H:i ()' ],
 		[ 'with only punctuation', 'H:i (---)', 'H:i (---)' ],
 		[ 'left open', 'H:i (T', 'H:i (' ],
+		[ 'with one left open in them', 'H:i (T[)', 'H:i ([)' ],
 		[ 'that do not match', 'H:i (T]', 'H:i (]' ],
 		[ 'closed before the first character', ') H:i', ') H:i' ],
 	] )( 'keeps other brackets: %s', ( name, format, expected ) => {

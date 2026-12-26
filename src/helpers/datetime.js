@@ -931,14 +931,19 @@ const BRACKETS = { ')': '(', ']': '[', '\\)': '\\(', '\\]': '\\[' };
 function dropBracketedTimezones( tokens, timezoneChars ) {
 	let kept = [];
 
-	tokens.forEach( ( token ) => {
+	// A run of escaped characters is split, so a bracket in one can be found.
+	const split = tokens.flatMap( ( { type, value } ) =>
+		( 'literal' === type ? value.match( /\\.?/gsu ) : [ value ] ).map( ( part ) => ( { type, value: part } ) ),
+	);
+
+	split.forEach( ( token ) => {
 		const values = kept.map( ( { value } ) => value );
 		const start = values.lastIndexOf( BRACKETS[ token.value ] );
 		const inside = values.slice( start + 1 );
 		const other = inside.filter( ( value ) => ! timezoneChars.includes( value ) );
 
-		// Letters, digits and escaped text are worth keeping the brackets for.
-		if ( -1 === start || other.length === inside.length || /[\p{L}\p{N}\\]/u.test( other.join( '' ) ) ) {
+		// Letters, digits, escaped text and other brackets are worth keeping these for.
+		if ( -1 === start || other.length === inside.length || /[\p{L}\p{N}\\()[\]]/u.test( other.join( '' ) ) ) {
 			kept.push( token );
 			return;
 		}
