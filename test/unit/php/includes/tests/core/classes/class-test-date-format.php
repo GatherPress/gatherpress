@@ -211,6 +211,20 @@ class Test_Date_Format extends Base {
 			array( 'char', 'char', 'literal', 'literal', 'literal' ),
 			array_column( $tokens, 'type' )
 		);
+
+		foreach ( array( "Y年 H:i \xff", "H:i \\h\\\xe0\\)" ) as $format ) {
+			$tokens = Utility::invoke_hidden_static_method(
+				Date_Format::class,
+				'split_escapes',
+				array( Core_Utility::tokenize_date_format( $format ) )
+			);
+
+			$this->assertSame(
+				$format,
+				implode( '', array_column( $tokens, 'value' ) ),
+				'Text that is not valid UTF-8 stays whole.'
+			);
+		}
 	}
 
 	/**

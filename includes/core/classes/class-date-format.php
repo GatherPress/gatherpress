@@ -221,9 +221,18 @@ final class Date_Format {
 		$split = array();
 
 		foreach ( $tokens as $token ) {
-			preg_match_all( 'literal' === $token['type'] ? '/\\\\.?/su' : '/.+/su', $token['value'], $matches );
+			$values = array( $token['value'] );
 
-			foreach ( $matches[0] as $value ) {
+			// Text that is not valid UTF-8 can only be read by the byte, as the tokenizer does.
+			if (
+				'literal' === $token['type']
+				&& ( preg_match_all( '/\\\\.?/su', $token['value'], $matches )
+					|| preg_match_all( '/\\\\.?/s', $token['value'], $matches ) )
+			) {
+				$values = $matches[0];
+			}
+
+			foreach ( $values as $value ) {
 				$split[] = array(
 					'type'  => $token['type'],
 					'value' => $value,
