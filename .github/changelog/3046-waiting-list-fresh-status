@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Unpublishing or trashing an event just before a free spot is filled no longer moves someone up from its waiting list.

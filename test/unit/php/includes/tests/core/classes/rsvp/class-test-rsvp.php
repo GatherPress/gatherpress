@@ -329,6 +329,46 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * The status is read past the cache, and RSVPs without an event have none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fresh_has_open_status
+	 *
+	 * @return void
+	 */
+	public function test_fresh_has_open_status(): void {
+		global $wpdb;
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp    = new Rsvp( $post_id );
+
+		$this->assertTrue(
+			Utility::invoke_hidden_method( $rsvp, 'fresh_has_open_status' ),
+			'Failed to assert a published event is open.'
+		);
+
+		// Another request switches it to a draft; this one's cache still says it's published.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update( $wpdb->posts, array( 'post_status' => 'draft' ), array( 'ID' => $post_id ) );
+
+		$this->assertSame( 'publish', get_post_status( $post_id ), 'Failed to assert the status is cached.' );
+		$this->assertFalse(
+			Utility::invoke_hidden_method( $rsvp, 'fresh_has_open_status' ),
+			'Failed to assert the draft is read past the cache.'
+		);
+
+		// On another event's page, whose status must not stand in for the missing event's.
+		$this->go_to( get_permalink( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) ) );
+		the_post();
+
+		$this->assertFalse(
+			Utility::invoke_hidden_method( new Rsvp( PHP_INT_MAX ), 'fresh_has_open_status' ),
+			'Failed to assert RSVPs without an event are not open.'
+		);
+	}
+
+	/**
 	 * Removing an attendee moves the next person up in the same request.
 	 *
 	 * @since TBD

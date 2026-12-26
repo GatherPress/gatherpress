@@ -1,6 +1,9 @@
 const { readFile } = require( 'node:fs/promises' );
 const { test, expect } = require( '@playwright/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { createPerson, deletePerson, openAs } = require( '../helpers/people' );
+const { createEvent } = require( '../helpers/rsvp-event' );
+const { createVenue } = require( '../helpers/venue' );
 
 /**
  * A saved dropdown item that links to a calendar.
@@ -192,5 +195,105 @@ test.describe( 'Add to calendar menu', () => {
 				expect( calendar ).not.toContain( 'by another plugin' );
 			} );
 		}
+	} );
+} );
+
+/**
+ * What a visitor's calendar gets, from an event an author wrote (#3005).
+ *
+ * WordPress stores an author's `&` and `>` as HTML entities, and an
+ * administrator's as typed, so only an author's names test the difference.
+ */
+test.describe( 'Calendar output', () => {
+	let requestUtils;
+	let author;
+	let authorUtils;
+
+	test.beforeAll( async () => {
+		const { baseURL, storageState } = test.info().project.use;
+
+		requestUtils = await RequestUtils.setup( { baseURL, storageStatePath: storageState } );
+	} );
+
+	test.beforeEach( async () => {
+		author = await createPerson( requestUtils, 'Author' );
+		await requestUtils.rest( {
+			path: `/wp/v2/users/${ author.id }`,
+			method: 'POST',
+			data: { roles: [ 'author' ] },
+		} );
+		authorUtils = await RequestUtils.setup( { baseURL: test.info().project.use.baseURL, user: author } );
+	} );
+
+	test.afterEach( async () => {
+		await authorUtils.request.dispose();
+		// Deletes the author's event and venue too.
+		await deletePerson( requestUtils, author.id );
+	} );
+
+	test.afterAll( () => requestUtils.request.dispose() );
+
+	test( 'has the names as the site shows them', async ( { browser } ) => {
+		const suffix = Date.now();
+		const title = `Q&A: 5 > 3 ${ suffix }`;
+		const location = `Tom & Jerry ${ suffix }, 12 Main Street`;
+		const eventId = await createEvent( authorUtils, {
+			title,
+			content: addToCalendar( 'Add to calendar', 'calendar-output' ),
+		} );
+		const { termId } = await createVenue( authorUtils, {
+			title: `Tom & Jerry ${ suffix }`,
+			address: '12 Main Street',
+		} );
+
+		await authorUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ eventId }`,
+			method: 'POST',
+			data: { _gatherpress_venue: [ termId ] },
+		} );
+
+		const visitor = await openAs( browser, test.info().project.use.baseURL, `/?p=${ eventId }` );
+
+		await visitor.getByRole( 'button', { name: 'Add to calendar' } ).click();
+
+		// Read from the link, so the test doesn't depend on Google.
+		const google = visitor.getByRole( 'link', { name: 'Google Calendar' } );
+		const response = await visitor.context().request.get( await google.getAttribute( 'href' ), { maxRedirects: 0 } );
+		const { searchParams } = new URL( response.headers().location );
+
+		expect( searchParams.get( 'text' ) ).toBe( title );
+		expect( searchParams.get( 'location' ) ).toBe( location );
+
+		const ical = visitor.getByRole( 'link', { name: 'iCal' } );
+		const file = await visitor.context().request.get( await ical.getAttribute( 'href' ) );
+		const calendar = await file.text();
+		const lines = calendar.replace( /\r\n[ \t]/g, '' ).split( '\r\n' );
+
+		expect( lines ).toContain( `SUMMARY:${ title }` );
+		expect( lines ).toContain( `LOCATION:${ location.replace( ',', '\\,' ) }` );
+		expect( calendar.endsWith( 'END:VCALENDAR\r\n' ) ).toBe( true );
+		await visitor.context().close();
+	} );
+
+	test( 'shows each change in the feed right away', async ( { browser } ) => {
+		const suffix = Date.now();
+		const eventId = await createEvent( authorUtils, { title: `Feed ${ suffix }`, content: '' } );
+		const visitor = await openAs( browser, test.info().project.use.baseURL, `/?p=${ eventId }` );
+		const feed = new URL( '../feed/ical/', visitor.url() ).href;
+
+		// Several changes, so that some come in the same second as the one before.
+		for ( const change of [ 'one', 'two', 'three', 'four', 'five' ] ) {
+			await authorUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ eventId }`,
+				method: 'POST',
+				data: { title: `Feed ${ suffix } ${ change }` },
+			} );
+
+			const response = await visitor.context().request.get( feed );
+
+			expect( await response.text() ).toContain( `SUMMARY:Feed ${ suffix } ${ change }\r\n` );
+		}
+
+		await visitor.context().close();
 	} );
 } );

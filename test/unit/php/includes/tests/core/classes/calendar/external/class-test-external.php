@@ -478,6 +478,74 @@ class Test_External extends Base {
 	}
 
 	/**
+	 * Names show the characters people typed in every calendar, not the entities WordPress stores for them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::decode
+	 * @covers ::get_google_destination_url
+	 * @covers ::get_yahoo_destination_url
+	 * @covers ::get_ical_event_string
+	 *
+	 * @return void
+	 */
+	public function test_calendar_output_decodes_names(): void {
+		$event_id = $this->make_event( true );
+		$venue_id = get_page_by_path( 'brooklyn-office', OBJECT, Venue::POST_TYPE )->ID;
+
+		// As for a user without `unfiltered_html`, such as an Author.
+		kses_init_filters();
+		wp_update_post(
+			array(
+				'ID'         => $event_id,
+				'post_title' => "Q&A: 5 > 3 < 4, and R&amp;D's",
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'         => $venue_id,
+				'post_title' => 'Rock & Roll Hall',
+			)
+		);
+		kses_remove_filters();
+
+		$this->assertStringContainsString( 'Q&amp;A: 5 &gt; 3 &lt; 4', get_post( $event_id )->post_title );
+
+		$instance = new External( $event_id );
+		$title    = "Q&A: 5 > 3 < 4, and R&D's";
+		$location = 'Rock & Roll Hall, 123 Main; Street, Brooklyn';
+
+		wp_parse_str( (string) wp_parse_url( $instance->get_google_destination_url(), PHP_URL_QUERY ), $google );
+		wp_parse_str( (string) wp_parse_url( $instance->get_yahoo_destination_url(), PHP_URL_QUERY ), $yahoo );
+
+		$this->assertSame( array( $title, $location ), array( $google['text'], $google['location'] ) );
+		$this->assertSame( array( $title, $location ), array( $yahoo['title'], $yahoo['in_loc'] ) );
+
+		$lines = explode( "\r\n", str_replace( "\r\n ", '', $instance->get_ical_event_string() ) );
+
+		$this->assertContains( "SUMMARY:Q&A: 5 > 3 < 4\\, and R&D's", $lines );
+		$this->assertContains( 'LOCATION:Rock & Roll Hall\\, 123 Main\\; Street\\, Brooklyn', $lines );
+	}
+
+	/**
+	 * A line break written as an entity stays inside its own iCal line, so a title can't add a property.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::decode
+	 * @covers ::get_ical_event_string
+	 *
+	 * @return void
+	 */
+	public function test_an_encoded_line_break_adds_no_ical_line(): void {
+		$instance = new External( $this->make_event( false, 'Talk&#10;ATTENDEE:x&NewLine;ORGANIZER:y' ) );
+		$vevent   = $instance->get_ical_event_string();
+
+		$this->assertStringContainsString( 'SUMMARY:Talk\\nATTENDEE:x\\nORGANIZER:y', $vevent );
+		$this->assertSame( 0, preg_match( '/^(ATTENDEE|ORGANIZER)/m', $vevent ) );
+	}
+
+	/**
 	 * The calendar links and the iCal and Outlook download carry no name or
 	 * address of a venue that is a draft or private.
 	 *

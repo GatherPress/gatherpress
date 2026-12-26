@@ -40,6 +40,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too. It also checks that a custom date format with the time zone in brackets leaves none empty, in the editor and on the event's page.
 
+`add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)), and what a visitor's calendar gets ([#3005](https://github.com/GatherPress/gatherpress/issues/3005)): names as the site shows them, and a feed with every change. An author writes those events, since WordPress stores an author's `&` and `>` as HTML entities.
+
 `recurring-events.spec.js` covers what organizers do with a repeating event, and what viewers then see. Organizers make an event repeat until a date, change or cancel one occurrence, change the schedule, and set when RSVPs open. Viewers move between occurrences with the Occurrence Selector, find them in event lists and the Event Calendar, and RSVP to and comment on one occurrence without affecting the others. What a schedule change does to RSVPs, and its emails, are in `rsvp-tests/`.
 
 `venues.spec.js` covers where an event is. An organizer adds a new venue from the event, moves the event to another venue, and changes a venue's details, and a visitor sees it on the event's page and in its calendar file. A venue that is a draft or has a password stays hidden in both. `answerAddressLookups()` in `helpers/venue.js` answers the editor's address lookups, so the tests don't depend on the outside service.
@@ -56,7 +58,7 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `event-reminders.spec.js` covers the reminder attendees get a day before an event starts: only the attendees of the occurrence that is about to start, once each, none for a canceled occurrence or to a member who turned reminders off, and another when the event moves. Whether a reminder is due depends on the time now, so its events start about 20 hours after the test runs.
 
-`rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, sees who an anonymous attendee is, approves a visitor's RSVP, and takes attendees off a full event, which moves up and emails the next in line ([#2997](https://github.com/GatherPress/gatherpress/issues/2997)). Members attend, change their mind, bring guests, and move up from the waiting list. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
+`rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, sees who an anonymous attendee is, approves a visitor's RSVP, and takes attendees off a full event, which moves up and emails the next in line ([#2997](https://github.com/GatherPress/gatherpress/issues/2997)), unless the event becomes a draft just then ([#3046](https://github.com/GatherPress/gatherpress/issues/3046)). Members attend, change their mind, bring guests, and move up from the waiting list. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
 
 The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test has the same one, so a test that sends the form may wait for the one before it.
 
@@ -65,6 +67,10 @@ The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test
 `plugins/mail-log/` keeps outgoing emails instead of sending them. `.wp-env.test.json` maps it into the test site as `gatherpress-e2e-mail-log`, inactive, because PHPUnit runs in the same site and tests real mail calls. A spec that needs it activates it in `beforeAll` and deactivates it in `afterAll`, with `setMailLog()` from `helpers/mail-log.js`, which also deletes the emails.
 
 `GET /gatherpress-e2e/v1/mail?search=<text>` first runs the queued email jobs, since WP-Cron can't reach the site from inside its container, and then returns the emails with that text in them. It doesn't wait for a job's time, so emails about a schedule change, sent minutes after it, are there right away. Search for the event's unique title. With `reminders=1`, it runs GatherPress's hourly check for reminders first.
+
+## Changing an event while an RSVP waits
+
+`plugins/rsvp-lock/` makes two requests overlap, which a test can't time by hand. `draftDuring()` from `helpers/rsvp-lock.js` activates it, holds the event's RSVP lock until the change it is given waits for it, switches the event to a draft, and lets the change go on.
 
 ## Conventions
 
