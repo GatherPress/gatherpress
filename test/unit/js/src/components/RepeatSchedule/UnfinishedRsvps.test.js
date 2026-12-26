@@ -7,6 +7,7 @@ import { act, render } from '@testing-library/react';
 /**
  * WordPress dependencies
  */
+import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { createReduxStore, createRegistry, RegistryProvider } from '@wordpress/data';
 
@@ -15,6 +16,7 @@ import { createReduxStore, createRegistry, RegistryProvider } from '@wordpress/d
  */
 import UnfinishedRsvps, { NOTICE_ID } from '@src/components/RepeatSchedule/UnfinishedRsvps';
 
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
 const PATTERN = { frequency: 'WEEKLY' };
@@ -48,6 +50,7 @@ const noticesStore = () => {
 describe( 'UnfinishedRsvps', () => {
 	let registry;
 	let view;
+	let button;
 
 	/**
 	 * Show the component for an event with a saved field.
@@ -92,11 +95,14 @@ describe( 'UnfinishedRsvps', () => {
 			.map( ( { status, content } ) => [ status, content ] );
 	const retry = () => act( async () => {
 		// Not awaited, since a test can leave the request unanswered.
-		warning().actions[ 0 ].onClick();
+		warning().actions[ 0 ].onClick( { currentTarget: button } );
 	} );
 
 	beforeEach( () => {
 		apiFetch.mockReset();
+		speak.mockReset();
+		document.body.innerHTML = '<div tabindex="-1"><button>Try again</button></div>';
+		button = document.querySelector( 'button' );
 	} );
 
 	afterEach( () => view.unmount() );
@@ -167,6 +173,82 @@ describe( 'UnfinishedRsvps', () => {
 			[ 'error', 'Another save is in progress.' ],
 			[ 'error', 'The RSVPs couldn\'t be changed. Try again.' ],
 		] );
+	} );
+
+	it.each( [
+		[ 1, '1 RSVP was moved or canceled, but the email about it couldn\'t be sent.' ],
+		[ 2, '2 RSVPs were moved or canceled, but the emails about them couldn\'t be sent.' ],
+	] )( 'says how many emails could not be sent: %d', async ( unsent, message ) => {
+		show( { pattern: PATTERN, unfinished_rsvps: 0, unsent_rsvp_emails: unsent } );
+		expect( warning().content ).toBe( message );
+
+		apiFetch.mockResolvedValueOnce( { unfinished_rsvps: 0, unsent_rsvp_emails: unsent } );
+		await retry();
+		expect( warning().content ).toBe( message );
+
+		apiFetch.mockResolvedValueOnce( { unfinished_rsvps: 0, unsent_rsvp_emails: 0 } );
+		await retry();
+		expect( warning() ).toBeUndefined();
+		expect( snackbars() ).toEqual( [
+			[ 'error', 'The emails still couldn\'t be sent. Try again later.' ],
+			[ 'success', 'The remaining emails are on their way.' ],
+		] );
+	} );
+
+	it( 'says both when RSVPs and emails are left', () => {
+		show( { pattern: PATTERN, unfinished_rsvps: 1, unsent_rsvp_emails: 1 } );
+
+		expect( warning().content ).toBe(
+			'The schedule is saved, but 1 RSVP to a removed occurrence couldn\'t be moved or canceled. ' +
+			'1 RSVP was moved or canceled, but the email about it couldn\'t be sent.',
+		);
+	} );
+
+	it( 'shows that it is trying again', async () => {
+		show( { pattern: PATTERN, unfinished_rsvps: 1 } );
+
+		let answer;
+		apiFetch.mockReturnValueOnce( new Promise( ( resolve ) => {
+			answer = resolve;
+		} ) );
+		await retry();
+
+		expect( warning().actions[ 0 ] ).toMatchObject( { label: 'Trying again…', disabled: true } );
+		expect( speak ).toHaveBeenCalledWith( 'Trying again…' );
+
+		await act( async () => answer( { unfinished_rsvps: 1, unsent_rsvp_emails: 0 } ) );
+		expect( warning().actions[ 0 ] ).toMatchObject( { label: 'Try again', disabled: false } );
+	} );
+
+	it.each( [
+		[ 'moves focus to the editor when the button goes away', true, 0, true ],
+		[ 'leaves focus on a button that stays', true, 1, false ],
+		[ 'leaves focus that is elsewhere', false, 0, false ],
+	] )( '%s', async ( label, focused, left, moves ) => {
+		show( { pattern: PATTERN, unfinished_rsvps: 2 } );
+
+		if ( focused ) {
+			button.focus();
+		}
+
+		const before = document.activeElement;
+
+		apiFetch.mockResolvedValue( { unfinished_rsvps: left, unsent_rsvp_emails: 0 } );
+		await retry();
+
+		expect( document.activeElement ).toBe( moves ? button.parentElement : before );
+	} );
+
+	it( 'does without a part of the editor to move focus to', async () => {
+		show( { pattern: PATTERN, unfinished_rsvps: 1 } );
+		button.parentElement.removeAttribute( 'tabindex' );
+		button.focus();
+
+		apiFetch.mockResolvedValue( { unfinished_rsvps: 0, unsent_rsvp_emails: 0 } );
+		await retry();
+
+		expect( warning() ).toBeUndefined();
+		expect( document.activeElement ).toBe( button );
 	} );
 
 	it( 'keeps the count of a schedule saved meanwhile', async () => {

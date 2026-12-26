@@ -1321,15 +1321,15 @@ final class Rest_Api {
 	}
 
 	/**
-	 * Move and cancel the RSVPs still to be changed.
+	 * Move and cancel the RSVPs still to be changed, and queue the emails still to be sent.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response|WP_Error How many RSVPs are left, as `unfinished_rsvps`, or an error while another
-	 *                                   save of the schedule is in progress.
+	 * @return WP_REST_Response|WP_Error How many are left, as `unfinished_rsvps` and `unsent_rsvp_emails`, or an
+	 *                                   error while another save of the schedule is in progress.
 	 */
 	public function retry_repeat_rsvps( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$post_id = (int) $request->get_param( 'post_id' );
@@ -1348,6 +1348,11 @@ final class Rest_Api {
 			return $done;
 		}
 
-		return new WP_REST_Response( array( 'unfinished_rsvps' => $change->unfinished() ) );
+		return new WP_REST_Response(
+			array(
+				'unfinished_rsvps'   => $change->unfinished(),
+				'unsent_rsvp_emails' => $change->unsent(),
+			)
+		);
 	}
 }

@@ -155,9 +155,10 @@ final class Field {
 		$schedule = $this->describe_schedule( new Event( $post->ID ) );
 
 		// For organizers only: how many people had RSVPs isn't for anyone who can read the event.
-		$schedule['unfinished_rsvps'] = current_user_can( Event::edit_capability(), $post->ID )
-			? ( new Schedule_Change( $post->ID ) )->unfinished()
-			: 0;
+		$change = current_user_can( Event::edit_capability(), $post->ID ) ? new Schedule_Change( $post->ID ) : null;
+
+		$schedule['unfinished_rsvps']   = $change?->unfinished() ?? 0;
+		$schedule['unsent_rsvp_emails'] = $change?->unsent() ?? 0;
 
 		return $schedule;
 	}
@@ -277,34 +278,34 @@ final class Field {
 			'type'        => array( 'object', 'null' ),
 			'context'     => array( 'view', 'edit' ),
 			'properties'  => array(
-				'pattern'          => array(
+				'pattern'            => array(
 					'description' => __( 'The rule that applies today, or null to stop repeating.', 'gatherpress' ),
 					'type'        => array( 'object', 'null' ),
 					'properties'  => $this->pattern_schema(),
 				),
-				'scheduled'        => array(
+				'scheduled'          => array(
 					'description' => __(
 						'A change starting later. Left out of a save or sent back, it is kept; only null removes it.',
 						'gatherpress'
 					),
 					'type'        => array( 'object', 'null' ),
 				),
-				'from'             => array(
+				'from'               => array(
 					'description' => __( 'The first date a change to a started event applies.', 'gatherpress' ),
 					'type'        => array( 'string', 'null' ),
 				),
-				'rsvps'            => Schedule_Change_Choice::schema(),
-				'ended'            => array(
+				'rsvps'              => Schedule_Change_Choice::schema(),
+				'ended'              => array(
 					'description' => __( 'Whether every rule has ended.', 'gatherpress' ),
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
-				'showable'         => array(
+				'showable'           => array(
 					'description' => __( 'Whether one pattern can show the schedule.', 'gatherpress' ),
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
-				'unfinished_rsvps' => array(
+				'unfinished_rsvps'   => array(
 					'description' => __(
 						'How many RSVPs to removed occurrences are still to be moved or canceled, for event editors.',
 						'gatherpress'
@@ -312,7 +313,15 @@ final class Field {
 					'type'        => 'integer',
 					'readonly'    => true,
 				),
-				'last_end'         => array(
+				'unsent_rsvp_emails' => array(
+					'description' => __(
+						'How many RSVPs were moved or canceled without an email about it yet, for event editors.',
+						'gatherpress'
+					),
+					'type'        => 'integer',
+					'readonly'    => true,
+				),
+				'last_end'           => array(
 					'description' => __(
 						'When the series\' last occurrence ends, in UTC, or null when it has no end.',
 						'gatherpress'

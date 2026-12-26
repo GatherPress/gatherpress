@@ -63,6 +63,22 @@ final class Schedule_Change_Email {
 	}
 
 	/**
+	 * Whether an RSVP has anyone to email.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return bool False when the RSVP is gone or nobody can be found for it.
+	 */
+	public function reaches( int $comment_id ): bool {
+		$row = $this->recipient( $comment_id );
+
+		// An account can be deleted after it RSVPs. Without an address, a provider of its own can still reach someone.
+		return $row && ( ! $row['is_user'] || get_userdata( $row['user_id'] ) );
+	}
+
+	/**
 	 * Queue the email about a change.
 	 *
 	 * @since TBD
@@ -71,7 +87,7 @@ final class Schedule_Change_Email {
 	 * @param array<int, string> $changed The removed occurrence each RSVP the change moved or canceled was for, by
 	 *                                    the RSVP's comment ID.
 	 *
-	 * @return bool True when the email is queued.
+	 * @return bool True when the email is queued, false when it can't be or there is nobody to email.
 	 */
 	public function queue( int $post_id, array $changed ): bool {
 		$people = array();
