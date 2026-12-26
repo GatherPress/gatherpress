@@ -1147,11 +1147,13 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
-	 * A move whose link can't be saved isn't announced or emailed, and a retry finishes it with the same new RSVP.
+	 * A move whose link can't be saved is undone, and neither announced nor emailed, and a retry finishes it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::apply
+	 * @covers ::together
+	 * @covers ::forget_undone
 	 * @covers ::mark
 	 *
 	 * @return void
@@ -1163,10 +1165,9 @@ class Test_Schedule_Change extends Base {
 			array( 'INSERT', Schedule_Change::MOVED_TO_META ),
 			fn(): array => $this->change( $post_id, array( 'default' => 'next' ) )
 		);
-		$there   = ( new Storage( $post_id, '20990202T190000' ) )->all();
 
 		$this->assertSame( array(), $changed );
-		$this->assertCount( 1, $there );
+		$this->assertSame( array(), ( new Storage( $post_id, '20990202T190000' ) )->all(), 'Nobody has both.' );
 		$this->assertSame( '', Schedule_Change::label( $old ), 'It is not a record yet.' );
 		$this->assertSame( 1, $this->reported( $post_id ) );
 		$this->run_mail_jobs();
@@ -1174,8 +1175,10 @@ class Test_Schedule_Change extends Base {
 
 		$this->retry( $post_id );
 
+		$there = ( new Storage( $post_id, '20990202T190000' ) )->all();
+
+		$this->assertCount( 1, $there );
 		$this->assertSame( (int) $there[0]->comment->comment_ID, $this->moved_to( $old ) );
-		$this->assertCount( 1, ( new Storage( $post_id, '20990202T190000' ) )->all() );
 		$this->run_mail_jobs();
 		$this->assertCount( 1, $this->sent );
 		$this->assertStringContainsString( 'Your RSVP is now for February 2, 2099', $this->sent[0]['message'] );
@@ -1200,11 +1203,14 @@ class Test_Schedule_Change extends Base {
 			fn(): array => $this->change( $post_id, array( 'default' => 'next' ) )
 		);
 
-		$this->assertNotSame( 0, $this->moved_to( $old ) );
+		$this->assertSame( 0, $this->moved_to( $old ), 'The link is undone with the rest.' );
 		$this->assertSame( Status::ATTENDING, Storage::get_status( $old ) );
 		$this->assertSame( 1, $this->reported( $post_id ) );
 
-		$this->respond( $post_id, '20990202T190000', 'ann@example.test', 'not_attending' );
+		// As a database without transactions leaves it.
+		$new = $this->respond( $post_id, '20990202T190000', 'ann@example.test', 'not_attending' );
+
+		update_comment_meta( $old, Schedule_Change::MOVED_TO_META, $new );
 		$this->retry( $post_id );
 
 		$this->assertSame( Schedule_Change::CANCELED, get_comment( $old )->comment_approved );
@@ -1232,7 +1238,12 @@ class Test_Schedule_Change extends Base {
 
 		$this->assertSame( Status::ATTENDING, Storage::get_status( $old ) );
 		$this->assertSame( 1, $this->reported( $post_id ) );
+		$this->assertSame( array(), ( new Storage( $post_id, '20990202T190000' ) )->all() );
 
+		// As a database without transactions leaves it.
+		$half = $this->respond( $post_id, '20990202T190000', 'ann@example.test' );
+
+		wp_delete_object_term_relationships( $half, Status::TAXONOMY );
 		$this->retry( $post_id );
 
 		$there = ( new Storage( $post_id, '20990202T190000' ) )->all();
@@ -1518,5 +1529,124 @@ class Test_Schedule_Change extends Base {
 		add_filter( 'query', $busy );
 		$this->assertSame( array( 409, 'gatherpress_rules_busy' ), $ask( $post_id ) );
 		remove_filter( 'query', $busy );
+	}
+
+	/**
+	 * A date that comes back after a failed move has its RSVP, and the attendee has no other.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::together
+	 *
+	 * @return void
+	 */
+	public function test_date_back_after_a_failed_move(): void {
+		$post_id = $this->series();
+		$weekly  = ( new Event( $post_id ) )->rules()->all()[0]->to_meta();
+		$old     = $this->respond( $post_id, '12' );
+
+		$this->refusing(
+			array( 'INSERT', Schedule_Change::MOVED_TO_META ),
+			fn(): array => $this->change( $post_id, array( 'default' => 'next' ) )
+		);
+		( new Schedule_Change( $post_id ) )->follow(
+			static fn() => ( new Event( $post_id ) )->rules()->replace( array( $weekly ) ),
+			array()
+		);
+
+		$this->assertSame( 0, $this->reported( $post_id ) );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $old ) );
+		$this->assertSame( array(), ( new Storage( $post_id, '20990202T190000' ) )->all() );
+	}
+
+	/**
+	 * An RSVP nobody can be found for, as from a deleted account, stays as it is and isn't reported.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::left
+	 * @covers ::comments
+	 *
+	 * @return void
+	 */
+	public function test_deleted_account(): void {
+		$post_id = $this->series();
+		$user_id = $this->factory()->user->create();
+		$old     = $this->respond( $post_id, '12', $user_id );
+		$bob     = $this->respond( $post_id, '12', 'bob@example.test' );
+
+		wp_delete_user( $user_id );
+
+		$this->refusing(
+			array( 'UPDATE', Schedule_Change::CANCELED ),
+			fn(): array => $this->change( $post_id, array( 'default' => 'cancel' ) )
+		);
+		$this->assertSame( 1, $this->reported( $post_id ), 'Only the one a retry can change.' );
+
+		$this->retry( $post_id );
+
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $bob ) );
+		$this->assertSame( '', Schedule_Change::label( $old ) );
+		$this->assertSame( 0, $this->reported( $post_id ) );
+		$this->assertFalse( metadata_exists( 'post', $post_id, Schedule_Change::PENDING_META ) );
+	}
+
+	/**
+	 * RSVPs that are counted but can't be read are still left.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::left
+	 *
+	 * @return void
+	 */
+	public function test_counted_but_not_read(): void {
+		$post_id = $this->series();
+		$empty   = static fn(): array => array();
+
+		$this->respond( $post_id, '12' );
+		$this->refusing(
+			array( 'UPDATE', Schedule_Change::CANCELED ),
+			fn(): array => $this->change( $post_id, array( 'default' => 'cancel' ) )
+		);
+
+		add_filter( 'comments_pre_query', $empty );
+		$this->assertSame( array(), ( new Schedule_Change( $post_id ) )->finish() );
+		$this->assertSame( 1, ( new Schedule_Change( $post_id ) )->unfinished() );
+		remove_filter( 'comments_pre_query', $empty );
+		$this->assertCount( 1, ( new Schedule_Change( $post_id ) )->finish() );
+	}
+
+	/**
+	 * Once a removed date has passed, its RSVPs are left alone, and so are entries that can't be read.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::pending
+	 *
+	 * @return void
+	 */
+	public function test_date_passed(): void {
+		$post_id = $this->series();
+		$old     = $this->respond( $post_id, '12' );
+
+		Occurrence_Link::get_instance()->link( $old, $post_id, '20200106T190000' );
+
+		foreach ( array( '2020-01-06 19:00:00 UTC', 'Not a date.' ) as $start ) {
+			update_post_meta(
+				$post_id,
+				Schedule_Change::PENDING_META,
+				array(
+					'20200106T190000' => array(
+						'choice' => 'next',
+						'start'  => $start,
+					),
+				)
+			);
+
+			$this->assertSame( 0, $this->reported( $post_id ) );
+			$this->assertSame( array(), ( new Schedule_Change( $post_id ) )->finish() );
+			$this->assertSame( Status::ATTENDING, Storage::get_status( $old ) );
+		}
 	}
 }

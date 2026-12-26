@@ -90,8 +90,9 @@ const UnfinishedRsvps = () => {
 					);
 				}
 
-				// Only this count, so the event's unsaved changes stay.
-				const saved = registry.select( 'core/editor' ).getCurrentPostAttribute( REPEAT_FIELD );
+				// Only this count, so the event's unsaved changes stay. From the event asked about, since the
+				// editor can have moved on to another.
+				const saved = registry.select( 'core' ).getEntityRecord( 'postType', postType, postId )?.[ REPEAT_FIELD ];
 
 				receiveEntityRecords( 'postType', postType, [
 					{ id: postId, [ REPEAT_FIELD ]: { ...saved, unfinished_rsvps: left } },
@@ -119,6 +120,7 @@ const UnfinishedRsvps = () => {
 			),
 			{
 				id: NOTICE_ID,
+				isDismissible: false,
 				actions: [ { label: __( 'Try again', 'gatherpress' ), onClick: retry } ],
 			},
 		);

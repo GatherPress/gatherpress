@@ -16,6 +16,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Schedule_Transaction;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Data;
@@ -214,10 +215,10 @@ final class Schedule_Change {
 	 */
 	public function unfinished(): int {
 		$pending = $this->pending();
-		$counts  = $pending ? $this->counts() : array();
+		$left    = $pending ? $this->left( $pending ) : array();
 
 		// When they can't be counted, there is at least one for each occurrence.
-		return null === $counts ? count( $pending ) : array_sum( array_intersect_key( $counts, $pending ) );
+		return null === $left ? count( $pending ) : array_sum( $left );
 	}
 
 	/**
@@ -295,7 +296,7 @@ final class Schedule_Change {
 	}
 
 	/**
-	 * The choices still to be carried out, without those for occurrences that are back on the schedule.
+	 * The choices still to be carried out, without those for occurrences that are back on the schedule or have passed.
 	 *
 	 * @since TBD
 	 *
@@ -310,11 +311,13 @@ final class Schedule_Change {
 		}
 
 		$occurrences = ( new Event( $this->post_id ) )->occurrences();
+		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
 		$pending     = array_filter(
 			$stored,
 			static fn( mixed $entry, int|string $id ): bool => is_array( $entry )
 				&& isset( $entry['choice'], $entry['start'] )
 				&& null !== Schedule_Change_Choice::tryFrom( $entry['choice'] )
+				&& date_create_immutable( $entry['start'] ) > $now
 				&& null === $occurrences->find( (string) $id ),
 			ARRAY_FILTER_USE_BOTH
 		);
@@ -359,12 +362,59 @@ final class Schedule_Change {
 	 * @return void
 	 */
 	protected function forget_finished( array $pending ): void {
-		$counts = $this->counts();
+		$left = $this->left( $pending );
 
 		// Without a count, none is known to be finished.
-		if ( null !== $counts ) {
-			$this->save_pending( array_intersect_key( $pending, $counts ) );
+		if ( null !== $left ) {
+			$this->save_pending( array_intersect_key( $pending, $left ) );
 		}
+	}
+
+	/**
+	 * How many RSVPs each occurrence has left to change.
+	 *
+	 * Without those that can't be read as anyone's, such as from a deleted
+	 * account. They stay as they are, and trying again wouldn't change that.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, array<string, string>> $pending The choices, by recurrence ID.
+	 * @phpstan-param array<int|string, Entry> $pending
+	 *
+	 * @return array<int|string, int>|null The counts by recurrence ID, for occurrences that have any left, or null when
+	 *                                     they can't be read.
+	 */
+	protected function left( array $pending ): ?array {
+		$counts = $this->counts();
+
+		if ( null === $counts ) {
+			return null;
+		}
+
+		$left = array_intersect_key( $counts, $pending );
+
+		foreach ( $left as $id => $count ) {
+			$comments = $this->comments( (string) $id );
+
+			// They were just counted, so having none means that they couldn't be read.
+			$left[ $id ] = $comments ? count( Storage::hydrate_many( $comments ) ) : $count;
+		}
+
+		return array_filter( $left );
+	}
+
+	/**
+	 * The approved RSVPs to an occurrence that hold a place, as comments.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 *
+	 * @return array<int, mixed> The comments.
+	 */
+	protected function comments( string $recurrence_id ): array {
+		// Not through `Storage`, which reads no RSVPs for an occurrence the event no longer has.
+		return (array) Query::get_instance()->get_rsvps( $this->query_args( $recurrence_id ) );
 	}
 
 	/**
@@ -462,9 +512,7 @@ final class Schedule_Change {
 	 * @return State[] The RSVPs.
 	 */
 	protected function affected( string $recurrence_id ): array {
-		// Not through `Storage`, which reads no RSVPs for an occurrence the event no longer has.
-		$comments = Query::get_instance()->get_rsvps( $this->query_args( $recurrence_id ) );
-		$states   = array_values( Storage::hydrate_many( (array) $comments ) );
+		$states = array_values( Storage::hydrate_many( $this->comments( $recurrence_id ) ) );
 
 		usort(
 			$states,
@@ -528,9 +576,70 @@ final class Schedule_Change {
 			return null;
 		}
 
-		$moved_to = $target ? $this->move( $state, $target ) : 0;
+		if ( ! $target ) {
+			return $this->together( $comment_id, static fn(): int => 0 );
+		}
 
-		return null !== $moved_to && $this->mark( $comment_id, $moved_to ) ? $moved_to : null;
+		// The locks go around the transaction, so nobody counts the free spots before the new RSVP can be seen.
+		return ( new Rsvp( $this->post_id, $target->recurrence_id ) )->locked(
+			fn(): ?int => $this->together( $comment_id, fn(): ?int => $this->move( $state, $target ) )
+		);
+	}
+
+	/**
+	 * Replace an RSVP and mark it as one write.
+	 *
+	 * So a failure leaves it as it was, and its attendee without a second one.
+	 *
+	 * On a database without transactions, a new RSVP can be left without its
+	 * link, and the next try uses it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int              $comment_id The RSVP's comment ID.
+	 * @param callable(): ?int $replace  Makes the RSVP that replaces it, and returns what `move()` does.
+	 *
+	 * @return int|null What `$replace` returned, or null when nothing was saved.
+	 */
+	protected function together( int $comment_id, callable $replace ): ?int {
+		$moved_to = null;
+		$saved    = false;
+
+		try {
+			$saved = ( new Schedule_Transaction( $this->post_id ) )->run(
+				function () use ( $comment_id, $replace, &$moved_to ): bool {
+					$moved_to = $replace();
+
+					return null !== $moved_to && $this->mark( $comment_id, $moved_to );
+				}
+			);
+		} finally {
+			// What was read during the write may have been undone.
+			if ( true !== $saved ) {
+				$this->forget_undone( array_filter( array( $comment_id, $moved_to ) ) );
+			}
+		}
+
+		return true === $saved ? $moved_to : null;
+	}
+
+	/**
+	 * Drop what is cached about RSVPs whose change was undone.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $comment_ids The RSVPs' comment IDs.
+	 *
+	 * @return void
+	 */
+	protected function forget_undone( array $comment_ids ): void {
+		foreach ( $comment_ids as $comment_id ) {
+			wp_cache_delete( $comment_id, 'comment_meta' );
+			clean_object_term_cache( $comment_id, 'comment' );
+		}
+
+		clean_comment_cache( $comment_ids );
+		Cache::delete( $this->post_id );
 	}
 
 	/**
@@ -687,7 +796,7 @@ final class Schedule_Change {
 	 * @param int $comment_id The RSVP's comment ID.
 	 * @param int $moved_to   The comment ID of the RSVP that replaces it, or 0 for none.
 	 *
-	 * @return bool False when it can't be saved, and the RSVP is as it was.
+	 * @return bool False when it can't be saved, and the caller undoes what was.
 	 */
 	protected function mark( int $comment_id, int $moved_to ): bool {
 		global $wpdb;

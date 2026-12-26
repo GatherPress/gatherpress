@@ -64,14 +64,14 @@ describe( 'UnfinishedRsvps', () => {
 				actions: {
 					receiveEntityRecords: ( kind, name, records ) => ( { type: 'RECEIVE', kind, name, records } ),
 				},
-				selectors: { getRecord: ( state ) => state },
+				selectors: { getEntityRecord: ( state ) => state },
 			} ),
 		);
 		registry.register(
 			createReduxStore( 'core/editor', {
 				reducer: ( state = {} ) => state,
 				selectors: {
-					getCurrentPostAttribute: ( state, name ) => registry.select( 'core' ).getRecord()[ name ],
+					getCurrentPostAttribute: ( state, name ) => registry.select( 'core' ).getEntityRecord()[ name ],
 					getCurrentPostId: () => 7,
 					getCurrentPostType: () => 'gatherpress_event',
 				},
@@ -129,7 +129,7 @@ describe( 'UnfinishedRsvps', () => {
 		expect( warning() ).toBeUndefined();
 		expect( snackbars() ).toEqual( [ [ 'success', 'The remaining RSVPs were moved or canceled.' ] ] );
 		// The rest of the field stays as it was.
-		expect( registry.select( 'core' ).getRecord().gatherpress_repeat ).toEqual( {
+		expect( registry.select( 'core' ).getEntityRecord().gatherpress_repeat ).toEqual( {
 			pattern: PATTERN,
 			unfinished_rsvps: 0,
 		} );
