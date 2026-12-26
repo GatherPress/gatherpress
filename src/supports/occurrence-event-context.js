@@ -36,7 +36,9 @@ export function occurrenceEventContext( context, series, status ) {
 }
 
 /**
- * Give GatherPress blocks in one occurrence's editor its repeating event and occurrence as their context.
+ * Give event blocks in one occurrence's editor its repeating event and occurrence as their context.
+ *
+ * These are GatherPress's blocks and WordPress's Date block, which can show an event's date.
  *
  * Only a block whose context is the occurrence being edited: one in a Query Loop
  * in the occurrence's content keeps the post the loop gives it.
@@ -46,14 +48,14 @@ export function occurrenceEventContext( context, series, status ) {
 export const withOccurrenceEventContext = createHigherOrderComponent(
 	( BlockEdit ) =>
 		function OccurrenceEventContextEdit( props ) {
-			const isGatherPressBlock = props.name?.startsWith( 'gatherpress/' );
+			const isEventBlock = 'core/post-date' === props.name || props.name?.startsWith( 'gatherpress/' );
 			const postId = props.context?.postId;
 			const series = useSelect(
 				( select ) =>
-					isGatherPressBlock && postId && postId === select( 'core/editor' )?.getCurrentPostId()
+					isEventBlock && postId && postId === select( 'core/editor' )?.getCurrentPostId()
 						? getOccurrenceSeries( select )
 						: null,
-				[ isGatherPressBlock, postId ],
+				[ isEventBlock, postId ],
 			);
 			// The edited status, so the Event Date block follows the control before a save.
 			const status = useSelect(

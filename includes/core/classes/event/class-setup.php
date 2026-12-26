@@ -156,6 +156,7 @@ final class Setup {
 		add_filter( 'get_the_date', array( $this, 'get_the_event_date' ), 10, 3 );
 		add_filter( 'the_time', array( $this, 'get_the_event_date' ) );
 		add_filter( 'render_block_core/post-date', array( $this, 'render_event_post_date_block' ), 10, 3 );
+		add_filter( 'block_bindings_source_value', array( $this, 'get_event_modified_date' ), 10, 4 );
 		add_filter( 'display_post_states', array( $this, 'set_event_archive_labels' ), 10, 2 );
 		add_filter( 'block_editor_settings_all', array( $this, 'add_editor_settings' ) );
 		add_filter( 'post_class', array( $this, 'add_status_post_class' ), 10, 3 );
@@ -805,6 +806,45 @@ final class Setup {
 	}
 
 	/**
+	 * Gives a Date block the date an event was last modified, if that is after it was published.
+	 *
+	 * WordPress makes the same comparison, but with `get_the_date()`, which gives the
+	 * event's date here. It would hide the modified date of every upcoming event.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $value       The value of the block's attribute.
+	 * @param string               $source_name The name of the value's source.
+	 * @param array<string, mixed> $source_args The source's arguments, such as the `field`.
+	 * @param WP_Block             $instance    The block instance.
+	 *
+	 * @return mixed The value, or '' for an event that has not changed since it was published.
+	 */
+	public function get_event_modified_date(
+		mixed $value,
+		string $source_name,
+		array $source_args,
+		WP_Block $instance
+	): mixed {
+		$post_id = (int) ( $instance->context['postId'] ?? 0 );
+
+		// WordPress gives null for a post the viewer may not see, which stays hidden.
+		if (
+			null === $value
+			|| 'core/post-data' !== $source_name
+			|| 'modified' !== ( $source_args['field'] ?? '' )
+			|| ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
+			|| 1 !== intval( Settings::get_instance()->get( 'use_event_date_for_publish' ) )
+		) {
+			return $value;
+		}
+
+		return get_post_timestamp( $post_id, 'modified' ) > get_post_timestamp( $post_id )
+			? esc_attr( (string) get_the_modified_date( 'c', $post_id ) )
+			: '';
+	}
+
+	/**
 	 * Filters the rendered core/post-date block to display the event datetime.
 	 *
 	 * When the "Display event date instead of publish date for events" setting is enabled,
@@ -812,22 +852,28 @@ final class Setup {
 	 * datetime (using the event format settings for date, time, and timezone).
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves a block showing when the event was last modified as it is.
 	 *
 	 * @param string               $block_content The block content.
 	 * @param array<string, mixed> $block         The full block, including name and attributes.
 	 * @param WP_Block             $instance      The block instance.
 	 *
 	 * @return string The filtered block content with event datetime.
-	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $block is required by the render_block filter signature.
 	 */
 	public function render_event_post_date_block( string $block_content, array $block, WP_Block $instance ): string {
 		$post_id        = $instance->context['postId'] ?? get_the_ID();
 		$use_event_date = Settings::get_instance()->get( 'use_event_date_for_publish' );
 
-		// Bail when there's no post, when the post type doesn't carry event-date
-		// support, or when the "use event date" setting isn't enabled.
+		// The field a Date block shows: bound since WordPress 6.9, its display type before.
+		$field = $block['attrs']['metadata']['bindings']['datetime']['args']['field']
+			?? $block['attrs']['displayType']
+			?? '';
+
+		// Bail when there's no post, when the block shows the modified date, when
+		// the post type doesn't carry event-date support, or when the "use event
+		// date" setting isn't enabled.
 		if ( ! $post_id
+			|| 'modified' === $field
 			|| ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
 			|| 1 !== intval( $use_event_date )
 		) {
