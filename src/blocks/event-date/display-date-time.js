@@ -77,10 +77,10 @@ export const displayDateTime = (
 	timezone = getTimezone( timezone );
 	let sameStartEndDay = false;
 
-	// Check for default formatting with same event day before applying
-	// attribute-specific formats.
+	// Compare the days themselves, as `Event::is_same_date()` does. A site's
+	// date format may leave out the day, such as `F Y`.
 	if ( dateTimeStart && dateTimeEnd ) {
-		const sameDayFormat = convertPHPToMomentFormat( dateFormat );
+		const sameDayFormat = 'YYYY-MM-DD';
 		sameStartEndDay =
 			createMomentWithTimezone( dateTimeStart, timezone ).format( sameDayFormat ) ===
 			createMomentWithTimezone( dateTimeEnd, timezone ).format( sameDayFormat );

@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-On a site that displays event dates instead of publish dates, the Date block now shows the same date in the editor as on the page, including in lists and for all-day events, and a block that shows when an event was last modified keeps that date.
+On a site that displays event dates instead of publish dates, the Date block now shows the same date in the editor as on the page, including in lists and for all-day events, and a block that shows when an event was last modified keeps that date. In the editor, an event over several days keeps its end date when the site's date format leaves out the day.

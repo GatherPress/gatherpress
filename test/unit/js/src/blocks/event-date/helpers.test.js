@@ -280,6 +280,8 @@ describe( 'resolveEventDateData', () => {
 				isLoading: true,
 				isValidEvent: false,
 			} );
+			// Without asking for it, it would never load.
+			expect( mockCoreStore.getEntityRecord ).toHaveBeenCalledWith( 'postType', 'gatherpress_event', 42 );
 		} );
 
 		it( 'returns isValidEvent false when postId override target is not found', () => {

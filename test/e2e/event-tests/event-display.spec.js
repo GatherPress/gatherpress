@@ -116,9 +116,15 @@ test.describe( 'Event display', () => {
 			queryId: 1,
 			query: { postType: 'gatherpress_event', perPage: 1, inherit: false, search: title },
 		} );
-		const eventDate = / 6:00 pm to 8:00 pm E[SD]T\s*$/;
 
 		eventId = await createEvent( requestUtils, { title, content: '' } );
+
+		const { meta } = await requestUtils.rest( { path: `/wp/v2/gatherpress_events/${ eventId }` } );
+		const day = new Date( `${ meta.gatherpress_datetime_start.slice( 0, 10 ) }T00:00:00Z` ).toLocaleDateString(
+			'en-US',
+			{ year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' },
+		);
+		const eventDate = new RegExp( `^\\s*${ day } 6:00 pm to 8:00 pm E[SD]T\\s*$` );
 
 		const { id: pageId } = await requestUtils.createPage( {
 			title,
@@ -133,16 +139,26 @@ test.describe( 'Event display', () => {
 		try {
 			await setEventDates( true );
 			await page.goto( `/wp-admin/post.php?post=${ pageId }&action=edit` );
-			await expect(
-				page
-					.frameLocator( 'iframe[name="editor-canvas"]' )
-					.locator( '.wp-block-post-date' )
-					.filter( { visible: true } ),
-			).toHaveText( eventDate );
+
+			const date = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.locator( '.wp-block-post-date' )
+				.filter( { visible: true } );
+
+			await expect( date ).toHaveText( eventDate );
+
+			// The block can still be linked to its event.
+			await date.click();
+			await page.getByRole( 'checkbox', { name: 'Link to event' } ).check();
+			await save( page );
 
 			const visitor = await openAs( browser, test.info().project.use.baseURL, `/?page_id=${ pageId }` );
 
-			await expect( visitor.locator( '.wp-block-query .wp-block-post-date' ) ).toHaveText( eventDate );
+			const link = visitor.locator( '.wp-block-query .wp-block-post-date' ).getByRole( 'link' );
+
+			await expect( link ).toHaveText( eventDate );
+			await link.click();
+			await expect( visitor.getByRole( 'heading', { name: title, level: 1 } ) ).toBeVisible();
 			await visitor.context().close();
 		} finally {
 			await setEventDates( false );

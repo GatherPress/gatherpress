@@ -1,10 +1,11 @@
 /**
  * WordPress dependencies
  */
-import { useBlockProps } from '@wordpress/block-editor';
-import { Spinner } from '@wordpress/components';
+import { AlignmentControl, BlockControls, InspectorControls, useBlockProps } from '@wordpress/block-editor';
+import { PanelBody, Spinner, ToggleControl } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { addFilter } from '@wordpress/hooks';
+import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -37,6 +38,7 @@ const isModifiedDate = ( attributes ) =>
  * @return {JSX.Element} The date.
  */
 const EventDate = ( { date, attributes } ) => {
+	// WordPress 7.0 saves the alignment here. Later versions add its class to the block's props.
 	const { isLink, textAlign } = attributes;
 	const blockProps = useBlockProps( { className: textAlign && `has-text-align-${ textAlign }` } );
 
@@ -54,6 +56,43 @@ const EventDate = ( { date, attributes } ) => {
 };
 
 /**
+ * The Date block's settings that also apply to an event's date.
+ *
+ * They replace the block's own, which come with its edit. The date's format isn't
+ * among them, as an event's date follows the site's.
+ *
+ * @since TBD
+ *
+ * @param {Object}   props               The component's props.
+ * @param {Object}   props.attributes    The block's attributes.
+ * @param {Function} props.setAttributes Changes the block's attributes.
+ * @param {boolean}  props.hasTextAlign  Whether the block saves its own alignment, as in WordPress 7.0.
+ *
+ * @return {JSX.Element} The settings.
+ */
+const EventDateControls = ( { attributes, setAttributes, hasTextAlign } ) => (
+	<>
+		{ hasTextAlign && (
+			<BlockControls group="block">
+				<AlignmentControl
+					value={ attributes.textAlign }
+					onChange={ ( textAlign ) => setAttributes( { textAlign } ) }
+				/>
+			</BlockControls>
+		) }
+		<InspectorControls>
+			<PanelBody title={ __( 'Settings', 'gatherpress' ) }>
+				<ToggleControl
+					label={ __( 'Link to event', 'gatherpress' ) }
+					checked={ !! attributes.isLink }
+					onChange={ ( isLink ) => setAttributes( { isLink } ) }
+				/>
+			</PanelBody>
+		</InspectorControls>
+	</>
+);
+
+/**
  * Wrap the Date block's edit, so it shows an event's date instead of its publish date when the site asks for that.
  *
  * Shows the event the block is in, such as a Query Loop row's, as
@@ -61,13 +100,14 @@ const EventDate = ( { date, attributes } ) => {
  *
  * @since TBD
  *
- * @param {Function} BlockEdit The block's edit.
+ * @param {Function} BlockEdit    The block's edit.
+ * @param {boolean}  hasTextAlign Whether the block saves its own alignment, as in WordPress 7.0.
  *
  * @return {Function} The edit, showing the event's date.
  */
-export const withEventDate = ( BlockEdit ) =>
+export const withEventDate = ( BlockEdit, hasTextAlign = false ) =>
 	function EventPostDateEdit( props ) {
-		const { attributes, context } = props;
+		const { attributes, context, setAttributes } = props;
 		const { postId, postType, queryId } = context;
 		const showsEventDate = Boolean( getFromSettings( 'useEventDateForPublish' ) ) && ! isModifiedDate( attributes );
 		const data = useSelect(
@@ -87,20 +127,27 @@ export const withEventDate = ( BlockEdit ) =>
 		}
 
 		return (
-			<EventDate
-				date={ displayDateTime(
-					dateTimeStart,
-					dateTimeEnd,
-					timezone,
-					'',
-					'',
-					'',
-					'',
-					isAllDay,
-					timezonePreference,
-				) }
-				attributes={ attributes }
-			/>
+			<>
+				<EventDateControls
+					attributes={ attributes }
+					setAttributes={ setAttributes }
+					hasTextAlign={ hasTextAlign }
+				/>
+				<EventDate
+					date={ displayDateTime(
+						dateTimeStart,
+						dateTimeEnd,
+						timezone,
+						'',
+						'',
+						'',
+						'',
+						isAllDay,
+						timezonePreference,
+					) }
+					attributes={ attributes }
+				/>
+			</>
 		);
 	};
 
@@ -115,15 +162,14 @@ export const withEventDate = ( BlockEdit ) =>
  * @return {Object} The settings.
  */
 export function addEventDate( settings, name ) {
-	// Core registers a block's deprecated versions through the same filter, without an edit.
-	if ( 'core/post-date' !== name || ! settings.edit ) {
+	if ( 'core/post-date' !== name ) {
 		return settings;
 	}
 
 	return {
 		...settings,
 		usesContext: [ ...( settings.usesContext ?? [] ), 'gatherpress/occurrence' ],
-		edit: withEventDate( settings.edit ),
+		edit: withEventDate( settings.edit, !! settings.attributes?.textAlign ),
 	};
 }
 

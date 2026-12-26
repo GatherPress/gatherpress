@@ -71,8 +71,21 @@ jest.mock( '@wordpress/data', () => {
 } );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
-jest.mock( '@wordpress/block-editor', () => ( { useBlockProps: ( props ) => props } ) );
-jest.mock( '@wordpress/components', () => ( { Spinner: () => <span>Loading</span> } ) );
+jest.mock( '@wordpress/block-editor', () => ( {
+	AlignmentControl: ( { value, onChange } ) => (
+		<button aria-label={ `Align, now ${ value }` } onClick={ () => onChange( 'right' ) } />
+	),
+	BlockControls: ( { children } ) => children,
+	InspectorControls: ( { children } ) => <aside>{ children }</aside>,
+	useBlockProps: ( props ) => ( { ...props, 'data-testid': 'block' } ),
+} ) );
+jest.mock( '@wordpress/components', () => ( {
+	PanelBody: ( { children } ) => children,
+	Spinner: () => <span>Loading</span>,
+	ToggleControl: ( { label, checked, onChange } ) => (
+		<input type="checkbox" aria-label={ label } checked={ checked } onChange={ ( event ) => onChange( event.target.checked ) } />
+	),
+} ) );
 jest.mock( '@src/helpers/editor-settings', () => ( {
 	getFromConfig: ( name ) =>
 		( {
@@ -161,16 +174,40 @@ describe( 'A Date block of an event, on a site showing event dates', () => {
 	} );
 
 	it( 'keeps its link and alignment', () => {
-		const { container } = render(
-			<Edit context={ EVENT } attributes={ { isLink: true, textAlign: 'center' } } />,
-		);
+		render( <Edit context={ EVENT } attributes={ { isLink: true, textAlign: 'center' } } /> );
+
 		const link = screen.getByRole( 'link', { name: /^July 4/ } );
 		const click = createEvent.click( link );
 
 		// Following it would leave the editor.
 		fireEvent( link, click );
 		expect( click.defaultPrevented ).toBe( true );
-		expect( container.firstChild.className ).toBe( 'has-text-align-center' );
+		expect( screen.getByTestId( 'block' ).className ).toBe( 'has-text-align-center' );
+	} );
+
+	it( 'can be linked to the event, or not', () => {
+		const setAttributes = jest.fn();
+		const { rerender } = render( <Edit context={ EVENT } attributes={ {} } setAttributes={ setAttributes } /> );
+
+		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Link to event', checked: false } ) );
+		expect( setAttributes ).toHaveBeenLastCalledWith( { isLink: true } );
+
+		rerender( <Edit context={ EVENT } attributes={ { isLink: true } } setAttributes={ setAttributes } /> );
+		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Link to event', checked: true } ) );
+		expect( setAttributes ).toHaveBeenLastCalledWith( { isLink: false } );
+	} );
+
+	it( 'can be aligned where the block has no other setting for it', () => {
+		const setAttributes = jest.fn();
+		const attributes = { textAlign: { type: 'string' } };
+		const { edit: OldEdit } = addEventDate( { edit: () => null, attributes }, 'core/post-date' );
+		const { rerender } = render( <Edit context={ EVENT } attributes={ {} } /> );
+
+		expect( screen.queryByRole( 'button' ) ).toBeNull();
+
+		rerender( <OldEdit context={ EVENT } attributes={ { textAlign: 'center' } } setAttributes={ setAttributes } /> );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Align, now center' } ) );
+		expect( setAttributes ).toHaveBeenCalledWith( { textAlign: 'right' } );
 	} );
 } );
 
@@ -199,10 +236,8 @@ describe( 'addEventDate', () => {
 
 	it( 'gives the Date block its row’s occurrence, and leaves other blocks alone', () => {
 		const title = { edit };
-		const deprecated = {};
 
 		expect( addEventDate( title, 'core/post-title' ) ).toBe( title );
-		expect( addEventDate( deprecated, 'core/post-date' ) ).toBe( deprecated );
 
 		const date = addEventDate( { edit, usesContext: [ 'postId' ] }, 'core/post-date' );
 

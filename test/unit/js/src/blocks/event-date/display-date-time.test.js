@@ -42,6 +42,13 @@ describe( "An event's date", () => {
 		expect( displayDateTime( START, NEXT_DAY, ZONE ) ).toBe( 'July 4, 2027 10:00 am to July 5, 2027 12:00 pm' );
 	} );
 
+	it( 'keeps its end on another day when the site\'s format leaves out the day', () => {
+		mockSite.dateFormat = 'F Y';
+
+		expect( displayDateTime( START, NEXT_DAY, ZONE ) ).toBe( 'July 2027 10:00 am to July 2027 12:00 pm' );
+		expect( displayDateTime( START, END, ZONE ) ).toBe( 'July 2027 10:00 am to 12:00 pm' );
+	} );
+
 	it( 'shows only its start or only its end', () => {
 		expect( displayDateTime( START, undefined, ZONE ) ).toBe( 'July 4, 2027 10:00 am' );
 		expect( displayDateTime( undefined, END, ZONE ) ).toBe( 'July 4, 2027 12:00 pm' );

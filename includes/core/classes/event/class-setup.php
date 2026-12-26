@@ -840,7 +840,7 @@ final class Setup {
 		}
 
 		return get_post_timestamp( $post_id, 'modified' ) > get_post_timestamp( $post_id )
-			? get_the_modified_date( 'c', $post_id )
+			? esc_attr( (string) get_the_modified_date( 'c', $post_id ) )
 			: '';
 	}
 
