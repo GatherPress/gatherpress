@@ -149,7 +149,10 @@ class Test_Preview extends Base {
 			$this->meta()
 		);
 
-		$this->assertSame( array( 'removed', 'moved', 'added', 'through', 'notifies', 'blocked' ), array_keys( $data ) );
+		$this->assertSame(
+			array( 'removed', 'moved', 'added', 'through', 'notifies', 'blocked' ),
+			array_keys( $data )
+		);
 		$this->assertFalse( $data['notifies'], 'Nobody\'s date moves.' );
 		$this->assertSame( '20990108T190000', $data['added']['occurrences'][0]['id'] );
 	}
