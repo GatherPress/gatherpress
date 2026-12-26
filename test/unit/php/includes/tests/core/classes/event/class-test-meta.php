@@ -429,6 +429,8 @@ class Test_Meta extends Base {
 				),
 			)
 		);
+		// Routes can only be registered once the REST server has started.
+		rest_get_server();
 		( new WP_REST_Posts_Controller( $post_type ) )->register_routes();
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
 

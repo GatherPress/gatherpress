@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-The RSVP settings and online event link of a custom event post type are now saved. Its events also follow the default capacity, guest limit and anonymous RSVP from the RSVP settings, as other events do, and its online event link is only given to attendees.
+The RSVP settings and online event link of a custom event post type are now saved, and only its attendees get the link. Existing events of these types that never saved a capacity, guest limit or anonymous RSVP setting now follow the RSVP settings, so the default capacity limits them too.

@@ -52,10 +52,10 @@ const joinLink = ( page ) =>
  *
  * @since TBD
  *
- * @param {Object} page     The event's page, as that person.
- * @param {number} eventId  The event's post ID.
- * @param {string} link     The link.
- * @param {string} restBase The event post type's REST base.
+ * @param {Object} page       The event's page, as that person.
+ * @param {number} eventId    The event's post ID.
+ * @param {string} link       The link.
+ * @param {string} [restBase] The event post type's REST base.
  *
  * @return {Promise<void>}
  */
