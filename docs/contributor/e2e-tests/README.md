@@ -81,7 +81,7 @@ Tests live in [`test/e2e/`](../../../test/e2e/), grouped by what they exercise:
 
 | Directory | Covers |
 |---|---|
-| `event-tests/` | What a visitor sees of an event's date and time. Recurring events: making an event repeat, changing or canceling one occurrence, the Occurrence Selector, event lists and the calendar, RSVPs and comments for each occurrence, and old links after a schedule change. Also a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
+| `event-tests/` | What a visitor sees of an event's date and time. Venues: adding one from an event, changing it, and keeping a hidden one hidden. Recurring events: making an event repeat, changing or canceling one occurrence, the Occurrence Selector, event lists and the calendar, RSVPs and comments for each occurrence, and old links after a schedule change. Also a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
 | `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. The reminders attendees get before an event starts. Also the RSVP flows: publishing an event that takes RSVPs, attending and changing to not attending, the waiting list, guests, anonymous attendees, and RSVPs by email from visitors without an account |
 
 Each spec is a plain Playwright file that talks to the page directly, and most require only `@playwright/test`. There is no page-object layer or fixture factory to learn before writing one.
@@ -164,6 +164,7 @@ Most tests need an event, and often people. The helpers in [`test/e2e/helpers/`]
 | `people.js` | Creates members, and opens a page as one of them or as a visitor |
 | `rsvp-page.js` | RSVPs on an event's page, and finds the attendees |
 | `schedule-editor.js` | Edits a repeating event's schedule or one occurrence, and saves |
+| `venue.js` | Creates venues, answers address lookups, and reads the location in a calendar file |
 | `mail-log.js` | Checks which emails were sent, and to whom |
 
 Once your test passes, check that it can fail: take your fix out and run it again. A test that still passes isn't testing your change. Rebuild first if the change is in `src/`, and wait a few seconds after changing PHP, because the test site caches it.

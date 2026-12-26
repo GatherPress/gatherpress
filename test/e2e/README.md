@@ -42,6 +42,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `recurring-events.spec.js` covers what organizers do with a repeating event, and what viewers then see. Organizers make an event repeat until a date, change or cancel one occurrence, change the schedule, and set when RSVPs open. Viewers move between occurrences with the Occurrence Selector, find them in event lists and the Event Calendar, and RSVP to and comment on one occurrence without affecting the others. What a schedule change does to RSVPs, and its emails, are in `rsvp-tests/`.
 
+`venues.spec.js` covers where an event is. An organizer adds a new venue from the event, moves the event to another venue, and changes a venue's details, and a visitor sees it on the event's page and in its calendar file. A venue that is a draft or has a password stays hidden in both. `answerAddressLookups()` in `helpers/venue.js` answers the editor's address lookups, so the tests don't depend on the outside service.
+
 `datetime-picker-regression.spec.js` guards [#1607](https://github.com/GatherPress/gatherpress/issues/1607): stepping the year *down* in the datetime picker crashed the editor. The test exists because unit tests could not see it. The crash only happened in a real editor with a real picker.
 
 ### `rsvp-tests/`
@@ -110,7 +112,7 @@ These are set in [`playwright.config.js`](../../playwright.config.js) and are de
 
 ## Still to do
 
-- [ ] Front-end coverage of venues and event lists
+- [ ] Front-end coverage of event lists
 - [ ] REST API tests
 - [ ] Accessibility assertions
 - [ ] Visual regression testing
