@@ -68,11 +68,7 @@ export function ShadowSourceFilterControls( {
 	const { updateBlockAttributes } = useDispatch( blockEditorStore );
 
 	const setParentQueryAttributes = useCallback(
-		( newAttributes ) => {
-			if ( parentQueryId ) {
-				updateBlockAttributes( parentQueryId, newAttributes );
-			}
-		},
+		( newAttributes ) => updateBlockAttributes( parentQueryId, newAttributes ),
 		[ parentQueryId, updateBlockAttributes ],
 	);
 
@@ -96,17 +92,9 @@ export function ShadowSourceFilterControls( {
 		return null;
 	}
 
-	const Control =
-		GatherPressShadowSourceControl ||
-		window.gatherpress?.queryControls?.ShadowSourceFilterControls;
-
-	if ( ! Control ) {
-		return null;
-	}
-
 	return (
 		<div style={ { marginBottom: '16px' } }>
-			<Control
+			<GatherPressShadowSourceControl
 				attributes={ parentQueryAttributes }
 				setAttributes={ setParentQueryAttributes }
 				context={ effectiveContext }

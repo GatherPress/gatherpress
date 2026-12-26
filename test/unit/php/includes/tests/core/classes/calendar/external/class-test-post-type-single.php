@@ -224,6 +224,64 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
+	 * An event's endpoints find it when its post type renames or turns off its query var, flat or hierarchical.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_endpoints_with_a_custom_query_var(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+		$cases = array(
+			'flat, renamed'            => array( 'meetup', false ),
+			'flat, turned off'         => array( false, false ),
+			'hierarchical, renamed'    => array( 'meetup', true ),
+			'hierarchical, turned off' => array( false, true ),
+		);
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			foreach ( $cases as $label => list( $query_var, $hierarchical ) ) {
+				// Flushing merges the permastructs' rules into the top rules, so each type starts from the ones found.
+				$wp_rewrite->extra_rules_top = $rules;
+
+				register_post_type(
+					'gp_renamed',
+					array(
+						'public'       => true,
+						'query_var'    => $query_var,
+						'hierarchical' => $hierarchical,
+						'rewrite'      => array( 'slug' => 'renamed' ),
+						'supports'     => array( Event::SUPPORT ),
+					)
+				);
+
+				$instance = $this->single( 'gp_renamed' )->init();
+				$post     = $this->factory->post->create_and_get( array( 'post_type' => 'gp_renamed' ) );
+
+				$wp_rewrite->flush_rules( false );
+				$this->go_to( home_url( sprintf( '/renamed/%s/ical/', $post->post_name ) ) );
+
+				$this->assertSame( $post->ID, get_queried_object_id(), $label );
+				$this->assertTrue( $instance->is_valid_query(), $label );
+
+				unregister_post_type( 'gp_renamed' );
+			}
+		} finally {
+			unregister_post_type( 'gp_renamed' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
+	}
+
+	/**
 	 * Occurrence page endpoints route behind a permalink front and with path-info permalinks.
 	 *
 	 * @since TBD

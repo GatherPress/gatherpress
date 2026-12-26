@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+When a recurring event's schedule change brings back a date that was removed before, the date keeps its own RSVPs, comments and changes, and those of another occurrence no longer move onto it.

@@ -105,11 +105,7 @@ export default function SelectField( {
 	 * @return {void}
 	 */
 	const focusOption = ( scopeElement, targetIndex, placeCaretAtEnd = false ) => {
-		const list = scopeElement?.closest( '.gatherpress-select-options' );
-
-		if ( ! list ) {
-			return;
-		}
+		const list = scopeElement.closest( '.gatherpress-select-options' );
 
 		setTimeout( () => {
 			const element = list.querySelectorAll(

@@ -84,7 +84,7 @@ final class Rsvp_Targets {
 		$moved     = array_map( 'strtolower', array_change_key_case( $moved ) );
 		$carried   = array_diff_key( $overrides->published( $this->post_id ), $moved );
 
-		// Last, so one that moves takes the place of one a removed occurrence kept, even when it's a draft.
+		// Drafts too, since each moves with its occurrence. They're left out below.
 		foreach ( $moved as $from => $to ) {
 			$override = $overrides->find( $this->post_id, $from );
 

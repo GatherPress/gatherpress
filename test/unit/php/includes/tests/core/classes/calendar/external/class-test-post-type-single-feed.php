@@ -137,10 +137,10 @@ class Test_Post_Type_Single_Feed extends Base {
 
 		$this->assertSame(
 			array(
-				'post_type'         => 'gatherpress_venue',
-				'gatherpress_venue' => '$matches[1]',
-				'feed'              => '$matches[2]',
-				$query_var          => '$matches[2]',
+				'post_type' => 'gatherpress_venue',
+				'name'      => '$matches[1]',
+				'feed'      => '$matches[2]',
+				$query_var  => '$matches[2]',
 			),
 			$instance->get_rewrite_atts(),
 			'Failed to assert that rewrite attributes match the singular post-type feed shape.'

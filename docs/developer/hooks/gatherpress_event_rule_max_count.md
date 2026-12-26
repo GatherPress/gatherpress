@@ -29,7 +29,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/repeat/class-rules.php:912](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L912)
+- [includes/core/classes/event/repeat/class-rules.php:919](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L919)
 ```php
 apply_filters( 'gatherpress_event_rule_max_count', self::MAX_RULES )
 ```
