@@ -218,7 +218,7 @@ final class Changes {
 				$previous,
 				$this->to_tell( $before, $after, $removed, $map )
 			),
-			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
+			'blocked'  => array() !== array_intersect_key( $compared['blocked'] ?? array(), $removed ),
 		);
 	}
 

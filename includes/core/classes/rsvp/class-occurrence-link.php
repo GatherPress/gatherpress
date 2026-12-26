@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
+use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
@@ -650,16 +651,17 @@ final class Occurrence_Link {
 	/**
 	 * The occurrences an event's RSVPs and other comments are linked to.
 	 *
-	 * Without spam and trash, and without RSVPs a schedule change moved or canceled,
-	 * which are only records. Comments without a row, the first occurrence's, aren't looked at.
+	 * Without spam and trash, the editor's notes, and RSVPs a schedule change moved or
+	 * canceled, which are only records. Comments without a row, the first occurrence's, aren't looked at.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return string[] The recurrence IDs, including those of occurrences the event no longer has.
+	 * @return string[]|null The recurrence IDs, including those of occurrences the event no longer has, or null when
+	 *                       they couldn't be read.
 	 */
-	public function occurrences_with_comments( int $post_id ): array {
+	public function occurrences_in_use( int $post_id ): ?array {
 		global $wpdb;
 
 		if ( ! $this->has_occurrences( $post_id ) ) {
@@ -671,14 +673,18 @@ final class Occurrence_Link {
 			$wpdb->prepare(
 				"SELECT DISTINCT l.recurrence_id FROM %i AS l
 				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_approved IN ( '0', '1' )
+					AND c.comment_type NOT IN ( %s, %s )
 				WHERE l.series_post_id = %d",
 				self::table(),
 				$wpdb->comments,
+				Occurrence_Comments::EDITORIAL_TYPES[0],
+				Occurrence_Comments::EDITORIAL_TYPES[1],
 				$post_id
 			)
 		);
 
-		return array_map( 'strval', $linked );
+		// A failed query gives no rows either, which would read as every occurrence being free.
+		return '' === $wpdb->last_error ? array_map( 'strval', $linked ) : null;
 	}
 
 	/**

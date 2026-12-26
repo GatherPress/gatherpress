@@ -427,11 +427,11 @@ class Test_Occurrence_Link extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::occurrences_with_comments
+	 * @covers ::occurrences_in_use
 	 *
 	 * @return void
 	 */
-	public function test_occurrences_with_comments(): void {
+	public function test_occurrences_in_use(): void {
 		$instance = Occurrence_Link::get_instance();
 		$post_id  = $this->series();
 		$linked   = function ( string $type, string $status, string $recurrence_id ) use ( $instance, $post_id ): void {
@@ -448,21 +448,22 @@ class Test_Occurrence_Link extends Base {
 
 		// Without a row, so the first occurrence's.
 		$this->rsvp( $post_id );
-		$this->assertSame( array(), $instance->occurrences_with_comments( $post_id ) );
+		$this->assertSame( array(), $instance->occurrences_in_use( $post_id ) );
 
 		$linked( Rsvp::COMMENT_TYPE, '1', '20990120T190000' );
 		$linked( Rsvp::COMMENT_TYPE, '1', '20990120T190000' );
 		$linked( 'comment', '0', '20990121' );
+		$linked( 'note', '1', '20990126T190000' );
 		$linked( 'comment', 'spam', '20990122T190000' );
 		$linked( 'comment', 'trash', '20990123T190000' );
 		$linked( Rsvp::COMMENT_TYPE, Schedule_Change::MOVED, '20990124T190000' );
 		$linked( Rsvp::COMMENT_TYPE, Schedule_Change::CANCELED, '20990125T190000' );
 
-		$found = $instance->occurrences_with_comments( $post_id );
+		$found = $instance->occurrences_in_use( $post_id );
 
 		sort( $found );
 		$this->assertSame( array( '20990120T190000', '20990121' ), $found );
-		$this->assertSame( array(), $instance->occurrences_with_comments( 0 ), 'Not a repeating event.' );
+		$this->assertSame( array(), $instance->occurrences_in_use( 0 ), 'Not a repeating event.' );
 	}
 
 	/**

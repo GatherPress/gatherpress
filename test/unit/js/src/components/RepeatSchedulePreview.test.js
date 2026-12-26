@@ -107,7 +107,7 @@ describe( 'emailNote', () => {
 } );
 
 describe( 'blockedNote', () => {
-	const sentence = 'Some added dates were on the schedule before, and still have their own RSVPs, comments or changes. No other occurrence moves to them.';
+	const sentence = 'Some added dates were on the schedule before, and still have RSVPs, comments or edits of their own. The occurrences that would have moved to them are removed instead.';
 
 	it( 'says why occurrences are removed only when a date blocks one', () => {
 		expect( blockedNote( { blocked: true } ) ).toBe( sentence );

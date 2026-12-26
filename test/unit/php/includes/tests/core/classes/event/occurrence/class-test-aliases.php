@@ -1770,6 +1770,83 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * An occurrence kept apart from a returning date loses the alias an earlier change gave it to that date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_blocked_occurrence_loses_its_alias(): void {
+		$post_id   = $this->series();
+		$aliases   = Occurrence_Aliases::get_instance();
+		$thursdays = array(
+			'starts_on' => '2099-01-22',
+			'ends_on'   => '2099-01-22',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+		);
+
+		$this->linked_comment( $post_id, 'comment', '20990119T190000' );
+		$this->change( $post_id, '2099-01-19', $thursdays );
+		$this->assertSame( '20990122T190000', $aliases->follow( $post_id, '20990119T190000' ) );
+
+		// The Monday comes back next to its Thursday, and then the Thursday is removed.
+		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,TH' ) );
+		$this->change( $post_id, '2099-01-19', array( 'ends_on' => '2099-01-19' ) );
+		$this->change( $post_id, '2099-01-19', $thursdays );
+
+		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ) );
+	}
+
+	/**
+	 * A change is refused, and undone, when the records its new dates have can't be read.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::blocked
+	 * @covers ::carry
+	 * @covers ::compare
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrences_in_use
+	 *
+	 * @return void
+	 */
+	public function test_unreadable_records_refuse_the_change(): void {
+		global $wpdb;
+
+		$post_id = $this->series();
+		$comment = $this->linked_comment( $post_id, 'comment', '20990119T190000' );
+		$break   = static fn( string $query ): string => str_contains( $query, 'SELECT DISTINCT l.recurrence_id' )
+			? 'SELECT broken FROM nowhere_at_all'
+			: $query;
+
+		add_filter( 'query', $break );
+		$shown   = $wpdb->suppress_errors();
+		$refused = ( new Event( $post_id ) )->rules()->change_from(
+			'2099-01-19',
+			array(
+				$this->row(
+					array(
+						'starts_on' => '2099-01-19',
+						'times'     => array( '18:00' ),
+					)
+				),
+			)
+		);
+		$wpdb->suppress_errors( $shown );
+		remove_filter( 'query', $break );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+		$this->assertNotNull( ( new Event( $post_id ) )->occurrences()->find( '20990119T190000' ) );
+		$this->assertSame(
+			'20990119T190000',
+			Occurrence_Link::get_instance()->linked_occurrence( $comment, $post_id )
+		);
+	}
+
+	/**
 	 * Without a pair, there is nothing to block.
 	 *
 	 * @since TBD
@@ -1780,7 +1857,7 @@ class Test_Aliases extends Base {
 	 */
 	public function test_blocked(): void {
 		$post_id = $this->series();
-		$blocked = static fn( array $map ): array => Utility::invoke_hidden_method(
+		$blocked = static fn( array $map ): ?array => Utility::invoke_hidden_method(
 			Occurrence_Aliases::get_instance(),
 			'blocked',
 			array( $post_id, $map )

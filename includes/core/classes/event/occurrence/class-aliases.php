@@ -38,7 +38,7 @@ use GatherPress\Core\Traits\Singleton;
  *     before: Occurrence[],
  *     after: Occurrence[],
  *     map: array<string, string>,
- *     blocked: array<string, string>,
+ *     blocked: ?array<string, string>,
  *     through: ?Occurrence
  * }
  */
@@ -124,11 +124,18 @@ final class Aliases {
 
 		// An occurrence past the end of the new list may still be on the schedule, so only one it doesn't have moves.
 		$gone = static fn( Occurrence $occurrence ): bool => null === $occurrences->find( $occurrence->recurrence_id );
-		$map  = $this->compare( $post_id, $previous, $event->rules()->all(), $from, $gone )['map'];
+
+		$compared = $this->compare( $post_id, $previous, $event->rules()->all(), $from, $gone );
+		$map      = $compared['map'];
+
+		// Without knowing which dates have records of their own, a move could mix them for good.
+		if ( null === $compared['blocked'] ) {
+			return false;
+		}
 
 		$published = in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true );
 
-		if ( $published && ! $this->remember( $post_id, $map ) ) {
+		if ( $published && ! $this->remember( $post_id, $map, $compared['blocked'] ) ) {
 			return false;
 		}
 
@@ -172,11 +179,12 @@ final class Aliases {
 	 * @param callable    $gone     Whether an occurrence of the old schedule missing from the new list is gone from the
 	 *                              new schedule too, given the occurrence.
 	 *
-	 * @return array<string, mixed> The occurrences each schedule has from the change on, as `before` and `after`, each
-	 *                              carried occurrence's old ID to its new one, as `map`, each one's that isn't carried
-	 *                              because the new one has records of its own, as `blocked`, and the last occurrence
-	 *                              both lists are complete to, as `through`, or null when neither schedule has
-	 *                              occurrences its list lacks.
+	 * @return array<string, mixed> The occurrences each schedule has from the change on, as `before` and `after`. Each
+	 *                              carried occurrence's old ID to its new one, as `map`, and those not carried because
+	 *                              the new one has records of its own, as `blocked`. When those records couldn't be
+	 *                              read, `blocked` is null and `map` is empty. The last occurrence both lists are
+	 *                              complete to, as `through`, or null when neither schedule has occurrences its list
+	 *                              lacks.
 	 * @phpstan-return Compared
 	 */
 	public function compare( int $post_id, array $previous, array $next, ?string $from, callable $gone ): array {
@@ -207,7 +215,7 @@ final class Aliases {
 		return array(
 			'before'  => $before,
 			'after'   => $after,
-			'map'     => array_diff_key( $map, $blocked ),
+			'map'     => null === $blocked ? array() : array_diff_key( $map, $blocked ),
 			'blocked' => $blocked,
 			'through' => self::through(
 				array_merge( $before, $after ),
@@ -233,14 +241,16 @@ final class Aliases {
 	 * @param int                   $post_id The event post ID.
 	 * @param array<string, string> $map     Old IDs to new ones, from `pair()`.
 	 *
-	 * @return array<string, string> The pairs, old IDs to new ones.
+	 * @return array<string, string>|null The pairs, old IDs to new ones, or null when the records couldn't be read.
 	 */
-	protected static function blocked( int $post_id, array $map ): array {
-		if ( ! $map ) {
-			return array();
+	protected static function blocked( int $post_id, array $map ): ?array {
+		$in_use = $map ? Occurrence_Link::get_instance()->occurrences_in_use( $post_id ) : array();
+
+		if ( null === $in_use ) {
+			return null;
 		}
 
-		$linked    = array_flip( Occurrence_Link::get_instance()->occurrences_with_comments( $post_id ) );
+		$linked    = array_flip( $in_use );
 		$overrides = Overrides::get_instance();
 
 		return array_filter(
@@ -390,16 +400,20 @@ final class Aliases {
 	 *
 	 * @param int                   $post_id The event post ID.
 	 * @param array<string, string> $map     Old IDs to new ones.
+	 * @param array<string, string> $blocked The pairs not carried, from `blocked()`. An alias an earlier change gave
+	 *                                       one of their old IDs could lead to the date it's kept apart from.
 	 *
 	 * @return bool True once saved, or with nothing to save.
 	 */
-	protected function remember( int $post_id, array $map ): bool {
-		if ( ! $map ) {
+	protected function remember( int $post_id, array $map, array $blocked = array() ): bool {
+		$aliases = get_post_meta( $post_id, self::META_KEY, true );
+		$aliases = is_array( $aliases ) ? $aliases : array();
+
+		if ( ! $map && ! array_intersect_key( $aliases, $blocked ) ) {
 			return true;
 		}
 
-		$aliases = get_post_meta( $post_id, self::META_KEY, true );
-		$aliases = is_array( $aliases ) ? $aliases : array();
+		$aliases = array_diff_key( $aliases, $blocked );
 
 		// An earlier alias to an occurrence this change carried over follows it, so a lookup is one step.
 		$aliases = array_map( static fn( string $to ): string => $map[ $to ] ?? $to, $aliases );

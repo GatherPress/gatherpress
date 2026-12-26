@@ -94,7 +94,7 @@ export const emailNote = ( { notifies } ) => notifies
  */
 export const blockedNote = ( { blocked } ) => blocked
 	? __(
-		'Some added dates were on the schedule before, and still have their own RSVPs, comments or changes. No other occurrence moves to them.',
+		'Some added dates were on the schedule before, and still have RSVPs, comments or edits of their own. The occurrences that would have moved to them are removed instead.',
 		'gatherpress',
 	)
 	: '';

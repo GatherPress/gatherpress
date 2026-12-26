@@ -256,10 +256,12 @@ test.describe( 'RSVPs to removed occurrences', () => {
 
 	// Thursdays are removed, and come back when Mondays are changed to Thursdays (#3024).
 	test.describe( 'when a removed date comes back', () => {
-		const NOTE = /still have their own RSVPs, comments or changes/;
+		const NOTE = /still have RSVPs, comments or edits of their own/;
 
 		/**
 		 * Remove Thursdays, then change Mondays to Thursdays, without saving that.
+		 *
+		 * @since TBD
 		 *
 		 * @param {Object} page The page.
 		 */
