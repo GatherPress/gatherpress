@@ -1649,4 +1649,61 @@ class Test_Schedule_Change extends Base {
 			$this->assertSame( Status::ATTENDING, Storage::get_status( $old ) );
 		}
 	}
+
+	/**
+	 * Someone's own RSVP that was saved in part, hiding their name, still hides it once it's completed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::move
+	 * @covers ::can_take
+	 *
+	 * @return void
+	 */
+	public function test_partly_saved_stays_anonymous(): void {
+		$post_id = $this->series();
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$user_id = $this->factory()->user->create();
+		$old     = $this->respond( $post_id, '12', $user_id );
+		$half    = $this->respond( $post_id, '20990202T190000', $user_id, 'attending', 1 );
+
+		wp_delete_object_term_relationships( $half, Status::TAXONOMY );
+		$this->change( $post_id, array( 'default' => 'next' ) );
+
+		$this->assertSame( $half, $this->moved_to( $old ) );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $half ) );
+		$this->assertSame( '1', get_comment_meta( $half, Rsvp::ANONYMOUS_META_KEY, true ) );
+	}
+
+	/**
+	 * RSVPs aren't taken for none when their statuses can't be looked up.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_statuses_not_read(): void {
+		$post_id = $this->series();
+		$link    = Occurrence_Link::get_instance();
+
+		$this->respond( $post_id, '12' );
+		wp_cache_flush();
+
+		$this->assertNull(
+			$this->refusing(
+				array( 'SELECT', "'" . Status::ATTENDING->value . "'" ),
+				static fn(): ?array => $link->count_rsvps( $post_id, array( Status::ATTENDING ) )
+			)
+		);
+
+		wp_cache_flush();
+
+		$counts = $link->count_rsvps( $post_id, array( Status::ATTENDING ) );
+
+		$this->assertSame( 1, $counts['20990112T190000']['matching'] );
+	}
 }

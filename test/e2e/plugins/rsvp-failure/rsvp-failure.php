@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherPress\Core\Rsvp\Schedule_Change;
 
 /**
- * Drop the queries that link an RSVP to the one it moved to, or mark it canceled.
+ * Drop the queries that link an RSVP to the one it moved to, or mark it moved or canceled.
  *
  * WordPress takes an empty query as a failed one.
  *
@@ -29,10 +29,11 @@ use GatherPress\Core\Rsvp\Schedule_Change;
  * @return string The query, or an empty string for one of those.
  */
 function refuse( string $query ): string {
-	$links   = str_starts_with( $query, 'INSERT' ) && str_contains( $query, Schedule_Change::MOVED_TO_META );
-	$cancels = str_starts_with( $query, 'UPDATE' ) && str_contains( $query, Schedule_Change::CANCELED );
+	$links = str_starts_with( $query, 'INSERT' ) && str_contains( $query, Schedule_Change::MOVED_TO_META );
+	$marks = str_starts_with( $query, 'UPDATE' )
+		&& ( str_contains( $query, Schedule_Change::MOVED ) || str_contains( $query, Schedule_Change::CANCELED ) );
 
-	return $links || $cancels ? '' : $query;
+	return $links || $marks ? '' : $query;
 }
 
 add_filter( 'query', __NAMESPACE__ . '\refuse' );

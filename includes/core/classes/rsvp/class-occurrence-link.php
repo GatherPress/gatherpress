@@ -706,12 +706,20 @@ final class Occurrence_Link {
 		}
 
 		// By term ID, so the join reads only the relationships' primary key.
-		$terms = array_map(
-			static fn( Status $status ): int => (int) ( get_term_by( 'slug', $status->value, Status::TAXONOMY )
-				->term_taxonomy_id ?? 0 ),
-			$statuses
-		);
-		$match = implode( ', ', array_map( 'intval', array( 0, ...$terms ) ) );
+		$terms = array( 0 );
+
+		foreach ( $statuses as $status ) {
+			$term = get_term_by( 'slug', $status->value, Status::TAXONOMY );
+
+			// Not found because the query failed, rather than because nobody has had the status yet.
+			if ( ! $term && '' !== $wpdb->last_error ) {
+				return null;
+			}
+
+			$terms[] = (int) ( $term->term_taxonomy_id ?? 0 );
+		}
+
+		$match = implode( ', ', $terms );
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One event's RSVPs, counted together. The term IDs are integers.
 		$rows = $wpdb->get_results(

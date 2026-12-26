@@ -670,11 +670,14 @@ final class Schedule_Change {
 					return $this->holds_place( $existing ) ? (int) $existing->comment->comment_ID : 0;
 				}
 
-				if ( ! $this->can_take( $rsvp, $state, $target ) ) {
+				// One saved in part can be the attendee's own, so a name it hides stays hidden.
+				$anonymous = $state->data->anonymous || ( $existing && $existing->data->anonymous );
+
+				if ( ! $this->can_take( $rsvp, $anonymous, $target ) ) {
 					return 0;
 				}
 
-				$data  = new Data( $identity, Status::ATTENDING, $state->data->guests, $state->data->anonymous );
+				$data  = new Data( $identity, Status::ATTENDING, $state->data->guests, $anonymous );
 				$saved = $rsvp->process( new Intent( $data, $state->provider ) );
 
 				// Saved without its status, it isn't a place anyone has.
@@ -724,15 +727,15 @@ final class Schedule_Change {
 	 *
 	 * @since TBD
 	 *
-	 * @param Rsvp       $rsvp   The occurrence's RSVPs.
-	 * @param State      $state  The RSVP to move.
-	 * @param Occurrence $target The occurrence.
+	 * @param Rsvp       $rsvp      The occurrence's RSVPs.
+	 * @param bool       $anonymous Whether the RSVP hides its attendee's name.
+	 * @param Occurrence $target    The occurrence.
 	 *
 	 * @return bool True when it can.
 	 */
-	protected function can_take( Rsvp $rsvp, State $state, Occurrence $target ): bool {
+	protected function can_take( Rsvp $rsvp, bool $anonymous, Occurrence $target ): bool {
 		return $rsvp->is_enabled() && (
-			! $state->data->anonymous
+			! $anonymous
 			|| Occurrence_Link::get_instance()->with_occurrence(
 				$this->post_id,
 				$target->recurrence_id,

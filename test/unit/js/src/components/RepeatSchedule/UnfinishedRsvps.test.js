@@ -169,6 +169,26 @@ describe( 'UnfinishedRsvps', () => {
 		] );
 	} );
 
+	it( 'keeps the count of a schedule saved meanwhile', async () => {
+		show( { pattern: PATTERN, unfinished_rsvps: 1 } );
+
+		let answer;
+		apiFetch.mockReturnValueOnce( new Promise( ( resolve ) => {
+			answer = resolve;
+		} ) );
+		await retry();
+
+		const newer = { pattern: { frequency: 'DAILY' }, unfinished_rsvps: 3 };
+
+		await act( async () => registry.dispatch( 'core' ).receiveEntityRecords( 'postType', 'gatherpress_event', [
+			{ gatherpress_repeat: newer },
+		] ) );
+		await act( async () => answer( { unfinished_rsvps: 0 } ) );
+
+		expect( registry.select( 'core' ).getEntityRecord().gatherpress_repeat ).toEqual( newer );
+		expect( warning().content ).toContain( '3 RSVPs' );
+	} );
+
 	it( 'takes the notice away with the editor', () => {
 		show( { pattern: PATTERN, unfinished_rsvps: 1 } );
 		view.unmount();

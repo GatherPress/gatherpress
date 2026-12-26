@@ -62,6 +62,11 @@ const UnfinishedRsvps = () => {
 
 			running = true;
 
+			// Of the event asked about, since the editor can move on to another meanwhile.
+			const getSaved = () =>
+				registry.select( 'core' ).getEntityRecord( 'postType', postType, postId )?.[ REPEAT_FIELD ];
+			const before = getSaved();
+
 			try {
 				const { unfinished_rsvps: left } = await apiFetch( {
 					path: `${ EVENT_REST_API }/repeat-rsvps-retry`,
@@ -90,13 +95,13 @@ const UnfinishedRsvps = () => {
 					);
 				}
 
-				// Only this count, so the event's unsaved changes stay. From the event asked about, since the
-				// editor can have moved on to another.
-				const saved = registry.select( 'core' ).getEntityRecord( 'postType', postType, postId )?.[ REPEAT_FIELD ];
-
-				receiveEntityRecords( 'postType', postType, [
-					{ id: postId, [ REPEAT_FIELD ]: { ...saved, unfinished_rsvps: left } },
-				] );
+				// A schedule saved meanwhile brought a count of its own. Otherwise only the count changes, so the
+				// event's unsaved changes stay.
+				if ( before === getSaved() ) {
+					receiveEntityRecords( 'postType', postType, [
+						{ id: postId, [ REPEAT_FIELD ]: { ...before, unfinished_rsvps: left } },
+					] );
+				}
 			} catch ( error ) {
 				createErrorNotice(
 					error?.message || __( 'The RSVPs couldn\'t be changed. Try again.', 'gatherpress' ),
