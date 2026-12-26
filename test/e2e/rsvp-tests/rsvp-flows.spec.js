@@ -1,6 +1,7 @@
 const { test, expect } = require( '@playwright/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
+const { expectNoJoinLink, joinLink, makeOnline, newJoinLink } = require( '../helpers/online-event' );
 const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/people' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
 const { draftDuring } = require( '../helpers/rsvp-lock' );
@@ -312,11 +313,15 @@ test.describe( 'RSVP flows', () => {
 		const eventId = await seedEvent();
 		const page = await openAs( browser, eventId );
 		const email = `ray-${ Date.now() }@example.test`;
+		const link = newJoinLink();
 		let confirmUrl;
+
+		await makeOnline( requestUtils, eventId, link );
 
 		await test.step( 'send the RSVP Form', async () => {
 			await sendForm( page, 'Ray', email );
 			await page.reload();
+			await expectNoJoinLink( page, eventId, link );
 			await expect( attendees( page ) ).toContainText( 'Attending (0)' );
 		} );
 
@@ -333,6 +338,7 @@ test.describe( 'RSVP flows', () => {
 		await test.step( 'open the link, which confirms nothing by itself', async () => {
 			await page.goto( confirmUrl );
 			await expect( page.getByRole( 'heading', { name: 'Confirm your RSVP' } ) ).toBeVisible();
+			expect( await page.content() ).not.toContain( link );
 
 			const other = await openAs( browser, eventId );
 
@@ -344,6 +350,7 @@ test.describe( 'RSVP flows', () => {
 			await expect( status( page, 'Attending' ) ).toBeVisible();
 			await expect( attendees( page ) ).toContainText( 'Attending (1)' );
 			await expect( attendees( page ) ).toContainText( 'Ray' );
+			await expect( joinLink( page ) ).toHaveAttribute( 'href', link );
 		} );
 	} );
 
