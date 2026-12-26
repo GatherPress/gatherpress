@@ -218,7 +218,8 @@ final class Abilities {
 
 			$events[] = array(
 				'id'       => $post_id,
-				'title'    => get_the_title( $post_id ),
+				// The result is data, not HTML, so decode the entities that `get_the_title()` adds.
+				'title'    => html_entity_decode( get_the_title( $post_id ), ENT_QUOTES, 'UTF-8' ),
 				'url'      => (string) get_permalink( $post_id ),
 				'start'    => $datetime['datetime_start_gmt'],
 				'end'      => $datetime['datetime_end_gmt'],
