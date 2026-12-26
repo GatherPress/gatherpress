@@ -1748,6 +1748,11 @@ class Test_Pages extends Base {
 
 				$this->assertSame( $name, $query->get( 'name' ), $label );
 				$this->assertSame( array( $post_id ), $query->get( 'post__in' ), $label );
+
+				// As when a plugin runs the page's query again, whose name is no longer the path.
+				$instance->find_by_path( $query );
+
+				$this->assertSame( array( $post_id ), $query->get( 'post__in' ), $label . ', again' );
 				$this->assertSame( $post_id, ( new WP_Query( $request ) )->post->ID ?? 0, $label );
 			}
 

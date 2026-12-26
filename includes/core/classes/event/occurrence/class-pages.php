@@ -264,6 +264,8 @@ final class Pages {
 			( ! isset( $vars[ self::QUERY_VAR ] ) && ! isset( $vars[ Calendar_Setup::QUERY_VAR ] ) )
 			|| ! is_string( $path )
 			|| '' === $path
+			// Already found, when the same query runs again.
+			|| ! empty( $vars['post__in'] )
 			|| ! $type?->hierarchical
 			|| $type->query_var
 		) {

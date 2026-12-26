@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-Calendar links now work for child events and venues of hierarchical post types, instead of being a 404. Without a query var, the links of an event and its occurrence pages find the event by its full path, not another one with the same slug. A new child event can no longer get the slug of its parent's calendar link, such as `outlook`.
+Calendar links now work for child events and venues of hierarchical post types, instead of being a 404. Without a query var, the links of an event and its occurrence pages find the event by its full path, not another one with the same slug. A child event's slug can no longer be that of a calendar link, such as `outlook`: it gets a number when the event is saved.
