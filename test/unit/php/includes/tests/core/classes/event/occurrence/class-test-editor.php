@@ -1288,7 +1288,7 @@ class Test_Editor extends Base {
 
 		$registered = get_registered_meta_keys( 'post', Occurrence_Overrides::POST_TYPE );
 
-		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
+		foreach ( array_keys( Meta::get_instance()->get_occurrence_meta() ) as $meta_key ) {
 			$this->assertArrayHasKey( $meta_key, $registered );
 			$this->assertTrue( $registered[ $meta_key ]['show_in_rest'], $meta_key );
 			$this->assertFalse( metadata_exists( 'post', $this->factory()->post->create(), $meta_key ), $meta_key );

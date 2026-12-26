@@ -55,12 +55,6 @@ class Test_Rest_Api extends Base {
 			),
 			array(
 				'type'     => 'filter',
-				'name'     => sprintf( 'rest_prepare_%s', Event::POST_TYPE ),
-				'priority' => 10,
-				'callback' => array( $instance, 'prepare_event_data' ),
-			),
-			array(
-				'type'     => 'filter',
 				'name'     => 'rest_pre_dispatch',
 				'priority' => 10,
 				'callback' => array( $instance, 'refuse_jsonp' ),
@@ -688,6 +682,79 @@ class Test_Rest_Api extends Base {
 			reset( $listed )['meta']['gatherpress_online_event_link'] ?? null,
 			'Failed to assert a collection response carries no link for an anonymous viewer.'
 		);
+	}
+
+	/**
+	 * Names another plugin can give the link's meta key in the REST API.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, string>> The names.
+	 */
+	public function data_link_names(): array {
+		return array(
+			'a name of its own'                    => array( 'join_link' ),
+			'the name of the link the event gives' => array( 'online_event_link' ),
+		);
+	}
+
+	/**
+	 * The link is withheld under the name another plugin gives its meta key in the REST API.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare_event_data
+	 *
+	 * @dataProvider data_link_names
+	 *
+	 * @param string $name The name.
+	 *
+	 * @return void
+	 */
+	public function test_rest_route_hides_a_renamed_link_from_viewers( string $name ): void {
+		$link    = 'https://example.com/meeting';
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$rename  = static function (
+			array $args,
+			array $defaults,
+			string $object_type,
+			string $meta_key
+		) use ( $name ): array {
+			if ( 'gatherpress_online_event_link' === $meta_key ) {
+				$args['show_in_rest'] = array( 'name' => $name );
+			}
+
+			return $args;
+		};
+
+		add_filter( 'register_meta_args', $rename, 10, 4 );
+		Meta::get_instance()->register( Event::POST_TYPE );
+		remove_filter( 'register_meta_args', $rename );
+		update_post_meta( $post_id, 'gatherpress_online_event_link', $link );
+
+		$request = new WP_REST_Request(
+			'GET',
+			sprintf( '/wp/v2/%s/%d', get_post_type_object( Event::POST_TYPE )->rest_base, $post_id )
+		);
+
+		try {
+			wp_set_current_user( 0 );
+			$visitor = rest_do_request( $request )->get_data()['meta'];
+
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+			$editor = rest_do_request( $request )->get_data()['meta'];
+		} finally {
+			// Registered meta outlasts the test, so the key gets its own name back.
+			Meta::get_instance()->register( Event::POST_TYPE );
+		}
+
+		$this->assertSame( '', $visitor[ $name ], 'A visitor must not get the link under its other name.' );
+		$this->assertSame( $link, $editor[ $name ], 'Someone who can edit the event still gets the link.' );
 	}
 
 	/**
