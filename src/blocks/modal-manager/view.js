@@ -167,47 +167,33 @@ const { actions } = store( 'gatherpress', {
 				const ownModalManager = element.closest(
 					'.wp-block-gatherpress-modal-manager',
 				);
+
+				if ( ! ownModalManager ) {
+					return;
+				}
+
 				let modalManager = ownModalManager;
 
 				/**
 				 * When switching between RSVP states, modals are hidden/shown dynamically.
 				 * If findActiveSibling=true, this code finds the currently visible modal manager
-				 * when the original one is hidden (has a parent with gatherpress--is-not-visible class).
+				 * when the original one is hidden (has a parent with gatherpress--is-hidden class).
 				 * This ensures focus and functionality transfer to the currently visible modal.
 				 */
-				if (
-					findActiveSibling &&
-				modalManager.closest( '.gatherpress--is-hidden' )
-				) {
-					const hiddenContainer = modalManager.closest(
-						'.gatherpress--is-hidden',
-					);
-					const parent = hiddenContainer.parentElement;
+				const hiddenContainer = findActiveSibling
+					? ownModalManager.closest( '.gatherpress--is-hidden' )
+					: null;
 
-					// Look for visible siblings (both previous and next).
-					if ( parent ) {
-					// Try siblings.
-						for ( const sibling of parent.children ) {
-							if (
-								sibling !== hiddenContainer &&
-							! sibling.classList.contains(
-								'gatherpress--is-hidden',
-							)
-							) {
-								const visibleModalManager = sibling.querySelector(
-									'.wp-block-gatherpress-modal-manager',
-								);
-								if ( visibleModalManager ) {
-									modalManager = visibleModalManager;
-									break;
-								}
-							}
-						}
+				// Look for visible siblings (both previous and next).
+				for ( const sibling of hiddenContainer?.parentElement.children ?? [] ) {
+					const visibleModalManager = sibling.classList.contains( 'gatherpress--is-hidden' )
+						? null
+						: sibling.querySelector( '.wp-block-gatherpress-modal-manager' );
+
+					if ( visibleModalManager ) {
+						modalManager = visibleModalManager;
+						break;
 					}
-				}
-
-				if ( ! modalManager ) {
-					return;
 				}
 
 				// Close the modal around the element, even when focus moves on

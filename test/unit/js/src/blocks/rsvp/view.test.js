@@ -429,6 +429,22 @@ describe( 'rsvp updateRsvp focus after the status changes (#2428)', () => {
 		expect( calls[ 0 ].shown ).toBe( false );
 	} );
 
+	it( 'changes the answer without an error on a page without modals, which has no modal actions', async () => {
+		const onError = jest.fn( ( event ) => event.preventDefault() );
+
+		window.addEventListener( 'error', onError );
+		Object.assign( actions, { openModal: undefined, closeModal: undefined } );
+		setupDom( 'no_status' );
+		respond( 'no_status', 'attending' );
+
+		await waitFor( () => expect( isShown( button( 'attending' ) ) ).toBe( true ) );
+		// The modal would close a moment later.
+		await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
+
+		window.removeEventListener( 'error', onError );
+		expect( onError ).not.toHaveBeenCalled();
+	} );
+
 	it( 'waits for the no_status fallback when the block has no container for the new status', async () => {
 		// Someone who declined presses Attend on a full event, and the block
 		// markup has no waiting_list container (#1719 partial markup).
@@ -552,6 +568,17 @@ describe( 'rsvp canceling before RSVPs open', () => {
 
 		await waitFor( () => expect( document.activeElement ).toBe( container( 'not_open_yet' ) ) );
 		expect( actions.closeModal ).toHaveBeenCalled();
+	} );
+
+	it( 'focuses the message when the button is not in a modal', async () => {
+		window.confirm = jest.fn( () => true );
+		actions.closeModal = realCloseModal;
+		cancel();
+
+		await waitFor( () => expect( state.posts[ 77 ].currentUser.status ).toBe( 'not_attending' ) );
+		render();
+
+		await waitFor( () => expect( document.activeElement ).toBe( container( 'not_open_yet' ) ) );
 	} );
 
 	it( 'keeps the message away while the person has a place', () => {
