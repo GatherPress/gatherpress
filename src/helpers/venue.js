@@ -301,37 +301,14 @@ export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = nu
 }
 
 /**
- * Get the title of a venue based on its kind (taxonomy term or post type).
- *
- * @since 0.27.0
- *
- * @param {Object} venue Venue object (either a term or post).
- * @param {string} kind  Type of venue ('taxonomy' or 'postType').
- *
- * @return {string} The venue title.
- */
-export function getVenueTitle( venue, kind ) {
-	switch ( kind ) {
-		case 'taxonomy':
-			return venue.name;
-		case 'postType':
-			return venue.title.rendered;
-		default:
-			return '&hellip;loading';
-	}
-}
-
-/**
- * Get a list of venue options from either posts or taxonomy terms.
+ * Get a list of venue options from the venue taxonomy's terms.
  *
  * Adapted from useAuthorsQuery()
  * @see gutenberg/packages/editor/src/components/post-author/hook.js
  *
  * @param {string} search                              Current search string for venue filtering.
- * @param {number} venueId                             Currently selected venue, can be either a post ID or a taxonomy
- *                                                     term ID.
- * @param {string} kind                                Actual kind to query for, could taxonomy (default) or posttype.
- * @param {string} name                                Name of the current kind.
+ * @param {number} venueId                             Term ID of the currently selected venue.
+ * @param {string} venueTaxonomy                       Venue taxonomy slug.
  * @param {string} [venuePostType='gatherpress_venue'] Venue post type slug used to resolve
  *                                                     the online-event sentinel ID. Pass
  *                                                     it when calling with a non-default
@@ -343,13 +320,11 @@ export function getVenueTitle( venue, kind ) {
 export function useVenueOptions(
 	search,
 	venueId,
-	kind = 'taxonomy',
-	name = getVenueTaxonomy( DEFAULT_VENUE_POST_TYPE ),
+	venueTaxonomy,
 	venuePostType = DEFAULT_VENUE_POST_TYPE,
 ) {
 	const { venue, venues } = useSelect(
 		( wpSelect ) => {
-			// Unified for VenueTermsCombobox and VenuePostsCombobox
 			const { getEntityRecord, getEntityRecords } = wpSelect( coreStore );
 			const query = {
 				context: 'view',
@@ -360,14 +335,11 @@ export function useVenueOptions(
 			};
 
 			return {
-				// Query for the currently selected venue,
-				// which may be a venue-term or a venue-post,
-				// depending on context.
-				venue: getEntityRecord( kind, name, venueId ),
-				venues: getEntityRecords( kind, name, query ),
+				venue: getEntityRecord( 'taxonomy', venueTaxonomy, venueId ),
+				venues: getEntityRecords( 'taxonomy', venueTaxonomy, query ),
 			};
 		},
-		[ kind, name, search, venueId ],
+		[ venueTaxonomy, search, venueId ],
 	);
 
 	// Use the pre-resolved sentinel term ID from editor settings so the filter
@@ -381,19 +353,17 @@ export function useVenueOptions(
 	const venueOptions = useMemo(
 		() => {
 			const isOnline = ( obj ) =>
-				'taxonomy' === kind &&
-				( ( null !== onlineTermId && Number( obj?.id ) === Number( onlineTermId ) ) ||
-					'online-event' === obj?.slug );
+				( null !== onlineTermId && Number( obj.id ) === Number( onlineTermId ) ) ||
+				'online-event' === obj.slug;
 
-			// Create a combobox-friendly list as dropdown
-			// from the array of venues (can be ~posts or ~terms).
+			// Create a combobox-friendly list as dropdown from the array of venues.
 			// Filter out the online-event term since it's controlled by a separate toggle.
 			const fetchedVenues = ( venues ?? [] )
 				.filter( ( venueObj ) => ! isOnline( venueObj ) )
 				.map( ( venueObj ) => {
 					return {
 						value: venueObj.id,
-						label: decodeEntities( getVenueTitle( venueObj, kind ) ),
+						label: decodeEntities( venueObj.name ),
 					};
 				} );
 
@@ -408,7 +378,7 @@ export function useVenueOptions(
 				return [
 					{
 						value: venue.id,
-						label: decodeEntities( getVenueTitle( venue, kind ) ),
+						label: decodeEntities( venue.name ),
 					},
 					...fetchedVenues,
 				];
@@ -418,7 +388,7 @@ export function useVenueOptions(
 		},
 		// Dependency array, every time venue or venues is updated,
 		//  the useMemo callback will be called.
-		[ venue, venues, kind, onlineTermId ],
+		[ venue, venues, onlineTermId ],
 	);
 
 	return { venueOptions };

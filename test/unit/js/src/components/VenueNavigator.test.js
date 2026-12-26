@@ -21,7 +21,7 @@ jest.mock( '@wordpress/components', () => {
 
 	return { Navigator };
 } );
-jest.mock( '@src/components/VenueComboboxProvider', () => ( { VenueComboboxProvider: () => null } ) );
+jest.mock( '@src/components/VenueTermsCombobox', () => ( { VenueTermsCombobox: () => null } ) );
 jest.mock( '@src/components/VenueForm', () => () => null );
 jest.mock( '@src/components/PopularVenues', () => ( { onSelect, currentId, venuePostType } ) => (
 	<button data-testid="popular" data-current-id={ currentId } data-venue-post-type={ venuePostType } onClick={ () => onSelect( 8 ) } />
@@ -63,29 +63,15 @@ describe( 'VenueNavigator', () => {
 		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_place: [ 8 ] } );
 	} );
 
-	it( 'offers popular venues once the post types load', () => {
-		setEditor( { loaded: false } );
-		const { rerender } = render( <VenueNavigator /> );
-
-		expect( screen.queryByTestId( 'popular' ) ).not.toBeInTheDocument();
-
-		setEditor();
-		rerender( <VenueNavigator /> );
-
-		expect( screen.getByTestId( 'popular' ) ).toBeInTheDocument();
-	} );
-
 	it( "follows a block's explicit context over the editor's", () => {
 		render( <VenueNavigator context={ { postType: 'post' } } /> );
 
-		expect( screen.queryByTestId( 'popular' ) ).not.toBeInTheDocument();
+		expect( screen.getByTestId( 'popular' ) ).toHaveAttribute( 'data-venue-post-type', 'gatherpress_venue' );
 	} );
 
-	it( 'offers no popular venues outside an event', () => {
-		setEditor( { postType: 'page', series: null } );
+	it( 'offers to add a venue', () => {
 		render( <VenueNavigator /> );
 
-		expect( screen.queryByTestId( 'popular' ) ).not.toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'Add New Venue' } ) ).toBeInTheDocument();
 	} );
 } );

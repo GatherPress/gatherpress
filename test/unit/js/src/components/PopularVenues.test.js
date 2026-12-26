@@ -12,7 +12,6 @@ import { usePopularVenues } from '@src/helpers/venue';
 
 jest.mock( '@src/helpers/editor', () => ( { usePostTypeLabel: () => 'Locations' } ) );
 jest.mock( '@src/helpers/venue', () => ( {
-	getVenueTitle: ( venue ) => venue.name,
 	usePopularVenues: jest.fn(),
 } ) );
 

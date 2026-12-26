@@ -9,7 +9,7 @@ import { decodeEntities } from '@wordpress/html-entities';
  * Internal dependencies
  */
 import { usePostTypeLabel } from '../helpers/editor';
-import { usePopularVenues, getVenueTitle } from '../helpers/venue';
+import { usePopularVenues } from '../helpers/venue';
 
 /**
  * PopularVenues component.
@@ -56,9 +56,7 @@ export default function PopularVenues( { onSelect, currentId, venuePostType } ) 
 				{ popularVenuesLabel }{ ' ' }
 				{ popularVenues.map( ( venue ) => {
 					const isSelected = currentId === venue.id;
-					const venueName = decodeEntities(
-						getVenueTitle( venue, 'taxonomy' ),
-					);
+					const venueName = decodeEntities( venue.name );
 					return (
 						<Button
 							key={ venue.id }

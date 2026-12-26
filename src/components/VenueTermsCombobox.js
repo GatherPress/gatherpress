@@ -92,7 +92,7 @@ export const VenueTermsCombobox = ( { search, setSearch, ...props } ) => {
 
 	// The currently selected physical venue term ID (if any).
 	const venueId = physicalVenueIds?.[ 0 ];
-	const { venueOptions } = useVenueOptions( search, venueId, 'taxonomy', venueTaxonomy, venuePostType );
+	const { venueOptions } = useVenueOptions( search, venueId, venueTaxonomy, venuePostType );
 
 	/**
 	 * Debounced setter for the search input to avoid excessive queries.

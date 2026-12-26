@@ -12,9 +12,9 @@ import { useState, useCallback, useMemo } from '@wordpress/element';
  */
 import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../helpers/venue';
 import CreateVenueForm from './VenueForm';
-import { VenueComboboxProvider } from './VenueComboboxProvider';
+import { VenueTermsCombobox } from './VenueTermsCombobox';
 import PopularVenues from './PopularVenues';
-import { getEventPostType, usePostTypeSupports } from '../helpers/event';
+import { getEventPostType } from '../helpers/event';
 import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor';
 
 /**
@@ -62,10 +62,6 @@ export default function VenueNavigator( props ) {
 	}, [ venuePostType ] );
 
 	const [ search, setSearch ] = useState( '' );
-
-	// Check if we're in a venue-supporting context to show popular venues.
-	// When used in panel context, props may be null, so check the editor's event post type.
-	const isEventContext = usePostTypeSupports( 'gatherpress-venue', currentPostType );
 
 	// Get current venue and update function for event context.
 	const cId = getCurrentContextualPostId( props?.context?.postId );
@@ -119,20 +115,18 @@ export default function VenueNavigator( props ) {
 					padding: '.1em',
 				} }
 			>
-				<VenueComboboxProvider
+				<VenueTermsCombobox
 					{ ...props }
 					search={ search }
 					setSearch={ setSearch }
 				/>
-				{ isEventContext && (
-					<PopularVenues
-						onSelect={ handlePopularVenueSelect }
-						currentId={ venueTaxonomyIds?.find(
-							( id ) => String( id ) !== String( onlineEventTermId ),
-						) }
-						venuePostType={ venuePostType }
-					/>
-				) }
+				<PopularVenues
+					onSelect={ handlePopularVenueSelect }
+					currentId={ venueTaxonomyIds?.find(
+						( id ) => String( id ) !== String( onlineEventTermId ),
+					) }
+					venuePostType={ venuePostType }
+				/>
 				{ userCanEdit && (
 					<Navigator.Button
 						path="/new"

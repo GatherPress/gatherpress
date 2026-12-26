@@ -61,7 +61,6 @@ jest.mock( '@src/helpers/venue', () => ( {
 
 jest.mock( '@src/helpers/event', () => ( {
 	getEventPostType: jest.fn( () => 'gatherpress_event' ),
-	isPostTypeSupporting: jest.fn( () => false ),
 } ) );
 
 jest.mock( '@src/helpers/geocoding', () => ( {
@@ -81,13 +80,12 @@ import apiFetch from '@wordpress/api-fetch';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { useNavigator } from '@wordpress/components';
 import CreateVenueForm from '@src/components/VenueForm';
-import { getEventPostType, isPostTypeSupporting } from '@src/helpers/event';
+import { getEventPostType } from '@src/helpers/event';
 import { getOnlineEventTermId, useVenueTaxonomyIds } from '@src/helpers/venue';
 
 beforeEach( () => {
 	jest.clearAllMocks();
 	getEventPostType.mockReset().mockReturnValue( 'gatherpress_event' );
-	isPostTypeSupporting.mockReset().mockReturnValue( false );
 	useVenueTaxonomyIds.mockReset().mockReturnValue( [] );
 	getOnlineEventTermId.mockReset().mockReturnValue( 99 );
 
@@ -144,7 +142,9 @@ test( 'Save button disables immediately and only creates one venue on repeated c
 } );
 
 test( 'Save button re-enables after the create request settles', async () => {
-	apiFetch.mockResolvedValue( { id: 1, slug: 'my-venue' } );
+	apiFetch.mockImplementation( ( { method } ) =>
+		Promise.resolve( 'POST' === method ? { id: 1, slug: 'my-venue' } : [ { id: 31 } ] ),
+	);
 
 	const { container } = render(
 		<CreateVenueForm search="My Venue" context={ {} } />,
@@ -156,24 +156,21 @@ test( 'Save button re-enables after the create request settles', async () => {
 		fireEvent.click( saveButton );
 	} );
 
-	expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	// Each save creates the venue, then looks up its term.
+	expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 	expect( saveButton ).not.toBeDisabled();
 
 	await act( async () => {
 		fireEvent.click( saveButton );
 	} );
 
-	expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+	expect( apiFetch ).toHaveBeenCalledTimes( 4 );
 } );
 
 test( "From an occurrence's Venue settings, a new venue is assigned to the occurrence as a term", async () => {
 	const editPost = jest.fn();
 
 	useDispatch.mockReturnValue( { editPost } );
-	// An occurrence's editor: its event's post type takes venues as terms.
-	isPostTypeSupporting.mockImplementation(
-		( support, postType ) => 'gatherpress-venue' === support && 'gatherpress_event' === postType,
-	);
 	apiFetch
 		.mockResolvedValueOnce( { id: 9, slug: 'hall' } )
 		.mockResolvedValueOnce( [ { id: 31 } ] );
@@ -185,53 +182,8 @@ test( "From an occurrence's Venue settings, a new venue is assigned to the occur
 	} );
 
 	expect( getEventPostType ).toHaveBeenCalled();
-	expect( isPostTypeSupporting ).toHaveBeenCalledWith( 'gatherpress-venue', 'gatherpress_event' );
 	expect( apiFetch ).toHaveBeenLastCalledWith( { path: '/wp/v2/_gatherpress_venue?slug=_hall' } );
 	expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31 ] } );
-} );
-
-test( "In a page's Query Loop, a new venue goes to the Venue block's attributes", async () => {
-	const editPost = jest.fn();
-	const setAttributes = jest.fn();
-
-	useDispatch.mockReturnValue( { editPost } );
-	getEventPostType.mockReturnValue( 'page' );
-	isPostTypeSupporting.mockImplementation( ( support, postType ) => 'gatherpress_event' === postType );
-	apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } );
-
-	const { container } = render(
-		<CreateVenueForm
-			search="Hall"
-			context={ { postType: 'gatherpress_event' } }
-			attributes={ {} }
-			setAttributes={ setAttributes }
-		/>,
-	);
-
-	await act( async () => {
-		fireEvent.click( container.querySelector( 'button.is-primary' ) );
-	} );
-
-	expect( setAttributes ).toHaveBeenCalledWith( { selectedPostId: 9, selectedPostType: 'gatherpress_venue' } );
-	expect( editPost ).not.toHaveBeenCalled();
-} );
-
-test( "stays open with an error when a new venue for a block's attributes can't be created", async () => {
-	const goTo = jest.fn();
-	const setAttributes = jest.fn();
-
-	useNavigator.mockReturnValue( { goTo } );
-	apiFetch.mockRejectedValueOnce( new Error( 'Network down' ) );
-
-	const { container } = render( <CreateVenueForm search="Hall" attributes={ {} } setAttributes={ setAttributes } /> );
-
-	await act( async () => {
-		fireEvent.click( container.querySelector( 'button.is-primary' ) );
-	} );
-
-	expect( container.querySelector( '.form-error' ) ).toHaveTextContent( 'Network down' );
-	expect( goTo ).not.toHaveBeenCalled();
-	expect( setAttributes ).not.toHaveBeenCalled();
 } );
 
 test( 'A venue needs a name of at least two characters', () => {
@@ -278,9 +230,6 @@ describe( "Assigning a new venue to an occurrence's event as a term", () => {
 		goTo = jest.fn();
 		useDispatch.mockReturnValue( { editPost } );
 		useNavigator.mockReturnValue( { goTo } );
-		isPostTypeSupporting.mockImplementation(
-			( support, postType ) => 'gatherpress-venue' === support && 'gatherpress_event' === postType,
-		);
 	} );
 
 	/**
@@ -308,6 +257,18 @@ describe( "Assigning a new venue to an occurrence's event as a term", () => {
 
 		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31, 99 ] } );
 		expect( goTo ).toHaveBeenCalledWith( '/', { isBack: true } );
+	} );
+
+	test( "stays open with an error when the venue can't be created", async () => {
+		apiFetch.mockRejectedValueOnce( new Error( 'Network down' ) );
+
+		const { container } = render( <CreateVenueForm search="Hall" /> );
+
+		await save( container );
+
+		expect( container.querySelector( '.form-error' ) ).toHaveTextContent( 'Network down' );
+		expect( goTo ).not.toHaveBeenCalled();
+		expect( editPost ).not.toHaveBeenCalled();
 	} );
 
 	test.each( [
