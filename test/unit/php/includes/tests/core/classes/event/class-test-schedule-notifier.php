@@ -686,18 +686,19 @@ class Test_Schedule_Notifier extends Base {
 	public function test_rsvps_the_organizer_chose_for_are_left_out(): void {
 		$post_id  = $this->series();
 		$canceled = $this->rsvp( $post_id, '20990112T190000', 'canceled@example.test' );
-		$previous = ( new Event( $post_id ) )->rules()->all();
 
 		$this->rsvp( $post_id, '20990126T190000', 'kept@example.test' );
-		$this->replace( $post_id, array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=4' ) );
 
-		$this->assertSame(
-			array( $canceled ),
-			( new Schedule_Change( $post_id ) )->handle(
-				$previous,
-				array( 'occurrences' => array( '20990112T190000' => 'cancel' ) )
-			)
+		( new Schedule_Change( $post_id ) )->follow(
+			function () use ( $post_id ): bool {
+				$this->replace( $post_id, array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=4' ) );
+
+				return true;
+			},
+			array( 'occurrences' => array( '20990112T190000' => 'cancel' ) )
 		);
+
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $canceled ) );
 
 		$this->deliver( $post_id );
 
