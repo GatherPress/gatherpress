@@ -879,7 +879,7 @@ final class Form {
 	 * @return bool True when saving it would publish a name the person wanted hidden.
 	 */
 	private function refuses_anonymous( int $post_id, mixed $anonymous ): bool {
-		return (bool) $anonymous && ! ( new Rsvp( $post_id ) )->allows_anonymous_rsvp();
+		return (bool) $anonymous && ! ( new Anonymity( new Rsvp( $post_id ) ) )->is_allowed();
 	}
 
 	/**

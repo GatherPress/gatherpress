@@ -549,11 +549,13 @@ final class Rsvp {
 		// Read once, so RSVPs that close meanwhile don't take the guests of a response let in.
 		$window_state = $this->holding_state();
 
+		$anonymity = new Anonymity( $this );
+
 		// Before RSVPs open, and once they close, only someone who already has a place can change it.
 		// Someone who asked to be anonymous must not have their name published instead.
 		if (
 			( '' !== $window_state && ! $this->has_place( $current_response ) )
-			|| ( $intent->data->anonymous && $this->withholds_anonymity( $current_response, $intent->data->status ) )
+			|| ( $intent->data->anonymous && $anonymity->is_refused( $current_response, $intent->data->status ) )
 		) {
 			return null;
 		}
@@ -889,47 +891,6 @@ final class Rsvp {
 	}
 
 	/**
-	 * Whether the event, or the occurrence, lets people RSVP without showing their name.
-	 *
-	 * @since TBD
-	 *
-	 * @return bool True when anonymous RSVPs are allowed.
-	 */
-	public function allows_anonymous_rsvp(): bool {
-		return (bool) $this->occurrence_meta( 'gatherpress_enable_anonymous_rsvp' );
-	}
-
-	/**
-	 * Whether a request to be anonymous would be refused.
-	 *
-	 * @since TBD
-	 *
-	 * @param mixed  $identifier The user ID or email address.
-	 * @param string $status     The RSVP status asked for.
-	 *
-	 * @return bool True when the event doesn't allow it, unless the person is anonymous already or removes their RSVP.
-	 */
-	public function refuses_anonymous( mixed $identifier, string $status ): bool {
-		return $this->withholds_anonymity( $this->find( $identifier ), Status::try_from( $status ) );
-	}
-
-	/**
-	 * Whether a response can't be anonymous, given the one already saved.
-	 *
-	 * @since TBD
-	 *
-	 * @param State|null $current_response The saved response, if any.
-	 * @param Status     $status           The status asked for.
-	 *
-	 * @return bool True when saving the response would show the person's name.
-	 */
-	private function withholds_anonymity( ?State $current_response, Status $status ): bool {
-		return Status::NO_STATUS !== $status
-			&& ! $this->allows_anonymous_rsvp()
-			&& ! ( null !== $current_response && $current_response->data->anonymous );
-	}
-
-	/**
 	 * Check if the attending limit has been reached for an event.
 	 *
 	 * This method determines whether the maximum response limit for the 'attending' status
@@ -1138,10 +1099,7 @@ final class Rsvp {
 			$guests = $guest_limit;
 		}
 
-		// Without the option there's no field to choose with, so a change to the RSVP must not publish the name.
-		if ( ! $this->allows_anonymous_rsvp() ) {
-			$anonymous = null !== $current_response && $current_response->data->anonymous;
-		}
+		$anonymous = ( new Anonymity( $this ) )->constrain( $anonymous, $current_response );
 
 		// Constrain based on prior/current response.
 		$limit_reached = $this->attending_limit_reached( $current_response, $guests );
@@ -1320,7 +1278,7 @@ final class Rsvp {
 	 *
 	 * @return mixed The value for these RSVPs' occurrence, or the event's.
 	 */
-	private function occurrence_meta( string $meta_key ): mixed {
+	public function occurrence_meta( string $meta_key ): mixed {
 		$post_id = $this->post->ID ?? 0;
 
 		return $this->on_occurrence( static fn(): mixed => get_post_meta( $post_id, $meta_key, true ) );

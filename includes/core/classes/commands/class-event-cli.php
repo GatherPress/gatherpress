@@ -15,6 +15,7 @@ namespace GatherPress\Core\Commands;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Anonymity;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use WP_CLI;
 
@@ -146,7 +147,7 @@ final class Event_Cli extends WP_CLI {
 		// A save that didn't happen, such as an occurrence link that couldn't be written, comes back without its event.
 		if ( empty( $response['post_id'] ) ) {
 			$is_refused = $anonymous
-				&& ( new Rsvp( $event_id, $recurrence_id ) )->refuses_anonymous( $user_id, $status );
+				&& ( new Anonymity( new Rsvp( $event_id, $recurrence_id ) ) )->is_refused_for( $user_id, $status );
 
 			self::error(
 				sprintf(

@@ -627,7 +627,8 @@ final class Rest_Api {
 		}
 
 		$asks_anonymous = 0 !== $anonymous;
-		$is_refused     = $asks_anonymous && $rsvp->refuses_anonymous( $user_identifier, $status );
+		$is_refused     = $asks_anonymous
+			&& ( new Anonymity( $rsvp ) )->is_refused_for( $user_identifier, $status );
 		$refusal        = array();
 
 		if ( ! $is_refused ) {
@@ -654,7 +655,11 @@ final class Rest_Api {
 			$success = $this->was_saved( $rsvp, $user_identifier, $requested, $user_record );
 
 			// Asked again, since the save reads the setting once it holds the lock.
-			if ( ! $success && $asks_anonymous && $rsvp->refuses_anonymous( $user_identifier, $requested ) ) {
+			if (
+				! $success
+				&& $asks_anonymous
+				&& ( new Anonymity( $rsvp ) )->is_refused_for( $user_identifier, $requested )
+			) {
 				$refusal = array(
 					'code'    => self::ANONYMOUS_NOT_ALLOWED,
 					'message' => __(

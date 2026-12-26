@@ -12,6 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rsvp\Anonymity;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
@@ -160,22 +161,21 @@ class Test_Rsvp extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::process_locked
-	 * @covers ::allows_anonymous_rsvp
-	 * @covers ::refuses_anonymous
-	 * @covers ::withholds_anonymity
+	 * @covers \GatherPress\Core\Rsvp\Anonymity
 	 *
 	 * @return void
 	 */
 	public function test_anonymous_rsvp_is_refused_when_not_allowed(): void {
-		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$user_id = $this->factory()->user->create();
-		$rsvp    = new Rsvp( $post_id );
+		$post_id   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id   = $this->factory()->user->create();
+		$rsvp      = new Rsvp( $post_id );
+		$anonymity = new Anonymity( $rsvp );
 
 		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '' );
 
-		$this->assertFalse( $rsvp->allows_anonymous_rsvp() );
-		$this->assertTrue( $rsvp->refuses_anonymous( $user_id, 'attending' ) );
-		$this->assertFalse( $rsvp->refuses_anonymous( $user_id, 'no_status' ), 'A removal shows no name.' );
+		$this->assertFalse( $anonymity->is_allowed() );
+		$this->assertTrue( $anonymity->is_refused_for( $user_id, 'attending' ) );
+		$this->assertFalse( $anonymity->is_refused_for( $user_id, 'no_status' ), 'A removal shows no name.' );
 		$this->assertSame( 0, $rsvp->save( $user_id, 'attending', 1 )['post_id'], 'The save fails.' );
 		$this->assertNull( $rsvp->find( $user_id ), 'Nothing is saved.' );
 
@@ -189,8 +189,8 @@ class Test_Rsvp extends Base {
 
 		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
 
-		$this->assertTrue( $rsvp->allows_anonymous_rsvp() );
-		$this->assertFalse( $rsvp->refuses_anonymous( $user_id, 'attending' ) );
+		$this->assertTrue( $anonymity->is_allowed() );
+		$this->assertFalse( $anonymity->is_refused_for( $user_id, 'attending' ) );
 	}
 
 	/**
@@ -199,7 +199,7 @@ class Test_Rsvp extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::constrain_rsvp_intent
-	 * @covers ::withholds_anonymity
+	 * @covers \GatherPress\Core\Rsvp\Anonymity
 	 *
 	 * @return void
 	 */
