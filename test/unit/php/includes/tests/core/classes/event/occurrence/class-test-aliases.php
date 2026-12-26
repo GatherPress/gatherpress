@@ -1876,6 +1876,17 @@ class Test_Aliases extends Base {
 			),
 			'All-day IDs are numeric keys.'
 		);
+
+		// A query that never runs leaves no error behind, but isn't an answer either.
+		$break = static fn( string $query ): string => str_contains( $query, 'SELECT DISTINCT l.recurrence_id' )
+			? ''
+			: $query;
+
+		add_filter( 'query', $break );
+		$unread = $blocked( array( '20990119' => '20990120' ) );
+		remove_filter( 'query', $break );
+
+		$this->assertNull( $unread );
 	}
 
 	/**

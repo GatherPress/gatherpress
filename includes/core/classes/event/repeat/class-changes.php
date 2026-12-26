@@ -158,13 +158,15 @@ final class Changes {
 	 * @param array<string, mixed> $plan The plan.
 	 * @param Rule[]               $next The rules the plan would leave.
 	 *
-	 * @return array<string, mixed> The `removed`, `moved` and `added` groups, each with its `total` and `occurrences`,
-	 *                              `through`, the last occurrence compared in full, or null when every occurrence
-	 *                              was, `notifies`, whether a save emails any attendee, and `blocked`, whether an
-	 *                              occurrence is removed because the date it would move to has records of its own.
-	 * @phpstan-return PreviewChanges
+	 * @return array<string, mixed>|WP_Error The `removed`, `moved` and `added` groups, each with its `total` and
+	 *                                       `occurrences`, `through`, the last occurrence compared in full, or null
+	 *                                       when every occurrence was, `notifies`, whether a save emails any attendee,
+	 *                                       and `blocked`, whether an occurrence is removed because the date it would
+	 *                                       move to has records of its own. The error a save would give when those
+	 *                                       records can't be read.
+	 * @phpstan-return PreviewChanges|WP_Error
 	 */
-	protected function changes( array $plan, array $next ): array {
+	protected function changes( array $plan, array $next ): array|WP_Error {
 		$empty = array(
 			'total'       => 0,
 			'occurrences' => array(),
@@ -186,13 +188,18 @@ final class Changes {
 		$gone     = $this->gone( $next );
 		$compared = Occurrence_Aliases::get_instance()->compare( $this->post_id, $previous, $next, $from, $gone );
 		$map      = $compared['map'];
-		$through  = self::shown_through( array_merge( $compared['before'], $compared['after'] ), $compared['through'] );
-		$before   = self::by_id( $compared['before'] );
-		$after    = self::by_id( $compared['after'] );
-		$removed  = $this->removed( $before, $after, $map, $through, $gone );
-		$counts   = Occurrence_Link::get_instance()->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES );
-		$rsvps    = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
-		$held     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
+
+		if ( null === $compared['blocked'] ) {
+			return Rules::not_carried();
+		}
+
+		$through = self::shown_through( array_merge( $compared['before'], $compared['after'] ), $compared['through'] );
+		$before  = self::by_id( $compared['before'] );
+		$after   = self::by_id( $compared['after'] );
+		$removed = $this->removed( $before, $after, $map, $through, $gone );
+		$counts  = Occurrence_Link::get_instance()->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES );
+		$rsvps   = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
+		$held    = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
 		$moved = array_filter(
 			self::moved( $before, $after, $map ),
@@ -218,7 +225,7 @@ final class Changes {
 				$previous,
 				$this->to_tell( $before, $after, $removed, $map )
 			),
-			'blocked'  => array() !== array_intersect_key( $compared['blocked'] ?? array(), $removed ),
+			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
 	}
 

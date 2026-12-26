@@ -669,7 +669,7 @@ final class Occurrence_Link {
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
-		$linked = $wpdb->get_col(
+		$read = $wpdb->query(
 			$wpdb->prepare(
 				"SELECT DISTINCT l.recurrence_id FROM %i AS l
 				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_approved IN ( '0', '1' )
@@ -683,8 +683,8 @@ final class Occurrence_Link {
 			)
 		);
 
-		// A failed query gives no rows either, which would read as every occurrence being free.
-		return '' === $wpdb->last_error ? array_map( 'strval', $linked ) : null;
+		// Not get_col(), which gives no rows for a failed query, as if every occurrence were free.
+		return false === $read ? null : array_map( 'strval', wp_list_pluck( $wpdb->last_result, 'recurrence_id' ) );
 	}
 
 	/**

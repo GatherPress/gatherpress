@@ -537,6 +537,35 @@ class Test_Changes extends Base {
 	}
 
 	/**
+	 * Without knowing which dates have records, the preview gives the error a save would.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::not_carried
+	 *
+	 * @return void
+	 */
+	public function test_unreadable_records(): void {
+		$post_id = $this->series();
+		$changes = $this->changes(
+			$post_id,
+			array( 'pattern' => $this->weekly() ),
+			$this->meta( '20:00:00', '21:00:00' )
+		);
+		$break   = static fn( string $query ): string => str_contains( $query, 'DISTINCT l.recurrence_id' )
+			? ''
+			: $query;
+
+		add_filter( 'query', $break );
+		$refused = $changes->get();
+		remove_filter( 'query', $break );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+	}
+
+	/**
 	 * Stopping an unstarted series keeps only the event's own occurrence.
 	 *
 	 * @since TBD
