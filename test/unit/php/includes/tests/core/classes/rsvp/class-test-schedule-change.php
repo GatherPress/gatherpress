@@ -13,6 +13,7 @@ use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\State;
@@ -1088,7 +1089,7 @@ class Test_Schedule_Change extends Base {
 	 * @covers ::moves
 	 * @covers ::unfinished
 	 * @covers \GatherPress\Core\Event\Repeat\Field::get_value
-	 * @covers \GatherPress\Core\Event\Repeat\Rsvp_Retry::retry
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::retry_repeat_rsvps
 	 *
 	 * @return void
 	 */
@@ -1474,5 +1475,48 @@ class Test_Schedule_Change extends Base {
 			}
 		);
 		$this->assertSame( $pending, get_post_meta( $post_id, Schedule_Change::PENDING_META, true ) );
+	}
+
+	/**
+	 * Only someone who can edit the event can ask, for an event, and not during another save.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::repeat_rsvps_retry_route
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::retry_repeat_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_retry_route(): void {
+		global $wpdb;
+
+		$post_id = $this->series();
+		$ask     = static function ( int $id ): array {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/repeat-rsvps-retry' );
+
+			$request->set_param( 'post_id', $id );
+
+			$response = rest_do_request( $request );
+
+			return array( $response->get_status(), $response->get_data()['code'] ?? '' );
+		};
+
+		wp_set_current_user( 0 );
+		$this->assertSame( array( 401, 'rest_forbidden' ), $ask( $post_id ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame( array( 200, '' ), $ask( $post_id ) );
+		$this->assertSame( array( 400, 'rest_invalid_param' ), $ask( $this->factory()->post->create() ) );
+
+		// Another request holds the schedule's lock.
+		$name = ( new Lock( $post_id, 'rules' ) )->name;
+		$busy = static fn( string $query ): string => str_contains( $query, "GET_LOCK( '{$name}'" )
+			? $wpdb->prepare( 'SELECT %d', 0 )
+			: $query;
+
+		add_filter( 'query', $busy );
+		$this->assertSame( array( 409, 'gatherpress_rules_busy' ), $ask( $post_id ) );
+		remove_filter( 'query', $busy );
 	}
 }

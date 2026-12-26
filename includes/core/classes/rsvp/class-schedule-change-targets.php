@@ -106,7 +106,7 @@ final class Schedule_Change_Targets {
 	 * @since TBD
 	 *
 	 * @param Schedule_Change_Choice $choice  The choice.
-	 * @param Occurrence  $removed The removed occurrence.
+	 * @param Occurrence             $removed The removed occurrence.
 	 *
 	 * @return Occurrence|null The occurrence, or null when the choice moves nothing or the schedule has none.
 	 */
