@@ -42,6 +42,15 @@ class Template extends Endpoint_Type {
 	protected readonly string $plugin_template_dir;
 
 	/**
+	 * Path of the template chosen for the current request, or '' when there is none.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	protected string $resolved = '';
+
+	/**
 	 * Class constructor.
 	 *
 	 * Initializes the `Template` object by setting the slug, callback, and
@@ -98,6 +107,9 @@ class Template extends Endpoint_Type {
 	 * `Setup::send_ics_file()`. Any other template keeps the output, since it
 	 * may be the page itself.
 	 *
+	 * Compares with the path chosen on `template_include`. Choosing it again
+	 * could load a block template over the one WordPress is about to render.
+	 *
 	 * @since TBD
 	 *
 	 * @param string $template The real path of the template WordPress is about to include.
@@ -105,7 +117,7 @@ class Template extends Endpoint_Type {
 	 * @return void
 	 */
 	public function discard_output( string $template ): void {
-		if ( realpath( $this->template_include() ) === $template ) {
+		if ( '' !== $this->resolved && realpath( $this->resolved ) === $template ) {
 			Output_Capture::get_instance()->discard();
 		}
 	}
@@ -150,6 +162,7 @@ class Template extends Endpoint_Type {
 	 * template loader can keep looking.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Remembers the path for `discard_output()`.
 	 *
 	 * @param string $template The path of the default template to include,
 	 *                         defaults to '' so that the template loader keeps looking for templates.
@@ -159,6 +172,10 @@ class Template extends Endpoint_Type {
 		$presets  = $this->get_template_presets();
 		$dir_path = $presets['dir_path'] ?? $this->plugin_template_dir;
 		$resolved = Utility::locate_template( $presets['file_name'], $dir_path );
+
+		// Every block template has the same path, so it can't tell this one from
+		// another page. It renders a page rather than a file, so its output can stay.
+		$this->resolved = 'template-canvas.php' === basename( $resolved ) ? '' : $resolved;
 
 		return $resolved ? $resolved : $template;
 	}

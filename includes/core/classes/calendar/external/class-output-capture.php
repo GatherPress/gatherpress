@@ -55,6 +55,15 @@ final class Output_Capture {
 	private bool $encoded = false;
 
 	/**
+	 * Output that other code flushed during the capture.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	private string $held = '';
+
+	/**
 	 * Start holding back output. Does nothing when a capture is running.
 	 *
 	 * @since TBD
@@ -68,9 +77,42 @@ final class Output_Capture {
 
 		$this->encoded = $this->is_encoded( headers_list() );
 
-		ob_start();
+		$this->held = '';
+
+		ob_start( array( $this, 'hold' ) );
 
 		$this->level = ob_get_level();
+	}
+
+	/**
+	 * Keep flushed output in the capture, until the capture's buffer ends.
+	 *
+	 * The callback of the capture's buffer. Without it, `ob_flush()` would move
+	 * the output out of reach of `discard()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $buffer Output since the last flush.
+	 * @param int    $phase  Bitmask of `PHP_OUTPUT_HANDLER_*` constants.
+	 *
+	 * @return string Everything held when the buffer ends, or '' before that.
+	 */
+	public function hold( string $buffer, int $phase ): string {
+		// PHP ignores what is returned for output that is being discarded.
+		if ( 0 !== ( $phase & PHP_OUTPUT_HANDLER_CLEAN ) ) {
+			return '';
+		}
+
+		$this->held .= $buffer;
+
+		if ( 0 === ( $phase & PHP_OUTPUT_HANDLER_FINAL ) ) {
+			return '';
+		}
+
+		$output     = $this->held;
+		$this->held = '';
+
+		return $output;
 	}
 
 	/**
@@ -103,13 +145,14 @@ final class Output_Capture {
 		}
 
 		$this->level = 0;
+		$this->held  = '';
 	}
 
 	/**
 	 * Send the `Content-Length` header for a file, unless other output goes out in front of it.
 	 *
 	 * The file's own length would then be too small, and the client would cut
-	 * off the end of the file.
+	 * off the end of the file. So would a length that other code has set.
 	 *
 	 * @since TBD
 	 *
@@ -118,7 +161,9 @@ final class Output_Capture {
 	 * @return void
 	 */
 	public function send_length( string $content ): void {
-		if ( ! $this->has_output() ) {
+		if ( $this->has_output() ) {
+			header_remove( 'Content-Length' );
+		} else {
 			header( 'Content-Length: ' . strlen( $content ) );
 		}
 	}

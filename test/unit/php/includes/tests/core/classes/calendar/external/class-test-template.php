@@ -205,6 +205,73 @@ class Test_Template extends Base {
 	}
 
 	/**
+	 * The template is looked up once, since a second lookup could load a block template over the chosen page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::discard_output
+	 * @covers ::template_include
+	 *
+	 * @return void
+	 */
+	public function test_discard_output_does_not_look_up_the_template_again(): void {
+		$instance = new Template( 'ical', array( Setup::get_instance(), 'get_ical_file_template' ) );
+		$lookups  = 0;
+
+		add_filter(
+			'gatherpress_template_path',
+			static function ( $path ) use ( &$lookups ) {
+				++$lookups;
+
+				return $path;
+			}
+		);
+
+		ob_start();
+		$instance->activate();
+		$this->include_template_with_output();
+
+		$this->assertSame( '', ob_get_clean(), 'Nothing should be in front of the calendar.' );
+		$this->assertSame( 1, $lookups );
+	}
+
+	/**
+	 * A page keeps its output when no template was chosen, or when a block template was.
+	 *
+	 * All block templates share one path, so it can't tell the chosen one from another page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::discard_output
+	 * @covers ::template_include
+	 *
+	 * @return void
+	 */
+	public function test_discard_output_leaves_other_pages_alone(): void {
+		$instance = new Template( 'ical', array( Setup::get_instance(), 'get_ical_file_template' ) );
+		$canvas   = ABSPATH . WPINC . '/template-canvas.php';
+
+		ob_start();
+		Output_Capture::get_instance()->start();
+		echo 'kept';
+
+		$instance->discard_output( (string) realpath( $canvas ) );
+		$unresolved = ob_get_contents();
+
+		add_filter( 'gatherpress_template_path', static fn() => $canvas );
+		$this->assertSame( $canvas, $instance->template_include( '/default/template.php' ) );
+
+		$instance->discard_output( (string) realpath( $canvas ) );
+		$block = ob_get_contents();
+
+		Output_Capture::get_instance()->discard();
+		ob_end_clean();
+
+		$this->assertSame( 'kept', $unresolved, 'Without a chosen template, output should stay.' );
+		$this->assertSame( 'kept', $block, 'With a block template, output should stay.' );
+	}
+
+	/**
 	 * Go through the template hooks as WordPress' template loader does, with a callback that prints.
 	 *
 	 * @since TBD

@@ -1156,8 +1156,10 @@ final class Setup {
 		// End output buffering and clean up.
 		ob_end_clean();
 
-		// Send the file size in the header.
-		$capture->send_length( $ics_content );
+		// Send the file size in the header, unless output that was sent earlier made it too late.
+		if ( ! headers_sent() ) {
+			$capture->send_length( $ics_content );
+		}
 
 		// Output the iCalendar content.
 		echo $ics_content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped

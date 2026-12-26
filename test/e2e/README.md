@@ -44,6 +44,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `venues.spec.js` covers where an event is. An organizer adds a new venue from the event, moves the event to another venue, and changes a venue's details, and a visitor sees it on the event's page and in its calendar file. A venue that is a draft or has a password stays hidden in both. `answerAddressLookups()` in `helpers/venue.js` answers the editor's address lookups, so the tests don't depend on the outside service.
 
+`add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)). It also downloads the iCal and Outlook files while another plugin prints text, which has to stay out of them ([#3004](https://github.com/GatherPress/gatherpress/issues/3004)). `plugins/print-output/` prints that text. It's mapped into the test site the same way as the mail log below, and the spec activates it only for those tests.
+
 `datetime-picker-regression.spec.js` guards [#1607](https://github.com/GatherPress/gatherpress/issues/1607): stepping the year *down* in the datetime picker crashed the editor. The test exists because unit tests could not see it. The crash only happened in a real editor with a real picker.
 
 ### `rsvp-tests/`

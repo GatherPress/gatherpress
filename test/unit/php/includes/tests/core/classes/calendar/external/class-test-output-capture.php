@@ -66,6 +66,78 @@ class Test_Output_Capture extends Base {
 	}
 
 	/**
+	 * Output that other code flushed is discarded too, and doesn't come back in the next capture.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::start
+	 * @covers ::hold
+	 * @covers ::discard
+	 *
+	 * @return void
+	 */
+	public function test_discard_drops_flushed_output(): void {
+		$capture = Output_Capture::get_instance();
+
+		ob_start();
+
+		$capture->start();
+		echo 'flushed';
+		ob_flush();
+		echo 'captured';
+		$capture->discard();
+		$discarded = ob_get_contents();
+
+		$capture->start();
+		echo 'next';
+		ob_end_flush();
+
+		$this->assertSame( '', $discarded, 'Flushed output should not get past the capture.' );
+		$this->assertSame( 'next', ob_get_clean(), 'The next capture should start empty.' );
+	}
+
+	/**
+	 * Without a discard, everything printed goes out in order when the capture's buffer ends.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hold
+	 *
+	 * @return void
+	 */
+	public function test_flushed_output_is_sent_when_the_buffer_ends(): void {
+		ob_start();
+
+		Output_Capture::get_instance()->start();
+		echo 'first ';
+		ob_flush();
+		echo 'second ';
+		ob_flush();
+		echo 'third';
+		ob_end_flush();
+
+		$this->assertSame( 'first second third', ob_get_clean() );
+	}
+
+	/**
+	 * Coverage for each phase that PHP calls the buffer's callback in.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hold
+	 *
+	 * @return void
+	 */
+	public function test_hold(): void {
+		$capture = Output_Capture::get_instance();
+
+		$this->assertSame( '', $capture->hold( 'a', PHP_OUTPUT_HANDLER_FLUSH ), 'A flush should be held.' );
+		$this->assertSame( '', $capture->hold( 'b', PHP_OUTPUT_HANDLER_CLEAN ), 'Cleaned output should be dropped.' );
+		$this->assertSame( 'ac', $capture->hold( 'c', PHP_OUTPUT_HANDLER_FINAL ), 'The end should send what is held.' );
+		$this->assertSame( '', $capture->hold( '', PHP_OUTPUT_HANDLER_FINAL ), 'Nothing should be sent twice.' );
+	}
+
+	/**
 	 * A capture can start again after it ended, and a second start in between opens no second buffer.
 	 *
 	 * @since TBD
