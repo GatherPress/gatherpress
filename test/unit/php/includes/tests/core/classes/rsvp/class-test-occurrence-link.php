@@ -12,6 +12,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Comment_Query;
@@ -419,6 +420,49 @@ class Test_Occurrence_Link extends Base {
 		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
 
 		$this->assertFalse( $without_table );
+	}
+
+	/**
+	 * RSVPs and other comments count, whether or not the event still has their occurrence, but records don't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences_with_comments
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_with_comments(): void {
+		$instance = Occurrence_Link::get_instance();
+		$post_id  = $this->series();
+		$linked   = function ( string $type, string $status, string $recurrence_id ) use ( $instance, $post_id ): void {
+			$comment_id = $this->factory()->comment->create(
+				array(
+					'comment_post_ID' => $post_id,
+					'comment_type'    => $type,
+				)
+			);
+
+			$instance->link( $comment_id, $post_id, $recurrence_id );
+			$this->set_comment_status( $comment_id, $status );
+		};
+
+		// Without a row, so the first occurrence's.
+		$this->rsvp( $post_id );
+		$this->assertSame( array(), $instance->occurrences_with_comments( $post_id ) );
+
+		$linked( Rsvp::COMMENT_TYPE, '1', '20990120T190000' );
+		$linked( Rsvp::COMMENT_TYPE, '1', '20990120T190000' );
+		$linked( 'comment', '0', '20990121' );
+		$linked( 'comment', 'spam', '20990122T190000' );
+		$linked( 'comment', 'trash', '20990123T190000' );
+		$linked( Rsvp::COMMENT_TYPE, Schedule_Change::MOVED, '20990124T190000' );
+		$linked( Rsvp::COMMENT_TYPE, Schedule_Change::CANCELED, '20990125T190000' );
+
+		$found = $instance->occurrences_with_comments( $post_id );
+
+		sort( $found );
+		$this->assertSame( array( '20990120T190000', '20990121' ), $found );
+		$this->assertSame( array(), $instance->occurrences_with_comments( 0 ), 'Not a repeating event.' );
 	}
 
 	/**

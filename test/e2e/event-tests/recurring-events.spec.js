@@ -300,6 +300,47 @@ test.describe( 'Recurring events', () => {
 		} );
 	} );
 
+	test( 'a date that comes back keeps its own title and comments', async ( { page, browser } ) => {
+		await seed( [ [ 'Ann', 7 ] ], { weekdays: [ 'MO', 'TH' ] } );
+
+		const guest = `Guest author ${ Date.now() }`;
+		const comment = `See you there ${ Date.now() }`;
+
+		await test.step( 'give a Monday and the Thursday after it titles, and the Thursday a comment', async () => {
+			for ( const [ offset, title ] of [ [ 7, `Quiz night ${ Date.now() }` ], [ 10, guest ] ] ) {
+				await openOccurrence( page, event.eventId, label( offset ) );
+				await page
+					.frameLocator( 'iframe[name="editor-canvas"]' )
+					.getByRole( 'textbox', { name: 'Add title' } )
+					.fill( title );
+				await publish( page );
+			}
+
+			await page.goto( occurrenceUrl( 10 ) );
+			await page.getByRole( 'textbox', { name: 'Comment' } ).fill( comment );
+			await page.getByRole( 'button', { name: 'Post Comment' } ).click();
+			await expect( page.getByText( comment ) ).toBeVisible();
+		} );
+
+		await test.step( 'remove Thursdays, then change Mondays to Thursdays', async () => {
+			await openSchedule( page, event.eventId );
+			await toggleWeekdays( page, [ 'Thursday' ] );
+			await save( page );
+			await openSchedule( page, event.eventId );
+			await toggleWeekdays( page, [ 'Thursday', 'Monday' ] );
+			await save( page );
+		} );
+
+		const visitor = await view( browser, occurrenceUrl( 10 ) );
+
+		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( guest );
+		await expect( visitor.getByText( comment ) ).toBeVisible();
+		await expect(
+			attendees( visitor ).getByRole( 'link', { name: 'Ann', exact: true } ),
+			'Ann RSVPed to the Monday',
+		).toHaveCount( 0 );
+	} );
+
 	test( 'RSVPs open a set time before each occurrence', async ( { page, browser } ) => {
 		await seed();
 

@@ -648,6 +648,40 @@ final class Occurrence_Link {
 	}
 
 	/**
+	 * The occurrences an event's RSVPs and other comments are linked to.
+	 *
+	 * Without spam and trash, and without RSVPs a schedule change moved or canceled,
+	 * which are only records. Comments without a row, the first occurrence's, aren't looked at.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string[] The recurrence IDs, including those of occurrences the event no longer has.
+	 */
+	public function occurrences_with_comments( int $post_id ): array {
+		global $wpdb;
+
+		if ( ! $this->has_occurrences( $post_id ) ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
+		$linked = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT l.recurrence_id FROM %i AS l
+				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_approved IN ( '0', '1' )
+				WHERE l.series_post_id = %d",
+				self::table(),
+				$wpdb->comments,
+				$post_id
+			)
+		);
+
+		return array_map( 'strval', $linked );
+	}
+
+	/**
 	 * How many approved RSVPs each occurrence of an event has, read in one query.
 	 *
 	 * @since TBD

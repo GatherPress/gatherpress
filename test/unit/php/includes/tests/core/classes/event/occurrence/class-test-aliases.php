@@ -13,7 +13,11 @@ use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use ReflectionMethod;
@@ -1678,6 +1682,126 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * A date that comes back with records of its own keeps them, and nothing else is carried onto it.
+	 *
+	 * The event repeats on Mondays and Thursdays, loses its Thursdays, and then has its
+	 * Mondays changed to Thursdays. January 22 is the Thursday with a record.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::blocked
+	 * @covers ::carry
+	 * @covers ::compare
+	 *
+	 * @dataProvider data_records
+	 *
+	 * @param string $type   The kind of record: a comment type, or the status of an override.
+	 * @param string $status The comment's `comment_approved`, or an empty string for an override.
+	 * @param bool   $blocks Whether the record keeps January 19 from being carried there.
+	 *
+	 * @return void
+	 */
+	public function test_returning_date_keeps_its_records( string $type, string $status, bool $blocks ): void {
+		$post_id   = $this->series_of( $this->row( array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,TH' ) ) );
+		$links     = Occurrence_Link::get_instance();
+		$overrides = Occurrence_Overrides::get_instance();
+		$aliases   = Occurrence_Aliases::get_instance();
+		$comment   = fn( string $kind, string $id ): int => $this->linked_comment( $post_id, $kind, $id );
+		$monday    = $comment( Rsvp::COMMENT_TYPE, '20990119T190000' );
+		$next      = $comment( Rsvp::COMMENT_TYPE, '20990126T190000' );
+		$own       = $overrides->save( $post_id, '20990119T190000' );
+		$thursday  = '' === $status
+			? $overrides->save( $post_id, '20990122T190000', $type )
+			: $comment( $type, '20990122T190000' );
+
+		$this->assertIsInt( $own );
+		$this->assertIsInt( $thursday );
+
+		if ( '' !== $status ) {
+			$this->set_comment_status( $thursday, $status );
+		}
+
+		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO' ) );
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'starts_on' => '2099-01-22',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+			)
+		);
+
+		$now = $blocks ? '20990119T190000' : '20990122T190000';
+
+		$this->assertSame( $blocks ? null : $now, $aliases->follow( $post_id, '20990119T190000' ) );
+		$this->assertSame( $now, $links->linked_occurrence( $monday, $post_id ) );
+		$this->assertSame( $own, $overrides->find( $post_id, $now )?->ID );
+
+		if ( '' === $status ) {
+			$this->assertSame( $thursday, $overrides->find( $post_id, '20990122T190000' )?->ID );
+		} else {
+			$this->assertSame( '20990122T190000', $links->linked_occurrence( $thursday, $post_id ) );
+		}
+
+		// The next week's Thursday has nothing of its own.
+		$this->assertSame( '20990129T190000', $links->linked_occurrence( $next, $post_id ) );
+		$this->assertSame( '20990129T190000', $aliases->follow( $post_id, '20990126T190000' ) );
+	}
+
+	/**
+	 * What a removed occurrence can have kept.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, string, bool}> The kind of record, its status and whether it counts.
+	 */
+	public function data_records(): array {
+		return array(
+			'an RSVP'                => array( Rsvp::COMMENT_TYPE, '1', true ),
+			'a pending RSVP'         => array( Rsvp::COMMENT_TYPE, '0', true ),
+			'a comment'              => array( 'comment', '1', true ),
+			'a published override'   => array( Occurrence_Overrides::STATUS, '', true ),
+			'a draft override'       => array( Occurrence_Overrides::DRAFT, '', true ),
+			'a comment in the trash' => array( 'comment', 'trash', false ),
+			'a spam comment'         => array( 'comment', 'spam', false ),
+			'a moved RSVP'           => array( Rsvp::COMMENT_TYPE, Schedule_Change::MOVED, false ),
+			'a canceled RSVP'        => array( Rsvp::COMMENT_TYPE, Schedule_Change::CANCELED, false ),
+		);
+	}
+
+	/**
+	 * Without a pair, there is nothing to block.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::blocked
+	 *
+	 * @return void
+	 */
+	public function test_blocked(): void {
+		$post_id = $this->series();
+		$blocked = static fn( array $map ): array => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'blocked',
+			array( $post_id, $map )
+		);
+
+		$this->linked_comment( $post_id, 'comment', '20990120' );
+
+		$this->assertSame( array(), $blocked( array() ) );
+		$this->assertSame(
+			array( '20990119' => '20990120' ),
+			$blocked(
+				array(
+					'20990119' => '20990120',
+					'20990126' => '20990127',
+				)
+			),
+			'All-day IDs are numeric keys.'
+		);
+	}
+
+	/**
 	 * A second change keeps every old ID one step from the current one, and drops one that's current again.
 	 *
 	 * @since TBD
@@ -1763,6 +1887,30 @@ class Test_Aliases extends Base {
 			array(),
 			Utility::invoke_hidden_method( Occurrence_Aliases::get_instance(), 'pair', array( array(), array() ) )
 		);
+	}
+
+	/**
+	 * A comment linked to an occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $type          The comment type.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 *
+	 * @return int The comment ID.
+	 */
+	protected function linked_comment( int $post_id, string $type, string $recurrence_id ): int {
+		$comment_id = $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => $type,
+			)
+		);
+
+		$this->assertTrue( Occurrence_Link::get_instance()->link( $comment_id, $post_id, $recurrence_id ) );
+
+		return $comment_id;
 	}
 
 	/**

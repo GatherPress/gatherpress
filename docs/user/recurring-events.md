@@ -27,6 +27,8 @@ Once the first occurrence has started, a change applies from a later date, and t
 
 When a schedule change moves an occurrence, its RSVPs and comments move with it, and a bookmarked link to it leads to its new occurrence.
 
+A date that comes back after an earlier change removed it still has the RSVPs, comments and changes it had, and no other occurrence moves to it. For example, an event repeats on Mondays and Thursdays, and you remove Thursdays. If you later change Mondays to Thursdays, a Thursday with RSVPs keeps its own, and that week's Monday is removed rather than moved. The list of what the change does shows this before you save, and you can still move the Monday's RSVPs, as described next.
+
 ### RSVPs to removed occurrences
 
 When a change removes occurrences that people are attending, or on the waiting list of, choose what happens to those RSVPs under **RSVPs to removed occurrences**, below the list of what the change does. The choice covers every removed occurrence, and each one with RSVPs has its own select to choose differently for it:

@@ -32,7 +32,8 @@ use WP_REST_Request;
  * it would do to the event's occurrences. It plans the change the way a save
  * does, with `Planner`, and compares the two schedules the way
  * `Occurrence_Aliases` does after the write, so an occurrence shown as moved is one
- * whose RSVPs would follow it. A removed occurrence says how many RSVPs it has,
+ * whose RSVPs would follow it. One that would move to a date with RSVPs, comments
+ * or changes of its own is removed instead. A removed occurrence says how many RSVPs it has,
  * and where they could move, since they stay with an occurrence the series no
  * longer has unless the organizer chooses otherwise. `Preview` answers its
  * route with this.
@@ -53,7 +54,8 @@ use WP_REST_Request;
  *     moved: PreviewGroup,
  *     added: PreviewGroup,
  *     through: ?string,
- *     notifies: bool
+ *     notifies: bool,
+ *     blocked: bool
  * }
  */
 final class Changes {
@@ -158,7 +160,8 @@ final class Changes {
 	 *
 	 * @return array<string, mixed> The `removed`, `moved` and `added` groups, each with its `total` and `occurrences`,
 	 *                              `through`, the last occurrence compared in full, or null when every occurrence
-	 *                              was, and `notifies`, whether a save emails any attendee.
+	 *                              was, `notifies`, whether a save emails any attendee, and `blocked`, whether an
+	 *                              occurrence is removed because the date it would move to has records of its own.
 	 * @phpstan-return PreviewChanges
 	 */
 	protected function changes( array $plan, array $next ): array {
@@ -174,6 +177,7 @@ final class Changes {
 				'added'    => $empty,
 				'through'  => null,
 				'notifies' => false,
+				'blocked'  => false,
 			);
 		}
 
@@ -205,7 +209,8 @@ final class Changes {
 				$map
 			),
 			'moved'    => $this->moved_group( array_values( $moved ), $rsvps ),
-			'added'    => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
+			// One that comes back can have RSVPs from before it was removed.
+			'added'    => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), $rsvps ),
 			'through'  => $through?->label(),
 			// An event that starts to repeat with this change has the notice that offers to tell attendees instead.
 			'notifies' => Schedule_Notifier::get_instance()->would_email(
@@ -213,6 +218,7 @@ final class Changes {
 				$previous,
 				$this->to_tell( $before, $after, $removed, $map )
 			),
+			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
 	}
 

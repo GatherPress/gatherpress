@@ -16,6 +16,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -24,8 +25,10 @@ use GatherPress\Core\Traits\Singleton;
  * An occurrence's ID is its local start, so a schedule change gives its occurrences new
  * IDs. After a change, occurrences both schedules have keep their IDs, and each
  * occurrence only the old schedule had carries over to one only the new schedule
- * has: on the same day, or else in the same week, or else the nearest day. The
- * old ID is kept as an alias of the new one, so a bookmarked occurrence's page
+ * has: on the same day, or else in the same week, or else the nearest day. One
+ * that would go to a date with RSVPs, comments or changes of its own, kept from
+ * before an earlier change removed it, stays where it is instead, so the two
+ * never mix. The old ID is kept as an alias of the new one, so a bookmarked occurrence's page
  * still finds it, and the mapping is announced so whatever is bound to an
  * occurrence, such as its RSVPs, can follow it.
  *
@@ -35,6 +38,7 @@ use GatherPress\Core\Traits\Singleton;
  *     before: Occurrence[],
  *     after: Occurrence[],
  *     map: array<string, string>,
+ *     blocked: array<string, string>,
  *     through: ?Occurrence
  * }
  */
@@ -169,9 +173,10 @@ final class Aliases {
 	 *                              new schedule too, given the occurrence.
 	 *
 	 * @return array<string, mixed> The occurrences each schedule has from the change on, as `before` and `after`, each
-	 *                              carried occurrence's old ID to its new one, as `map`, and the last occurrence both
-	 *                              lists are complete to, as `through`, or null when neither schedule has occurrences
-	 *                              its list lacks.
+	 *                              carried occurrence's old ID to its new one, as `map`, each one's that isn't carried
+	 *                              because the new one has records of its own, as `blocked`, and the last occurrence
+	 *                              both lists are complete to, as `through`, or null when neither schedule has
+	 *                              occurrences its list lacks.
 	 * @phpstan-return Compared
 	 */
 	public function compare( int $post_id, array $previous, array $next, ?string $from, callable $gone ): array {
@@ -195,11 +200,15 @@ final class Aliases {
 		$after  = self::upcoming( $next, $post_id, $start, $keep, $cut['after'] );
 		$whole  = self::covered( $before, $previous, $post_id, $start, $cut['before'] );
 		$beyond = $whole ? self::first_unlisted( $previous, $post_id, $whole ) : null;
+		$map    = self::pair( $before, $after, $beyond, $gone, array_merge( $previous, $next ) );
+		// Left out only once all are paired, so a date with records of its own doesn't change where the others go.
+		$blocked = self::blocked( $post_id, $map );
 
 		return array(
 			'before'  => $before,
 			'after'   => $after,
-			'map'     => self::pair( $before, $after, $beyond, $gone, array_merge( $previous, $next ) ),
+			'map'     => array_diff_key( $map, $blocked ),
+			'blocked' => $blocked,
 			'through' => self::through(
 				array_merge( $before, $after ),
 				array_filter(
@@ -210,6 +219,33 @@ final class Aliases {
 				),
 				$post_id
 			),
+		);
+	}
+
+	/**
+	 * The pairs whose new occurrence already has RSVPs, comments or changes of its own.
+	 *
+	 * The old schedule doesn't have the new occurrence, so whatever it has was kept when
+	 * an earlier change removed it, and belongs to it now that it's back.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                   $post_id The event post ID.
+	 * @param array<string, string> $map     Old IDs to new ones, from `pair()`.
+	 *
+	 * @return array<string, string> The pairs, old IDs to new ones.
+	 */
+	protected static function blocked( int $post_id, array $map ): array {
+		if ( ! $map ) {
+			return array();
+		}
+
+		$linked    = array_flip( Occurrence_Link::get_instance()->occurrences_with_comments( $post_id ) );
+		$overrides = Overrides::get_instance();
+
+		return array_filter(
+			$map,
+			static fn( string $to ): bool => isset( $linked[ $to ] ) || null !== $overrides->find( $post_id, $to )
 		);
 	}
 

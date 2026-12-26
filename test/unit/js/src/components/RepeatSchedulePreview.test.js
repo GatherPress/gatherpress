@@ -15,7 +15,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import Preview, { PREVIEW_DELAY, changeSummary, coverage, emailNote } from '@src/components/RepeatSchedule/Preview';
+import Preview, { PREVIEW_DELAY, blockedNote, changeSummary, coverage, emailNote } from '@src/components/RepeatSchedule/Preview';
 import { choiceFor, occurrenceWithRsvps } from '@src/components/RepeatSchedule/RsvpChoices';
 
 jest.mock( '@wordpress/data', () => ( { useSelect: jest.fn() } ) );
@@ -101,6 +101,39 @@ describe( 'emailNote', () => {
 		expect( screen.getByText( sentence ) ).toBeInTheDocument();
 		expect( speak ).toHaveBeenCalledWith(
 			`Saving this change removes 1 occurrence, moves 0 occurrences and adds 0 occurrences. ${ sentence }`,
+		);
+		jest.useRealTimers();
+	} );
+} );
+
+describe( 'blockedNote', () => {
+	const sentence = 'Some added dates were on the schedule before, and still have their own RSVPs, comments or changes. No other occurrence moves to them.';
+
+	it( 'says why occurrences are removed only when a date blocks one', () => {
+		expect( blockedNote( { blocked: true } ) ).toBe( sentence );
+		expect( blockedNote( { blocked: false } ) ).toBe( '' );
+	} );
+
+	it( 'is shown and announced, with the RSVPs the added date has', async () => {
+		jest.useFakeTimers();
+		speak.mockClear();
+		mockEditor( {} );
+		apiFetch.mockResolvedValue( {
+			removed: { total: 1, occurrences: [ { id: 'a', label: 'A', rsvps: 0 } ] },
+			moved: none,
+			added: { total: 1, occurrences: [ { id: 'b', label: 'B', rsvps: 2 } ] },
+			through: null,
+			notifies: false,
+			blocked: true,
+		} );
+
+		render( <Preview value={ value } /> );
+		await settle();
+
+		expect( screen.getByText( sentence ) ).toBeInTheDocument();
+		expect( screen.getByText( 'B (2 RSVPs)' ) ).toBeInTheDocument();
+		expect( speak ).toHaveBeenCalledWith(
+			`Saving this change removes 1 occurrence, moves 0 occurrences and adds 1 occurrence. ${ sentence }`,
 		);
 		jest.useRealTimers();
 	} );
