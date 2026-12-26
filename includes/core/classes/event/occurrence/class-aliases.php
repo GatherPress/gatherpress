@@ -135,7 +135,8 @@ final class Aliases {
 
 		$published = in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true );
 
-		if ( $published && ! $this->remember( $post_id, $map, $compared['blocked'] ) ) {
+		// A draft's moves need no aliases, but one from when it was published can still lead to the wrong date.
+		if ( ! $this->remember( $post_id, $published ? $map : array(), $compared['blocked'] ) ) {
 			return false;
 		}
 
@@ -244,19 +245,49 @@ final class Aliases {
 	 * @return array<string, string>|null The pairs, old IDs to new ones, or null when the records couldn't be read.
 	 */
 	protected static function blocked( int $post_id, array $map ): ?array {
-		$in_use = $map ? Occurrence_Link::get_instance()->occurrences_in_use( $post_id ) : array();
+		$linked  = $map ? Occurrence_Link::get_instance()->occurrences_in_use( $post_id ) : array();
+		$changed = $map ? self::override_slugs( $post_id ) : array();
 
-		if ( null === $in_use ) {
+		if ( null === $linked || null === $changed ) {
 			return null;
 		}
 
-		$linked    = array_flip( $in_use );
-		$overrides = Overrides::get_instance();
+		// An override's slug is its occurrence's ID in lowercase.
+		$taken = array_flip( array_map( 'strtolower', array_merge( $linked, $changed ) ) );
 
-		return array_filter(
-			$map,
-			static fn( string $to ): bool => isset( $linked[ $to ] ) || null !== $overrides->find( $post_id, $to )
+		return array_filter( $map, static fn( string $to ): bool => isset( $taken[ strtolower( $to ) ] ) );
+	}
+
+	/**
+	 * The slugs of an event's overrides, read from the database so a failed read isn't taken for none.
+	 *
+	 * For a schedule change, which can't be undone once it has mixed two
+	 * occurrences. `Overrides::find()` doesn't tell the two apart, and can answer from the cache.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string[]|null Each override's slug, its occurrence's recurrence ID in lowercase, or null when they
+	 *                       couldn't be read.
+	 */
+	protected static function override_slugs( int $post_id ): ?array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- WP_Query doesn't report a failed query.
+		$read = $wpdb->query(
+			$wpdb->prepare(
+				'SELECT o.post_name FROM %i AS o
+				WHERE o.post_parent = %d AND o.post_type = %s AND o.post_status IN ( %s, %s )',
+				$wpdb->posts,
+				$post_id,
+				Overrides::POST_TYPE,
+				Overrides::STATUS,
+				Overrides::DRAFT
+			)
 		);
+
+		return false === $read ? null : wp_list_pluck( $wpdb->last_result, 'post_name' );
 	}
 
 	/**

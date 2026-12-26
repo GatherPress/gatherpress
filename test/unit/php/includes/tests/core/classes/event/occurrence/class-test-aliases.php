@@ -1774,12 +1774,16 @@ class Test_Aliases extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @dataProvider data_statuses
+	 *
 	 * @covers ::carry
 	 * @covers ::remember
 	 *
+	 * @param string $status The event's status when the change is made.
+	 *
 	 * @return void
 	 */
-	public function test_blocked_occurrence_loses_its_alias(): void {
+	public function test_blocked_occurrence_loses_its_alias( string $status ): void {
 		$post_id   = $this->series();
 		$aliases   = Occurrence_Aliases::get_instance();
 		$thursdays = array(
@@ -1795,9 +1799,29 @@ class Test_Aliases extends Base {
 		// The Monday comes back next to its Thursday, and then the Thursday is removed.
 		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,TH' ) );
 		$this->change( $post_id, '2099-01-19', array( 'ends_on' => '2099-01-19' ) );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => $status,
+			)
+		);
 		$this->change( $post_id, '2099-01-19', $thursdays );
 
 		$this->assertNull( $aliases->follow( $post_id, '20990119T190000' ) );
+	}
+
+	/**
+	 * Data provider for test_blocked_occurrence_loses_its_alias().
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_statuses(): array {
+		return array(
+			'published'     => array( 'publish' ),
+			'back to draft' => array( 'draft' ),
+		);
 	}
 
 	/**
@@ -1847,6 +1871,44 @@ class Test_Aliases extends Base {
 	}
 
 	/**
+	 * A series' override slugs are read past the cache, and a failed read isn't taken for none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::override_slugs
+	 *
+	 * @return void
+	 */
+	public function test_override_slugs(): void {
+		$post_id   = $this->series();
+		$overrides = Occurrence_Overrides::get_instance();
+		$slugs     = static fn(): ?array => Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'override_slugs',
+			array( $post_id )
+		);
+
+		$this->assertSame( array(), $slugs() );
+
+		$overrides->save( $post_id, '20990112T190000' );
+		$overrides->save( $post_id, '20990119T190000', Occurrence_Overrides::DRAFT );
+		wp_cache_set( $post_id, array(), Occurrence_Overrides::CACHE_GROUP );
+
+		$this->assertEqualsCanonicalizing(
+			array( '20990112t190000', '20990119t190000' ),
+			$slugs()
+		);
+
+		$break = static fn( string $query ): string => str_contains( $query, 'SELECT o.post_name' ) ? '' : $query;
+
+		add_filter( 'query', $break );
+		$unread = $slugs();
+		remove_filter( 'query', $break );
+
+		$this->assertNull( $unread );
+	}
+
+	/**
 	 * Without a pair, there is nothing to block.
 	 *
 	 * @since TBD
@@ -1878,15 +1940,15 @@ class Test_Aliases extends Base {
 		);
 
 		// A query that never runs leaves no error behind, but isn't an answer either.
-		$break = static fn( string $query ): string => str_contains( $query, 'SELECT DISTINCT l.recurrence_id' )
-			? ''
-			: $query;
+		foreach ( array( 'SELECT DISTINCT l.recurrence_id', 'SELECT o.post_name' ) as $select ) {
+			$break = static fn( string $query ): string => str_contains( $query, $select ) ? '' : $query;
 
-		add_filter( 'query', $break );
-		$unread = $blocked( array( '20990119' => '20990120' ) );
-		remove_filter( 'query', $break );
+			add_filter( 'query', $break );
+			$unread = $blocked( array( '20990119' => '20990120' ) );
+			remove_filter( 'query', $break );
 
-		$this->assertNull( $unread );
+			$this->assertNull( $unread, $select );
+		}
 	}
 
 	/**
