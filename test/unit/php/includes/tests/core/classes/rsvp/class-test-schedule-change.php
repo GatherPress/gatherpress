@@ -1678,7 +1678,7 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
-	 * RSVPs aren't taken for none when their statuses can't be looked up.
+	 * A query that failed before RSVPs are counted, as another plugin's, doesn't refuse the schedule.
 	 *
 	 * @since TBD
 	 *
@@ -1686,24 +1686,24 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_statuses_not_read(): void {
+	public function test_earlier_failed_query(): void {
+		global $wpdb;
+
 		$post_id = $this->series();
 		$link    = Occurrence_Link::get_instance();
+		$counts  = array();
 
 		$this->respond( $post_id, '12' );
-		wp_cache_flush();
 
-		$this->assertNull(
-			$this->refusing(
-				array( 'SELECT', "'" . Status::ATTENDING->value . "'" ),
-				static fn(): ?array => $link->count_rsvps( $post_id, array( Status::ATTENDING ) )
-			)
-		);
+		// The first count can leave a status nobody has had in the cache, as not found.
+		foreach ( array( 'first', 'again' ) as $time ) {
+			$this->refusing( array( 'unrelated_option' ), static fn(): bool => delete_option( 'unrelated_option' ) );
+			$this->assertNotSame( '', $wpdb->last_error );
 
-		wp_cache_flush();
+			$counts[ $time ] = $link->count_rsvps( $post_id, array( Status::ATTENDING, Status::WAITING_LIST ) );
+		}
 
-		$counts = $link->count_rsvps( $post_id, array( Status::ATTENDING ) );
-
-		$this->assertSame( 1, $counts['20990112T190000']['matching'] );
+		$this->assertSame( 1, $counts['first']['20990112T190000']['matching'] );
+		$this->assertSame( $counts['first'], $counts['again'] );
 	}
 }

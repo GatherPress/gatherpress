@@ -705,29 +705,22 @@ final class Occurrence_Link {
 			return array();
 		}
 
-		// By term ID, so the join reads only the relationships' primary key.
-		$terms = array( 0 );
+		// Looked up in the count's own query, so a status that can't be read isn't taken for one nobody has.
+		$slugs = array( '', ...array_map( static fn( Status $status ): string => $status->value, $statuses ) );
+		$match = implode( ', ', array_fill( 0, count( $slugs ), '%s' ) );
 
-		foreach ( $statuses as $status ) {
-			$term = get_term_by( 'slug', $status->value, Status::TAXONOMY );
-
-			// Not found because the query failed, rather than because nobody has had the status yet.
-			if ( ! $term && '' !== $wpdb->last_error ) {
-				return null;
-			}
-
-			$terms[] = (int) ( $term->term_taxonomy_id ?? 0 );
-		}
-
-		$match = implode( ', ', $terms );
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One event's RSVPs, counted together. The term IDs are integers.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One event's RSVPs, counted together. Only placeholders are interpolated.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT COALESCE( l.recurrence_id, %s ) AS id, COUNT(*) AS total, COUNT( r.object_id ) AS matching
 				FROM %i AS c
 				LEFT JOIN %i AS l ON l.comment_id = c.comment_ID AND l.series_post_id = %d
-				LEFT JOIN %i AS r ON r.object_id = c.comment_ID AND r.term_taxonomy_id IN ( {$match} )
+				LEFT JOIN %i AS r ON r.object_id = c.comment_ID AND r.term_taxonomy_id IN (
+					SELECT tt.term_taxonomy_id
+					FROM %i AS tt
+					INNER JOIN %i AS t ON t.term_id = tt.term_id
+					WHERE tt.taxonomy = %s AND t.slug IN ( {$match} )
+				)
 				WHERE c.comment_post_ID = %d AND c.comment_type = %s AND c.comment_approved = '1'
 				GROUP BY id",
 				// The first occurrence takes RSVPs without a row.
@@ -736,8 +729,11 @@ final class Occurrence_Link {
 				self::table(),
 				$post_id,
 				$wpdb->term_relationships,
-				$post_id,
-				Rsvp::COMMENT_TYPE
+				$wpdb->term_taxonomy,
+				$wpdb->terms,
+				Status::TAXONOMY,
+				...$slugs,
+				...array( $post_id, Rsvp::COMMENT_TYPE )
 			),
 			ARRAY_A
 		);
