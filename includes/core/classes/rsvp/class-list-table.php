@@ -1003,10 +1003,10 @@ final class List_Table extends WP_List_Table {
 			}
 		}
 
-		$state      = $item['state'] ?? null;
-		$email      = (string) $item['comment_author_email'];
-		$edit_url   = '';
-		$avatar_url = $state instanceof State ? $state->provider->get_avatar_url( $state->data->identity ) : null;
+		$state       = $item['state'] ?? null;
+		$email       = (string) $item['comment_author_email'];
+		$profile_url = $state instanceof State ? (string) $state->provider->get_url( $state->data->identity ) : '';
+		$avatar_url  = $state instanceof State ? $state->provider->get_avatar_url( $state->data->identity ) : null;
 
 		// An account's address is the account's, not the one the RSVP was filled in with.
 		// `Storage::hydrate_many()` loaded the user. A deleted account keeps the RSVP's own address.
@@ -1014,8 +1014,8 @@ final class List_Table extends WP_List_Table {
 			$user = get_userdata( (int) $item['user_id'] );
 
 			if ( $user ) {
-				$email    = $user->user_email;
-				$edit_url = get_edit_user_link( $user->ID ); // Empty when the viewer can't edit this user.
+				$email       = $user->user_email;
+				$profile_url = get_edit_user_link( $user->ID ); // Empty when the viewer can't edit this user.
 			}
 		}
 
@@ -1035,7 +1035,7 @@ final class List_Table extends WP_List_Table {
 				'username'      => $this->get_attendee_name( $item ),
 				'email'         => $email,
 				'avatar_url'    => $avatar_url,
-				'edit_url'      => $edit_url,
+				'profile_url'   => $profile_url,
 				'ip_search_url' => $ip_search_url,
 			),
 			false

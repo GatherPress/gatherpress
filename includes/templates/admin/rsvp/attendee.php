@@ -7,9 +7,9 @@
  * @since TBD    Shows the avatar the RSVP's provider gives, and links the name to the account.
  *
  * @var string|null $avatar_url  Optional. The avatar URL the RSVP's provider gives. Without it,
- *                                          core's avatar for the comment is shown.
- * @var string      $edit_url    The edit screen of the attendee's account. Empty without an account, or
- *                                          when the viewer can't edit it, and the name is shown unlinked.
+ *                               core's avatar for the comment is shown.
+ * @var string      $profile_url The URL of the attendee. For local users this also may be the
+ *                               edit link. When empty the name is shown unlinked.
  */
 
 // Exit if accessed directly.
@@ -34,12 +34,18 @@ remove_filter( 'get_avatar_data', $gatherpress_use_provider_avatar );
 ?>
 <div class="gatherpress-attendee-info">
 	<div>
-		<?php echo $gatherpress_avatar; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core's get_avatar returns escaped markup. ?>
+		<?php if ( '' !== $profile_url ) : ?>
+			<a href="<?php echo esc_url( $profile_url ); ?>">
+				<?php echo $gatherpress_avatar; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core's get_avatar returns escaped markup. ?>
+			</a>
+		<?php else : ?>
+			<?php echo $gatherpress_avatar; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core's get_avatar returns escaped markup. ?>
+		<?php endif; ?>
 	</div>
 	<div>
 		<strong>
-			<?php if ( '' !== $edit_url ) : ?>
-				<a href="<?php echo esc_url( $edit_url ); ?>">
+			<?php if ( '' !== $profile_url ) : ?>
+				<a href="<?php echo esc_url( $profile_url ); ?>">
 					<?php echo esc_html( $username ); ?>
 				</a>
 			<?php else : ?>
