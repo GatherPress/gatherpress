@@ -1,6 +1,7 @@
 /**
  * WordPress dependencies
  */
+import apiFetch from '@wordpress/api-fetch';
 import { dispatch, select, subscribe } from '@wordpress/data';
 import { addFilter } from '@wordpress/hooks';
 
@@ -9,15 +10,45 @@ import { addFilter } from '@wordpress/hooks';
  */
 import { OVERRIDE_POST_TYPE } from '../helpers/event';
 
-// Occurrences whose content the organizer changed since the editor opened.
+// Occurrences whose content the organizer changed, and hasn't undone, since the editor opened.
 const editedOccurrences = new Set();
+
+// Occurrences a save has sent content for. Undoing past that save is a change of its own.
+const sentOccurrences = new Set();
+
+// The meta each occurrence had before the organizer changed any, and the keys sent since, by post ID.
+const metaBefore = new Map();
+
+// The fields the organizer changed, as each occurrence's running autosave sends them, by post ID.
+const autosavedFields = new Map();
+
+// The fields core fills into an autosave from the stored post when they aren't changed.
+const AUTOSAVE_FIELDS = [ 'title', 'excerpt', 'content', 'meta' ];
+
+// The REST path of an occurrence's autosaves, with its post ID.
+const AUTOSAVE_PATH = new RegExp( `/${ OVERRIDE_POST_TYPE }/(\\d+)/autosaves` );
+
+/**
+ * Whether two meta values are the same.
+ *
+ * @since TBD
+ *
+ * @param {*} a A value.
+ * @param {*} b Another value.
+ *
+ * @return {boolean} Whether they are the same.
+ */
+const isSame = ( a, b ) => JSON.stringify( a ) === JSON.stringify( b );
 
 /**
  * An occurrence's save edits with only the meta the organizer changed.
  *
  * The editor sends a post's whole meta, and an occurrence's starts from its event's
  * values. A value left as loaded isn't sent, so an occurrence that follows its event
- * keeps following it even if the event changed while the occurrence was open.
+ * keeps following it even if the event changed while the occurrence was open. A save
+ * can load the event's newer values while the organizer's change is pending, so a
+ * value is also left out when it is what it was before that change. One already
+ * sent may be stored, so setting it back is sent.
  *
  * @since TBD
  *
@@ -33,12 +64,17 @@ export function onlyChangedMeta( edits ) {
 	}
 
 	const loaded = editor.getCurrentPost()?.meta ?? {};
+	const before = metaBefore.get( edits.id );
 	const meta = Object.fromEntries(
 		Object.entries( edits.meta ).filter(
-			( [ key, value ] ) => JSON.stringify( value ) !== JSON.stringify( loaded[ key ] ),
+			( [ key, value ] ) =>
+				! isSame( value, loaded[ key ] ) &&
+				( ! before || before.sent.has( key ) || ! isSame( value, before.meta[ key ] ) ),
 		),
 	);
 	const { meta: _all, ...rest } = edits;
+
+	Object.keys( meta ).forEach( ( key ) => before?.sent.add( key ) );
 
 	return Object.keys( meta ).length ? { ...rest, meta } : rest;
 }
@@ -46,19 +82,20 @@ export function onlyChangedMeta( edits ) {
 addFilter( 'editor.preSavePost', 'gatherpress/occurrence-meta-save', onlyChangedMeta );
 
 /**
- * Note when the organizer changes an occurrence's content.
+ * Note when the organizer changes an occurrence's content or meta, or undoes it.
  *
- * The block editor stores a change of theirs as a function that serializes the
- * blocks, and the code editor as a string without blocks. Blocks that change
+ * The block editor stores a content change of theirs as a function that serializes
+ * the blocks, and the code editor as a string without blocks. Blocks that change
  * themselves on load set only the blocks. Saving writes the content as a string
  * before the save starts, but that write is dropped unless the content already
- * changed.
+ * changed. Content back to what is stored, as after an undo, has no pending edit,
+ * so the occurrence counts as unedited again, unless a save sent its content before.
  *
  * @since TBD
  *
  * @return {void}
  */
-export function watchContentEdits() {
+export function watchEdits() {
 	const editor = select( 'core/editor' );
 
 	if ( OVERRIDE_POST_TYPE !== editor?.getCurrentPostType() ) {
@@ -73,6 +110,12 @@ export function watchContentEdits() {
 		( 'string' === typeof edits?.content && undefined === edits.blocks )
 	) {
 		editedOccurrences.add( id );
+	} else if ( undefined === edits?.content && ! sentOccurrences.has( id ) ) {
+		editedOccurrences.delete( id );
+	}
+
+	if ( ! edits?.meta ) {
+		metaBefore.set( id, { meta: editor.getCurrentPost()?.meta ?? {}, sent: new Set() } );
 	}
 }
 
@@ -81,10 +124,9 @@ export function watchContentEdits() {
  *
  * The editor sends the whole content on every save, and a block can change
  * itself on load, so it may no longer match the event's. Leaving it out keeps
- * the occurrence following its event. An autosave leaves it out too: a draft occurrence's
- * autosave updates the occurrence itself, and core sends the stored content in its
- * place, which the server saves empty while it matches the event's. Content
- * that changes after the save started stays pending for the next save.
+ * the occurrence following its event. An autosave leaves it out too, and
+ * `onlyChangedFields()` keeps core from filling it in again. Content that changes
+ * after the save started stays pending for the next save.
  *
  * @since TBD
  *
@@ -102,6 +144,8 @@ export function onlyEditedContent( edits ) {
 	const id = edits.id ?? editor.getCurrentPostId();
 
 	if ( editedOccurrences.has( id ) ) {
+		sentOccurrences.add( id );
+
 		return edits;
 	}
 
@@ -128,5 +172,64 @@ export function onlyEditedContent( edits ) {
 	return rest;
 }
 
-subscribe( watchContentEdits, 'core' );
+subscribe( watchEdits, 'core' );
 addFilter( 'editor.preSavePost', 'gatherpress/occurrence-content-save', onlyEditedContent );
+
+/**
+ * Note which fields an occurrence's autosave has changes for, for `onlyChangedFields()`.
+ *
+ * @since TBD
+ *
+ * @param {Object} edits The edits to save.
+ *
+ * @return {Object} The edits, unchanged.
+ */
+export function noteAutosavedFields( edits ) {
+	const editor = select( 'core/editor' );
+
+	if ( OVERRIDE_POST_TYPE === editor?.getCurrentPostType() && editor.isAutosavingPost() ) {
+		autosavedFields.set( edits.id, Object.keys( edits ) );
+	}
+
+	return edits;
+}
+
+// After the filters above, which run at 10, so it sees only the fields they leave in.
+addFilter( 'editor.preSavePost', 'gatherpress/occurrence-autosave-fields', noteAutosavedFields, 11 );
+
+/**
+ * Send only the fields the organizer changed in an occurrence's autosave.
+ *
+ * Core fills the others in from the post as loaded, which are the event's values
+ * where the occurrence sets none. If the event changed since, they no longer match
+ * it, and a draft occurrence's autosave would store them as its own. They are left
+ * out of the request rather than the edits, since core also hands the edits to
+ * real-time collaboration, where a missing title reads as an empty one.
+ *
+ * @since TBD
+ *
+ * @param {Object}   options The request.
+ * @param {Function} next    Passes the request on.
+ *
+ * @return {Promise<*>} The response.
+ */
+export function onlyChangedFields( options, next ) {
+	const [ , id ] = AUTOSAVE_PATH.exec( options.path ?? '' ) ?? [];
+	const changed = autosavedFields.get( Number( id ) );
+
+	if ( ! changed || ! options.data ) {
+		return next( options );
+	}
+
+	autosavedFields.delete( Number( id ) );
+
+	const data = Object.fromEntries(
+		Object.entries( options.data ).filter(
+			( [ field ] ) => ! AUTOSAVE_FIELDS.includes( field ) || changed.includes( field ),
+		),
+	);
+
+	return next( { ...options, data } );
+}
+
+apiFetch.use( onlyChangedFields );
