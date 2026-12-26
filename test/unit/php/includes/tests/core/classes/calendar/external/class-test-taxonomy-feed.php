@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External\Taxonomy_Feed;
 use GatherPress\Core\Calendar\External\Template;
+use GatherPress\Core\Event\Event;
 use GatherPress\Tests\Base;
 
 /**
@@ -128,6 +129,60 @@ class Test_Taxonomy_Feed extends Base {
 			$instance->is_valid(),
 			'Failed to assert that is_valid returns false for the sitewide feed.'
 		);
+	}
+
+	/**
+	 * A nested term's feed is found by the term's own slug, with its parents' slugs before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 *
+	 * @return void
+	 */
+	public function test_nested_term(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->set_permalink_structure( '/%postname%/' );
+		register_taxonomy(
+			'gp_nested',
+			Event::POST_TYPE,
+			array(
+				'hierarchical' => true,
+				'rewrite'      => array(
+					'slug'         => 'nested',
+					'hierarchical' => true,
+				),
+			)
+		);
+
+		try {
+			$types    = array( new Template( 'ical', static fn(): array => array() ) );
+			$instance = ( new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'gp_nested' ) )->init();
+			$parent   = $this->factory->term->create( array( 'taxonomy' => 'gp_nested' ) );
+			$child    = $this->factory->term->create(
+				array(
+					'taxonomy' => 'gp_nested',
+					'parent'   => $parent,
+				)
+			);
+
+			$wp_rewrite->flush_rules( false );
+
+			foreach ( array( $parent, $child ) as $term_id ) {
+				$this->go_to( get_term_feed_link( $term_id, 'gp_nested', 'ical' ) );
+
+				$this->assertSame( $term_id, get_queried_object_id() );
+				$this->assertTrue( $instance->is_valid_query() );
+			}
+		} finally {
+			unregister_taxonomy( 'gp_nested' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
 	}
 
 	/**

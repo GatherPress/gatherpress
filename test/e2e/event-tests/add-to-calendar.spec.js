@@ -398,7 +398,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		} );
 	}
 
-	test( 'keeps the feeds of a host, a track, a category and a tag to their own events', async ( { browser } ) => {
+	test( 'keeps the feeds of a host, a track, a nested category and a tag to their own events', async ( { browser } ) => {
 		const suffix = Date.now();
 		const own = `Own ${ suffix }`;
 		const other = `Other ${ suffix }`;
@@ -408,7 +408,9 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		await create( 'e2e_host', { title: `Host ${ suffix }`, status: 'publish' } );
 
 		const track = await create( 'e2e_track', { name: `Track ${ suffix }` } );
-		const category = await create( 'categories', { name: `Category ${ suffix }` } );
+		// Nested, so its feed's address has its parent's slug too.
+		const parent = await create( 'categories', { name: `Parent ${ suffix }` } );
+		const category = await create( 'categories', { name: `Category ${ suffix }`, parent } );
 		const tag = await create( 'tags', { name: `Tag ${ suffix }` } );
 		const [ host ] = await requestUtils.rest( {
 			path: '/wp/v2/_e2e_host',

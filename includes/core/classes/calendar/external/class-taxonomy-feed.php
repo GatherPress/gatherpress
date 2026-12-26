@@ -54,6 +54,13 @@ final class Taxonomy_Feed extends Endpoint {
 		// for example 'topic/wordcamp/feed/(custom-endpoint)(/)'.
 		$reg_ex = '%s/([^/]+)/feed/(%s)/?$';
 
+		// A nested term's link can start with its parents' slugs, as a category's does. Only its own finds it.
+		$rewrite = get_taxonomy( $taxonomy )->rewrite ?? false;
+
+		if ( ! empty( $rewrite['hierarchical'] ) ) {
+			$reg_ex = '%s/(?:.+/)?([^/]+)/feed/(%s)/?$';
+		}
+
 		parent::__construct(
 			$query_var,
 			$taxonomy,
