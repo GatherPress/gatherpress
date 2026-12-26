@@ -14,6 +14,7 @@ use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use WP;
@@ -135,29 +136,28 @@ class Test_Cache extends Base {
 		$this->assertSame( $stamp, $instance->filter_last_post_modified( false, 'gmt' ) );
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'server' ), 'Only core\'s GMT lookup.' );
 
+		$wp->query_vars = array( 'feed' => Setup::ICAL_SLUG );
+
+		$this->assertSame(
+			$stamp,
+			$instance->filter_last_post_modified( false, 'gmt' ),
+			'?feed=ical alone gets the stamp.'
+		);
+
 		$wp->query_vars = array( 'feed' => 'rss2' );
 
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'Another feed is left alone.' );
 
-		$calendars = array(
-			'no calendar'      => null,
-			'another calendar' => 'rss2',
+		$wp->query_vars = array(
+			'feed'           => Setup::ICAL_SLUG,
+			Setup::QUERY_VAR => 'rss2',
 		);
 
-		foreach ( $calendars as $label => $calendar ) {
-			$wp->query_vars = array_filter(
-				array(
-					'feed'           => Setup::ICAL_SLUG,
-					Setup::QUERY_VAR => $calendar,
-				)
-			);
-
-			$this->assertSame(
-				'x',
-				$instance->filter_last_post_modified( 'x', 'gmt' ),
-				sprintf( 'An iCal feed with %s is left alone.', $label )
-			);
-		}
+		$this->assertSame(
+			'x',
+			$instance->filter_last_post_modified( 'x', 'gmt' ),
+			'An iCal feed with another calendar is left alone.'
+		);
 
 		$this->assertSame( 'x', $instance->filter_last_post_modified( 'x', 'gmt' ), 'A value from elsewhere stays.' );
 
@@ -168,6 +168,48 @@ class Test_Cache extends Base {
 
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wp = $original;
+	}
+
+	/**
+	 * Only an iCal feed scope that an endpoint serves gets the stamp, so another one isn't answered with a 304.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_last_post_modified
+	 *
+	 * @return void
+	 */
+	public function test_filter_last_post_modified_for_feed_scopes(): void {
+		$this->set_permalink_structure( '' );
+
+		$instance = Cache::get_instance();
+		$stamp    = $instance->get_last_modified();
+		$cat_id   = $this->factory->category->create();
+		$term_id  = $this->factory->term->create( array( 'taxonomy' => Topic::TAXONOMY ) );
+
+		// Term feed links come HTML-escaped (&amp;) with plain permalinks, and go_to() needs a raw URL.
+		$this->go_to( html_entity_decode( get_term_feed_link( $cat_id, 'category', Setup::ICAL_SLUG ) ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A category feed is left alone.' );
+
+		$this->go_to( get_search_feed_link( 'a', Setup::ICAL_SLUG ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A search feed is left alone.' );
+
+		$this->go_to( home_url( '/?feed=ical&p=' . $this->factory->post->create() ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A post\'s feed is left alone.' );
+
+		$this->go_to( html_entity_decode( get_term_feed_link( $term_id, Topic::TAXONOMY, Setup::ICAL_SLUG ) ) );
+		$this->assertSame(
+			$stamp,
+			$instance->filter_last_post_modified( false, 'gmt' ),
+			'A topic feed gets the stamp.'
+		);
+
+		$this->go_to( get_post_type_archive_feed_link( Event::POST_TYPE, Setup::ICAL_SLUG ) );
+		$this->assertSame(
+			$stamp,
+			$instance->filter_last_post_modified( false, 'gmt' ),
+			'The event archive feed gets the stamp.'
+		);
 	}
 
 	/**
