@@ -1,4 +1,4 @@
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { openAs } = require( '../helpers/people' );
 const { createEvent } = require( '../helpers/rsvp-event' );

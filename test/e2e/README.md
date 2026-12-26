@@ -13,14 +13,17 @@ test/e2e/
 ├── event-tests/           What visitors see of an event, editor regressions
 ├── rsvp-tests/            RSVPs, as attendees and organizers make and see them
 ├── plugins/               WordPress plugins only the tests use
+├── coverage-report/       Reports which lines of GatherPress the tests run
 └── helpers/               Seeding and editor steps the specs share
 ```
 
-Every spec is a plain Playwright file that talks to the page directly. Most require only `@playwright/test`:
+Every spec is a plain Playwright file that talks to the page directly. Each takes `test` and `expect` from `helpers/test.js`:
 
 ```javascript
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/test' );
 ```
+
+They are Playwright's own. When the [coverage report](../../docs/contributor/e2e-tests/README.md#seeing-what-the-tests-dont-cover) runs, that `test` also records the JavaScript each page runs, so a spec that takes it from `@playwright/test` wouldn't count. The linter checks this.
 
 There is no page-object layer and no fixture factory. A spec that seeds a lot of data over REST can also use `RequestUtils` from `@wordpress/e2e-test-utils-playwright`, as `rsvp-tests/removed-occurrences.spec.js` does.
 

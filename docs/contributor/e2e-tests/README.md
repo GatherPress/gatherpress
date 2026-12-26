@@ -84,7 +84,30 @@ Tests live in [`test/e2e/`](../../../test/e2e/), grouped by what they exercise:
 | `event-tests/` | What a visitor sees of an event's date and time. Venues: adding one from an event, changing it, and keeping a hidden one hidden. Recurring events: making an event repeat, changing or canceling one occurrence, the Occurrence Selector, event lists and the calendar, RSVPs and comments for each occurrence, and old links after a schedule change. Also a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
 | `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. The reminders attendees get before an event starts. Who gets the link to join an online event. Also the RSVP flows: publishing an event that takes RSVPs, attending and changing to not attending, the waiting list, guests, anonymous attendees, and RSVPs by email from visitors without an account |
 
-Each spec is a plain Playwright file that talks to the page directly, and most require only `@playwright/test`. There is no page-object layer or fixture factory to learn before writing one.
+Each spec is a plain Playwright file that talks to the page directly, and takes `test` and `expect` from `helpers/test.js`. There is no page-object layer or fixture factory to learn before writing one.
+
+## Seeing what the tests don't cover
+
+The [E2E Coverage](https://github.com/GatherPress/gatherpress/actions/workflows/e2e-coverage.yml) workflow runs every Monday, and whenever someone starts it. It runs the suite, and reports which lines of PHP and JavaScript ran. Each run's page has a summary: the files no test uses, and the ones in use that miss the most lines. Its `e2e-coverage` artifact shows every file line by line.
+
+Use it to find what to test next, not as a score to raise:
+
+- A line that ran isn't always checked. A page that loads runs a lot of code no test looks at.
+- Not everything needs an E2E test. Unit tests cover what people never see, such as uninstalling and WP-CLI commands, and WP-CLI runs outside the site the report watches.
+
+It's separate from SonarCloud, which counts only the unit tests, and no pull request has to reach a number.
+
+To run it yourself, with the test site running:
+
+```bash
+E2E_COVERAGE=1 npm run build
+test/e2e/coverage-report/setup.sh <container>
+E2E_COVERAGE=1 npm run test:e2e
+docker exec -w /var/www/html/wp-content/plugins/gatherpress <container> php -d memory_limit=2G test/e2e/coverage-report/report.php
+node test/e2e/coverage-report/report.js
+```
+
+`<container>` is the name of the test site's WordPress container, from `docker ps`. The report is in `coverage/e2e/`. Afterward, run `npm run build` again, and restart the site with `npm run wp-env -- start --config .wp-env.test.json --update` to stop recording.
 
 ## Configuration
 
@@ -128,7 +151,7 @@ DEBUG=pw:api npm run test:e2e
 Keep it close to what a person does, and assert on what they would see.
 
 ```javascript
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/test' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { createEvent } = require( '../helpers/rsvp-event' );
 const { openAs } = require( '../helpers/people' );
