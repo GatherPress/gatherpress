@@ -55,12 +55,6 @@ class Test_Rest_Api extends Base {
 			),
 			array(
 				'type'     => 'filter',
-				'name'     => sprintf( 'rest_prepare_%s', Event::POST_TYPE ),
-				'priority' => 10,
-				'callback' => array( $instance, 'prepare_event_data' ),
-			),
-			array(
-				'type'     => 'filter',
 				'name'     => 'rest_pre_dispatch',
 				'priority' => 10,
 				'callback' => array( $instance, 'refuse_jsonp' ),

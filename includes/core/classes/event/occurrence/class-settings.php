@@ -135,7 +135,7 @@ final class Settings {
 			return $prepared_post;
 		}
 
-		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
+		foreach ( array_keys( Meta::get_instance()->get_occurrence_meta() ) as $meta_key ) {
 			$sent  = $meta[ $meta_key ] ?? null;
 			$typed = is_scalar( $sent ) ? (string) self::typed( $meta_key, $sent ) : null;
 
@@ -289,7 +289,7 @@ final class Settings {
 	/**
 	 * An event's value for one of the meta keys an occurrence can set, as the REST API sends it.
 	 *
-	 * Typed as `Meta::get_event_only_meta()` defines the key, so it compares
+	 * Typed as `Meta::get_occurrence_meta()` defines the key, so it compares
 	 * with what the editor sends back.
 	 *
 	 * @since TBD
@@ -319,7 +319,7 @@ final class Settings {
 	 * @return mixed The value, as an integer, boolean or string.
 	 */
 	public static function typed( string $meta_key, mixed $value ): mixed {
-		$type = Meta::get_instance()->get_event_only_meta()[ $meta_key ]['type'] ?? 'string';
+		$type = Meta::get_instance()->get_occurrence_meta()[ $meta_key ]['type'] ?? 'string';
 
 		return match ( $type ) {
 			'integer' => (int) $value,
@@ -349,7 +349,7 @@ final class Settings {
 	 * @return mixed The write's result for a date's setting, or `$check`.
 	 */
 	private function locked_meta_write( mixed $check, int $object_id, string $meta_key, callable $operation ): mixed {
-		$is_setting = isset( Meta::get_instance()->get_event_only_meta()[ $meta_key ] );
+		$is_setting = isset( Meta::get_instance()->get_occurrence_meta()[ $meta_key ] );
 		$is_wrapped = null === $check && $is_setting && ! $this->writing_meta;
 		$series     = $is_wrapped ? Editor::series_of( get_post( $object_id ) ) : null;
 

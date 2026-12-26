@@ -63,6 +63,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `online-events.spec.js` covers who gets the link to join an online event: only its attendees, until it ends. An organizer adds the link in the editor. A visitor, someone on the waiting list, and an attendee of another occurrence don't get it, and an attendee loses it by changing to not attending. `expectNoJoinLink()` in `helpers/online-event.js` also looks for the link in the page's source, the REST API and the calendar file, where it could leak without showing. `rsvp-flows.spec.js` checks the same for a visitor who RSVPs by email.
 
+`custom-event-type.spec.js` covers an event type another plugin registers ([#3007](https://github.com/GatherPress/gatherpress/issues/3007)). An organizer sets a capacity and an online event link in the editor. Both are still there after a reload, the event fills up, and only its attendee gets the link. `plugins/event-type/` registers the type. The spec activates it in `beforeAll` and deactivates it in `afterAll`.
+
 The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test has the same one, so a test that sends the form may wait for the one before it.
 
 ## Reading emails

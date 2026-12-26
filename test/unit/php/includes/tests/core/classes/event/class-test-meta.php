@@ -12,6 +12,7 @@ use DateTime;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
@@ -90,14 +91,16 @@ class Test_Meta extends Base {
 	}
 
 	/**
-	 * `register()` on the built-in event post type registers all three
-	 * meta bands (event-date, venue-geo, event-only) and the REST filter.
+	 * `register()` on the built-in event post type registers the meta of
+	 * all its supports and the REST filter.
 	 *
 	 * @covers ::register
 	 * @covers ::register_event_date_meta
 	 * @covers ::register_venue_geo_meta
-	 * @covers ::register_event_only_meta
-	 * @covers ::get_event_only_meta
+	 * @covers ::register_rsvp_meta
+	 * @covers ::get_rsvp_meta
+	 * @covers ::register_online_event_meta
+	 * @covers ::get_online_event_meta
 	 *
 	 * @return void
 	 */
@@ -105,10 +108,11 @@ class Test_Meta extends Base {
 		$instance = Meta::get_instance();
 
 		// Wipe a representative key from each band so we can prove
-		// re-registration restores all three.
+		// re-registration restores them all.
 		unregister_post_meta( Event::POST_TYPE, 'gatherpress_datetime' );
 		unregister_post_meta( Event::POST_TYPE, 'geo_latitude' );
 		unregister_post_meta( Event::POST_TYPE, 'gatherpress_online_event_link' );
+		unregister_post_meta( Event::POST_TYPE, 'gatherpress_capacity' );
 
 		$instance->register( Event::POST_TYPE );
 
@@ -142,7 +146,12 @@ class Test_Meta extends Base {
 		$this->assertArrayHasKey(
 			'gatherpress_online_event_link',
 			$meta,
-			'Event-only meta should be registered when the post type matches Event::POST_TYPE.'
+			'The online event link should be registered for a post type with gatherpress-online-event support.'
+		);
+		$this->assertArrayHasKey(
+			'gatherpress_capacity',
+			$meta,
+			'RSVP meta should be registered for a post type with gatherpress-rsvp support.'
 		);
 		$this->assertNotFalse(
 			has_filter(
@@ -226,9 +235,7 @@ class Test_Meta extends Base {
 
 	/**
 	 * `register()` on a post type that declares `gatherpress-event-date`
-	 * but isn't `Event::POST_TYPE` registers only the event-date meta —
-	 * the event-only meta band is identity-bound to the canonical post
-	 * type.
+	 * alone registers only the event-date meta.
 	 *
 	 * @covers ::register
 	 * @covers ::register_event_date_meta
@@ -265,7 +272,12 @@ class Test_Meta extends Base {
 		$this->assertArrayNotHasKey(
 			'gatherpress_online_event_link',
 			$meta,
-			'Event-only meta must NOT register on a non-Event::POST_TYPE post type, even with event-date support.'
+			'The online event link must NOT register without gatherpress-online-event support.'
+		);
+		$this->assertArrayNotHasKey(
+			'gatherpress_capacity',
+			$meta,
+			'RSVP meta must NOT register without gatherpress-rsvp support.'
 		);
 		$this->assertNotFalse(
 			has_filter( sprintf( 'rest_pre_insert_%s', $test_pt ), array( $instance, 'filter_readonly_meta' ) ),
@@ -285,8 +297,7 @@ class Test_Meta extends Base {
 	}
 
 	/**
-	 * `register()` on a post type that declares neither
-	 * `gatherpress-event-date` nor matches `Event::POST_TYPE` is a no-op:
+	 * `register()` on a post type that declares no event support is a no-op:
 	 * no meta registers and no REST filter wires.
 	 *
 	 * @covers ::register
@@ -305,17 +316,165 @@ class Test_Meta extends Base {
 	}
 
 	/**
+	 * `gatherpress-rsvp` support alone registers every RSVP setting, and no online event link.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register
+	 * @covers ::register_rsvp_meta
+	 * @covers ::get_rsvp_meta
+	 *
+	 * @return void
+	 */
+	public function test_register_on_rsvp_supporting_post_type(): void {
+		$post_type = 'test_rsvp_meta';
+
+		register_post_type( $post_type, array( 'supports' => array( 'title', Rsvp::SUPPORT ) ) );
+
+		$meta     = get_registered_meta_keys( 'post', $post_type );
+		$supports = post_type_supports( $post_type, 'custom-fields' );
+		$expected = array(
+			'gatherpress_enable_rsvp',
+			'gatherpress_guest_limit',
+			'gatherpress_enable_anonymous_rsvp',
+			'gatherpress_enable_open_rsvp',
+			'gatherpress_capacity',
+			Rsvp::OPENS_BEFORE_META,
+			Rsvp::CLOSES_BEFORE_META,
+		);
+
+		unregister_post_type( $post_type );
+
+		$this->assertEqualsCanonicalizing( $expected, array_keys( $meta ) );
+		$this->assertTrue( $supports, 'The REST API leaves meta out without custom-fields support.' );
+		$this->assertSame(
+			(int) Settings::get_instance()->get( 'capacity' ),
+			$meta['gatherpress_capacity']['default'],
+			'An event without a capacity should use the default from the settings.'
+		);
+		$this->assertSame(
+			'2*24',
+			call_user_func( $meta[ Rsvp::OPENS_BEFORE_META ]['sanitize_callback'], '2*24' ),
+			'A valid RSVP window should be kept.'
+		);
+	}
+
+	/**
+	 * `gatherpress-online-event` support alone registers the link, together with the filter that withholds it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register
+	 * @covers ::register_online_event_meta
+	 * @covers ::get_online_event_meta
+	 *
+	 * @return void
+	 */
+	public function test_register_on_online_event_supporting_post_type(): void {
+		$post_type = 'test_online_meta';
+
+		register_post_type( $post_type, array( 'supports' => array( 'title', Venue::ONLINE_SUPPORT ) ) );
+
+		$meta     = get_registered_meta_keys( 'post', $post_type );
+		$supports = post_type_supports( $post_type, 'custom-fields' );
+		$priority = has_filter(
+			sprintf( 'rest_prepare_%s', $post_type ),
+			array( Rest_Api::get_instance(), 'prepare_event_data' )
+		);
+
+		unregister_post_type( $post_type );
+
+		$this->assertSame( array( 'gatherpress_online_event_link' ), array_keys( $meta ) );
+		$this->assertTrue( $supports, 'The REST API leaves meta out without custom-fields support.' );
+		$this->assertSame( 10, $priority, 'The link must not register without the filter that withholds it.' );
+	}
+
+	/**
+	 * A custom event post type saves its RSVP settings and online event link over REST, and keeps the link private.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register
+	 * @covers ::register_rsvp_meta
+	 * @covers ::register_online_event_meta
+	 *
+	 * @return void
+	 */
+	public function test_custom_event_post_type_saves_its_settings_over_rest(): void {
+		$post_type = 'test_talk';
+		$link      = 'https://example.org/room';
+		$settings  = array(
+			'gatherpress_enable_rsvp'           => 0,
+			'gatherpress_guest_limit'           => 3,
+			'gatherpress_enable_anonymous_rsvp' => true,
+			'gatherpress_enable_open_rsvp'      => 0,
+			'gatherpress_capacity'              => 2,
+			Rsvp::OPENS_BEFORE_META             => '30*24',
+			Rsvp::CLOSES_BEFORE_META            => '2*1',
+			'gatherpress_online_event_link'     => $link,
+		);
+
+		register_post_type(
+			$post_type,
+			array(
+				'public'       => true,
+				'show_in_rest' => true,
+				'supports'     => array(
+					'title',
+					'editor',
+					Event::SUPPORT,
+					Rsvp::SUPPORT,
+					Venue::ASSIGNMENT_SUPPORT,
+					Venue::ONLINE_SUPPORT,
+				),
+			)
+		);
+		( new WP_REST_Posts_Controller( $post_type ) )->register_routes();
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$request = new WP_REST_Request( 'POST', sprintf( '/wp/v2/%s', $post_type ) );
+		$request->set_param( 'title', 'Talk' );
+		$request->set_param( 'status', 'publish' );
+		$request->set_param( 'meta', $settings );
+
+		$created = rest_do_request( $request );
+		$post_id = (int) ( $created->get_data()['id'] ?? 0 );
+		$route   = sprintf( '/wp/v2/%s/%d', $post_type, $post_id );
+		$editor  = rest_do_request( new WP_REST_Request( 'GET', $route ) )->get_data()['meta'];
+
+		wp_set_current_user( 0 );
+
+		$visitor = rest_do_request( new WP_REST_Request( 'GET', $route ) );
+
+		unregister_post_type( $post_type );
+
+		$this->assertSame( 201, $created->get_status() );
+
+		foreach ( $settings as $meta_key => $value ) {
+			$this->assertSame( $value, $editor[ $meta_key ], sprintf( '%s should be saved.', $meta_key ) );
+		}
+
+		$this->assertSame( 200, $visitor->get_status() );
+		$this->assertStringNotContainsString(
+			'example.org',
+			(string) wp_json_encode( $visitor->get_data(), JSON_UNESCAPED_SLASHES ),
+			'A visitor must not get the online event link.'
+		);
+	}
+
+	/**
 	 * An event without its RSVP setting reads the RSVP mode's default, as `Rsvp::is_enabled()` does.
 	 *
 	 * @since 0.37.3
 	 *
-	 * @covers ::get_event_only_meta
+	 * @covers ::get_rsvp_meta
+	 * @covers ::get_occurrence_meta
 	 *
 	 * @return void
 	 */
 	public function test_enable_rsvp_default_follows_the_rsvp_mode(): void {
 		$meta    = Meta::get_instance();
-		$default = static fn(): mixed => $meta->get_event_only_meta()['gatherpress_enable_rsvp']['default'];
+		$default = static fn(): mixed => $meta->get_occurrence_meta()['gatherpress_enable_rsvp']['default'];
 
 		$this->assertSame( 1, $default(), 'Failed to assert RSVP is on by default.' );
 
@@ -332,8 +491,10 @@ class Test_Meta extends Base {
 	 *
 	 * @covers ::register
 	 * @covers ::register_event_date_meta
-	 * @covers ::register_event_only_meta
-	 * @covers ::get_event_only_meta
+	 * @covers ::register_rsvp_meta
+	 * @covers ::get_rsvp_meta
+	 * @covers ::register_online_event_meta
+	 * @covers ::get_online_event_meta
 	 *
 	 * @return void
 	 */

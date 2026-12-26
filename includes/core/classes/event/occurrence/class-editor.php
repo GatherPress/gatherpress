@@ -443,7 +443,7 @@ final class Editor {
 	 * @return void
 	 */
 	public function register_meta(): void {
-		foreach ( Meta::get_instance()->get_event_only_meta() as $meta_key => $args ) {
+		foreach ( Meta::get_instance()->get_occurrence_meta() as $meta_key => $args ) {
 			unset( $args['default'] );
 			register_post_meta( Overrides::POST_TYPE, $meta_key, $args );
 		}
@@ -672,7 +672,7 @@ final class Editor {
 
 		$has_meta = isset( $data['meta'] ) && is_array( $data['meta'] );
 
-		foreach ( array_keys( Meta::get_instance()->get_event_only_meta() ) as $meta_key ) {
+		foreach ( array_keys( Meta::get_instance()->get_occurrence_meta() ) as $meta_key ) {
 			if ( $has_meta && ! metadata_exists( 'post', $post->ID, $meta_key ) ) {
 				$data['meta'][ $meta_key ] = Settings::series_meta( $series, $meta_key );
 			}

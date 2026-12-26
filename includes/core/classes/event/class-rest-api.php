@@ -73,7 +73,6 @@ final class Rest_Api {
 	protected function setup_hooks(): void {
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
 		add_action( 'rest_api_init', array( $this, 'register_status_field' ) );
-		add_filter( sprintf( 'rest_prepare_%s', Event::POST_TYPE ), array( $this, 'prepare_event_data' ), 10, 2 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'refuse_jsonp' ), 10, 3 );
 	}
 
@@ -547,7 +546,8 @@ final class Rest_Api {
 	 *
 	 * This method prepares and enhances the event data for the response object.
 	 * It retrieves additional meta information, such as the online event link, based on specific conditions.
-	 * The enhanced data is then added to the response.
+	 * The enhanced data is then added to the response. `Meta::register_online_event_meta()` hooks it for each post
+	 * type with an online event link.
 	 *
 	 * @since 0.34.0
 	 * @since 0.35.4 Added the `$post` parameter.
