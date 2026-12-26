@@ -226,6 +226,45 @@ test.describe( 'RSVP flows', () => {
 		} );
 	} );
 
+	test( 'a member RSVPs with a plain button, on a page without a modal', async ( { browser } ) => {
+		const answer = ( text, button ) => `
+			<!-- wp:paragraph --><p>${ text }</p><!-- /wp:paragraph -->
+			<!-- wp:buttons --><div class="wp-block-buttons">
+			<!-- wp:button {"tagName":"button","className":"gatherpress-rsvp--trigger-update"} -->
+			<div class="wp-block-button gatherpress-rsvp--trigger-update"><button type="button" class="wp-block-button__link wp-element-button">${ button }</button></div>
+			<!-- /wp:button --></div><!-- /wp:buttons -->
+		`;
+		const attributes = JSON.stringify( {
+			serializedInnerBlocks: JSON.stringify( {
+				attending: answer( 'You are going.', 'Give up my place' ),
+				not_attending: answer( 'You are not going.', 'Attend' ),
+			} ),
+		} ).replaceAll( '--', '\\u002d\\u002d' ).replaceAll( '<', '\\u003c' ).replaceAll( '>', '\\u003e' );
+
+		title = `RSVP flows ${ Date.now() }`;
+
+		const eventId = await createEvent( requestUtils, {
+			title,
+			content: `<!-- wp:gatherpress/rsvp ${ attributes } --><div class="wp-block-gatherpress-rsvp">${ answer( 'Are you going?', 'Attend' ) }</div><!-- /wp:gatherpress/rsvp -->`,
+		} );
+
+		eventIds.push( eventId );
+
+		const page = await openAs( browser, eventId, 'Lou' );
+		const errors = [];
+
+		page.on( 'pageerror', ( { message } ) => errors.push( message ) );
+
+		await rsvpBlock( page ).getByRole( 'button', { name: 'Attend' } ).click();
+		await expect( rsvpBlock( page ).getByText( 'You are going.' ) ).toBeVisible();
+		await rsvpBlock( page ).getByRole( 'button', { name: 'Give up my place' } ).click();
+		await expect( rsvpBlock( page ).getByText( 'You are not going.' ) ).toBeVisible();
+
+		// The modal is closed a moment after the new answer shows.
+		await page.waitForTimeout( 500 );
+		expect( errors ).toEqual( [] );
+	} );
+
 	test( 'a member joins the waiting list of a full event, and gets a spot once one is free', async ( { browser } ) => {
 		const eventId = await seedEvent( { gatherpress_capacity: 1 } );
 		const first = await openAs( browser, eventId, 'Noa' );
