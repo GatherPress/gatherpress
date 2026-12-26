@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
+use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
@@ -645,6 +646,45 @@ final class Occurrence_Link {
 		sort( $occurrences, SORT_STRING );
 
 		return $occurrences;
+	}
+
+	/**
+	 * The occurrences an event's RSVPs and other comments are linked to.
+	 *
+	 * Without spam and trash, the editor's notes, and RSVPs a schedule change moved or
+	 * canceled, which are only records. Comments without a row, the first occurrence's, aren't looked at.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string[]|null The recurrence IDs, including those of occurrences the event no longer has, or null when
+	 *                       they couldn't be read.
+	 */
+	public function occurrences_in_use( int $post_id ): ?array {
+		global $wpdb;
+
+		if ( ! $this->has_occurrences( $post_id ) ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
+		$read = $wpdb->query(
+			$wpdb->prepare(
+				"SELECT DISTINCT l.recurrence_id FROM %i AS l
+				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_approved IN ( '0', '1' )
+					AND c.comment_type NOT IN ( %s, %s )
+				WHERE l.series_post_id = %d",
+				self::table(),
+				$wpdb->comments,
+				Occurrence_Comments::EDITORIAL_TYPES[0],
+				Occurrence_Comments::EDITORIAL_TYPES[1],
+				$post_id
+			)
+		);
+
+		// Not get_col(), which gives no rows for a failed query, as if every occurrence were free.
+		return false === $read ? null : array_map( 'strval', wp_list_pluck( $wpdb->last_result, 'recurrence_id' ) );
 	}
 
 	/**

@@ -253,4 +253,96 @@ test.describe( 'RSVPs to removed occurrences', () => {
 			] ),
 		);
 	} );
+
+	// Thursdays are removed, and come back when Mondays are changed to Thursdays (#3024).
+	test.describe( 'when a removed date comes back', () => {
+		const NOTE = /still have RSVPs, comments or edits of their own/;
+
+		/**
+		 * Remove Thursdays, then change Mondays to Thursdays, without saving that.
+		 *
+		 * @since TBD
+		 *
+		 * @param {Object} page The page.
+		 */
+		const bringThursdaysBack = async ( page ) => {
+			await test.step( 'remove Thursdays', async () => {
+				await openSchedule( page, event.eventId );
+				await toggleWeekdays( page, [ 'Thursday' ] );
+				await expect( page.getByText( 'RSVPs stay with this removed occurrence.' ) ).toBeVisible();
+				await save( page );
+			} );
+
+			// Opened again, so the wait is for the second save's own message.
+			await test.step( 'change Mondays to Thursdays', async () => {
+				await openSchedule( page, event.eventId );
+				await toggleWeekdays( page, [ 'Thursday', 'Monday' ] );
+				await expect( page.getByRole( 'tabpanel', { name: 'Event' } ).getByText( NOTE ) ).toBeVisible();
+				// The first Monday stays, since it's the event's own date, so that week's Thursday is only added.
+				await expect(
+					page.getByRole( 'list', { name: 'Remove these occurrences' } ).getByRole( 'listitem' ),
+				).toHaveText( [ `${ label( 7 ) } 7:00 pm (1 RSVP)` ] );
+				await expect(
+					page.getByRole( 'list', { name: 'Add these occurrences' } ).getByRole( 'listitem' ),
+				).toHaveText( [ `${ label( 3 ) } 7:00 pm`, `${ label( 10 ) } 7:00 pm (1 RSVP)` ] );
+			} );
+		};
+
+		test.beforeEach( () =>
+			seed(
+				[
+					[ 'Jan', 7 ],
+					[ 'Kim', 10 ],
+					[ 'Lee', 14 ],
+				],
+				{ weekdays: [ 'MO', 'TH' ] },
+			),
+		);
+
+		test( 'should keep its RSVPs apart from those of the date before it', async ( { page } ) => {
+			await bringThursdaysBack( page );
+			await save( page );
+
+			// The next week's Thursday had no RSVPs, so its Monday moved there.
+			await test.step( 'check the RSVPs', () =>
+				expectRsvps( page, [
+					[ 'Jan', 7, 'Attending' ],
+					[ 'Kim', 10, 'Attending' ],
+					[ 'Lee', 17, 'Attending' ],
+				] ),
+			);
+
+			// Kim's date is back before anyone was told that it was removed.
+			await test.step( 'check the emails', () =>
+				expectMails( requestUtils, event.title, [
+					[
+						event.people.Jan.email,
+						`Your date for ${ event.title } was removed`,
+						[ `${ label( 7 ) } 7:00 pm is no longer on the schedule.` ],
+					],
+					[
+						event.people.Lee.email,
+						`New date for your RSVP to ${ event.title }`,
+						[ `${ label( 14 ) } 7:00 pm moved to ${ label( 17 ) } 7:00 pm.` ],
+					],
+				] ),
+			);
+		} );
+
+		test( 'should take the RSVPs of the date before it when the organizer chooses to', async ( { page } ) => {
+			await bringThursdaysBack( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+			await expect( page.getByText( `RSVPs move to ${ label( 10 ) } 7:00 pm.` ) ).toBeVisible();
+			await save( page );
+
+			await test.step( 'check the RSVPs', () =>
+				expectRsvps( page, [
+					[ 'Jan', 10, 'Attending' ],
+					[ 'Jan', 7, MOVED ],
+					[ 'Kim', 10, 'Attending' ],
+					[ 'Lee', 17, 'Attending' ],
+				] ),
+			);
+		} );
+	} );
 } );
