@@ -6,6 +6,7 @@ const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
 const { draftDuring } = require( '../helpers/rsvp-lock' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
+const { save } = require( '../helpers/schedule-editor' );
 
 /**
  * RSVPs to an event, as members, visitors and organizers make and see them.
@@ -192,6 +193,64 @@ test.describe( 'RSVP flows', () => {
 			await page.goto( `/?p=${ eventIds[ 0 ] }` );
 			await expect( attendees( page ) ).toContainText( 'No one is attending this event yet.' );
 			await attend( page );
+		} );
+	} );
+
+	test( 'an organizer renames a dropdown item in the RSVP Form, and it still hides once the event has passed', async ( { browser, page } ) => {
+		const attributes = JSON.stringify( {
+			text: '<a href="#">Menu</a>',
+			metadata: { name: 'Menu', gatherpressRsvpFormVisibility: { whenPast: 'hide' } },
+		} );
+		// Characters that HTML uses stay as they are typed.
+		const newName = 'Tea <hot> & cake';
+
+		title = `RSVP flows ${ Date.now() }`;
+
+		const eventId = await createEvent( requestUtils, {
+			title,
+			content: `<!-- wp:gatherpress/rsvp-form --><div class="wp-block-gatherpress-rsvp-form"><!-- wp:gatherpress/dropdown {"label":"More"} --><div class="wp-block-gatherpress-dropdown"><a href="#" class="wp-block-gatherpress-dropdown__trigger">More</a><div class="wp-block-gatherpress-dropdown__menu"><!-- wp:gatherpress/dropdown-item ${ attributes } --><div class="wp-block-gatherpress-dropdown-item"><a href="#">Menu</a></div><!-- /wp:gatherpress/dropdown-item --></div></div><!-- /wp:gatherpress/dropdown --></div><!-- /wp:gatherpress/rsvp-form -->`,
+		} );
+
+		eventIds.push( eventId );
+
+		await test.step( 'type the new name', async () => {
+			await page.goto( `/wp-admin/post.php?post=${ eventId }&action=edit` );
+
+			const editor = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const item = editor.getByRole( 'document', { name: 'Block: Dropdown Item' } );
+
+			await editor.locator( '.wp-block-gatherpress-dropdown__trigger' ).click();
+			await page.getByRole( 'button', { name: 'Open Dropdown' } ).click();
+			await item.click();
+			await page.keyboard.press( 'ControlOrMeta+A' );
+			await page.keyboard.type( newName );
+			await expect( item ).toHaveText( newName );
+			await save( page );
+		} );
+
+		const visitor = await openAs( browser, eventId );
+		const dropdown = visitor.locator( '.wp-block-gatherpress-dropdown' );
+
+		await dropdown.getByText( 'More' ).click();
+		await expect( dropdown.getByText( newName, { exact: true } ) ).toBeVisible();
+
+		await test.step( 'the event passes', async () => {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ eventId }`,
+				method: 'POST',
+				data: {
+					meta: {
+						gatherpress_datetime: JSON.stringify( {
+							dateTimeStart: '2020-01-01 18:00:00',
+							dateTimeEnd: '2020-01-01 20:00:00',
+							timezone: 'America/New_York',
+						} ),
+					},
+				},
+			} );
+			await visitor.reload();
+			await dropdown.getByText( 'More' ).click();
+			await expect( dropdown.getByText( newName, { exact: true } ) ).toBeHidden();
 		} );
 	} );
 
