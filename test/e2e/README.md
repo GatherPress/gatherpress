@@ -58,6 +58,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, sees who an anonymous attendee is, approves a visitor's RSVP, and takes attendees off a full event, which moves up and emails the next in line ([#2997](https://github.com/GatherPress/gatherpress/issues/2997)), unless the event becomes a draft just then ([#3046](https://github.com/GatherPress/gatherpress/issues/3046)). Members attend, change their mind, bring guests, and move up from the waiting list. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
 
+`online-events.spec.js` covers who gets the link to join an online event: only its attendees, until it ends. An organizer adds the link in the editor. A visitor, someone on the waiting list, and an attendee of another occurrence don't get it, and an attendee loses it by changing to not attending. `expectNoJoinLink()` in `helpers/online-event.js` also looks for the link in the page's source, the REST API and the calendar file, where it could leak without showing. `rsvp-flows.spec.js` checks the same for a visitor who RSVPs by email.
+
 The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test has the same one, so a test that sends the form may wait for the one before it.
 
 ## Reading emails
