@@ -93,7 +93,8 @@ const UnfinishedRsvps = () => {
 	}, [] );
 	// The event being retried, since the editor can move on to another meanwhile.
 	const [ retryingId, setRetryingId ] = useState( null );
-	const isRunning = useRef( false );
+	const running = useRef( new Set() );
+	const clicked = useRef( null );
 	const isRetrying = retryingId === postId;
 	const message = describe( unfinished, unsent );
 	const isShown = '' !== message;
@@ -105,11 +106,12 @@ const UnfinishedRsvps = () => {
 
 		const retry = async ( { currentTarget: button } ) => {
 			// A second click while the first is on its way.
-			if ( isRunning.current ) {
+			if ( running.current.has( postId ) ) {
 				return;
 			}
 
-			isRunning.current = true;
+			running.current.add( postId );
+			clicked.current = button;
 			setRetryingId( postId );
 			speak( __( 'Trying again…', 'gatherpress' ) );
 
@@ -155,11 +157,6 @@ const UnfinishedRsvps = () => {
 				// A schedule saved meanwhile brought counts of its own. Otherwise only the counts change, so the
 				// event's unsaved changes stay.
 				if ( before === getSaved() ) {
-					// The button goes away with the notice, so its focus moves to the part of the editor it was in.
-					if ( ! describe( left.unfinished_rsvps, left.unsent_rsvp_emails ) && button.matches( ':focus' ) ) {
-						button.closest( '[tabindex="-1"]' )?.focus();
-					}
-
 					receiveEntityRecords( 'postType', postType, [
 						{ id: postId, [ REPEAT_FIELD ]: { ...before, ...left } },
 					] );
@@ -171,8 +168,8 @@ const UnfinishedRsvps = () => {
 				);
 			}
 
-			isRunning.current = false;
-			setRetryingId( null );
+			running.current.delete( postId );
+			setRetryingId( ( id ) => ( id === postId ? null : id ) );
 		};
 
 		// With the same id it replaces the one shown, whose button keeps its focus.
@@ -206,6 +203,11 @@ const UnfinishedRsvps = () => {
 		}
 
 		return () => {
+			// The button goes away with the notice, so its focus moves to the part of the editor it was in.
+			if ( clicked.current?.matches( ':focus' ) ) {
+				clicked.current.closest( '[tabindex="-1"]' )?.focus();
+			}
+
 			removeNotice( NOTICE_ID );
 		};
 	}, [ isShown, removeNotice ] );

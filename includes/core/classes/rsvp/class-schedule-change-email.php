@@ -249,32 +249,40 @@ final class Schedule_Change_Email {
 	private function line( int $post_id, string $old, ?string $current, Status $status, bool $held ): string {
 		$link      = Occurrence_Link::get_instance();
 		$old_label = $link->occurrence_for( $post_id, $old )?->label() ?? $old;
+		// It can be back by the time the email goes out.
+		$is_back = null !== ( new Event( $post_id ) )->occurrences()->find( $old );
 
 		if ( null === $current ) {
-			return sprintf(
+			$message = $is_back
+				/* translators: %s: The date of an occurrence that was removed and is back. */
+				? __(
+					'%s was taken off the schedule and then put back, but your RSVP for it was canceled.',
+					'gatherpress'
+				)
 				/* translators: %s: The date of an occurrence that was removed. */
-				__( '%s is no longer on the schedule, and your RSVP for it was canceled.', 'gatherpress' ),
-				$old_label
-			);
+				: __( '%s is no longer on the schedule, and your RSVP for it was canceled.', 'gatherpress' );
+
+			return sprintf( $message, $old_label );
 		}
+
+		$removed = $is_back
+			/* translators: %s: The date of an occurrence that was removed and is back. */
+			? __( '%s was taken off the schedule and then put back.', 'gatherpress' )
+			/* translators: %s: The date of an occurrence that was removed. */
+			: __( '%s is no longer on the schedule.', 'gatherpress' );
 
 		if ( $held ) {
-			/* translators: 1: The date of an occurrence that was removed. 2: The date of the one that replaces it. */
-			$message = __(
-				'%1$s is no longer on the schedule. Your RSVP for %2$s is still waiting to be confirmed.',
-				'gatherpress'
-			);
+			/* translators: %s: The date of the occurrence an RSVP moved to. */
+			$message = __( 'Your RSVP for %s is still waiting to be confirmed.', 'gatherpress' );
 		} elseif ( Status::WAITING_LIST === $status ) {
-			/* translators: 1: The date of an occurrence that was removed. 2: The date of the one that replaces it. */
-			$message = __(
-				'%1$s is no longer on the schedule. You are on the waiting list for %2$s instead.',
-				'gatherpress'
-			);
+			/* translators: %s: The date of the occurrence an RSVP moved to. */
+			$message = __( 'You are on the waiting list for %s instead.', 'gatherpress' );
 		} else {
-			/* translators: 1: The date of an occurrence that was removed. 2: The date of the one that replaces it. */
-			$message = __( '%1$s is no longer on the schedule. Your RSVP is now for %2$s.', 'gatherpress' );
+			/* translators: %s: The date of the occurrence an RSVP moved to. */
+			$message = __( 'Your RSVP is now for %s.', 'gatherpress' );
 		}
 
-		return sprintf( $message, $old_label, $link->occurrence_label( $post_id, $current ) );
+		return sprintf( $removed, $old_label ) . ' '
+			. sprintf( $message, $link->occurrence_label( $post_id, $current ) );
 	}
 }

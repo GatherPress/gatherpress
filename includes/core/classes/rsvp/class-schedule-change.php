@@ -292,13 +292,23 @@ final class Schedule_Change {
 	 */
 	protected function tell( array $changed ): void {
 		$email  = Schedule_Change_Email::get_instance();
-		$untold = $this->untold() + array_filter( $changed, array( $email, 'reaches' ), ARRAY_FILTER_USE_KEY );
-		$told   = false;
+		$untold = array_filter( $changed, array( $email, 'reaches' ), ARRAY_FILTER_USE_KEY ) + $this->untold();
+		$told   = ! $untold;
+		$note   = static function ( string $type ) use ( &$told ): void {
+			$told = $told || Schedule_Change_Email::TYPE === $type;
+		};
+
+		// First, so the email counts as queued even when another callback throws, and isn't queued again.
+		add_action( 'gatherpress_email_queued', $note, PHP_INT_MIN );
 
 		try {
-			$told = ! $untold || $email->queue( $this->post_id, $untold );
+			if ( $untold ) {
+				$email->queue( $this->post_id, $untold );
+			}
 		} finally {
-			// Also kept when a callback throws, since the RSVPs aren't changed again.
+			remove_action( 'gatherpress_email_queued', $note, PHP_INT_MIN );
+
+			// Kept when a callback throws before that, since the RSVPs aren't changed again.
 			if ( $told ) {
 				delete_post_meta( $this->post_id, self::UNSENT_META );
 			} else {

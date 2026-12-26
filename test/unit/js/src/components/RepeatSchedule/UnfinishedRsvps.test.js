@@ -75,7 +75,7 @@ describe( 'UnfinishedRsvps', () => {
 				reducer: ( state = {} ) => state,
 				selectors: {
 					getCurrentPostAttribute: ( state, name ) => registry.select( 'core' ).getEntityRecord()[ name ],
-					getCurrentPostId: () => 7,
+					getCurrentPostId: () => registry.select( 'core' ).getEntityRecord().id,
 					getCurrentPostType: () => 'gatherpress_event',
 				},
 			} ),
@@ -237,6 +237,46 @@ describe( 'UnfinishedRsvps', () => {
 		await retry();
 
 		expect( document.activeElement ).toBe( moves ? button.parentElement : before );
+	} );
+
+	it( 'moves focus when a schedule saved meanwhile leaves nothing to do', async () => {
+		show( { pattern: PATTERN, unfinished_rsvps: 1 } );
+		button.focus();
+
+		let answer;
+		apiFetch.mockReturnValueOnce( new Promise( ( resolve ) => {
+			answer = resolve;
+		} ) );
+		await retry();
+		await act( async () => registry.dispatch( 'core' ).receiveEntityRecords( 'postType', 'gatherpress_event', [
+			{ gatherpress_repeat: { pattern: PATTERN, unfinished_rsvps: 0 } },
+		] ) );
+
+		expect( warning() ).toBeUndefined();
+		expect( document.activeElement ).toBe( button.parentElement );
+		await act( async () => answer( { unfinished_rsvps: 0, unsent_rsvp_emails: 0 } ) );
+	} );
+
+	it( 'tries another event again while the first is on its way', async () => {
+		show( { pattern: PATTERN, unfinished_rsvps: 1 } );
+
+		const answers = [];
+		apiFetch.mockImplementation( () => new Promise( ( resolve ) => {
+			answers.push( resolve );
+		} ) );
+		await retry();
+		await act( async () => registry.dispatch( 'core' ).receiveEntityRecords( 'postType', 'gatherpress_event', [
+			{ id: 8, gatherpress_repeat: { pattern: PATTERN, unfinished_rsvps: 1 } },
+		] ) );
+		expect( warning().actions[ 0 ].label ).toBe( 'Try again' );
+		await retry();
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( apiFetch.mock.calls[ 1 ][ 0 ].data ).toEqual( { post_id: 8 } );
+
+		// The first one's answer doesn't end the second's.
+		await act( async () => answers[ 0 ]( { unfinished_rsvps: 0, unsent_rsvp_emails: 0 } ) );
+		expect( warning().actions[ 0 ].label ).toBe( 'Trying again…' );
+		await act( async () => answers[ 1 ]( { unfinished_rsvps: 0, unsent_rsvp_emails: 0 } ) );
 	} );
 
 	it( 'does without a part of the editor to move focus to', async () => {

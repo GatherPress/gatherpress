@@ -1907,4 +1907,80 @@ class Test_Schedule_Change extends Base {
 		$this->without_queue( static fn() => Utility::invoke_hidden_method( $change, 'tell', array( $changed ) ) );
 		$this->assertFalse( metadata_exists( 'post', $post_id, Schedule_Change::UNSENT_META ) );
 	}
+
+	/**
+	 * An email that was queued isn't queued again when a callback throws after that.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::tell
+	 *
+	 * @return void
+	 */
+	public function test_throws_once_queued(): void {
+		$post_id = $this->series();
+		$throw   = static function (): never {
+			throw new RuntimeException( 'After.' );
+		};
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		add_action( 'gatherpress_email_queued', $throw );
+
+		try {
+			$this->change( $post_id, array( 'default' => 'cancel' ) );
+			$this->fail( 'The exception goes on.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertSame( 'After.', $exception->getMessage() );
+		}
+
+		remove_action( 'gatherpress_email_queued', $throw );
+		$this->run_mail_jobs();
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->run_mail_jobs();
+		$this->assertCount( 1, $this->sent );
+	}
+
+	/**
+	 * An email sent once the removed dates are back doesn't say that they are gone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::line
+	 *
+	 * @return void
+	 */
+	public function test_unsent_emails_once_the_dates_are_back(): void {
+		$post_id = $this->series();
+		$weekly  = ( new Event( $post_id ) )->rules()->all()[0]->to_meta();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->respond( $post_id, '19', 'bob@example.test' );
+		$this->without_queue(
+			fn(): array => $this->change(
+				$post_id,
+				array(
+					'default'     => 'cancel',
+					'occurrences' => array( '20990119T190000' => 'next' ),
+				)
+			)
+		);
+		( new Schedule_Change( $post_id ) )->follow(
+			static fn() => ( new Event( $post_id ) )->rules()->replace( array( $weekly ) ),
+			array()
+		);
+		$this->run_mail_jobs();
+
+		$messages = array_column( $this->sent, 'message', 'to' );
+
+		$this->assertCount( 2, $messages );
+		$this->assertStringContainsString(
+			'put back, but your RSVP for it was canceled.',
+			$messages['ann@example.test']
+		);
+		$this->assertStringContainsString(
+			'was taken off the schedule and then put back. Your RSVP is now for February 2, 2099',
+			$messages['bob@example.test']
+		);
+		$this->assertStringNotContainsString( 'no longer on the schedule', implode( '', $messages ) );
+	}
 }

@@ -346,12 +346,8 @@ test.describe( 'RSVPs to removed occurrences', () => {
 			await page.keyboard.press( 'Enter' );
 			await expect( said( 'The remaining emails are on their way.' ) ).toBeVisible();
 			await expect( tryAgain ).toBeHidden();
-			// Focus stays in the editor, rather than going back to the start of the page.
-			expect( await page.evaluate( () => {
-				const { activeElement, body } = document;
-
-				return body !== activeElement;
-			} ) ).toBe( true );
+			// The part of the editor the notice was in, rather than the start of the page.
+			await expect( page.locator( '*:focus' ) ).toHaveAttribute( 'tabindex', '-1' );
 		} );
 
 		await test.step( 'check the email', () =>
