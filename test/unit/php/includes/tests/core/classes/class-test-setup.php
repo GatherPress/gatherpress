@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Assets;
+use GatherPress\Core\Calendar\External\Cache as Calendar_Cache;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Rsvp\External_Id;
@@ -356,6 +357,7 @@ class Test_Setup extends Base {
 
 		// Set up an old version in the database.
 		update_option( 'gatherpress_version', '0.1.0' );
+		update_option( Calendar_Cache::LAST_MODIFIED_OPTION, '2020-01-01 00:00:00', false );
 
 		// Set up rewrite_rules option to verify it gets deleted.
 		add_option( 'rewrite_rules', array( 'test' => 'rules' ) );
@@ -380,6 +382,13 @@ class Test_Setup extends Base {
 			get_option( 'gatherpress_version' ),
 			'Failed to assert that plugin version was updated in options.'
 		);
+
+		// Verify calendar apps are told to fetch the calendar again.
+		$this->assertGreaterThan(
+			'2020-01-01 00:00:00',
+			Calendar_Cache::get_instance()->get_last_modified(),
+			'Failed to assert that the calendar was marked changed when version changed.'
+		);
 	}
 
 	/**
@@ -396,6 +405,7 @@ class Test_Setup extends Base {
 
 		// Set current version in the database.
 		update_option( 'gatherpress_version', GATHERPRESS_VERSION );
+		update_option( Calendar_Cache::LAST_MODIFIED_OPTION, '2020-01-01 00:00:00', false );
 
 		// Set up rewrite_rules option to verify it doesn't get deleted.
 		add_option( 'rewrite_rules', array( 'test' => 'rules' ) );
@@ -419,6 +429,13 @@ class Test_Setup extends Base {
 			GATHERPRESS_VERSION,
 			get_option( 'gatherpress_version' ),
 			'Failed to assert that plugin version remains unchanged.'
+		);
+
+		// Verify the calendar is left as it was.
+		$this->assertSame(
+			'2020-01-01 00:00:00',
+			Calendar_Cache::get_instance()->get_last_modified(),
+			'Failed to assert that the calendar was not marked changed when version unchanged.'
 		);
 	}
 

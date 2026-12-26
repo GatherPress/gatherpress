@@ -40,6 +40,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too. It also checks that a custom date format with the time zone in brackets leaves none empty, in the editor and on the event's page.
 
+`add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)), and what a visitor's calendar gets ([#3005](https://github.com/GatherPress/gatherpress/issues/3005)): names as the site shows them, and a feed with every change. An author writes those events, since WordPress stores an author's `&` and `>` as HTML entities.
+
 `recurring-events.spec.js` covers what organizers do with a repeating event, and what viewers then see. Organizers make an event repeat until a date, change or cancel one occurrence, change the schedule, and set when RSVPs open. Viewers move between occurrences with the Occurrence Selector, find them in event lists and the Event Calendar, and RSVP to and comment on one occurrence without affecting the others. What a schedule change does to RSVPs, and its emails, are in `rsvp-tests/`.
 
 `venues.spec.js` covers where an event is. An organizer adds a new venue from the event, moves the event to another venue, and changes a venue's details, and a visitor sees it on the event's page and in its calendar file. A venue that is a draft or has a password stays hidden in both. `answerAddressLookups()` in `helpers/venue.js` answers the editor's address lookups, so the tests don't depend on the outside service.

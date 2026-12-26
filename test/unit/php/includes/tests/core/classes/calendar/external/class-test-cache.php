@@ -17,6 +17,7 @@ use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP;
 
 /**
@@ -303,6 +304,63 @@ class Test_Cache extends Base {
 	}
 
 	/**
+	 * The stamp seeds itself with microseconds, and one an older version stored in whole seconds still works.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_stamp
+	 * @covers ::get_last_modified
+	 *
+	 * @return void
+	 */
+	public function test_get_stamp(): void {
+		$instance = Cache::get_instance();
+
+		delete_option( Cache::LAST_MODIFIED_OPTION );
+
+		$seeded = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}$/', $seeded );
+		$this->assertSame( $seeded, get_option( Cache::LAST_MODIFIED_OPTION ), 'The seed should be stored.' );
+
+		update_option( Cache::LAST_MODIFIED_OPTION, '2026-01-02 03:04:05', false );
+
+		$this->assertSame( '2026-01-02 03:04:05', Utility::invoke_hidden_method( $instance, 'get_stamp' ) );
+		$this->assertSame( '2026-01-02 03:04:05', $instance->get_last_modified() );
+	}
+
+	/**
+	 * A seed that can't be stored still gives a date, and a new cache key each time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_stamp
+	 * @covers ::create_stamp
+	 *
+	 * @return void
+	 */
+	public function test_get_stamp_when_the_seed_is_not_stored(): void {
+		$instance = Cache::get_instance();
+
+		delete_option( Cache::LAST_MODIFIED_OPTION );
+		// The new value matches the old one, so WordPress skips the write.
+		add_filter( 'pre_update_option_' . Cache::LAST_MODIFIED_OPTION, '__return_false' );
+
+		$created = Utility::invoke_hidden_method( $instance, 'create_stamp' );
+		$first   = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+		$second  = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+
+		$this->assertFalse( get_option( Cache::LAST_MODIFIED_OPTION ), 'The seed should not be stored.' );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}$/', $created );
+		$this->assertGreaterThan( $created, $first );
+		$this->assertGreaterThan( $first, $second );
+		$this->assertMatchesRegularExpression(
+			'/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/',
+			$instance->get_last_modified()
+		);
+	}
+
+	/**
 	 * Marking the calendar changed moves the key namespace, which is what
 	 * makes every cached response unreachable at once.
 	 *
@@ -322,6 +380,70 @@ class Test_Cache extends Base {
 			$instance->get_versioned_key( 'ics:example' ),
 			'A new version stamp should produce a different cache key.'
 		);
+	}
+
+	/**
+	 * Each change is a new version, also when several come in one second, and
+	 * the date clients see stays in whole seconds.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_changed
+	 * @covers ::get_last_modified
+	 * @covers ::get_stamp
+	 * @covers ::get_versioned_key
+	 *
+	 * @return void
+	 */
+	public function test_changes_in_one_second_are_separate_versions(): void {
+		$instance = Cache::get_instance();
+		$keys     = array();
+		$before   = time();
+
+		for ( $i = 0; $i < 5; $i++ ) {
+			$instance->mark_changed();
+
+			$keys[] = $instance->get_versioned_key( 'ics:example' );
+		}
+
+		$last_modified = $instance->get_last_modified();
+
+		$this->assertCount( 5, array_unique( $keys ), 'Five changes should give five keys.' );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $last_modified );
+		$this->assertGreaterThanOrEqual( $before, strtotime( $last_modified . ' GMT' ), 'The time should be GMT.' );
+		$this->assertLessThanOrEqual( time(), strtotime( $last_modified . ' GMT' ), 'It should not be in the future.' );
+	}
+
+	/**
+	 * A feed read between two changes in one second still shows the second change on the next read.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 * @covers ::mark_changed_for_post
+	 *
+	 * @return void
+	 */
+	public function test_a_feed_read_between_two_changes_is_built_again(): void {
+		$instance = Cache::get_instance();
+		$titles   = static fn(): string => $instance->remember(
+			'ics:between',
+			static fn(): string => implode(
+				',',
+				wp_list_pluck( get_posts( array( 'post_type' => Event::POST_TYPE ) ), 'post_title' )
+			)
+		);
+
+		foreach ( array( 'First', 'Second' ) as $title ) {
+			$this->factory->post->create(
+				array(
+					'post_type'  => Event::POST_TYPE,
+					'post_title' => $title,
+				)
+			);
+
+			$this->assertStringContainsString( $title, $titles() );
+		}
 	}
 
 	/**
