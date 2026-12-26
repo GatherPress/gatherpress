@@ -87,10 +87,10 @@ describe( 'occurrence event context', () => {
 		} );
 	} );
 
-	it( "gives a GatherPress block in an occurrence's editor the event and the occurrence", () => {
+	it.each( [ 'gatherpress/rsvp', 'core/post-date' ] )( "gives %s in an occurrence's editor the event and the occurrence", ( name ) => {
 		useSelect.mockImplementation( ( callback ) => callback( editorOn( 'gatherpress_override' ) ) );
 
-		render( <Edit name="gatherpress/rsvp" context={ { postId: 9, postType: 'gatherpress_override' } } /> );
+		render( <Edit name={ name } context={ { postId: 9, postType: 'gatherpress_override' } } /> );
 
 		expect( received.postId ).toBe( 4 );
 		expect( received.postType ).toBe( 'gatherpress_event' );
@@ -98,7 +98,7 @@ describe( 'occurrence event context', () => {
 		expect( received[ 'gatherpress/occurrence' ].status ).toBe( 'canceled' );
 	} );
 
-	it( 'leaves core blocks, other posts, and other editors as they are', () => {
+	it( 'leaves other core blocks, other posts, and other editors as they are', () => {
 		const cases = [
 			[ 'core/post-title', { postId: 9 }, 'gatherpress_override', SERIES ],
 			[ 'gatherpress/rsvp', { postId: 12 }, 'gatherpress_override', SERIES ],
