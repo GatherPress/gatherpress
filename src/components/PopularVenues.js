@@ -40,7 +40,7 @@ export default function PopularVenues( { onSelect, currentId, venuePostType } ) 
 	);
 
 	// Don't render if there are no popular venues.
-	if ( ! popularVenues || 0 === popularVenues.length ) {
+	if ( ! popularVenues.length ) {
 		return null;
 	}
 
@@ -68,11 +68,7 @@ export default function PopularVenues( { onSelect, currentId, venuePostType } ) 
 									? 'gatherpress-popular-venue gatherpress-popular-venue--selected'
 									: 'gatherpress-popular-venue'
 							}
-							onClick={ () => {
-								if ( ! isSelected ) {
-									onSelect( venue.id );
-								}
-							} }
+							onClick={ () => onSelect( venue.id ) }
 							disabled={ isSelected }
 							aria-label={
 								isSelected

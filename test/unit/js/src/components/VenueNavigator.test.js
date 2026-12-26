@@ -23,8 +23,8 @@ jest.mock( '@wordpress/components', () => {
 } );
 jest.mock( '@src/components/VenueComboboxProvider', () => ( { VenueComboboxProvider: () => null } ) );
 jest.mock( '@src/components/VenueForm', () => () => null );
-jest.mock( '@src/components/PopularVenues', () => ( { onSelect, venuePostType } ) => (
-	<button data-testid="popular" data-venue-post-type={ venuePostType } onClick={ () => onSelect( 8 ) } />
+jest.mock( '@src/components/PopularVenues', () => ( { onSelect, currentId, venuePostType } ) => (
+	<button data-testid="popular" data-current-id={ currentId } data-venue-post-type={ venuePostType } onClick={ () => onSelect( 8 ) } />
 ) );
 
 describe( 'VenueNavigator', () => {
@@ -46,6 +46,21 @@ describe( 'VenueNavigator', () => {
 		screen.getByTestId( 'popular' ).click();
 
 		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_place: [ 8, ONLINE_TERM_ID ] } );
+	} );
+
+	it( "marks the event's venue as chosen, also when its online term comes first", () => {
+		setEditor( { venueTerms: [ ONLINE_TERM_ID, 7 ] } );
+		render( <VenueNavigator /> );
+
+		expect( screen.getByTestId( 'popular' ) ).toHaveAttribute( 'data-current-id', '7' );
+	} );
+
+	it( 'saves only the popular venue for an event that is not online', () => {
+		render( <VenueNavigator /> );
+
+		screen.getByTestId( 'popular' ).click();
+
+		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_place: [ 8 ] } );
 	} );
 
 	it( 'offers popular venues once the post types load', () => {

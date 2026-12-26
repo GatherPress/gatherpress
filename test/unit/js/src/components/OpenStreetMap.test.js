@@ -55,6 +55,11 @@ jest.mock( '@src/helpers/editor-settings', () => ( {
 } ) );
 
 /**
+ * WordPress dependencies
+ */
+import { select } from '@wordpress/data';
+
+/**
  * Internal dependencies
  */
 import OpenStreetMap from '@src/components/OpenStreetMap';
@@ -79,6 +84,22 @@ async function renderMap( element ) {
 		await act( async () => {} );
 	}
 }
+
+/**
+ * A ResizeObserver, which jsdom lacks, that lets a test resize the map.
+ */
+const mockDisconnect = jest.fn();
+let resize;
+
+window.ResizeObserver = class {
+	constructor( callback ) {
+		resize = callback;
+	}
+	observe() {}
+	disconnect() {
+		mockDisconnect();
+	}
+};
 
 describe( 'OpenStreetMap marker name', () => {
 	beforeEach( () => {
@@ -175,5 +196,74 @@ describe( 'OpenStreetMap tile error', () => {
 		expect(
 			document.querySelector( '.gatherpress-map__tile-error.gatherpress-venue-map__tile-error' ),
 		).not.toBeNull();
+	} );
+} );
+
+describe( 'OpenStreetMap in its container', () => {
+	const map = ( props ) => <OpenStreetMap location="1 Main Street" latitude="52.5" longitude="13.4" { ...props } />;
+	const L = require( 'leaflet' ).default;
+	const instance = () => L.map.mock.results.at( -1 ).value;
+
+	beforeEach( () => {
+		mockMarker.mockClear();
+		mockDisconnect.mockClear();
+		select.mockReturnValue( null );
+	} );
+
+	it( 'keeps the place in the middle once laid out and when resized', async () => {
+		await renderMap( map() );
+		instance().setView.mockClear();
+		instance().invalidateSize.mockClear();
+
+		await act( async () => new Promise( ( resolve ) => requestAnimationFrame( resolve ) ) );
+		instance().setView.mockClear();
+		instance().invalidateSize.mockClear();
+
+		resize();
+		expect( instance().invalidateSize ).toHaveBeenCalledTimes( 1 );
+		expect( instance().setView ).toHaveBeenCalledWith( [ '52.5', '13.4' ], 10 );
+	} );
+
+	it( 'takes the old map away when the place changes or is removed', async () => {
+		let rerender;
+
+		await act( async () => ( { rerender } = render( map() ) ) );
+		for ( let i = 0; 50 > i && ! mockMarker.mock.calls.length; i++ ) {
+			await act( async () => {} );
+		}
+		instance().remove.mockClear();
+
+		await act( async () => rerender( map( { latitude: '48.8' } ) ) );
+		expect( instance().remove ).toHaveBeenCalledTimes( 1 );
+		expect( mockDisconnect ).toHaveBeenCalledTimes( 1 );
+		expect( mockMarker ).toHaveBeenLastCalledWith( [ '48.8', '13.4' ], expect.anything() );
+
+		await act( async () => rerender( map( { latitude: '' } ) ) );
+		expect( instance().remove ).toHaveBeenCalledTimes( 2 );
+		expect( document.querySelector( '[id^="map-"]' ) ).toBeNull();
+	} );
+
+	it( 'takes no clicks or focus in the post editor, so a click selects the block', async () => {
+		await renderMap( map() );
+		expect( document.querySelector( '[inert]' ) ).toBeNull();
+
+		select.mockReturnValue( {} );
+		mockMarker.mockClear();
+		await renderMap( map() );
+		expect( document.querySelector( '[inert]' ) ).not.toBeNull();
+	} );
+
+	it( 'shows no error for one missing tile when others load', async () => {
+		await renderMap( map() );
+
+		const layer = L.tileLayer.mock.results.at( -1 ).value;
+		const on = ( event ) => layer.on.mock.calls.findLast( ( [ name ] ) => event === name )[ 1 ];
+
+		await act( async () => {
+			on( 'tileload' )();
+			on( 'tileerror' )();
+		} );
+
+		expect( document.querySelector( 'output' ) ).toBeNull();
 	} );
 } );
