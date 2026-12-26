@@ -94,7 +94,7 @@ Each spec is a plain Playwright file that talks to the page directly, and most r
 - **Retries**: twice in CI, once locally.
 - **Timeouts**: 180s per test, 30s for navigation, 15s for an action, 10s for an expectation. WordPress admin is slow enough that the defaults produce false failures.
 - **On failure**: a screenshot. **On the first retry**: a trace and a video.
-- **Reporters**: an HTML report, a stepped list in the terminal, and JUnit XML at `test-results/junit.xml`.
+- **Reporters**: an HTML report, a stepped list in the terminal, and JUnit XML at `test-results/junit.xml`. In CI, a failure is also marked on the pull request, at the line that failed.
 
 ## Debugging a failure
 
