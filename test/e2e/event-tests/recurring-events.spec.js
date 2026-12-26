@@ -297,6 +297,40 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor.getByText( 'Bring a pen.' ) ).toHaveCount( 0 );
 	} );
 
+	test( 'a click below the content of an occurrence keeps it following the event', async ( { page, browser } ) => {
+		await seed( [], { content: `${ content }\n\n${ paragraph( 'Bring a pen.' ).trimEnd() }` } );
+
+		const guest = `Guest author ${ Date.now() }`;
+		const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+		const blocks = () => page.evaluate( () => window.wp.data.select( 'core/block-editor' ).getBlockCount() );
+
+		await openOccurrence( page, event.eventId, label( 7 ) );
+		await expect( canvas.getByText( 'Bring a pen.' ) ).toBeVisible();
+
+		const before = await blocks();
+
+		await test.step( 'click below the last block, which adds an empty paragraph', async () => {
+			const last = canvas.getByText( 'Bring a pen.' );
+
+			await last.scrollIntoViewIfNeeded();
+
+			const { x, y, height } = await last.boundingBox();
+
+			await page.mouse.click( x + 20, y + height + 60 );
+			await expect.poll( blocks ).toBe( before + 1 );
+		} );
+
+		await canvas.getByRole( 'textbox', { name: 'Add title' } ).fill( guest );
+		await publish( page );
+		await setEventText( 'Bring a book.' );
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( guest );
+		await expect( visitor.getByText( 'Bring a book.' ) ).toBeVisible();
+		await expect( visitor.getByText( 'Bring a pen.' ) ).toHaveCount( 0 );
+	} );
+
 	test( 'an organizer cancels one occurrence, and the others still take RSVPs', async ( { page, browser } ) => {
 		await seed();
 		await openOccurrence( page, event.eventId, label( 0 ) );

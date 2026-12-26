@@ -293,6 +293,71 @@ describe( 'occurrence content save', () => {
 		expect( onlyEditedContent( { id: 11, title: 'T', content: 'loaded' } ) ).toEqual( { id: 11, title: 'T' } );
 	} );
 
+	describe( 'with empty paragraphs at the end', () => {
+		const text = ( value ) => `<!-- wp:paragraph -->\n<p>${ value }</p>\n<!-- /wp:paragraph -->`;
+		const own = text( 'Own.' );
+
+		/**
+		 * Have the editor hold occurrence 20, with its content as loaded, and note its edits.
+		 *
+		 * @since TBD
+		 *
+		 * @param {string|undefined} loaded  The content as loaded.
+		 * @param {string}           content The pending content, if any.
+		 *
+		 * @return {void}
+		 */
+		const editingContent = ( loaded, content ) => {
+			const edits = content ? { content: () => content, blocks: [] } : {};
+
+			select.mockReturnValue( {
+				getCurrentPostType: () => 'gatherpress_override',
+				getCurrentPostId: () => 20,
+				getCurrentPost: () => ( { content: loaded } ),
+				getEntityRecordEdits: () => edits,
+			} );
+			watchEdits();
+
+			// As a save does before its filters run.
+			if ( content ) {
+				edits.content = content;
+			}
+		};
+		const sends = ( content ) => 'content' in onlyEditedContent( { id: 20, content } );
+
+		it( 'drops content that only adds them', () => {
+			const clicked = `${ text( 'Event.' ) }\n\n${ text( '' ) }\n\n${ text( '' ) }`;
+
+			editingContent( text( 'Event.' ) );
+			editingContent( text( 'Event.' ), clicked );
+			expect( sends( clicked ) ).toBe( false );
+
+			// The event changed, and an autosave loaded its new content.
+			editingContent( text( 'Newer.' ), clicked );
+			expect( sends( clicked ) ).toBe( false );
+		} );
+
+		it( 'keeps any other change', () => {
+			for ( const content of [
+				`${ text( 'Event.' ) }\n\n${ text( 'More.' ) }`,
+				`${ text( '' ) }\n\n${ text( 'Event.' ) }`,
+				`${ text( 'Event.' ) }\n\n<!-- wp:paragraph {"className":"gap"} -->\n<p class="gap"></p>\n<!-- /wp:paragraph -->`,
+			] ) {
+				editingContent( text( 'Event.' ), content );
+				expect( sends( content ) ).toBe( true );
+			}
+		} );
+
+		it( 'keeps the first content once a save sent other content', () => {
+			editingContent( text( 'Event.' ) );
+			editingContent( text( 'Event.' ), own );
+			expect( sends( own ) ).toBe( true );
+
+			editingContent( own, text( 'Event.' ) );
+			expect( sends( text( 'Event.' ) ) ).toBe( true );
+		} );
+	} );
+
 	it( 'keeps content undone past a save that sent it', () => {
 		holding( 12, { content: () => 'own' } );
 		watchEdits();
