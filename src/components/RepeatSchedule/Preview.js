@@ -83,6 +83,23 @@ export const emailNote = ( { notifies } ) => notifies
 	: '';
 
 /**
+ * Why an occurrence is removed rather than moved, when the date it would move to has records of its own.
+ *
+ * @since TBD
+ *
+ * @param {Object}  changes         The preview's groups.
+ * @param {boolean} changes.blocked Whether the change has such an occurrence.
+ *
+ * @return {string} The sentence, or nothing without one.
+ */
+export const blockedNote = ( { blocked } ) => blocked
+	? __(
+		'Some added dates were on the schedule before, and still have RSVPs, comments or edits of their own. The occurrences that would have moved to them are removed instead.',
+		'gatherpress',
+	)
+	: '';
+
+/**
  * What saving a change would do, for a screen reader to announce.
  *
  * @since TBD
@@ -223,7 +240,9 @@ const Preview = ( { value, choices, onChoose } ) => {
 					if ( current ) {
 						setResult( { changes } );
 						setPending( false );
-						speak( [ changeSummary( changes ), emailNote( changes ) ].filter( Boolean ).join( ' ' ) );
+						speak(
+							[ changeSummary( changes ), blockedNote( changes ), emailNote( changes ) ].filter( Boolean ).join( ' ' ),
+						);
 					}
 				} )
 				.catch( ( error ) => {
@@ -284,6 +303,7 @@ const Preview = ( { value, choices, onChoose } ) => {
 	);
 	const changed = removed?.total || moved?.total || added?.total;
 	const note = emailNote( result.changes );
+	const blocked = blockedNote( result.changes );
 
 	return (
 		<VStack spacing={ 3 } aria-busy={ pending }>
@@ -302,6 +322,7 @@ const Preview = ( { value, choices, onChoose } ) => {
 					) }
 				</Notice>
 			) }
+			{ blocked && <Text>{ blocked }</Text> }
 			{ note && <Text>{ note }</Text> }
 			<OccurrenceGroup
 				title={ __( 'Remove these occurrences', 'gatherpress' ) }
@@ -328,7 +349,7 @@ const Preview = ( { value, choices, onChoose } ) => {
 			<OccurrenceGroup
 				title={ __( 'Add these occurrences', 'gatherpress' ) }
 				group={ added }
-				renderOccurrence={ ( occurrence ) => occurrence.label }
+				renderOccurrence={ occurrenceWithRsvps }
 				isFlagged={ () => false }
 			/>
 		</VStack>

@@ -13,14 +13,17 @@ test/e2e/
 ├── event-tests/           What visitors see of an event, editor regressions
 ├── rsvp-tests/            RSVPs, as attendees and organizers make and see them
 ├── plugins/               WordPress plugins only the tests use
+├── coverage-report/       Reports which lines of GatherPress the tests run
 └── helpers/               Seeding and editor steps the specs share
 ```
 
-Every spec is a plain Playwright file that talks to the page directly. Most require only `@playwright/test`:
+Every spec is a plain Playwright file that talks to the page directly. Each takes `test` and `expect` from `helpers/playwright.js`:
 
 ```javascript
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/playwright' );
 ```
+
+They are Playwright's own. When the [coverage report](../../docs/contributor/e2e-tests/README.md#seeing-what-the-tests-dont-cover) runs, that `test` also records the JavaScript each page runs, so a spec that takes it from `@playwright/test` wouldn't count. The linter checks this.
 
 There is no page-object layer and no fixture factory. A spec that seeds a lot of data over REST can also use `RequestUtils` from `@wordpress/e2e-test-utils-playwright`, as `rsvp-tests/removed-occurrences.spec.js` does.
 
@@ -40,9 +43,9 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too. It also checks that a custom date format with the time zone in brackets leaves none empty, in the editor and on the event's page.
 
-`add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)), and what a visitor's calendar gets ([#3005](https://github.com/GatherPress/gatherpress/issues/3005)): names as the site shows them, and a feed with every change. An author writes those events, since WordPress stores an author's `&` and `>` as HTML entities. It also downloads the iCal and Outlook files while another plugin prints text, which has to stay out of them ([#3004](https://github.com/GatherPress/gatherpress/issues/3004)). `plugins/print-output/` prints that text. It's mapped into the test site the same way as the mail log below, and the spec activates it only for those tests.
+`add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)), and what a visitor's calendar gets ([#3005](https://github.com/GatherPress/gatherpress/issues/3005)): names as the site shows them, and a feed with every change. An author writes those events, since WordPress stores an author's `&` and `>` as HTML entities. It also downloads the iCal and Outlook files while another plugin prints text, which has to stay out of them ([#3004](https://github.com/GatherPress/gatherpress/issues/3004)). `plugins/print-output/` prints that text. It's mapped into the test site the same way as the mail log below, and the spec activates it only for those tests. It checks the links and feeds of event types that rename or turn off their query var ([#2926](https://github.com/GatherPress/gatherpress/issues/2926)), and the links of a child event ([#3074](https://github.com/GatherPress/gatherpress/issues/3074)).
 
-`recurring-events.spec.js` covers what organizers do with a repeating event, and what viewers then see. Organizers make an event repeat until a date, change or cancel one occurrence, change the schedule, and set when RSVPs open. Viewers move between occurrences with the Occurrence Selector, find them in event lists and the Event Calendar, and RSVP to and comment on one occurrence without affecting the others. What a schedule change does to RSVPs, and its emails, are in `rsvp-tests/`.
+`recurring-events.spec.js` covers what organizers do with a repeating event, and what viewers then see. Organizers make an event repeat until a date, change or cancel one occurrence, change the event while an occurrence is open ([#2914](https://github.com/GatherPress/gatherpress/issues/2914)), click below an occurrence's content without changing it, change the schedule, bring a removed date back, and set when RSVPs open. Viewers move between occurrences with the Occurrence Selector, find them in event lists and the Event Calendar, and RSVP to and comment on one occurrence without affecting the others. What a schedule change does to RSVPs, and its emails, are in `rsvp-tests/`.
 
 `venues.spec.js` covers where an event is. An organizer adds a new venue from the event, moves the event to another venue, and changes a venue's details, and a visitor sees it on the event's page and in its calendar file. A venue that is a draft or has a password stays hidden in both. `answerAddressLookups()` in `helpers/venue.js` answers the editor's address lookups, so the tests don't depend on the outside service.
 
@@ -50,13 +53,13 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 ### `rsvp-tests/`
 
-`removed-occurrences.spec.js` covers what happens to RSVPs when a schedule change removes their occurrences ([#2724](https://github.com/GatherPress/gatherpress/issues/2724)): moving them, canceling one occurrence's, keeping them by default, a full occurrence's waiting list, and occurrences that keep their week. It makes the choice in the editor, then checks the RSVPs screen and the emails. It seeds its own data with `helpers/repeating-event.js`, so it runs in CI.
+`removed-occurrences.spec.js` covers what happens to RSVPs when a schedule change removes their occurrences ([#2724](https://github.com/GatherPress/gatherpress/issues/2724)): moving them, canceling one occurrence's, keeping them by default, a full occurrence's waiting list, occurrences that keep their week, and a removed date that comes back with its own RSVPs ([#3024](https://github.com/GatherPress/gatherpress/issues/3024)). It makes the choice in the editor, then checks the RSVPs screen and the emails. It seeds its own data with `helpers/repeating-event.js`, so it runs in CI.
 
 `schedule-change-emails.spec.js` covers the emails people get when a schedule change moves or removes their date ([#3023](https://github.com/GatherPress/gatherpress/issues/3023)): one email with all of a person's dates, no second email about an RSVP the organizer canceled, and none when the change is put back or the setting is off. It seeds its own data the same way, and it runs in CI.
 
 `event-reminders.spec.js` covers the reminder attendees get a day before an event starts: only the attendees of the occurrence that is about to start, once each, none for a canceled occurrence or to a member who turned reminders off, and another when the event moves. Whether a reminder is due depends on the time now, so its events start about 20 hours after the test runs.
 
-`rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, sees who an anonymous attendee is, approves a visitor's RSVP, and takes attendees off a full event, which moves up and emails the next in line ([#2997](https://github.com/GatherPress/gatherpress/issues/2997)), unless the event becomes a draft just then ([#3046](https://github.com/GatherPress/gatherpress/issues/3046)). Members attend, change their mind, bring guests, and move up from the waiting list. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
+`rsvp-flows.spec.js` covers RSVPs from both sides. An organizer publishes an event from the "Event with RSVP" pattern, renames a dropdown item in the RSVP Form, sees who an anonymous attendee is, approves a visitor's RSVP, and takes attendees off a full event, which moves up and emails the next in line ([#2997](https://github.com/GatherPress/gatherpress/issues/2997)), unless the event becomes a draft just then ([#3046](https://github.com/GatherPress/gatherpress/issues/3046)). Members attend, change their mind, bring guests, and move up from the waiting list. One uses a plain RSVP button on a page without a modal. A visitor shows every attendee of a list that starts with only some. A visitor without an account is asked to log in, or RSVPs by email and confirms. `helpers/rsvp-event.js` gets the event's blocks from the editor and seeds each test's event.
 
 `online-events.spec.js` covers who gets the link to join an online event: only its attendees, until it ends. An organizer adds the link in the editor. In a list of events on a page, the editor shows each event's own link. A visitor, someone on the waiting list, and an attendee of another occurrence don't get it, and an attendee loses it by changing to not attending. `expectNoJoinLink()` in `helpers/online-event.js` also looks for the link in the page's source, the REST API and the calendar file, where it could leak without showing. `rsvp-flows.spec.js` checks the same for a visitor who RSVPs by email.
 
@@ -71,6 +74,10 @@ The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test
 ## Changing an event while an RSVP waits
 
 `plugins/rsvp-lock/` makes two requests overlap, which a test can't time by hand. `draftDuring()` from `helpers/rsvp-lock.js` activates it, holds the event's RSVP lock until the change it is given waits for it, switches the event to a draft, and lets the change go on.
+
+## Post types with their own query var
+
+`plugins/query-vars/` registers two event types, a host type (hosts work as venues do) and a taxonomy, each of which renames its query var or turns it off, and an event type with child events. The calendar links and feeds have to work for those too. A spec activates it in `beforeAll` and deactivates it in `afterAll`.
 
 ## Conventions
 

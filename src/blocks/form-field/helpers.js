@@ -7,6 +7,30 @@ import {
 	TextareaControl,
 	ToggleControl,
 } from '@wordpress/components';
+// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+import { __unstableStripHTML as stripHTML } from '@wordpress/dom';
+
+/**
+ * Gives the text of a label, which is saved as HTML and may hold a tooltip.
+ *
+ * @since TBD
+ *
+ * @param {string} label The label's HTML.
+ *
+ * @return {string} The label's text.
+ */
+export const getLabelText = ( label ) => stripHTML( label ?? '' );
+
+/**
+ * Gives the HTML of a label typed as text, such as in the sidebar.
+ *
+ * @since TBD
+ *
+ * @param {string} text The label's text.
+ *
+ * @return {string} The label's HTML.
+ */
+export const getLabelHtml = ( text ) => text.replaceAll( '&', '&amp;' ).replaceAll( '<', '&lt;' );
 
 /**
  * Get input styles based on field type and attributes.
@@ -210,13 +234,14 @@ export const getOptionUpdates = ( {
 	const previousValue = newOptions[ index ].value;
 
 	if ( 'label' === field ) {
-		const cleanValue = value
+		const text = getLabelText( value );
+		const cleanValue = text
 			.toLowerCase()
 			.split( /[^a-z0-9]+/ ) // Split on non-alphanumeric sequences.
 			.filter( ( part ) => 0 < part.length ) // Remove empty strings.
 			.join( '-' ); // Join with dashes.
 
-		newOptions[ index ].value = cleanValue || value;
+		newOptions[ index ].value = cleanValue || text;
 	}
 
 	const updates = { radioOptions: newOptions };

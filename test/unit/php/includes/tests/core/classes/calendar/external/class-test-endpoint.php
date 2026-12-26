@@ -184,11 +184,72 @@ class Test_Endpoint extends Base {
 
 		$this->assertSame(
 			array(
-				'gatherpress_event' => '$matches[1]',
-				'query_var'         => '$matches[2]',
+				'post_type' => 'gatherpress_event',
+				'name'      => '$matches[1]',
+				'query_var' => '$matches[2]',
 			),
 			$instance->get_rewrite_atts(),
 			'Failed to assert that rewrite attributes match.'
+		);
+	}
+
+	/**
+	 * The requested post or term is found whatever its type's own query var is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_object_atts
+	 *
+	 * @return void
+	 */
+	public function test_get_object_atts(): void {
+		$cases = array(
+			'a renamed query var'                 => array( 'meetup', false, 'name' ),
+			'a disabled query var'                => array( false, false, 'name' ),
+			'a hierarchical type'                 => array( 'meetup', true, 'meetup' ),
+			'a hierarchical type, var turned off' => array( false, true, 'name' ),
+		);
+		$types = array( new Template( 'ical', static fn(): array => array() ) );
+
+		try {
+			foreach ( $cases as $label => list( $query_var, $hierarchical, $expected ) ) {
+				register_post_type(
+					'gp_renamed',
+					array(
+						'public'       => true,
+						'query_var'    => $query_var,
+						'hierarchical' => $hierarchical,
+					)
+				);
+
+				$this->assertSame(
+					array(
+						'post_type' => 'gp_renamed',
+						$expected   => '$matches[1]',
+					),
+					Utility::invoke_hidden_method(
+						new Endpoint( 'query_var', 'gp_renamed', '__return_true', $types, 'reg_ex' ),
+						'get_object_atts'
+					),
+					sprintf( 'Unexpected attributes for %s.', $label )
+				);
+
+				unregister_post_type( 'gp_renamed' );
+			}
+		} finally {
+			unregister_post_type( 'gp_renamed' );
+		}
+
+		$this->assertSame(
+			array(
+				'taxonomy' => 'category',
+				'term'     => '$matches[1]',
+			),
+			Utility::invoke_hidden_method(
+				new Endpoint( 'query_var', 'category', '__return_true', $types, 'reg_ex', 'taxonomy' ),
+				'get_object_atts'
+			),
+			'A taxonomy should not use its own query var, which is category_name here.'
 		);
 	}
 

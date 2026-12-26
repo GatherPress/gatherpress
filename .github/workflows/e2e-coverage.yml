@@ -1,0 +1,104 @@
+# Reports which lines of GatherPress the E2E tests run, to show what they don't
+# cover yet. It's kept out of SonarCloud and never fails a pull request over
+# its numbers. The summary is on the run's page, and the full report is its artifact.
+
+name: E2E Coverage
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays at 06:23 UTC.
+    - cron: '23 6 * * 1'
+  # Only when the report itself changes.
+  pull_request:
+    paths:
+      - '.github/workflows/e2e-coverage.yml'
+      - 'test/e2e/coverage-report/**'
+      - 'test/e2e/helpers/playwright.js'
+      - 'webpack.config.js'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: E2E coverage report
+    if: github.event_name != 'schedule' || github.repository == 'GatherPress/gatherpress'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      # With the development packages, since PHPUnit's coverage library writes the PHP report.
+      - name: Composer Install
+        run: composer install --optimize-autoloader --prefer-dist
+
+      - name: Install NodeJS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: node_modules-cache
+        with:
+          path: |
+            ./node_modules
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
+
+      - name: NPM install
+        if: steps.node_modules-cache.outputs.cache-hit != 'true'
+        run: npm install
+
+      - name: Build with coverage
+        env:
+          E2E_COVERAGE: '1'
+        run: npm run build
+
+      - name: Start WordPress, recording the PHP it runs
+        run: |
+          npm run wp-env -- start --config .wp-env.test.json
+          test/e2e/coverage-report/setup.sh "$(docker ps -qf name=wordpress)"
+          npx wait-on http://localhost:8889/wp-admin -t 60000
+
+      # A failed test still leaves a report, though a less complete one.
+      - name: Run Playwright Tests
+        id: tests
+        continue-on-error: true
+        env:
+          E2E_COVERAGE: '1'
+          WP_BASE_URL: 'http://localhost:8889'
+        run: npm run test:e2e
+
+      - name: Write the report
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          docker exec -w /var/www/html/wp-content/plugins/gatherpress "$(docker ps -qf name=wordpress)" \
+            php -d memory_limit=2G test/e2e/coverage-report/report.php
+          node test/e2e/coverage-report/report.js
+          if [ "$TESTS" != 'success' ]; then
+            echo "::warning::Some E2E tests failed, so the report may miss lines they would run."
+          fi
+          cat coverage/e2e/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-coverage
+          path: |
+            coverage/e2e/summary.md
+            coverage/e2e/html-php/
+            coverage/e2e/html-js/
+          retention-days: 90

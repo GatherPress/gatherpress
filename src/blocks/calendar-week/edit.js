@@ -132,7 +132,7 @@ export default memo( function Edit( {
 		() =>
 			activeDay
 				? {
-					'gatherpress/dayDate': activeDay.date ?? '',
+					'gatherpress/dayDate': activeDay.date,
 					'gatherpress/dayNumber': activeDay.day ?? 0,
 					'gatherpress/dayPosts': activeDay.posts ?? [],
 					'gatherpress/isEmpty': !! activeDay.isEmpty,
@@ -237,7 +237,7 @@ export default memo( function Edit( {
 				{ weekDays.map( ( day, dayIndex ) =>
 					dayIndex === activeDayIndex ? (
 						<BlockContextProvider
-							key={ day.date ?? `empty-${ dayIndex }` }
+							key={ day.date }
 							value={ activeDayContext }
 						>
 							{ children }

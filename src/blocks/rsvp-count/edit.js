@@ -77,22 +77,13 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		( isEventContext ? context?.postId : null ) ??
 		null;
 
-	// Subscribe to event data to trigger re-renders when data loads.
-	// This ensures hasValidEventId works correctly after async data fetch.
-	// Only subscribe if we have a valid postId from event context or an
-	// explicit override.
 	// A row of a list of each occurrence may have its own RSVP settings, in its occurrence's override.
 	const ownMeta = getOccurrenceOverride( context, postId )?.meta;
 	const occurrence = context?.[ 'gatherpress/occurrence' ];
 
 	const { enableRsvp } = useSelect(
-		( select ) => {
-			if ( postId && ( hasExplicitOverride || isDescendentOfQueryLoop || isEventContext ) ) {
-				return getEventMeta( select, postId, attributes, ownMeta, occurrence );
-			}
-			return { enableRsvp: true };
-		},
-		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext, ownMeta, occurrence ],
+		( select ) => getEventMeta( select, postId, attributes, ownMeta, occurrence ),
+		[ postId, attributes, ownMeta, occurrence ],
 	);
 
 	// Check if block has a valid event connection. An explicit override
@@ -133,8 +124,7 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 
 	// Fetch responses when postId changes.
 	useEffect( () => {
-		// Only fetch if we have a postId from event context.
-		if ( ! postId || ( ! isDescendentOfQueryLoop && ! isEventContext ) ) {
+		if ( ! postId ) {
 			setResponses( null );
 			setLoading( false );
 			return;
@@ -154,6 +144,7 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 			} )
 			.catch( () => {
 				if ( current ) {
+					setResponses( null );
 					setLoading( false );
 				}
 			} );
@@ -161,18 +152,9 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		return () => {
 			current = false;
 		};
-	}, [ postId, recurrenceId, isDescendentOfQueryLoop, isEventContext ] );
+	}, [ postId, recurrenceId ] );
 
-	// Map status to response key.
-	const statusMap = {
-		attending: 'attending',
-		waiting_list: 'waiting_list',
-		not_attending: 'not_attending',
-	};
-
-	// Get count from responses.
-	const responseKey = statusMap[ status ] || 'attending';
-	const count = responses?.[ responseKey ]?.count ?? 0;
+	const count = responses?.[ status ]?.count ?? 0;
 
 	// Format display text.
 	const displayLabel = 1 === count ? singularLabel : pluralLabel;

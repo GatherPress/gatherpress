@@ -182,4 +182,86 @@ describe( 'rsvp-template renderBlocks', () => {
 
 		container.remove();
 	} );
+
+	describe( 'after someone picks another response', () => {
+		/**
+		 * Lists the responses the server sends.
+		 *
+		 * @since TBD
+		 *
+		 * @param {string}  selection The response picked.
+		 * @param {number}  attending How many people are attending.
+		 * @param {string}  content   The attendees' markup.
+		 * @param {boolean} messages  Whether the block has its messages.
+		 *
+		 * @return {Promise<Function>} Whether the element with a class shows.
+		 */
+		const list = async ( selection, attending, content = '', messages = true ) => {
+			document.body.innerHTML = `
+				<div class="wp-block-gatherpress-rsvp-response" data-limit-enabled="1" data-limit="1">
+					${ messages ? '<p class="gatherpress-rsvp-response--no-responses">No one yet</p>' : '' }
+					${ messages ? '<p class="gatherpress-rsvp-response--has-responses">Who is coming</p>' : '' }
+					<div class="gatherpress--rsvp-responses"><div class="template"></div></div>
+					<div class="wp-block-gatherpress-rsvp-response-toggle">
+						<a role="button" data-show-all="Show all">Show fewer</a>
+					</div>
+				</div>
+			`;
+			getElement.mockReturnValue( { ref: document.querySelector( '.template' ) } );
+			store( 'gatherpress' ).state.posts = selection ? { 7: { rsvpSelection: selection } } : {};
+			global.fetch = jest.fn( async () => ( {
+				json: async () => ( { success: true, content, responses: { attending: { count: attending } } } ),
+			} ) );
+
+			callbacks.renderBlocks();
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+			return ( name ) =>
+				! document.querySelector( `.${ name }` ).classList.contains( 'gatherpress--is-hidden' );
+		};
+
+		it.each( [
+			[ 'attending', 0, true ],
+			[ undefined, 0, true ],
+			[ 'attending', 2, false ],
+			[ 'waiting_list', 0, false ],
+		] )( 'says no one is attending only when that is so (%s, %d)', async ( selection, attending, isEmpty ) => {
+			const isShown = await list( selection, attending );
+
+			expect( isShown( 'gatherpress-rsvp-response--no-responses' ) ).toBe( isEmpty );
+			expect( isShown( 'gatherpress-rsvp-response--has-responses' ) ).toBe( ! isEmpty );
+		} );
+
+		it( 'lists people without the messages, or with only the one for no one', async () => {
+			await list( 'attending', 1, '<div data-id="1">Mia</div>', false );
+			expect( document.body.textContent ).toContain( 'Mia' );
+
+			document.querySelector( '.gatherpress--rsvp-responses' ).insertAdjacentHTML(
+				'beforebegin',
+				'<p class="gatherpress-rsvp-response--no-responses">No one yet</p>',
+			);
+			callbacks.renderBlocks();
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+			expect( document.querySelector( 'p' ).classList ).toContain( 'gatherpress--is-hidden' );
+		} );
+
+		it( 'has the "Show all" link again only when there are more people than the limit', async () => {
+			let isShown = await list( 'waiting_list', 9, '<div data-id="1"></div><div data-id="2"></div>' );
+
+			expect( isShown( 'wp-block-gatherpress-rsvp-response-toggle' ) ).toBe( true );
+			expect( document.querySelector( 'a' ).textContent ).toBe( 'Show all' );
+
+			isShown = await list( 'waiting_list', 9, '<div data-id="1"></div>' );
+			expect( isShown( 'wp-block-gatherpress-rsvp-response-toggle' ) ).toBe( false );
+		} );
+	} );
+
+	it( 'keeps the list when the request fails', async () => {
+		global.fetch = jest.fn( () => Promise.reject( new Error( 'Offline' ) ) );
+
+		callbacks.renderBlocks();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( global.fetch ).toHaveBeenCalled();
+	} );
 } );

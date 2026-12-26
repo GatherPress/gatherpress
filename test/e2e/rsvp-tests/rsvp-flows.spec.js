@@ -1,4 +1,4 @@
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { expectNoJoinLink, joinLink, makeOnline, newJoinLink } = require( '../helpers/online-event' );
@@ -6,6 +6,7 @@ const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
 const { draftDuring } = require( '../helpers/rsvp-lock' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
+const { save } = require( '../helpers/schedule-editor' );
 
 /**
  * RSVPs to an event, as members, visitors and organizers make and see them.
@@ -66,10 +67,11 @@ test.describe( 'RSVP flows', () => {
 	 *
 	 * @param {number}   eventId The event's post ID.
 	 * @param {string[]} names   Their names.
+	 * @param {number}   guests  How many guests each brings.
 	 *
 	 * @return {Promise<Object>} Each one's email address, by name.
 	 */
-	const seedRsvps = async ( eventId, names ) => {
+	const seedRsvps = async ( eventId, names, guests = 0 ) => {
 		const emails = {};
 
 		for ( const name of names ) {
@@ -81,7 +83,7 @@ test.describe( 'RSVP flows', () => {
 			const { success } = await requestUtils.rest( {
 				path: '/gatherpress/v1/event/rsvp',
 				method: 'POST',
-				data: { post_id: eventId, user_id: id, status: 'attending' },
+				data: { post_id: eventId, user_id: id, status: 'attending', guests },
 			} );
 
 			expect( success, `The RSVP of ${ name }` ).toBe( true );
@@ -194,6 +196,64 @@ test.describe( 'RSVP flows', () => {
 		} );
 	} );
 
+	test( 'an organizer renames a dropdown item in the RSVP Form, and it still hides once the event has passed', async ( { browser, page } ) => {
+		const attributes = JSON.stringify( {
+			text: '<a href="#">Menu</a>',
+			metadata: { name: 'Menu', gatherpressRsvpFormVisibility: { whenPast: 'hide' } },
+		} );
+		// Characters that HTML uses stay as they are typed.
+		const newName = 'Tea <hot> & cake';
+
+		title = `RSVP flows ${ Date.now() }`;
+
+		const eventId = await createEvent( requestUtils, {
+			title,
+			content: `<!-- wp:gatherpress/rsvp-form --><div class="wp-block-gatherpress-rsvp-form"><!-- wp:gatherpress/dropdown {"label":"More"} --><div class="wp-block-gatherpress-dropdown"><a href="#" class="wp-block-gatherpress-dropdown__trigger">More</a><div class="wp-block-gatherpress-dropdown__menu"><!-- wp:gatherpress/dropdown-item ${ attributes } --><div class="wp-block-gatherpress-dropdown-item"><a href="#">Menu</a></div><!-- /wp:gatherpress/dropdown-item --></div></div><!-- /wp:gatherpress/dropdown --></div><!-- /wp:gatherpress/rsvp-form -->`,
+		} );
+
+		eventIds.push( eventId );
+
+		await test.step( 'type the new name', async () => {
+			await page.goto( `/wp-admin/post.php?post=${ eventId }&action=edit` );
+
+			const editor = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const item = editor.getByRole( 'document', { name: 'Block: Dropdown Item' } );
+
+			await editor.locator( '.wp-block-gatherpress-dropdown__trigger' ).click();
+			await page.getByRole( 'button', { name: 'Open Dropdown' } ).click();
+			await item.click();
+			await page.keyboard.press( 'ControlOrMeta+A' );
+			await page.keyboard.type( newName );
+			await expect( item ).toHaveText( newName );
+			await save( page );
+		} );
+
+		const visitor = await openAs( browser, eventId );
+		const dropdown = visitor.locator( '.wp-block-gatherpress-dropdown' );
+
+		await dropdown.getByText( 'More' ).click();
+		await expect( dropdown.getByText( newName, { exact: true } ) ).toBeVisible();
+
+		await test.step( 'the event passes', async () => {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ eventId }`,
+				method: 'POST',
+				data: {
+					meta: {
+						gatherpress_datetime: JSON.stringify( {
+							dateTimeStart: '2020-01-01 18:00:00',
+							dateTimeEnd: '2020-01-01 20:00:00',
+							timezone: 'America/New_York',
+						} ),
+					},
+				},
+			} );
+			await visitor.reload();
+			await dropdown.getByText( 'More' ).click();
+			await expect( dropdown.getByText( newName, { exact: true } ) ).toBeHidden();
+		} );
+	} );
+
 	test( 'a member RSVPs, then changes to not attending', async ( { browser } ) => {
 		const page = await openAs( browser, await seedEvent(), 'Mia' );
 
@@ -224,6 +284,45 @@ test.describe( 'RSVP flows', () => {
 			await expect( status( page, 'Not Attending' ) ).toBeVisible();
 			await expect( attendees( page ) ).toContainText( 'Attending (0)' );
 		} );
+	} );
+
+	test( 'a member RSVPs with a plain button, on a page without a modal', async ( { browser } ) => {
+		const answer = ( text, button ) => `
+			<!-- wp:paragraph --><p>${ text }</p><!-- /wp:paragraph -->
+			<!-- wp:buttons --><div class="wp-block-buttons">
+			<!-- wp:button {"tagName":"button","className":"gatherpress-rsvp--trigger-update"} -->
+			<div class="wp-block-button gatherpress-rsvp--trigger-update"><button type="button" class="wp-block-button__link wp-element-button">${ button }</button></div>
+			<!-- /wp:button --></div><!-- /wp:buttons -->
+		`;
+		const attributes = JSON.stringify( {
+			serializedInnerBlocks: JSON.stringify( {
+				attending: answer( 'You are going.', 'Give up my place' ),
+				not_attending: answer( 'You are not going.', 'Attend' ),
+			} ),
+		} ).replaceAll( '--', '\\u002d\\u002d' ).replaceAll( '<', '\\u003c' ).replaceAll( '>', '\\u003e' );
+
+		title = `RSVP flows ${ Date.now() }`;
+
+		const eventId = await createEvent( requestUtils, {
+			title,
+			content: `<!-- wp:gatherpress/rsvp ${ attributes } --><div class="wp-block-gatherpress-rsvp">${ answer( 'Are you going?', 'Attend' ) }</div><!-- /wp:gatherpress/rsvp -->`,
+		} );
+
+		eventIds.push( eventId );
+
+		const page = await openAs( browser, eventId, 'Lou' );
+		const errors = [];
+
+		page.on( 'pageerror', ( { message } ) => errors.push( message ) );
+
+		await rsvpBlock( page ).getByRole( 'button', { name: 'Attend' } ).click();
+		await expect( rsvpBlock( page ).getByText( 'You are going.' ) ).toBeVisible();
+		await rsvpBlock( page ).getByRole( 'button', { name: 'Give up my place' } ).click();
+		await expect( rsvpBlock( page ).getByText( 'You are not going.' ) ).toBeVisible();
+
+		// The modal is closed a moment after the new answer shows.
+		await page.waitForTimeout( 500 );
+		expect( errors ).toEqual( [] );
 	} );
 
 	test( 'a member joins the waiting list of a full event, and gets a spot once one is free', async ( { browser } ) => {
@@ -296,6 +395,49 @@ test.describe( 'RSVP flows', () => {
 		await openRsvpsScreen( page, eventId );
 		await expect( page.locator( 'tr.gatherpress-rsvp' ) ).toContainText( 'Quinn' );
 	} );
+
+	for ( const [ list, change ] of [
+		[ 'the list', ( blocks ) => blocks ],
+		[
+			'a list without its filter',
+			( blocks ) => blocks.replace( /<!-- wp:gatherpress\/dropdown .*?<!-- \/wp:gatherpress\/dropdown -->/gs, '' ),
+		],
+	] ) {
+		test( `a visitor can show every attendee when ${ list } shows only some`, async ( { browser } ) => {
+			const limited = change( content ).replace(
+				'<!-- wp:gatherpress/rsvp-response {',
+				'<!-- wp:gatherpress/rsvp-response {"rsvpLimitEnabled":true,"rsvpLimit":2,',
+			);
+
+			title = `RSVP flows ${ Date.now() }`;
+
+			const eventId = await createEvent( requestUtils, {
+				title,
+				content: limited,
+				meta: { gatherpress_guest_limit: 5 },
+			} );
+
+			eventIds.push( eventId );
+			await seedRsvps( eventId, [ 'Rae' ], 3 );
+
+			const visitor = await openAs( browser, eventId );
+			const shown = attendees( visitor ).locator( '[data-id]' ).filter( { visible: true } );
+			const showAll = attendees( visitor ).getByRole( 'button', { name: 'Show all' } );
+
+			// Guests aren't listed, so there's nothing more to show.
+			await expect( shown ).toHaveCount( 1 );
+			await expect( showAll ).toBeHidden();
+
+			await seedRsvps( eventId, [ 'Sol', 'Tam' ] );
+			await visitor.reload();
+			await expect( shown ).toHaveCount( 2 );
+			await showAll.click();
+			await expect( shown ).toHaveCount( 3 );
+
+			await attendees( visitor ).getByRole( 'button', { name: 'Show fewer' } ).click();
+			await expect( shown ).toHaveCount( 2 );
+		} );
+	}
 
 	test( 'a visitor is asked to log in, and comes back to the event', async ( { browser } ) => {
 		const page = await openAs( browser, await seedEvent() );

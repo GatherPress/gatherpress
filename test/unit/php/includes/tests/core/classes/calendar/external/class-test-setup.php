@@ -670,21 +670,36 @@ class Test_Setup extends Base {
 
 		wp_set_current_user( 0 );
 
-		$this->assertStringContainsString( 'Shuttered Hall', $links(), 'An open venue\'s archive has its feed link.' );
+		$this->assertStringNotContainsString(
+			'shuttered-hall',
+			$links(),
+			'The archive has no feed of its own, as its taxonomy has rewrites disabled.'
+		);
 
-		foreach ( array( 'draft', 'private' ) as $status ) {
-			wp_update_post(
-				array(
-					'ID'          => $venue_id,
-					'post_status' => $status,
-				)
-			);
+		// A site can turn them on with the `gatherpress_shadow_taxonomy_args` filter.
+		$taxonomy          = get_taxonomy( Venue::TAXONOMY );
+		$rewrite           = $taxonomy->rewrite;
+		$taxonomy->rewrite = array( 'slug' => 'at' );
 
-			$out = $links();
+		try {
+			$this->assertStringContainsString( 'Shuttered Hall', $links(), 'An open archive has its feed link.' );
 
-			$this->assertTrue( is_404(), $status . ': the archive is not found.' );
-			$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
-			$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': no feed link names the venue.' );
+			foreach ( array( 'draft', 'private' ) as $status ) {
+				wp_update_post(
+					array(
+						'ID'          => $venue_id,
+						'post_status' => $status,
+					)
+				);
+
+				$out = $links();
+
+				$this->assertTrue( is_404(), $status . ': the archive is not found.' );
+				$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
+				$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': no feed link names it.' );
+			}
+		} finally {
+			$taxonomy->rewrite = $rewrite;
 		}
 	}
 
@@ -1135,6 +1150,133 @@ class Test_Setup extends Base {
 			$instance->generate_ics_filename(),
 			'Sitewide feed filename should be the home host with dots replaced.'
 		);
+	}
+
+	/**
+	 * A category or tag of an event post type is offered, negotiated and named like any other term.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 * @covers ::get_calendar_url_for_request
+	 * @covers ::generate_ics_filename
+	 *
+	 * @return void
+	 */
+	public function test_categories_and_tags_have_a_calendar(): void {
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+
+		foreach ( array( 'category', 'post_tag' ) as $taxonomy ) {
+			$term = $this->factory->term->create_and_get( array( 'taxonomy' => $taxonomy ) );
+			$feed = wp_specialchars_decode(
+				get_term_feed_link( $term->term_id, $taxonomy, Setup::ICAL_SLUG )
+			);
+			$this->go_to( get_term_link( $term ) );
+
+			$this->assertFalse( $instance->get_calendar_url_for_request(), 'No event post type has it yet.' );
+
+			register_taxonomy_for_object_type( $taxonomy, Event::POST_TYPE );
+
+			try {
+				$links = Utility::invoke_hidden_method(
+					$instance,
+					'collect_contextual_alternate_links',
+					array( $args )
+				);
+				$urls  = array_map( 'wp_specialchars_decode', array_column( $links, 'url' ) );
+
+				$this->assertSame( array( $feed ), $urls );
+				$this->assertSame( $feed, $instance->get_calendar_url_for_request() );
+				$this->assertSame( $term->slug . '.ics', $instance->generate_ics_filename() );
+			} finally {
+				unregister_taxonomy_for_object_type( $taxonomy, Event::POST_TYPE );
+			}
+		}
+	}
+
+	/**
+	 * Only a public, viewable taxonomy with rewrites on an event post type has term feeds.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_term_feed
+	 *
+	 * @return void
+	 */
+	public function test_has_term_feed(): void {
+		$instance = Setup::get_instance();
+
+		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+		register_taxonomy( 'gp_test_unviewable', Event::POST_TYPE, array( 'publicly_queryable' => false ) );
+		register_taxonomy(
+			'gp_test_hidden',
+			Event::POST_TYPE,
+			array(
+				'public'             => false,
+				'publicly_queryable' => true,
+			)
+		);
+
+		try {
+			$cases = array(
+				Topic::TAXONOMY      => true,
+				'category'           => false,
+				'gp_test_genre'      => false,
+				'gp_test_unviewable' => false,
+				'gp_test_hidden'     => false,
+				'gp_test_none'       => false,
+			);
+
+			foreach ( $cases as $taxonomy => $expected ) {
+				$this->assertSame(
+					$expected,
+					$instance->has_term_feed( $taxonomy ),
+					sprintf( 'Unexpected result for %s.', $taxonomy )
+				);
+			}
+		} finally {
+			unregister_taxonomy( 'gp_test_hidden' );
+			unregister_taxonomy( 'gp_test_unviewable' );
+			unregister_taxonomy( 'gp_test_genre' );
+		}
+	}
+
+	/**
+	 * A taxonomy with rewrites disabled has no feed endpoint, so nothing links or negotiates to one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 * @covers ::collect_term_alternate_link
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_a_taxonomy_without_a_feed_offers_no_calendar(): void {
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+
+		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+
+		try {
+			$term = $this->factory->term->create_and_get( array( 'taxonomy' => 'gp_test_genre' ) );
+
+			$this->go_to( home_url( '/?gp_test_genre=' . $term->slug ) );
+
+			$this->assertTrue( is_tax( 'gp_test_genre' ), 'The term still has an archive.' );
+			$this->assertFalse( $instance->get_calendar_url_for_request() );
+			$this->assertSame(
+				array(),
+				Utility::invoke_hidden_method( $instance, 'collect_contextual_alternate_links', array( $args ) )
+			);
+			$this->assertSame(
+				array(),
+				Utility::invoke_hidden_method( $instance, 'collect_term_alternate_link', array( $term, $args ) )
+			);
+		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
+		}
 	}
 
 	/**

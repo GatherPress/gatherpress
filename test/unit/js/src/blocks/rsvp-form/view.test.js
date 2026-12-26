@@ -312,6 +312,85 @@ describe( 'RSVP form submission success', () => {
 		expect( form.querySelector( '[role="alert"]' ) ).toBeNull();
 	} );
 
+	it( 'sends what the form holds, with its checkboxes as yes or no', async () => {
+		const form = buildForm();
+
+		form.insertAdjacentHTML(
+			'beforeend',
+			`<input name="gatherpress_rsvp_form_guests" value="2" />
+			<input type="checkbox" name="gatherpress_rsvp_anonymous" checked />
+			<input type="checkbox" name="gatherpress_event_updates_opt_in" />
+			<input name="diet" value="Vegan" />`,
+		);
+		await submit( form );
+
+		const [ url, request ] = global.fetch.mock.calls.at( -1 );
+
+		expect( url ).toBe( 'https://example.test/wp-json/gatherpress/v1/rsvp-form' );
+		expect( JSON.parse( request.body ) ).toEqual( {
+			comment_post_ID: 123,
+			author: 'Sam Visitor',
+			email: 'sam@example.test',
+			gatherpress_rsvp_form_guests: '2',
+			gatherpress_rsvp_anonymous: '1',
+			gatherpress_event_updates_opt_in: '0',
+			diet: 'Vegan',
+		} );
+	} );
+
+	it( 'sends an opt-in to event updates, from a form without a submit button block', async () => {
+		const form = buildForm();
+
+		form.querySelector( '.gatherpress-submit-button' ).className = '';
+		form.insertAdjacentHTML( 'beforeend', '<input type="checkbox" name="gatherpress_event_updates_opt_in" checked />' );
+		getElement.mockReturnValue( { ref: form } );
+		getContext.mockReturnValue( undefined );
+		rsvpFormResponse.responses = { attending: { count: 1 } };
+		state.posts = {};
+
+		await actions.handleRsvpFormSubmit( { preventDefault: jest.fn() } );
+
+		expect( JSON.parse( global.fetch.mock.calls.at( -1 )[ 1 ].body ) ).toMatchObject( {
+			comment_post_ID: 0,
+			gatherpress_event_updates_opt_in: '1',
+		} );
+		// Without an event there are no counts to update.
+		expect( state.posts ).toEqual( {} );
+	} );
+
+	it( 'shows zero for a count the server leaves out', async () => {
+		const form = buildForm();
+
+		rsvpFormResponse.responses = { not_attending: { count: 3 } };
+		state.posts = {};
+		await submit( form );
+
+		expect( state.posts[ 123 ].eventResponses ).toEqual( { attending: 0, waitingList: 0, notAttending: 3 } );
+	} );
+
+	it( 'keeps to the rules for a past event after a submission', async () => {
+		const form = buildForm();
+
+		form.dataset.gatherpressEventState = 'past';
+		await submit( form );
+
+		expect( form.querySelector( '.past' ) ).toBeVisible();
+		expect( form.querySelector( '.success' ) ).not.toBeVisible();
+	} );
+
+	it( 'leaves a block with unreadable or no rules as it is', async () => {
+		const form = buildForm();
+		const [ unreadable, none ] = form.querySelectorAll( '.field' );
+
+		unreadable.dataset.gatherpressRsvpFormVisibility = '{';
+		none.dataset.gatherpressRsvpFormVisibility = '{}';
+		await submit( form );
+
+		expect( unreadable ).toBeVisible();
+		expect( none ).toBeVisible();
+		expect( console ).toHaveWarned();
+	} );
+
 	it( 'makes the form usable again when the page returns from the back/forward cache', async () => {
 		const form = buildForm();
 		const wrapper = form.querySelector( '.gatherpress-submit-button' );
@@ -369,6 +448,7 @@ describe( 'RSVP form initial visibility', () => {
 		notice.className = 'canceled';
 		notice.dataset.gatherpressRsvpFormVisibility = '{"whenCanceled":"show"}';
 		form.prepend( notice );
+		form.insertAdjacentHTML( 'beforeend', '<p class="always" data-gatherpress-rsvp-form-visibility="{}"></p>' );
 
 		if ( eventState ) {
 			form.dataset.gatherpressEventState = eventState;
@@ -381,10 +461,11 @@ describe( 'RSVP form initial visibility', () => {
 		return form;
 	};
 
-	it( 'shows only the canceled notice when the event is canceled', () => {
+	it( 'shows only the canceled notice, and what has no rules, when the event is canceled', () => {
 		const form = buildStateForm( 'canceled' );
 
 		expect( form.querySelector( '.canceled' ) ).toBeVisible();
+		expect( form.querySelector( '.always' ) ).toBeVisible();
 		expect( form.querySelector( '.past' ) ).not.toBeVisible();
 		expect( form.querySelector( '.field' ) ).not.toBeVisible();
 		expect( form.querySelector( '.buttons' ) ).not.toBeVisible();
@@ -450,5 +531,31 @@ describe( 'RSVP form initial visibility', () => {
 		callbacks.initRsvpForm();
 
 		expect( form.querySelector( '.past' ) ).not.toBeVisible();
+	} );
+
+	it( 'shows the success message on the page a regular submission returns to', () => {
+		window.history.replaceState( {}, '', '?gatherpress_rsvp_success=true' );
+
+		const form = buildStateForm( '' );
+
+		window.history.replaceState( {}, '', '/' );
+
+		expect( form.querySelector( '.success' ) ).toBeVisible();
+		expect( form.querySelector( '.success' ) ).toHaveAttribute( 'role', 'status' );
+		expect( form.querySelector( '.field' ) ).not.toBeVisible();
+	} );
+
+	it( 'keeps a block with unreadable or no rules visible', () => {
+		const form = buildForm();
+
+		form.querySelector( '.field' ).dataset.gatherpressRsvpFormVisibility = '{';
+		form.querySelector( '.buttons' ).dataset.gatherpressRsvpFormVisibility = '{}';
+		getElement.mockReturnValue( { ref: form } );
+		getContext.mockReturnValue( { postId: 123 } );
+		callbacks.initRsvpForm();
+
+		expect( form.querySelector( '.field' ) ).toBeVisible();
+		expect( form.querySelector( '.buttons' ) ).toBeVisible();
+		expect( console ).toHaveWarned();
 	} );
 } );

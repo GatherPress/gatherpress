@@ -83,7 +83,7 @@ if ( ! isset(
 						<?php $gatherpress_autofocus = false; ?>
 						<label for="<?php echo esc_attr( $gatherpress_option_id ); ?>"
 							<?php echo wp_kses_data( $option_styles ); ?>>
-							<?php echo esc_html( $gatherpress_option['label'] ); ?>
+							<?php echo wp_kses_post( $gatherpress_option['label'] ); ?>
 						</label>
 					</div>
 					<?php
