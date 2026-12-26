@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An occurrence's editor no longer loses its content and shows its RSVP settings as off after an autosave. An occurrence also keeps following its event when the event changes while the occurrence is open, and after a content change is undone.
