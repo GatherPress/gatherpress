@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Calendar links now work for child events and venues of hierarchical post types, instead of being a 404. Without a query var, the links of an event and its occurrence pages find the event by its full path, not another one with the same slug.

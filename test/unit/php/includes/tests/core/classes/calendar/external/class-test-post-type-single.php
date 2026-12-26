@@ -282,6 +282,113 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
+	 * A child event's endpoints, and those of its occurrence pages, find it and not another event or page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::init
+	 *
+	 * @return void
+	 */
+	public function test_endpoints_of_a_child_event(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		// WordPress skips a rule with `pagename` when the structure starts with a wildcard, so both kinds count.
+		foreach ( array( '/%postname%/', '/%year%/%postname%/' ) as $structure ) {
+			foreach ( array( true, 'meetup', false ) as $query_var ) {
+				$label = $structure . ' ' . wp_json_encode( $query_var );
+
+				$this->set_permalink_structure( $structure );
+
+				$wp_rewrite->extra_rules_top = $rules;
+
+				register_post_type(
+					'gp_nested',
+					array(
+						'public'       => true,
+						'query_var'    => $query_var,
+						'hierarchical' => true,
+						'rewrite'      => array(
+							'slug'       => 'nested',
+							'with_front' => false,
+						),
+						'supports'     => array( Event::SUPPORT ),
+					)
+				);
+
+				try {
+					$create   = fn( string $slug, int $parent_id = 0, string $type = 'gp_nested' ): int =>
+						$this->factory->post->create(
+							array(
+								'post_type'   => $type,
+								'post_name'   => $slug,
+								'post_parent' => $parent_id,
+							)
+						);
+					$parent   = $create( 'parent' );
+					$other    = $create( 'other' );
+					$top      = $create( 'child' );
+					$child    = $create( 'child', $parent );
+					$cousin   = $create( 'child', $other );
+					$deep     = $create( 'grandchild', $child );
+					$page     = $create( 'parent', 0, 'page' );
+					$instance = $this->single( 'gp_nested' )->init();
+
+					$create( 'child', $page, 'page' );
+					Occurrence_Pages::get_instance()->add_rewrite_rules();
+					$wp_rewrite->flush_rules( false );
+
+					$cases = array(
+						'parent'                  => $parent,
+						'child'                   => $top,
+						'parent/child'            => $child,
+						'other/child'             => $cousin,
+						'parent/child/grandchild' => $deep,
+					);
+
+					foreach ( $cases as $path => $post_id ) {
+						foreach ( array( '', '20261218T190000/' ) as $key ) {
+							$url = home_url( "/nested/{$path}/{$key}ical/" );
+
+							$this->go_to( $url );
+
+							$this->assertSame( $post_id, get_queried_object_id(), $label . $url );
+							$this->assertTrue( $instance->is_valid_query(), $label . $url );
+							$this->assertSame(
+								rtrim( $key, '/' ),
+								(string) get_query_var( Occurrence_Pages::QUERY_VAR ),
+								$label . $url
+							);
+						}
+					}
+
+					foreach ( array( 'missing/child/ical/', 'parent/missing/ical/', 'parent/feed/ical/' ) as $path ) {
+						$this->go_to( home_url( '/nested/' . $path ) );
+
+						$this->assertFalse( $instance->is_valid_query(), $label . $path );
+					}
+				} finally {
+					unregister_post_type( 'gp_nested' );
+
+					$wp_rewrite->extra_rules_top = $rules;
+					$this->set_permalink_structure( '' );
+				}
+
+				foreach ( get_posts( array( 'post_type' => 'page' ) ) as $post ) {
+					wp_delete_post( $post->ID, true );
+				}
+
+				foreach ( array( $deep, $cousin, $child, $top, $other, $parent ) as $post_id ) {
+					wp_delete_post( $post_id, true );
+				}
+			}
+		}
+	}
+
+	/**
 	 * Occurrence page endpoints route behind a permalink front and with path-info permalinks.
 	 *
 	 * @since TBD

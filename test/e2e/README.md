@@ -43,7 +43,7 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `event-display.spec.js` checks that a visitor sees an event's date and time in its own time zone, and that its calendar file has them too. It also checks that a custom date format with the time zone in brackets leaves none empty, in the editor and on the event's page.
 
-`add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)), and what a visitor's calendar gets ([#3005](https://github.com/GatherPress/gatherpress/issues/3005)): names as the site shows them, and a feed with every change. An author writes those events, since WordPress stores an author's `&` and `>` as HTML entities. It also downloads the iCal and Outlook files while another plugin prints text, which has to stay out of them ([#3004](https://github.com/GatherPress/gatherpress/issues/3004)). `plugins/print-output/` prints that text. It's mapped into the test site the same way as the mail log below, and the spec activates it only for those tests. It checks the links and feeds of event types that rename or turn off their query var ([#2926](https://github.com/GatherPress/gatherpress/issues/2926)).
+`add-to-calendar.spec.js` covers the Add to calendar menu, with and without JavaScript ([#3006](https://github.com/GatherPress/gatherpress/issues/3006)), and what a visitor's calendar gets ([#3005](https://github.com/GatherPress/gatherpress/issues/3005)): names as the site shows them, and a feed with every change. An author writes those events, since WordPress stores an author's `&` and `>` as HTML entities. It also downloads the iCal and Outlook files while another plugin prints text, which has to stay out of them ([#3004](https://github.com/GatherPress/gatherpress/issues/3004)). `plugins/print-output/` prints that text. It's mapped into the test site the same way as the mail log below, and the spec activates it only for those tests. It checks the links and feeds of event types that rename or turn off their query var ([#2926](https://github.com/GatherPress/gatherpress/issues/2926)), and the links of a child event ([#3074](https://github.com/GatherPress/gatherpress/issues/3074)).
 
 `recurring-events.spec.js` covers what organizers do with a repeating event, and what viewers then see. Organizers make an event repeat until a date, change or cancel one occurrence, change the schedule, bring a removed date back, and set when RSVPs open. Viewers move between occurrences with the Occurrence Selector, find them in event lists and the Event Calendar, and RSVP to and comment on one occurrence without affecting the others. What a schedule change does to RSVPs, and its emails, are in `rsvp-tests/`.
 
@@ -77,7 +77,7 @@ The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test
 
 ## Post types with their own query var
 
-`plugins/query-vars/` registers two event types, a host type (hosts work as venues do) and a taxonomy, each of which renames its query var or turns it off. The calendar links and feeds have to work for those too. A spec activates it in `beforeAll` and deactivates it in `afterAll`.
+`plugins/query-vars/` registers two event types, a host type (hosts work as venues do) and a taxonomy, each of which renames its query var or turns it off, and an event type with child events. The calendar links and feeds have to work for those too. A spec activates it in `beforeAll` and deactivates it in `afterAll`.
 
 ## Conventions
 

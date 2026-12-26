@@ -300,7 +300,7 @@ test.describe( 'Calendar output', () => {
 } );
 
 /**
- * Calendar links of event types that rename or turn off their query var (#2926).
+ * Calendar links of event types that rename or turn off their query var (#2926), or nest events (#3074).
  *
  * A type's query var is a developer's choice, which a visitor never sees, so
  * the links and feeds have to work whatever it is.
@@ -397,6 +397,44 @@ test.describe( 'Calendars of event types with their own query var', () => {
 			await visitor.context().close();
 		} );
 	}
+
+	// A child event's address has its parent's slug too.
+	test( 'adds a child event to a calendar, not another event with the same slug', async ( { browser } ) => {
+		const suffix = Date.now();
+		const slug = `workshop-${ suffix }`;
+		const parent = await seedEvent( 'e2e_nested', `Conference ${ suffix }` );
+		const child = await seedEvent( 'e2e_nested', `Child ${ suffix }` );
+		const namesake = await seedEvent( 'e2e_nested', `Namesake ${ suffix }` );
+
+		// First, so the two events with the same slug never have the same parent.
+		await requestUtils.rest( { path: `/wp/v2/e2e_nested/${ child }`, method: 'POST', data: { parent, slug } } );
+		await requestUtils.rest( { path: `/wp/v2/e2e_nested/${ namesake }`, method: 'POST', data: { slug } } );
+
+		for ( const [ id, title ] of [
+			[ child, `Child ${ suffix }` ],
+			[ namesake, `Namesake ${ suffix }` ],
+		] ) {
+			const visitor = await openAs(
+				browser,
+				test.info().project.use.baseURL,
+				`/?post_type=e2e_nested&p=${ id }`,
+			);
+			const get = async ( link ) => {
+				const href = await visitor.getByRole( 'link', { name: link, exact: true } ).getAttribute( 'href' );
+
+				return visitor.context().request.get( href, { maxRedirects: 0 } );
+			};
+
+			await visitor.getByRole( 'button', { name: 'Add to calendar' } ).click();
+
+			expect( await ( await get( 'iCal' ) ).text(), title ).toContain( `SUMMARY:${ title }\r\n` );
+
+			const { location } = ( await get( 'Google Calendar' ) ).headers();
+
+			expect( [ ...new URL( location ).searchParams.values() ], title ).toContain( title );
+			await visitor.context().close();
+		}
+	} );
 
 	test( 'keeps the feeds of a host, a track, a nested category and a tag to their own events', async ( { browser } ) => {
 		const suffix = Date.now();

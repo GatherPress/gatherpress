@@ -197,6 +197,12 @@ class Test_Pages extends Base {
 				),
 				array(
 					'type'     => 'filter',
+					'name'     => 'request',
+					'priority' => 10,
+					'callback' => array( $instance, 'find_by_path' ),
+				),
+				array(
+					'type'     => 'filter',
 					'name'     => 'redirect_canonical',
 					'priority' => 10,
 					'callback' => array( $instance, 'keep_split_url' ),
@@ -1585,7 +1591,7 @@ class Test_Pages extends Base {
 			'no-var' => false,
 		);
 
-		// Core routes a nested post without a query var only when the structure doesn't start with a wildcard.
+		// The nested event's own page, which core routes, needs a structure that doesn't start with a wildcard.
 		$this->set_permalink_structure( '/%year%/%postname%/' );
 
 		foreach ( $cases as $slug => $query_var ) {
@@ -1647,6 +1653,112 @@ class Test_Pages extends Base {
 			$this->assertNotSame( '', $key, $slug );
 			$this->assertTrue( $is_child, 'The occurrence\'s page is the event\'s: ' . $slug );
 			$this->assertTrue( $is_parent, 'A top-level event\'s occurrence still routes: ' . $slug );
+		}
+	}
+
+	/**
+	 * A post of a hierarchical type without a query var is found by its path, for occurrences and calendars only.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find_by_path
+	 *
+	 * @return void
+	 */
+	public function test_find_by_path(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$types    = array(
+			'gp_no_var' => array( true, false ),
+			'gp_var'    => array( true, true ),
+			'gp_flat'   => array( false, false ),
+		);
+
+		foreach ( $types as $type => list( $hierarchical, $query_var ) ) {
+			register_post_type(
+				$type,
+				array(
+					'public'       => true,
+					'hierarchical' => $hierarchical,
+					'query_var'    => $query_var,
+				)
+			);
+		}
+
+		try {
+			$parent = $this->factory()->post->create(
+				array(
+					'post_type' => 'gp_no_var',
+					'post_name' => 'parent',
+				)
+			);
+			$child  = $this->factory()->post->create(
+				array(
+					'post_type'   => 'gp_no_var',
+					'post_name'   => 'child',
+					'post_parent' => $parent,
+				)
+			);
+			$vars   = array(
+				'post_type'                 => 'gp_no_var',
+				'name'                      => 'parent/child',
+				Occurrence_Pages::QUERY_VAR => '20261214',
+			);
+
+			$this->assertSame(
+				array(
+					'post_type'                 => 'gp_no_var',
+					Occurrence_Pages::QUERY_VAR => '20261214',
+					'p'                         => $child,
+				),
+				$instance->find_by_path( $vars ),
+				'An occurrence\'s page finds its event.'
+			);
+			$this->assertSame(
+				array(
+					'post_type'               => 'gp_no_var',
+					Calendar_Setup::QUERY_VAR => 'ical',
+					'p'                       => $parent,
+				),
+				$instance->find_by_path(
+					array(
+						'post_type'               => 'gp_no_var',
+						'name'                    => 'parent',
+						Calendar_Setup::QUERY_VAR => 'ical',
+					)
+				),
+				'A calendar link finds its event.'
+			);
+			$this->assertSame(
+				array_merge(
+					$vars,
+					array(
+						'name'  => 'child',
+						'error' => '404',
+					)
+				),
+				$instance->find_by_path( array_merge( $vars, array( 'name' => 'other/child' ) ) ),
+				'No event has the path.'
+			);
+
+			$unchanged = array(
+				'another request'   => array_diff_key( $vars, array( Occurrence_Pages::QUERY_VAR => '' ) ),
+				'no name'           => array_diff_key( $vars, array( 'name' => '' ) ),
+				'an empty name'     => array( 'name' => '' ) + $vars,
+				'a list of names'   => array( 'name' => array( 'parent' ) ) + $vars,
+				'no type'           => array_diff_key( $vars, array( 'post_type' => '' ) ),
+				'a list of types'   => array( 'post_type' => array( 'gp_no_var' ) ) + $vars,
+				'an unknown type'   => array( 'post_type' => 'gp_none' ) + $vars,
+				'its own query var' => array( 'post_type' => 'gp_var' ) + $vars,
+				'a flat type'       => array( 'post_type' => 'gp_flat' ) + $vars,
+			);
+
+			foreach ( $unchanged as $label => $request ) {
+				$this->assertSame( $request, $instance->find_by_path( $request ), $label );
+			}
+		} finally {
+			foreach ( array_keys( $types ) as $type ) {
+				unregister_post_type( $type );
+			}
 		}
 	}
 

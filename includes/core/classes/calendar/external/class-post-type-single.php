@@ -61,6 +61,11 @@ final class Post_Type_Single extends Endpoint {
 		// Example: 'event/my-sample-event/(custom-endpoint)(/)'.
 		$reg_ex = '%s/([^/]+)/(%s)/?$';
 
+		// A nested event's link has its parents' slugs too. A path that ends in `/feed` is another endpoint's.
+		if ( get_post_type_object( $post_type )?->hierarchical ) {
+			$reg_ex = '%s/(.+?)(?<!/feed)/(%s)/?$';
+		}
+
 		parent::__construct(
 			$query_var,
 			$post_type,
@@ -78,25 +83,24 @@ final class Post_Type_Single extends Endpoint {
 	 * @return self
 	 */
 	public function init(): self {
-		parent::init();
-
-		if ( ! $this->is_registered() || ! $this->has_rewrites() ) {
-			return $this;
-		}
-
 		/**
-		 * Post type object this endpoint was registered for.
+		 * Post type object this endpoint was registered for, or null if it isn't registered.
 		 *
-		 * `Endpoint` only finishes registration once the post type resolved,
-		 * so the base class' nullable union cannot be null by now.
-		 *
-		 * @var WP_Post_Type $type_object
+		 * @var WP_Post_Type|null $type_object
 		 */
 		$type_object = $this->type_object;
 
-		if ( post_type_supports( $type_object->name, Event::SUPPORT ) ) {
+		if (
+			$type_object
+			&& $this->is_registered()
+			&& $this->has_rewrites()
+			&& post_type_supports( $type_object->name, Event::SUPPORT )
+		) {
+			// Before the event's own rule, which for a nested event would take the occurrence's key as a slug.
 			$this->add_occurrence_rule( $type_object );
 		}
+
+		parent::init();
 
 		return $this;
 	}

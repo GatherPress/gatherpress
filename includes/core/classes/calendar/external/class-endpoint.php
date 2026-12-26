@@ -334,8 +334,8 @@ class Endpoint {
 	 * A post type or taxonomy can rename its own query var or turn it off, so
 	 * these are the ones WordPress always has. Only a hierarchical post type
 	 * uses its own, if it has one, as core does to find a post by its path.
-	 * Without one, core uses `pagename`, but `WP::parse_request()` can skip a
-	 * rule with that unless a page has the slug, so `name` is used here.
+	 * Without one, `name` is the path, which `Occurrence\Pages::find_by_path()`
+	 * finds the post by.
 	 *
 	 * @since TBD
 	 *

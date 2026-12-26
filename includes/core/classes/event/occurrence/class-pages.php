@@ -119,6 +119,7 @@ final class Pages {
 		add_action( 'template_redirect', array( $this, 'resolve' ), 9 );
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'request', array( $this, 'split_key' ) );
+		add_filter( 'request', array( $this, 'find_by_path' ) );
 		add_filter( 'redirect_canonical', array( $this, 'keep_split_url' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
@@ -200,10 +201,11 @@ final class Pages {
 	}
 
 	/**
-	 * How a rewrite rule finds a post of a type, as core's own rules do.
+	 * How a rewrite rule finds a post of a type.
 	 *
 	 * A hierarchical type's nested posts have their parents' slugs in their
-	 * link. Shared with the calendar's rules for an occurrence's downloads.
+	 * link. Without a query var of its own, `find_by_path()` finds the post.
+	 * Shared with the calendar's rules for an occurrence's downloads.
 	 *
 	 * @since TBD
 	 *
@@ -216,7 +218,7 @@ final class Pages {
 		return match ( true ) {
 			! $type->hierarchical => array( '([^/]+)', sprintf( 'post_type=%s&name', $type->name ) ),
 			(bool) $type->query_var => array( '(.+?)', (string) $type->query_var ),
-			default => array( '(.+?)', sprintf( 'post_type=%s&pagename', $type->name ) ),
+			default => array( '(.+?)', sprintf( 'post_type=%s&name', $type->name ) ),
 		};
 	}
 
@@ -233,6 +235,54 @@ final class Pages {
 		$vars[] = self::QUERY_VAR;
 
 		return $vars;
+	}
+
+	/**
+	 * Find the post of a hierarchical type that has no query var, by its path.
+	 *
+	 * Hooked to `request`, for an occurrence's page and the calendar links, whose
+	 * rules give the path as `name`. Core gives it as `pagename`, but then
+	 * `WP::parse_request()` can skip the rule unless a page has the path, and
+	 * `WP_Query` takes that page for the post. By `name` alone, a post could be
+	 * mistaken for another one with the same slug and a different parent.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $vars The request's query vars.
+	 *
+	 * @return array<int|string, mixed> The vars, with the post's ID, or a 404 when no post has the path.
+	 */
+	public function find_by_path( array $vars ): array {
+		$path = $vars['name'] ?? '';
+		$name = $vars['post_type'] ?? '';
+		$type = is_string( $name ) ? get_post_type_object( $name ) : null;
+
+		if (
+			( ! isset( $vars[ self::QUERY_VAR ] ) && ! isset( $vars[ Calendar_Setup::QUERY_VAR ] ) )
+			|| ! is_string( $path )
+			|| '' === $path
+			|| ! $type?->hierarchical
+			|| $type->query_var
+		) {
+			return $vars;
+		}
+
+		// The type as a list, since core also looks for attachments otherwise.
+		$post = get_page_by_path( $path, OBJECT, array( $type->name ) );
+
+		if ( ! $post instanceof WP_Post ) {
+			return array_merge(
+				$vars,
+				array(
+					'name'  => wp_basename( $path ),
+					'error' => '404',
+				)
+			);
+		}
+
+		unset( $vars['name'] );
+
+		return array_merge( $vars, array( 'p' => $post->ID ) );
 	}
 
 	/**
