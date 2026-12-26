@@ -1458,6 +1458,7 @@ class Test_Schedule_Change extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::counts
+	 * @covers ::left
 	 * @covers ::unfinished
 	 * @covers ::forget_finished
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
