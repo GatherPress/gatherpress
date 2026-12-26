@@ -26,7 +26,7 @@ import DefaultFieldPanels from './panels/default-field-panels';
 import RadioFieldPanels from './panels/radio-field-panels';
 import SelectFieldPanels from './panels/select-field-panels';
 import CheckboxFieldPanels from './panels/checkbox-field-panels';
-import FieldValue from './helpers';
+import FieldValue, { getLabelText } from './helpers';
 
 /**
  * Edit component for the Form Field block.
@@ -68,7 +68,7 @@ export default function Edit( { attributes, setAttributes, isSelected } ) {
 	 * @return {string} The generated field name.
 	 */
 	const generateFieldName = ( labelValue ) => {
-		return labelValue
+		return getLabelText( labelValue )
 			.toLowerCase()
 			.trim()
 			.replaceAll( /[^a-z0-9\s]/g, '' ) // Remove special characters.
