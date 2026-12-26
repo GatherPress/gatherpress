@@ -48,7 +48,9 @@ const EVENT_COVER_GRID_TEMPLATE = [
 				'core/cover',
 				{
 					useFeaturedImage: true,
-					dimRatio: 70,
+					// At 80%, the white text keeps a 4.5:1 contrast on a light
+					// image or no image; at 70% it drops to about 4.2:1.
+					dimRatio: 80,
 					overlayColor: 'contrast',
 					isUserOverlayColor: true,
 					// Older core versions read the height from these two
