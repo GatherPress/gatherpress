@@ -1,5 +1,5 @@
 const { readFile } = require( 'node:fs/promises' );
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { createPerson, deletePerson, openAs } = require( '../helpers/people' );
 const { createEvent } = require( '../helpers/rsvp-event' );
@@ -39,6 +39,7 @@ const addToCalendar = ( label, id ) =>
 	calendarItem( '#gatherpress-google-calendar', 'Google Calendar' ) +
 	calendarItem( '#gatherpress-ical-calendar', 'iCal' ) +
 	calendarItem( '#gatherpress-outlook-calendar', 'Outlook' ) +
+	calendarItem( '#gatherpress-yahoo-calendar', 'Yahoo Calendar' ) +
 	'</div></div><!-- /wp:gatherpress/dropdown -->' +
 	'</div><!-- /wp:gatherpress/add-to-calendar -->';
 
@@ -292,6 +293,150 @@ test.describe( 'Calendar output', () => {
 			const response = await visitor.context().request.get( feed );
 
 			expect( await response.text() ).toContain( `SUMMARY:Feed ${ suffix } ${ change }\r\n` );
+		}
+
+		await visitor.context().close();
+	} );
+} );
+
+/**
+ * Calendar links of event types that rename or turn off their query var (#2926).
+ *
+ * A type's query var is a developer's choice, which a visitor never sees, so
+ * the links and feeds have to work whatever it is.
+ */
+test.describe( 'Calendars of event types with their own query var', () => {
+	const PLUGIN = 'gatherpress-e2e-query-vars/query-vars';
+	const types = [
+		{ name: 'a renamed', restBase: 'e2e_renamed' },
+		{ name: 'a disabled', restBase: 'e2e_disabled' },
+	];
+
+	let requestUtils;
+	let created;
+
+	const setPlugin = ( status ) =>
+		requestUtils.rest( { path: `/wp/v2/plugins/${ PLUGIN }`, method: 'PUT', data: { status } } );
+
+	const create = async ( restBase, data ) => {
+		const { id } = await requestUtils.rest( { path: `/wp/v2/${ restBase }`, method: 'POST', data } );
+
+		created.push( `/wp/v2/${ restBase }/${ id }` );
+
+		return id;
+	};
+
+	const seedEvent = async ( restBase, title ) => {
+		const id = await createEvent( requestUtils, {
+			title,
+			restBase,
+			content: addToCalendar( 'Add to calendar', 'query-var' ),
+		} );
+
+		created.push( `/wp/v2/${ restBase }/${ id }` );
+
+		return id;
+	};
+
+	test.beforeAll( async () => {
+		const { baseURL, storageState } = test.info().project.use;
+
+		requestUtils = await RequestUtils.setup( { baseURL, storageStatePath: storageState } );
+		await setPlugin( 'active' );
+	} );
+
+	test.beforeEach( () => {
+		created = [];
+	} );
+
+	test.afterEach( async () => {
+		for ( const path of created ) {
+			await requestUtils.rest( { path, method: 'DELETE', params: { force: true } } );
+		}
+	} );
+
+	test.afterAll( async () => {
+		await setPlugin( 'inactive' );
+		await requestUtils.request.dispose();
+	} );
+
+	for ( const { name, restBase } of types ) {
+		test( `adds an event to each calendar with ${ name } query var`, async ( { browser } ) => {
+			const title = `Query var ${ Date.now() }`;
+			const eventId = await seedEvent( restBase, title );
+			const visitor = await openAs(
+				browser,
+				test.info().project.use.baseURL,
+				`/?post_type=${ restBase }&p=${ eventId }`,
+			);
+			const get = async ( link ) => {
+				const href = await visitor.getByRole( 'link', { name: link, exact: true } ).getAttribute( 'href' );
+
+				return visitor.context().request.get( href, { maxRedirects: 0 } );
+			};
+
+			await visitor.getByRole( 'button', { name: 'Add to calendar' } ).click();
+
+			for ( const link of [ 'iCal', 'Outlook' ] ) {
+				const file = await get( link );
+
+				expect( file.headers()[ 'content-type' ], link ).toContain( 'text/calendar' );
+				expect( await file.text(), link ).toContain( `SUMMARY:${ title }\r\n` );
+			}
+
+			for ( const [ link, host ] of [
+				[ 'Google Calendar', 'google.com' ],
+				[ 'Yahoo Calendar', 'yahoo.com' ],
+			] ) {
+				const { location } = ( await get( link ) ).headers();
+
+				expect( location, link ).toContain( host );
+				expect( [ ...new URL( location ).searchParams.values() ], link ).toContain( title );
+			}
+
+			await visitor.context().close();
+		} );
+	}
+
+	test( 'keeps the feeds of a host, a track, a nested category and a tag to their own events', async ( { browser } ) => {
+		const suffix = Date.now();
+		const own = `Own ${ suffix }`;
+		const other = `Other ${ suffix }`;
+		const eventId = await seedEvent( 'e2e_disabled', own );
+
+		await seedEvent( 'e2e_disabled', other );
+		await create( 'e2e_host', { title: `Host ${ suffix }`, status: 'publish' } );
+
+		const track = await create( 'e2e_track', { name: `Track ${ suffix }` } );
+		// Nested, so its feed's address has its parent's slug too.
+		const parent = await create( 'categories', { name: `Parent ${ suffix }` } );
+		const category = await create( 'categories', { name: `Category ${ suffix }`, parent } );
+		const tag = await create( 'tags', { name: `Tag ${ suffix }` } );
+		const [ host ] = await requestUtils.rest( {
+			path: '/wp/v2/_e2e_host',
+			params: { search: `Host ${ suffix }` },
+		} );
+
+		await requestUtils.rest( {
+			path: `/wp/v2/e2e_disabled/${ eventId }`,
+			method: 'POST',
+			data: { _e2e_host: [ host.id ], e2e_track: [ track ], categories: [ category ], tags: [ tag ] },
+		} );
+
+		const visitor = await openAs(
+			browser,
+			test.info().project.use.baseURL,
+			`/?post_type=e2e_disabled&p=${ eventId }`,
+		);
+
+		// The feeds the event's page offers to calendar apps.
+		for ( const source of [ 'Host', 'Track', 'Category', 'Tag' ] ) {
+			const link = visitor.locator( `link[type="text/calendar"][title*="${ source } ${ suffix }"]` );
+			const feed = await visitor.context().request.get( await link.getAttribute( 'href' ) );
+			const calendar = await feed.text();
+
+			expect( calendar, source ).toContain( `SUMMARY:${ own }\r\n` );
+			expect( calendar, source ).not.toContain( other );
 		}
 
 		await visitor.context().close();

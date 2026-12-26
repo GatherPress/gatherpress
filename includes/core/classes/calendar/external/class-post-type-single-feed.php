@@ -94,19 +94,12 @@ final class Post_Type_Single_Feed extends Endpoint {
 	 * @return array<string, string> The rewrite replacement attributes for add_rewrite_rule().
 	 */
 	public function get_rewrite_atts(): array {
-		/**
-		 * The registered post type object.
-		 *
-		 * @var WP_Post_Type $type_object Registration resolved the object before the
-		 *                                endpoint could initialize.
-		 */
-		$type_object = $this->type_object;
-
-		return array(
-			$this->object_type => $type_object->name,
-			$type_object->name => '$matches[1]',
-			'feed'             => '$matches[2]',
-			$this->query_var   => '$matches[2]',
+		return array_merge(
+			$this->get_object_atts(),
+			array(
+				'feed'           => '$matches[2]',
+				$this->query_var => '$matches[2]',
+			)
 		);
 	}
 }

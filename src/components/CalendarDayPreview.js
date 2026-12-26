@@ -45,8 +45,8 @@ import {
  * @param {Array} blocks Day template inner blocks.
  * @return {Array} Sanitized blocks.
  */
-function stripMultiDayEventDates( blocks = [] ) {
-	return ( blocks ?? [] ).map( ( block ) => {
+function stripMultiDayEventDates( blocks ) {
+	return blocks.map( ( block ) => {
 		if (
 			'gatherpress/calendar-entries' === block.name &&
 			block.innerBlocks

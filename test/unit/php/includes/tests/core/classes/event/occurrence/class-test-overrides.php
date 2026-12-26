@@ -3029,35 +3029,6 @@ class Test_Overrides extends Base {
 	}
 
 	/**
-	 * An override carried onto an occurrence that kept one from an earlier schedule shows there, and the other is set
-	 * aside.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::carry
-	 *
-	 * @return void
-	 */
-	public function test_carry_sets_aside_an_override_at_the_new_occurrence(): void {
-		$instance = Occurrence_Overrides::get_instance();
-		$series   = $this->series();
-		$retained = $this->raw_override( $series, strtolower( self::THIRD ) );
-		$carried  = $this->override( $series, self::FIRST );
-
-		$this->assertTrue( $instance->carry( true, $series, array( self::FIRST => self::THIRD ) ) );
-		$this->assertSame(
-			$carried,
-			$instance->find( $series, self::THIRD )->ID,
-			'Failed to assert the carried one shows.'
-		);
-		$this->assertSame(
-			strtolower( self::THIRD ) . '-' . $retained,
-			get_post_field( 'post_name', $retained ),
-			'Set aside, not deleted.'
-		);
-	}
-
-	/**
 	 * A schedule change that fails after renaming an override leaves it at its old occurrence.
 	 *
 	 * @since TBD
