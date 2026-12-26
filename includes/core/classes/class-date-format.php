@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  * lead from the date into the time, such as German '\u\m' in
  * 'j. F Y \u\m H:i', belong to neither. A date with the time in its middle
  * is put back together: 'F j g:i a, Y' has the date 'F j, Y'. Timezone
- * characters are left out of both.
+ * characters are left out of both, with any brackets around only them.
  *
  * Keep the same as `splitPHPDateTimeFormat()` in src/helpers/datetime.js.
  *
@@ -34,11 +34,13 @@ final class Date_Format {
 	/**
 	 * Matches a character that separates the parts of a format.
 	 *
+	 * U+FEFF is a space in JavaScript, but not in PHP.
+	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
-	private const SEPARATOR = '/^[\s:,\-\/.]$/u';
+	private const SEPARATOR = '/^[\s\x{FEFF}:,\-\/.]$/u';
 
 	/**
 	 * Matches text that is only spaces, non-breaking ones included.
@@ -47,7 +49,21 @@ final class Date_Format {
 	 *
 	 * @var string
 	 */
-	private const BLANK = '/^\s*$/u';
+	private const BLANK = '/^[\s\x{FEFF}]*$/u';
+
+	/**
+	 * The opening bracket for each closing one. A format can have them escaped.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, string>
+	 */
+	private const BRACKETS = array(
+		')'   => '(',
+		']'   => '[',
+		'\\)' => '\\(',
+		'\\]' => '\\[',
+	);
 
 	/**
 	 * The format's pieces, each only a date or only a time.
@@ -95,7 +111,7 @@ final class Date_Format {
 	 * Split format tokens into pieces that are each only a date or only a time.
 	 *
 	 * Anything before the first format character goes with the first piece.
-	 * Timezone characters are left out.
+	 * Timezone characters are left out, with any brackets around only them.
 	 *
 	 * @since TBD
 	 *
@@ -110,7 +126,7 @@ final class Date_Format {
 		$pieces         = array();
 		$lead           = array();
 
-		foreach ( $tokens as $token ) {
+		foreach ( self::drop_bracketed_timezones( $tokens, $timezone_chars ) as $token ) {
 			// An escaped token starts with a backslash, so it is in none of these lists.
 			$kind = match ( true ) {
 				in_array( $token['value'], $timezone_chars, true ) => null,
@@ -151,6 +167,90 @@ final class Date_Format {
 		}
 
 		return $pieces;
+	}
+
+	/**
+	 * Drop the brackets that hold a timezone and no other text, with the timezone.
+	 *
+	 * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'. Brackets
+	 * without a timezone stay, since someone meant them to be there.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, FormatToken> $tokens         The format tokens.
+	 * @param string[]                $timezone_chars The timezone characters.
+	 *
+	 * @return array<int, FormatToken> The tokens without those brackets.
+	 */
+	private static function drop_bracketed_timezones( array $tokens, array $timezone_chars ): array {
+		$kept = array();
+
+		foreach ( self::split_escapes( $tokens ) as $token ) {
+			$kept[]  = $token;
+			$opening = self::BRACKETS[ $token['value'] ] ?? null;
+
+			// Only a closing bracket needs a look back, which a long format would make slow for each character.
+			if ( null === $opening ) {
+				continue;
+			}
+
+			$values = array_column( $kept, 'value' );
+			$opened = array_keys( $values, $opening, true );
+
+			if ( ! $opened ) {
+				continue;
+			}
+
+			$start  = (int) end( $opened );
+			$inside = array_slice( $values, $start + 1, -1 );
+			$other  = array_diff( $inside, $timezone_chars );
+
+			// Letters, digits, escaped text and other brackets are worth keeping these for, and so is text that is
+			// not valid UTF-8, which fails to match.
+			if ( $other === $inside || 0 !== preg_match( '/[\p{L}\p{N}\\\\()[\]]/u', implode( '', $other ) ) ) {
+				continue;
+			}
+
+			$has_space = $start > 0 && preg_match( self::BLANK, $values[ $start - 1 ] );
+			$kept      = array_slice( $kept, 0, $has_space ? $start - 1 : $start );
+		}
+
+		return $kept;
+	}
+
+	/**
+	 * Split each run of escaped characters, so a bracket in one can be found.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, FormatToken> $tokens The format tokens.
+	 *
+	 * @return array<int, FormatToken> The tokens, with one for each escaped character.
+	 */
+	private static function split_escapes( array $tokens ): array {
+		$split = array();
+
+		foreach ( $tokens as $token ) {
+			$values = array( $token['value'] );
+
+			// Text that is not valid UTF-8 can only be read by the byte, as the tokenizer does.
+			if (
+				'literal' === $token['type']
+				&& ( preg_match_all( '/\\\\.?/su', $token['value'], $matches )
+					|| preg_match_all( '/\\\\.?/s', $token['value'], $matches ) )
+			) {
+				$values = $matches[0];
+			}
+
+			foreach ( $values as $value ) {
+				$split[] = array(
+					'type'  => $token['type'],
+					'value' => $value,
+				);
+			}
+		}
+
+		return $split;
 	}
 
 	/**
