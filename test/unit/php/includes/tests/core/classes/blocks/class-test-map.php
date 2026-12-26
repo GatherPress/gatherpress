@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map\Map as Venue_Map;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -531,6 +532,81 @@ class Test_Map extends Base {
 		}
 
 		remove_filter( 'pre_http_request', $no_http, 1 );
+	}
+
+	/**
+	 * A static map links to the venue on the page, not to the link saved with the block.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_link
+	 *
+	 * @return void
+	 */
+	public function test_static_map_links_to_the_venue_shown(): void {
+		$event = $this->make_event( 'Host', $this->make_venue() );
+		// Any tile will do for the image. The test needs no network.
+		$tile = static fn(): array => array(
+			'response' => array( 'code' => 200 ),
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- A 1 pixel PNG.
+			'body'     => base64_decode(
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+			),
+		);
+
+		add_filter( 'pre_http_request', $tile, 1 );
+		$this->go_to( get_permalink( $event ) );
+		the_post();
+
+		$html = do_blocks(
+			'<!-- wp:gatherpress/map {"renderMode":"static","linkDestination":"openstreetmap",'
+			. '"href":"https://www.openstreetmap.org/?mlat=1\u0026mlon=2"} /-->'
+		);
+
+		remove_filter( 'pre_http_request', $tile, 1 );
+
+		$venue = Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $event );
+
+		$this->assertStringContainsString(
+			sprintf(
+				'<a href="https://www.openstreetmap.org/?mlat=%1$s&#038;mlon=%2$s#map=16/%1$s/%2$s">',
+				get_post_meta( $venue->ID, 'gatherpress_latitude', true ),
+				get_post_meta( $venue->ID, 'gatherpress_longitude', true )
+			),
+			$html
+		);
+	}
+
+	/**
+	 * Each choice of link gives its own URL.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_link
+	 *
+	 * @return void
+	 */
+	public function test_get_link(): void {
+		$link = static fn( string $destination, string $latitude = '52.5' ): string => Map::get_link(
+			array(
+				'linkDestination' => $destination,
+				'href'            => 'https://example.org/saved',
+				'zoom'            => 12,
+			),
+			$latitude,
+			'-13.4'
+		);
+
+		$this->assertSame( 'https://www.google.com/maps/?q=52.5,-13.4&z=12', $link( 'google' ) );
+		$this->assertSame(
+			'https://www.openstreetmap.org/?mlat=52.5&mlon=-13.4#map=12/52.5/-13.4',
+			$link( 'openstreetmap' )
+		);
+		$this->assertSame( 'https://example.org/saved', $link( 'custom' ) );
+		$this->assertSame( '', $link( 'none' ) );
+		$this->assertSame( '', $link( 'google', '' ), 'A venue without coordinates has no map to link to.' );
+		$this->assertSame( '', Map::get_link( array(), '1', '2' ) );
+		$this->assertSame( '', Map::get_link( array( 'linkDestination' => 'custom' ), '1', '2' ) );
 	}
 
 	/**
