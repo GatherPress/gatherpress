@@ -73,6 +73,13 @@ class Test_Date_Format extends Base {
 					'time' => '',
 				),
 			),
+			'timezone in brackets' => array(
+				'F j, Y g:i a (T)',
+				array(
+					'date' => 'F j, Y',
+					'time' => 'g:i a',
+				),
+			),
 			'only a time'          => array(
 				'g:i a T',
 				array(
@@ -145,34 +152,40 @@ class Test_Date_Format extends Base {
 	}
 
 	/**
-	 * Brackets that held only a timezone are dropped, along with the space before them.
+	 * Brackets that hold a timezone and no other text are dropped, along with the space before them.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::drop_empty_brackets
+	 * @covers ::drop_bracketed_timezones
 	 *
 	 * @return void
 	 */
-	public function test_drop_empty_brackets(): void {
+	public function test_drop_bracketed_timezones(): void {
 		$drop = static fn( string $format ): string => implode(
 			'',
 			array_column(
 				Utility::invoke_hidden_static_method(
 					Date_Format::class,
-					'drop_empty_brackets',
-					array( Core_Utility::tokenize_date_format( $format ) )
+					'drop_bracketed_timezones',
+					array( Core_Utility::tokenize_date_format( $format ), array( 'T', 'P' ) )
 				),
 				'value'
 			)
 		);
 
-		$this->assertSame( 'g:i a', $drop( 'g:i a ()' ) );
-		$this->assertSame( 'g:i a', $drop( 'g:i a[, ]' ), 'Punctuation is nothing to keep brackets for.' );
-		$this->assertSame( '', $drop( '()' ) );
-		$this->assertSame( 'g:i a (', $drop( 'g:i a (' ), 'An open bracket may still get something.' );
-		$this->assertSame( '(g:i a)', $drop( '(g:i a)' ) );
-		$this->assertSame( 'g:i a (]', $drop( 'g:i a (]' ), 'The brackets must match.' );
-		$this->assertSame( ')', $drop( ')' ), 'A closing bracket with nothing before it stays.' );
+		$this->assertSame( 'g:i a', $drop( 'g:i a (T)' ) );
+		$this->assertSame( 'g:i a, Y', $drop( 'g:i a[T, P], Y' ) );
+		$this->assertSame( 'g:i a', $drop( 'g:i a (T | P)' ) );
+		$this->assertSame( '', $drop( '(T)' ) );
+		$this->assertSame( 'g:i a', $drop( 'g:i a \(T\)' ), 'Escaped brackets are brackets too.' );
+		$this->assertSame( 'g:i a', $drop( "g:i a (T\u{85}\u{FEFF})" ), 'Any space goes, as in JavaScript.' );
+		$this->assertSame( 'g:i a ()', $drop( 'g:i a ()' ), 'Brackets without a timezone stay.' );
+		$this->assertSame( 'g:i a (---)', $drop( 'g:i a (---)' ) );
+		$this->assertSame( '(g:i a T)', $drop( '(g:i a T)' ) );
+		$this->assertSame( 'g:i a (\U\T\C P)', $drop( 'g:i a (\U\T\C P)' ) );
+		$this->assertSame( 'g:i a (T', $drop( 'g:i a (T' ), 'Brackets left open stay.' );
+		$this->assertSame( 'g:i a (T]', $drop( 'g:i a (T]' ), 'The brackets must match.' );
+		$this->assertSame( ') H:i', $drop( ') H:i' ), 'A closing bracket with nothing before it stays.' );
 	}
 
 	/**

@@ -955,19 +955,28 @@ describe( 'removeNonTimePHPFormatChars', () => {
 		[ 'identifier', 'F j, Y g:i a (e)', 'g:i a' ],
 		[ 'offset', 'F j, Y g:i a (P)', 'g:i a' ],
 		[ 'two of them', 'F j, Y g:i a (T, P)', 'g:i a' ],
+		[ 'with a divider', 'F j, Y g:i a (T | P)', 'g:i a' ],
 		[ 'spaces in the brackets', 'F j, Y g:i a ( T )', 'g:i a' ],
+		[ 'no space before them', 'F j, Y g:i a(T)', 'g:i a' ],
 		[ 'before the time', 'F j, Y (T) g:i a', 'g:i a' ],
 		[ 'at the start', '(T) g:i a', 'g:i a' ],
 		[ 'text after them', 'F j, Y H:i (T) \\U\\h\\r', 'H:i \\U\\h\\r' ],
+		[ 'escaped brackets', 'F j, Y g:i a \\(T\\)', 'g:i a' ],
+		[ 'any space, as in PHP', 'F j, Y g:i a (T\u0085\uFEFF)', 'g:i a' ],
 	] )( 'drops the brackets around a timezone: %s', ( name, format, expected ) => {
 		expect( removeNonTimePHPFormatChars( format ) ).toBe( expected );
 	} );
 
-	test( 'keeps brackets that hold more than a timezone', () => {
-		expect( removeNonTimePHPFormatChars( 'F j, Y (g:i a T)' ) ).toBe( '(g:i a)' );
-		expect( removeNonTimePHPFormatChars( 'g:i a (\\U\\T\\C P)' ) ).toBe(
-			'g:i a (\\U\\T\\C)',
-		);
+	test.each( [
+		[ 'around the time', 'F j, Y (g:i a T)', '(g:i a)' ],
+		[ 'with text in them', 'g:i a (\\U\\T\\C P)', 'g:i a (\\U\\T\\C)' ],
+		[ 'without a timezone', 'H:i ()', 'H:i ()' ],
+		[ 'with only punctuation', 'H:i (---)', 'H:i (---)' ],
+		[ 'left open', 'H:i (T', 'H:i (' ],
+		[ 'that do not match', 'H:i (T]', 'H:i (]' ],
+		[ 'closed before the first character', ') H:i', ') H:i' ],
+	] )( 'keeps other brackets: %s', ( name, format, expected ) => {
+		expect( removeNonTimePHPFormatChars( format ) ).toBe( expected );
 	} );
 
 	test( 'excludes boundary literals between date and time', () => {

@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  * lead from the date into the time, such as German '\u\m' in
  * 'j. F Y \u\m H:i', belong to neither. A date with the time in its middle
  * is put back together: 'F j g:i a, Y' has the date 'F j, Y'. Timezone
- * characters, and brackets around nothing else, are left out of both.
+ * characters are left out of both, with any brackets around only them.
  *
  * Keep the same as `splitPHPDateTimeFormat()` in src/helpers/datetime.js.
  *
@@ -48,6 +48,20 @@ final class Date_Format {
 	 * @var string
 	 */
 	private const BLANK = '/^\s*$/u';
+
+	/**
+	 * The opening bracket for each closing one. A format can have them escaped.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, string>
+	 */
+	private const BRACKETS = array(
+		')'   => '(',
+		']'   => '[',
+		'\\)' => '\\(',
+		'\\]' => '\\[',
+	);
 
 	/**
 	 * The format's pieces, each only a date or only a time.
@@ -95,7 +109,7 @@ final class Date_Format {
 	 * Split format tokens into pieces that are each only a date or only a time.
 	 *
 	 * Anything before the first format character goes with the first piece.
-	 * Timezone characters are left out, and so are brackets around nothing else.
+	 * Timezone characters are left out, with any brackets around only them.
 	 *
 	 * @since TBD
 	 *
@@ -110,7 +124,7 @@ final class Date_Format {
 		$pieces         = array();
 		$lead           = array();
 
-		foreach ( $tokens as $token ) {
+		foreach ( self::drop_bracketed_timezones( $tokens, $timezone_chars ) as $token ) {
 			// An escaped token starts with a backslash, so it is in none of these lists.
 			$kind = match ( true ) {
 				in_array( $token['value'], $timezone_chars, true ) => null,
@@ -144,16 +158,9 @@ final class Date_Format {
 				);
 				$lead     = array();
 			} elseif ( null === $last ) {
-				$lead = self::drop_empty_brackets( array( ...$lead, $token ) );
+				$lead[] = $token;
 			} else {
-				/**
-				 * A piece keeps its format characters, so it is never empty.
-				 *
-				 * @var non-empty-array<int, FormatToken> $kept
-				 */
-				$kept = self::drop_empty_brackets( array( ...$pieces[ $last ]['tokens'], $token ) );
-
-				$pieces[ $last ]['tokens'] = $kept;
+				$pieces[ $last ]['tokens'][] = $token;
 			}
 		}
 
@@ -161,34 +168,44 @@ final class Date_Format {
 	}
 
 	/**
-	 * Drop the brackets that format tokens end with, if a timezone was all they held.
+	 * Drop the brackets that hold a timezone and no other text, with the timezone.
 	 *
-	 * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'.
+	 * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'. Brackets
+	 * without a timezone stay, since someone meant them to be there.
 	 *
 	 * @since TBD
 	 *
-	 * @param non-empty-array<int, FormatToken> $tokens The format tokens, without timezone characters.
+	 * @param array<int, FormatToken> $tokens         The format tokens.
+	 * @param string[]                $timezone_chars The timezone characters.
 	 *
-	 * @return array<int, FormatToken> The tokens without the empty brackets.
+	 * @return array<int, FormatToken> The tokens without those brackets.
 	 */
-	private static function drop_empty_brackets( array $tokens ): array {
-		$pairs   = array(
-			')' => '(',
-			']' => '[',
-		);
-		$opening = $pairs[ end( $tokens )['value'] ] ?? null;
-		$inside  = self::trailing_separators( array_slice( $tokens, 0, -1 ) );
-		$start   = count( $tokens ) - count( $inside ) - 2;
+	private static function drop_bracketed_timezones( array $tokens, array $timezone_chars ): array {
+		$kept = array();
 
-		if ( null === $opening || $start < 0 || $opening !== $tokens[ $start ]['value'] ) {
-			return $tokens;
+		foreach ( $tokens as $token ) {
+			$kept[] = $token;
+			$values = array_column( $kept, 'value' );
+			$opened = array_keys( $values, self::BRACKETS[ $token['value'] ] ?? null, true );
+
+			if ( ! $opened ) {
+				continue;
+			}
+
+			$start  = (int) end( $opened );
+			$inside = array_slice( $values, $start + 1, -1 );
+			$other  = array_diff( $inside, $timezone_chars );
+
+			// Letters, digits and escaped text are worth keeping the brackets for.
+			if ( $other === $inside || preg_match( '/[\p{L}\p{N}\\\\]/u', implode( '', $other ) ) ) {
+				continue;
+			}
+
+			$has_space = $start > 0 && preg_match( self::BLANK, $values[ $start - 1 ] );
+			$kept      = array_slice( $kept, 0, $has_space ? $start - 1 : $start );
 		}
 
-		if ( $start > 0 && preg_match( self::BLANK, $tokens[ $start - 1 ]['value'] ) ) {
-			--$start;
-		}
-
-		return array_slice( $tokens, 0, $start );
+		return $kept;
 	}
 
 	/**

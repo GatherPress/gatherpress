@@ -819,8 +819,8 @@ export function dateTimePreview() {
  * time. Escaped words and spaces that lead from the date into the time, such as
  * German '\u\m' in 'j. F Y \u\m H:i', belong to neither part. A date with the
  * time in its middle is put back together: 'F j g:i a, Y' has the date
- * 'F j, Y'. Timezone characters, and brackets around nothing else, are left out
- * of both parts.
+ * 'F j, Y'. Timezone characters are left out of both parts, with any brackets
+ * around only them.
  *
  * Keep the same as `Date_Format` in PHP. The characters come from
  * `Utility::time_format_chars()` and `Utility::non_time_format_chars()`
@@ -857,8 +857,8 @@ function splitPHPDateTimeFormat( format ) {
  * Split format tokens into pieces that are each only a date or only a time.
  *
  * Anything before the first format character goes with the first piece.
- * Timezone characters, which are in both lists, are left out, and so are
- * brackets around nothing else.
+ * Timezone characters, which are in both lists, are left out, with any brackets
+ * around only them.
  *
  * @since TBD
  *
@@ -869,10 +869,11 @@ function splitPHPDateTimeFormat( format ) {
  * @return {Array<{kind: string, tokens: Array}>} The pieces, in order. None for a format with no date or time.
  */
 function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
+	const timezoneChars = timeFormatChars.filter( ( char ) => nonTimeFormatChars.includes( char ) );
 	const pieces = [];
 	let lead = [];
 
-	tokens.forEach( ( token ) => {
+	dropBracketedTimezones( tokens, timezoneChars ).forEach( ( token ) => {
 		// An escaped token starts with a backslash, so it is in neither list.
 		const isTime = timeFormatChars.includes( token.value );
 		const isDate = ',' !== token.value && nonTimeFormatChars.includes( token.value );
@@ -897,10 +898,8 @@ function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
 
 			pieces.push( { kind, tokens: [ ...lead, token ] } );
 			lead = [];
-		} else if ( last ) {
-			last.tokens = dropEmptyBrackets( [ ...last.tokens, token ] );
 		} else {
-			lead = dropEmptyBrackets( [ ...lead, token ] );
+			( last?.tokens ?? lead ).push( token );
 		}
 	} );
 
@@ -908,26 +907,46 @@ function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
 }
 
 /**
- * Drop the brackets that format tokens end with, if a timezone was all they held.
- *
- * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'.
+ * The opening bracket for each closing one. A format can have them escaped.
  *
  * @since TBD
  *
- * @param {Array<{type: string, value: string}>} tokens - The format tokens, without timezone characters.
- *
- * @return {Array<{type: string, value: string}>} The tokens without the empty brackets.
+ * @type {Object}
  */
-function dropEmptyBrackets( tokens ) {
-	const opening = { ')': '(', ']': '[' }[ tokens.at( -1 ).value ];
-	const inside = trailingSeparators( tokens.slice( 0, -1 ) );
-	const start = tokens.length - inside.length - 2;
+const BRACKETS = { ')': '(', ']': '[', '\\)': '\\(', '\\]': '\\[' };
 
-	if ( ! opening || opening !== tokens[ start ]?.value ) {
-		return tokens;
-	}
+/**
+ * Drop the brackets that hold a timezone and no other text, with the timezone.
+ *
+ * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'. Brackets
+ * without a timezone stay, since someone meant them to be there.
+ *
+ * @since TBD
+ *
+ * @param {Array<{type: string, value: string}>} tokens        - The format tokens.
+ * @param {string[]}                             timezoneChars - The timezone characters.
+ *
+ * @return {Array<{type: string, value: string}>} The tokens without those brackets.
+ */
+function dropBracketedTimezones( tokens, timezoneChars ) {
+	let kept = [];
 
-	return tokens.slice( 0, '' === tokens[ start - 1 ]?.value.trim() ? start - 1 : start );
+	tokens.forEach( ( token ) => {
+		const values = kept.map( ( { value } ) => value );
+		const start = values.lastIndexOf( BRACKETS[ token.value ] );
+		const inside = values.slice( start + 1 );
+		const other = inside.filter( ( value ) => ! timezoneChars.includes( value ) );
+
+		// Letters, digits and escaped text are worth keeping the brackets for.
+		if ( -1 === start || other.length === inside.length || /[\p{L}\p{N}\\]/u.test( other.join( '' ) ) ) {
+			kept.push( token );
+			return;
+		}
+
+		kept = kept.slice( 0, '' === values[ start - 1 ]?.trim() ? start - 1 : start );
+	} );
+
+	return kept;
 }
 
 /**
