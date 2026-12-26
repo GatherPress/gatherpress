@@ -218,6 +218,12 @@ class Test_Feed_Request extends Base {
 		register_taxonomy( 'gp_test_genre', 'gp_test_book', array( 'public' => true ) );
 
 		try {
+			$this->go_to( home_url( '/?feed=ical&cat=' . $this->factory->category->create() ) );
+			$this->assertFalse(
+				Feed_Request::get_instance()->is_served_scope(),
+				'A category should not be served when no event post type has categories.'
+			);
+
 			$venue_id = $this->factory->post->create( array( 'post_type' => Venue::POST_TYPE ) );
 			$draft_id = $this->factory->post->create(
 				array(
@@ -236,9 +242,15 @@ class Test_Feed_Request extends Base {
 				'another archive'   => array( '&post_type=gp_test_book', false ),
 				'a topic'           => array( '&' . Topic::TAXONOMY . '=' . $topic->slug, true ),
 				'another taxonomy'  => array( '&gp_test_genre=' . $genre->slug, false ),
-				'a category'        => array( '&cat=' . $this->factory->category->create(), false ),
 				'a search'          => array( '&s=a', false ),
 			);
+
+			// On an event post type, WordPress's own taxonomies have term feeds like any other.
+			register_taxonomy_for_object_type( 'category', Event::POST_TYPE );
+			register_taxonomy_for_object_type( 'post_tag', Event::POST_TYPE );
+
+			$cases['an event category'] = array( '&cat=' . $this->factory->category->create(), true );
+			$cases['an event tag']      = array( '&tag=' . $this->factory->tag->create_and_get()->slug, true );
 
 			foreach ( $cases as $label => list( $query, $expected ) ) {
 				$this->go_to( home_url( '/?feed=ical' . $query ) );
@@ -250,6 +262,8 @@ class Test_Feed_Request extends Base {
 				);
 			}
 		} finally {
+			unregister_taxonomy_for_object_type( 'category', Event::POST_TYPE );
+			unregister_taxonomy_for_object_type( 'post_tag', Event::POST_TYPE );
 			unregister_taxonomy( 'gp_test_genre' );
 			unregister_post_type( 'gp_test_book' );
 		}

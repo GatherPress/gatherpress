@@ -888,7 +888,6 @@ final class Setup {
 				$filename = $queried_object->post_name;
 			}
 		} elseif (
-			is_tax() &&
 			$queried_object instanceof WP_Term &&
 			$this->has_post_type_for_taxonomy( $queried_object->taxonomy )
 		) {

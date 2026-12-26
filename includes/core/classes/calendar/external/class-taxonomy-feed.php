@@ -17,6 +17,7 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use WP_Taxonomy;
+use WP_Term;
 
 /**
  * Manages custom feed endpoints for taxonomies in GatherPress.
@@ -71,6 +72,7 @@ final class Taxonomy_Feed extends Endpoint {
 	 * returns true).
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Accepts categories and tags, for event post types that have them.
 	 *
 	 * @return bool True if the current request is a valid feed request for the taxonomy archive.
 	 */
@@ -83,7 +85,10 @@ final class Taxonomy_Feed extends Endpoint {
 		 */
 		$type_object = $this->type_object;
 
-		return is_tax( $type_object->name ) && is_feed();
+		// Not is_tax(), which is false for WordPress's own categories and tags.
+		$term = get_queried_object();
+
+		return is_feed() && $term instanceof WP_Term && $type_object->name === $term->taxonomy;
 	}
 
 	/**
@@ -97,19 +102,12 @@ final class Taxonomy_Feed extends Endpoint {
 	 * @return array<string, string> The rewrite replacement attributes for add_rewrite_rule().
 	 */
 	public function get_rewrite_atts(): array {
-		/**
-		 * The registered taxonomy object.
-		 *
-		 * @var WP_Taxonomy $type_object Registration resolved the object before the
-		 *                               endpoint could initialize.
-		 */
-		$type_object = $this->type_object;
-
-		return array(
-			$this->object_type => $type_object->name,
-			$type_object->name => '$matches[1]',
-			'feed'             => '$matches[2]',
-			$this->query_var   => '$matches[2]',
+		return array_merge(
+			$this->get_object_atts(),
+			array(
+				'feed'           => '$matches[2]',
+				$this->query_var => '$matches[2]',
+			)
 		);
 	}
 }

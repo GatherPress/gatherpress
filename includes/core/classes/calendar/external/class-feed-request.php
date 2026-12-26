@@ -133,7 +133,7 @@ final class Feed_Request {
 				&& Setup::get_instance()->is_tax_like_type_for_event_supporting_types( $queried->post_type );
 		}
 
-		if ( is_tax() || is_post_type_archive() ) {
+		if ( is_tax() || is_category() || is_tag() || is_post_type_archive() ) {
 			return is_post_type_archive( get_post_types_by_support( Event::SUPPORT ) )
 				|| ( $queried instanceof WP_Term && $this->has_term_feed( $queried->taxonomy ) );
 		}

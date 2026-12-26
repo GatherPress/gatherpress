@@ -123,6 +123,42 @@ class Test_Taxonomy_Feed extends Base {
 	}
 
 	/**
+	 * WordPress's own categories and tags are valid too, each only for its own endpoint.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_is_valid_for_categories_and_tags(): void {
+		$types    = array( new Template( 'ical', static fn(): array => array() ) );
+		$category = new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'category' );
+		$tag      = new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'post_tag' );
+
+		foreach ( array( 'category', 'post_tag' ) as $taxonomy ) {
+			$term = $this->factory->term->create_and_get( array( 'taxonomy' => $taxonomy ) );
+
+			$this->go_to(
+				add_query_arg(
+					array(
+						'taxonomy' => $taxonomy,
+						'term'     => $term->slug,
+					),
+					home_url( '/' )
+				)
+			);
+
+			$this->assertFalse( $category->is_valid() || $tag->is_valid(), 'An archive page is not a feed.' );
+
+			$GLOBALS['wp_query']->is_feed = true;
+
+			$this->assertSame( 'category' === $taxonomy, $category->is_valid(), $taxonomy );
+			$this->assertSame( 'post_tag' === $taxonomy, $tag->is_valid(), $taxonomy );
+		}
+	}
+
+	/**
 	 * Coverage for get_rewrite_atts method.
 	 *
 	 * @covers ::get_rewrite_atts
@@ -144,10 +180,10 @@ class Test_Taxonomy_Feed extends Base {
 
 		$this->assertSame(
 			array(
-				'taxonomy'          => 'gatherpress_topic',
-				'gatherpress_topic' => '$matches[1]',
-				'feed'              => '$matches[2]',
-				$query_var          => '$matches[2]',
+				'taxonomy' => 'gatherpress_topic',
+				'term'     => '$matches[1]',
+				'feed'     => '$matches[2]',
+				$query_var => '$matches[2]',
 			),
 			$instance->get_rewrite_atts(),
 			'Failed to assert that rewrite attributes match the taxonomy feed shape.'
