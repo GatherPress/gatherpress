@@ -8,6 +8,7 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import { createMomentWithTimezone } from '../../helpers/datetime';
 import { findEventPostById } from '../../helpers/event';
+import { getOccurrenceStatus } from '../../helpers/event-status';
 import { REPEAT_FIELD } from '../../helpers/repeat';
 import { getViewerTimeLabel } from './viewer-time';
 
@@ -94,7 +95,7 @@ export function showsRepeatByDefault( select, clientId ) {
 }
 
 /**
- * Gives an Event Date the occurrence of the row it is in, in a list with a row for each occurrence.
+ * Gives an Event Date the occurrence, and its status, of the row it is in, in a list with a row for each occurrence.
  *
  * @since TBD
  *
@@ -102,7 +103,7 @@ export function showsRepeatByDefault( select, clientId ) {
  * @param {Object|undefined} occurrence The `gatherpress/occurrence` context: the row's post and occurrence.
  * @param {number|null}      postId     The event the block shows, from its context or its own `postId`.
  *
- * @return {Object} The occurrence data, with the row's occurrence when the row is this event's.
+ * @return {Object} The date data, with the row's occurrence when the row is this event's.
  */
 export function withOccurrence( data, occurrence, postId ) {
 	if ( ! occurrence?.start || occurrence.post_id !== postId ) {
@@ -115,6 +116,7 @@ export function withOccurrence( data, occurrence, postId ) {
 		dateTimeEnd: occurrence.end,
 		isAllDay: Boolean( occurrence.is_all_day ),
 		timezone: occurrence.timezone ?? data.timezone,
+		status: getOccurrenceStatus( occurrence.status, data.status ),
 	};
 }
 

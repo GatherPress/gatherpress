@@ -21,6 +21,8 @@ use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\External_Id;
+use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -523,6 +525,119 @@ class Test_Storage extends Base {
 	}
 
 	/**
+	 * An RSVP is looked up by its provider and external ID, not taken from someone else on the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get
+	 * @covers ::save
+	 *
+	 * @return void
+	 */
+	public function test_get_finds_an_rsvp_by_its_external_id(): void {
+		list( , $storage ) = $this->make_storage();
+
+		// The providers only tell the RSVPs apart here. The last two are different people with the same ID.
+		$attendees = array(
+			array( new Identity( Identity_Type::EXTERNAL_ID, 42 ), new Email() ),
+			array( new Identity( Identity_Type::EXTERNAL_ID, 43 ), new Email() ),
+			array( new Identity( Identity_Type::EXTERNAL_ID, 43 ), new User() ),
+		);
+		$ids       = array();
+
+		foreach ( $attendees as list( $identity, $provider ) ) {
+			$this->assertNull( $storage->get( $identity, $provider ), 'None before the RSVP, and that is cached.' );
+
+			$state = $storage->save( new Intent( new Data( $identity, Status::ATTENDING ), $provider ), null );
+			$ids[] = (int) $state->comment->comment_ID;
+		}
+
+		foreach ( $attendees as $index => list( $identity, $provider ) ) {
+			$this->assertSame( $ids[ $index ], (int) $storage->get( $identity, $provider )?->comment->comment_ID );
+		}
+
+		// Changing an RSVP keeps it findable.
+		list( $identity, $provider ) = $attendees[0];
+
+		$storage->save( new Intent( new Data( $identity, Status::NOT_ATTENDING ), $provider ), $ids[0] );
+
+		$state = $storage->get( $identity, $provider );
+
+		$this->assertSame( $ids[0], (int) $state?->comment->comment_ID );
+		$this->assertSame( Status::NOT_ATTENDING, $state->data->status );
+		$this->assertNull( $storage->get( $identity ), 'An ID without its provider finds none.' );
+
+		wp_trash_comment( $ids[0] );
+		$this->assertNull( $storage->get( $identity, $provider ), 'Nor does an RSVP in the trash.' );
+
+		wp_untrash_comment( $ids[0] );
+		$this->assertSame( $ids[0], (int) $storage->get( $identity, $provider )?->comment->comment_ID, 'Restored.' );
+
+		list( , $other_event ) = $this->make_storage();
+
+		$this->assertNull( $other_event->get( $identity, $provider ), 'Nor does another event.' );
+	}
+
+	/**
+	 * An RSVP whose external ID can't be stored fails, and a new one isn't kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::link_new
+	 * @covers ::link_external_id
+	 *
+	 * @return void
+	 */
+	public function test_save_fails_without_its_external_id(): void {
+		global $wpdb;
+
+		list( $event_id, $storage ) = $this->make_storage();
+
+		$email  = new Identity( Identity_Type::EMAIL, 'attendee@example.test' );
+		$person = new Identity( Identity_Type::EXTERNAL_ID, 42 );
+		$intent = new Intent( new Data( $person, Status::ATTENDING ), new Email() );
+		$id     = (int) $storage->save( $intent, null )->comment->comment_ID;
+		$link   = static fn( string $method, Identity $identity ): bool => Utility::invoke_hidden_method(
+			$storage,
+			$method,
+			array( $id, $identity, new Email() )
+		);
+
+		$this->assertTrue( $link( 'link_new', $person ) );
+
+		$schema = get_option( External_Id::SCHEMA_OPTION );
+		delete_option( External_Id::SCHEMA_OPTION );
+
+		$this->assertFalse( $storage->save( $intent, $id ), 'A change.' );
+		$this->assertFalse( $storage->save( $intent, null ), 'A new RSVP.' );
+		$this->assertFalse( $link( 'link_new', $person ) );
+		$this->assertFalse( $link( 'link_external_id', $person ) );
+		$this->assertTrue( $link( 'link_external_id', $email ), 'Other identities need nothing stored.' );
+
+		// The same when the table is there but the write fails.
+		$break      = static fn( string $query ): string => str_starts_with( $query, 'REPLACE' ) ? 'NOT SQL' : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+
+		add_filter( 'query', $break );
+
+		foreach ( array( $id, null ) as $comment_id ) {
+			update_option( External_Id::SCHEMA_OPTION, $schema );
+			$this->assertFalse( $storage->save( $intent, $comment_id ) );
+		}
+
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+		update_option( External_Id::SCHEMA_OPTION, $schema );
+
+		$this->assertCount(
+			1,
+			Query::get_instance()->get_rsvps( array( 'post_id' => $event_id ) ),
+			'No new RSVP is kept.'
+		);
+	}
+
+	/**
 	 * The identity-to-query and identity-to-comment-data mappers cover
 	 * the URL and external-ID arms directly.
 	 *
@@ -539,11 +654,29 @@ class Test_Storage extends Base {
 
 		$this->assertSame(
 			array( 'author_url' => 'https://example.test/responder' ),
-			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $url_identity ) )
+			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $url_identity, null ) )
 		);
 		$this->assertSame(
-			array( 'comment_meta' => array( 'gatherpress_rsvp_external_id' => 42 ) ),
-			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $external_identity ) )
+			array(
+				'gatherpress_external_id' => array(
+					'provider' => 'email',
+					'id'       => 42,
+				),
+			),
+			Utility::invoke_hidden_method(
+				$storage,
+				'get_identity_query_args',
+				array( $external_identity, new Email() )
+			)
+		);
+		$this->assertSame(
+			array(
+				'gatherpress_external_id' => array(
+					'provider' => '',
+					'id'       => 42,
+				),
+			),
+			Utility::invoke_hidden_method( $storage, 'get_identity_query_args', array( $external_identity, null ) )
 		);
 
 		$this->assertSame(

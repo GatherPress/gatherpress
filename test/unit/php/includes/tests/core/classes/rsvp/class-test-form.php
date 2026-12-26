@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Rsvp;
 
+use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -4394,7 +4395,7 @@ class Test_Form extends Base {
 		$this->assertFalse( $this->is_confirmation_queued( (int) $comment->comment_ID ), 'No email should wait.' );
 
 		$this->move_back_a_minute( (int) $comment->comment_ID );
-		set_transient( 'gatherpress_rsvp_last_' . md5( '127.0.0.1' ), time() - MINUTE_IN_SECONDS, HOUR_IN_SECONDS );
+		set_transient( 'gatherpress_rsvp_last_' . wp_hash( '127.0.0.1' ), time() - MINUTE_IN_SECONDS, HOUR_IN_SECONDS );
 		$cookies = array_slice( $cookies, 0, 1 );
 
 		list( $repeat, $result ) = $submit( 'pat@example.com' );
@@ -4629,6 +4630,7 @@ class Test_Form extends Base {
 				'page_id'                  => '7',
 				Form::RETURN_QUERY_ARG     => 'AAAAAAAAAAAAAAAAAAAA',
 				'gatherpress_rsvp_success' => 'true',
+				Dropdown::OPEN_QUERY_ARG   => '7-1',
 			),
 			home_url( '/' )
 		);
@@ -4650,6 +4652,7 @@ class Test_Form extends Base {
 
 		$this->assertSame( '7', $query['page_id'], 'The rest of the page URL should be kept.' );
 		$this->assertArrayNotHasKey( 'gatherpress_rsvp_success', $query, 'An earlier success should not be reported.' );
+		$this->assertArrayNotHasKey( Dropdown::OPEN_QUERY_ARG, $query, 'An open dropdown should close.' );
 		$this->assertNotSame(
 			'AAAAAAAAAAAAAAAAAAAA',
 			$query[ Form::RETURN_QUERY_ARG ],
@@ -4835,10 +4838,11 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Tests handle_rsvp_comment_redirect drops the token of an earlier rejection.
+	 * Tests handle_rsvp_comment_redirect drops the token of an earlier rejection, and an open dropdown.
 	 *
 	 * @since 0.37.0
 	 * @covers ::handle_rsvp_comment_redirect
+	 * @covers ::get_success_url
 	 *
 	 * @return void
 	 */
@@ -4852,7 +4856,16 @@ class Test_Form extends Base {
 		);
 		$event_url = get_permalink( $post_id );
 
-		$this->mock_submission( array(), add_query_arg( Form::RETURN_QUERY_ARG, 'abcdefghijABCDEFGHIJ', $event_url ) );
+		$this->mock_submission(
+			array(),
+			add_query_arg(
+				array(
+					Form::RETURN_QUERY_ARG   => 'abcdefghijABCDEFGHIJ',
+					Dropdown::OPEN_QUERY_ARG => $post_id . '-1',
+				),
+				$event_url
+			)
+		);
 
 		$this->assertSame(
 			add_query_arg( 'gatherpress_rsvp_success', 'true', $event_url ),
@@ -5004,6 +5017,78 @@ class Test_Form extends Base {
 	}
 
 	/**
+	 * The limit goes by each person's own IP when a site redacts the saved one.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::is_flood
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_limits_by_ip_before_it_is_redacted(): void {
+		$post_id   = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$instance  = Form::get_instance();
+		$results   = array();
+		$checked   = array();
+		$redact_ip = static function (): string {
+			// Not 127.0.0.1, which is also saved when a request has no valid IP.
+			return '0.0.0.0';
+		};
+		$record_ip = static function ( string $ip ) use ( &$checked ): void {
+			$checked[] = $ip;
+		};
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		add_filter( 'pre_comment_user_ip', $redact_ip );
+		add_action( 'check_comment_flood', $record_ip );
+
+		$submissions = array(
+			'one@example.org'   => '203.0.113.14',
+			'two@example.org'   => '203.0.113.15',
+			'three@example.org' => '203.0.113.14',
+		);
+
+		foreach ( $submissions as $email => $ip ) {
+			$_SERVER['REMOTE_ADDR'] = $ip;
+			$results[]              = $instance->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Sam',
+					'email'   => $email,
+				)
+			);
+		}
+
+		remove_filter( 'pre_comment_user_ip', $redact_ip );
+		remove_action( 'check_comment_flood', $record_ip );
+		unset( $_SERVER['REMOTE_ADDR'] );
+
+		$this->assertTrue( $results[0]['success'], 'Failed to assert the first submission is saved.' );
+		$this->assertTrue( $results[1]['success'], 'Failed to assert another IP does not wait.' );
+		$this->assertSame( 429, $results[2]['error_code'] ?? 0, 'Failed to assert the first IP still waits.' );
+		$this->assertSame(
+			array( '203.0.113.14', '203.0.113.15' ),
+			$checked,
+			'Failed to assert the flood check gets the real IPs. The refused submission never reaches it.'
+		);
+
+		foreach ( array( $results[0], $results[1] ) as $result ) {
+			$this->assertSame(
+				'0.0.0.0',
+				get_comment( $result['comment_id'] )->comment_author_IP,
+				'Failed to assert the redacted IP is saved.'
+			);
+		}
+	}
+
+	/**
 	 * A form-encoded REST submission is limited once, not refused by its own record.
 	 *
 	 * Its POST fields make initialize_rsvp_form_handling() attach the comment
@@ -5068,7 +5153,7 @@ class Test_Form extends Base {
 
 		$this->assertTrue( $instance->limit_by_ip( true, '203.0.113.11' ), 'Core found a flood.' );
 		$this->assertFalse(
-			get_transient( 'gatherpress_rsvp_last_' . md5( '203.0.113.11' ) ),
+			get_transient( 'gatherpress_rsvp_last_' . wp_hash( '203.0.113.11' ) ),
 			'Core refused it, so the wait does not start again.'
 		);
 		$this->assertFalse( $instance->limit_by_ip( false, '203.0.113.11' ), 'The first submission.' );

@@ -21,6 +21,7 @@ use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Comment;
@@ -480,7 +481,11 @@ final class Occurrence_Link {
 			return $refusal;
 		}
 
-		$later = array_diff( $this->occurrences_with_rsvps( $post_id ), array( $this->first_occurrence( $post_id ) ) );
+		// RSVPs a schedule change moved or canceled are records, so they can't merge into the one occurrence left.
+		$later = array_diff(
+			$this->occurrences_with_rsvps( $post_id, false ),
+			array( $this->first_occurrence( $post_id ) )
+		);
 
 		return array() === $later ? null : new WP_Error(
 			'gatherpress_rules_occurrence_rsvps',
@@ -602,11 +607,12 @@ final class Occurrence_Link {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int  $post_id The event post ID.
+	 * @param bool $records Whether to count RSVPs a schedule change moved or canceled.
 	 *
 	 * @return string[] The recurrence IDs, or none for an event whose RSVPs aren't kept per occurrence.
 	 */
-	public function occurrences_with_rsvps( int $post_id ): array {
+	public function occurrences_with_rsvps( int $post_id, bool $records = true ): array {
 		global $wpdb;
 
 		// By the rows stored, so it holds while RSVPs are turned off.
@@ -620,11 +626,14 @@ final class Occurrence_Link {
 			$wpdb->prepare(
 				'SELECT DISTINCT l.recurrence_id FROM %i AS l
 				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_type = %s
-				WHERE l.series_post_id = %d',
+				WHERE l.series_post_id = %d AND ( 1 = %d OR c.comment_approved NOT IN ( %s, %s ) )',
 				self::table(),
 				$wpdb->comments,
 				Rsvp::COMMENT_TYPE,
-				$post_id
+				$post_id,
+				(int) $records,
+				Schedule_Change::MOVED,
+				Schedule_Change::CANCELED
 			)
 		);
 
@@ -636,6 +645,66 @@ final class Occurrence_Link {
 		sort( $occurrences, SORT_STRING );
 
 		return $occurrences;
+	}
+
+	/**
+	 * How many approved RSVPs each occurrence of an event has, read in one query.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id  The event post ID.
+	 * @param Status[] $statuses The statuses to count as `matching`.
+	 *
+	 * @return array<string, array{total: int, matching: int}> The counts by recurrence ID, for occurrences that have
+	 *                                                         any.
+	 */
+	public function count_rsvps( int $post_id, array $statuses ): array {
+		global $wpdb;
+
+		if ( ! $this->is_ready() || ! $this->repeats( $post_id ) ) {
+			return array();
+		}
+
+		// By term ID, so the join reads only the relationships' primary key.
+		$terms = array_map(
+			static fn( Status $status ): int => (int) ( get_term_by( 'slug', $status->value, Status::TAXONOMY )
+				->term_taxonomy_id ?? 0 ),
+			$statuses
+		);
+		$match = implode( ', ', array_map( 'intval', array( 0, ...$terms ) ) );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One event's RSVPs, counted together. The term IDs are integers.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT COALESCE( l.recurrence_id, %s ) AS id, COUNT(*) AS total, COUNT( r.object_id ) AS matching
+				FROM %i AS c
+				LEFT JOIN %i AS l ON l.comment_id = c.comment_ID AND l.series_post_id = %d
+				LEFT JOIN %i AS r ON r.object_id = c.comment_ID AND r.term_taxonomy_id IN ( {$match} )
+				WHERE c.comment_post_ID = %d AND c.comment_type = %s AND c.comment_approved = '1'
+				GROUP BY id",
+				// The first occurrence takes RSVPs without a row.
+				$this->first_occurrence( $post_id ),
+				$wpdb->comments,
+				self::table(),
+				$post_id,
+				$wpdb->term_relationships,
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		$counts = array();
+
+		foreach ( (array) $rows as $row ) {
+			$counts[ (string) $row['id'] ] = array(
+				'total'    => (int) $row['total'],
+				'matching' => (int) $row['matching'],
+			);
+		}
+
+		return $counts;
 	}
 
 	/**

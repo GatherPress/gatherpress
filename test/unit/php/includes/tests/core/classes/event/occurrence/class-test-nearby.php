@@ -11,10 +11,12 @@ namespace GatherPress\Tests\Core\Event\Occurrence;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_REST_Request;
@@ -491,5 +493,40 @@ class Test_Nearby extends Base {
 			),
 			$request( $single )->get_data()
 		);
+	}
+
+	/**
+	 * An occurrence with a status of its own brings it to the editor, and the others follow the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::respond
+	 *
+	 * @return void
+	 */
+	public function test_respond_gives_an_occurrences_own_status(): void {
+		$post_id   = $this->series( 1, 5 );
+		$overrides = Occurrence_Overrides::get_instance();
+
+		Occurrence_Status::set( get_post( $overrides->save( $post_id, $this->key( 2 ) ) ), 'canceled' );
+
+		$request = new WP_REST_Request( 'GET', '/' );
+		$request->set_query_params(
+			array(
+				'post_id'       => $post_id,
+				'recurrence_id' => $this->key( 3 ),
+				'count'         => 3,
+				'include_past'  => false,
+			)
+		);
+
+		$occurrences = array_column(
+			Nearby_Occurrences::respond( $request )->get_data()['occurrences'],
+			null,
+			'recurrence_id'
+		);
+
+		$this->assertSame( 'canceled', $occurrences[ $this->key( 2 ) ]['status'] );
+		$this->assertArrayNotHasKey( 'status', $occurrences[ $this->key( 3 ) ] );
 	}
 }

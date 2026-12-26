@@ -454,9 +454,13 @@ describe( 'Event Date Edit showRepeat', () => {
 	it( 'shows how a repeating event repeats under its occurrence', () => {
 		useSelect.mockReturnValueOnce( repeating );
 
-		const { getByText } = renderEdit();
+		const { container, getByText } = renderEdit();
+		const repeat = getByText( 'Every week on Monday.' );
 
-		expect( getByText( 'Every week on Monday.' ) ).toHaveClass( 'gatherpress-event-date__repeat' );
+		expect( repeat ).toHaveClass( 'gatherpress-event-date__repeat' );
+
+		// Apart from the date and time, which a canceled occurrence strikes.
+		expect( container.querySelector( '.gatherpress-event-date__datetime' ) ).not.toContainElement( repeat );
 	} );
 
 	it( 'hides it when the block turns it off', () => {

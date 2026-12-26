@@ -13,6 +13,7 @@ save passes the venue too. Read `Change::get()` for the old and the
 new values.
 
 
+the ID of its `gatherpress_override` post, a child of the event.
 `datetime_end`, `timezone`, `venue`, `status`.
 
 ## Auto-generated Example
@@ -21,7 +22,7 @@ new values.
 add_action(
    'gatherpress_event_logistics_changed',
     function(
-        int $post_id,
+        int,
         GatherPress\string[] $keys
     ) {
         // Your code here.
@@ -33,12 +34,12 @@ add_action(
 
 ## Parameters
 
-- *`int`* `$post_id` The event post ID.
+- `int` $post_id The event post ID, or for a change to one occurrence's status, Other variable names: `$post_id`
 - *`GatherPress\string[]`* `$keys` What changed since the last message: `datetime_start`,
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:315](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L315)
+- [includes/core/classes/event/class-change.php:328](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L328)
 ```php
 do_action( 'gatherpress_event_logistics_changed', $post_id, $keys )
 ```

@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -608,8 +609,8 @@ final class Rsvp {
 		$responses = new Collection( $states );
 		$post_id   = $this->post instanceof WP_Post ? $this->post->ID : 0;
 
-		// If no RSVP responses are on the waiting list, quit.
-		if ( ! $responses->has_waiting_list() ) {
+		// Quit if no one is waiting, or if the event was canceled while this waited for the lock.
+		if ( ! $responses->has_waiting_list() || $this->fresh_is_canceled() ) {
 			return 0;
 		}
 
@@ -902,12 +903,13 @@ final class Rsvp {
 	 * @return bool True if the 'attending' limit has been reached, false otherwise.
 	 */
 	public function attending_limit_reached( ?State $current_response, int $guests = 0 ): bool {
-		$responses  = $this->responses();
-		$user_count = 1;
-
+		// Without a limit there is no need to read everyone's responses.
 		if ( empty( $this->capacity ) ) {
 			return false;
 		}
+
+		$responses  = $this->responses();
+		$user_count = 1;
 
 		// If the user record was previously attending adjust numbers to figure out new limit.
 		if ( $current_response && Status::ATTENDING === $current_response->data->status ) {
@@ -1203,6 +1205,43 @@ final class Rsvp {
 	}
 
 	/**
+	 * Whether the event is canceled as saved now, on these RSVPs' occurrence, read past any cached status.
+	 *
+	 * Call it after `fresh_capacity()`, which forgets the cached overrides and their meta.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the occurrence or the whole event is canceled.
+	 */
+	private function fresh_is_canceled(): bool {
+		$post_id  = $this->post->ID ?? 0;
+		$override = null === $this->recurrence_id
+			? null
+			: Occurrence_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
+
+		if ( $override ) {
+			// Only a published override counts, so its post status is read again too.
+			wp_cache_delete( $override->ID, 'posts' );
+		}
+
+		foreach ( array_filter( array( $post_id, $override?->ID ) ) as $object_id ) {
+			// WordPress caches the query as well as its result, so forgetting the result alone isn't enough.
+			$term_ids = wp_get_object_terms(
+				$object_id,
+				Event::TAXONOMY_STATUS,
+				array(
+					'fields'        => 'ids',
+					'cache_results' => false,
+				)
+			);
+
+			wp_cache_set( $object_id, $term_ids, Event::TAXONOMY_STATUS . '_relationships' );
+		}
+
+		return $this->is_canceled();
+	}
+
+	/**
 	 * A meta value of the event as its occurrence has it, such as one occurrence's own capacity.
 	 *
 	 * An occurrence's own values are read through the event's current occurrence, which a
@@ -1233,6 +1272,21 @@ final class Rsvp {
 		$post_id = $this->post->ID ?? 0;
 
 		return (bool) $this->on_occurrence( static fn(): bool => metadata_exists( 'post', $post_id, $meta_key ) );
+	}
+
+	/**
+	 * Whether the event is canceled, on these RSVPs' occurrence.
+	 *
+	 * That's the occurrence an RSVP is saved to, which a request for a repeating event may not name.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the occurrence or the whole event is canceled.
+	 */
+	public function is_canceled(): bool {
+		$post_id = $this->post->ID ?? 0;
+
+		return (bool) $this->on_occurrence( static fn(): bool => ( new Event_Status( $post_id ) )->is_canceled() );
 	}
 
 	/**

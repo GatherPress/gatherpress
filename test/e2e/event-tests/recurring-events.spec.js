@@ -1,0 +1,422 @@
+const { test, expect } = require( '@playwright/test' );
+const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { createPerson, openAs } = require( '../helpers/people' );
+const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
+const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
+const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
+const {
+	openOccurrence,
+	openPanel,
+	openSchedule,
+	publish,
+	repeatEveryFourWeeks,
+	save,
+	toggleWeekdays,
+} = require( '../helpers/schedule-editor' );
+
+/**
+ * What organizers do with a repeating event, and what its viewers then see on the page of each occurrence.
+ *
+ * Unless a test makes its own, the event repeats every Monday at 7:00 pm, and
+ * days are counted from its first Monday. Its page has GatherPress's "Event
+ * with RSVP" pattern and an Occurrence Selector.
+ */
+test.describe( 'Recurring events', () => {
+	let requestUtils;
+	let content;
+	let event;
+	let contexts;
+	let pageId;
+
+	const label = ( offset ) => `${ scheduleDay( offset ).label } 7:00 pm`;
+	const seed = async ( rsvps = [], options = {} ) => {
+		event = await seedEvent( requestUtils, 'Book club', rsvps, { content, ...options } );
+	};
+	const occurrenceKey = ( offset ) => `${ scheduleDay( offset ).iso.replaceAll( '-', '' ) }T190000`;
+	const occurrenceUrl = ( offset ) =>
+		`/event/${ event.title.toLowerCase().replaceAll( ' ', '-' ) }/${ occurrenceKey( offset ) }/`;
+	const eventDate = ( page ) => page.locator( '.entry-content > .wp-block-gatherpress-event-date' );
+	const selector = ( page ) => page.locator( '.wp-block-gatherpress-occurrence-selector' );
+
+	/**
+	 * Open a page of the event in a session of its own.
+	 *
+	 * @param {Object}      browser The browser.
+	 * @param {string}      path    The page's path.
+	 * @param {string|null} name    A member of the event's people, made if there is none, or null for a visitor.
+	 *
+	 * @return {Promise<Object>} The page.
+	 */
+	const view = async ( browser, path, name = null ) => {
+		if ( name ) {
+			event.people[ name ] ??= await createPerson( requestUtils, name );
+		}
+
+		const page = await openAs(
+			browser,
+			test.info().project.use.baseURL,
+			path,
+			name ? event.people[ name ] : null,
+		);
+
+		contexts.push( page.context() );
+
+		return page;
+	};
+
+	const createPage = async ( blocks ) => {
+		const { id } = await requestUtils.rest( {
+			path: '/wp/v2/pages',
+			method: 'POST',
+			data: { title: `Events ${ Date.now() }`, status: 'publish', content: blocks },
+		} );
+
+		return id;
+	};
+
+	test.beforeAll( async ( { browser } ) => {
+		const { baseURL, storageState } = test.info().project.use;
+
+		requestUtils = await RequestUtils.setup( { baseURL, storageStatePath: storageState } );
+
+		const context = await browser.newContext( { baseURL, storageState } );
+		const page = await context.newPage();
+
+		await getRsvpEventContent( page );
+		await page.evaluate( () =>
+			window.wp.data
+				.dispatch( 'core/block-editor' )
+				.insertBlock( window.wp.blocks.createBlock( 'gatherpress/occurrence-selector' ), 0 ),
+		);
+
+		const block = page
+			.frameLocator( 'iframe[name="editor-canvas"]' )
+			.getByRole( 'document', { name: 'Occurrences', exact: true } );
+
+		await block.getByRole( 'button', { name: 'Choose' } ).click();
+		await page.getByRole( 'button', { name: 'Scrolling cards' } ).click();
+		await expect( block.getByRole( 'button', { name: 'Choose' } ) ).toHaveCount( 0 );
+		content = await page.evaluate( () => window.wp.data.select( 'core/editor' ).getEditedPostContent() );
+		await context.close();
+	} );
+
+	test.beforeEach( () => {
+		event = null;
+		contexts = [];
+		pageId = null;
+	} );
+
+	test.afterEach( async () => {
+		await Promise.all( contexts.map( ( context ) => context.close() ) );
+		await deleteEvent( requestUtils, event );
+
+		if ( pageId ) {
+			await requestUtils.rest( { path: `/wp/v2/pages/${ pageId }`, method: 'DELETE', params: { force: true } } );
+		}
+	} );
+
+	test.afterAll( () => requestUtils.request.dispose() );
+
+	test( 'an organizer makes an event repeat until a date', async ( { page, browser } ) => {
+		const title = `Book club ${ Date.now() }`;
+
+		// A week from now, and then every week for four more.
+		event = { eventId: await createEvent( requestUtils, { title, content } ), title, people: {} };
+
+		const last = new Date( Date.now() + ( 35 * 24 * 60 * 60 * 1000 ) );
+		const format = ( options ) => last.toLocaleDateString( 'en-US', { timeZone: 'UTC', ...options } );
+
+		await openSchedule( page, event.eventId );
+		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Weekly' );
+		await page.getByRole( 'radio', { name: 'On a date' } ).click();
+		await page.getByRole( 'button', { name: /^End date:/ } ).click();
+
+		const date = page.getByRole( 'group', { name: 'Date', exact: true } );
+
+		await date.getByRole( 'spinbutton', { name: 'Year' } ).fill( format( { year: 'numeric' } ) );
+		await date.getByRole( 'combobox', { name: 'Month' } ).selectOption( format( { month: 'long' } ) );
+		await date.getByRole( 'spinbutton', { name: 'Day' } ).fill( format( { day: 'numeric' } ) );
+
+		const summary = `Every week on ${ format( { weekday: 'long' } ) }, until ${ format( { dateStyle: 'long' } ) }.`;
+
+		// Straight from the last field, which applies its day as it's left.
+		await save( page );
+		await expect( page.getByRole( 'tabpanel', { name: 'Event' } ).getByText( summary ) ).toBeVisible();
+
+		const visitor = await view( browser, `/?p=${ event.eventId }` );
+
+		await expect( eventDate( visitor ) ).toContainText( summary );
+		await expect( selector( visitor ).getByRole( 'link' ) ).toHaveCount( 5 );
+	} );
+
+	test( 'a visitor moves between occurrences with the Occurrence Selector', async ( { browser } ) => {
+		await seed();
+
+		const page = await view( browser, `/?p=${ event.eventId }` );
+
+		await expect( page, 'The address of the event leads to its next occurrence' ).toHaveURL( occurrenceUrl( 0 ) );
+		await expect( selector( page ).locator( '[aria-current]' ) ).toHaveCount( 1 );
+
+		const links = selector( page ).getByRole( 'link' );
+		const next = selector( page ).getByRole( 'button', { name: 'Next occurrences' } );
+
+		await expect( links.last() ).not.toBeInViewport();
+		await expect( async () => {
+			await next.click( { timeout: 1000 } );
+			await expect( links.last() ).toBeInViewport( { ratio: 1, timeout: 1000 } );
+		} ).toPass();
+		await links.last().click();
+
+		await expect( page ).toHaveURL( occurrenceUrl( 63 ) );
+		await expect( eventDate( page ) ).toContainText( label( 63 ) );
+	} );
+
+	test( 'an organizer changes one occurrence, and the others stay as they were', async ( { page, browser } ) => {
+		await seed();
+
+		const guest = `Guest author ${ Date.now() }`;
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+		const heading = visitor.getByRole( 'heading', { level: 1 } );
+
+		await test.step( 'save a draft, which visitors do not see', async () => {
+			await openOccurrence( page, event.eventId, label( 7 ) );
+			await page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.getByRole( 'textbox', { name: 'Add title' } )
+				.fill( guest );
+			await page.getByRole( 'button', { name: 'Save draft' } ).click();
+			await expect( page.getByTestId( 'snackbar' ).filter( { hasText: /draft saved/i } ) ).toBeVisible();
+			await visitor.reload();
+			await expect( heading ).toHaveText( event.title );
+		} );
+
+		await test.step( 'publish it, which changes only that occurrence', async () => {
+			await publish( page );
+			await visitor.reload();
+			await expect( heading ).toHaveText( guest );
+			await visitor.goto( occurrenceUrl( 14 ) );
+			await expect( heading ).toHaveText( event.title );
+		} );
+
+		await test.step( 'change the event, which still reaches the occurrence', async () => {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+				method: 'POST',
+				data: { content: `<!-- wp:paragraph --><p>Bring a pen.</p><!-- /wp:paragraph -->${ content }` },
+			} );
+			await visitor.goto( occurrenceUrl( 7 ) );
+			await expect( heading ).toHaveText( guest );
+			await expect( visitor.getByText( 'Bring a pen.' ) ).toBeVisible();
+		} );
+
+		await test.step( 'go back to the details of the event', async () => {
+			await page.getByRole( 'button', { name: 'Use the details of the event' } ).click();
+			await page.getByRole( 'dialog' ).getByRole( 'button', { name: 'Reset' } ).click();
+			await expect( page, 'The page after the reset' ).toHaveURL( occurrenceUrl( 7 ) );
+			await visitor.reload();
+			await expect( heading ).toHaveText( event.title );
+		} );
+	} );
+
+	test( 'an organizer cancels one occurrence, and the others still take RSVPs', async ( { page, browser } ) => {
+		await seed();
+		await openOccurrence( page, event.eventId, label( 0 ) );
+		await page.getByRole( 'combobox', { name: 'Occurrence status' } ).selectOption( 'Canceled' );
+		await publish( page );
+
+		const member = await view( browser, occurrenceUrl( 0 ), 'Ann' );
+
+		await expect( rsvpBlock( member ).getByRole( 'button', { name: 'Canceled' } ) ).toBeVisible();
+		await expect( rsvpBlock( member ).getByRole( 'button', { name: 'RSVP', exact: true } ) ).toHaveCount( 0 );
+
+		await member.goto( `/?p=${ event.eventId }` );
+		await expect( member, 'The address of the event passes the canceled one' ).toHaveURL( occurrenceUrl( 7 ) );
+		await attend( member );
+	} );
+
+	test( 'each occurrence has its own RSVPs and attendee limit', async ( { browser } ) => {
+		await seed( [], { capacity: 1 } );
+
+		const ann = await view( browser, occurrenceUrl( 0 ), 'Ann' );
+		const bob = await view( browser, occurrenceUrl( 0 ), 'Bob' );
+
+		await attend( ann );
+		await attend( bob, 'You’re Wait Listed' );
+		await closeModal( bob );
+
+		await bob.goto( occurrenceUrl( 7 ) );
+		await expect( attendees( bob ) ).toContainText( 'Attending (0)' );
+		await attend( bob );
+		await closeModal( bob );
+		await expect( attendees( bob ).getByRole( 'link', { name: 'Bob', exact: true } ) ).toBeVisible();
+
+		await bob.goto( occurrenceUrl( 0 ) );
+		await expect( status( bob, 'Waiting List' ) ).toBeVisible();
+		await expect( attendees( bob ) ).toContainText( 'Attending (1)' );
+		await expect( attendees( bob ).getByRole( 'link', { name: 'Ann', exact: true } ) ).toBeVisible();
+	} );
+
+	test( 'a comment shows only on the occurrence it was made on', async ( { page, browser } ) => {
+		await seed();
+
+		const comment = `See you there ${ Date.now() }`;
+
+		await page.goto( occurrenceUrl( 7 ) );
+		await page.getByRole( 'textbox', { name: 'Comment' } ).fill( comment );
+		await page.getByRole( 'button', { name: 'Post Comment' } ).click();
+		await expect( page, 'The page after commenting' ).toHaveURL( new RegExp( `${ occurrenceUrl( 7 ) }.*#comment-` ) );
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+		await expect( visitor.getByText( comment ) ).toBeVisible();
+		await visitor.goto( occurrenceUrl( 0 ) );
+		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( event.title );
+		await expect( visitor.getByText( comment ) ).toHaveCount( 0 );
+	} );
+
+	test( 'a link to an occurrence still works after the schedule changes', async ( { page, browser } ) => {
+		await seed( [ [ 'Ann', 7 ] ] );
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+		await test.step( 'move Mondays to Tuesdays', async () => {
+			await openSchedule( page, event.eventId );
+			await toggleWeekdays( page, [ 'Tuesday', 'Monday' ] );
+			await save( page );
+			await visitor.reload();
+			await expect( visitor ).toHaveURL( occurrenceUrl( 8 ) );
+			await expect( eventDate( visitor ) ).toContainText( label( 8 ) );
+			await expect( attendees( visitor ).getByRole( 'link', { name: 'Ann', exact: true } ) ).toBeVisible();
+		} );
+
+		await test.step( 'remove the occurrence', async () => {
+			await repeatEveryFourWeeks( page );
+			await save( page );
+			await visitor.reload();
+			await expect( visitor.getByRole( 'status' ).filter( { hasText: 'no longer on the schedule' } ) ).toHaveText(
+				`${ scheduleDay( 8 ).label } is no longer on the schedule. This is the next occurrence.`,
+			);
+			await expect( eventDate( visitor ) ).toContainText( label( 29 ) );
+		} );
+	} );
+
+	test( 'RSVPs open a set time before each occurrence', async ( { page, browser } ) => {
+		await seed();
+
+		// Enough days for the first occurrence to be open, and three short of the second.
+		const today = new Date().toISOString().slice( 0, 10 );
+		const days = ( ( new Date( scheduleDay( 0 ).iso ) - new Date( today ) ) / ( 24 * 60 * 60 * 1000 ) ) + 4;
+
+		await openSchedule( page, event.eventId );
+		await openPanel( page, 'RSVP settings' );
+		await page.getByRole( 'combobox', { name: 'Opens: unit' } ).selectOption( { label: 'Days' } );
+		await page.getByRole( 'spinbutton', { name: 'Opens' } ).fill( String( days ) );
+		await save( page );
+
+		const member = await view( browser, occurrenceUrl( 7 ), 'Ann' );
+		const opensOn = scheduleDay( 7 - days ).label;
+
+		await expect( rsvpBlock( member ).getByText( `RSVPs open on ${ opensOn }` ) ).toBeVisible();
+		await expect( rsvpBlock( member ).getByRole( 'button', { name: 'RSVP', exact: true } ) ).toHaveCount( 0 );
+
+		await member.goto( occurrenceUrl( 0 ) );
+		await attend( member );
+	} );
+
+	test( 'a visitor finds each occurrence in the Event Calendar', async ( { page, browser } ) => {
+		await seed();
+		await page.goto( '/wp-admin/post-new.php?post_type=page' );
+		await page.waitForFunction( () => window.wp?.blocks?.getBlockType( 'gatherpress/calendar' ) );
+
+		const calendar = await page.evaluate( () => {
+			const { createBlock, createBlocksFromInnerBlocksTemplate, serialize } = window.wp.blocks;
+			const { attributes, innerBlocks } = window.wp.data
+				.select( 'core/blocks' )
+				.getBlockVariations( 'core/query' )
+				.find( ( { name } ) => 'gatherpress-calendar' === name );
+
+			return serialize(
+				createBlock( 'core/query', attributes, createBlocksFromInnerBlocksTemplate( innerBlocks ) ),
+			);
+		} );
+
+		pageId = await createPage( calendar );
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entries = visitor.getByRole( 'button', { name: event.title } );
+		const month = scheduleDay( 0 ).label.replace( / \d+,/, '' );
+		const mondays = [ 0, 7, 14, 21, 28 ].filter(
+			( offset ) => scheduleDay( offset ).iso.slice( 0, 7 ) === scheduleDay( 0 ).iso.slice( 0, 7 ),
+		);
+
+		await visitor.getByRole( 'link', { name: 'Next Month' } ).click();
+		await expect( visitor.getByRole( 'heading', { name: month } ) ).toBeVisible();
+		await expect( entries ).toHaveCount( mondays.length );
+
+		await entries.nth( 1 ).click();
+
+		const dialog = visitor.getByRole( 'dialog' );
+
+		await expect( dialog ).toContainText( label( 7 ) );
+		await dialog.getByRole( 'link', { name: event.title } ).click();
+		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
+	} );
+
+	test( 'an event list shows every occurrence, or each event once', async ( { page, browser } ) => {
+		await seed();
+
+		const query = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				perPage: 3,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( query ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:post-title {"isLink":true} /-->
+<!-- wp:gatherpress/event-date /-->
+<!-- /wp:post-template --></div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entries = visitor.locator( '.wp-block-post-template > li' );
+
+		await expect( entries ).toHaveCount( 3 );
+
+		for ( const [ index, offset ] of [ 0, 7, 14 ].entries() ) {
+			await expect( entries.nth( index ) ).toContainText( label( offset ) );
+			await expect( entries.nth( index ).getByRole( 'link', { name: event.title } ) ).toHaveAttribute(
+				'href',
+				new RegExp( `${ occurrenceUrl( offset ) }$` ),
+			);
+		}
+
+		await page.goto( `/wp-admin/post.php?post=${ pageId }&action=edit` );
+		await page
+			.frameLocator( 'iframe[name="editor-canvas"]' )
+			.getByText( event.title )
+			.first()
+			.waitFor( { timeout: 30000 } );
+		await page.evaluate( () => {
+			const { select, dispatch } = window.wp.data;
+			const [ block ] = select( 'core/block-editor' ).getBlocks();
+
+			dispatch( 'core/block-editor' ).selectBlock( block.clientId );
+		} );
+		await page.getByRole( 'checkbox', { name: 'Show Repeating Events Once' } ).check();
+		await save( page );
+
+		await visitor.reload();
+		await expect( entries ).toHaveCount( 1 );
+		await expect( entries ).toContainText( label( 0 ) );
+	} );
+} );

@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -488,10 +489,19 @@ final class Rest_Api {
 	public function email( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$params = $request->get_params();
 
-		// The server picks a change message's recipients, every occurrence's included, so it needs no occurrence.
+		// The server picks a change message's recipients. A recurrence ID says the change is to that occurrence,
+		// whose override holds it. Without an override there is no change, which `send()` refuses.
 		if ( ! empty( $params['change'] ) ) {
-			$result = Change::get_instance()->send(
-				intval( $params['post_id'] ),
+			$post_id = intval( $params['post_id'] );
+			$key     = (string) ( $params['recurrence_id'] ?? '' );
+			$result  = Change::get_instance()->send(
+				'' === $key
+					? $post_id
+					: (int) Occurrence_Overrides::get_instance()->find(
+						$post_id,
+						// A schedule change since the message was opened can have moved the occurrence.
+						Occurrence_Link::get_instance()->current_id( $post_id, $key )
+					)?->ID,
 				! empty( $params['send']['not_attending'] ),
 				$params['message'] ?? '',
 				$params['subject'] ?? '',

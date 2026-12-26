@@ -17,9 +17,11 @@ use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
-use GatherPress\Core\Rsvp\Query;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use WP_Error;
 use WP_REST_Request;
 
@@ -31,18 +33,27 @@ use WP_REST_Request;
  * does, with `Planner`, and compares the two schedules the way
  * `Occurrence_Aliases` does after the write, so an occurrence shown as moved is one
  * whose RSVPs would follow it. A removed occurrence says how many RSVPs it has,
- * since they stay with an occurrence the series no longer has. `Preview`
- * answers its route with this.
+ * and where they could move, since they stay with an occurrence the series no
+ * longer has unless the organizer chooses otherwise. `Preview` answers its
+ * route with this.
  *
  * @since TBD
  *
- * @phpstan-type PreviewOccurrence array{id: string, label: string, rsvps: int}
+ * @phpstan-type PreviewTarget array{id: string, label: string}
+ * @phpstan-type PreviewOccurrence array{
+ *     id: string,
+ *     label: string,
+ *     rsvps: int,
+ *     targets?: array{next: ?PreviewTarget, same_month: ?PreviewTarget},
+ *     kept?: int
+ * }
  * @phpstan-type PreviewGroup array{total: int, occurrences: array<int, mixed>}
  * @phpstan-type PreviewChanges array{
  *     removed: PreviewGroup,
  *     moved: PreviewGroup,
  *     added: PreviewGroup,
- *     through: ?string
+ *     through: ?string,
+ *     notifies: bool
  * }
  */
 final class Changes {
@@ -146,8 +157,8 @@ final class Changes {
 	 * @param Rule[]               $next The rules the plan would leave.
 	 *
 	 * @return array<string, mixed> The `removed`, `moved` and `added` groups, each with its `total` and `occurrences`,
-	 *                              and `through`, the last occurrence compared in full, or null when every occurrence
-	 *                              was.
+	 *                              `through`, the last occurrence compared in full, or null when every occurrence
+	 *                              was, and `notifies`, whether a save emails any attendee.
 	 * @phpstan-return PreviewChanges
 	 */
 	protected function changes( array $plan, array $next ): array {
@@ -158,10 +169,11 @@ final class Changes {
 
 		if ( 'none' === $plan['action'] ) {
 			return array(
-				'removed' => $empty,
-				'moved'   => $empty,
-				'added'   => $empty,
-				'through' => null,
+				'removed'  => $empty,
+				'moved'    => $empty,
+				'added'    => $empty,
+				'through'  => null,
+				'notifies' => false,
 			);
 		}
 
@@ -174,17 +186,33 @@ final class Changes {
 		$before   = self::by_id( $compared['before'] );
 		$after    = self::by_id( $compared['after'] );
 		$removed  = $this->removed( $before, $after, $map, $through, $gone );
-		$rsvps    = $this->rsvp_counts( array_merge( array_keys( $removed ), array_keys( $map ) ) );
-		$moved    = array_filter(
+		$counts   = Occurrence_Link::get_instance()->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES );
+		$rsvps    = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
+		$held     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
+		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
+		$moved = array_filter(
 			self::moved( $before, $after, $map ),
 			static fn( array $pair ): bool => self::within( $pair[0], $through )
+				|| in_array( $pair[0]->recurrence_id, $held, true )
 		);
 
 		return array(
-			'removed' => $this->group( array_values( $removed ), $rsvps ),
-			'moved'   => $this->moved_group( array_values( $moved ), $rsvps ),
-			'added'   => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
-			'through' => $through?->label(),
+			'removed'  => $this->with_targets(
+				$this->group( array_values( $removed ), $rsvps ),
+				$removed,
+				$next,
+				array_combine( array_keys( $counts ), array_column( $counts, 'matching' ) ),
+				$map
+			),
+			'moved'    => $this->moved_group( array_values( $moved ), $rsvps ),
+			'added'    => $this->group( array_values( $this->added( $before, $after, $map, $through ) ), array() ),
+			'through'  => $through?->label(),
+			// An event that starts to repeat with this change has the notice that offers to tell attendees instead.
+			'notifies' => Schedule_Notifier::get_instance()->would_email(
+				$this->post_id,
+				$previous,
+				$this->to_tell( $before, $after, $removed, $map )
+			),
 		);
 	}
 
@@ -217,6 +245,33 @@ final class Changes {
 		);
 
 		return $compared + $this->removed_beyond( $through, $gone, $map );
+	}
+
+	/**
+	 * The occurrences whose attendees have something to hear: removed, moved, or at another moment on the same date.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by ID.
+	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by ID.
+	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
+	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
+	 *
+	 * @return string[] Their recurrence IDs, without those canceled on their own.
+	 */
+	protected function to_tell( array $before, array $after, array $removed, array $map ): array {
+		// A change of timezone keeps an occurrence's ID, but not its moment.
+		$retimed  = array_filter(
+			array_intersect_key( $before, $after ),
+			static fn( Occurrence $was ): bool => $was->start->getTimestamp()
+				!== $after[ $was->recurrence_id ]->start->getTimestamp()
+		);
+		$statuses = Occurrence_Status::of_occurrences( $this->post_id );
+
+		return array_filter(
+			array_map( 'strval', array_keys( $removed + $map + $retimed ) ),
+			static fn( string $id ): bool => Status::STATUS_CANCELED !== ( $statuses[ strtolower( $id ) ] ?? '' )
+		);
 	}
 
 	/**
@@ -354,7 +409,7 @@ final class Changes {
 		}
 
 		$current = $this->event->occurrences();
-		$ids     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id );
+		$ids     = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 
 		foreach ( array_diff( $ids, array_keys( $map ) ) as $id ) {
 			$occurrence = $current->find( $id );
@@ -400,42 +455,6 @@ final class Changes {
 	}
 
 	/**
-	 * How many RSVPs each of some occurrences has, for those that have any.
-	 *
-	 * @since TBD
-	 *
-	 * @param string[] $ids The occurrences' IDs.
-	 *
-	 * @return array<string, int> Each occurrence's ID to its number of RSVPs, leaving out occurrences without RSVPs.
-	 */
-	protected function rsvp_counts( array $ids ): array {
-		$counts      = array();
-		$occurrences = array_intersect(
-			$ids,
-			Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id )
-		);
-
-		foreach ( $occurrences as $id ) {
-			// A count, so a long roster isn't loaded. The first occurrence has RSVPs without a row, so it can be
-			// listed without any.
-			$count = (int) Query::get_instance()->get_rsvps(
-				array(
-					'post_id'                  => $this->post_id,
-					'status'                   => 'approve',
-					'count'                    => true,
-					Occurrence_Link::QUERY_VAR => $id,
-				)
-			);
-
-			if ( 0 < $count ) {
-				$counts[ $id ] = $count;
-			}
-		}
-
-		return $counts;
-	}
-
-	/**
 	 * Occurrences as a group: how many there are, and the first few with every one that has RSVPs.
 	 *
 	 * @since TBD
@@ -459,6 +478,59 @@ final class Changes {
 			'total'       => count( $occurrences ),
 			'occurrences' => $listed,
 		);
+	}
+
+	/**
+	 * A group of removed occurrences, with where the RSVPs of each could move.
+	 *
+	 * Only an occurrence someone is attending, or on the waiting list of, has
+	 * RSVPs to move or cancel. A schedule that stops repeating has no other
+	 * occurrence to choose.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed>      $group   The group.
+	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
+	 * @param Rule[]                    $next    The rules the plan would leave.
+	 * @param array<string, int>        $holding How many RSVPs of each occurrence are attending or waiting, by ID.
+	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
+	 * @phpstan-param PreviewGroup $group
+	 *
+	 * @return array<string, mixed> The group. Each occurrence whose RSVPs need a choice has `targets`, and in `kept`
+	 *                              how many of its RSVPs stay whatever is chosen.
+	 * @phpstan-return PreviewGroup
+	 */
+	protected function with_targets(
+		array $group,
+		array $removed,
+		array $next,
+		array $holding,
+		array $map = array()
+	): array {
+		$targets = $next ? new Rsvp_Targets( $this->post_id, $next, $map ) : null;
+		$now     = time();
+
+		foreach ( $group['occurrences'] as $index => $entry ) {
+			$occurrence = $removed[ $entry['id'] ];
+			$affected   = $holding[ $entry['id'] ] ?? 0;
+
+			if ( ! $targets || ! $affected || $occurrence->start->getTimestamp() <= $now ) {
+				continue;
+			}
+
+			$group['occurrences'][ $index ]['kept'] = $entry['rsvps'] - $affected;
+
+			foreach ( array( Rsvp_Choice::NEXT, Rsvp_Choice::SAME_MONTH ) as $choice ) {
+				$target = $targets->find( $choice, $occurrence );
+
+				$group['occurrences'][ $index ]['targets'][ $choice->value ] = $target ? array(
+					'id'    => $target->recurrence_id,
+					'label' => $target->label(),
+				) : null;
+			}
+		}
+
+		return $group;
 	}
 
 	/**

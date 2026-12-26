@@ -32,7 +32,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/blocks/calendar/class-projected-entry.php:130](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/calendar/class-projected-entry.php#L130)
+- [includes/core/classes/blocks/calendar/class-projected-entry.php:131](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/calendar/class-projected-entry.php#L131)
 ```php
 apply_filters( 'gatherpress_calendar_projection_action_blocks', self::ACTION_BLOCKS )
 ```

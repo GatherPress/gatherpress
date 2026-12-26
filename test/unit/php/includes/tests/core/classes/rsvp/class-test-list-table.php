@@ -21,6 +21,7 @@ use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Tests\Base;
@@ -463,6 +464,78 @@ class Test_List_Table extends Base {
 			$this->list_table->column_default( $row, 'response' ),
 			'Failed to assert response column shows Not Attending.'
 		);
+	}
+
+	/**
+	 * An RSVP a schedule change moved or canceled says so in the response column.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::column_default
+	 *
+	 * @return void
+	 */
+	public function test_column_default_response_schedule_change(): void {
+		$comment_id = $this->make_user_rsvp( Status::ATTENDING );
+		$column     = fn(): string => $this->list_table->column_default( $this->with_state( $comment_id ), 'response' );
+
+		wp_delete_object_term_relationships( $comment_id, Status::TAXONOMY );
+		$this->assertSame( '-', $column() );
+
+		$this->set_comment_status( $comment_id, Schedule_Change::MOVED );
+		$this->assertSame( 'Moved to another occurrence', $column() );
+
+		$this->set_comment_status( $comment_id, Schedule_Change::CANCELED );
+		$this->assertSame( 'Canceled with its occurrence', $column() );
+	}
+
+	/**
+	 * An RSVP a schedule change moved or canceled is listed as a record, which can only be deleted.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::column_attendee
+	 * @covers ::process_bulk_action
+	 * @covers ::single_row
+	 * @covers ::get_rsvps
+	 * @covers ::get_views
+	 *
+	 * @return void
+	 */
+	public function test_records(): void {
+		$comment_id = $this->make_user_rsvp( Status::ATTENDING );
+
+		$this->set_comment_status( $comment_id, Schedule_Change::MOVED );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$rows = array_column( Utility::invoke_hidden_method( $this->list_table, 'get_rsvps' ), null, 'comment_ID' );
+		$row  = $rows[ $comment_id ];
+		$html = $this->list_table->column_attendee( $row );
+
+		$this->assertStringContainsString( 'action=delete', $html );
+		$this->assertStringNotContainsString( 'action=approve', $html );
+		$this->assertStringNotContainsString( 'action=unapprove', $html );
+		$this->assertStringNotContainsString( 'action=spam', $html );
+
+		ob_start();
+		$this->list_table->single_row( $row );
+		$this->assertStringContainsString( Schedule_Change::MOVED, (string) ob_get_clean() );
+
+		$_REQUEST['gatherpress_rsvp_id'] = array( $comment_id );
+		$_REQUEST['action']              = 'approve';
+
+		$this->set_post_params(
+			array(
+				'_wpnonce' => wp_create_nonce( Rsvp::COMMENT_TYPE ),
+			)
+		);
+
+		$result = $this->list_table->process_bulk_action();
+
+		unset( $_REQUEST['gatherpress_rsvp_id'], $_REQUEST['action'] );
+
+		$this->assertSame( 1, $result['failed'] );
+		$this->assertSame( Schedule_Change::MOVED, get_comment( $comment_id )->comment_approved );
 	}
 
 	/**

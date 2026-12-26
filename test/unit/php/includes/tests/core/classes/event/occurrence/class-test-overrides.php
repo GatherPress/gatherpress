@@ -8,6 +8,9 @@
 
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Blocks\Event_Query;
 use GatherPress\Core\Calendar\External\External;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
@@ -16,6 +19,8 @@ use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Lock;
@@ -30,6 +35,7 @@ use WP_Error;
 use WP_Post;
 use WP_Query;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Class Test_Overrides.
@@ -210,6 +216,7 @@ class Test_Overrides extends Base {
 			array( 'filter', 'wp_unique_post_slug', 10, 'keep_slug' ),
 			array( 'filter', 'pre_trash_post', 10, 'refuse_trash' ),
 			array( 'action', 'clean_post_cache', 10, 'flush' ),
+			array( 'filter', 'the_posts', 10, 'prime' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
 			array( 'action', 'after_delete_post', 10, 'touch_series' ),
 			array( 'filter', 'gatherpress_event_occurrences_carried', 10, 'carry' ),
@@ -286,7 +293,7 @@ class Test_Overrides extends Base {
 
 		$this->assertContains( Venue::TAXONOMY, $taxonomies );
 		$this->assertContains( Topic::TAXONOMY, $taxonomies );
-		$this->assertNotContains( Event::TAXONOMY_STATUS, $taxonomies, "An occurrence's status is its series'." );
+		$this->assertContains( Event::TAXONOMY_STATUS, $taxonomies );
 	}
 
 	/**
@@ -2784,7 +2791,7 @@ class Test_Overrides extends Base {
 		$series = $this->series();
 		$ids    = array();
 
-		for ( $i = 0; $i <= Occurrence_Overrides::DELETE_BATCH; $i++ ) {
+		for ( $i = 0; $i <= Occurrence_Overrides::BATCH_SIZE; $i++ ) {
 			$ids[] = $this->raw_override( $series, 'date-' . $i );
 		}
 
@@ -2815,7 +2822,10 @@ class Test_Overrides extends Base {
 		$series   = $this->series();
 		$key      = strtolower( self::SECOND );
 
-		$this->assertSame( array(), Utility::invoke_hidden_method( $instance, 'lookup', array( $series ) ) );
+		$this->assertSame(
+			array( $series => array() ),
+			Utility::invoke_hidden_method( $instance, 'lookup', array( array( $series ) ) )
+		);
 
 		$first = $this->raw_override( $series, $key );
 		$this->raw_override( $series, $key );
@@ -2827,7 +2837,7 @@ class Test_Overrides extends Base {
 				$key                      => $first,
 				strtolower( self::THIRD ) => $third,
 			),
-			Utility::invoke_hidden_method( $instance, 'lookup', array( $series ) ),
+			Utility::invoke_hidden_method( $instance, 'lookup', array( array( $series ) ) )[ $series ],
 			"The first created wins, and another series' override is left out."
 		);
 
@@ -3135,5 +3145,349 @@ class Test_Overrides extends Base {
 		add_filter( 'wp_insert_post_empty_content', $refuse, 11 );
 		$this->assertFalse( $instance->carry( true, $series, array( self::FIRST => self::THIRD ) ) );
 		remove_filter( 'wp_insert_post_empty_content', $refuse, 11 );
+	}
+
+	/**
+	 * A canceled occurrence shows as canceled, and the series' other ones and the series itself don't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::set
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::own
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::of_occurrences
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::of_series
+	 * @covers ::terms
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrence::with_status
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::with_own_statuses
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::status
+	 *
+	 * @return void
+	 */
+	public function test_cancel_one_occurrence(): void {
+		$instance = Occurrence_Overrides::get_instance();
+		$series   = $this->series();
+		$override = get_post( $this->override( $series, self::SECOND ) );
+
+		$this->assertSame( '', Occurrence_Status::own( null ) );
+		$this->assertSame( '', Occurrence_Status::own( $override ), 'A new override follows its event.' );
+		$this->assertSame( array(), Occurrence_Status::of_occurrences( $series ) );
+		$this->assertTrue( Occurrence_Status::set( $override, 'canceled' ) );
+		$this->assertSame( 'canceled', Occurrence_Status::own( $override ) );
+		$this->assertSame(
+			array( strtolower( self::SECOND ) => 'canceled' ),
+			Occurrence_Status::of_occurrences( $series )
+		);
+		$this->assertFalse( ( new Status( $series ) )->is_canceled(), 'The series goes ahead.' );
+
+		$dates = static fn(): array => array_map(
+			static fn( string $key ): bool => ( new Event( $series ) )->occurrences()->find( $key )->is_canceled(),
+			array( self::FIRST, self::SECOND, self::THIRD )
+		);
+
+		$this->assertSame( array( false, true, false ), $dates() );
+
+		$this->show( $series, self::SECOND );
+
+		$this->assertTrue( ( new Status( $series ) )->is_canceled(), 'The occurrence shown is canceled.' );
+		$this->assertSame( 'scheduled', Occurrence_Status::of_series( $series ) );
+		$this->assertSame( array( false, true, false ), $dates(), "The occurrence shown doesn't change the others." );
+		$this->assertStringContainsString(
+			'STATUS:CANCELLED',
+			( new External( $series ) )->get_ical_event_string(),
+			'Its calendar download says so.'
+		);
+
+		$this->show( $series, self::THIRD );
+
+		$this->assertFalse( ( new Status( $series ) )->is_canceled(), 'Another occurrence goes ahead.' );
+
+		$listed = ( new Event( $series ) )->occurrences()->in_range(
+			new DateTimeImmutable( '2099-01-01' ),
+			new DateTimeImmutable( '2099-01-20' )
+		);
+
+		$this->assertSame(
+			array( 'scheduled', 'canceled', 'scheduled' ),
+			array_column( $listed, 'status' ),
+			'The canceled occurrence stays listed.'
+		);
+
+		// A draft shows nothing, so the occurrence goes ahead until it's published.
+		wp_update_post(
+			array(
+				'ID'          => $override->ID,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame( array( false, false, false ), $dates() );
+	}
+
+	/**
+	 * A series' published overrides, by slug, without its drafts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::published
+	 *
+	 * @return void
+	 */
+	public function test_published(): void {
+		$instance = Occurrence_Overrides::get_instance();
+		$series   = $this->series();
+
+		$this->assertSame( array(), $instance->published( $series ) );
+
+		$override = $this->override( $series, self::SECOND );
+		$instance->save( $series, self::THIRD, Occurrence_Overrides::DRAFT );
+
+		$this->assertSame(
+			array( strtolower( self::SECOND ) => $override ),
+			wp_list_pluck( $instance->published( $series ), 'ID' )
+		);
+	}
+
+	/**
+	 * Every override is found when there are more than one query reads.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::lookup
+	 *
+	 * @return void
+	 */
+	public function test_lookup_reads_every_batch(): void {
+		$series = $this->series();
+		$other  = $this->series();
+		$count  = Occurrence_Overrides::BATCH_SIZE + 1;
+
+		for ( $i = 0; $i < $count; $i++ ) {
+			$this->factory()->post->create(
+				array(
+					'post_type'   => Occurrence_Overrides::POST_TYPE,
+					'post_status' => Occurrence_Overrides::STATUS,
+					'post_parent' => $series,
+					'post_name'   => 'occurrence-' . $i,
+				)
+			);
+		}
+
+		$last   = $this->override( $other, self::SECOND );
+		$lookup = Utility::invoke_hidden_method(
+			Occurrence_Overrides::get_instance(),
+			'lookup',
+			array( array( $series, $other ) )
+		);
+
+		$this->assertCount( $count, $lookup[ $series ] );
+		$this->assertSame( array( strtolower( self::SECOND ) => $last ), $lookup[ $other ] );
+	}
+
+	/**
+	 * A list's events have their overrides loaded together, and other posts are left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prime
+	 * @covers ::lookup
+	 * @covers ::overrides_of
+	 *
+	 * @return void
+	 */
+	public function test_prime(): void {
+		global $wpdb;
+
+		$instance = Occurrence_Overrides::get_instance();
+		$edited   = $this->series();
+		$plain    = $this->series();
+		$page     = $this->factory()->post->create_and_get( array( 'post_type' => 'page' ) );
+		$override = $this->override( $edited, self::SECOND );
+
+		Occurrence_Status::set( get_post( $override ), 'canceled' );
+		wp_cache_flush();
+
+		$posts = array( get_post( $edited ), get_post( $plain ), $page );
+
+		$this->assertSame( $posts, $instance->prime( $posts ) );
+
+		$before = $wpdb->num_queries;
+
+		$this->assertSame( $override, $instance->find( $edited, self::SECOND )->ID );
+		$this->assertNull( $instance->find( $plain, self::SECOND ) );
+		$this->assertSame( $before, $wpdb->num_queries, 'Nothing left to look up.' );
+
+		$instance->prime( $posts );
+
+		$this->assertSame( $before, $wpdb->num_queries, 'Not loaded twice.' );
+		$this->assertNull( $instance->prime( null ), "A plugin's filter can return anything." );
+	}
+
+	/**
+	 * An occurrence takes any status, including the default one, and follows its series again without one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::set
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::own
+	 *
+	 * @return void
+	 */
+	public function test_set_status(): void {
+		$series   = $this->series();
+		$override = get_post( $this->override( $series, self::SECOND ) );
+		$status   = static fn(): string => ( new Event( $series ) )->occurrences()->find( self::SECOND )->status;
+
+		$this->assertFalse( Occurrence_Status::set( $override, 'unknown' ) );
+		$this->assertFalse( Occurrence_Status::set( get_post( $series ), 'canceled' ), 'Not an override.' );
+
+		( new Status( $series ) )->set( 'postponed' );
+
+		$this->assertSame( 'postponed', $status(), 'It follows its event.' );
+
+		foreach ( array( 'canceled', 'scheduled', 'tentative' ) as $slug ) {
+			$this->assertTrue( Occurrence_Status::set( $override, $slug ) );
+			$this->assertSame( $slug, Occurrence_Status::own( $override ) );
+			$this->assertSame( $slug, $status() );
+		}
+
+		$this->assertTrue( Occurrence_Status::set( $override, 'scheduled' ) );
+		$this->assertTrue( Occurrence_Status::set( $override, '' ) );
+		$this->assertSame( '', Occurrence_Status::own( $override ) );
+		$this->assertSame( 'postponed', $status(), 'It follows its event again.' );
+	}
+
+	/**
+	 * One occurrence of a canceled series can go ahead, and is then the series' primary one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::terms
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::with_own_statuses
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
+	 *
+	 * @return void
+	 */
+	public function test_canceled_series_keeps_one_occurrence(): void {
+		$series = $this->series();
+		$second = get_post( $this->override( $series, self::SECOND ) );
+
+		( new Status( $series ) )->set( 'canceled' );
+		Occurrence_Status::set( get_post( $this->override( $series, self::FIRST ) ), 'canceled' );
+
+		$occurrences = ( new Event( $series ) )->occurrences();
+
+		$this->assertTrue( $occurrences->find( self::SECOND )->is_canceled(), 'It follows its event.' );
+		$this->assertSame( self::FIRST, $occurrences->primary()->recurrence_id );
+
+		Occurrence_Status::set( $second, 'scheduled' );
+
+		$this->assertSame( self::SECOND, $occurrences->primary()->recurrence_id, 'The one going ahead.' );
+		$this->assertFalse( $occurrences->primary()->is_canceled() );
+		$this->assertTrue( $occurrences->find( self::THIRD )->is_canceled() );
+
+		$this->show( $series, self::SECOND );
+		$this->assertSame( array( 'scheduled' ), ( new Status( $series ) )->get_all() );
+
+		$this->show( $series, self::THIRD );
+		$this->assertTrue( ( new Status( $series ) )->is_canceled() );
+	}
+
+	/**
+	 * The primary occurrence passes canceled ones, unless every one left is canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::primary_from_rules
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active
+	 *
+	 * @return void
+	 */
+	public function test_primary_passes_canceled_occurrences(): void {
+		$instance = Occurrence_Overrides::get_instance();
+		$series   = $this->series();
+		$primary  = static fn(): string => ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+
+		$this->assertSame( self::FIRST, $primary() );
+
+		Occurrence_Status::set( get_post( $this->override( $series, self::FIRST ) ), 'canceled' );
+		Occurrence_Status::set( get_post( $this->override( $series, self::SECOND ) ), 'canceled' );
+
+		$this->assertSame( self::THIRD, $primary() );
+
+		( new Status( $series ) )->set( 'canceled' );
+
+		$this->assertSame( self::FIRST, $primary(), 'Once the whole series is canceled, it stays on the first.' );
+
+		( new Status( $series ) )->set( 'scheduled' );
+
+		$this->assertSame( self::THIRD, $primary() );
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'ends_on'   => '2099-01-12',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$only = ( new Event( $series ) )->occurrences();
+
+		$this->assertSame( self::FIRST, $only->primary()->recurrence_id, 'The next occurrence once all are canceled.' );
+		$this->assertTrue( $only->primary()->is_canceled() );
+		$this->assertNull(
+			Utility::invoke_hidden_method(
+				$only,
+				'next_active',
+				array(
+					( new Event( $series ) )->rules()->all()[0],
+					new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * A canceled occurrence's row keeps the event's own status in the editor's record of the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Fields::own_rest_fields
+	 * @covers \GatherPress\Core\Blocks\Event_Query::rest_prepare_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_row_carries_its_status(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		rest_get_server();
+		Rest_Api::get_instance()->register_status_field();
+
+		$series = $this->series();
+
+		Occurrence_Status::set( get_post( $this->override( $series, self::SECOND ) ), 'canceled' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( 'context', 'edit' );
+
+		$prepare = static fn( string $key, WP_Post $row ): array => Event_Query::get_instance()
+			->rest_prepare_occurrence(
+				new WP_REST_Response( array( 'gatherpress_status' => 'canceled' ) ),
+				$row,
+				$request
+			)
+			->get_data();
+
+		$canceled = $prepare( self::SECOND, $this->row( $series, self::SECOND ) );
+
+		$this->assertSame( 'canceled', $canceled['gatherpress_occurrence']['status'] );
+		$this->assertSame( 'scheduled', $canceled['gatherpress_status'], "The event's own status." );
+		$this->assertArrayNotHasKey(
+			'status',
+			$prepare( self::THIRD, $this->row( $series, self::THIRD ) )['gatherpress_occurrence']
+		);
 	}
 }

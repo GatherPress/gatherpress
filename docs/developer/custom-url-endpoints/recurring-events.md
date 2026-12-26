@@ -76,8 +76,21 @@ the index only to tell upcoming from past.
 The event's own saved dates, and its row in `gatherpress_events`, stay on the
 series' first occurrence.
 
-The rules are the whole schedule. A single occurrence can't be canceled, moved or
-edited on its own, and an occurrence is canceled when its event is.
+The rules are the whole schedule, and a single occurrence can't be moved on its
+own. What an occurrence changes, such as its title, venue or status, is stored
+in a `gatherpress_override` post, a child of the event. Its status is a term of
+the event status taxonomy on that post, and wins over the event's. Without one,
+it follows the event. WordPress gives every override the default term, so
+`Event\Occurrence\Status::own()` tells a chosen default from one that follows.
+Any status the event's post type has works, including ones added with
+the `gatherpress_event_statuses` filter. `Event\Status` reads the status of the
+occurrence being shown, so a status does what it does for a one-off event. The
+occurrence keeps its place in the schedule, its page, and its entries in lists
+and the calendar.
+
+`Occurrences::primary()`, and lists that show each event once, pass a canceled
+occurrence when a later one goes ahead. `Occurrence::is_canceled()` is true for
+one canceled on its own, or with its event.
 
 ### Per-occurrence pages
 
@@ -123,9 +136,12 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past occurrences in subscribed calendars do not change. |
 | One occurrence on its own | `RECURRENCE-ID` | The occurrence's key, with the series' `UID`, as in a per-occurrence download. |
 
-A single occurrence can't be changed apart from its series. If that is added, a
-canceled occurrence maps to `EXDATE`, and a moved or edited occurrence to a second `VEVENT`
-with the series' `UID` and its original key as `RECURRENCE-ID`.
+A per-occurrence download of a canceled occurrence has `STATUS:CANCELLED`. It
+doesn't have the `RECURRENCE-ID` described above yet. When the generator writes rules,
+an occurrence canceled on its own maps to an `EXDATE` in the series' `VEVENT`,
+and an edited one to a second `VEVENT` with the series' `UID` and its original
+key as `RECURRENCE-ID`. An occurrence can't be moved yet. If that is added, it
+maps the same way as an edited one.
 
 ### Example
 

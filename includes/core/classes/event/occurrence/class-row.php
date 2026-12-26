@@ -438,6 +438,8 @@ final class Row {
 	/**
 	 * Every occurrence the index holds for an event, in occurrence order.
 	 *
+	 * With the one past the horizon, if it has one, as that is the one its row shows.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.

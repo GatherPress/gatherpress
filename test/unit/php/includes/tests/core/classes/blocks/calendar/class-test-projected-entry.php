@@ -214,6 +214,14 @@ class Test_Projected_Entry extends Base {
 			'The modal manager\'s links stay after a magic link, though they drop its confirmation.'
 		);
 
+		$this->set_request_uri( '/calendar/?query-0-page=14&gatherpress_dropdown=7-1' );
+
+		$this->assertSame(
+			$open . $close,
+			Projected_Entry::without_links( $open . $close ),
+			'The modal manager\'s links stay while a dropdown is open, though they close it.'
+		);
+
 		// With plain permalinks every address has the same path, and only the query tells them apart.
 		$this->set_request_uri( '/?page_id=7' );
 

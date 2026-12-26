@@ -217,24 +217,29 @@ final class Email {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id Event post ID.
-	 * @param array  $send    The groups to send to.
-	 * @param string $message The message.
-	 * @param string $subject The subject line. Defaults to the `📅 {title}` template when empty.
+	 * @param int         $post_id       Event post ID.
+	 * @param array       $send          The groups to send to.
+	 * @param string      $message       The message.
+	 * @param string      $subject       The subject line. Defaults to the `📅 {title}` template when empty.
+	 * @param string|null $recurrence_id The occurrence that changed, or null when the whole event did.
 	 * @phpstan-param array{attending: bool, waiting_list: bool, not_attending: bool} $send
 	 *
 	 * @return bool True when every part is queued, false otherwise.
 	 */
-	public function send_change_emails( int $post_id, array $send, string $message, string $subject ): bool {
-		$mailer = Mailer::get_instance();
-		$queued = true;
-		// A change to the event is a change to each of its occurrences, so every occurrence's RSVPs hear of it.
+	public function send_change_emails(
+		int $post_id,
+		array $send,
+		string $message,
+		string $subject,
+		?string $recurrence_id = null
+	): bool {
+		$mailer  = Mailer::get_instance();
+		$queued  = true;
 		$payload = array(
-			'post_id'          => $post_id,
-			'message'          => $message,
-			'subject'          => $subject,
-			'every_occurrence' => true,
-		);
+			'post_id' => $post_id,
+			'message' => $message,
+			'subject' => $subject,
+		) + self::change_payload( $recurrence_id );
 
 		if ( $send['attending'] || $send['waiting_list'] ) {
 			$queued = $mailer->queue(
@@ -259,6 +264,24 @@ final class Email {
 		}
 
 		return $queued;
+	}
+
+	/**
+	 * The part of a change message's payload that says whose RSVPs it goes to.
+	 *
+	 * A change to the event is a change to each of its occurrences, so every occurrence's
+	 * RSVPs hear of it. A change to one occurrence is only for its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $recurrence_id The occurrence that changed, or null when the whole event did.
+	 *
+	 * @return array<string, mixed> The payload's `every_occurrence` or `recurrence_id`.
+	 */
+	public static function change_payload( ?string $recurrence_id ): array {
+		return null === $recurrence_id
+			? array( 'every_occurrence' => true )
+			: self::occurrence_payload( $recurrence_id );
 	}
 
 	/**
@@ -380,7 +403,8 @@ final class Email {
 				'attending'    => ! empty( $send['attending'] ),
 				'waiting_list' => ! empty( $send['waiting_list'] ),
 			),
-			(int) ( $payload['post_id'] ?? 0 )
+			(int) ( $payload['post_id'] ?? 0 ),
+			self::occurrence_of( $payload )
 		);
 	}
 
@@ -396,14 +420,17 @@ final class Email {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $send    Which RSVP statuses to send to.
-	 * @param int                  $post_id The event post ID.
+	 * @param array<string, mixed> $send          Which RSVP statuses to send to.
+	 * @param int                  $post_id       The event post ID.
+	 * @param string|null          $recurrence_id Optional. The only occurrence to read, for a change to one occurrence.
 	 *
 	 * @return array<int, Recipient> Recipient rows, in comment ID order.
 	 */
-	public function every_occurrence_recipients( array $send, int $post_id ): array {
+	public function every_occurrence_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
 		$link           = Occurrence_Link::get_instance();
-		$recurrence_ids = $link->occurrences_with_rsvps( $post_id );
+		$recurrence_ids = null === $recurrence_id
+			? $link->occurrences_with_rsvps( $post_id )
+			: array( $recurrence_id );
 		$occurrences    = ( new Event( $post_id ) )->occurrences();
 		$rows           = array();
 
@@ -454,7 +481,7 @@ final class Email {
 	 *
 	 * @return string The key.
 	 */
-	private static function recipient_key( array $row ): string {
+	public static function recipient_key( array $row ): string {
 		if ( is_email( $row['email'] ) ) {
 			return strtolower( $row['email'] );
 		}
@@ -552,7 +579,7 @@ final class Email {
 	private function get_reminder_attendees( array $payload ): array {
 		$post_id       = (int) ( $payload['post_id'] ?? 0 );
 		$start         = (string) ( $payload['start'] ?? '' );
-		$recurrence_id = self::occurrence_of( $payload );
+		$recurrence_id = self::reminder_occurrence( $payload );
 		// An occurrence that moved since the reminder was queued is reminded for its new start.
 		$current = null === $recurrence_id
 			? get_post_meta( $post_id, Scheduler::START_META_KEY, true )
@@ -560,7 +587,8 @@ final class Email {
 
 		if (
 			'publish' !== get_post_status( $post_id )
-			|| ( new Status( $post_id ) )->is_canceled()
+			// An occurrence's own status counts, not its event's, which `occurrence_start()` has checked.
+			|| ( null === $recurrence_id && ( new Status( $post_id ) )->is_canceled() )
 			|| (int) strtotime( $start ) <= time()
 			|| $current !== $start
 		) {
@@ -570,7 +598,7 @@ final class Email {
 		return $this->get_rsvp_recipients(
 			array( 'attending' => true ),
 			$post_id,
-			self::reminder_occurrence( $payload )
+			$recurrence_id
 		);
 	}
 
@@ -728,8 +756,11 @@ final class Email {
 	 * @param string $subject          Optional subject line. Empty falls back to the default template.
 	 * @param bool   $show_rsvp_button Whether the body offers the RSVP button. Default true.
 	 * @param array  $sections         Optional. More of the template to show: `show_online_link`,
-	 *                                 `show_calendar_links` and `rsvp_button_label`.
+	 *                                 `show_calendar_links`, `rsvp_button_label` and `changes`, or to leave out:
+	 *                                 `show_date`.
 	 * @phpstan-param array{
+	 *     show_date?: bool,
+	 *     changes?: array<int, array{text: string, url: string}>,
 	 *     show_online_link?: bool,
 	 *     show_calendar_links?: bool,
 	 *     rsvp_button_label?: string,
@@ -738,7 +769,7 @@ final class Email {
 	 *
 	 * @return array{subject: string, body: string, headers: array<int, string>} Composed email.
 	 */
-	private function build_event_email(
+	public function build_event_email(
 		int $post_id,
 		string $message,
 		string $subject,
@@ -759,8 +790,10 @@ final class Email {
 		 * Filters the subject of an event email.
 		 *
 		 * Covers the update an editor sends from an event, the confirmation an
-		 * attendee gets when they move off the waiting list, and the reminder
-		 * attendees get before an event starts. Lets a site brand or reword the
+		 * attendee gets when they move off the waiting list, the reminder
+		 * attendees get before an event starts, the email they get when a
+		 * schedule change moves or removes their date, and the one about an RSVP
+		 * the organizer moved or canceled with it. Lets a site brand or reword the
 		 * subject, for example with a site prefix.
 		 *
 		 * @since 0.36.0
@@ -845,8 +878,21 @@ final class Email {
 	 * @return array<int, Recipient> Recipient rows, one per RSVP whose provider resolves.
 	 */
 	private function get_rsvp_recipients( array $send, int $post_id, ?string $recurrence_id = null ): array {
-		$recipients  = array();
-		$comment_ids = $this->rsvp_comment_ids( $send, $post_id, $recurrence_id );
+		return $this->recipients_of( $post_id, $this->rsvp_comment_ids( $send, $post_id, $recurrence_id ) );
+	}
+
+	/**
+	 * Get recipient rows for some of an event's RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id     The event post ID.
+	 * @param int[] $comment_ids The RSVPs' comment IDs.
+	 *
+	 * @return array<int, Recipient> Recipient rows, one per approved RSVP whose provider resolves.
+	 */
+	public function recipients_of( int $post_id, array $comment_ids ): array {
+		$recipients = array();
 
 		if ( empty( $comment_ids ) ) {
 			return $recipients;
@@ -871,7 +917,7 @@ final class Email {
 				continue;
 			}
 
-			$recipient = $this->build_comment_recipient( $comment );
+			$recipient = self::build_comment_recipient( $comment );
 
 			if ( null !== $recipient ) {
 				$recipients[] = $recipient;
@@ -1036,7 +1082,7 @@ final class Email {
 	 *
 	 * @return Recipient|null Recipient row, or null when the RSVP has no provider.
 	 */
-	private function build_comment_recipient( WP_Comment $comment ): ?array {
+	public static function build_comment_recipient( WP_Comment $comment ): ?array {
 		$provider = Provider_Registry::get_instance()->for_comment( $comment );
 
 		if ( null === $provider ) {

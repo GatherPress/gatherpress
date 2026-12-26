@@ -6,7 +6,8 @@
 	box-sizing: border-box;
 	// Drops the browser's own button look. The block's settings give it its padding, border and colors.
 	padding: 0;
-	border: 0;
+	// With a style, so a border width or color set there shows without choosing one.
+	border: 0 solid;
 	background-color: transparent;
 	color: inherit;
 	font: inherit;
@@ -32,9 +33,9 @@
 		position: absolute;
 		z-index: 1;
 		top: 50%;
-		// For a theme without the Base and Contrast colors the block starts with.
-		background-color: #fff;
-		color: #1e1e1e;
+		// For a button switched to this style, which has no colors of its own yet.
+		background-color: var(--wp--preset--color--base, #fff);
+		color: var(--wp--preset--color--contrast, #1e1e1e);
 		transform: translateY(-50%);
 
 		&.gatherpress--is-previous {
@@ -59,8 +60,9 @@
 	position: relative;
 }
 
-// The buttons scroll the row, so it doesn't need a scrollbar too. Other Scrollable groups keep theirs.
-.wp-block-gatherpress-occurrence-selector:has(.wp-block-gatherpress-occurrence-selector-control) .gatherpress--is-scrollable {
+// The buttons scroll the row, so it doesn't need a scrollbar too. Other Scrollable groups keep theirs,
+// and so does this one while the buttons are hidden, as when the view script doesn't run.
+.wp-block-gatherpress-occurrence-selector:has(.wp-block-gatherpress-occurrence-selector-control:not([hidden])) .gatherpress--is-scrollable {
 	scrollbar-width: none;
 
 	// Safari before 18.2.

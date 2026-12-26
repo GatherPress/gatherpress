@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Add to Calendar menu, and any other Dropdown block with links in it, now opens and closes when JavaScript is off or does not load.

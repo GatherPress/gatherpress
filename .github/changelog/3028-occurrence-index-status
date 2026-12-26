@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Lists that show each repeating event once find its next occurrence that isn't canceled faster, from a status stored for each occurrence.

@@ -16,6 +16,7 @@ namespace GatherPress\Core\Blocks;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Utility;
 use WP_HTML_Tag_Processor;
 
 /**
@@ -72,6 +73,24 @@ final class Dropdown {
 	const DEFAULT_ITEM_PADDING = 8;
 
 	/**
+	 * Query arg that opens a dropdown when the page loads.
+	 *
+	 * Its value is the key of the dropdown to open, from `get_dropdown_key()`.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const OPEN_QUERY_ARG = 'gatherpress_dropdown';
+
+	/**
+	 * Dropdowns given a key so far in this request, counted per post.
+	 *
+	 * @since TBD
+	 * @var array<int, int>
+	 */
+	private array $render_counts = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -97,6 +116,8 @@ final class Dropdown {
 		add_filter( $render_block_hook, array( $this, 'apply_dropdown_attributes' ), 10, 2 );
 		add_filter( $render_block_hook, array( $this, 'apply_select_mode_attributes' ), 10, 2 );
 		add_filter( $render_block_hook, array( $this, 'generate_block_styles' ), 10, 2 );
+		// After `apply_dropdown_attributes()` at 10, which marks every trigger as closed.
+		add_filter( $render_block_hook, array( $this, 'open_dropdown_without_javascript' ), 11, 2 );
 	}
 
 	/**
@@ -446,5 +467,84 @@ final class Dropdown {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * Lets the dropdown open and close when JavaScript is unavailable.
+	 *
+	 * Without JavaScript, the trigger reloads the page with `OPEN_QUERY_ARG`
+	 * set to this dropdown's key, and the menu renders already open. The
+	 * trigger then reloads the page without it. Both URLs end in the
+	 * trigger's id, so the page lands on it and gives it focus. Both drop a
+	 * failed RSVP's error and a magic link's confirmation, so each shows once.
+	 * `nofollow` asks crawlers not to load the page once more for each dropdown.
+	 * With JavaScript, the click handler cancels the navigation.
+	 *
+	 * The items of a select need JavaScript, so opening one would not help. A
+	 * trigger that already links somewhere keeps its link.
+	 *
+	 * @since TBD
+	 *
+	 * @param string               $block_content The dropdown's HTML.
+	 * @param array<string, mixed> $block         The parsed block data.
+	 *
+	 * @return string The HTML, with the trigger able to navigate.
+	 */
+	public function open_dropdown_without_javascript( string $block_content, array $block ): string {
+		$tag = new WP_HTML_Tag_Processor( $block_content );
+
+		if (
+			! empty( $block['attrs']['actAsSelect'] )
+			|| ! Utility::is_page_request()
+			|| ! $tag->next_tag( array( 'class_name' => 'wp-block-gatherpress-dropdown__trigger' ) )
+			|| '#' !== $tag->get_attribute( 'href' )
+		) {
+			return $block_content;
+		}
+
+		$key     = $this->get_dropdown_key( $block );
+		$is_open = Utility::get_http_input( INPUT_GET, self::OPEN_QUERY_ARG ) === $key;
+		$anchor  = sprintf( 'gatherpress-dropdown-%s', $key );
+		$url     = Utility::get_current_url(
+			array( self::OPEN_QUERY_ARG, Rsvp::ERROR_QUERY_ARG, Rsvp::CONFIRMED_QUERY_ARG )
+		);
+
+		if ( ! $is_open ) {
+			$url = add_query_arg( self::OPEN_QUERY_ARG, $key, $url );
+		}
+
+		$tag->set_attribute( 'id', $anchor );
+		$tag->set_attribute( 'href', sprintf( '%s#%s', $url, $anchor ) );
+		$tag->set_attribute( 'rel', 'nofollow' );
+
+		if ( $is_open ) {
+			$tag->set_attribute( 'aria-expanded', 'true' );
+			$tag->set_attribute( 'data-wp-init', 'callbacks.takeOverOpenedDropdown' );
+			$tag->next_tag( array( 'class_name' => 'wp-block-gatherpress-dropdown__menu' ) );
+			$tag->add_class( 'gatherpress--is-visible' );
+		}
+
+		return $tag->get_updated_html();
+	}
+
+	/**
+	 * Gets a key for a dropdown that stays the same across page loads.
+	 *
+	 * The key is the post being rendered and the dropdown's position among
+	 * that post's dropdowns in this request, as for a modal manager. The
+	 * saved `dropdownId` would not do: every event in a Query Loop shares it.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $block The parsed block data.
+	 *
+	 * @return string The key, such as `42-1`.
+	 */
+	private function get_dropdown_key( array $block ): string {
+		$post_id = Setup::get_instance()->get_post_id( $block );
+
+		$this->render_counts[ $post_id ] = ( $this->render_counts[ $post_id ] ?? 0 ) + 1;
+
+		return sprintf( '%d-%d', $post_id, $this->render_counts[ $post_id ] );
 	}
 }

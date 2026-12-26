@@ -35,7 +35,8 @@ import { CHANGE_NOTICE_ID } from '../../helpers/event-change';
  *
  * Opened for a change the last save detected, it fills in the message and
  * sends it to attending and waiting list, of every occurrence of a repeating event,
- * with not attending as an option for a date change. The server checks that
+ * with not attending as an option for a date change. A change to one
+ * occurrence goes to its own RSVPs. The server checks that
  * the change exists and picks the recipients, so no occurrence is chosen.
  *
  * @since 0.27.0
@@ -116,11 +117,13 @@ const EventCommunicationModal = () => {
 				path: EVENT_REST_API + '/email',
 				method: 'POST',
 				data: {
-					post_id: select( 'core/editor' ).getCurrentPostId(),
+					// A change to one occurrence is sent for its event.
+					post_id: change?.post_id ?? select( 'core/editor' ).getCurrentPostId(),
 					subject,
 					message,
-					// Only RSVPs are an occurrence's, so All Members alone is sent without one, and so is a change.
-					recurrence_id: ( ! change && toRsvps && recurrenceId ) || undefined,
+					// Only RSVPs are an occurrence's, so All Members alone is sent without one, and so is a change to
+					// the whole event.
+					recurrence_id: ( change ? change.recurrence_id : toRsvps && recurrenceId ) || undefined,
 					// For a change, the server picks attending and waiting list itself; only not attending is a choice.
 					send: {
 						all: ! change && isAllChecked,

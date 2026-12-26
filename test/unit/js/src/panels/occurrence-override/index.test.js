@@ -21,6 +21,7 @@ jest.mock( '@wordpress/data', () => ( { useDispatch: jest.fn(), useSelect: jest.
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 // The helpers read the editor's stores as they load.
 jest.mock( '@src/helpers/event', () => ( { OVERRIDE_POST_TYPE: 'gatherpress_override' } ) );
+jest.mock( '@src/components/EventStatus', () => () => <div>Status control</div> );
 jest.mock( '@wordpress/plugins', () => ( { registerPlugin: jest.fn() } ) );
 jest.mock( '@wordpress/editor', () => ( {
 	PluginDocumentSettingPanel: ( { title, children } ) => <section aria-label={ title }>{ children }</section>,

@@ -17,7 +17,7 @@ use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
-use GatherPress\Core\Event\Status;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
@@ -33,16 +33,18 @@ use WP_Post_Type;
  *
  * - The event's plain URL redirects to its next occurrence's page, or its last once all have ended,
  *   as do its feed, embed and calendar downloads. The sitemap lists that occurrence.
- * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date.
+ * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date, or to where a schedule change
+ *   moved it.
  * - A key the series no longer has, within its occurrences, redirects: to the same
  *   day's date when only the time moved, or to the next occurrence, with a notice
  *   saying the bookmarked occurrence is no longer on the schedule.
+ * - A calendar link goes to a moved occurrence's own download. A removed occurrence's is a 404.
  * - A malformed key, or one outside the series' occurrences, is a 404.
  * - An occurrence that has ended is `noindex`, so search shows the occurrences still to come, except the
  *   last one of a series that is over, so search still finds the series.
  *
- * Nothing is stored for this. Recording why an occurrence was removed, and when,
- * comes with the exceptions table.
+ * `Aliases` records where a schedule change moved an occurrence. Nothing is stored
+ * about a removed one, so the notice can't say when or why it was.
  *
  * @since TBD
  */
@@ -491,7 +493,9 @@ final class Pages {
 	}
 
 	/**
-	 * An occurrence's URL for a request to its event's plain URL, with the request's endpoint and query args.
+	 * The URL of the occurrence a request is redirected to, with the request's endpoint and query args.
+	 *
+	 * For a request to the event's plain URL, or to where the occurrence used to be.
 	 *
 	 * The args can matter to the page, such as an RSVP's token or the result
 	 * of a form, or to analytics.
@@ -691,40 +695,105 @@ final class Pages {
 			return;
 		}
 
-		$this->send_elsewhere( $event, $key );
+		$this->send_elsewhere( $post, $event, $key );
 	}
 
 	/**
 	 * Redirect a key the series doesn't have, or answer with a 404.
 	 *
+	 * A moved occurrence's calendar links go to its new ones. Other calendar
+	 * links are a 404, since a download can't say it's for a different
+	 * occurrence. So one with a time only follows a recorded move, not the day.
+	 *
 	 * @since TBD
 	 *
-	 * @param Event  $event The event.
-	 * @param string $key   The key from the URL.
+	 * @param WP_Post $post  The event's post.
+	 * @param Event   $event The event.
+	 * @param string  $key   The key from the URL.
 	 *
 	 * @return void
 	 */
-	protected function send_elsewhere( Event $event, string $key ): void {
-		$day       = $this->day_of( $key );
-		$permalink = (string) get_permalink( $event->post->ID ?? 0 );
-		$moved     = $this->moved_to( $event, $key );
+	protected function send_elsewhere( WP_Post $post, Event $event, string $key ): void {
+		$day      = $this->day_of( $key );
+		$calendar = $this->is_calendar_request();
+		$moved    = $calendar && 8 !== strlen( $key )
+			? $this->carried_to( $event, $key )
+			: $this->moved_to( $event, $key );
 
-		if ( null !== $moved ) {
-			$this->redirect( self::url( $permalink, $moved->recurrence_id ), 302 );
+		if ( $moved ) {
+			$this->redirect( $this->next_url( $post, $moved ), 302 );
 
 			return;
 		}
 
-		if ( ! $day || ! $this->within_dates( $event, $day ) ) {
+		if ( $calendar || ! $day || ! $this->within_dates( $event, $day ) ) {
 			$this->not_found();
 
 			return;
 		}
 
-		$next   = $this->after_removed( $event, $day );
-		$target = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
+		$permalink = (string) get_permalink( $post );
+		$next      = $this->after_removed( $event, $day );
+		$target    = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
+	}
+
+	/**
+	 * Whether the request is for a calendar download, by its URL or its `Accept` header.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a calendar endpoint, or a client that prefers `text/calendar`.
+	 */
+	protected function is_calendar_request(): bool {
+		return ! empty( get_query_var( Calendar_Setup::QUERY_VAR ) )
+			|| Calendar_Setup::get_instance()->is_calendar_negotiated();
+	}
+
+	/**
+	 * The occurrence a schedule change gave a key's occurrence as its new date or time.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $key   The occurrence's old key.
+	 *
+	 * @return Occurrence|null The occurrence, or null without a recorded move or when it's gone since.
+	 */
+	protected function carried_to( Event $event, string $key ): ?Occurrence {
+		$carried = Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
+
+		return null === $carried ? null : $event->occurrences()->find( $carried );
+	}
+
+	/**
+	 * The occurrence a schedule change moved from a day to another one.
+	 *
+	 * The first of several that moved to the same day, as a date-only URL goes to a day's first.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param string $day   The day it was on, as `Ymd`.
+	 *
+	 * @return Occurrence|null The occurrence, or null when none is left that moved, or they moved to different days.
+	 */
+	protected function carried_from( Event $event, string $day ): ?Occurrence {
+		$occurrences = array_filter(
+			array_map(
+				array( $event->occurrences(), 'find' ),
+				Aliases::get_instance()->follow_day( (int) ( $event->post->ID ?? 0 ), $day )
+			)
+		);
+		$days        = array_map(
+			static fn( Occurrence $occurrence ): string => $occurrence->start->format( 'Ymd' ),
+			$occurrences
+		);
+
+		usort( $occurrences, array( Occurrences::class, 'compare_start' ) );
+
+		return 1 === count( array_unique( $days ) ) ? $occurrences[0] : null;
 	}
 
 	/**
@@ -732,7 +801,7 @@ final class Pages {
 	 *
 	 * The same occurrence, which a schedule change gave a new date or time,
 	 * or else the same day's date: only the time moved, or the URL named just
-	 * the day.
+	 * the day. For a day without one, the occurrence that moved from it.
 	 *
 	 * @since TBD
 	 *
@@ -742,11 +811,11 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if it's gone.
 	 */
 	protected function moved_to( Event $event, string $key ): ?Occurrence {
-		$day     = $this->day_of( $key );
-		$carried = Aliases::get_instance()->follow( (int) ( $event->post->ID ?? 0 ), $key );
+		$day = $this->day_of( $key );
 
-		return ( null === $carried ? null : $event->occurrences()->find( $carried ) )
-			?? ( $day ? $this->first_on( $event, $day ) : null );
+		return $this->carried_to( $event, $key )
+			?? ( $day ? $this->first_on( $event, $day ) : null )
+			?? ( 8 === strlen( $key ) ? $this->carried_from( $event, $key ) : null );
 	}
 
 	/**
@@ -926,7 +995,13 @@ final class Pages {
 		// By start from the local day, so a long occurrence before it isn't picked. Two days, as a clock change can
 		// move the day's date past midnight.
 		$from        = new DateTimeImmutable( $date->format( 'Y-m-d' ), $rule->timezone );
-		$occurrences = $rule->starting( $from, $from->modify( '+2 days' ), $post_id, Status::STATUS_SCHEDULED, 1 );
+		$occurrences = $rule->starting(
+			$from,
+			$from->modify( '+2 days' ),
+			$post_id,
+			Event_Status::STATUS_SCHEDULED,
+			1
+		);
 
 		return $occurrences[0] ?? null;
 	}
@@ -981,5 +1056,8 @@ final class Pages {
 		$wp_query->set_404();
 		status_header( 404 );
 		nocache_headers();
+
+		// WordPress would otherwise find the event by its slug, and redirect to it.
+		add_filter( 'redirect_canonical', '__return_false' );
 	}
 }

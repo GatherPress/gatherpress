@@ -301,9 +301,20 @@ final class Calendar_Entries {
 
 		$classnames = trim( $entry_styles['classnames'] . ' ' . implode( ' ', $extra_classes ) );
 
+		// The post classes include the status, which is the entry's occurrence's, not its event's.
+		$occurrence  = is_array( $span_data['occurrence'] ?? null ) ? $span_data['occurrence'] : array();
+		$occurrences = Current_Occurrence::get_instance();
+		$previous    = $occurrences->replace( $post_id, $occurrence );
+
+		try {
+			$post_classes = get_post_class( $classnames, $post_id );
+		} finally {
+			$occurrences->replace( $post_id, $previous );
+		}
+
 		return sprintf(
 			'<div class="%1$s"%2$s%3$s%4$s>%5$s</div>',
-			esc_attr( implode( ' ', get_post_class( $classnames, $post_id ) ) ),
+			esc_attr( implode( ' ', $post_classes ) ),
 			$this->build_entry_style_attribute( $entry_styles['inline_styles'], $span_data, $row_span, $timed_style ),
 			$this->build_entry_data_attributes( $span_data, $row_span ),
 			$this->build_entry_iapi_directives( $post_id, $span_data ),

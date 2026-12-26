@@ -17,6 +17,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -196,7 +197,13 @@ final class Event_Query {
 		);
 
 		$overrides = Occurrence_Overrides::get_instance();
-		$fields    = $request ? wp_parse_list( $request['_fields'] ?? '' ) : array();
+		$status    = Occurrence_Status::own( $overrides->current( $post ) );
+
+		if ( '' !== $status ) {
+			$data['gatherpress_occurrence']['status'] = $status;
+		}
+
+		$fields = $request ? wp_parse_list( $request['_fields'] ?? '' ) : array();
 		// Rendering an occurrence's content runs its blocks, so only for a request that asks for its values.
 		$override = ! $fields || rest_is_field_included( 'gatherpress_occurrence.override', $fields )
 			? Occurrence_Rest_Fields::get_instance()->rest_fields( $post, $request )

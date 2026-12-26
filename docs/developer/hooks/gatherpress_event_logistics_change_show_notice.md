@@ -14,7 +14,7 @@ add_filter(
     function(
         bool $show_notice,
         GatherPress\string[] $keys,
-        int $post_id
+        int
     ) {
         // Your code here.
         return $show_notice;
@@ -28,11 +28,11 @@ add_filter(
 
 - *`bool`* `$show_notice` Whether the editor shows the notice. Default true.
 - *`GatherPress\string[]`* `$keys` What changed.
-- *`int`* `$post_id` The event post ID.
+- `int` $post_id     The event post ID, or an occurrence's override, a child of the event. Other variable names: `$post_id`
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:767](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L767)
+- [includes/core/classes/event/class-change.php:809](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L809)
 ```php
 apply_filters( 'gatherpress_event_logistics_change_show_notice', true, $keys, $post_id )
 ```
