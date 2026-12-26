@@ -584,6 +584,7 @@ final class Rsvp {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Takes what to run when another request holds the lock.
+	 * @since TBD    Moves no one up unless the event is published or private.
 	 *
 	 * @param callable|null $when_busy Optional. Runs instead when the lock can't be had, such as to try again later.
 	 *
@@ -609,8 +610,8 @@ final class Rsvp {
 		$responses = new Collection( $states );
 		$post_id   = $this->post instanceof WP_Post ? $this->post->ID : 0;
 
-		// Quit if no one is waiting, or if the event was canceled while this waited for the lock.
-		if ( ! $responses->has_waiting_list() || $this->fresh_is_canceled() ) {
+		// Quit if no one is waiting, or if the event was unpublished or canceled while this waited for the lock.
+		if ( ! $responses->has_waiting_list() || ! $this->fresh_has_open_status() || $this->fresh_is_canceled() ) {
 			return 0;
 		}
 
@@ -1202,6 +1203,27 @@ final class Rsvp {
 		}
 
 		return (int) $this->occurrence_meta( 'gatherpress_capacity' );
+	}
+
+	/**
+	 * Whether the event's status lets it fill its waiting list, as saved now.
+	 *
+	 * Another request may have switched it to a draft while this one waited
+	 * for the lock, so the cached post is not enough.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a published or private event that takes RSVPs.
+	 */
+	private function fresh_has_open_status(): bool {
+		// WordPress reads the current post for an ID of 0, so a missing event would get that post's status.
+		if ( ! $this->post instanceof WP_Post ) {
+			return false;
+		}
+
+		wp_cache_delete( $this->post->ID, 'posts' );
+
+		return Waiting_List::get_instance()->has_open_status( $this->post->ID );
 	}
 
 	/**

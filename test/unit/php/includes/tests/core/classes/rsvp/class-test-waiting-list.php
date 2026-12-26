@@ -770,6 +770,84 @@ class Test_Waiting_List extends Base {
 	}
 
 	/**
+	 * An event another request unpublishes while the fill waits for the lock moves no one up.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::promote_waiting_list
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::fresh_has_open_status
+	 *
+	 * @dataProvider data_statuses_saved_meanwhile
+	 *
+	 * @param string $status  The status the other request saves.
+	 * @param int    $waiting How many are on the waiting list afterwards.
+	 *
+	 * @return void
+	 */
+	public function test_reads_the_status_under_the_lock( string $status, int $waiting ): void {
+		global $wpdb;
+
+		$rosters  = array(
+			'event'      => array( $this->single( '+1 day' ), null ),
+			'occurrence' => array( $this->series(), '20990112T190000' ),
+		);
+		$promoted = 0;
+
+		add_action(
+			'gatherpress_rsvp_waiting_list_promoted',
+			static function () use ( &$promoted ): void {
+				++$promoted;
+			}
+		);
+
+		foreach ( $rosters as $name => list( $post_id, $recurrence_id ) ) {
+			update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+			$this->attend( $post_id, 2, $recurrence_id );
+			update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+
+			// Saved past this request's cache, once process() has checked the status and asks for the lock.
+			$save_status = static function ( string $query ) use ( $wpdb, $post_id, $status ): string {
+				if ( str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+					$wpdb->update( $wpdb->posts, array( 'post_status' => $status ), array( 'ID' => $post_id ) );
+				}
+
+				return $query;
+			};
+
+			$promoted = 0;
+
+			add_filter( 'query', $save_status );
+			Waiting_List::get_instance()->process( $post_id, $recurrence_id );
+			remove_filter( 'query', $save_status );
+
+			$this->assertSame( $status, get_post_status( $post_id ), "Failed to assert the {$name}'s status is read." );
+			$this->assertSame(
+				$waiting,
+				( new Rsvp( $post_id, $recurrence_id ) )->responses()['waiting_list']['count'],
+				"Failed to assert who is left on the {$name}'s waiting list."
+			);
+			$this->assertSame( 1 - $waiting, $promoted, "Failed to assert who the {$name} tells they moved up." );
+		}
+	}
+
+	/**
+	 * Data provider for test_reads_the_status_under_the_lock.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, int}>
+	 */
+	public function data_statuses_saved_meanwhile(): array {
+		return array(
+			'a draft keeps its waiting list'         => array( 'draft', 1 ),
+			'a trashed event keeps its waiting list' => array( 'trash', 1 ),
+			'a private event still fills its spots'  => array( 'private', 0 ),
+		);
+	}
+
+	/**
 	 * Saving an event that doesn't repeat moves no one up once it has ended.
 	 *
 	 * @since TBD
