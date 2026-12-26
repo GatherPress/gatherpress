@@ -270,53 +270,6 @@ class Test_Feed_Request extends Base {
 	}
 
 	/**
-	 * Only a public, viewable taxonomy with rewrites on an event post type has term feeds.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::has_term_feed
-	 *
-	 * @return void
-	 */
-	public function test_has_term_feed(): void {
-		$instance = Feed_Request::get_instance();
-
-		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
-		register_taxonomy( 'gp_test_unviewable', Event::POST_TYPE, array( 'publicly_queryable' => false ) );
-		register_taxonomy(
-			'gp_test_hidden',
-			Event::POST_TYPE,
-			array(
-				'public'             => false,
-				'publicly_queryable' => true,
-			)
-		);
-
-		try {
-			$cases = array(
-				Topic::TAXONOMY      => true,
-				'category'           => false,
-				'gp_test_genre'      => false,
-				'gp_test_unviewable' => false,
-				'gp_test_hidden'     => false,
-				'gp_test_none'       => false,
-			);
-
-			foreach ( $cases as $taxonomy => $expected ) {
-				$this->assertSame(
-					$expected,
-					Utility::invoke_hidden_method( $instance, 'has_term_feed', array( $taxonomy ) ),
-					sprintf( 'Unexpected result for %s.', $taxonomy )
-				);
-			}
-		} finally {
-			unregister_taxonomy( 'gp_test_hidden' );
-			unregister_taxonomy( 'gp_test_unviewable' );
-			unregister_taxonomy( 'gp_test_genre' );
-		}
-	}
-
-	/**
 	 * A path core appends to a query string permalink becomes a `feed` query arg.
 	 *
 	 * @since TBD

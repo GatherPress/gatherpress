@@ -30,6 +30,7 @@ use GatherPress\Core\Utility;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Post;
 use WP_Post_Type;
+use WP_Taxonomy;
 use WP_Term;
 
 /**
@@ -205,17 +206,7 @@ final class Setup {
 	 * @return void
 	 */
 	public function init_taxonomies( string $taxonomy ): void {
-		$taxonomy_object = get_taxonomy( $taxonomy );
-
-		// Stop if the currently registered taxonomy does not validate.
-		if ( // Stop, if the taxonomy is not registered.
-			! $taxonomy_object ||
-			// Stop, if taxonomy is not registered for any event-date supporting post type.
-			! $this->has_post_type_for_taxonomy( $taxonomy ) ||
-			// Stop, if taxonomy is not public.
-			! is_taxonomy_viewable( $taxonomy_object ) ||
-			false === $taxonomy_object->rewrite
-		) {
+		if ( ! $this->has_term_feed( $taxonomy ) ) {
 			return;
 		}
 
@@ -471,7 +462,7 @@ final class Setup {
 			}
 		}
 
-		if ( $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
+		if ( $queried instanceof WP_Term && $this->has_term_feed( $queried->taxonomy ) ) {
 			return $this->collect_tax_archive_alternate_links( $queried, $args );
 		}
 
@@ -650,7 +641,9 @@ final class Setup {
 		$href          = '';
 
 		if ( ! $shadow_source->is_shadow_term_slug( $term->taxonomy ) ) {
-			$href = get_term_feed_link( $term->term_id, $term->taxonomy, self::ICAL_SLUG );
+			$href = $this->has_term_feed( $term->taxonomy )
+				? get_term_feed_link( $term->term_id, $term->taxonomy, self::ICAL_SLUG )
+				: '';
 		} elseif ( $shadow_source->is_shadow_term_slug( $term->slug ) ) {
 			// Skip sentinel shadow terms like `online-event` whose slug does
 			// not start with `_` - no backing post means no feed to link to.
@@ -1190,6 +1183,28 @@ final class Setup {
 	}
 
 	/**
+	 * Checks if the terms of a taxonomy have a calendar feed.
+	 *
+	 * Only a public, viewable taxonomy of an event post type, with rewrites on,
+	 * gets a feed endpoint. No other taxonomy's feed is linked to.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $taxonomy The taxonomy's name.
+	 *
+	 * @return bool True if the taxonomy's terms have a feed.
+	 */
+	public function has_term_feed( string $taxonomy ): bool {
+		$taxonomy_object = get_taxonomy( $taxonomy );
+
+		return $taxonomy_object instanceof WP_Taxonomy
+			&& $taxonomy_object->public
+			&& is_taxonomy_viewable( $taxonomy_object )
+			&& false !== $taxonomy_object->rewrite
+			&& $this->has_post_type_for_taxonomy( $taxonomy );
+	}
+
+	/**
 	 * Checks if the given post could be related to an event-supporting post type.
 	 *
 	 * The methods checks whether the given posts type supports 'gatherpress-shadow-source'
@@ -1322,7 +1337,7 @@ final class Setup {
 			}
 		}
 
-		if ( $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
+		if ( $queried instanceof WP_Term && $this->has_term_feed( $queried->taxonomy ) ) {
 			// Core escapes the link with plain permalinks, and a redirect to `&amp;` would lose the term.
 			return wp_specialchars_decode(
 				(string) get_term_feed_link( $queried->term_id, $queried->taxonomy, self::ICAL_SLUG )
