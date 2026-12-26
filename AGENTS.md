@@ -266,7 +266,7 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
 ### JavaScript/TypeScript Guidelines
 
 - **No console.log statements**: JavaScript linting will fail if `console.log()` statements are present in the code. For debugging purposes, use proper debugging tools or remove all console statements before committing.
-- **E2E Tests**: E2E tests should focus on testing GatherPress functionality rather than WordPress UI implementation details. Tests should be resilient to development environment JavaScript errors.
+- **E2E Tests**: See [End-to-End Tests](#end-to-end-tests) for when a pull request needs one and what it should test.
 
 ### PHP Coding Standards
 
@@ -505,6 +505,24 @@ When writing PHPUnit tests that need WordPress post context:
 - **Meta data setup**: Use `add_post_meta()` instead of factory meta parameter for better test clarity
     - ✅ Good: `add_post_meta( $post_id, 'meta_key', 'value' );`
     - Works better with WordPress testing framework than factory meta arrays
+
+#### End-to-End Tests
+
+Unit tests can all pass while the feature is broken for the person using it. **Add or extend an E2E test in `test/e2e/` when a pull request:**
+
+- changes what an attendee, a visitor or an organizer can do or see,
+- fixes a bug that only shows when the editor, the saved data and the public page work together, or
+- changes who gets an email, or when.
+
+It isn't needed for a refactor, styling, docs, tooling, or logic that unit tests cover fully. When a change looks like it needs one and you leave it out, say why in the pull request.
+
+- **Test what GatherPress does, never WordPress core or the browser.** If the test would still pass with GatherPress's code broken, it doesn't belong.
+- **Extend the spec that covers the area** before adding a file. `test/e2e/README.md` says what each one covers.
+- **Use the helpers in `test/e2e/helpers/`** to seed events and members, RSVP, edit a schedule and read emails.
+- **Check that the test can fail.** Take the fix out, or break the code on purpose, and see it fail. Rebuild first if the change is in `src/`, and wait a few seconds after changing PHP, because the test site caches it.
+- Run only the specs your change affects: `npm run test:e2e -- rsvp-flows`. CI runs them all.
+- ✅ Good: a member RSVPs to a full event, and sees that they are on the waiting list.
+- ❌ Bad: the login form works, or the event editor loads.
 
 ### JavaScript Coding Standards
 
