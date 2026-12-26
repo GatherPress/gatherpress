@@ -11,7 +11,7 @@ import { useEffect } from '@wordpress/element';
  */
 import { getEditorDocument } from '../../helpers/editor';
 import { getOccurrenceOverride } from '../../helpers/occurrence-override';
-import { DISABLED_FIELD_OPACITY, usePostTypeSupports } from '../../helpers/event';
+import { DISABLED_FIELD_OPACITY, getEventMeta } from '../../helpers/event';
 
 /**
  * Edit function for the RSVP Guest Count Display Block.
@@ -30,14 +30,7 @@ import { DISABLED_FIELD_OPACITY, usePostTypeSupports } from '../../helpers/event
  */
 const Edit = ( { context, clientId } ) => {
 	const { commentId } = context;
-	const contextPostId = context?.postId;
-	const rsvpResponses = context?.[ 'gatherpress/rsvpResponses' ] ?? null;
-
-	// Check if context post type supports RSVP.
-	// `usePostTypeSupports` is reactive so the block re-renders the moment the
-	// post-type definition resolves; the non-reactive variant would miss it
-	// and leave the block permanently dimmed in Query Loops.
-	const isEventContext = usePostTypeSupports( 'gatherpress-rsvp', context?.postType );
+	const rsvpResponses = context[ 'gatherpress/rsvpResponses' ] ?? null;
 
 	// Example guest count.
 	let guestCount = 1;
@@ -52,61 +45,28 @@ const Edit = ( { context, clientId } ) => {
 		}
 	}
 
-	// Get the guest limit from meta - check Post ID override first.
 	const guestLimit = useSelect(
 		( select ) => {
-			// Find the first ancestor RSVP or RSVP Response block that
-			// declared a postId override — replaces the original `for` loop
-			// with `find` so the dispatch is one expression.
-			const parentBlocks =
-				select( 'core/block-editor' ).getBlockParents( clientId, true ) || [];
-			const overrideParent = parentBlocks
-				.map( ( id ) => select( 'core/block-editor' ).getBlock( id ) )
+			const { getBlock, getBlockParents } = select( 'core/block-editor' );
+			// The event the closest RSVP or RSVP Response block around this one is set to, if any.
+			const override = getBlockParents( clientId, true )
+				.map( ( id ) => getBlock( id ) )
 				.find(
 					( parent ) =>
-						( 'gatherpress/rsvp' === parent?.name ||
-							'gatherpress/rsvp-response' === parent?.name ) &&
-						parent.attributes?.postId,
-				);
+						[ 'gatherpress/rsvp', 'gatherpress/rsvp-response' ].includes( parent?.name ) &&
+						parent.attributes.postId,
+				)?.attributes;
+			const postId = override?.postId ?? context.postId;
 
-			let postIdOverride = overrideParent?.attributes?.postId ?? null;
-
-			// Fall back to context postId only if it's an event.
-			if ( ! postIdOverride && contextPostId && isEventContext ) {
-				postIdOverride = contextPostId;
-			}
-
-			// If we have a Post ID override, fetch from that post.
-			// Use context post type if available; it corresponds to the same post type as the override.
-			if ( postIdOverride ) {
-				// A row of a list of each occurrence may have its own guest limit, in its occurrence's override.
-				const ownLimit = getOccurrenceOverride( context, postIdOverride )?.meta?.gatherpress_guest_limit;
-
-				if ( undefined !== ownLimit ) {
-					return ownLimit;
-				}
-
-				const overridePostType =
-					context?.postType ||
-					select( 'core/editor' )?.getCurrentPostType();
-				const post = select( 'core' ).getEntityRecord( 'postType', overridePostType, postIdOverride );
-				return post?.meta?.gatherpress_guest_limit || 0;
-			}
-
-			// Otherwise check current post. Read supports through the `select`
-			// parameter so this branch re-runs once the post-type definition
-			// resolves — the imperative `isPostTypeSupporting` helper would
-			// race the post-type cache and freeze this branch at 0.
-			const currentPostType = select( 'core/editor' )?.getCurrentPostType();
-			const currentSupportsRsvp = !! select( 'core' )
-				.getPostType( currentPostType )?.supports?.[ 'gatherpress-rsvp' ];
-
-			return currentSupportsRsvp
-				? ( select( 'core/editor' ).getEditedPostAttribute( 'meta' )
-					?.gatherpress_guest_limit || 0 )
-				: 0;
+			return getEventMeta(
+				select,
+				postId,
+				override,
+				getOccurrenceOverride( context, postId )?.meta,
+				context[ 'gatherpress/occurrence' ],
+			).guestLimit;
 		},
-		[ clientId, contextPostId, isEventContext, context ],
+		[ clientId, context ],
 	);
 
 	// Apply dimming via CSS when the guest limit is 0.
