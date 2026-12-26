@@ -40,7 +40,9 @@ When a change removes occurrences that people are attending, or on the waiting l
 
 Under each occurrence, the panel says where its RSVPs will go. Occurrences that are canceled or have RSVPs turned off are passed over. When there is no occurrence to move to, they are canceled. Choose before you save: RSVPs kept with a removed occurrence can't be moved or canceled this way later.
 
-RSVPs move or are canceled when you save. Each person gets one email about all of their RSVPs that changed, even if they turned event updates off. Moved RSVPs follow the new occurrence's attendee limit, so when it's full they go on its waiting list, with people who were attending first. Someone who already has an RSVP to that occurrence keeps the one they have. An anonymous RSVP is canceled if the new occurrence doesn't allow anonymous RSVPs.
+RSVPs move or are canceled when you save. Each person gets one email about all of their RSVPs that changed, even if they turned event updates off. If some of someone's RSVPs change only when you try again, they get another email about those. Moved RSVPs follow the new occurrence's attendee limit, so when it's full they go on its waiting list, with people who were attending first. Someone who already has an RSVP to that occurrence keeps the one they have. An anonymous RSVP is canceled if the new occurrence doesn't allow anonymous RSVPs.
+
+If some RSVPs can't be moved or canceled, such as when the database has a problem, the schedule is still saved, and a notice at the top of the editor says how many are left. They stay with the removed occurrence, and their attendees aren't told that they moved or were canceled. Click **Try again** to finish. The notice is there again whenever you open the event, until none are left or their dates have passed, and the next change to the schedule tries them again too.
 
 RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
 

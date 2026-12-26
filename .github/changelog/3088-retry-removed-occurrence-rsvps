@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recurring events: Say when RSVPs to occurrences a schedule change removed couldn't be moved or canceled, with a way to try again, and don't tell an attendee whose RSVP moved that it was canceled.

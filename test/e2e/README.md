@@ -53,7 +53,7 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 ### `rsvp-tests/`
 
-`removed-occurrences.spec.js` covers what happens to RSVPs when a schedule change removes their occurrences ([#2724](https://github.com/GatherPress/gatherpress/issues/2724)): moving them, canceling one occurrence's, keeping them by default, a full occurrence's waiting list, occurrences that keep their week, and a removed date that comes back with its own RSVPs ([#3024](https://github.com/GatherPress/gatherpress/issues/3024)). It makes the choice in the editor, then checks the RSVPs screen and the emails. It seeds its own data with `helpers/repeating-event.js`, so it runs in CI.
+`removed-occurrences.spec.js` covers what happens to RSVPs when a schedule change removes their occurrences ([#2724](https://github.com/GatherPress/gatherpress/issues/2724)): moving them, canceling one occurrence's, keeping them by default, a full occurrence's waiting list, occurrences that keep their week, a removed date that comes back with its own RSVPs ([#3024](https://github.com/GatherPress/gatherpress/issues/3024)), and RSVPs that can't be saved at first ([#3088](https://github.com/GatherPress/gatherpress/issues/3088)). It makes the choice in the editor, then checks the RSVPs screen and the emails. It seeds its own data with `helpers/repeating-event.js`, so it runs in CI.
 
 `schedule-change-emails.spec.js` covers the emails people get when a schedule change moves or removes their date ([#3023](https://github.com/GatherPress/gatherpress/issues/3023)): one email with all of a person's dates, no second email about an RSVP the organizer canceled, and none when the change is put back or the setting is off. It seeds its own data the same way, and it runs in CI.
 
@@ -76,6 +76,10 @@ The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test
 ## Changing an event while an RSVP waits
 
 `plugins/rsvp-lock/` makes two requests overlap, which a test can't time by hand. `draftDuring()` from `helpers/rsvp-lock.js` activates it, holds the event's RSVP lock until the change it is given waits for it, switches the event to a draft, and lets the change go on.
+
+## Making RSVP changes fail
+
+`plugins/rsvp-failure/` makes the database refuse to move or cancel the RSVPs of removed occurrences while it's active. `setRsvpFailure()` from `helpers/rsvp-failure.js` turns it on and off.
 
 ## Post types with their own query var
 

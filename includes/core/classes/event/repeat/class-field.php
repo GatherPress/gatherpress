@@ -15,6 +15,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Choice;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
 use WeakMap;
@@ -151,7 +152,14 @@ final class Field {
 			return null;
 		}
 
-		return $this->describe_schedule( new Event( $post->ID ) );
+		$schedule = $this->describe_schedule( new Event( $post->ID ) );
+
+		// For organizers only: how many people had RSVPs isn't for anyone who can read the event.
+		$schedule['unfinished_rsvps'] = current_user_can( Event::edit_capability(), $post->ID )
+			? ( new Schedule_Change( $post->ID ) )->unfinished()
+			: 0;
+
+		return $schedule;
 	}
 
 	/**
@@ -269,34 +277,42 @@ final class Field {
 			'type'        => array( 'object', 'null' ),
 			'context'     => array( 'view', 'edit' ),
 			'properties'  => array(
-				'pattern'   => array(
+				'pattern'          => array(
 					'description' => __( 'The rule that applies today, or null to stop repeating.', 'gatherpress' ),
 					'type'        => array( 'object', 'null' ),
 					'properties'  => $this->pattern_schema(),
 				),
-				'scheduled' => array(
+				'scheduled'        => array(
 					'description' => __(
 						'A change starting later. Left out of a save or sent back, it is kept; only null removes it.',
 						'gatherpress'
 					),
 					'type'        => array( 'object', 'null' ),
 				),
-				'from'      => array(
+				'from'             => array(
 					'description' => __( 'The first date a change to a started event applies.', 'gatherpress' ),
 					'type'        => array( 'string', 'null' ),
 				),
-				'rsvps'     => Rsvp_Choice::schema(),
-				'ended'     => array(
+				'rsvps'            => Schedule_Change_Choice::schema(),
+				'ended'            => array(
 					'description' => __( 'Whether every rule has ended.', 'gatherpress' ),
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
-				'showable'  => array(
+				'showable'         => array(
 					'description' => __( 'Whether one pattern can show the schedule.', 'gatherpress' ),
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
-				'last_end'  => array(
+				'unfinished_rsvps' => array(
+					'description' => __(
+						'How many RSVPs to removed occurrences are still to be moved or canceled, for event editors.',
+						'gatherpress'
+					),
+					'type'        => 'integer',
+					'readonly'    => true,
+				),
+				'last_end'         => array(
 					'description' => __(
 						'When the series\' last occurrence ends, in UTC, or null when it has no end.',
 						'gatherpress'
@@ -485,17 +501,10 @@ final class Field {
 		$result = 'none' === $plan['action']
 			? $rules->keep_saved_dates()
 			: $rules->locked(
-				function () use ( $rules, $plan, $choices, $post_id ): bool|WP_Error {
-					$previous = $rules->all();
-					$written  = $this->write_plan( $rules, $plan );
-
-					// Once the schedule is saved, so an RSVP that can't move doesn't undo it.
-					if ( true === $written ) {
-						( new Schedule_Change( $post_id ) )->handle( $previous, $choices );
-					}
-
-					return $written;
-				}
+				fn(): bool|WP_Error => ( new Schedule_Change( $post_id ) )->follow(
+					fn(): bool|WP_Error => $this->write_plan( $rules, $plan ),
+					$choices
+				)
 			);
 
 		return is_wp_error( $result ) ? $this->with_status( $result ) : $result;

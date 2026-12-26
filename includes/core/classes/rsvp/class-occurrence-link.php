@@ -695,31 +695,32 @@ final class Occurrence_Link {
 	 * @param int      $post_id  The event post ID.
 	 * @param Status[] $statuses The statuses to count as `matching`.
 	 *
-	 * @return array<string, array{total: int, matching: int}> The counts by recurrence ID, for occurrences that have
-	 *                                                         any.
+	 * @return array<string, array{total: int, matching: int}>|null The counts by recurrence ID, for occurrences that
+	 *                                                              have any, or null when they couldn't be read.
 	 */
-	public function count_rsvps( int $post_id, array $statuses ): array {
+	public function count_rsvps( int $post_id, array $statuses ): ?array {
 		global $wpdb;
 
 		if ( ! $this->is_ready() || ! $this->repeats( $post_id ) ) {
 			return array();
 		}
 
-		// By term ID, so the join reads only the relationships' primary key.
-		$terms = array_map(
-			static fn( Status $status ): int => (int) ( get_term_by( 'slug', $status->value, Status::TAXONOMY )
-				->term_taxonomy_id ?? 0 ),
-			$statuses
-		);
-		$match = implode( ', ', array_map( 'intval', array( 0, ...$terms ) ) );
+		// Looked up in the count's own query, so a status that can't be read isn't taken for one nobody has.
+		$slugs = array( '', ...array_map( static fn( Status $status ): string => $status->value, $statuses ) );
+		$match = implode( ', ', array_fill( 0, count( $slugs ), '%s' ) );
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One event's RSVPs, counted together. The term IDs are integers.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One event's RSVPs, counted together. Only placeholders are interpolated.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT COALESCE( l.recurrence_id, %s ) AS id, COUNT(*) AS total, COUNT( r.object_id ) AS matching
 				FROM %i AS c
 				LEFT JOIN %i AS l ON l.comment_id = c.comment_ID AND l.series_post_id = %d
-				LEFT JOIN %i AS r ON r.object_id = c.comment_ID AND r.term_taxonomy_id IN ( {$match} )
+				LEFT JOIN %i AS r ON r.object_id = c.comment_ID AND r.term_taxonomy_id IN (
+					SELECT tt.term_taxonomy_id
+					FROM %i AS tt
+					INNER JOIN %i AS t ON t.term_id = tt.term_id
+					WHERE tt.taxonomy = %s AND t.slug IN ( {$match} )
+				)
 				WHERE c.comment_post_ID = %d AND c.comment_type = %s AND c.comment_approved = '1'
 				GROUP BY id",
 				// The first occurrence takes RSVPs without a row.
@@ -728,12 +729,20 @@ final class Occurrence_Link {
 				self::table(),
 				$post_id,
 				$wpdb->term_relationships,
-				$post_id,
-				Rsvp::COMMENT_TYPE
+				$wpdb->term_taxonomy,
+				$wpdb->terms,
+				Status::TAXONOMY,
+				...$slugs,
+				...array( $post_id, Rsvp::COMMENT_TYPE )
 			),
 			ARRAY_A
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		// A failed query gives no rows, as if there were no RSVPs.
+		if ( '' !== $wpdb->last_error ) {
+			return null;
+		}
 
 		$counts = array();
 

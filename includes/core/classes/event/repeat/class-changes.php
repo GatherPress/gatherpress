@@ -22,6 +22,8 @@ use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Choice;
+use GatherPress\Core\Rsvp\Schedule_Change_Targets;
 use WP_Error;
 use WP_REST_Request;
 
@@ -197,7 +199,8 @@ final class Changes {
 		$before  = self::by_id( $compared['before'] );
 		$after   = self::by_id( $compared['after'] );
 		$removed = $this->removed( $before, $after, $map, $through, $gone );
-		$counts  = Occurrence_Link::get_instance()->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES );
+		$counts  = Occurrence_Link::get_instance()
+			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
 		$rsvps   = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
 		$held    = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
@@ -520,7 +523,7 @@ final class Changes {
 		array $holding,
 		array $map = array()
 	): array {
-		$targets = $next ? new Rsvp_Targets( $this->post_id, $next, $map ) : null;
+		$targets = $next ? new Schedule_Change_Targets( $this->post_id, $next, $map ) : null;
 		$now     = time();
 
 		foreach ( $group['occurrences'] as $index => $entry ) {
@@ -533,7 +536,7 @@ final class Changes {
 
 			$group['occurrences'][ $index ]['kept'] = $entry['rsvps'] - $affected;
 
-			foreach ( array( Rsvp_Choice::NEXT, Rsvp_Choice::SAME_MONTH ) as $choice ) {
+			foreach ( array( Schedule_Change_Choice::NEXT, Schedule_Change_Choice::SAME_MONTH ) as $choice ) {
 				$target = $targets->find( $choice, $occurrence );
 
 				$group['occurrences'][ $index ]['targets'][ $choice->value ] = $target ? array(
