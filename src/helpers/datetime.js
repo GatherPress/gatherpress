@@ -819,7 +819,8 @@ export function dateTimePreview() {
  * time. Escaped words and spaces that lead from the date into the time, such as
  * German '\u\m' in 'j. F Y \u\m H:i', belong to neither part. A date with the
  * time in its middle is put back together: 'F j g:i a, Y' has the date
- * 'F j, Y'. Timezone characters are left out of both parts.
+ * 'F j, Y'. Timezone characters, and brackets around nothing else, are left out
+ * of both parts.
  *
  * Keep the same as `Date_Format` in PHP. The characters come from
  * `Utility::time_format_chars()` and `Utility::non_time_format_chars()`
@@ -856,7 +857,8 @@ function splitPHPDateTimeFormat( format ) {
  * Split format tokens into pieces that are each only a date or only a time.
  *
  * Anything before the first format character goes with the first piece.
- * Timezone characters, which are in both lists, are left out.
+ * Timezone characters, which are in both lists, are left out, and so are
+ * brackets around nothing else.
  *
  * @since TBD
  *
@@ -895,12 +897,37 @@ function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
 
 			pieces.push( { kind, tokens: [ ...lead, token ] } );
 			lead = [];
+		} else if ( last ) {
+			last.tokens = dropEmptyBrackets( [ ...last.tokens, token ] );
 		} else {
-			( last?.tokens ?? lead ).push( token );
+			lead = dropEmptyBrackets( [ ...lead, token ] );
 		}
 	} );
 
 	return pieces;
+}
+
+/**
+ * Drop the brackets that format tokens end with, if a timezone was all they held.
+ *
+ * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'.
+ *
+ * @since TBD
+ *
+ * @param {Array<{type: string, value: string}>} tokens - The format tokens, without timezone characters.
+ *
+ * @return {Array<{type: string, value: string}>} The tokens without the empty brackets.
+ */
+function dropEmptyBrackets( tokens ) {
+	const opening = { ')': '(', ']': '[' }[ tokens.at( -1 ).value ];
+	const inside = trailingSeparators( tokens.slice( 0, -1 ) );
+	const start = tokens.length - inside.length - 2;
+
+	if ( ! opening || opening !== tokens[ start ]?.value ) {
+		return tokens;
+	}
+
+	return tokens.slice( 0, '' === tokens[ start - 1 ]?.value.trim() ? start - 1 : start );
 }
 
 /**

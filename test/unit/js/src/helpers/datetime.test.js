@@ -949,6 +949,27 @@ describe( 'removeNonTimePHPFormatChars', () => {
 		expect( removeNonTimePHPFormatChars( 'g:i a T' ) ).toBe( 'g:i a' );
 	} );
 
+	test.each( [
+		[ 'abbreviation', 'F j, Y g:i a (T)', 'g:i a' ],
+		[ 'square brackets', 'F j, Y g:i a [T]', 'g:i a' ],
+		[ 'identifier', 'F j, Y g:i a (e)', 'g:i a' ],
+		[ 'offset', 'F j, Y g:i a (P)', 'g:i a' ],
+		[ 'two of them', 'F j, Y g:i a (T, P)', 'g:i a' ],
+		[ 'spaces in the brackets', 'F j, Y g:i a ( T )', 'g:i a' ],
+		[ 'before the time', 'F j, Y (T) g:i a', 'g:i a' ],
+		[ 'at the start', '(T) g:i a', 'g:i a' ],
+		[ 'text after them', 'F j, Y H:i (T) \\U\\h\\r', 'H:i \\U\\h\\r' ],
+	] )( 'drops the brackets around a timezone: %s', ( name, format, expected ) => {
+		expect( removeNonTimePHPFormatChars( format ) ).toBe( expected );
+	} );
+
+	test( 'keeps brackets that hold more than a timezone', () => {
+		expect( removeNonTimePHPFormatChars( 'F j, Y (g:i a T)' ) ).toBe( '(g:i a)' );
+		expect( removeNonTimePHPFormatChars( 'g:i a (\\U\\T\\C P)' ) ).toBe(
+			'g:i a (\\U\\T\\C)',
+		);
+	} );
+
 	test( 'excludes boundary literals between date and time', () => {
 		expect(
 			removeNonTimePHPFormatChars( 'j. F Y \\u\\m H:i \\U\\h\\r' ),
@@ -1377,6 +1398,8 @@ describe( 'removeTimePHPFormatChars', () => {
 		[ 'comma before the middle time', 'F j, g:i a Y', 'F j, Y' ],
 		[ 'middle time with escaped words', 'j. F \\u\\m H:i \\U\\h\\r, Y', 'j. F, Y' ],
 		[ 'middle time with a timezone', 'F j g:i a T, Y', 'F j, Y' ],
+		[ 'middle time with a timezone in brackets', 'F j g:i a (T), Y', 'F j, Y' ],
+		[ 'timezone in brackets after the date', 'g:i a F j, Y (T)', 'F j, Y' ],
 		[ 'time in two places', 'l g a, F j H:i, Y', 'l, F j, Y' ],
 		[ 'middle time in japanese', 'Y年 H:i n月j日', 'Y年 n月j日' ],
 		[ 'french with an escaped accent', 'j F Y \\à G \\h i', 'j F Y' ],

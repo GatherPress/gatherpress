@@ -123,6 +123,56 @@ class Test_Date_Format extends Base {
 			$pieces( 'F j g:i a (l)' ),
 			'An opening bracket goes with what it opens.'
 		);
+
+		foreach ( array( '(T)', '[T]', '(e)', '(P)', '(T, P)', '( T )' ) as $timezone ) {
+			$this->assertSame(
+				array( array( 'date', 'F j, Y ' ), array( 'time', 'g:i a' ) ),
+				$pieces( 'F j, Y g:i a ' . $timezone ),
+				'The brackets around a timezone go with it.'
+			);
+		}
+
+		$this->assertSame(
+			array( array( 'time', ' g:i a' ) ),
+			$pieces( '(T) g:i a' ),
+			'The brackets go when they come first too.'
+		);
+		$this->assertSame(
+			array( array( 'date', 'F j, Y ' ), array( 'time', '(g:i a)' ) ),
+			$pieces( 'F j, Y (g:i a T)' ),
+			'Brackets that hold more than a timezone stay.'
+		);
+	}
+
+	/**
+	 * Brackets that held only a timezone are dropped, along with the space before them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::drop_empty_brackets
+	 *
+	 * @return void
+	 */
+	public function test_drop_empty_brackets(): void {
+		$drop = static fn( string $format ): string => implode(
+			'',
+			array_column(
+				Utility::invoke_hidden_static_method(
+					Date_Format::class,
+					'drop_empty_brackets',
+					array( Core_Utility::tokenize_date_format( $format ) )
+				),
+				'value'
+			)
+		);
+
+		$this->assertSame( 'g:i a', $drop( 'g:i a ()' ) );
+		$this->assertSame( 'g:i a', $drop( 'g:i a[, ]' ), 'Punctuation is nothing to keep brackets for.' );
+		$this->assertSame( '', $drop( '()' ) );
+		$this->assertSame( 'g:i a (', $drop( 'g:i a (' ), 'An open bracket may still get something.' );
+		$this->assertSame( '(g:i a)', $drop( '(g:i a)' ) );
+		$this->assertSame( 'g:i a (]', $drop( 'g:i a (]' ), 'The brackets must match.' );
+		$this->assertSame( ')', $drop( ')' ), 'A closing bracket with nothing before it stays.' );
 	}
 
 	/**

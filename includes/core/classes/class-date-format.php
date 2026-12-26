@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  * lead from the date into the time, such as German '\u\m' in
  * 'j. F Y \u\m H:i', belong to neither. A date with the time in its middle
  * is put back together: 'F j g:i a, Y' has the date 'F j, Y'. Timezone
- * characters are left out of both.
+ * characters, and brackets around nothing else, are left out of both.
  *
  * Keep the same as `splitPHPDateTimeFormat()` in src/helpers/datetime.js.
  *
@@ -95,7 +95,7 @@ final class Date_Format {
 	 * Split format tokens into pieces that are each only a date or only a time.
 	 *
 	 * Anything before the first format character goes with the first piece.
-	 * Timezone characters are left out.
+	 * Timezone characters are left out, and so are brackets around nothing else.
 	 *
 	 * @since TBD
 	 *
@@ -144,13 +144,51 @@ final class Date_Format {
 				);
 				$lead     = array();
 			} elseif ( null === $last ) {
-				$lead[] = $token;
+				$lead = self::drop_empty_brackets( array( ...$lead, $token ) );
 			} else {
-				$pieces[ $last ]['tokens'][] = $token;
+				/**
+				 * A piece keeps its format characters, so it is never empty.
+				 *
+				 * @var non-empty-array<int, FormatToken> $kept
+				 */
+				$kept = self::drop_empty_brackets( array( ...$pieces[ $last ]['tokens'], $token ) );
+
+				$pieces[ $last ]['tokens'] = $kept;
 			}
 		}
 
 		return $pieces;
+	}
+
+	/**
+	 * Drop the brackets that format tokens end with, if a timezone was all they held.
+	 *
+	 * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'.
+	 *
+	 * @since TBD
+	 *
+	 * @param non-empty-array<int, FormatToken> $tokens The format tokens, without timezone characters.
+	 *
+	 * @return array<int, FormatToken> The tokens without the empty brackets.
+	 */
+	private static function drop_empty_brackets( array $tokens ): array {
+		$pairs   = array(
+			')' => '(',
+			']' => '[',
+		);
+		$opening = $pairs[ end( $tokens )['value'] ] ?? null;
+		$inside  = self::trailing_separators( array_slice( $tokens, 0, -1 ) );
+		$start   = count( $tokens ) - count( $inside ) - 2;
+
+		if ( null === $opening || $start < 0 || $opening !== $tokens[ $start ]['value'] ) {
+			return $tokens;
+		}
+
+		if ( $start > 0 && preg_match( self::BLANK, $tokens[ $start - 1 ]['value'] ) ) {
+			--$start;
+		}
+
+		return array_slice( $tokens, 0, $start );
 	}
 
 	/**
