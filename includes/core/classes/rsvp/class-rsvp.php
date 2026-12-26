@@ -443,12 +443,10 @@ final class Rsvp {
 	 * The intent passes through the event's business rules before it is
 	 * saved, so the stored response can differ from the one requested. The
 	 * guest count is capped at the event's guest limit, an attending request
-	 * moves to the waiting list once the event is full, and a request to stay
-	 * anonymous is saved as a public response when the event does not allow
-	 * anonymous RSVPs. The response is saved before this returns, so callers
-	 * that must not publish a name the responder wanted hidden have to check
-	 * the `gatherpress_enable_anonymous_rsvp` meta and reject the request
-	 * before calling this.
+	 * moves to the waiting list once the event is full. A request to be
+	 * anonymous is refused, and nothing is saved, when the event does not allow
+	 * anonymous RSVPs, since saving it would publish a name the responder wanted
+	 * hidden. Someone who is anonymous already stays anonymous there.
 	 *
 	 * An RSVP to an occurrence of a repeating event first waits out any schedule
 	 * change, taking the schedule's lock before the RSVP lock, the order of
@@ -458,6 +456,7 @@ final class Rsvp {
 	 * @since 0.35.0
 	 * @since TBD    Waits out a schedule change for an occurrence of a repeating event, and follows its occurrence.
 	 * @since TBD    Asks whether RSVP is enabled once the lock is held.
+	 * @since TBD    Refuses an anonymous RSVP the event does not allow, rather than saving it with the name.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -532,6 +531,7 @@ final class Rsvp {
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
 	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
+	 * @since TBD    Refuses an anonymous response the event does not allow.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -550,7 +550,11 @@ final class Rsvp {
 		$window_state = $this->holding_state();
 
 		// Before RSVPs open, and once they close, only someone who already has a place can change it.
-		if ( '' !== $window_state && ! $this->has_place( $current_response ) ) {
+		// Someone who asked to be anonymous must not have their name published instead.
+		if (
+			( '' !== $window_state && ! $this->has_place( $current_response ) )
+			|| ( $intent->data->anonymous && $this->withholds_anonymity( $current_response, $intent->data->status ) )
+		) {
 			return null;
 		}
 
@@ -885,6 +889,47 @@ final class Rsvp {
 	}
 
 	/**
+	 * Whether the event, or the occurrence, lets people RSVP without showing their name.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when anonymous RSVPs are allowed.
+	 */
+	public function allows_anonymous_rsvp(): bool {
+		return (bool) $this->occurrence_meta( 'gatherpress_enable_anonymous_rsvp' );
+	}
+
+	/**
+	 * Whether a request to be anonymous would be refused.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $identifier The user ID or email address.
+	 * @param string $status     The RSVP status asked for.
+	 *
+	 * @return bool True when the event doesn't allow it, unless the person is anonymous already or removes their RSVP.
+	 */
+	public function refuses_anonymous( mixed $identifier, string $status ): bool {
+		return $this->withholds_anonymity( $this->find( $identifier ), Status::try_from( $status ) );
+	}
+
+	/**
+	 * Whether a response can't be anonymous, given the one already saved.
+	 *
+	 * @since TBD
+	 *
+	 * @param State|null $current_response The saved response, if any.
+	 * @param Status     $status           The status asked for.
+	 *
+	 * @return bool True when saving the response would show the person's name.
+	 */
+	private function withholds_anonymity( ?State $current_response, Status $status ): bool {
+		return Status::NO_STATUS !== $status
+			&& ! $this->allows_anonymous_rsvp()
+			&& ! ( null !== $current_response && $current_response->data->anonymous );
+	}
+
+	/**
 	 * Check if the attending limit has been reached for an event.
 	 *
 	 * This method determines whether the maximum response limit for the 'attending' status
@@ -1070,10 +1115,11 @@ final class Rsvp {
 	 * Applies business rules to a request.
 	 *
 	 * Caps guests at the guest limit, moves a new attending request to the
-	 * waiting list when the event is full, and drops the anonymous flag when
-	 * the event does not allow anonymous RSVPs.
+	 * waiting list when the event is full, and keeps the anonymity someone
+	 * has when the event does not allow anonymous RSVPs.
 	 *
 	 * @since TBD Checks the capacity with the guests the guest limit allows.
+	 * @since TBD Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
@@ -1092,10 +1138,9 @@ final class Rsvp {
 			$guests = $guest_limit;
 		}
 
-		// Check if anonymous RSVP is enabled for this event.
-		$enable_anonymous_rsvp = $this->occurrence_meta( 'gatherpress_enable_anonymous_rsvp' );
-		if ( ! $enable_anonymous_rsvp ) {
-			$anonymous = false;
+		// Without the option there's no field to choose with, so a change to the RSVP must not publish the name.
+		if ( ! $this->allows_anonymous_rsvp() ) {
+			$anonymous = null !== $current_response && $current_response->data->anonymous;
 		}
 
 		// Constrain based on prior/current response.

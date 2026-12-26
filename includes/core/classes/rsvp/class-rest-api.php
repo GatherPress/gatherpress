@@ -72,6 +72,15 @@ final class Rest_Api {
 	public const SAVE_ORDER_META_KEY = 'gatherpress_rsvp_save_order';
 
 	/**
+	 * The response's code when an RSVP asks to be anonymous and the event doesn't allow it.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	public const ANONYMOUS_NOT_ALLOWED = 'anonymous_not_allowed';
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -105,7 +114,8 @@ final class Rest_Api {
 	 * `Blocks\Rsvp::submit_rsvp_without_javascript()`) posts to the RSVP
 	 * route with a `gatherpress_redirect` URL. Rather than the JSON a script
 	 * reads, the browser gets a 303 to that URL. A failed RSVP adds
-	 * `Blocks\Rsvp::ERROR_QUERY_ARG`, so the block can say so. That
+	 * `Blocks\Rsvp::ERROR_QUERY_ARG`, so the block can say so, and why when
+	 * the event doesn't allow the anonymous RSVP asked for. That
 	 * includes a stale nonce, which WordPress rejects before the route's
 	 * callback runs, so this runs on `rest_post_dispatch`, after every
 	 * outcome. A URL on another host is ignored.
@@ -137,7 +147,13 @@ final class Rest_Api {
 		$data = $response->get_data();
 
 		if ( 400 <= $response->get_status() || ! is_array( $data ) || empty( $data['success'] ) ) {
-			$redirect = add_query_arg( Rsvp_Block::ERROR_QUERY_ARG, (int) $request->get_param( 'post_id' ), $redirect );
+			$error = (string) (int) $request->get_param( 'post_id' );
+
+			if ( is_array( $data ) && self::ANONYMOUS_NOT_ALLOWED === ( $data['code'] ?? '' ) ) {
+				$error .= Rsvp_Block::ANONYMOUS_ERROR_SUFFIX;
+			}
+
+			$redirect = add_query_arg( Rsvp_Block::ERROR_QUERY_ARG, $error, $redirect );
 		}
 
 		$response->set_status( 303 );
@@ -600,8 +616,6 @@ final class Rest_Api {
 			$rsvp->as_organizer();
 		}
 
-		$this->maybe_join_site( $user_id, $rsvp, $is_managing_other );
-
 		$user_identifier = $user_id;
 
 		// The session cookie speaks for the visitor's own RSVP, never for an
@@ -610,6 +624,14 @@ final class Rest_Api {
 
 		if ( $rsvp_token ) {
 			$user_identifier = $rsvp_token->get_email();
+		}
+
+		$asks_anonymous = 0 !== $anonymous;
+		$is_refused     = $asks_anonymous && $rsvp->refuses_anonymous( $user_identifier, $status );
+		$refusal        = array();
+
+		if ( ! $is_refused ) {
+			$this->maybe_join_site( $user_id, $rsvp, $is_managing_other );
 		}
 
 		if ( $this->takes_rsvp( $rsvp, $event, $user_identifier, null !== $rsvp_token ) ) {
@@ -630,6 +652,18 @@ final class Rest_Api {
 			}
 
 			$success = $this->was_saved( $rsvp, $user_identifier, $requested, $user_record );
+
+			// Asked again, since the save reads the setting once it holds the lock.
+			if ( ! $success && $asks_anonymous && $rsvp->refuses_anonymous( $user_identifier, $requested ) ) {
+				$refusal = array(
+					'code'    => self::ANONYMOUS_NOT_ALLOWED,
+					'message' => __(
+						// phpcs:ignore Generic.Files.LineLength.TooLong
+						'This event doesn’t allow anonymous RSVPs, so your RSVP was not saved. To RSVP with your name, uncheck the anonymous option first.',
+						'gatherpress'
+					),
+				);
+			}
 		}
 
 		// A magic-link token arrives in the body, not the URL, so pass its email along.
@@ -649,7 +683,7 @@ final class Rest_Api {
 			'anonymous'   => $anonymous,
 			'responses'   => $responses,
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
-		);
+		) + $refusal;
 
 		return new WP_REST_Response( $this->with_occurrence_label( $response, $event, $post_id, $recurrence_id ) );
 	}

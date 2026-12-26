@@ -254,6 +254,63 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * An anonymous RSVP the event doesn't allow is refused with the reason, with and without JavaScript.
+	 *
+	 * @since TBD
+	 * @covers ::update_rsvp
+	 * @covers ::redirect_rsvp_form_submission
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_refuses_anonymous_when_not_allowed(): void {
+		$user_id  = $this->factory->user->create();
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$instance = Rest_Api::get_instance();
+
+		wp_set_current_user( $user_id );
+		( new Event( $event_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( Event::DATETIME_FORMAT, strtotime( '+1 day' ) ),
+				'datetime_end'   => gmdate( Event::DATETIME_FORMAT, strtotime( '+2 day' ) ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_body_params(
+			array(
+				'post_id'              => $event_id,
+				'status'               => 'attending',
+				'anonymous'            => 1,
+				'gatherpress_redirect' => home_url( '/an-event/' ),
+			)
+		);
+
+		$response = $instance->update_rsvp( $request );
+
+		$this->assertFalse( $response->data['success'] );
+		$this->assertSame( Rest_Api::ANONYMOUS_NOT_ALLOWED, $response->data['code'] );
+		$this->assertStringContainsString( 'allow anonymous RSVPs', $response->data['message'] );
+		$this->assertNull( ( new Rsvp( $event_id ) )->find( $user_id ), 'Nothing is saved.' );
+
+		$redirect = $instance->redirect_rsvp_form_submission( $response, rest_get_server(), $request );
+
+		$this->assertStringContainsString(
+			sprintf( 'gatherpress_rsvp_error=%d-anonymous', $event_id ),
+			$redirect->get_headers()['Location'],
+			'Without JavaScript, the page can say why.'
+		);
+
+		$request->set_param( 'anonymous', 0 );
+
+		$response = $instance->update_rsvp( $request );
+
+		$this->assertTrue( $response->data['success'], 'With the name it is saved.' );
+		$this->assertArrayNotHasKey( 'code', $response->data );
+	}
+
+	/**
 	 * A form posted without JavaScript sends guests and anonymity under the RSVP block's field names.
 	 *
 	 * @since TBD

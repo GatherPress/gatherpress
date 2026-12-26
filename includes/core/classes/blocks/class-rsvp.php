@@ -58,6 +58,15 @@ final class Rsvp {
 	const ERROR_QUERY_ARG = 'gatherpress_rsvp_error';
 
 	/**
+	 * Follows the event's ID in the error query argument when it doesn't allow the anonymous RSVP asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const ANONYMOUS_ERROR_SUFFIX = '-anonymous';
+
+	/**
 	 * Query arg a magic link adds to its redirect after it confirms an RSVP.
 	 *
 	 * Its value is the RSVP's comment ID, so only blocks showing that RSVP show the confirmation.
@@ -589,11 +598,18 @@ final class Rsvp {
 		$block_content = $tag->get_updated_html();
 		$markup        = $this->get_rsvp_form( $form_id, $post_id, $status, $anchor );
 
-		if ( Utility::get_http_input( INPUT_GET, self::ERROR_QUERY_ARG ) === (string) $post_id ) {
-			$markup .= sprintf(
-				'<p class="gatherpress-rsvp__notice" role="alert">%s</p>',
-				esc_html__( 'Your RSVP could not be saved. Please try again.', 'gatherpress' )
-			);
+		$error = match ( Utility::get_http_input( INPUT_GET, self::ERROR_QUERY_ARG ) ) {
+			(string) $post_id => __( 'Your RSVP could not be saved. Please try again.', 'gatherpress' ),
+			$post_id . self::ANONYMOUS_ERROR_SUFFIX => __(
+				// phpcs:ignore Generic.Files.LineLength.TooLong
+				'This event doesn’t allow anonymous RSVPs, so your RSVP was not saved. If you RSVP now, your name will be shown.',
+				'gatherpress'
+			),
+			default => '',
+		};
+
+		if ( '' !== $error ) {
+			$markup .= sprintf( '<p class="gatherpress-rsvp__notice" role="alert">%s</p>', esc_html( $error ) );
 		}
 
 		// The block's opening tag ends at its first `>`; the processor escapes any inside attribute values.
