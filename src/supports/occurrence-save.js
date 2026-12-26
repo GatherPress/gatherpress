@@ -16,6 +16,9 @@ const editedOccurrences = new Set();
 // Occurrences a save has sent content for. Undoing past that save is a change of its own.
 const sentOccurrences = new Set();
 
+// The content the blocks in the editor started from, by post ID. The event's may be newer.
+const contentBefore = new Map();
+
 // The meta each occurrence had before the organizer changed any, and the keys sent since, by post ID.
 const metaBefore = new Map();
 
@@ -27,6 +30,9 @@ const AUTOSAVE_FIELDS = [ 'title', 'excerpt', 'content', 'meta' ];
 
 // The REST path of an occurrence's autosaves, with its post ID.
 const AUTOSAVE_PATH = new RegExp( `/${ OVERRIDE_POST_TYPE }/(\\d+)/autosaves` );
+
+// Empty paragraphs at the end of the content, as clicking below the last block adds them.
+const EMPTY_END = /(?:\s*<!-- wp:paragraph -->\s*<p><\/p>\s*<!-- \/wp:paragraph -->)+$/;
 
 /**
  * Whether two meta values are the same.
@@ -114,9 +120,39 @@ export function watchEdits() {
 		editedOccurrences.delete( id );
 	}
 
+	if ( undefined === edits?.content && ! edits?.blocks ) {
+		contentBefore.set( id, editor.getCurrentPost()?.content );
+	}
+
 	if ( ! edits?.meta ) {
 		metaBefore.set( id, { meta: editor.getCurrentPost()?.meta ?? {}, sent: new Set() } );
 	}
+}
+
+/**
+ * Whether content differs from what the editor loaded only by empty paragraphs at its end.
+ *
+ * Clicking below the last block adds one, ready to type in, which is easy to do
+ * without meaning to change anything. Empty paragraphs elsewhere, or with
+ * settings of their own, can be spacing the organizer wants, so they count.
+ *
+ * @since TBD
+ *
+ * @param {number} id      The occurrence's post ID.
+ * @param {string} content The content to save.
+ *
+ * @return {boolean} Whether the content is otherwise as loaded.
+ */
+function isAsLoaded( id, content ) {
+	const trim = ( value ) => value?.trimEnd().replace( EMPTY_END, '' );
+	const loaded = [ select( 'core/editor' ).getCurrentPost()?.content ];
+
+	// Once a save sent other content, going back to what was loaded first is a change.
+	if ( ! sentOccurrences.has( id ) ) {
+		loaded.push( contentBefore.get( id ) );
+	}
+
+	return loaded.some( ( value ) => undefined !== value && trim( value ) === trim( content ) );
 }
 
 /**
@@ -124,7 +160,8 @@ export function watchEdits() {
  *
  * The editor sends the whole content on every save, and a block can change
  * itself on load, so it may no longer match the event's. Leaving it out keeps
- * the occurrence following its event. An autosave leaves it out too, and
+ * the occurrence following its event. Empty paragraphs added at the end don't
+ * count as a change, see `isAsLoaded()`. An autosave leaves it out too, and
  * `onlyChangedFields()` keeps core from filling it in again. Content that changes
  * after the save started stays pending for the next save.
  *
@@ -143,11 +180,13 @@ export function onlyEditedContent( edits ) {
 
 	const id = edits.id ?? editor.getCurrentPostId();
 
-	if ( editedOccurrences.has( id ) ) {
+	if ( editedOccurrences.has( id ) && ! isAsLoaded( id, edits.content ) ) {
 		sentOccurrences.add( id );
 
 		return edits;
 	}
+
+	editedOccurrences.delete( id );
 
 	const pending = select( 'core' ).getEntityRecordEdits( 'postType', OVERRIDE_POST_TYPE, id )?.content;
 	const { content: _content, ...rest } = edits;
