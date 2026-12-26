@@ -267,7 +267,7 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		await test.step( 'seed the event', () =>
 			seed( [
 				[ 'Mia', 7 ],
-				[ 'Ned', 14 ],
+				[ 'Noa', 14 ],
 			] ),
 		);
 		await setRsvpFailure( requestUtils, true );
@@ -302,14 +302,14 @@ test.describe( 'RSVPs to removed occurrences', () => {
 			expectRsvps( page, [
 				[ 'Mia', 28, 'Attending' ],
 				[ 'Mia', 7, MOVED ],
-				[ 'Ned', 14, CANCELED ],
+				[ 'Noa', 14, CANCELED ],
 			] ),
 		);
 
 		await test.step( 'check the emails', () =>
 			expectEmails( {
 				Mia: [ label( 7 ), `Your RSVP is now for ${ label( 28 ) }` ],
-				Ned: [ label( 14 ), 'your RSVP for it was canceled' ],
+				Noa: [ label( 14 ), 'your RSVP for it was canceled' ],
 			} ),
 		);
 	} );
