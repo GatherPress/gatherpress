@@ -221,7 +221,7 @@ class Endpoint {
 		$reg_ex_pattern = $this->get_regex_pattern();
 
 		// Define the URL structure for handling matched requests via query vars.
-		// Example result: 'index.php?gatherpress_event=$matches[1]&gatherpress_ext_calendar=$matches[2]'.
+		// Example result: 'index.php?post_type=gatherpress_event&name=$matches[1]&gatherpress_calendar=$matches[2]'.
 		$rewrite_url = add_query_arg( $this->get_rewrite_atts(), 'index.php' );
 
 		// Add the rewrite rule to WordPress.
@@ -322,18 +322,47 @@ class Endpoint {
 	 * @return array<string, string> The rewrite replacement attributes for add_rewrite_rule().
 	 */
 	public function get_rewrite_atts(): array {
+		return array_merge(
+			$this->get_object_atts(),
+			array( $this->query_var => '$matches[2]' )
+		);
+	}
+
+	/**
+	 * Defines the rewrite replacement attributes that find the requested post or term.
+	 *
+	 * A post type or taxonomy can rename its own query var or turn it off, so
+	 * these are the ones WordPress always has. Only a hierarchical post type
+	 * uses its own, if it has one, as core does to find a post by its path.
+	 * Without one, core uses `pagename`, but `WP::parse_request()` can skip a
+	 * rule with that unless a page has the slug, so `name` is used here.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, string> The attributes, for the slug as the rule's first match.
+	 */
+	protected function get_object_atts(): array {
 		/**
 		 * The registered post type or taxonomy object.
 		 *
 		 * @var WP_Post_Type|WP_Taxonomy $type_object Registration resolved the object before the
 		 *                                           endpoint could initialize, and the object-less
-		 *                                           sitewide endpoint overrides this method.
+		 *                                           sitewide endpoint has no post or term to find.
 		 */
 		$type_object = $this->type_object;
 
+		if ( $type_object instanceof WP_Taxonomy ) {
+			return array(
+				'taxonomy' => $type_object->name,
+				'term'     => '$matches[1]',
+			);
+		}
+
+		$slug_var = $type_object->hierarchical && $type_object->query_var ? (string) $type_object->query_var : 'name';
+
 		return array(
-			$type_object->name => '$matches[1]',
-			$this->query_var   => '$matches[2]',
+			'post_type' => $type_object->name,
+			$slug_var   => '$matches[1]',
 		);
 	}
 

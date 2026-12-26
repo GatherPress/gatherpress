@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An RSVP button that isn't in a modal no longer causes a JavaScript error after the RSVP is saved. When someone gives up their place while RSVPs aren't open, screen readers now read the message saying so.

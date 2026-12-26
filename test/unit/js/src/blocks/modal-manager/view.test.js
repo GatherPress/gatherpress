@@ -562,3 +562,44 @@ describe( 'modal-manager takeOverOpenedModal', () => {
 		expect( modal.open ).toBe( false );
 	} );
 } );
+
+describe( 'modal-manager outside a modal', () => {
+	let actions;
+
+	beforeEach( () => {
+		( { actions } = store( 'gatherpress' ) );
+	} );
+
+	it( 'does nothing without an element, a manager or a modal', () => {
+		document.body.innerHTML = `
+			<button type="button">Alone</button>
+			<div class="wp-block-gatherpress-modal-manager"><button type="button">Without a modal</button></div>
+		`;
+
+		expect( () => {
+			actions.openModal();
+			actions.closeModal();
+			document.querySelectorAll( 'button' ).forEach( ( button ) => {
+				actions.openModal( null, button );
+				actions.closeModal( null, button );
+			} );
+		} ).not.toThrow();
+	} );
+
+	it( 'gives a heading an ID no other element has', () => {
+		document.body.innerHTML = `
+			<p id="gatherpress-modal-heading-1"></p>
+			<div class="wp-block-gatherpress-modal-manager">
+				<button type="button">Open</button>
+				<dialog class="wp-block-gatherpress-modal" data-gatherpress-default-label>
+					<div class="wp-block-gatherpress-modal-content"><h2>RSVP</h2></div>
+				</dialog>
+			</div>
+		`;
+
+		actions.openModal( null, document.querySelector( 'button' ) );
+
+		expect( document.querySelector( 'dialog' ).getAttribute( 'aria-labelledby' ) ).toBe( 'gatherpress-modal-heading-2' );
+		expect( document.querySelector( 'h2' ).id ).toBe( 'gatherpress-modal-heading-2' );
+	} );
+} );

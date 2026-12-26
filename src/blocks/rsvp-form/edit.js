@@ -172,56 +172,6 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	};
 
 	/**
-	 * Apply conditional visibility class to form fields based on event settings.
-	 *
-	 * @param {Array} blocks Array of blocks to process.
-	 *
-	 * @return {Array} Processed blocks with conditional classes applied.
-	 */
-	const applyFormFieldVisibility = useCallback( ( blocks ) => {
-		return blocks.map( ( block ) => {
-			// Check if this is a form-field block that needs conditional visibility.
-			if ( 'gatherpress/form-field' === block.name ) {
-				const fieldName = block.attributes?.fieldName;
-				let shouldDisable = false;
-
-				// Determine if the field should be disabled based on its field name.
-				if ( 'gatherpress_rsvp_form_guests' === fieldName ) {
-					shouldDisable = 0 === parseInt( guestLimit, 10 );
-				} else if ( 'gatherpress_rsvp_form_anonymous' === fieldName ) {
-					shouldDisable = ! enableAnonymousRsvp;
-				}
-
-				// Only process fields that have conditional visibility.
-				if ( 'gatherpress_rsvp_form_guests' === fieldName || 'gatherpress_rsvp_form_anonymous' === fieldName ) {
-					const newAttributes = { ...block.attributes };
-
-					if ( shouldDisable ) {
-						newAttributes[ 'data-gatherpress-no-render' ] = 'true';
-					} else {
-						delete newAttributes[ 'data-gatherpress-no-render' ];
-					}
-
-					return {
-						...block,
-						attributes: newAttributes,
-					};
-				}
-			}
-
-			// Recursively process inner blocks.
-			if ( block.innerBlocks && 0 < block.innerBlocks.length ) {
-				return {
-					...block,
-					innerBlocks: applyFormFieldVisibility( block.innerBlocks ),
-				};
-			}
-
-			return block;
-		} );
-	}, [ guestLimit, enableAnonymousRsvp ] );
-
-	/**
 	 * Recursively collect visibility styles from blocks with metadata.
 	 *
 	 * @param {Array} blocks The blocks array.
@@ -255,33 +205,25 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 
 		// Inject styles into the correct document (iframe in FSE, main document otherwise).
 		const styleId = `gatherpress-form-visibility-${ clientId }`;
-		let styleElement = editorDoc.getElementById( styleId );
+		const styleElement = editorDoc.createElement( 'style' );
 
-		if ( ! styleElement ) {
-			styleElement = editorDoc.createElement( 'style' );
-			styleElement.id = styleId;
-			editorDoc.head.appendChild( styleElement );
-		}
+		styleElement.id = styleId;
+		editorDoc.head.appendChild( styleElement );
 
 		styleElement.textContent = styles.join( '\n' );
 
 		// Cleanup on unmount.
-		return () => {
-			styleElement?.remove();
-		};
+		return () => styleElement.remove();
 	}, [ formState, innerBlocks, clientId, collectVisibilityStyles ] );
 
 	// Apply form field visibility via CSS when event settings change.
 	useEffect( () => {
 		const editorDoc = getEditorDocument();
 		const styleId = `gatherpress-rsvp-form-visibility-${ clientId }`;
-		let styleElement = editorDoc.getElementById( styleId );
+		const styleElement = editorDoc.createElement( 'style' );
 
-		if ( ! styleElement ) {
-			styleElement = editorDoc.createElement( 'style' );
-			styleElement.id = styleId;
-			editorDoc.head.appendChild( styleElement );
-		}
+		styleElement.id = styleId;
+		editorDoc.head.appendChild( styleElement );
 
 		const styles = [];
 
@@ -298,9 +240,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		styleElement.textContent = styles.join( '\n' );
 
 		// Cleanup on unmount.
-		return () => {
-			styleElement?.remove();
-		};
+		return () => styleElement.remove();
 	}, [ guestLimit, enableAnonymousRsvp, clientId ] );
 
 	const rsvpMode = getFromSettings( 'rsvpMode' ) ?? 'enabled';

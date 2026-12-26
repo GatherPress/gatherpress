@@ -22,7 +22,9 @@ jest.mock( '@wordpress/block-editor', () => ( {
 	useBlockProps: () => ( {} ),
 	useInnerBlocksProps: ( props ) => ( { ...props, children: <p>RSVP template</p> } ),
 } ) );
-jest.mock( '@wordpress/data', () => ( { useSelect: () => ( { blocks: [] } ) } ) );
+jest.mock( '@wordpress/data', () => ( {
+	useSelect: ( callback ) => callback( () => ( { getBlocks: () => [] } ) ),
+} ) );
 
 /**
  * The RSVP Response block's context, with these attending RSVPs.
@@ -121,5 +123,43 @@ describe( 'RSVP Template Edit', () => {
 		} );
 
 		expect( screen.getByText( 'RSVP template' ).parentElement ).toHaveFocus();
+	} );
+
+	it( 'waits for Space to be released, and ignores other keys', () => {
+		renderWithFocusOutside( contextWith( [ 11, 12 ] ) );
+
+		const preview = screen.getByRole( 'button', { name: '' } );
+
+		// Without this, Space would scroll the page.
+		expect( fireEvent.keyDown( preview, { key: ' ' } ) ).toBe( false );
+		expect( fireEvent.keyDown( preview, { key: 'a' } ) ).toBe( true );
+		expect( fireEvent.keyUp( preview, { key: 'a' } ) ).toBe( true );
+		expect( preview ).toBeVisible();
+	} );
+
+	it( 'shows no more attendees than the limit', () => {
+		const shown = ( limit ) => {
+			const { container, unmount } = render(
+				<Edit
+					clientId="template"
+					context={ { ...contextWith( [ 1, 2, 3, 4, 5, 6, 7, 8, 9 ] ), ...limit } }
+				/>,
+			);
+			const { length } = container.querySelectorAll( '[role="button"]' );
+
+			unmount();
+
+			return length;
+		};
+
+		expect( shown( {} ) ).toBe( 9 );
+		expect( shown( { 'gatherpress/rsvpLimitEnabled': true, 'gatherpress/rsvpLimit': 2 } ) ).toBe( 2 );
+		expect( shown( { 'gatherpress/rsvpLimitEnabled': true } ) ).toBe( 8 );
+	} );
+
+	it( 'shows one example without the RSVPs', () => {
+		render( <Edit clientId="template" context={ undefined } /> );
+
+		expect( screen.getByText( 'RSVP template' ) ).toBeInTheDocument();
 	} );
 } );

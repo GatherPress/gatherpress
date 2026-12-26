@@ -37,7 +37,7 @@ const EMPTY_ARRAY = [];
  * @param {Array} blocks Template inner blocks.
  * @return {Array} Filtered blocks.
  */
-function filterMultiDayBlocks( blocks = [] ) {
+function filterMultiDayBlocks( blocks ) {
 	return blocks
 		.filter( ( block ) => 'gatherpress/event-date' !== block.name )
 		.map( ( block ) => {
@@ -61,7 +61,7 @@ function filterMultiDayBlocks( blocks = [] ) {
  */
 const EventPreview = memo( function EventPreviewComponent( {
 	blocks,
-	isMultiDay = false,
+	isMultiDay,
 } ) {
 	const previewBlocks = useMemo( () => {
 		return isMultiDay ? filterMultiDayBlocks( blocks ) : blocks;
@@ -90,7 +90,7 @@ const EventItem = memo( function EventItemComponent( {
 	innerBlocksProps,
 	innerBlocks,
 	parentAttributes,
-	defaultPostType = 'post',
+	defaultPostType,
 } ) {
 	// Safely resolve postId.
 	let postId;

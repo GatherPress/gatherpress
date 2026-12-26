@@ -8,6 +8,7 @@ import { store, getContext, getElement } from '@wordpress/interactivity';
  */
 import { buildTrustedHtml } from '../../helpers/globals';
 import { postKey } from '../../helpers/interactivity';
+import { resetShowAll } from '../rsvp-response/show-all';
 
 /**
  * Toggle a `.gatherpress--is-visible` / `.gatherpress--is-hidden` class
@@ -119,6 +120,7 @@ const { state } = store( 'gatherpress', {
 
 					// `res.content` is rendered by GatherPress's own `/rsvp-status-html` endpoint.
 					element.ref.before( buildTrustedHtml( res.content ) );
+					resetShowAll( rsvpResponseElement );
 				} )
 				.catch( () => {} );
 		},
