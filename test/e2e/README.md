@@ -17,10 +17,10 @@ test/e2e/
 └── helpers/               Seeding and editor steps the specs share
 ```
 
-Every spec is a plain Playwright file that talks to the page directly. Each takes `test` and `expect` from `helpers/test.js`:
+Every spec is a plain Playwright file that talks to the page directly. Each takes `test` and `expect` from `helpers/playwright.js`:
 
 ```javascript
-const { test, expect } = require( '../helpers/test' );
+const { test, expect } = require( '../helpers/playwright' );
 ```
 
 They are Playwright's own. When the [coverage report](../../docs/contributor/e2e-tests/README.md#seeing-what-the-tests-dont-cover) runs, that `test` also records the JavaScript each page runs, so a spec that takes it from `@playwright/test` wouldn't count. The linter checks this.

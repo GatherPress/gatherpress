@@ -50,10 +50,10 @@ if ( ! $ran ) {
 $coverage = new CodeCoverage( new PcovDriver( $filter ), $filter );
 
 // Every line that can run counts as missed until a request ran it.
-$analyser = new ParsingFileAnalyser( true, false );
+$parser = new ParsingFileAnalyser( true, false );
 
 foreach ( $filter->files() as $file ) {
-	$coverage->append( RawCodeCoverageData::fromUncoveredFile( $file, $analyser ), 'e2e', false );
+	$coverage->append( RawCodeCoverageData::fromUncoveredFile( $file, $parser ), 'e2e', false );
 }
 
 $coverage->append( RawCodeCoverageData::fromXdebugWithoutPathCoverage( $ran ), 'e2e' );

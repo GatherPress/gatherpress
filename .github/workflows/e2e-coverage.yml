@@ -14,7 +14,7 @@ on:
     paths:
       - '.github/workflows/e2e-coverage.yml'
       - 'test/e2e/coverage-report/**'
-      - 'test/e2e/helpers/test.js'
+      - 'test/e2e/helpers/playwright.js'
       - 'webpack.config.js'
 
 concurrency:

@@ -84,7 +84,7 @@ Tests live in [`test/e2e/`](../../../test/e2e/), grouped by what they exercise:
 | `event-tests/` | What a visitor sees of an event's date and time. Venues: adding one from an event, changing it, and keeping a hidden one hidden. Recurring events: making an event repeat, changing or canceling one occurrence, the Occurrence Selector, event lists and the calendar, RSVPs and comments for each occurrence, and old links after a schedule change. Also a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
 | `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. The reminders attendees get before an event starts. Who gets the link to join an online event. Also the RSVP flows: publishing an event that takes RSVPs, attending and changing to not attending, the waiting list, guests, anonymous attendees, and RSVPs by email from visitors without an account |
 
-Each spec is a plain Playwright file that talks to the page directly, and takes `test` and `expect` from `helpers/test.js`. There is no page-object layer or fixture factory to learn before writing one.
+Each spec is a plain Playwright file that talks to the page directly, and takes `test` and `expect` from `helpers/playwright.js`. There is no page-object layer or fixture factory to learn before writing one.
 
 ## Seeing what the tests don't cover
 
@@ -151,7 +151,7 @@ DEBUG=pw:api npm run test:e2e
 Keep it close to what a person does, and assert on what they would see.
 
 ```javascript
-const { test, expect } = require( '../helpers/test' );
+const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { createEvent } = require( '../helpers/rsvp-event' );
 const { openAs } = require( '../helpers/people' );

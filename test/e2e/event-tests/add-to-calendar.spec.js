@@ -1,5 +1,5 @@
 const { readFile } = require( 'node:fs/promises' );
-const { test, expect } = require( '../helpers/test' );
+const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { createPerson, deletePerson, openAs } = require( '../helpers/people' );
 const { createEvent } = require( '../helpers/rsvp-event' );

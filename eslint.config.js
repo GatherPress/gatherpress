@@ -79,7 +79,7 @@ module.exports = [
 					selector:
 						"CallExpression[callee.name='require'][arguments.0.value='@playwright/test']",
 					message:
-						'Require test and expect from ../helpers/test, so the E2E coverage report counts the spec.',
+						'Require test and expect from ../helpers/playwright, so the E2E coverage report counts the spec.',
 				},
 			],
 		},
