@@ -3,6 +3,7 @@
  */
 import domReady from '@wordpress/dom-ready';
 import { dispatch, select } from '@wordpress/data';
+import { createRoot } from '@wordpress/element';
 
 /**
  * Internal dependencies
@@ -47,9 +48,7 @@ domReady( () => {
 		container.style.display = 'none';
 		document.body.appendChild( container );
 
-		const { createRoot } = wp.element;
-		const root = createRoot( container );
-		root.render( wp.element.createElement( EmailNotificationManager ) );
+		createRoot( container ).render( <EmailNotificationManager /> );
 	}
 
 	hasEventPastNotice();
