@@ -132,58 +132,60 @@ class Test_Post_Type_Single_Feed extends Base {
 
 		$this->set_permalink_structure( '/%postname%/' );
 
-		foreach ( array( true, false ) as $query_var ) {
-			$label = wp_json_encode( $query_var );
+		try {
+			foreach ( array( true, false ) as $query_var ) {
+				$label = wp_json_encode( $query_var );
 
-			$wp_rewrite->extra_rules_top = $rules;
+				$wp_rewrite->extra_rules_top = $rules;
 
-			register_post_type(
-				'gp_hall',
-				array(
-					'public'       => true,
-					'query_var'    => $query_var,
-					'hierarchical' => true,
-					'rewrite'      => array( 'slug' => 'hall' ),
-				)
-			);
-
-			try {
-				$parent   = $this->factory->post->create(
+				register_post_type(
+					'gp_hall',
 					array(
-						'post_type' => 'gp_hall',
-						'post_name' => 'house',
+						'public'       => true,
+						'query_var'    => $query_var,
+						'hierarchical' => true,
+						'rewrite'      => array( 'slug' => 'hall' ),
 					)
 				);
-				$child    = $this->factory->post->create(
-					array(
-						'post_type'   => 'gp_hall',
-						'post_name'   => 'room',
-						'post_parent' => $parent,
-					)
-				);
-				$instance = ( new Post_Type_Single_Feed( $types, 'gatherpress_calendar', 'gp_hall' ) )->init();
 
-				$wp_rewrite->flush_rules( false );
+				try {
+					$parent   = $this->factory->post->create(
+						array(
+							'post_type' => 'gp_hall',
+							'post_name' => 'house',
+						)
+					);
+					$child    = $this->factory->post->create(
+						array(
+							'post_type'   => 'gp_hall',
+							'post_name'   => 'room',
+							'post_parent' => $parent,
+						)
+					);
+					$instance = ( new Post_Type_Single_Feed( $types, 'gatherpress_calendar', 'gp_hall' ) )->init();
 
-				foreach ( array(
-					'house'      => $parent,
-					'house/room' => $child,
-				) as $path => $post_id ) {
-					$this->go_to( home_url( "/hall/{$path}/feed/ical/" ) );
+					$wp_rewrite->flush_rules( false );
 
-					$this->assertSame( $post_id, get_queried_object_id(), $label . $path );
-					$this->assertTrue( $instance->is_valid(), $label . $path );
+					foreach ( array(
+						'house'      => $parent,
+						'house/room' => $child,
+					) as $path => $post_id ) {
+						$this->go_to( home_url( "/hall/{$path}/feed/ical/" ) );
+
+						$this->assertSame( $post_id, get_queried_object_id(), $label . $path );
+						$this->assertTrue( $instance->is_valid(), $label . $path );
+					}
+
+					wp_delete_post( $child, true );
+					wp_delete_post( $parent, true );
+				} finally {
+					unregister_post_type( 'gp_hall' );
 				}
-
-				wp_delete_post( $child, true );
-				wp_delete_post( $parent, true );
-			} finally {
-				unregister_post_type( 'gp_hall' );
 			}
+		} finally {
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
 		}
-
-		$wp_rewrite->extra_rules_top = $rules;
-		$this->set_permalink_structure( '' );
 	}
 
 	/**

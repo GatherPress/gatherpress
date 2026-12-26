@@ -196,8 +196,8 @@ class Test_Pages extends Base {
 					'callback' => array( $instance, 'split_key' ),
 				),
 				array(
-					'type'     => 'filter',
-					'name'     => 'request',
+					'type'     => 'action',
+					'name'     => 'pre_get_posts',
 					'priority' => 10,
 					'callback' => array( $instance, 'find_by_path' ),
 				),
@@ -1635,11 +1635,31 @@ class Test_Pages extends Base {
 
 			$child = get_queried_object_id();
 			$key   = get_query_var( Occurrence_Pages::QUERY_VAR );
+			// Embeds and pingbacks look an occurrence's page up by its URL.
+			$by_url = url_to_postid( $target );
+
+			// A draft is not found through its path by a logged-out viewer.
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'draft',
+				)
+			);
+			$this->go_to( $target );
+
+			$is_hidden = is_404();
 
 			$this->go_to( home_url( "/{$slug}/parent/20261214T190000/" ) );
 
 			$top            = get_queried_object_id();
-			$found[ $slug ] = array( $target, $key, $child === $post_id, $top === $parent );
+			$found[ $slug ] = array(
+				$target,
+				$key,
+				$child === $post_id,
+				$top === $parent,
+				$by_url === $post_id,
+				$is_hidden,
+			);
 
 			wp_delete_post( $post_id, true );
 			wp_delete_post( $parent, true );
@@ -1648,10 +1668,12 @@ class Test_Pages extends Base {
 
 		$this->set_permalink_structure( '' );
 
-		foreach ( $found as $slug => list( $target, $key, $is_child, $is_parent ) ) {
+		foreach ( $found as $slug => list( $target, $key, $is_child, $is_parent, $has_url, $is_hidden ) ) {
 			$this->assertStringEndsWith( "/{$slug}/parent/child/{$key}/", $target );
 			$this->assertNotSame( '', $key, $slug );
 			$this->assertTrue( $is_child, 'The occurrence\'s page is the event\'s: ' . $slug );
+			$this->assertTrue( $has_url, 'The occurrence\'s URL is the event\'s: ' . $slug );
+			$this->assertTrue( $is_hidden, 'A draft\'s occurrence is not found: ' . $slug );
 			$this->assertTrue( $is_parent, 'A top-level event\'s occurrence still routes: ' . $slug );
 		}
 	}
@@ -1703,42 +1725,31 @@ class Test_Pages extends Base {
 				'name'                      => 'parent/child',
 				Occurrence_Pages::QUERY_VAR => '20261214',
 			);
-
-			$this->assertSame(
-				array(
-					'post_type'                 => 'gp_no_var',
-					Occurrence_Pages::QUERY_VAR => '20261214',
-					'p'                         => $child,
-				),
-				$instance->find_by_path( $vars ),
-				'An occurrence\'s page finds its event.'
-			);
-			$this->assertSame(
-				array(
-					'post_type'               => 'gp_no_var',
-					Calendar_Setup::QUERY_VAR => 'ical',
-					'p'                       => $parent,
-				),
-				$instance->find_by_path(
+			$found  = array(
+				'an occurrence'   => array( $vars, 'child', $child ),
+				'a calendar link' => array(
 					array(
 						'post_type'               => 'gp_no_var',
 						'name'                    => 'parent',
 						Calendar_Setup::QUERY_VAR => 'ical',
-					)
+					),
+					'parent',
+					$parent,
 				),
-				'A calendar link finds its event.'
+				'another parent'  => array( array( 'name' => 'other/child' ) + $vars, 'other/child', 0 ),
+				'no parent'       => array( array( 'name' => 'child' ) + $vars, 'child', 0 ),
 			);
-			$this->assertSame(
-				array_merge(
-					$vars,
-					array(
-						'name'  => 'child',
-						'error' => '404',
-					)
-				),
-				$instance->find_by_path( array_merge( $vars, array( 'name' => 'other/child' ) ) ),
-				'No event has the path.'
-			);
+
+			foreach ( $found as $label => list( $request, $name, $post_id ) ) {
+				$query             = new WP_Query();
+				$query->query_vars = $request;
+
+				$instance->find_by_path( $query );
+
+				$this->assertSame( $name, $query->get( 'name' ), $label );
+				$this->assertSame( array( $post_id ), $query->get( 'post__in' ), $label );
+				$this->assertSame( $post_id, ( new WP_Query( $request ) )->post->ID ?? 0, $label );
+			}
 
 			$unchanged = array(
 				'another request'   => array_diff_key( $vars, array( Occurrence_Pages::QUERY_VAR => '' ) ),
@@ -1753,7 +1764,12 @@ class Test_Pages extends Base {
 			);
 
 			foreach ( $unchanged as $label => $request ) {
-				$this->assertSame( $request, $instance->find_by_path( $request ), $label );
+				$query             = new WP_Query();
+				$query->query_vars = $request;
+
+				$instance->find_by_path( $query );
+
+				$this->assertSame( $request, $query->query_vars, $label );
 			}
 		} finally {
 			foreach ( array_keys( $types ) as $type ) {

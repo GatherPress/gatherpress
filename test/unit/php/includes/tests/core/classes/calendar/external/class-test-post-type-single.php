@@ -389,6 +389,60 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
+	 * A child event can't get an endpoint's slug, which would give its page and its parent's endpoint the same URL.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::reserve_slugs
+	 *
+	 * @return void
+	 */
+	public function test_reserve_slugs(): void {
+		foreach ( array( 'gp_nested', 'gp_other' ) as $type ) {
+			register_post_type(
+				$type,
+				array(
+					'public'       => true,
+					'hierarchical' => true,
+					'supports'     => array( Event::SUPPORT ),
+				)
+			);
+		}
+
+		try {
+			$instance = $this->single( 'gp_nested' )->init();
+			$parent   = $this->factory->post->create( array( 'post_type' => 'gp_nested' ) );
+			$slug     = fn( string $title, int $parent_id = 0 ): string => get_post_field(
+				'post_name',
+				$this->factory->post->create(
+					array(
+						'post_type'   => 'gp_nested',
+						'post_title'  => $title,
+						'post_name'   => '',
+						'post_parent' => $parent_id,
+					)
+				)
+			);
+
+			$this->assertSame( 'google-calendar-2', $slug( 'Google Calendar', $parent ), 'A child gets a number.' );
+			$this->assertSame( 'google-calendar', $slug( 'Google Calendar' ), 'A top-level event keeps it.' );
+			$this->assertSame( 'talk', $slug( 'Talk', $parent ), 'Another slug is kept.' );
+			$this->assertFalse(
+				$instance->reserve_slugs( false, 'google-calendar', 'gp_other', $parent ),
+				'Another post type is left alone.'
+			);
+			$this->assertTrue(
+				$instance->reserve_slugs( true, 'talk', 'gp_nested', $parent ),
+				'A slug that is already refused stays so.'
+			);
+		} finally {
+			unregister_post_type( 'gp_nested' );
+			unregister_post_type( 'gp_other' );
+		}
+	}
+
+	/**
 	 * Occurrence page endpoints route behind a permalink front and with path-info permalinks.
 	 *
 	 * @since TBD
