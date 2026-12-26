@@ -1138,6 +1138,49 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A category or tag of an event post type is offered, negotiated and named like any other term.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 * @covers ::get_calendar_url_for_request
+	 * @covers ::generate_ics_filename
+	 *
+	 * @return void
+	 */
+	public function test_categories_and_tags_have_a_calendar(): void {
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+
+		foreach ( array( 'category', 'post_tag' ) as $taxonomy ) {
+			$term = $this->factory->term->create_and_get( array( 'taxonomy' => $taxonomy ) );
+			$feed = wp_specialchars_decode(
+				get_term_feed_link( $term->term_id, $taxonomy, Setup::ICAL_SLUG )
+			);
+			$this->go_to( get_term_link( $term ) );
+
+			$this->assertFalse( $instance->get_calendar_url_for_request(), 'No event post type has it yet.' );
+
+			register_taxonomy_for_object_type( $taxonomy, Event::POST_TYPE );
+
+			try {
+				$links = Utility::invoke_hidden_method(
+					$instance,
+					'collect_contextual_alternate_links',
+					array( $args )
+				);
+				$urls  = array_map( 'wp_specialchars_decode', array_column( $links, 'url' ) );
+
+				$this->assertSame( array( $feed ), $urls );
+				$this->assertSame( $feed, $instance->get_calendar_url_for_request() );
+				$this->assertSame( $term->slug . '.ics', $instance->generate_ics_filename() );
+			} finally {
+				unregister_taxonomy_for_object_type( $taxonomy, Event::POST_TYPE );
+			}
+		}
+	}
+
+	/**
 	 * Coverage for send_ics_headers — verifies the method runs through and
 	 * queues every header() call. Header capture under PHPUnit is fragile
 	 * (headers_list is empty in CLI; xdebug_get_headers misses replacements

@@ -334,6 +334,8 @@ class Endpoint {
 	 * A post type or taxonomy can rename its own query var or turn it off, so
 	 * these are the ones WordPress always has. Only a hierarchical post type
 	 * uses its own, if it has one, as core does to find a post by its path.
+	 * Without one, core uses `pagename`, but `WP::parse_request()` can skip a
+	 * rule with that unless a page has the slug, so `name` is used here.
 	 *
 	 * @since TBD
 	 *
@@ -356,11 +358,7 @@ class Endpoint {
 			);
 		}
 
-		$slug_var = match ( true ) {
-			! $type_object->hierarchical   => 'name',
-			(bool) $type_object->query_var => (string) $type_object->query_var,
-			default                        => 'pagename',
-		};
+		$slug_var = $type_object->hierarchical && $type_object->query_var ? (string) $type_object->query_var : 'name';
 
 		return array(
 			'post_type' => $type_object->name,

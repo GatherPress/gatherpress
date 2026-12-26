@@ -471,7 +471,7 @@ final class Setup {
 			}
 		}
 
-		if ( is_tax() && $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
+		if ( $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
 			return $this->collect_tax_archive_alternate_links( $queried, $args );
 		}
 
@@ -1322,7 +1322,7 @@ final class Setup {
 			}
 		}
 
-		if ( is_tax() && $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
+		if ( $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
 			// Core escapes the link with plain permalinks, and a redirect to `&amp;` would lose the term.
 			return wp_specialchars_decode(
 				(string) get_term_feed_link( $queried->term_id, $queried->taxonomy, self::ICAL_SLUG )

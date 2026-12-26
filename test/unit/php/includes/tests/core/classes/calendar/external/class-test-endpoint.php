@@ -207,7 +207,7 @@ class Test_Endpoint extends Base {
 			'a renamed query var'                 => array( 'meetup', false, 'name' ),
 			'a disabled query var'                => array( false, false, 'name' ),
 			'a hierarchical type'                 => array( 'meetup', true, 'meetup' ),
-			'a hierarchical type, var turned off' => array( false, true, 'pagename' ),
+			'a hierarchical type, var turned off' => array( false, true, 'name' ),
 		);
 		$types = array( new Template( 'ical', static fn(): array => array() ) );
 

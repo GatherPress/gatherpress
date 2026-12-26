@@ -33,8 +33,8 @@ add_action(
 		$event = array(
 			'public'       => true,
 			'show_in_rest' => true,
-			// Its query var is `category_name`, so it has another name too.
-			'taxonomies'   => array( 'category' ),
+			// Their query vars are `category_name` and `tag`, so they have other names too.
+			'taxonomies'   => array( 'category', 'post_tag' ),
 			'supports'     => array( 'title', 'editor', 'custom-fields', 'gatherpress-event-date' ),
 		);
 

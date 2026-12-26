@@ -120,6 +120,14 @@ class Test_Taxonomy_Feed extends Base {
 			$instance->is_valid(),
 			'Failed to assert that is_valid returns false outside a taxonomy feed request.'
 		);
+
+		// Negative branch: the sitewide feed, which has no queried term.
+		$GLOBALS['wp_query']->is_feed = true;
+
+		$this->assertFalse(
+			$instance->is_valid(),
+			'Failed to assert that is_valid returns false for the sitewide feed.'
+		);
 	}
 
 	/**

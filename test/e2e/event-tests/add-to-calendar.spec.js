@@ -398,7 +398,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		} );
 	}
 
-	test( 'keeps the feeds of a host, a track and a category to their own events', async ( { browser } ) => {
+	test( 'keeps the feeds of a host, a track, a category and a tag to their own events', async ( { browser } ) => {
 		const suffix = Date.now();
 		const own = `Own ${ suffix }`;
 		const other = `Other ${ suffix }`;
@@ -409,6 +409,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 
 		const track = await create( 'e2e_track', { name: `Track ${ suffix }` } );
 		const category = await create( 'categories', { name: `Category ${ suffix }` } );
+		const tag = await create( 'tags', { name: `Tag ${ suffix }` } );
 		const [ host ] = await requestUtils.rest( {
 			path: '/wp/v2/_e2e_host',
 			params: { search: `Host ${ suffix }` },
@@ -417,7 +418,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		await requestUtils.rest( {
 			path: `/wp/v2/e2e_disabled/${ eventId }`,
 			method: 'POST',
-			data: { _e2e_host: [ host.id ], e2e_track: [ track ], categories: [ category ] },
+			data: { _e2e_host: [ host.id ], e2e_track: [ track ], categories: [ category ], tags: [ tag ] },
 		} );
 
 		const visitor = await openAs(
@@ -427,7 +428,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		);
 
 		// The feeds the event's page offers to calendar apps.
-		for ( const source of [ 'Host', 'Track', 'Category' ] ) {
+		for ( const source of [ 'Host', 'Track', 'Category', 'Tag' ] ) {
 			const link = visitor.locator( `link[type="text/calendar"][title*="${ source } ${ suffix }"]` );
 			const feed = await visitor.context().request.get( await link.getAttribute( 'href' ) );
 			const calendar = await feed.text();
